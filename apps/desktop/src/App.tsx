@@ -1,19 +1,41 @@
-import { Button } from "@repo/ui/components/button"
+import { SidebarInset, SidebarProvider } from "@repo/ui/components/sidebar"
+import { type CSSProperties, useEffect } from "react"
+
+import { AppSidebar } from "@/components/app-sidebar"
+import { AppTopbar } from "@/components/app-topbar"
+import { RouteView } from "@/components/route-view"
+import { NavigationHistoryProvider } from "@/contexts/navigation-history"
 
 export function App() {
+  useEffect(() => {
+    function preventFileNavigation(event: DragEvent) {
+      if (event.dataTransfer?.types.includes("Files")) {
+        event.preventDefault()
+      }
+    }
+
+    window.addEventListener("dragover", preventFileNavigation)
+    window.addEventListener("drop", preventFileNavigation)
+    return () => {
+      window.removeEventListener("dragover", preventFileNavigation)
+      window.removeEventListener("drop", preventFileNavigation)
+    }
+  }, [])
+
   return (
-    <div className="flex min-h-svh p-6">
-      <div className="flex max-w-md min-w-0 flex-col gap-4 text-sm leading-loose">
-        <div>
-          <h1 className="font-medium">Project ready!</h1>
-          <p>You may now add components and start building.</p>
-          <p>We&apos;ve already added the button component for you.</p>
-          <Button className="mt-2">Button</Button>
+    <NavigationHistoryProvider>
+      <SidebarProvider
+        className="h-svh flex-col overflow-hidden"
+        style={{ "--sidebar-width": "15rem" } as CSSProperties}
+      >
+        <AppTopbar />
+        <div className="flex min-h-0 flex-1">
+          <AppSidebar />
+          <SidebarInset className="min-w-0 overflow-hidden">
+            <RouteView />
+          </SidebarInset>
         </div>
-        <div className="font-mono text-xs text-muted-foreground">
-          (Press <kbd>d</kbd> to toggle dark mode)
-        </div>
-      </div>
-    </div>
+      </SidebarProvider>
+    </NavigationHistoryProvider>
   )
 }

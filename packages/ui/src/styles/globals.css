@@ -10,6 +10,47 @@
 @source "../../../components/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
 
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility scroll-fade-x {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 4px,
+    black calc(100% - 4px),
+    transparent
+  );
+}
+
+@utility shimmer {
+  @media (prefers-reduced-motion: no-preference) {
+    background: linear-gradient(
+      110deg,
+      currentColor 35%,
+      var(--muted-foreground) 50%,
+      currentColor 65%
+    );
+    background-clip: text;
+    background-size: 250% 100%;
+    -webkit-text-fill-color: transparent;
+    animation: attachment-shimmer 1.8s linear infinite;
+  }
+}
+
+@keyframes attachment-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -20,6 +61,10 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-nav-prs: var(--nav-prs);
+  --color-nav-docs: var(--nav-docs);
+  --color-nav-projects: var(--nav-projects);
+  --color-nav-new-chat: var(--nav-new-chat);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -86,6 +131,10 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --nav-new-chat: oklch(0.62 0.16 55);
+  --nav-projects: oklch(0.55 0.16 250);
+  --nav-docs: oklch(0.56 0.14 160);
+  --nav-prs: oklch(0.54 0.18 295);
 }
 
 .dark {
@@ -120,6 +169,10 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  --nav-new-chat: oklch(0.76 0.15 65);
+  --nav-projects: oklch(0.72 0.15 245);
+  --nav-docs: oklch(0.74 0.14 162);
+  --nav-prs: oklch(0.73 0.16 295);
 }
 
 @layer base {
@@ -132,5 +185,34 @@
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
+  }
+}
+
+/* The first send moves the same composer between its two resting positions. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(chat-composer) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+::view-transition-group(chat-context),
+::view-transition-group(chat-suggestions) {
+  animation-duration: 140ms;
+}
+
+::view-transition-group(chat-thread) {
+  animation-duration: 220ms;
+  animation-delay: 80ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
   }
 }

@@ -19,7 +19,7 @@ Read [DESIGN.md](DESIGN.md) before any UI work.
 
 ## Status
 
-Early scaffold, before milestone M1. What exists: a Tauri 2 + React 19 + Vite desktop shell showing a placeholder page, and the shared shadcn/ui package. Nothing from the spec's feature list is built yet. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
+Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell has an overlay titlebar, a topbar, a floating sidebar, a local-only New chat screen, and placeholder pages for the other routes. Agent sessions, persistence, and real project and model data are not connected. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
 
 ## Stack
 
@@ -31,7 +31,9 @@ Early scaffold, before milestone M1. What exists: a Tauri 2 + React 19 + Vite de
 
 ## Architecture
 
-Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, in dev, from the Vite server on port 1420. The Rust side only registers the opener plugin and a sample `greet` command that nothing calls.
+Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, in dev, from the Vite server on port 1420. The Rust side registers the opener plugin, a sample `greet` command that nothing calls, and three `gh` commands ([src/gh.rs](apps/desktop/src-tauri/src/gh.rs)): `github_state` (finds `gh` on `PATH`, in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, then through the login shell; parses all `github.com` accounts from `gh auth status` and enriches the active one via `gh api user`), `switch_github_account` (`gh auth switch --hostname github.com --user <login>`), and `github_sign_in` (launches `gh auth login --hostname github.com --web` in Terminal on macOS). It never reads `gh`'s token. The webview calls them through [src/lib/github.ts](apps/desktop/src/lib/github.ts), which degrades cleanly outside Tauri. Back/forward history is a small in-memory context ([src/contexts/navigation-history.tsx](apps/desktop/src/contexts/navigation-history.tsx)) until TanStack Router lands. Sidebar rows push paths defined in [src/lib/routes.ts](apps/desktop/src/lib/routes.ts), and [RouteView](apps/desktop/src/components/route-view.tsx) renders New chat at `/` and placeholders elsewhere.
+
+[New chat](apps/desktop/src/pages/new-chat-page.tsx) is the local scaffold for FR-CH-1 and FR-AG-4. It holds drafts and messages in memory and releases attachment URLs when the route unmounts. Files move from draft ownership to message ownership on send. The Tauri window disables native drag handling so the webview receives HTML file drops. Neither files nor messages leave the webview.
 
 Planned, per spec §3 and §4:
 
@@ -55,6 +57,7 @@ Run from the repo root unless noted. Each was run and passes.
 ```bash
 bun install
 bun dev                              # turbo → tauri dev (starts Vite on :1420, compiles Rust, opens the window)
+bun run --cwd apps/desktop dev:web   # Vite-only desktop preview
 bun run build                        # turbo build: type-check + vite build for every workspace
 bun run check-types                  # tsc --noEmit everywhere
 bun run lint                         # biome lint --error-on-warnings in every workspace
@@ -63,6 +66,7 @@ bun run format                       # biome: apply formatting, import order, Ta
 bun run --cwd apps/desktop build:app # release desktop bundle (tauri build)
 bunx shadcn@latest add <component> -c apps/desktop   # adds to packages/ui/src/components
 cd apps/desktop/src-tauri && cargo check   # Rust only
+cd apps/desktop/src-tauri && cargo test    # Rust unit tests
 ```
 
 - `bun dev` needs `cargo` on PATH. Open a new terminal after installing Rust, or `source ~/.cargo/env`.
@@ -85,7 +89,7 @@ No environment variables are used yet. `TAURI_DEV_HOST` is read by [apps/desktop
 
 ## Testing
 
-No test runner is set up yet. Follow the testing skill. The first feature with behavior adds a runner and a root `test` script wired through turbo, and records the commands here.
+Rust unit tests in [gh.rs](apps/desktop/src-tauri/src/gh.rs) cover GitHub CLI parsing, binary discovery, and process output handling. No frontend test runner is set up yet. Verify the New chat scaffold in the Vite preview and native Tauri window, including file drop, keyboard submit, dialog focus, and first-send docking. Follow the testing skill when adding a runner.
 
 ## Deployment
 
