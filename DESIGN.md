@@ -73,6 +73,7 @@ Installed today:
 - **Avatar** ([avatar.tsx](packages/ui/src/components/avatar.tsx)), **Tooltip** ([tooltip.tsx](packages/ui/src/components/tooltip.tsx)), **Kbd** ([kbd.tsx](packages/ui/src/components/kbd.tsx)).
 - **Sidebar** ([sidebar.tsx](packages/ui/src/components/sidebar.tsx)) with its dependencies **Sheet**, **Separator**, **Input**, **Skeleton** and the `use-mobile` hook ([packages/ui/src/hooks](packages/ui/src/hooks)). It owns the collapsed state and the `⌘B` shortcut. Deliberate edits from upstream: redundant hook dependencies removed and a `biome-ignore` on its cookie write (for Biome), plus `300ms ease-in-out` GPU-composited `transform`/`opacity` + subtle floating-card scale transitions with `motion-reduce:transition-none` replacing the default `200ms ease-linear` `left` slide.
 - **Collapsible** ([collapsible.tsx](packages/ui/src/components/collapsible.tsx)), unedited. The trigger carries `data-open` / `data-closed`; the panel exposes `--collapsible-panel-height` and `data-starting-style` / `data-ending-style` for height transitions.
+- **DropdownMenu** ([dropdown-menu.tsx](packages/ui/src/components/dropdown-menu.tsx)). Deliberate edits from upstream: removed `animate-none!` and the translucent `bg-popover/70` backdrop in favor of solid `bg-popover` `rounded-xl` / `rounded-lg` concentric corners matching the floating sidebar, proper `data-highlighted` hover styles, and `200ms ease-in-out` `data-starting-style` / `data-ending-style` transitions (`opacity`, `scale`, `translate`) with `motion-reduce:transition-none`.
 
 ## Sidebar
 
@@ -92,7 +93,8 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 ## Window chrome
 
 - macOS uses the overlay titlebar (`titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition { x: 16, y: 24 }` in `tauri.conf.json`). The traffic lights sit centered on the 40px (`h-10`) topbar, which uses `bg-background` with no bottom border so it reads as part of the app surface.
-- [app-topbar.tsx](apps/desktop/src/components/app-topbar.tsx): left cluster after a `pl-20` gap for the traffic lights (logo mark, sidebar toggle `⌘B`, back `⌘[` and forward `⌘]`), empty center, right cluster (search `⌘K`, GitHub avatar from `gh`). The header carries `data-tauri-drag-region="deep"`: empty space drags the window and double-click zooms it, while buttons stay clickable.
+- [app-topbar.tsx](apps/desktop/src/components/app-topbar.tsx): left cluster after a `pl-20` gap for the traffic lights (logo mark, sidebar toggle `⌘B`, back `⌘[` and forward `⌘]`), empty center, right cluster (search `⌘K`, GitHub avatar dropdown from `gh`). The header carries `data-tauri-drag-region="deep"`: empty space drags the window and double-click zooms it, while buttons stay clickable.
+- [github-avatar.tsx](apps/desktop/src/components/github-avatar.tsx) (parts in [components/account-menu](apps/desktop/src/components/account-menu)): opens a shadcn `DropdownMenu` with a static profile header, `View account` (opens the GitHub profile), multi-account switcher (`gh auth switch`), `Add account` / `Sign in with gh` (or `Install GitHub CLI` when `gh` is missing), and a compact segmented `Theme` pill (`Light`, `Dark`, `System`).
 - Topbar icons are `ghost` `icon-sm` buttons in `muted-foreground`, `foreground` on hover, with a tooltip naming the action and its shortcut.
 - The logo mark is a placeholder (prompt chevron and cursor block in `currentColor`). The cat stays out of the topbar.
 - The sidebar starts below the topbar, so the topbar spans the whole window.

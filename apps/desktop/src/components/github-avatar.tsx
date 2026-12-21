@@ -1,72 +1,146 @@
-import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/components/avatar"
 import { Button } from "@repo/ui/components/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@repo/ui/components/dropdown-menu"
 import { Skeleton } from "@repo/ui/components/skeleton"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@repo/ui/components/tooltip"
-import { UserRound } from "lucide-react"
+import {
+  ArrowUpRight,
+  CircleAlert,
+  LoaderCircle,
+  UserPlus,
+  UserRound,
+} from "lucide-react"
 
+import { useState } from "react"
+
+import { AccountAvatar } from "@/components/account-menu/account-avatar"
+import { AccountHeader } from "@/components/account-menu/account-header"
+import { AccountList } from "@/components/account-menu/account-list"
+import { SignedOutSection } from "@/components/account-menu/signed-out-section"
+import { ThemeOptions } from "@/components/account-menu/theme-options"
 import { useGithubUser } from "@/hooks/use-github-user"
 import { openGithubProfile } from "@/lib/github"
 
 /**
- * The GitHub account the `gh` CLI is signed in to. Opens the profile on
- * click, and falls back to a neutral icon when nobody is signed in.
+ * The topbar account menu: the `gh` account (profile, switching, adding one,
+ * or signing in) and the light, dark or system appearance.
  */
 export function GithubAvatar() {
-  const { user, isLoading } = useGithubUser()
-
-  if (isLoading) {
-    return (
-      <div className="flex size-8 items-center justify-center">
-        <Skeleton className="size-6 rounded-full" />
-        <span className="sr-only">Loading GitHub account</span>
-      </div>
-    )
-  }
-
-  const tooltip = user
-    ? user.name
-      ? `${user.name} · @${user.login}`
-      : `@${user.login}`
-    : "Not signed in to GitHub. Run gh auth login."
+  const [menuOpen, setMenuOpen] = useState(false)
+  const {
+    state,
+    isRefreshing,
+    switchingTo,
+    error,
+    refresh,
+    switchAccount,
+    signIn,
+  } = useGithubUser()
+  const activeUser = state?.activeUser ?? null
+  const label = activeUser
+    ? `@${activeUser.login}`
+    : "GitHub account and appearance"
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={
-              user ? `Open GitHub profile of @${user.login}` : tooltip
-            }
-            onClick={
-              user
-                ? () => {
-                    void openGithubProfile(user.login)
-                  }
-                : undefined
-            }
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+      <Tooltip open={menuOpen ? false : undefined}>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`${label}: open account menu`}
+                />
+              }
+            />
+          }
+        >
+          {state ? (
+            <AccountAvatar account={activeUser} />
+          ) : (
+            <Skeleton className="size-6 rounded-full" />
+          )}
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="end">
+          {label}
+        </TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" sideOffset={8} className="w-60">
+        {state === null ? (
+          <div className="flex items-center gap-2 px-2 py-2 text-sm text-muted-foreground">
+            <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
+            Checking gh…
+          </div>
+        ) : activeUser ? (
+          <>
+            <AccountHeader account={activeUser} />
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                void openGithubProfile(activeUser.login)
+              }}
+            >
+              <UserRound />
+              View account
+              <ArrowUpRight className="ml-auto text-muted-foreground" />
+            </DropdownMenuItem>
+            {state.accounts.length > 1 ? (
+              <>
+                <DropdownMenuSeparator />
+                <AccountList
+                  accounts={state.accounts}
+                  activeLogin={activeUser.login}
+                  switchingTo={switchingTo}
+                  onSwitch={(login) => {
+                    void switchAccount(login)
+                  }}
+                />
+              </>
+            ) : null}
+            <DropdownMenuItem
+              onSelect={() => {
+                void signIn()
+              }}
+            >
+              <UserPlus />
+              Add account
+            </DropdownMenuItem>
+          </>
+        ) : (
+          <SignedOutSection
+            ghInstalled={state.ghInstalled}
+            isRefreshing={isRefreshing}
+            onSignIn={() => {
+              void signIn()
+            }}
+            onRefresh={() => {
+              void refresh()
+            }}
           />
-        }
-      >
-        <Avatar size="sm">
-          {user?.avatarUrl ? <AvatarImage src={user.avatarUrl} alt="" /> : null}
-          <AvatarFallback>
-            {user ? (
-              user.login.charAt(0).toUpperCase()
-            ) : (
-              <UserRound className="size-3.5" />
-            )}
-          </AvatarFallback>
-        </Avatar>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" align="end">
-        {tooltip}
-      </TooltipContent>
-    </Tooltip>
+        )}
+        {error ? (
+          <p
+            role="alert"
+            className="flex items-start gap-2 px-2 py-1.5 text-xs text-muted-foreground"
+          >
+            <CircleAlert className="mt-px size-3.5 shrink-0 text-destructive" />
+            {error}
+          </p>
+        ) : null}
+        <DropdownMenuSeparator />
+        <ThemeOptions />
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
