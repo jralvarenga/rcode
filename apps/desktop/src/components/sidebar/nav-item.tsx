@@ -33,13 +33,13 @@ export function NavItem({
         aria-current={isActive ? "page" : undefined}
         onClick={() => push(path)}
         className={cn(
-          "group/nav-item transition-colors duration-100 motion-reduce:transition-none",
+          "group/nav-item rounded-lg transition-colors duration-100 hover:bg-sidebar-accent/60 motion-reduce:transition-none data-active:bg-sidebar-accent data-active:hover:bg-sidebar-accent",
           iconClassName
             ? "text-sidebar-foreground/85"
             : cn(
                 "hover:[&_svg]:text-sidebar-accent-foreground data-active:[&_svg]:text-sidebar-accent-foreground",
                 quiet
-                  ? "text-sidebar-foreground/60 [&_svg]:text-sidebar-foreground/50"
+                  ? "text-sidebar-foreground/70 [&_svg]:text-sidebar-foreground/55"
                   : "text-sidebar-foreground/85 [&_svg]:text-sidebar-foreground/60"
               )
         )}

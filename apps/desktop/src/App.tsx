@@ -4,6 +4,7 @@ import { type CSSProperties, useEffect } from "react"
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppTopbar } from "@/components/app-topbar"
 import { RouteView } from "@/components/route-view"
+import { TopbarNav } from "@/components/topbar-nav"
 import { NavigationHistoryProvider } from "@/contexts/navigation-history"
 
 export function App() {
@@ -25,16 +26,15 @@ export function App() {
   return (
     <NavigationHistoryProvider>
       <SidebarProvider
-        className="h-svh flex-col overflow-hidden"
+        className="h-svh overflow-hidden"
         style={{ "--sidebar-width": "15rem" } as CSSProperties}
       >
-        <AppTopbar />
-        <div className="flex min-h-0 flex-1">
-          <AppSidebar />
-          <SidebarInset className="min-w-0 overflow-hidden">
-            <RouteView />
-          </SidebarInset>
-        </div>
+        <TopbarNav />
+        <AppSidebar />
+        <SidebarInset className="z-20 min-w-0 overflow-hidden border-sidebar-border transition-[border-color] duration-300 ease-panel motion-reduce:transition-none md:border-l md:peer-data-[state=collapsed]:border-transparent">
+          <AppTopbar />
+          <RouteView />
+        </SidebarInset>
       </SidebarProvider>
     </NavigationHistoryProvider>
   )

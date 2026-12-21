@@ -5,7 +5,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarMenu,
-  SidebarSeparator,
 } from "@repo/ui/components/sidebar"
 import { BookOpen, Folders, GitPullRequest, Plus, Settings } from "lucide-react"
 
@@ -31,18 +30,18 @@ const projects: Project[] = []
 const chats: Chat[] = []
 
 /**
- * Floating project sidebar (FR-PR-1): primary navigation, projects with their
- * recent chats, standalone chats, and settings pinned to the bottom. It floats
- * below the topbar so the topbar spans the whole window.
+ * Full-height project sidebar (FR-PR-1): primary navigation, projects with
+ * their recent chats, standalone chats, and settings pinned to the bottom.
+ * It has no surface of its own; the window's vibrancy (or the body's
+ * `bg-sidebar` in a browser) shows through, and the opaque workspace beside
+ * it draws the divider.
  */
 export function AppSidebar() {
   return (
-    <Sidebar
-      variant="floating"
-      className="top-10 h-auto [&>[data-slot=sidebar-inner][data-sidebar=sidebar]]:rounded-xl"
-    >
-      <SidebarContent className="gap-1 pt-1">
-        <SidebarGroup>
+    <Sidebar className="group-data-[side=left]:border-r-0 [&>[data-slot=sidebar-inner]]:bg-transparent">
+      <div data-tauri-drag-region className="h-10 shrink-0" />
+      <SidebarContent className="gap-0 mask-b-from-[calc(100%-1.5rem)] pt-1 pb-4">
+        <SidebarGroup className="pb-1">
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
               {primaryNav.map(({ route, icon, iconClassName }) => (
@@ -60,7 +59,6 @@ export function AppSidebar() {
         <ProjectsSection projects={projects} />
         <ChatsSection chats={chats} />
       </SidebarContent>
-      <SidebarSeparator className="mx-3 data-horizontal:w-auto" />
       <SidebarFooter>
         <SidebarMenu>
           <NavItem

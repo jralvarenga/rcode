@@ -37,7 +37,11 @@ All colors are semantic tokens defined as `oklch` CSS variables in `globals.css`
 | `border` / `input`                                    | `oklch(0.922 0 0)`                                      | `oklch(1 0 0 / 10%)` / `oklch(1 0 0 / 15%)`                          | Hairline dividers and input outlines       |
 | `ring`                                                | `oklch(0.708 0 0)`                                      | `oklch(0.556 0 0)`                                                   | Focus rings                                |
 | `chart-1`…`chart-5`                                   | grey ramp `0.87` → `0.269`                              | same                                                                 | Usage and cost charts                      |
-| `sidebar-*`                                           | sidebar variants of the above                           | `sidebar-primary` is blue `oklch(0.488 0.243 264.376)`               | Project sidebar                            |
+| `sidebar` (browser fallback)                          | `oklch(0.965 0 0)`                                      | `oklch(0.205 0 0)`                                                   | Window surface behind the sidebar          |
+| `sidebar` (macOS Tauri, `[data-tauri]`)               | `oklch(1 0 0 / 18%)`                                    | `oklch(0.145 0 0 / 25%)`                                             | Tint over the native vibrancy              |
+| `sidebar-accent`                                      | `oklch(0.145 0 0 / 7%)`                                 | `oklch(1 0 0 / 9%)`                                                  | Frosted active pill (hover at 60% of it)   |
+| `sidebar-border`                                      | `oklch(0.145 0 0 / 10%)`                                | `oklch(1 0 0 / 10%)`                                                 | Sidebar/workspace divider                  |
+| other `sidebar-*`                                     | sidebar variants of the above                           | `sidebar-primary` is blue `oklch(0.488 0.243 264.376)`               | Project sidebar                            |
 | `nav-new-chat`, `nav-projects`, `nav-docs`, `nav-prs` | warm amber, azure, emerald, violet (`oklch` ~0.54–0.62) | lighter warm amber, sky, mint-emerald, lavender (`oklch` ~0.72–0.76) | Primary sidebar nav icons                  |
 
 Rules:
@@ -46,6 +50,7 @@ Rules:
 - Success uses `primary` unless the design needs a separate color.
 - Never use color alone for status: pair it with an icon, a label or the mascot's state, so agent status (running, waiting for approval, failed, done) reads in grayscale.
 - Borders stay hairline (`border`); no heavy borders unless a design needs them.
+- Sidebar accent and border tokens are translucent so the same values read over native vibrancy, whatever the wallpaper, and over the opaque browser fallback.
 - No gradient-heavy palettes.
 - Agent brand marks are the only artwork allowed to keep their own colors. Monochrome marks render through a CSS mask in `currentColor`.
 
@@ -61,7 +66,7 @@ Rules:
 
 - Tailwind's default 4px spacing scale. Radius base `--radius: 0.625rem`, with `sm`/`md`/`lg`/`xl`… derived from it in `@theme inline`.
 - One master layout for the desktop window: a project sidebar (projects and their recent chats, FR-PR-1) plus a main workspace that holds chat, file tree + editor, diff and terminal panels (FR-PR-3). Page-specific layouts are exceptions to this layout, not new layouts.
-- This is a desktop-first product. Design for the default window size first (800×600 minimum, set in `tauri.conf.json`), then larger windows. Panels resize instead of wrapping.
+- This is a desktop-first product. The window opens at 1292×788 and can shrink to 800×600 (`width`/`height` and `minWidth`/`minHeight` in `tauri.conf.json`). Design for the default size first, check the minimum, then larger windows. Panels resize instead of wrapping.
 - Use flex first, grid second. No horizontal scrolling except inside code, diff and terminal views.
 
 ## Components
@@ -72,9 +77,9 @@ Installed today:
 
 - **Button** ([button.tsx](packages/ui/src/components/button.tsx)): variants `default`, `outline`, `secondary`, `ghost`, `destructive`, `link`; sizes `default`, `xs`, `sm`, `lg`, `icon`, `icon-xs`, `icon-sm`, `icon-lg`.
 - **Avatar** ([avatar.tsx](packages/ui/src/components/avatar.tsx)), **Tooltip** ([tooltip.tsx](packages/ui/src/components/tooltip.tsx)), **Kbd** ([kbd.tsx](packages/ui/src/components/kbd.tsx)).
-- **Sidebar** ([sidebar.tsx](packages/ui/src/components/sidebar.tsx)) with its dependencies **Sheet**, **Separator**, **Input**, **Skeleton** and the `use-mobile` hook ([packages/ui/src/hooks](packages/ui/src/hooks)). It owns the collapsed state and the `⌘B` shortcut. Deliberate edits from upstream: redundant hook dependencies removed and a `biome-ignore` on its cookie write (for Biome), plus `300ms ease-in-out` GPU-composited `transform`/`opacity` + subtle floating-card scale transitions with `motion-reduce:transition-none` replacing the default `200ms ease-linear` `left` slide.
+- **Sidebar** ([sidebar.tsx](packages/ui/src/components/sidebar.tsx)) with its dependencies **Sheet**, **Separator**, **Input**, **Skeleton** and the `use-mobile` hook ([packages/ui/src/hooks](packages/ui/src/hooks)). It owns the collapsed state and the `⌘B` shortcut. Deliberate edits from upstream: redundant hook dependencies removed and a `biome-ignore` on its cookie write (for Biome), plus `300ms` GPU-composited `translate`/`opacity` (and a subtle floating-card scale) with `motion-reduce:transition-none` replacing the default `200ms ease-linear` `left` slide. The gap's `width` and the container's slide both use `ease-panel` so the workspace edge and the sidebar move in lockstep.
 - **Collapsible** ([collapsible.tsx](packages/ui/src/components/collapsible.tsx)), unedited. The trigger carries `data-open` / `data-closed`; the panel exposes `--collapsible-panel-height` and `data-starting-style` / `data-ending-style` for height transitions.
-- **DropdownMenu** ([dropdown-menu.tsx](packages/ui/src/components/dropdown-menu.tsx)). Deliberate edits from upstream: removed `animate-none!`, kept the translucent `bg-popover/70` `backdrop-blur-xl` surface, used `rounded-xl` / `rounded-lg` concentric corners matching the floating sidebar, proper `data-highlighted` hover styles, and `200ms ease-in-out` `data-starting-style` / `data-ending-style` transitions (`opacity`, `scale`, `translate`) with `motion-reduce:transition-none`.
+- **DropdownMenu** ([dropdown-menu.tsx](packages/ui/src/components/dropdown-menu.tsx)). Deliberate edits from upstream: removed `animate-none!`, kept the translucent `bg-popover/70` `backdrop-blur-xl` surface, used `rounded-xl` / `rounded-lg` concentric corners matching the `rounded-lg` sidebar rows, proper `data-highlighted` hover styles, and `200ms ease-in-out` `data-starting-style` / `data-ending-style` transitions (`opacity`, `scale`, `translate`) with `motion-reduce:transition-none`.
 - **Input** ([input.tsx](packages/ui/src/components/input.tsx)) uses a focus-visible border and ring. **Textarea** ([textarea.tsx](packages/ui/src/components/textarea.tsx)) uses the caret as its focus cue. Invalid state still uses the destructive ring.
 - **Popover** ([popover.tsx](packages/ui/src/components/popover.tsx)). Deliberate edits from upstream: translucent `bg-popover/70` `backdrop-blur-xl`, `max-h-(--available-height)` with overflow scrolling, and the same `200ms` starting/ending style transitions as DropdownMenu.
 - **Chat:** [Input Group](packages/ui/src/components/input-group.tsx), [Textarea](packages/ui/src/components/textarea.tsx), [Attachment](packages/ui/src/components/attachment.tsx), [Dialog](packages/ui/src/components/dialog.tsx), [Message](packages/ui/src/components/message.tsx), and [Bubble](packages/ui/src/components/bubble.tsx). Prompt Input and Suggestion follow shadcn’s documented compositions. Input Group has targeted Biome suppressions for the upstream group roles and the addon’s click-to-focus behavior. Deliberate edit: focusing the inner control does not draw a ring or change the group border.
@@ -90,27 +95,30 @@ Installed today:
 
 ## Sidebar
 
-The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.tsx), parts in [components/sidebar](apps/desktop/src/components/sidebar)) is the shadcn `Sidebar` with `variant="floating"`, styled from the consumer so the installed component stays as shipped.
+The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.tsx), parts in [components/sidebar](apps/desktop/src/components/sidebar)) is the shadcn `Sidebar` (`variant="sidebar"`, `collapsible="offcanvas"`), styled from the consumer.
 
-- **Placement:** a card floating below the topbar (`top-10 h-auto`), inset 8px (the container's `p-2`) from the topbar, the left edge and the bottom edge. `--sidebar-width` is `15rem` (set on `SidebarProvider` in `App.tsx`), so the card is 224px wide and leaves room for the workspace at 800×600.
-- **Surface:** `bg-sidebar`, `rounded-xl`, a `ring-sidebar-border` hairline and `shadow-sm`. In dark mode the card is a step lighter than `bg-background`; in light mode the hairline and shadow carry the edge.
-- **Order:** primary navigation with no header (New chat, Projects, Docs, Pull requests), then the **Projects** and **Chats** sections, then a hairline `SidebarSeparator` and **Settings** pinned to the bottom.
-- **Rows:** 32px (`h-8`) `SidebarMenuButton`s, `text-sm`, 16px Lucide icons. Primary nav icons are painted with semantic `nav-*` tokens (`nav-new-chat` amber, `nav-projects` blue, `nav-docs` emerald, `nav-prs` violet) at 85% opacity, rising to 100% on hover/active; secondary rows keep monochrome icons (`sidebar-foreground` at 60%, or 50% for quiet action rows like "New project"). The active row gets the `bg-sidebar-accent` pill, `font-medium` and `aria-current="page"`.
-- **Sections:** each is a `Collapsible` rendered as a `SidebarGroup`, open by default. The header is the trigger: muted `text-sm`, brightening on hover, with a small chevron that turns 90° when open. The panel animates its height and opacity over `250ms ease-in-out`; `motion-reduce` makes it instant.
+- **Placement:** full height, edge to edge, from behind the traffic lights to the bottom of the window. `--sidebar-width` is `15rem` (240px, set on `SidebarProvider` in `App.tsx`), which leaves room for the workspace at 800×600. A 40px empty drag strip (`data-tauri-drag-region`) tops it, under the traffic lights and the topbar nav cluster.
+- **Surface:** the sidebar has no surface of its own (`sidebar-inner` is `bg-transparent`, the container's own `border-r` is off). The body paints `bg-sidebar`: in Tauri that token is a faint tint over the window's native `sidebar` vibrancy, in a browser it's an opaque grey so `dev:web` stays readable. The opaque `bg-background` workspace (`SidebarInset`, `z-20`) sits beside it and draws the divider as its own `border-l border-sidebar-border`.
+- **Order:** primary navigation with no header (New chat, Projects, Docs, Pull requests), then the **Projects** and **Chats** sections, then **Settings** pinned to the bottom (no divider above the footer).
+- **Rows:** 32px (`h-8`) `SidebarMenuButton`s, `rounded-lg`, `text-sm`, 16px Lucide icons. Primary nav icons are painted with semantic `nav-*` tokens (`nav-new-chat` amber, `nav-projects` blue, `nav-docs` emerald, `nav-prs` violet) at 85% opacity, rising to 100% on hover/active; secondary rows keep monochrome icons (`sidebar-foreground` at 60%, or 55% for quiet action rows like "New project"). Hover shows a softer frosted pill (`bg-sidebar-accent/60`); the active row gets the full `bg-sidebar-accent` pill, `font-medium` and `aria-current="page"`.
+- **Legibility:** quiet text (section headers, "New project", "No chats yet") is `sidebar-foreground` at 70% and chat timestamps at 65%. Contrast over real vibrancy is untuned; see Open questions.
+- **Sections:** each is a `Collapsible` rendered as a `SidebarGroup`, open by default. The header is the trigger: muted `text-sm`, brightening on hover. Its chevron is hidden while the section is open and shows on hover, on keyboard focus, and whenever the section is closed; it turns 90° when open. The panel animates its height and opacity, and the chevron its `rotate`, over `250ms ease-panel`; `motion-reduce` makes both instant.
+- **Overflow:** `SidebarContent` scrolls without a scrollbar and fades its bottom 24px (`mask-b-from-[calc(100%-1.5rem)]`) above the footer; `pb-4` lets the last row scroll clear of the fade.
 - **Projects** (FR-PR-1, Berd-style): a project row (`Box` icon and name) with its recent chats nested below. When there are no projects, a quiet "New project" row takes their place.
 - **Chats:** standalone chats. When there are none, a quiet "No chats yet" line takes their place.
 - **Chat rows:** no icon, indented (`pl-8`) so the title lines up with icon-row labels. The title truncates and uses `font-medium` when active. The relative timestamp (`12h`, `3d`) sits on the right in muted `font-mono text-xs tabular-nums` and refreshes while idle.
 - **Navigation:** every row pushes its path to the navigation history context, so the active pill and the topbar's back (`⌘[`) and forward (`⌘]`) stay in step.
-- `SidebarSeparator` gets `data-horizontal:w-auto` because `Separator`'s `data-horizontal:w-full` otherwise outranks its `w-auto` and the line overflows its margins.
 
 ## Window chrome
 
-- macOS uses the overlay titlebar (`titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition { x: 16, y: 24 }` in `tauri.conf.json`). The traffic lights sit centered on the 40px (`h-10`) topbar, which uses `bg-background` with no bottom border so it reads as part of the app surface.
-- [app-topbar.tsx](apps/desktop/src/components/app-topbar.tsx): left cluster after a `pl-20` gap for the traffic lights (logo mark, sidebar toggle `⌘B`, back `⌘[` and forward `⌘]`), empty center, right cluster (disabled search placeholder, GitHub avatar dropdown from `gh`). The header and center spacer are drag regions: empty space drags the window and double-click zooms it, while buttons and popups stay interactive.
+- macOS uses the overlay titlebar (`titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition { x: 16, y: 24 }` in `tauri.conf.json`). The traffic lights sit centered on the 40px (`h-10`) top row.
+- **Vibrancy (macOS only):** `tauri.macos.conf.json` makes the window `transparent` with `windowEffects: ["sidebar"]` (`followsWindowActiveState`, so it goes flat when the window is inactive), which needs `app.macOSPrivateApi` and tauri's `macos-private-api` feature. Other platforms keep an opaque window. Everything outside the opaque workspace shows the native material. `main.tsx` sets `data-tauri` on `<html>` only for the macOS app, so the tint does not apply where there is no vibrancy. [theme-provider.tsx](apps/desktop/src/components/theme-provider.tsx) calls `getCurrentWindow().setTheme()` (`null` for `system`, and waits for that reset before reading the system theme) so the material switches with the app theme.
+- [topbar-nav.tsx](apps/desktop/src/components/topbar-nav.tsx): the left cluster (logo mark, sidebar toggle `⌘B`, back `⌘[` and forward `⌘]`). It is `fixed` at `z-30` above both panes, so it holds still while the sidebar collapses. It uses a `pl-20` gap only on macOS desktop (Tauri) to clear the traffic lights; on web (and non-macOS) it uses `pl-4` so the logo aligns with the sidebar icons below it.
+- [app-topbar.tsx](apps/desktop/src/components/app-topbar.tsx): the workspace header, with no bottom border, and the right cluster (disabled search placeholder, GitHub avatar dropdown from `gh`). The header, the nav cluster and the sidebar's top strip are drag regions: empty space drags the window and double-click zooms it, while buttons and popups stay interactive.
 - [github-avatar.tsx](apps/desktop/src/components/github-avatar.tsx) (parts in [components/account-menu](apps/desktop/src/components/account-menu)): opens a shadcn `DropdownMenu` with a static profile header, `View account` (opens the GitHub profile), multi-account switcher (`gh auth switch`), `Add account` / `Sign in with gh` (or `Install GitHub CLI` when `gh` is unavailable), and a keyboard-navigable `Theme` radio group (`Light`, `Dark`, `System`).
 - Topbar icons are `ghost` `icon-sm` buttons in `muted-foreground`, `foreground` on hover, with a tooltip naming the action and its shortcut.
 - The logo mark is a placeholder (prompt chevron and cursor block in `currentColor`). The cat stays out of the topbar.
-- The sidebar starts below the topbar, so the topbar spans the whole window.
+- There is no single topbar strip: the sidebar's top strip and the workspace header share the 40px row, split by the same divider as the panes below.
 
 Custom components the spec calls for (to be built on shadcn primitives): the cat mascot, agent status badge, tool-call card, permission prompt, task board card, diff hunk with accept/reject, and the ⌘K palette (shadcn `command`).
 
@@ -131,6 +139,8 @@ Product-specific states:
 - Motion is functional and quiet. `tw-animate-css` provides the enter, exit and spinner utilities.
 - Streaming text and status changes animate subtly. Nothing loops except an active working state.
 - Theme switching turns transitions off for the moment of the swap (`disableTransitionOnChange` in the theme provider).
+- Panel motion uses one curve, `ease-panel` (`cubic-bezier(0.32, 0.72, 0, 1)`, defined in `@theme inline`), which is fast out and long settle like macOS split views.
+- Sidebar collapse (`⌘B`): over `300ms ease-panel`, the sidebar gap's `width` shrinks, the workspace grows, and the fixed-width (240px) sidebar slides out and fades. Its content never reflows. The workspace sits above the sidebar, so any sub-pixel drift hides under its opaque edge, and what's left of its edge is always the same vibrancy. The divider is the workspace's `border-l`, so it tracks the edge exactly and fades to transparent as the sidebar collapses.
 - Respect `prefers-reduced-motion`: the mascot holds a still frame and transitions become instant.
 - The first send on New chat uses a View Transition to dock the composer. Unsupported browsers and reduced motion skip it and change layout instantly.
 
@@ -147,5 +157,5 @@ Product-specific states:
 - **Missing tokens:** `success` and `warning` need defining, for light and dark.
 - **Monospace font:** which one to load (for example Geist Mono, to match Geist).
 - **Mascot:** the art, the sprite size and grid, the palette, and how many animation frames each state gets.
-- **Sidebar color:** `sidebar-primary` in dark mode is a blue left over from the template; does it stay? In light mode `sidebar-accent` (`0.97`) is barely darker than `sidebar` (`0.985`), so the active pill leans on `font-medium` to read.
+- **Sidebar color:** `sidebar-primary` in dark mode is a blue left over from the template; does it stay? The vibrancy tints (`[data-tauri]` `--sidebar`) are first guesses and need tuning against real wallpapers.
 - **Density:** the default sizes for chat text versus metadata in dense views like the task board.
