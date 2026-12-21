@@ -9,10 +9,13 @@ fn greet(name: &str) -> String {
 /// Returns the github.com accounts of `gh` and the active one. Runs off the
 /// main thread because it spawns `gh`, which can wait on the network.
 #[tauri::command]
-async fn github_state() -> gh::GithubState {
+async fn github_state() -> Result<gh::GithubState, String> {
     tauri::async_runtime::spawn_blocking(gh::current_state)
         .await
-        .unwrap_or_default()
+        .map_err(|error| {
+            eprintln!("GitHub account state task failed: {error}");
+            "Couldn't check GitHub accounts.".into()
+        })
 }
 
 /// Makes `login` the active `gh` account and returns the refreshed state.

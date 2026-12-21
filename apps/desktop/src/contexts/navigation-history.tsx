@@ -79,7 +79,22 @@ export function NavigationHistoryProvider({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) {
+      if (
+        event.defaultPrevented ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        (event.key !== "[" && event.key !== "]")
+      ) {
+        return
+      }
+      const focused = document.activeElement
+      if (
+        focused?.matches("input, textarea") ||
+        (focused instanceof HTMLElement && focused.isContentEditable) ||
+        document.querySelector(
+          '[role="dialog"]:not([hidden], [data-closed], [aria-hidden="true"])'
+        )
+      ) {
         return
       }
       if (event.key === "[") {

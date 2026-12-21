@@ -36,6 +36,8 @@ import { openGithubProfile } from "@/lib/github"
  */
 export function GithubAvatar() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [tooltipOpen, setTooltipOpen] = useState(false)
+  const [linkError, setLinkError] = useState<string | null>(null)
   const {
     state,
     isRefreshing,
@@ -51,8 +53,20 @@ export function GithubAvatar() {
     : "GitHub account and appearance"
 
   return (
-    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-      <Tooltip open={menuOpen ? false : undefined}>
+    <DropdownMenu
+      open={menuOpen}
+      onOpenChange={(open) => {
+        setMenuOpen(open)
+        if (open) {
+          setTooltipOpen(false)
+          setLinkError(null)
+        }
+      }}
+    >
+      <Tooltip
+        open={!menuOpen && tooltipOpen}
+        onOpenChange={(open) => setTooltipOpen(!menuOpen && open)}
+      >
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
@@ -87,8 +101,12 @@ export function GithubAvatar() {
             <AccountHeader account={activeUser} />
             <DropdownMenuSeparator />
             <DropdownMenuItem
+              closeOnSelect={false}
               onSelect={() => {
-                void openGithubProfile(activeUser.login)
+                setLinkError(null)
+                void openGithubProfile(activeUser.login).catch(() => {
+                  setLinkError("Couldn't open your GitHub profile.")
+                })
               }}
             >
               <UserRound />
@@ -121,6 +139,7 @@ export function GithubAvatar() {
           <SignedOutSection
             ghInstalled={state.ghInstalled}
             isRefreshing={isRefreshing}
+            onLinkError={setLinkError}
             onSignIn={() => {
               void signIn()
             }}
@@ -129,13 +148,13 @@ export function GithubAvatar() {
             }}
           />
         )}
-        {error ? (
+        {linkError || error ? (
           <p
             role="alert"
             className="flex items-start gap-2 px-2 py-1.5 text-xs text-muted-foreground"
           >
             <CircleAlert className="mt-px size-3.5 shrink-0 text-destructive" />
-            {error}
+            {linkError ?? error}
           </p>
         ) : null}
         <DropdownMenuSeparator />

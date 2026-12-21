@@ -16,7 +16,7 @@ export function AppTopbar() {
 
   return (
     <header
-      data-tauri-drag-region="deep"
+      data-tauri-drag-region
       className="flex h-10 shrink-0 items-center gap-2 bg-background pr-2 pl-20 select-none"
     >
       <div className="flex items-center gap-0.5">
@@ -45,9 +45,9 @@ export function AppTopbar() {
           <ArrowRight />
         </TopbarAction>
       </div>
-      <div className="h-full flex-1" />
+      <div data-tauri-drag-region className="h-full flex-1" />
       <div className="flex items-center gap-0.5">
-        <TopbarAction label="Search" shortcut="⌘K">
+        <TopbarAction label="Search (coming soon)" disabled>
           <Search />
         </TopbarAction>
         <GithubAvatar />

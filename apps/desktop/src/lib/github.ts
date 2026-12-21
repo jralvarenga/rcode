@@ -20,26 +20,26 @@ export type GithubState = z.infer<typeof githubStateSchema>
 
 export const GH_INSTALL_URL = "https://cli.github.com"
 
-const SIGNED_OUT: GithubState = {
-  ghInstalled: true,
+const UNAVAILABLE: GithubState = {
+  ghInstalled: false,
   activeUser: null,
   accounts: [],
 }
 
 /**
  * Asks the Rust side for the github.com accounts of the `gh` CLI. Resolves to
- * a signed-out state outside Tauri, when the command fails, or when the
+ * an unavailable state outside Tauri, when the command fails, or when the
  * response doesn't match the schema.
  */
 export async function fetchGithubState(): Promise<GithubState> {
   if (!isTauri()) {
-    return SIGNED_OUT
+    return UNAVAILABLE
   }
 
   const result = await invoke<unknown>("github_state").catch(() => null)
   const parsed = githubStateSchema.safeParse(result)
 
-  return parsed.success ? parsed.data : SIGNED_OUT
+  return parsed.success ? parsed.data : UNAVAILABLE
 }
 
 /**

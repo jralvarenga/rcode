@@ -31,33 +31,52 @@ export function useGithubUser(): GithubUser {
   const [switchingTo, setSwitchingTo] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const latestRequest = useRef(0)
+  const pendingRefresh = useRef<Promise<void> | null>(null)
+  const isSwitching = useRef(false)
 
   const refresh = useCallback(async () => {
+    if (isSwitching.current) {
+      return
+    }
+    if (pendingRefresh.current) {
+      return pendingRefresh.current
+    }
     const request = ++latestRequest.current
     setIsRefreshing(true)
-    const next = await fetchGithubState()
-    if (request === latestRequest.current) {
-      setState(next)
-      setIsRefreshing(false)
-    }
+    setError(null)
+    pendingRefresh.current = fetchGithubState()
+      .then((next) => {
+        if (request === latestRequest.current) {
+          setState(next)
+          setError(null)
+        }
+      })
+      .finally(() => {
+        if (request === latestRequest.current) {
+          pendingRefresh.current = null
+          setIsRefreshing(false)
+        }
+      })
+    return pendingRefresh.current
   }, [])
 
   const switchAccount = useCallback(async (login: string) => {
-    const request = ++latestRequest.current
+    if (isSwitching.current) {
+      return
+    }
+    isSwitching.current = true
+    latestRequest.current += 1
+    pendingRefresh.current = null
+    setIsRefreshing(false)
     setSwitchingTo(login)
     setError(null)
     try {
-      const next = await switchGithubAccount(login)
-      if (request === latestRequest.current) {
-        setState(next)
-      }
+      setState(await switchGithubAccount(login))
     } catch (cause) {
       setError(messageOf(cause))
     } finally {
+      isSwitching.current = false
       setSwitchingTo(null)
-      if (request === latestRequest.current) {
-        setIsRefreshing(false)
-      }
     }
   }, [])
 

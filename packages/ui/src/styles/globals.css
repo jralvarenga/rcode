@@ -10,6 +10,47 @@
 @source "../../../components/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
 
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility scroll-fade-x {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 4px,
+    black calc(100% - 4px),
+    transparent
+  );
+}
+
+@utility shimmer {
+  @media (prefers-reduced-motion: no-preference) {
+    background: linear-gradient(
+      110deg,
+      currentColor 35%,
+      var(--muted-foreground) 50%,
+      currentColor 65%
+    );
+    background-clip: text;
+    background-size: 250% 100%;
+    -webkit-text-fill-color: transparent;
+    animation: attachment-shimmer 1.8s linear infinite;
+  }
+}
+
+@keyframes attachment-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);

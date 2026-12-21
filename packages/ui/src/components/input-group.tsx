@@ -56,9 +56,15 @@ function InputGroupAddon({
       data-slot="input-group-addon"
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
+      {...props}
       onClick={(e) => {
-        const target = e.target as HTMLElement
-        if (target.closest("button")) {
+        props.onClick?.(e)
+        const target = e.target
+        if (
+          e.defaultPrevented ||
+          !(target instanceof Element) ||
+          target.closest("button")
+        ) {
           return
         }
         // Popups render in place, so clicks inside one opened from this
@@ -67,9 +73,12 @@ function InputGroupAddon({
         if (popup && e.currentTarget.contains(popup)) {
           return
         }
-        e.currentTarget.parentElement?.querySelector("input")?.focus()
+        e.currentTarget.parentElement
+          ?.querySelector<HTMLElement>(
+            ":scope > [data-slot=input-group-control]"
+          )
+          ?.focus()
       }}
-      {...props}
     />
   )
 }

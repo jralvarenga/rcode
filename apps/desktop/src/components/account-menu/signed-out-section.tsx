@@ -12,6 +12,7 @@ import { GH_INSTALL_URL, openExternal } from "@/lib/github"
 interface Props {
   ghInstalled: boolean
   isRefreshing: boolean
+  onLinkError: (message: string | null) => void
   onSignIn: () => void
   onRefresh: () => void
 }
@@ -23,6 +24,7 @@ interface Props {
 export function SignedOutSection({
   ghInstalled,
   isRefreshing,
+  onLinkError,
   onSignIn,
   onRefresh,
 }: Props) {
@@ -51,7 +53,15 @@ export function SignedOutSection({
           Sign in with gh
         </DropdownMenuItem>
       ) : (
-        <DropdownMenuItem onSelect={() => openExternal(GH_INSTALL_URL)}>
+        <DropdownMenuItem
+          closeOnSelect={false}
+          onSelect={() => {
+            onLinkError(null)
+            void openExternal(GH_INSTALL_URL).catch(() => {
+              onLinkError("Couldn't open the GitHub CLI website.")
+            })
+          }}
+        >
           <Download />
           Install GitHub CLI
         </DropdownMenuItem>

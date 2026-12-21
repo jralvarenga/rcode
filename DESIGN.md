@@ -75,13 +75,13 @@ Installed today:
 - **Sidebar** ([sidebar.tsx](packages/ui/src/components/sidebar.tsx)) with its dependencies **Sheet**, **Separator**, **Input**, **Skeleton** and the `use-mobile` hook ([packages/ui/src/hooks](packages/ui/src/hooks)). It owns the collapsed state and the `⌘B` shortcut. Deliberate edits from upstream: redundant hook dependencies removed and a `biome-ignore` on its cookie write (for Biome), plus `300ms ease-in-out` GPU-composited `transform`/`opacity` + subtle floating-card scale transitions with `motion-reduce:transition-none` replacing the default `200ms ease-linear` `left` slide.
 - **Collapsible** ([collapsible.tsx](packages/ui/src/components/collapsible.tsx)), unedited. The trigger carries `data-open` / `data-closed`; the panel exposes `--collapsible-panel-height` and `data-starting-style` / `data-ending-style` for height transitions.
 - **DropdownMenu** ([dropdown-menu.tsx](packages/ui/src/components/dropdown-menu.tsx)). Deliberate edits from upstream: removed `animate-none!`, kept the translucent `bg-popover/70` `backdrop-blur-xl` surface, used `rounded-xl` / `rounded-lg` concentric corners matching the floating sidebar, proper `data-highlighted` hover styles, and `200ms ease-in-out` `data-starting-style` / `data-ending-style` transitions (`opacity`, `scale`, `translate`) with `motion-reduce:transition-none`.
-- **Input** ([input.tsx](packages/ui/src/components/input.tsx)) and **Textarea** ([textarea.tsx](packages/ui/src/components/textarea.tsx)). Deliberate edits from upstream: no focus ring or focus border change. Invalid state still uses the destructive ring.
+- **Input** ([input.tsx](packages/ui/src/components/input.tsx)) uses a focus-visible border and ring. **Textarea** ([textarea.tsx](packages/ui/src/components/textarea.tsx)) uses the caret as its focus cue. Invalid state still uses the destructive ring.
 - **Popover** ([popover.tsx](packages/ui/src/components/popover.tsx)). Deliberate edits from upstream: translucent `bg-popover/70` `backdrop-blur-xl`, `max-h-(--available-height)` with overflow scrolling, and the same `200ms` starting/ending style transitions as DropdownMenu.
 - **Chat:** [Input Group](packages/ui/src/components/input-group.tsx), [Textarea](packages/ui/src/components/textarea.tsx), [Attachment](packages/ui/src/components/attachment.tsx), [Dialog](packages/ui/src/components/dialog.tsx), [Message](packages/ui/src/components/message.tsx), and [Bubble](packages/ui/src/components/bubble.tsx). Prompt Input and Suggestion follow shadcn’s documented compositions. Input Group has targeted Biome suppressions for the upstream group roles and the addon’s click-to-focus behavior. Deliberate edit: focusing the inner control does not draw a ring or change the group border.
 
 ## New chat
 
-- [New chat](apps/desktop/src/pages/new-chat-page.tsx) centers a 640px-wide column slightly above the workspace midpoint. Quiet project, monospaced branch, and machine controls sit above the composer. The [branch picker](apps/desktop/src/components/chat/branch-picker.tsx) opens a translucent searchable popover with a fixed-row virtualized list for repositories with thousands of branches, match highlighting, one-click branch name copy, and inline branch creation. Starter prompts below it send on click. This screen has no headline or mascot.
+- [New chat](apps/desktop/src/pages/new-chat-page.tsx) centers a 640px-wide column slightly above the workspace midpoint. Quiet project, monospaced branch, and machine controls sit above the composer. The [branch picker](apps/desktop/src/components/chat/branch-picker.tsx) opens a translucent searchable popover with a fixed-row virtualized list for repositories with thousands of branches, match highlighting, a footer action to copy the highlighted branch, and inline branch creation. Starter prompts below it send on click without consuming the draft. This screen has no headline or mascot.
 - The [composer](apps/desktop/src/components/chat/prompt-composer.tsx) uses a `bg-card` surface, a hairline `ring-input`, rounded corners, and a 16px textarea. Its toolbar has the attachment picker on the left and model, dictation and send controls on the right. Dictation and empty-draft voice are visibly present but unavailable.
 - The [model picker](apps/desktop/src/components/chat/model-picker.tsx) opens a three-pane popover: agent filter, searchable models, and reasoning effort. The panel stays within the available height and the model list scrolls. Favorites stay in memory for the session. `⌘1`–`⌘9` select a visible model while it is open.
 - Dropped or pasted files appear above the textarea. A file drag shows a ring and drop prompt on the composer alone. Images are 96×64 cover thumbnails, other files are compact chips, and removal appears on hover or focus. Clicking a thumbnail or chip opens a bounded preview dialog and closing returns focus to the trigger.
@@ -99,15 +99,15 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 - **Sections:** each is a `Collapsible` rendered as a `SidebarGroup`, open by default. The header is the trigger: muted `text-sm`, brightening on hover, with a small chevron that turns 90° when open. The panel animates its height and opacity over `250ms ease-in-out`; `motion-reduce` makes it instant.
 - **Projects** (FR-PR-1, Berd-style): a project row (`Box` icon and name) with its recent chats nested below. When there are no projects, a quiet "New project" row takes their place.
 - **Chats:** standalone chats. When there are none, a quiet "No chats yet" line takes their place.
-- **Chat rows:** no icon, indented (`pl-8`) so the title lines up with icon-row labels; the title truncates, and the relative timestamp (`12h`, `3d`) sits on the right in muted `font-mono text-xs tabular-nums`.
+- **Chat rows:** no icon, indented (`pl-8`) so the title lines up with icon-row labels. The title truncates and uses `font-medium` when active. The relative timestamp (`12h`, `3d`) sits on the right in muted `font-mono text-xs tabular-nums` and refreshes while idle.
 - **Navigation:** every row pushes its path to the navigation history context, so the active pill and the topbar's back (`⌘[`) and forward (`⌘]`) stay in step.
 - `SidebarSeparator` gets `data-horizontal:w-auto` because `Separator`'s `data-horizontal:w-full` otherwise outranks its `w-auto` and the line overflows its margins.
 
 ## Window chrome
 
 - macOS uses the overlay titlebar (`titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition { x: 16, y: 24 }` in `tauri.conf.json`). The traffic lights sit centered on the 40px (`h-10`) topbar, which uses `bg-background` with no bottom border so it reads as part of the app surface.
-- [app-topbar.tsx](apps/desktop/src/components/app-topbar.tsx): left cluster after a `pl-20` gap for the traffic lights (logo mark, sidebar toggle `⌘B`, back `⌘[` and forward `⌘]`), empty center, right cluster (search `⌘K`, GitHub avatar dropdown from `gh`). The header carries `data-tauri-drag-region="deep"`: empty space drags the window and double-click zooms it, while buttons stay clickable.
-- [github-avatar.tsx](apps/desktop/src/components/github-avatar.tsx) (parts in [components/account-menu](apps/desktop/src/components/account-menu)): opens a shadcn `DropdownMenu` with a static profile header, `View account` (opens the GitHub profile), multi-account switcher (`gh auth switch`), `Add account` / `Sign in with gh` (or `Install GitHub CLI` when `gh` is missing), and a compact segmented `Theme` pill (`Light`, `Dark`, `System`).
+- [app-topbar.tsx](apps/desktop/src/components/app-topbar.tsx): left cluster after a `pl-20` gap for the traffic lights (logo mark, sidebar toggle `⌘B`, back `⌘[` and forward `⌘]`), empty center, right cluster (disabled search placeholder, GitHub avatar dropdown from `gh`). The header and center spacer are drag regions: empty space drags the window and double-click zooms it, while buttons and popups stay interactive.
+- [github-avatar.tsx](apps/desktop/src/components/github-avatar.tsx) (parts in [components/account-menu](apps/desktop/src/components/account-menu)): opens a shadcn `DropdownMenu` with a static profile header, `View account` (opens the GitHub profile), multi-account switcher (`gh auth switch`), `Add account` / `Sign in with gh` (or `Install GitHub CLI` when `gh` is unavailable), and a keyboard-navigable `Theme` radio group (`Light`, `Dark`, `System`).
 - Topbar icons are `ghost` `icon-sm` buttons in `muted-foreground`, `foreground` on hover, with a tooltip naming the action and its shortcut.
 - The logo mark is a placeholder (prompt chevron and cursor block in `currentColor`). The cat stays out of the topbar.
 - The sidebar starts below the topbar, so the topbar spans the whole window.
@@ -116,7 +116,7 @@ Custom components the spec calls for (to be built on shadcn primitives): the cat
 
 ## States
 
-Every interactive component has default, hover, focus, active, disabled, loading, error and success states. The Button already shows the pattern: `focus-visible:ring-3 ring-ring/50`, `aria-invalid` turns it destructive, and `disabled` sets `opacity-50` and turns off pointer events. Inputs, textareas, and input groups skip the focus ring; the caret is the focus cue, and `aria-invalid` still draws the destructive ring.
+Every interactive component has default, hover, focus, active, disabled, loading, error and success states. The Button already shows the pattern: `focus-visible:ring-3 ring-ring/50`, `aria-invalid` turns it destructive, and `disabled` sets `opacity-50` and turns off pointer events. Standalone inputs use a focus ring; textareas and input groups use the caret.
 
 Product-specific states:
 
@@ -136,7 +136,7 @@ Product-specific states:
 
 ## Accessibility
 
-- Visible focus on every interactive element. Buttons and other controls use the `ring` token. Inputs, textareas, and input groups use the caret instead of a focus ring.
+- Visible focus on every interactive element. Buttons, standalone inputs, and other controls use the `ring` token. Textareas and input groups use the caret instead of a focus ring.
 - Full keyboard operation: shortcuts for every main action and the ⌘K palette. Single-key shortcuts, like `d` for dark mode today, never fire inside inputs or editors.
 - Status is never color-only (see Colors).
 - Light and dark themes both meet WCAG AA contrast for text. Theme follows the system by default; the user's choice is stored under the `theme` key in `localStorage`.
