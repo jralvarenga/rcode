@@ -1,10 +1,7 @@
 import { SidebarMenu } from "@repo/ui/components/sidebar"
-import { SquarePen } from "lucide-react"
 
 import { ChatRow } from "@/components/sidebar/chat-row"
-import { NavItem } from "@/components/sidebar/nav-item"
 import { SidebarSection } from "@/components/sidebar/sidebar-section"
-import { routes } from "@/lib/routes"
 import type { Chat } from "@/models/chat"
 
 interface Props {
@@ -12,22 +9,22 @@ interface Props {
 }
 
 /**
- * Standalone chats that don't belong to a project, under a "Start a chat" row.
+ * Standalone chats that don't belong to a project.
  */
 export function ChatsSection({ chats }: Props) {
   return (
     <SidebarSection label="Chats">
-      <SidebarMenu className="gap-0.5 py-0.5">
-        <NavItem
-          path={routes.newChat.path}
-          label="Start a chat"
-          icon={SquarePen}
-          quiet
-        />
-        {chats.map((chat) => (
-          <ChatRow key={chat.id} chat={chat} />
-        ))}
-      </SidebarMenu>
+      {chats.length === 0 ? (
+        <p className="px-2 py-1 text-sm text-sidebar-foreground/50">
+          No chats yet
+        </p>
+      ) : (
+        <SidebarMenu className="gap-0.5 py-0.5">
+          {chats.map((chat) => (
+            <ChatRow key={chat.id} chat={chat} />
+          ))}
+        </SidebarMenu>
+      )}
     </SidebarSection>
   )
 }

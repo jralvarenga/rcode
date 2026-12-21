@@ -5,10 +5,10 @@ export type RouteInfo = {
 }
 
 export const routes = {
-  home: {
+  newChat: {
     path: "/",
-    title: "Home",
-    description: "Everything your agents are doing, in one place.",
+    title: "New chat",
+    description: "Start a chat with any of your agents.",
   },
   projects: {
     path: "/projects",
@@ -29,11 +29,6 @@ export const routes = {
     path: "/settings",
     title: "Settings",
     description: "Agents, appearance and keyboard shortcuts.",
-  },
-  newChat: {
-    path: "/chats/new",
-    title: "New chat",
-    description: "Start a chat with any of your agents.",
   },
 } satisfies Record<string, RouteInfo>
 
@@ -70,5 +65,5 @@ export function resolveRoute(path: string): RouteInfo {
   if (path.startsWith("/chats/")) {
     return { path, title: "Chat", description: "A direct chat with an agent." }
   }
-  return routes.home
+  return routes.newChat
 }

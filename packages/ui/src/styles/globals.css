@@ -23,7 +23,7 @@
   --color-nav-prs: var(--nav-prs);
   --color-nav-docs: var(--nav-docs);
   --color-nav-projects: var(--nav-projects);
-  --color-nav-home: var(--nav-home);
+  --color-nav-new-chat: var(--nav-new-chat);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -90,7 +90,7 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  --nav-home: oklch(0.62 0.16 55);
+  --nav-new-chat: oklch(0.62 0.16 55);
   --nav-projects: oklch(0.55 0.16 250);
   --nav-docs: oklch(0.56 0.14 160);
   --nav-prs: oklch(0.54 0.18 295);
@@ -128,7 +128,7 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --nav-home: oklch(0.76 0.15 65);
+  --nav-new-chat: oklch(0.76 0.15 65);
   --nav-projects: oklch(0.72 0.15 245);
   --nav-docs: oklch(0.74 0.14 162);
   --nav-prs: oklch(0.73 0.16 295);

@@ -7,13 +7,7 @@ import {
   SidebarMenu,
   SidebarSeparator,
 } from "@repo/ui/components/sidebar"
-import {
-  BookOpen,
-  Folders,
-  GitPullRequest,
-  House,
-  Settings,
-} from "lucide-react"
+import { BookOpen, Folders, GitPullRequest, Plus, Settings } from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
 import { NavItem } from "@/components/sidebar/nav-item"
@@ -23,7 +17,7 @@ import type { Chat } from "@/models/chat"
 import type { Project } from "@/models/project"
 
 const primaryNav = [
-  { route: routes.home, icon: House, iconClassName: "text-nav-home" },
+  { route: routes.newChat, icon: Plus, iconClassName: "text-nav-new-chat" },
   { route: routes.projects, icon: Folders, iconClassName: "text-nav-projects" },
   { route: routes.docs, icon: BookOpen, iconClassName: "text-nav-docs" },
   {

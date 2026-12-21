@@ -24,21 +24,21 @@ Monospace accents support the signature; keep everything else restrained.
 
 All colors are semantic tokens defined as `oklch` CSS variables in `globals.css` (`:root` for light, `.dark` for dark) and exposed to Tailwind as `bg-*`, `text-*`, `border-*` through `@theme inline`. Never use hex values or raw Tailwind palette colors in components.
 
-| Token                                             | Light                                                   | Dark                                                                 | Purpose                                    |
-| ------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------ |
-| `background` / `foreground`                       | `oklch(1 0 0)` / `oklch(0.145 0 0)`                     | `oklch(0.145 0 0)` / `oklch(0.985 0 0)`                              | App surface and default text               |
-| `card` / `card-foreground`                        | `oklch(1 0 0)` / `oklch(0.145 0 0)`                     | `oklch(0.205 0 0)` / `oklch(0.985 0 0)`                              | Raised panels, chat cards, tool-call cards |
-| `popover` / `popover-foreground`                  | same as card                                            | same as card                                                         | Menus, palette, tooltips                   |
-| `primary` / `primary-foreground`                  | `oklch(0.205 0 0)` / `oklch(0.985 0 0)`                 | `oklch(0.922 0 0)` / `oklch(0.205 0 0)`                              | Main actions                               |
-| `secondary` / `secondary-foreground`              | `oklch(0.97 0 0)` / `oklch(0.205 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.985 0 0)`                              | Secondary actions                          |
-| `muted` / `muted-foreground`                      | `oklch(0.97 0 0)` / `oklch(0.556 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.708 0 0)`                              | Quiet surfaces, metadata, timestamps       |
-| `accent` / `accent-foreground`                    | `oklch(0.97 0 0)` / `oklch(0.205 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.985 0 0)`                              | Hover and selected rows                    |
-| `destructive`                                     | `oklch(0.577 0.245 27.325)`                             | `oklch(0.704 0.191 22.216)`                                          | Danger: errors, delete, stop agents        |
-| `border` / `input`                                | `oklch(0.922 0 0)`                                      | `oklch(1 0 0 / 10%)` / `oklch(1 0 0 / 15%)`                          | Hairline dividers and input outlines       |
-| `ring`                                            | `oklch(0.708 0 0)`                                      | `oklch(0.556 0 0)`                                                   | Focus rings                                |
-| `chart-1`…`chart-5`                               | grey ramp `0.87` → `0.269`                              | same                                                                 | Usage and cost charts                      |
-| `sidebar-*`                                       | sidebar variants of the above                           | `sidebar-primary` is blue `oklch(0.488 0.243 264.376)`               | Project sidebar                            |
-| `nav-home`, `nav-projects`, `nav-docs`, `nav-prs` | warm amber, azure, emerald, violet (`oklch` ~0.54–0.62) | lighter warm amber, sky, mint-emerald, lavender (`oklch` ~0.72–0.76) | Primary sidebar nav icons                  |
+| Token                                                 | Light                                                   | Dark                                                                 | Purpose                                    |
+| ----------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------ |
+| `background` / `foreground`                           | `oklch(1 0 0)` / `oklch(0.145 0 0)`                     | `oklch(0.145 0 0)` / `oklch(0.985 0 0)`                              | App surface and default text               |
+| `card` / `card-foreground`                            | `oklch(1 0 0)` / `oklch(0.145 0 0)`                     | `oklch(0.205 0 0)` / `oklch(0.985 0 0)`                              | Raised panels, chat cards, tool-call cards |
+| `popover` / `popover-foreground`                      | same as card                                            | same as card                                                         | Menus, palette, tooltips                   |
+| `primary` / `primary-foreground`                      | `oklch(0.205 0 0)` / `oklch(0.985 0 0)`                 | `oklch(0.922 0 0)` / `oklch(0.205 0 0)`                              | Main actions                               |
+| `secondary` / `secondary-foreground`                  | `oklch(0.97 0 0)` / `oklch(0.205 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.985 0 0)`                              | Secondary actions                          |
+| `muted` / `muted-foreground`                          | `oklch(0.97 0 0)` / `oklch(0.556 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.708 0 0)`                              | Quiet surfaces, metadata, timestamps       |
+| `accent` / `accent-foreground`                        | `oklch(0.97 0 0)` / `oklch(0.205 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.985 0 0)`                              | Hover and selected rows                    |
+| `destructive`                                         | `oklch(0.577 0.245 27.325)`                             | `oklch(0.704 0.191 22.216)`                                          | Danger: errors, delete, stop agents        |
+| `border` / `input`                                    | `oklch(0.922 0 0)`                                      | `oklch(1 0 0 / 10%)` / `oklch(1 0 0 / 15%)`                          | Hairline dividers and input outlines       |
+| `ring`                                                | `oklch(0.708 0 0)`                                      | `oklch(0.556 0 0)`                                                   | Focus rings                                |
+| `chart-1`…`chart-5`                                   | grey ramp `0.87` → `0.269`                              | same                                                                 | Usage and cost charts                      |
+| `sidebar-*`                                           | sidebar variants of the above                           | `sidebar-primary` is blue `oklch(0.488 0.243 264.376)`               | Project sidebar                            |
+| `nav-new-chat`, `nav-projects`, `nav-docs`, `nav-prs` | warm amber, azure, emerald, violet (`oklch` ~0.54–0.62) | lighter warm amber, sky, mint-emerald, lavender (`oklch` ~0.72–0.76) | Primary sidebar nav icons                  |
 
 Rules:
 
