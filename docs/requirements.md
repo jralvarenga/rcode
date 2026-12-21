@@ -78,6 +78,14 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Interrupt, resume and fork a session.
 - Show token and usage numbers when the CLI reports them.
 
+### FR-AG-5 Background execution
+
+- If I close the window while an agent session or orchestrated task is still running, rcode keeps running in the background (window hidden, sidecar and agents alive) until all running work finishes, then quits.
+- While it runs in the background, a menu bar (tray) icon shows how many agents are working and lets me reopen the window or stop everything.
+- A system notification tells me when the background work finishes or fails, and when an agent is waiting for my approval, since that agent can't finish without me.
+- Quitting explicitly (⌘Q or Quit from the tray) while agents are running asks me to confirm before it stops them.
+- If nothing is running, closing the window quits the app as usual.
+
 ## 5. Projects and repositories
 
 ### FR-PR-1 Projects
@@ -273,3 +281,4 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Should the memory pass run on a cheap model (for example, Haiku) or on the project's own agent?
 - Should orchestrator approvals be per task or per plan?
 - License: MIT or Apache 2.0?
+- In the background (FR-AG-5), should an agent waiting for approval keep the app alive indefinitely, or time out and stop after a while?

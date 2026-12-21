@@ -37,7 +37,7 @@ Planned, per spec §3 and §4:
 
 - **Webview (React SPA):** UI only. No SSR or server functions, since Tauri serves static assets.
 - **Sidecar (TypeScript, Bun binary):** spawns the agent CLIs, runs the orchestrator, memory pass and indexing. It's designed to run headless later for remote mode (spec §12).
-- **Rust (Tauri commands):** PTY, file watching, keychain, sidecar lifecycle, and reading the login shell environment so CLIs are found when the app is launched from the Dock.
+- **Rust (Tauri commands):** PTY, file watching, keychain, sidecar lifecycle, and reading the login shell environment so CLIs are found when the app is launched from the Dock. It also owns window-close handling and the tray icon, so the app stays alive in the background while agents are running (FR-AG-5).
 - **Agents:** each CLI sits behind one provider adapter interface (`startSession`, `sendTurn`, `interrupt`, `respondToPermission`, `resume`, `stopSession` + a typed event stream). The UI only talks to that interface, so adding an agent never touches the UI (NFR-6).
 - **Storage:** SQLite for app state, plain Markdown on disk for docs and memory, git for the knowledge repo.
 
