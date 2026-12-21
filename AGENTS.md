@@ -39,7 +39,7 @@ Planned, per spec §3 and §4:
 
 - **Webview (React SPA):** UI only. No SSR or server functions, since Tauri serves static assets.
 - **Sidecar (TypeScript, Bun binary):** spawns the agent CLIs, runs the orchestrator, memory pass and indexing. It's designed to run headless later for remote mode (spec §12).
-- **Rust (Tauri commands):** PTY, file watching, keychain, sidecar lifecycle, and reading the login shell environment so CLIs are found when the app is launched from the Dock.
+- **Rust (Tauri commands):** PTY, file watching, keychain, sidecar lifecycle, and reading the login shell environment so CLIs are found when the app is launched from the Dock. It also owns window-close handling, the tray icon and system notifications. It keeps the app alive in the background while the sidecar reports running work (active turns, agents waiting for approval, or unfinished orchestration, including between tasks) and until any follow-up memory pass or indexing finishes (FR-AG-5).
 - **Agents:** each CLI sits behind one provider adapter interface (`startSession`, `sendTurn`, `interrupt`, `respondToPermission`, `resume`, `stopSession` + a typed event stream). The UI only talks to that interface, so adding an agent never touches the UI (NFR-6).
 - **Storage:** SQLite for app state, plain Markdown on disk for docs and memory, git for the knowledge repo.
 
@@ -113,4 +113,4 @@ Not set up. Targets from NFR-5: signed and notarized macOS builds, auto-update t
 
 - Where the sidecar lives (`apps/sidecar` or `packages/agent-host`), and how Tauri bundles it as an external binary.
 - Which test runner to use: `bun test`, Vitest, or both. Rust tests use `cargo test`.
-- Product questions are tracked in [docs/requirements.md §17](docs/requirements.md#17-open-questions): domain, knowledge repo scope, memory-pass model, approval granularity, license.
+- Product questions are tracked in [docs/requirements.md §17](docs/requirements.md#17-open-questions): domain, knowledge repo scope, memory-pass model, approval granularity, license, background approval timeout.
