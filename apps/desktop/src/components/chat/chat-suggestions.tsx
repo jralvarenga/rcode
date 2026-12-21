@@ -16,7 +16,7 @@ export function ChatSuggestions({ onSend }: Props) {
   return (
     <section
       aria-label="Suggested prompts"
-      className="mt-2.5 flex scroll-fade-x scrollbar-none gap-2 overflow-x-auto overscroll-x-contain px-1 py-1 [view-transition-name:chat-suggestions]"
+      className="mt-2.5 flex scrollbar-none gap-2 overflow-x-auto overscroll-x-contain scroll-fade-x px-1 py-1 [view-transition-name:chat-suggestions]"
     >
       {suggestions.map((suggestion) => (
         <Button

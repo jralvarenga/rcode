@@ -2,8 +2,10 @@
 //! `gh`'s tokens (FR-AG-3): it only runs `gh api user`, `gh auth status` and
 //! `gh auth switch`, and opens `gh auth login` in the user's own terminal.
 
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -66,7 +68,8 @@ pub fn current_state() -> GithubState {
     let accounts = run(&gh, &["auth", "status", "--hostname", HOSTNAME], GH_TIMEOUT)
         .map(|output| parse_auth_accounts(&combined_output(&output)))
         .unwrap_or_default();
-    let api_user = run(&gh, &["api", "user"], GH_TIMEOUT)
+    let api_user = run(&gh, &["api", "user", "--hostname", HOSTNAME], GH_TIMEOUT)
+        .ok()
         .filter(|output| output.status.success())
         .and_then(|output| parse_api_user(&String::from_utf8_lossy(&output.stdout)));
 
@@ -86,7 +89,11 @@ pub fn switch_account(login: &str) -> Result<GithubState, String> {
         &["auth", "switch", "--hostname", HOSTNAME, "--user", login],
         GH_TIMEOUT,
     )
-    .ok_or("gh auth switch didn't finish in time.")?;
+    .map_err(|error| match error {
+        RunError::Spawn(error) => format!("Couldn't start gh auth switch: {error}"),
+        RunError::Timeout => "gh auth switch didn't finish in time.".into(),
+        RunError::Io(error) => format!("Couldn't read the result of gh auth switch: {error}"),
+    })?;
 
     if !output.status.success() {
         let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -104,22 +111,33 @@ pub fn switch_account(login: &str) -> Result<GithubState, String> {
 /// user signs in with `gh`'s own flow and rcode never sees the token.
 #[cfg(target_os = "macos")]
 pub fn launch_sign_in() -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
+    use std::fmt::Write as _;
+    use std::fs::OpenOptions;
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt;
 
     let gh = find_gh().ok_or("GitHub CLI not found. Install gh and try again.")?;
-    let script = std::env::temp_dir().join(format!(
-        "rcode-gh-login-{}-{}.command",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_millis())
-            .unwrap_or_default()
-    ));
+    let mut random = [0; 16];
+    getrandom::fill(&mut random)
+        .map_err(|error| format!("Couldn't prepare the sign-in script: {error}"))?;
+    let mut name = String::from("rcode-gh-login-");
+    for byte in random {
+        write!(&mut name, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    let script = std::env::temp_dir().join(format!("{name}.command"));
 
-    std::fs::write(&script, sign_in_script(&gh))
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o700)
+        .open(&script)
         .map_err(|error| format!("Couldn't prepare the sign-in script: {error}"))?;
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))
-        .map_err(|error| format!("Couldn't prepare the sign-in script: {error}"))?;
+    let written = file.write_all(sign_in_script(&gh).as_bytes());
+    drop(file);
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&script);
+        return Err(format!("Couldn't prepare the sign-in script: {error}"));
+    }
 
     let status = Command::new("/usr/bin/open")
         .args(["-a", "Terminal"])
@@ -127,15 +145,18 @@ pub fn launch_sign_in() -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .map_err(|error| format!("Couldn't open Terminal: {error}"))?;
+        .status();
 
-    if !status.success() {
-        let _ = std::fs::remove_file(&script);
-        return Err("Couldn't open Terminal. Run gh auth login --web yourself.".into());
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        status => {
+            let _ = std::fs::remove_file(&script);
+            Err(match status {
+                Err(error) => format!("Couldn't open Terminal: {error}"),
+                Ok(_) => "Couldn't open Terminal. Run gh auth login --web yourself.".into(),
+            })
+        }
     }
-
-    Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -237,15 +258,15 @@ fn fallback_avatar_url(login: &str) -> String {
     format!("https://github.com/{login}.png?size=64")
 }
 
-/// GitHub logins are 1–39 letters, digits or hyphens and never start with a
-/// hyphen, which also keeps them from being read as a `gh` flag.
+/// Accepts GitHub logins, including the underscore in managed user logins.
+/// A leading hyphen could be read as a `gh` flag.
 fn is_valid_login(login: &str) -> bool {
     !login.is_empty()
         && login.len() <= 39
         && !login.starts_with('-')
         && login
             .chars()
-            .all(|char| char.is_ascii_alphanumeric() || char == '-')
+            .all(|char| char.is_ascii_alphanumeric() || matches!(char, '-' | '_'))
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -284,7 +305,21 @@ fn find_gh() -> Option<PathBuf> {
 fn find_in_dirs(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
     dirs.iter()
         .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| is_executable(candidate))
+}
+
+fn is_executable(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    metadata.is_file()
 }
 
 fn find_gh_in_login_shell() -> Option<PathBuf> {
@@ -293,17 +328,45 @@ fn find_gh_in_login_shell() -> Option<PathBuf> {
         Path::new(&shell),
         &["-l", "-c", "command -v gh"],
         SHELL_TIMEOUT,
-    )?;
+    )
+    .ok()?;
     if !output.status.success() {
         return None;
     }
 
-    let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-    path.is_file().then_some(path)
+    executable_from_shell_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn executable_from_shell_output(text: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(
+        text.lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())?,
+    );
+    (path.is_absolute() && is_executable(&path)).then_some(path)
+}
+
+#[derive(Debug)]
+enum RunError {
+    Spawn(io::Error),
+    Timeout,
+    Io(io::Error),
+}
+
+/// Drains one child pipe without blocking the command timeout.
+fn drain(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = pipe.read_to_end(&mut bytes).map(|_| bytes);
+        let _ = sender.send(result);
+    });
+    receiver
 }
 
 /// Runs a command without a TTY and kills it once `timeout` passes.
-fn run(program: &Path, args: &[&str], timeout: Duration) -> Option<Output> {
+fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Output, RunError> {
     let mut child = Command::new(program)
         .args(args)
         .env("GH_PROMPT_DISABLED", "1")
@@ -313,20 +376,45 @@ fn run(program: &Path, args: &[&str], timeout: Duration) -> Option<Output> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .ok()?;
+        .map_err(RunError::Spawn)?;
 
     let started = Instant::now();
-    loop {
+    let stdout = drain(child.stdout.take().expect("piped stdout"));
+    let stderr = drain(child.stderr.take().expect("piped stderr"));
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => return child.wait_with_output().ok(),
-            Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(50)),
-            _ => {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < timeout => {
+                thread::sleep(
+                    Duration::from_millis(50).min(timeout.saturating_sub(started.elapsed())),
+                );
+            }
+            result => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                return Err(match result {
+                    Err(error) => RunError::Io(error),
+                    Ok(_) => RunError::Timeout,
+                });
             }
         }
-    }
+    };
+
+    let receive = |pipe: mpsc::Receiver<io::Result<Vec<u8>>>| {
+        pipe.recv_timeout(timeout.saturating_sub(started.elapsed()))
+            .map_err(|error| match error {
+                RecvTimeoutError::Timeout => RunError::Timeout,
+                RecvTimeoutError::Disconnected => {
+                    RunError::Io(io::Error::other("output reader stopped"))
+                }
+            })?
+            .map_err(RunError::Io)
+    };
+    Ok(Output {
+        status,
+        stdout: receive(stdout)?,
+        stderr: receive(stderr)?,
+    })
 }
 
 #[cfg(test)]
@@ -392,6 +480,17 @@ mod tests {
     }
 
     #[test]
+    fn keeps_enterprise_managed_user_logins_from_status_and_api() {
+        let text = "✓ Logged in to github.com account handle_shortcode (keyring)\n- Active account: true\n";
+        assert_eq!(
+            parse_auth_accounts(text),
+            vec![parsed("handle_shortcode", true)]
+        );
+        let profile = parse_api_user(r#"{ "login": "handle_shortcode", "name": "Managed User" }"#);
+        assert_eq!(profile.unwrap().login, "handle_shortcode");
+    }
+
+    #[test]
     fn keeps_accounts_whose_token_failed() {
         let text = "github.com\n  X Failed to log in to github.com account stale (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n\n  ✓ Logged in to github.com account other (keyring)\n  - Active account: false\n";
 
@@ -410,7 +509,8 @@ mod tests {
 
     #[test]
     fn single_inactive_account_stays_inactive() {
-        let text = "  ✓ Logged in to github.com account solo (keyring)\n  - Active account: false\n";
+        let text =
+            "  ✓ Logged in to github.com account solo (keyring)\n  - Active account: false\n";
 
         assert_eq!(parse_auth_accounts(text), vec![parsed("solo", false)]);
     }
@@ -490,7 +590,10 @@ mod tests {
         );
 
         assert_eq!(state.accounts.len(), 1);
-        assert_eq!(state.active_user.map(|user| user.login), Some("offline".into()));
+        assert_eq!(
+            state.active_user.map(|user| user.login),
+            Some("offline".into())
+        );
     }
 
     #[test]
@@ -504,7 +607,14 @@ mod tests {
 
     #[test]
     fn switch_rejects_invalid_logins_before_running_gh() {
-        for login in ["", "bad login", "-h", "--hostname", "a;rm -rf ~", &"a".repeat(40)] {
+        for login in [
+            "",
+            "bad login",
+            "-h",
+            "--hostname",
+            "a;rm -rf ~",
+            &"a".repeat(40),
+        ] {
             assert!(switch_account(login).is_err(), "accepted {login:?}");
         }
     }
@@ -514,23 +624,67 @@ mod tests {
         let script = sign_in_script(Path::new("/Users/o'neil/bin/gh"));
 
         assert!(script.starts_with("#!/bin/sh\n"));
-        assert!(script.contains("'/Users/o'\\''neil/bin/gh' auth login --hostname github.com --web"));
+        assert!(
+            script.contains("'/Users/o'\\''neil/bin/gh' auth login --hostname github.com --web")
+        );
     }
 
+    #[cfg(unix)]
     #[test]
     fn finds_binary_in_first_matching_dir() {
+        use std::os::unix::fs::PermissionsExt;
+
         let root = std::env::temp_dir().join(format!("rcode-gh-test-{}", std::process::id()));
         let empty = root.join("empty");
         let bin = root.join("bin");
-        std::fs::create_dir_all(&empty).unwrap();
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("gh"), "").unwrap();
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::create_dir(&bin).unwrap();
+        let fake = empty.join("gh");
+        let executable = bin.join("gh");
+        std::fs::write(&fake, "").unwrap();
+        std::fs::set_permissions(fake, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::write(&executable, "").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
 
         let found = find_in_dirs(&[empty.clone(), bin.clone()], "gh");
         let missing = find_in_dirs(&[empty], "gh");
+        let from_shell =
+            executable_from_shell_output(&format!("Login banner\n{}\n\n", executable.display()));
         std::fs::remove_dir_all(&root).unwrap();
 
-        assert_eq!(found, Some(bin.join("gh")));
+        assert_eq!(found, Some(executable.clone()));
+        assert_eq!(from_shell, Some(executable));
         assert_eq!(missing, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn captures_more_than_a_pipe_buffer_from_both_streams() {
+        let output = run(
+            Path::new("/bin/sh"),
+            &["-c", "/bin/dd if=/dev/zero bs=1024 count=256 2>/dev/null; /bin/dd if=/dev/zero bs=1024 count=256 1>&2 2>/dev/null"],
+            Duration::from_secs(5),
+        ).unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout.len(), 256 * 1024);
+        assert_eq!(output.stderr.len(), 256 * 1024);
+    }
+
+    #[test]
+    fn reports_a_missing_program_as_a_spawn_failure() {
+        assert!(matches!(
+            run(Path::new(""), &[], GH_TIMEOUT),
+            Err(RunError::Spawn(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reports_a_child_that_exceeds_the_deadline_as_a_timeout() {
+        assert!(matches!(
+            run(Path::new("/bin/sleep"), &["5"], Duration::from_millis(50)),
+            Err(RunError::Timeout)
+        ));
     }
 }

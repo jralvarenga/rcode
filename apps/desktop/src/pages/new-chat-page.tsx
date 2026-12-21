@@ -44,15 +44,20 @@ export function NewChatPage() {
   }
 
   /** Appends a local message and animates the composer only on the first send. */
-  function send(prompt = text): void {
-    const body = prompt.trim()
-    if (docking.current || (!body && !draft.attachments.length)) return
+  function send(suggestion?: string): void {
+    const sendingDraft = suggestion === undefined
+    const body = (suggestion ?? text).trim()
+    if (
+      docking.current ||
+      (!body && !(sendingDraft && draft.attachments.length))
+    )
+      return
 
     /** Transfers the draft files to the message without recreating their URLs. */
     function append(): void {
       // The route may have changed while the browser captured the old view.
       if (!inputRef.current) return
-      const attachments = draft.take()
+      const attachments = sendingDraft ? draft.take() : []
       sentAttachments.current.push(...attachments)
       const message = {
         id: crypto.randomUUID(),
@@ -61,7 +66,7 @@ export function NewChatPage() {
         model,
       }
       setMessages((current) => [...current, message])
-      setText("")
+      if (sendingDraft) setText("")
       inputRef.current.focus({ preventScroll: true })
     }
 

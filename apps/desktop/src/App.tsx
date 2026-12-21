@@ -1,5 +1,5 @@
 import { SidebarInset, SidebarProvider } from "@repo/ui/components/sidebar"
-import type { CSSProperties } from "react"
+import { type CSSProperties, useEffect } from "react"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppTopbar } from "@/components/app-topbar"
@@ -8,6 +8,21 @@ import { TopbarNav } from "@/components/topbar-nav"
 import { NavigationHistoryProvider } from "@/contexts/navigation-history"
 
 export function App() {
+  useEffect(() => {
+    function preventFileNavigation(event: DragEvent) {
+      if (event.dataTransfer?.types.includes("Files")) {
+        event.preventDefault()
+      }
+    }
+
+    window.addEventListener("dragover", preventFileNavigation)
+    window.addEventListener("drop", preventFileNavigation)
+    return () => {
+      window.removeEventListener("dragover", preventFileNavigation)
+      window.removeEventListener("drop", preventFileNavigation)
+    }
+  }, [])
+
   return (
     <NavigationHistoryProvider>
       <SidebarProvider

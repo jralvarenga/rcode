@@ -336,11 +336,11 @@ export function PromptComposer({
     formRef.current?.requestSubmit()
   }
 
-  /** Adds pasted files while allowing any accompanying plain text through. */
+  /** Attaches pasted files without inserting their clipboard text. */
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
     const files = Array.from(event.clipboardData.files)
     if (!files.length) return
-    if (!event.clipboardData.getData("text/plain")) event.preventDefault()
+    event.preventDefault()
     onAdd(files)
   }
 

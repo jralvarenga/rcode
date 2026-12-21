@@ -19,7 +19,6 @@ import {
 import {
   type FormEvent,
   type KeyboardEvent,
-  type MouseEvent,
   useDeferredValue,
   useEffect,
   useId,
@@ -75,6 +74,7 @@ export function BranchPicker({
     filtered.length === 0 ? -1 : Math.min(activeIndex, filtered.length - 1)
   const candidate = normalizeBranchName(query)
   const canCreateDirectly =
+    query === deferredQuery &&
     filtered.length === 0 &&
     candidate.length > 0 &&
     !exactMatch &&
@@ -158,7 +158,9 @@ export function BranchPicker({
       return
     }
     if (event.key === "Enter") {
+      if (event.nativeEvent.isComposing) return
       event.preventDefault()
+      if (query !== deferredQuery) return
       if (clampedActive >= 0 && filtered[clampedActive]) {
         selectBranch(filtered[clampedActive])
       } else if (canCreateDirectly) {
@@ -168,11 +170,7 @@ export function BranchPicker({
   }
 
   /** Copies a branch name without closing the picker. */
-  async function copyBranch(
-    event: MouseEvent<HTMLElement>,
-    name: string
-  ): Promise<void> {
-    event.stopPropagation()
+  async function copyBranch(name: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(name)
       setCopiedBranch(name)
@@ -201,6 +199,8 @@ export function BranchPicker({
 
   const visibleSlice = filtered.slice(startIndex, endIndex)
   const createCandidate = normalizeBranchName(newBranch)
+  const activeBranch =
+    query === deferredQuery ? filtered[clampedActive] : undefined
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -229,7 +229,9 @@ export function BranchPicker({
             />
             <Input
               aria-activedescendant={
-                clampedActive >= 0
+                activeBranch &&
+                clampedActive >= startIndex &&
+                clampedActive < endIndex
                   ? `${listId}-opt-${clampedActive}`
                   : undefined
               }
@@ -285,11 +287,7 @@ export function BranchPicker({
             ref={containerRef}
             role="listbox"
           >
-            {filtered.length === 0 ? (
-              <p className="px-2.5 py-6 text-center text-sm text-muted-foreground">
-                No branches match “{query.trim()}”.
-              </p>
-            ) : (
+            {filtered.length > 0 && (
               <div
                 className="relative w-full"
                 style={{ height: `${totalHeight}px` }}
@@ -302,20 +300,19 @@ export function BranchPicker({
                     const index = startIndex + offset
                     const active = index === clampedActive
                     const selected = name === value
-                    const copied = copiedBranch === name
                     const segments = splitBranchMatch(name, deferredQuery)
 
                     return (
                       <div
                         className={cn(
-                          "group/branch flex h-[34px] items-center gap-1 rounded-lg px-2 transition-colors duration-100 motion-reduce:transition-none",
+                          "flex h-[34px] items-center rounded-lg px-2 transition-colors duration-100 motion-reduce:transition-none",
                           active && "bg-accent text-accent-foreground"
                         )}
                         key={name}
                       >
-                        <button
+                        <Button
                           aria-selected={selected}
-                          className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left outline-none"
+                          className="h-full min-w-0 flex-1 justify-start gap-2 px-0 text-left font-normal hover:bg-transparent"
                           id={`${listId}-opt-${index}`}
                           onClick={() => selectBranch(name)}
                           onMouseEnter={() => setActiveIndex(index)}
@@ -323,6 +320,7 @@ export function BranchPicker({
                           tabIndex={-1}
                           title={name}
                           type="button"
+                          variant="ghost"
                         >
                           <span
                             className={cn(
@@ -351,27 +349,6 @@ export function BranchPicker({
                               className="size-3.5 shrink-0 text-muted-foreground"
                             />
                           )}
-                        </button>
-                        <Button
-                          aria-label={
-                            copied ? `Copied ${name}` : `Copy ${name}`
-                          }
-                          className={cn(
-                            "size-6 shrink-0 rounded-md text-muted-foreground transition-opacity duration-100 hover:text-foreground motion-reduce:transition-none",
-                            active || copied
-                              ? "opacity-100"
-                              : "opacity-0 group-focus-within/branch:opacity-100 group-hover/branch:opacity-100"
-                          )}
-                          onClick={(event) => void copyBranch(event, name)}
-                          onMouseEnter={() => setActiveIndex(index)}
-                          size="icon-xs"
-                          variant="ghost"
-                        >
-                          {copied ? (
-                            <Check className="size-3.5" />
-                          ) : (
-                            <Copy className="size-3.5" />
-                          )}
                         </Button>
                       </div>
                     )
@@ -380,7 +357,31 @@ export function BranchPicker({
               </div>
             )}
           </div>
+          {query === deferredQuery && filtered.length === 0 && (
+            <p
+              role="status"
+              className="px-2.5 py-6 text-center text-sm text-muted-foreground"
+            >
+              No branches match “{query.trim()}”.
+            </p>
+          )}
           <Separator />
+          {activeBranch && (
+            <div className="px-1.5 pt-1.5">
+              <Button
+                className="h-8 w-full justify-start gap-2 rounded-lg px-2 font-normal"
+                onClick={() => void copyBranch(activeBranch)}
+                size="sm"
+                variant="ghost"
+              >
+                {copiedBranch === activeBranch ? <Check /> : <Copy />}
+                <span className="truncate">
+                  {copiedBranch === activeBranch ? "Copied" : "Copy"}{" "}
+                  <span className="font-mono">{activeBranch}</span>
+                </span>
+              </Button>
+            </div>
+          )}
           <div className="shrink-0 p-1.5">
             {creating ? (
               <form

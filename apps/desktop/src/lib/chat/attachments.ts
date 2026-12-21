@@ -27,13 +27,9 @@ export function describeFile(file: File): string {
   return type ? `${type} · ${size}` : size
 }
 
-/** Detects duplicates picked from different browser surfaces. */
+/** Deduplicates repeated references without treating file metadata as identity. */
 export function sameFile(first: File, second: File): boolean {
-  return (
-    first.name === second.name &&
-    first.size === second.size &&
-    first.lastModified === second.lastModified
-  )
+  return first === second
 }
 
 /** Reads drop files synchronously and skips directory entries. */

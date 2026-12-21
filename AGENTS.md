@@ -66,6 +66,7 @@ bun run format                       # biome: apply formatting, import order, Ta
 bun run --cwd apps/desktop build:app # release desktop bundle (tauri build)
 bunx shadcn@latest add <component> -c apps/desktop   # adds to packages/ui/src/components
 cd apps/desktop/src-tauri && cargo check   # Rust only
+cd apps/desktop/src-tauri && cargo test    # Rust unit tests
 ```
 
 - `bun dev` needs `cargo` on PATH. Open a new terminal after installing Rust, or `source ~/.cargo/env`.
@@ -88,7 +89,7 @@ No environment variables are used yet. `TAURI_DEV_HOST` is read by [apps/desktop
 
 ## Testing
 
-No test runner is set up yet. Verify the New chat scaffold in the Vite preview and native Tauri window, including file drop, keyboard submit, dialog focus, and first-send docking. Follow the testing skill when adding a runner.
+Rust unit tests in [gh.rs](apps/desktop/src-tauri/src/gh.rs) cover GitHub CLI parsing, binary discovery, and process output handling. No frontend test runner is set up yet. Verify the New chat scaffold in the Vite preview and native Tauri window, including file drop, keyboard submit, dialog focus, and first-send docking. Follow the testing skill when adding a runner.
 
 ## Deployment
 

@@ -119,11 +119,28 @@ export function splitBranchMatch(name: string, query: string): BranchSegment[] {
 
 /** Normalizes user input into a safe git-style branch name. */
 export function normalizeBranchName(raw: string): string {
-  return raw
+  for (const char of raw) {
+    const code = char.charCodeAt(0)
+    if (code < 32 || code === 127) return ""
+  }
+
+  const name = raw
     .trim()
     .replace(/\s+/g, "-")
     .replace(/[~^:?*[\]\\]+/g, "")
     .replace(/\.{2,}/g, ".")
     .replace(/\/{2,}/g, "/")
     .replace(/^[/.]+|[/.]+$/g, "")
+  if (
+    name.startsWith("-") ||
+    name === "@" ||
+    name === "HEAD" ||
+    name.includes("@{") ||
+    name
+      .split("/")
+      .some((part) => part.startsWith(".") || part.endsWith(".lock"))
+  ) {
+    return ""
+  }
+  return name
 }
