@@ -1,13 +1,11 @@
 import { useSidebar } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
-import { isTauri } from "@tauri-apps/api/core"
 import { ArrowLeft, ArrowRight, PanelLeft } from "lucide-react"
 
 import { LogoMark } from "@/components/logo-mark"
 import { TopbarAction } from "@/components/topbar-action"
 import { useNavigationHistory } from "@/contexts/navigation-history"
-
-const hasMacTrafficLights = isTauri() && /Mac/i.test(navigator.userAgent)
+import { isMacTauri } from "@/lib/platform"
 
 /**
  * Logo, sidebar toggle, back and forward, pinned at the top-left of the
@@ -21,17 +19,18 @@ export function TopbarNav() {
 
   return (
     <nav
-      aria-label="Window"
-      data-tauri-drag-region="deep"
+      aria-label="App navigation"
+      data-tauri-drag-region
       className={cn(
         "fixed top-0 left-0 z-30 flex h-10 items-center gap-0.5 select-none",
-        hasMacTrafficLights ? "pl-20" : "pl-4"
+        isMacTauri ? "pl-20" : "pl-4"
       )}
     >
       <LogoMark className="mr-2 text-foreground" />
       <TopbarAction
         label={open ? "Hide sidebar" : "Show sidebar"}
         shortcut="⌘B"
+        className="hover:bg-sidebar-accent/60"
         onClick={toggleSidebar}
       >
         <PanelLeft />
@@ -39,6 +38,7 @@ export function TopbarNav() {
       <TopbarAction
         label="Back"
         shortcut="⌘["
+        className="hover:bg-sidebar-accent/60"
         disabled={!canGoBack}
         onClick={back}
       >
@@ -47,6 +47,7 @@ export function TopbarNav() {
       <TopbarAction
         label="Forward"
         shortcut="⌘]"
+        className="hover:bg-sidebar-accent/60"
         disabled={!canGoForward}
         onClick={forward}
       >

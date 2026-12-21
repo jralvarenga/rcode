@@ -1,12 +1,12 @@
-import { isTauri } from "@tauri-apps/api/core"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
 import "@repo/ui/globals.css"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
+import { isMacTauri } from "@/lib/platform"
 import { App } from "./App.tsx"
 
-if (isTauri()) {
+if (isMacTauri) {
   document.documentElement.dataset.tauri = ""
 }
 

@@ -177,7 +177,7 @@
 }
 
 /*
- * In the Tauri window the body is see-through to the macOS sidebar vibrancy,
+ * In the macOS Tauri window the body is see-through to the sidebar vibrancy,
  * so `--sidebar` becomes a light tint over it instead of a solid surface.
  */
 :root[data-tauri] {
