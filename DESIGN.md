@@ -24,20 +24,21 @@ Monospace accents support the signature; keep everything else restrained.
 
 All colors are semantic tokens defined as `oklch` CSS variables in `globals.css` (`:root` for light, `.dark` for dark) and exposed to Tailwind as `bg-*`, `text-*`, `border-*` through `@theme inline`. Never use hex values or raw Tailwind palette colors in components.
 
-| Token                                | Light                                   | Dark                                                   | Purpose                                    |
-| ------------------------------------ | --------------------------------------- | ------------------------------------------------------ | ------------------------------------------ |
-| `background` / `foreground`          | `oklch(1 0 0)` / `oklch(0.145 0 0)`     | `oklch(0.145 0 0)` / `oklch(0.985 0 0)`                | App surface and default text               |
-| `card` / `card-foreground`           | `oklch(1 0 0)` / `oklch(0.145 0 0)`     | `oklch(0.205 0 0)` / `oklch(0.985 0 0)`                | Raised panels, chat cards, tool-call cards |
-| `popover` / `popover-foreground`     | same as card                            | same as card                                           | Menus, palette, tooltips                   |
-| `primary` / `primary-foreground`     | `oklch(0.205 0 0)` / `oklch(0.985 0 0)` | `oklch(0.922 0 0)` / `oklch(0.205 0 0)`                | Main actions                               |
-| `secondary` / `secondary-foreground` | `oklch(0.97 0 0)` / `oklch(0.205 0 0)`  | `oklch(0.269 0 0)` / `oklch(0.985 0 0)`                | Secondary actions                          |
-| `muted` / `muted-foreground`         | `oklch(0.97 0 0)` / `oklch(0.556 0 0)`  | `oklch(0.269 0 0)` / `oklch(0.708 0 0)`                | Quiet surfaces, metadata, timestamps       |
-| `accent` / `accent-foreground`       | `oklch(0.97 0 0)` / `oklch(0.205 0 0)`  | `oklch(0.269 0 0)` / `oklch(0.985 0 0)`                | Hover and selected rows                    |
-| `destructive`                        | `oklch(0.577 0.245 27.325)`             | `oklch(0.704 0.191 22.216)`                            | Danger: errors, delete, stop agents        |
-| `border` / `input`                   | `oklch(0.922 0 0)`                      | `oklch(1 0 0 / 10%)` / `oklch(1 0 0 / 15%)`            | Hairline dividers and input outlines       |
-| `ring`                               | `oklch(0.708 0 0)`                      | `oklch(0.556 0 0)`                                     | Focus rings                                |
-| `chart-1`…`chart-5`                  | grey ramp `0.87` → `0.269`              | same                                                   | Usage and cost charts                      |
-| `sidebar-*`                          | sidebar variants of the above           | `sidebar-primary` is blue `oklch(0.488 0.243 264.376)` | Project sidebar                            |
+| Token                                             | Light                                                   | Dark                                                                 | Purpose                                    |
+| ------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------ |
+| `background` / `foreground`                       | `oklch(1 0 0)` / `oklch(0.145 0 0)`                     | `oklch(0.145 0 0)` / `oklch(0.985 0 0)`                              | App surface and default text               |
+| `card` / `card-foreground`                        | `oklch(1 0 0)` / `oklch(0.145 0 0)`                     | `oklch(0.205 0 0)` / `oklch(0.985 0 0)`                              | Raised panels, chat cards, tool-call cards |
+| `popover` / `popover-foreground`                  | same as card                                            | same as card                                                         | Menus, palette, tooltips                   |
+| `primary` / `primary-foreground`                  | `oklch(0.205 0 0)` / `oklch(0.985 0 0)`                 | `oklch(0.922 0 0)` / `oklch(0.205 0 0)`                              | Main actions                               |
+| `secondary` / `secondary-foreground`              | `oklch(0.97 0 0)` / `oklch(0.205 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.985 0 0)`                              | Secondary actions                          |
+| `muted` / `muted-foreground`                      | `oklch(0.97 0 0)` / `oklch(0.556 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.708 0 0)`                              | Quiet surfaces, metadata, timestamps       |
+| `accent` / `accent-foreground`                    | `oklch(0.97 0 0)` / `oklch(0.205 0 0)`                  | `oklch(0.269 0 0)` / `oklch(0.985 0 0)`                              | Hover and selected rows                    |
+| `destructive`                                     | `oklch(0.577 0.245 27.325)`                             | `oklch(0.704 0.191 22.216)`                                          | Danger: errors, delete, stop agents        |
+| `border` / `input`                                | `oklch(0.922 0 0)`                                      | `oklch(1 0 0 / 10%)` / `oklch(1 0 0 / 15%)`                          | Hairline dividers and input outlines       |
+| `ring`                                            | `oklch(0.708 0 0)`                                      | `oklch(0.556 0 0)`                                                   | Focus rings                                |
+| `chart-1`…`chart-5`                               | grey ramp `0.87` → `0.269`                              | same                                                                 | Usage and cost charts                      |
+| `sidebar-*`                                       | sidebar variants of the above                           | `sidebar-primary` is blue `oklch(0.488 0.243 264.376)`               | Project sidebar                            |
+| `nav-home`, `nav-projects`, `nav-docs`, `nav-prs` | warm amber, azure, emerald, violet (`oklch` ~0.54–0.62) | lighter warm amber, sky, mint-emerald, lavender (`oklch` ~0.72–0.76) | Primary sidebar nav icons                  |
 
 Rules:
 
@@ -69,6 +70,32 @@ Every UI primitive and component comes from **shadcn**, installed with `bunx sha
 Installed today:
 
 - **Button** ([button.tsx](packages/ui/src/components/button.tsx)): variants `default`, `outline`, `secondary`, `ghost`, `destructive`, `link`; sizes `default`, `xs`, `sm`, `lg`, `icon`, `icon-xs`, `icon-sm`, `icon-lg`.
+- **Avatar** ([avatar.tsx](packages/ui/src/components/avatar.tsx)), **Tooltip** ([tooltip.tsx](packages/ui/src/components/tooltip.tsx)), **Kbd** ([kbd.tsx](packages/ui/src/components/kbd.tsx)).
+- **Sidebar** ([sidebar.tsx](packages/ui/src/components/sidebar.tsx)) with its dependencies **Sheet**, **Separator**, **Input**, **Skeleton** and the `use-mobile` hook ([packages/ui/src/hooks](packages/ui/src/hooks)). It owns the collapsed state and the `⌘B` shortcut. Deliberate edits from upstream: redundant hook dependencies removed and a `biome-ignore` on its cookie write (for Biome), plus `300ms ease-in-out` GPU-composited `transform`/`opacity` + subtle floating-card scale transitions with `motion-reduce:transition-none` replacing the default `200ms ease-linear` `left` slide.
+- **Collapsible** ([collapsible.tsx](packages/ui/src/components/collapsible.tsx)), unedited. The trigger carries `data-open` / `data-closed`; the panel exposes `--collapsible-panel-height` and `data-starting-style` / `data-ending-style` for height transitions.
+
+## Sidebar
+
+The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.tsx), parts in [components/sidebar](apps/desktop/src/components/sidebar)) is the shadcn `Sidebar` with `variant="floating"`, styled from the consumer so the installed component stays as shipped.
+
+- **Placement:** a card floating below the topbar (`top-10 h-auto`), inset 8px (the container's `p-2`) from the topbar, the left edge and the bottom edge. `--sidebar-width` is `15rem` (set on `SidebarProvider` in `App.tsx`), so the card is 224px wide and leaves room for the workspace at 800×600.
+- **Surface:** `bg-sidebar`, `rounded-xl`, a `ring-sidebar-border` hairline and `shadow-sm`. In dark mode the card is a step lighter than `bg-background`; in light mode the hairline and shadow carry the edge.
+- **Order:** primary navigation with no header (Home, Projects, Docs, Pull requests), then the **Projects** and **Chats** sections, then a hairline `SidebarSeparator` and **Settings** pinned to the bottom.
+- **Rows:** 32px (`h-8`) `SidebarMenuButton`s, `text-sm`, 16px Lucide icons. Primary nav icons are painted with semantic `nav-*` tokens (`nav-home` amber, `nav-projects` blue, `nav-docs` emerald, `nav-prs` violet) at 85% opacity, rising to 100% on hover/active; secondary rows keep monochrome icons (`sidebar-foreground` at 60%, or 50% for quiet action rows like "New project" and "Start a chat"). The active row gets the `bg-sidebar-accent` pill, `font-medium` and `aria-current="page"`.
+- **Sections:** each is a `Collapsible` rendered as a `SidebarGroup`, open by default. The header is the trigger: muted `text-sm`, brightening on hover, with a small chevron that turns 90° when open. The panel animates its height and opacity over `250ms ease-in-out`; `motion-reduce` makes it instant.
+- **Projects** (FR-PR-1, Berd-style): a project row (`Box` icon and name) with its recent chats nested below. When there are no projects, a quiet "New project" row takes their place.
+- **Chats:** a quiet "Start a chat" row (`SquarePen`), then standalone chats.
+- **Chat rows:** no icon, indented (`pl-8`) so the title lines up with icon-row labels; the title truncates, and the relative timestamp (`12h`, `3d`) sits on the right in muted `font-mono text-xs tabular-nums`.
+- **Navigation:** every row pushes its path to the navigation history context, so the active pill and the topbar's back (`⌘[`) and forward (`⌘]`) stay in step.
+- `SidebarSeparator` gets `data-horizontal:w-auto` because `Separator`'s `data-horizontal:w-full` otherwise outranks its `w-auto` and the line overflows its margins.
+
+## Window chrome
+
+- macOS uses the overlay titlebar (`titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition { x: 16, y: 24 }` in `tauri.conf.json`). The traffic lights sit centered on the 40px (`h-10`) topbar, which uses `bg-background` with no bottom border so it reads as part of the app surface.
+- [app-topbar.tsx](apps/desktop/src/components/app-topbar.tsx): left cluster after a `pl-20` gap for the traffic lights (logo mark, sidebar toggle `⌘B`, back `⌘[` and forward `⌘]`), empty center, right cluster (search `⌘K`, GitHub avatar from `gh`). The header carries `data-tauri-drag-region="deep"`: empty space drags the window and double-click zooms it, while buttons stay clickable.
+- Topbar icons are `ghost` `icon-sm` buttons in `muted-foreground`, `foreground` on hover, with a tooltip naming the action and its shortcut.
+- The logo mark is a placeholder (prompt chevron and cursor block in `currentColor`). The cat stays out of the topbar.
+- The sidebar starts below the topbar, so the topbar spans the whole window.
 
 Custom components the spec calls for (to be built on shadcn primitives): the cat mascot, agent status badge, tool-call card, permission prompt, task board card, diff hunk with accept/reject, and the ⌘K palette (shadcn `command`).
 
@@ -104,5 +131,5 @@ Product-specific states:
 - **Missing tokens:** `success` and `warning` need defining, for light and dark.
 - **Monospace font:** which one to load (for example Geist Mono, to match Geist).
 - **Mascot:** the art, the sprite size and grid, the palette, and how many animation frames each state gets.
-- **Sidebar color:** `sidebar-primary` in dark mode is a blue left over from the template; does it stay?
+- **Sidebar color:** `sidebar-primary` in dark mode is a blue left over from the template; does it stay? In light mode `sidebar-accent` (`0.97`) is barely darker than `sidebar` (`0.985`), so the active pill leans on `font-medium` to read.
 - **Density:** the default sizes for chat text versus metadata in dense views like the task board.

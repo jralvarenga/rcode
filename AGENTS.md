@@ -19,7 +19,7 @@ Read [DESIGN.md](DESIGN.md) before any UI work.
 
 ## Status
 
-Early scaffold, before milestone M1. What exists: a Tauri 2 + React 19 + Vite desktop shell showing a placeholder page, and the shared shadcn/ui package. Nothing from the spec's feature list is built yet. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
+Early scaffold, before milestone M1. What exists: a Tauri 2 + React 19 + Vite desktop shell with an overlay titlebar, a topbar (sidebar toggle, back/forward, search button, GitHub avatar), a floating sidebar (Home, Projects, Docs, Pull requests, collapsible Projects and Chats sections with no data yet, Settings) and a placeholder page per route, plus the shared shadcn/ui package. Nothing from the spec's feature list is built yet. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
 
 ## Stack
 
@@ -31,7 +31,7 @@ Early scaffold, before milestone M1. What exists: a Tauri 2 + React 19 + Vite de
 
 ## Architecture
 
-Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, in dev, from the Vite server on port 1420. The Rust side only registers the opener plugin and a sample `greet` command that nothing calls.
+Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, in dev, from the Vite server on port 1420. The Rust side registers the opener plugin, a sample `greet` command that nothing calls, and `github_user` ([src/gh.rs](apps/desktop/src-tauri/src/gh.rs)), which finds `gh` (on `PATH`, in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, then through the login shell) and runs `gh api user`, falling back to `gh auth status` when offline. It never reads `gh`'s token. The webview calls it through [src/lib/github.ts](apps/desktop/src/lib/github.ts), which returns `null` outside Tauri. Back/forward history is a small in-memory context ([src/contexts/navigation-history.tsx](apps/desktop/src/contexts/navigation-history.tsx)) until TanStack Router lands. Sidebar rows push paths defined in [src/lib/routes.ts](apps/desktop/src/lib/routes.ts), and the main area renders a placeholder for the current one.
 
 Planned, per spec §3 and §4:
 
