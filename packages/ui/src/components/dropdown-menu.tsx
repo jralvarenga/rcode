@@ -30,7 +30,7 @@ function DropdownMenuContent({
       side={side}
       sideOffset={sideOffset}
       className={cn(
-        "relative z-50 max-h-(--available-height) min-w-44 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-border transition-[opacity,scale,translate] duration-200 ease-in-out will-change-[opacity,scale,translate] outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 data-[side=bottom]:data-ending-style:-translate-y-1 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=left]:data-ending-style:translate-x-1 data-[side=left]:data-starting-style:translate-x-1 data-[side=right]:data-ending-style:-translate-x-1 data-[side=right]:data-starting-style:-translate-x-1 data-[side=top]:data-ending-style:translate-y-1 data-[side=top]:data-starting-style:translate-y-1 motion-reduce:transition-none",
+        "relative z-50 max-h-(--available-height) min-w-44 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl bg-popover/70 p-1.5 text-popover-foreground shadow-lg ring-1 ring-border backdrop-blur-xl transition-[opacity,scale,translate] duration-200 ease-in-out will-change-[opacity,scale,translate] outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 data-[side=bottom]:data-ending-style:-translate-y-1 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=left]:data-ending-style:translate-x-1 data-[side=left]:data-starting-style:translate-x-1 data-[side=right]:data-ending-style:-translate-x-1 data-[side=right]:data-starting-style:-translate-x-1 data-[side=top]:data-ending-style:translate-y-1 data-[side=top]:data-starting-style:translate-y-1 motion-reduce:transition-none",
         className
       )}
       {...props}
@@ -133,7 +133,7 @@ function DropdownMenuSubContent({
       side={side}
       sideOffset={sideOffset}
       className={cn(
-        "relative z-50 max-h-(--available-height) w-auto min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-border transition-[opacity,scale,translate] duration-200 ease-in-out will-change-[opacity,scale,translate] outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none",
+        "relative z-50 max-h-(--available-height) w-auto min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl bg-popover/70 p-1.5 text-popover-foreground shadow-lg ring-1 ring-border backdrop-blur-xl transition-[opacity,scale,translate] duration-200 ease-in-out will-change-[opacity,scale,translate] outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none",
         className
       )}
       {...props}

@@ -47,6 +47,7 @@ Rules:
 - Never use color alone for status: pair it with an icon, a label or the mascot's state, so agent status (running, waiting for approval, failed, done) reads in grayscale.
 - Borders stay hairline (`border`); no heavy borders unless a design needs them.
 - No gradient-heavy palettes.
+- Agent brand marks are the only artwork allowed to keep their own colors. Monochrome marks render through a CSS mask in `currentColor`.
 
 ## Typography
 
@@ -73,7 +74,19 @@ Installed today:
 - **Avatar** ([avatar.tsx](packages/ui/src/components/avatar.tsx)), **Tooltip** ([tooltip.tsx](packages/ui/src/components/tooltip.tsx)), **Kbd** ([kbd.tsx](packages/ui/src/components/kbd.tsx)).
 - **Sidebar** ([sidebar.tsx](packages/ui/src/components/sidebar.tsx)) with its dependencies **Sheet**, **Separator**, **Input**, **Skeleton** and the `use-mobile` hook ([packages/ui/src/hooks](packages/ui/src/hooks)). It owns the collapsed state and the `⌘B` shortcut. Deliberate edits from upstream: redundant hook dependencies removed and a `biome-ignore` on its cookie write (for Biome), plus `300ms ease-in-out` GPU-composited `transform`/`opacity` + subtle floating-card scale transitions with `motion-reduce:transition-none` replacing the default `200ms ease-linear` `left` slide.
 - **Collapsible** ([collapsible.tsx](packages/ui/src/components/collapsible.tsx)), unedited. The trigger carries `data-open` / `data-closed`; the panel exposes `--collapsible-panel-height` and `data-starting-style` / `data-ending-style` for height transitions.
-- **DropdownMenu** ([dropdown-menu.tsx](packages/ui/src/components/dropdown-menu.tsx)). Deliberate edits from upstream: removed `animate-none!` and the translucent `bg-popover/70` backdrop in favor of solid `bg-popover` `rounded-xl` / `rounded-lg` concentric corners matching the floating sidebar, proper `data-highlighted` hover styles, and `200ms ease-in-out` `data-starting-style` / `data-ending-style` transitions (`opacity`, `scale`, `translate`) with `motion-reduce:transition-none`.
+- **DropdownMenu** ([dropdown-menu.tsx](packages/ui/src/components/dropdown-menu.tsx)). Deliberate edits from upstream: removed `animate-none!`, kept the translucent `bg-popover/70` `backdrop-blur-xl` surface, used `rounded-xl` / `rounded-lg` concentric corners matching the floating sidebar, proper `data-highlighted` hover styles, and `200ms ease-in-out` `data-starting-style` / `data-ending-style` transitions (`opacity`, `scale`, `translate`) with `motion-reduce:transition-none`.
+- **Input** ([input.tsx](packages/ui/src/components/input.tsx)) and **Textarea** ([textarea.tsx](packages/ui/src/components/textarea.tsx)). Deliberate edits from upstream: no focus ring or focus border change. Invalid state still uses the destructive ring.
+- **Popover** ([popover.tsx](packages/ui/src/components/popover.tsx)). Deliberate edits from upstream: translucent `bg-popover/70` `backdrop-blur-xl`, `max-h-(--available-height)` with overflow scrolling, and the same `200ms` starting/ending style transitions as DropdownMenu.
+- **Chat:** [Input Group](packages/ui/src/components/input-group.tsx), [Textarea](packages/ui/src/components/textarea.tsx), [Attachment](packages/ui/src/components/attachment.tsx), [Dialog](packages/ui/src/components/dialog.tsx), [Message](packages/ui/src/components/message.tsx), and [Bubble](packages/ui/src/components/bubble.tsx). Prompt Input and Suggestion follow shadcn’s documented compositions. Input Group has targeted Biome suppressions for the upstream group roles and the addon’s click-to-focus behavior. Deliberate edit: focusing the inner control does not draw a ring or change the group border.
+
+## New chat
+
+- [New chat](apps/desktop/src/pages/new-chat-page.tsx) centers a 640px-wide column slightly above the workspace midpoint. Quiet project, monospaced branch, and machine controls sit above the composer. The [branch picker](apps/desktop/src/components/chat/branch-picker.tsx) opens a translucent searchable popover with a fixed-row virtualized list for repositories with thousands of branches, match highlighting, one-click branch name copy, and inline branch creation. Starter prompts below it send on click. This screen has no headline or mascot.
+- The [composer](apps/desktop/src/components/chat/prompt-composer.tsx) uses a `bg-card` surface, a hairline `ring-input`, rounded corners, and a 16px textarea. Its toolbar has the attachment picker on the left and model, dictation and send controls on the right. Dictation and empty-draft voice are visibly present but unavailable.
+- The [model picker](apps/desktop/src/components/chat/model-picker.tsx) opens a three-pane popover: agent filter, searchable models, and reasoning effort. The panel stays within the available height and the model list scrolls. Favorites stay in memory for the session. `⌘1`–`⌘9` select a visible model while it is open.
+- Dropped or pasted files appear above the textarea. A file drag shows a ring and drop prompt on the composer alone. Images are 96×64 cover thumbnails, other files are compact chips, and removal appears on hover or focus. Clicking a thumbnail or chip opens a bounded preview dialog and closing returns focus to the trigger.
+- First send hides setup controls and starter prompts, then moves the composer straight down with a 380ms decelerating View Transition. Reduced-motion preferences and unsupported browsers dock instantly. The docked follow-up is a single pill: attach, `Send follow-up`, model, dictation, and send on one row. Files or a wrapped draft smoothly animate it into the stacked composer over 240ms and fold it back to the pill when cleared. The thread scrolls independently above it. User messages are right-aligned muted bubbles; the agent notice is left-aligned without a bubble.
+- Brand marks for Claude, Gemini and Antigravity keep their original colors. OpenAI, Cursor and Grok are `currentColor` masks so the same artwork works in both themes. Antigravity stays at its native size.
 
 ## Sidebar
 
@@ -81,11 +94,11 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 
 - **Placement:** a card floating below the topbar (`top-10 h-auto`), inset 8px (the container's `p-2`) from the topbar, the left edge and the bottom edge. `--sidebar-width` is `15rem` (set on `SidebarProvider` in `App.tsx`), so the card is 224px wide and leaves room for the workspace at 800×600.
 - **Surface:** `bg-sidebar`, `rounded-xl`, a `ring-sidebar-border` hairline and `shadow-sm`. In dark mode the card is a step lighter than `bg-background`; in light mode the hairline and shadow carry the edge.
-- **Order:** primary navigation with no header (Home, Projects, Docs, Pull requests), then the **Projects** and **Chats** sections, then a hairline `SidebarSeparator` and **Settings** pinned to the bottom.
-- **Rows:** 32px (`h-8`) `SidebarMenuButton`s, `text-sm`, 16px Lucide icons. Primary nav icons are painted with semantic `nav-*` tokens (`nav-home` amber, `nav-projects` blue, `nav-docs` emerald, `nav-prs` violet) at 85% opacity, rising to 100% on hover/active; secondary rows keep monochrome icons (`sidebar-foreground` at 60%, or 50% for quiet action rows like "New project" and "Start a chat"). The active row gets the `bg-sidebar-accent` pill, `font-medium` and `aria-current="page"`.
+- **Order:** primary navigation with no header (New chat, Projects, Docs, Pull requests), then the **Projects** and **Chats** sections, then a hairline `SidebarSeparator` and **Settings** pinned to the bottom.
+- **Rows:** 32px (`h-8`) `SidebarMenuButton`s, `text-sm`, 16px Lucide icons. Primary nav icons are painted with semantic `nav-*` tokens (`nav-new-chat` amber, `nav-projects` blue, `nav-docs` emerald, `nav-prs` violet) at 85% opacity, rising to 100% on hover/active; secondary rows keep monochrome icons (`sidebar-foreground` at 60%, or 50% for quiet action rows like "New project"). The active row gets the `bg-sidebar-accent` pill, `font-medium` and `aria-current="page"`.
 - **Sections:** each is a `Collapsible` rendered as a `SidebarGroup`, open by default. The header is the trigger: muted `text-sm`, brightening on hover, with a small chevron that turns 90° when open. The panel animates its height and opacity over `250ms ease-in-out`; `motion-reduce` makes it instant.
 - **Projects** (FR-PR-1, Berd-style): a project row (`Box` icon and name) with its recent chats nested below. When there are no projects, a quiet "New project" row takes their place.
-- **Chats:** a quiet "Start a chat" row (`SquarePen`), then standalone chats.
+- **Chats:** standalone chats. When there are none, a quiet "No chats yet" line takes their place.
 - **Chat rows:** no icon, indented (`pl-8`) so the title lines up with icon-row labels; the title truncates, and the relative timestamp (`12h`, `3d`) sits on the right in muted `font-mono text-xs tabular-nums`.
 - **Navigation:** every row pushes its path to the navigation history context, so the active pill and the topbar's back (`⌘[`) and forward (`⌘]`) stay in step.
 - `SidebarSeparator` gets `data-horizontal:w-auto` because `Separator`'s `data-horizontal:w-full` otherwise outranks its `w-auto` and the line overflows its margins.
@@ -103,7 +116,7 @@ Custom components the spec calls for (to be built on shadcn primitives): the cat
 
 ## States
 
-Every interactive component has default, hover, focus, active, disabled, loading, error and success states. The Button already shows the pattern: `focus-visible:ring-3 ring-ring/50`, `aria-invalid` turns it destructive, and `disabled` sets `opacity-50` and turns off pointer events.
+Every interactive component has default, hover, focus, active, disabled, loading, error and success states. The Button already shows the pattern: `focus-visible:ring-3 ring-ring/50`, `aria-invalid` turns it destructive, and `disabled` sets `opacity-50` and turns off pointer events. Inputs, textareas, and input groups skip the focus ring; the caret is the focus cue, and `aria-invalid` still draws the destructive ring.
 
 Product-specific states:
 
@@ -119,10 +132,11 @@ Product-specific states:
 - Streaming text and status changes animate subtly. Nothing loops except an active working state.
 - Theme switching turns transitions off for the moment of the swap (`disableTransitionOnChange` in the theme provider).
 - Respect `prefers-reduced-motion`: the mascot holds a still frame and transitions become instant.
+- The first send on New chat uses a View Transition to dock the composer. Unsupported browsers and reduced motion skip it and change layout instantly.
 
 ## Accessibility
 
-- Visible focus on every interactive element (`ring` token).
+- Visible focus on every interactive element. Buttons and other controls use the `ring` token. Inputs, textareas, and input groups use the caret instead of a focus ring.
 - Full keyboard operation: shortcuts for every main action and the ⌘K palette. Single-key shortcuts, like `d` for dark mode today, never fire inside inputs or editors.
 - Status is never color-only (see Colors).
 - Light and dark themes both meet WCAG AA contrast for text. Theme follows the system by default; the user's choice is stored under the `theme` key in `localStorage`.

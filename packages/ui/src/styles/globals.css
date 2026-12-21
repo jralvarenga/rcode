@@ -146,3 +146,32 @@
     cursor: pointer;
   }
 }
+
+/* The first send moves the same composer between its two resting positions. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(chat-composer) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+::view-transition-group(chat-context),
+::view-transition-group(chat-suggestions) {
+  animation-duration: 140ms;
+}
+
+::view-transition-group(chat-thread) {
+  animation-duration: 220ms;
+  animation-delay: 80ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
+}

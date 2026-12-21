@@ -1,0 +1,101 @@
+import {
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentMedia,
+  AttachmentTitle,
+  AttachmentTrigger,
+} from "@repo/ui/components/attachment"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@repo/ui/components/dialog"
+import { cn } from "@repo/ui/lib/utils"
+import { FileIcon, X } from "lucide-react"
+import { useState } from "react"
+
+import { AttachmentPreview } from "@/components/chat/attachment-preview"
+import { describeFile } from "@/lib/chat/attachments"
+import type { ChatAttachment } from "@/models/chat"
+
+interface Props {
+  attachment: ChatAttachment
+  onRemove?: (id: string) => void
+}
+
+/** Shows an attachment with an accessible preview and optional draft removal. */
+export function AttachmentTile({ attachment, onRemove }: Props) {
+  const [open, setOpen] = useState(false)
+  const { file, kind, url } = attachment
+  const [imageError, setImageError] = useState(false)
+  const thumbnail = kind === "image" && url && !imageError
+
+  return (
+    <Attachment
+      className={cn(
+        "max-w-64 flex-nowrap bg-background",
+        thumbnail
+          ? "h-16 w-24 min-w-0 overflow-hidden rounded-lg"
+          : "min-w-0 gap-1.5 px-1.5 py-1 has-data-[slot=attachment-content]:px-1.5 has-data-[slot=attachment-content]:py-1"
+      )}
+      size="xs"
+    >
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger
+          aria-label={`Preview ${file.name}`}
+          render={
+            <AttachmentTrigger className="rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" />
+          }
+        />
+        <DialogContent className="z-50 max-h-[90svh] min-w-0 gap-4 overflow-auto motion-reduce:animate-none! sm:max-w-2xl">
+          <DialogHeader className="min-w-0 pr-8">
+            <DialogTitle className="wrap-anywhere">{file.name}</DialogTitle>
+            <DialogDescription>{describeFile(file)}</DialogDescription>
+          </DialogHeader>
+          {open && <AttachmentPreview attachment={attachment} />}
+        </DialogContent>
+      </Dialog>
+      {thumbnail ? (
+        <img
+          alt=""
+          className="size-full object-cover"
+          draggable={false}
+          onError={() => setImageError(true)}
+          src={url}
+        />
+      ) : (
+        <>
+          <AttachmentMedia>
+            <FileIcon />
+          </AttachmentMedia>
+          <AttachmentContent>
+            <AttachmentTitle>{file.name}</AttachmentTitle>
+            <AttachmentDescription>{describeFile(file)}</AttachmentDescription>
+          </AttachmentContent>
+        </>
+      )}
+      {onRemove && (
+        <AttachmentActions
+          className={cn(thumbnail && "absolute top-0.5 right-0.5")}
+        >
+          <AttachmentAction
+            aria-label={`Remove ${file.name}`}
+            className={cn(
+              "rounded-full opacity-0 group-focus-within/attachment:opacity-100 group-hover/attachment:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
+              thumbnail && "bg-card/90"
+            )}
+            onClick={() => onRemove(attachment.id)}
+          >
+            <X />
+          </AttachmentAction>
+        </AttachmentActions>
+      )}
+    </Attachment>
+  )
+}

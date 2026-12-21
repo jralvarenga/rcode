@@ -3,7 +3,7 @@ import type { CSSProperties } from "react"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppTopbar } from "@/components/app-topbar"
-import { RoutePlaceholder } from "@/components/route-placeholder"
+import { RouteView } from "@/components/route-view"
 import { NavigationHistoryProvider } from "@/contexts/navigation-history"
 
 export function App() {
@@ -16,8 +16,8 @@ export function App() {
         <AppTopbar />
         <div className="flex min-h-0 flex-1">
           <AppSidebar />
-          <SidebarInset className="overflow-auto p-6">
-            <RoutePlaceholder />
+          <SidebarInset className="min-w-0 overflow-hidden">
+            <RouteView />
           </SidebarInset>
         </div>
       </SidebarProvider>
