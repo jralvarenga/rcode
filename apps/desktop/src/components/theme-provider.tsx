@@ -1,3 +1,5 @@
+import { isTauri } from "@tauri-apps/api/core"
+import { getCurrentWindow } from "@tauri-apps/api/window"
 import * as React from "react"
 
 type Theme = "dark" | "light" | "system"
@@ -55,6 +57,20 @@ function disableTransitionsTemporarily() {
       })
     })
   }
+}
+
+/**
+ * Matches the native window appearance to the theme so the macOS sidebar
+ * vibrancy switches with it. `system` hands control back to the OS.
+ */
+function syncNativeTheme(theme: Theme): void {
+  if (!isTauri()) {
+    return
+  }
+
+  getCurrentWindow()
+    .setTheme(theme === "system" ? null : theme)
+    .catch(() => undefined)
 }
 
 function isEditableTarget(target: EventTarget | null) {
@@ -121,6 +137,7 @@ export function ThemeProvider({
 
   React.useEffect(() => {
     applyTheme(theme)
+    syncNativeTheme(theme)
 
     if (theme !== "system") {
       return undefined

@@ -1,57 +1,23 @@
-import { useSidebar } from "@repo/ui/components/sidebar"
-import { ArrowLeft, ArrowRight, PanelLeft, Search } from "lucide-react"
+import { Search } from "lucide-react"
 
 import { GithubAvatar } from "@/components/github-avatar"
-import { LogoMark } from "@/components/logo-mark"
 import { TopbarAction } from "@/components/topbar-action"
-import { useNavigationHistory } from "@/contexts/navigation-history"
 
 /**
- * Window topbar under the macOS overlay titlebar. Its empty space drags the
- * window and double-click zooms it; `pl-20` clears the traffic lights.
+ * Header of the main workspace, level with the traffic lights. Its empty
+ * space drags the window and double-click zooms it. The left cluster lives in
+ * `TopbarNav` so it stays put when the sidebar collapses under it.
  */
 export function AppTopbar() {
-  const { open, toggleSidebar } = useSidebar()
-  const { canGoBack, canGoForward, back, forward } = useNavigationHistory()
-
   return (
     <header
       data-tauri-drag-region="deep"
-      className="flex h-10 shrink-0 items-center gap-2 bg-background pr-2 pl-20 select-none"
+      className="flex h-10 shrink-0 items-center justify-end gap-0.5 pr-2 select-none"
     >
-      <div className="flex items-center gap-0.5">
-        <LogoMark className="mr-2 text-foreground" />
-        <TopbarAction
-          label={open ? "Hide sidebar" : "Show sidebar"}
-          shortcut="⌘B"
-          onClick={toggleSidebar}
-        >
-          <PanelLeft />
-        </TopbarAction>
-        <TopbarAction
-          label="Back"
-          shortcut="⌘["
-          disabled={!canGoBack}
-          onClick={back}
-        >
-          <ArrowLeft />
-        </TopbarAction>
-        <TopbarAction
-          label="Forward"
-          shortcut="⌘]"
-          disabled={!canGoForward}
-          onClick={forward}
-        >
-          <ArrowRight />
-        </TopbarAction>
-      </div>
-      <div className="h-full flex-1" />
-      <div className="flex items-center gap-0.5">
-        <TopbarAction label="Search" shortcut="⌘K">
-          <Search />
-        </TopbarAction>
-        <GithubAvatar />
-      </div>
+      <TopbarAction label="Search" shortcut="⌘K">
+        <Search />
+      </TopbarAction>
+      <GithubAvatar />
     </header>
   )
 }
