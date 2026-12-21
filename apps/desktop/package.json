@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "build:app": "tauri build",
     "preview": "vite preview",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "biome lint --error-on-warnings .",
     "check-types": "tsc --noEmit",
     "tauri": "tauri"
   },
@@ -17,18 +17,18 @@
     "@repo/ui": "*",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@repo/eslint-config": "*",
     "@repo/typescript-config": "*",
+    "@tailwindcss/vite": "4.3.5",
     "@tauri-apps/cli": "^2",
     "@types/node": "26.4.1",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
     "@vitejs/plugin-react": "^6.0.2",
-    "eslint": "10.9.1",
     "typescript": "7.0.2",
     "vite": "^8.0.16"
   }

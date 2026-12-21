@@ -1,0 +1,275 @@
+---
+title: rcode — Requirements
+status: draft v0.1
+owner: Rigo
+updated: 2026-12-21
+domain: code.jralvarenga.com
+---
+
+# rcode — Coding Agent Workspace
+
+> Name: **rcode**. Domain: `code.jralvarenga.com` (alt: `work.jralvarenga.com`).
+
+## 1. Summary
+
+rcode is a desktop workspace for running all of my coding agents in one place. I can chat, write code, manage projects and coordinate several agents from a single app. It runs the CLIs I already pay for (Codex, Claude Code, Cursor, Grok Build and Gemini) instead of building its own agent loop. Each project has an orchestrator that plans the work and sends it to the right agent. Projects also get an Obsidian-style docs vault and memory that updates on its own. My rstack skills are installed and preloaded automatically.
+
+Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over ACP) and **T3 Code** (pingdotgg, MIT; Node WebSocket server wrapping agent CLIs). Code can be borrowed from both, with attribution.
+
+## 2. Goals and non-goals
+
+### Goals
+
+- One window for every agent, project and chat.
+- Use the existing CLI subscriptions, with no API keys required by default.
+- Two ways to work on each project: through the **orchestrator** or in a **direct chat** with one agent.
+- Project memory and personal memory that stay current without manual upkeep.
+- Docs that work like Obsidian and can open my existing vault.
+- rstack is available in every agent session out of the box.
+
+### Non-goals (v1)
+
+- Building a new agent runtime or model.
+- Multiplayer or team collaboration.
+- A full IDE. rcode has an editor, but it is not trying to replace VS Code or Zed.
+- Mobile apps. Remote and web access come later (see §12).
+
+## 3. Platforms and stack
+
+| Layer          | Choice                                                                             | Notes                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop shell  | **Tauri 2**                                                                        | macOS first, then Windows and Linux                                                                                                |
+| Frontend       | **React 19 + TanStack Router + TanStack Query**                                    | TanStack Start in **SPA mode only**: Tauri serves static assets, so there is no SSR or server functions in the desktop app         |
+| Agent host     | **TypeScript sidecar** (Bun-compiled binary)                                       | Runs the agent CLIs, the orchestrator, memory and indexing. It can later run headless for remote access, the same way T3 Code does |
+| Native bits    | Rust (Tauri commands)                                                              | PTY, file watching, keychain, sidecar lifecycle, shell environment                                                                 |
+| Agent protocol | **Agent Client Protocol (ACP)** first, native adapters as fallback                 | One protocol for every agent where possible                                                                                        |
+| Storage        | SQLite (app state) + plain Markdown files (docs and memory) + git (knowledge repo) |                                                                                                                                    |
+| Editor         | Monaco or CodeMirror 6                                                             | CodeMirror 6 is preferred for the Markdown/Obsidian features                                                                       |
+| Terminal       | xterm.js + portable-pty                                                            |                                                                                                                                    |
+| Search         | SQLite FTS5 + local embeddings (sqlite-vec)                                        |                                                                                                                                    |
+
+## 4. Agents (CLI providers)
+
+### FR-AG-1 Supported agents
+
+| Agent       | Connection                                                   |
+| ----------- | ------------------------------------------------------------ |
+| Claude Code | ACP adapter (or the Claude Agent SDK as a fallback)          |
+| Codex       | ACP adapter, or `codex app-server` (JSON-RPC over stdio)     |
+| Cursor      | Cursor Agent CLI, over ACP when available                    |
+| Grok Build  | xAI CLI, over ACP when available, otherwise a native adapter |
+| Gemini      | Gemini CLI (built-in ACP mode)                               |
+
+### FR-AG-2 Provider adapter interface
+
+Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `respondToPermission`, `resume`, `stopSession`, plus a typed event stream (text, thinking, tool call, diff, permission request, usage, error, done). New agents can be added without touching the UI.
+
+### FR-AG-3 Detection and health
+
+- On launch, find which CLIs are installed, their versions and whether they're logged in.
+- Read the user's **login shell environment**. macOS apps launched from the Dock don't inherit the shell PATH, so the CLIs otherwise aren't found.
+- Show the status of each agent: installed, signed in, out of date, or missing. Offer a one-click install or update with the official command.
+- Never handle the CLIs' credentials. rcode uses each CLI's own login.
+
+### FR-AG-4 Session controls
+
+- Pick the model and reasoning effort per session, where the CLI supports it.
+- Permission modes: ask every time, auto-approve edits, or full auto (sandboxed where the CLI supports it).
+- Interrupt, resume and fork a session.
+- Show token and usage numbers when the CLI reports them.
+
+## 5. Projects and repositories
+
+### FR-PR-1 Projects
+
+- Create a project from a local folder, an existing git repo, a cloned remote, or an empty template.
+- Each project has: repos (one or more), chats, an orchestrator, a docs vault, project memory, settings and knowledge.
+- A sidebar lists projects with their recent chats, Berd-style.
+
+### FR-PR-2 Connect any repo
+
+- GitHub and GitLab sign-in through OAuth or the `gh` CLI. Any git URL and any local path also work.
+- A project can contain several repos (monorepo or multi-repo).
+- Each agent task gets its own **git worktree and branch** so parallel agents never edit the same checkout.
+- Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees.
+
+### FR-PR-3 Workspace views
+
+- File tree + editor, diff view (per turn and per task), integrated terminal, and a chat panel.
+- Accept or reject agent changes per file or per hunk.
+
+## 6. Chat
+
+### FR-CH-1 Direct chat
+
+- Chat with one chosen agent inside a project or outside any project (quick chats).
+- Streaming output, tool-call cards, inline diffs, and permission prompts.
+- Attach files and images, and @-mention files, docs, memory and other chats.
+- All chats are kept, searchable, and tagged by project.
+
+### FR-CH-2 Switching agents
+
+- Switch agents mid-thread, with a handoff summary passed to the new agent.
+- "Ask another agent" asks a second agent for a second opinion on the same context.
+
+## 7. Orchestrator
+
+### FR-OR-1 One orchestrator per project
+
+Each project has a persistent orchestrator session that knows the project's memory, docs, repos and rstack rules.
+
+### FR-OR-2 Two working modes
+
+- **Orchestrator mode:** I describe the goal. The orchestrator plans, splits the work into tasks, picks an agent for each, runs them, checks the results and reports back.
+- **Chat mode:** I talk to one agent directly. The orchestrator stays idle but still updates memory.
+- I can switch modes at any time, and a chat can be promoted to an orchestrated task.
+
+### FR-OR-3 Routing
+
+- By default, routing follows the rstack `agent-orchestration` routing table: task type → model/provider → fallback → reasoning effort.
+- The table can be edited per project. A model I name myself always overrides it.
+- If neither the primary nor the fallback agent is available, the orchestrator asks me instead of improvising.
+
+### FR-OR-4 Execution
+
+- Independent tasks run in parallel, each in its own worktree. Dependent tasks run in sequence, with earlier results passed forward.
+- Each delegate gets a structured brief: goal, context, success criteria, constraints and report format.
+- The orchestrator reads diffs and test results before it calls a task done.
+- A task board shows each task's status, the agent assigned, its branch, diff, logs and cost.
+
+### FR-OR-5 Guardrails
+
+- Never merge or push to protected branches without my approval.
+- A global stop button interrupts all running agents.
+
+## 8. rstack skills
+
+### FR-RS-1 Auto-install
+
+- On first run, and whenever updates come in, install the rstack skills into each agent's skill or instruction location on this machine. That includes `~/.claude/skills`, Codex's location, Cursor rules, Gemini and Grok equivalents, and `AGENTS.md` sections where needed.
+- Source: the rstack repo, at a pinned version, with update checks.
+- Install, update and removal are all reversible. rcode keeps a manifest of every file it wrote.
+
+### FR-RS-2 Preloaded in sessions
+
+- New sessions and orchestrator briefs start with rstack loaded (for example, `rstack-mode` + `agent-orchestration`).
+- Toggles: globally, per project, per session, and per individual skill.
+- A skills panel lists installed skills, their version, their source, and where each is enabled.
+
+## 9. Docs (Obsidian mirror)
+
+### FR-DO-1 Vault
+
+- Each project has a docs vault made of plain Markdown files on disk. There is also a global personal vault.
+- Can open an **existing Obsidian vault** directly, reading and writing the same files with no import step.
+
+### FR-DO-2 Obsidian features
+
+- `[[wikilinks]]`, backlinks, a graph view, tags, YAML frontmatter, embeds (`![[note]]`), callouts, and daily notes.
+- Live preview editing (CodeMirror 6), plus a command palette and quick switcher.
+- Keep `.obsidian/` config untouched, and never break files that Obsidian can open.
+
+### FR-DO-3 Agent access
+
+- Agents can read and write docs. Agent edits show up as reviewable diffs.
+- The orchestrator can write specs, ADRs and summaries into the vault.
+
+## 10. Memory
+
+### FR-ME-1 Two scopes
+
+- **Project memory:** decisions, conventions, architecture, open questions and status.
+- **Personal memory:** my preferences, stack, working style and cross-project facts.
+
+### FR-ME-2 Auto-update
+
+- After every chat turn, orchestrated task or change request, a background memory pass reviews what happened and updates the relevant memory.
+- Memory is stored as Markdown files in the vault (`/memory/project/*.md`, `/memory/me/*.md`). It is human-readable, editable and versioned in git.
+- Every memory change is logged with its source (which chat or task) and can be undone.
+
+### FR-ME-3 Injection
+
+- Relevant memory is injected into each session's context. This happens through generated `AGENTS.md`/`CLAUDE.md` sections or the session's first context block.
+- Agents can read memory only through retrieval. They never write directly; the memory pass does all writing.
+
+### FR-ME-4 Controls
+
+- Pause memory per project or globally, use "forget this", and run sessions in an incognito mode that writes no memory.
+- Secrets (keys, tokens, `.env` values) are never written to memory.
+
+## 11. Knowledge repo
+
+### FR-KN-1 Storage
+
+- A git-backed knowledge repo for each user, with one folder per project. It is local by default and can push to a private remote (GitHub, for example).
+- Everything goes in automatically: files attached in chats, generated docs, memory files, chat transcripts (as Markdown), and specs.
+
+### FR-KN-2 Indexing and search
+
+- Full-text and semantic search across the knowledge repo, the docs, the chats and the connected repos.
+- Agents and the orchestrator can query it as a tool.
+
+### FR-KN-3 Rules
+
+- File-type and size limits, with an ignore list (`.rcodeignore`).
+- Secret scanning before commit. Anything flagged is blocked and I'm warned.
+
+## 12. Later (post-v1)
+
+- Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
+- A mobile companion for watching and approving tasks.
+- Scheduled and background orchestrator runs.
+- MCP server management in the UI.
+
+## 13. Mascot and look and feel
+
+### FR-UI-1 Cat mascot
+
+- An **original pixel-art cat** in the same spirit as Claude Code's terminal look: small, blocky, warm and a little playful.
+- It must be original art and must not trace or recolor Claude's own mascot.
+- States: idle, thinking, working (paws typing), waiting for approval, success, error, sleeping. It appears in the sidebar, empty states, the loading screen and the app icon.
+- It can be turned off.
+
+### FR-UI-2 Visual style
+
+- A terminal-inspired, calm interface: monospace accents, a warm neutral palette, dark and light themes.
+- Keyboard-first, with a command palette (⌘K) and shortcuts for every main action.
+
+## 14. Non-functional requirements
+
+| ID    | Requirement                                                                                              |
+| ----- | -------------------------------------------------------------------------------------------------------- |
+| NFR-1 | Local-first: everything works offline except the agent calls themselves                                  |
+| NFR-2 | Restart-safe: sessions, tasks and the orchestrator recover after a crash or restart without losing state |
+| NFR-3 | Performance: streaming stays smooth with 5+ parallel agents, and the app starts in under 2 s             |
+| NFR-4 | Security: no telemetry by default, secrets kept in the OS keychain, every agent action logged            |
+| NFR-5 | Distribution: signed and notarized macOS builds, auto-update through Tauri updater                       |
+| NFR-6 | Extensibility: a new agent provider can be added by implementing the adapter interface only              |
+| NFR-7 | Open source (license to be decided; MIT or Apache 2.0 both work with borrowed code)                      |
+
+## 15. Data model (sketch)
+
+- **Project**: id, name, repos[], vaultPath, settings, routingTable
+- **Repo**: id, projectId, path, remoteUrl, defaultBranch
+- **Chat**: id, projectId?, agent, model, mode (chat | orchestrator), messages[]
+- **Task**: id, projectId, parentTaskId?, brief, agent, model, effort, worktree, branch, status, result, cost
+- **MemoryEntry**: file, scope (project | me), sourceRef, createdAt
+- **KnowledgeItem**: path, projectId, sourceRef, hash, indexedAt
+- **Skill**: name, version, source, installedTargets[], enabled scopes
+
+## 16. Milestones
+
+1. **M1 Shell:** Tauri + Router app, sidecar, Claude Code over ACP streaming into a chat, permissions, saved chats.
+2. **M2 Projects:** projects, repo connection, worktrees, diff view, terminal, all five agents with health checks.
+3. **M3 rstack + Docs:** skills auto-install and toggles, Obsidian-compatible vault.
+4. **M4 Memory + Knowledge:** memory pass, knowledge repo, search.
+5. **M5 Orchestrator:** planning, routing table, parallel tasks, task board.
+6. **M6 Polish:** cat mascot, themes, signing, auto-update, public release.
+
+## 17. Open questions
+
+- Which domain: `code.` or `work.`?
+- Should the knowledge repo include whole connected repos, or only attachments, docs and transcripts?
+- Should the memory pass run on a cheap model (for example, Haiku) or on the project's own agent?
+- Should orchestrator approvals be per task or per plan?
+- License: MIT or Apache 2.0?
