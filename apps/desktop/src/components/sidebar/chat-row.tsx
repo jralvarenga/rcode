@@ -1,6 +1,7 @@
 import { SidebarMenuButton, SidebarMenuItem } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
 import { Link, useMatchRoute } from "@tanstack/react-router"
+import { useEffect, useState } from "react"
 
 import { formatRelativeTime } from "@/lib/utils"
 import type { Chat } from "@/models/chat"
@@ -17,13 +18,19 @@ interface Props {
 export function ChatRow({ chat }: Props) {
   const link = { to: "/chats/$chatId", params: { chatId: chat.id } } as const
   const isActive = Boolean(useMatchRoute()(link))
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={isActive}
         render={<Link {...link} draggable={false} />}
-        className="gap-3 rounded-lg pl-8 text-sidebar-foreground/85 transition-colors duration-100 hover:bg-sidebar-accent/60 motion-reduce:transition-none data-active:bg-sidebar-accent data-active:font-normal data-active:hover:bg-sidebar-accent"
+        className="gap-3 rounded-lg pl-8 text-sidebar-foreground/85 transition-colors duration-100 hover:bg-sidebar-accent/60 motion-reduce:transition-none data-active:bg-sidebar-accent data-active:hover:bg-sidebar-accent"
       >
         <span className="min-w-0 flex-1 truncate">{chat.title}</span>
         {chat.activity ? (
@@ -40,7 +47,7 @@ export function ChatRow({ chat }: Props) {
             dateTime={chat.updatedAt.toISOString()}
             className="shrink-0 font-mono text-xs text-sidebar-foreground/65 tabular-nums"
           >
-            {formatRelativeTime(chat.updatedAt)}
+            {formatRelativeTime(chat.updatedAt, now)}
           </time>
         )}
       </SidebarMenuButton>

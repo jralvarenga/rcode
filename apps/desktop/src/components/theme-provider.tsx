@@ -63,14 +63,16 @@ function disableTransitionsTemporarily() {
  * Matches the native window appearance to the theme so the macOS sidebar
  * vibrancy switches with it. `system` hands control back to the OS.
  */
-function syncNativeTheme(theme: Theme): void {
+function syncNativeTheme(theme: Theme): Promise<void> {
   if (!isTauri()) {
-    return
+    return Promise.resolve()
   }
 
-  getCurrentWindow()
+  return getCurrentWindow()
     .setTheme(theme === "system" ? null : theme)
-    .catch(() => undefined)
+    .catch((error: unknown) => {
+      console.warn("Couldn't sync the window theme.", error)
+    })
 }
 
 function isEditableTarget(target: EventTarget | null) {
@@ -136,11 +138,25 @@ export function ThemeProvider({
   )
 
   React.useEffect(() => {
-    applyTheme(theme)
-    syncNativeTheme(theme)
+    let cancelled = false
+
+    async function sync(): Promise<void> {
+      if (theme === "system") {
+        await syncNativeTheme(theme)
+        if (!cancelled) applyTheme(theme)
+        return
+      }
+
+      applyTheme(theme)
+      await syncNativeTheme(theme)
+    }
+
+    void sync()
 
     if (theme !== "system") {
-      return undefined
+      return () => {
+        cancelled = true
+      }
     }
 
     const mediaQuery = window.matchMedia(COLOR_SCHEME_QUERY)
@@ -151,6 +167,7 @@ export function ThemeProvider({
     mediaQuery.addEventListener("change", handleChange)
 
     return () => {
+      cancelled = true
       mediaQuery.removeEventListener("change", handleChange)
     }
   }, [theme, applyTheme])

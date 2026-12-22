@@ -42,7 +42,7 @@ export function MarkdownMath({ children, display }: Props) {
     <span
       className={cn(
         isBlock
-          ? "block scroll-fade-x overflow-x-auto overflow-y-hidden py-1 [&_.katex-display]:my-0"
+          ? "block overflow-x-auto overflow-y-hidden scroll-fade-x py-1 [&_.katex-display]:my-0"
           : "inline-block",
         isNew && "animate-text-in motion-reduce:animate-none"
       )}

@@ -10,7 +10,7 @@ export function MarkdownTable({
 }: ComponentProps<"table"> & ExtraProps) {
   return (
     <PieceIn className="overflow-hidden rounded-lg border">
-      <div className="scroll-fade-x overflow-x-auto">
+      <div className="overflow-x-auto scroll-fade-x">
         <table className="w-full border-collapse text-left text-sm [&_tbody]:border-t [&_td]:px-4 [&_td]:py-2 [&_th]:px-4 [&_th]:py-2 [&_th]:font-medium [&_thead]:bg-muted/50 [&_tr:not(:last-child)]:border-b">
           {children}
         </table>

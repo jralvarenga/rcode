@@ -152,7 +152,7 @@ export function ModelPicker({
             >
               <Star className={cn(filter === "favorites" && "fill-current")} />
             </Button>
-            <Separator className="my-1 w-5" />
+            <Separator className="my-1 data-horizontal:w-5" />
             {agents.map(({ id: agent }) => (
               <Button
                 aria-label={agentNames[agent]}
@@ -207,10 +207,12 @@ export function ModelPicker({
                       )}
                       key={item.id}
                     >
-                      <button
-                        className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm outline-none"
+                      <Button
+                        aria-pressed={selected}
+                        className="h-auto min-w-0 flex-1 justify-start gap-2 rounded-lg px-2 py-1.5 text-left font-normal"
                         onClick={() => onModelChange(item)}
                         type="button"
+                        variant="ghost"
                       >
                         <AgentIcon agent={item.agent} />
                         <span className="truncate" title={item.name}>
@@ -222,7 +224,7 @@ export function ModelPicker({
                           </span>
                         ) : null}
                         {selected && <Check className="size-3.5 shrink-0" />}
-                      </button>
+                      </Button>
                       <Button
                         aria-label={
                           favorite
@@ -269,18 +271,20 @@ export function ModelPicker({
               model.efforts.map(({ id, label }) => {
                 const selected = effort === id
                 return (
-                  <button
+                  <Button
+                    aria-pressed={selected}
                     className={cn(
-                      "flex items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground",
+                      "h-auto justify-between rounded-lg px-2 py-1.5 text-left font-normal",
                       selected && "bg-accent text-accent-foreground"
                     )}
                     key={id}
                     onClick={() => onEffortChange(id)}
                     type="button"
+                    variant="ghost"
                   >
                     {label}
                     {selected && <Check className="size-3.5" />}
-                  </button>
+                  </Button>
                 )
               })
             )}

@@ -9,6 +9,7 @@ import { SettingsDialog } from "@/components/settings/settings-dialog"
 import { TopbarNav } from "@/components/topbar-nav"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
+import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { settingsSectionIds } from "@/lib/settings/sections"
 
 export const Route = createRootRoute({
@@ -23,18 +24,19 @@ export const Route = createRootRoute({
 function RootLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
+  useBlockFileDrops()
 
   return (
     <SidebarProvider
       className="h-svh overflow-hidden"
       style={{ "--sidebar-width": "15rem" } as CSSProperties}
     >
+      <TopbarNav />
       <AppSidebar />
-      <SidebarInset className="z-20 min-w-0 overflow-hidden border-l border-sidebar-border transition-[border-color] duration-300 ease-panel peer-data-[state=collapsed]:border-transparent motion-reduce:transition-none">
+      <SidebarInset className="z-20 min-w-0 overflow-hidden border-sidebar-border transition-[border-color] duration-300 ease-panel motion-reduce:transition-none md:border-l md:peer-data-[state=collapsed]:border-transparent">
         <AppTopbar />
         <Outlet />
       </SidebarInset>
-      <TopbarNav />
       <SettingsDialog />
     </SidebarProvider>
   )

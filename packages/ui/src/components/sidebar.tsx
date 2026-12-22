@@ -73,7 +73,18 @@ function SidebarProvider({
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(defaultOpen)
+  const [_open, _setOpen] = React.useState(() => {
+    if (openProp !== undefined || typeof document === "undefined") {
+      return defaultOpen
+    }
+    const saved = document.cookie
+      .split(";")
+      .map((cookie) => cookie.trim())
+      .find((cookie) => cookie.startsWith(`${SIDEBAR_COOKIE_NAME}=`))
+    if (saved === `${SIDEBAR_COOKIE_NAME}=true`) return true
+    if (saved === `${SIDEBAR_COOKIE_NAME}=false`) return false
+    return defaultOpen
+  })
   const open = openProp ?? _open
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {

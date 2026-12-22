@@ -1,5 +1,5 @@
 import {
-  type RefObject,
+  type RefCallback,
   type UIEvent,
   useCallback,
   useLayoutEffect,
@@ -16,7 +16,7 @@ export interface UseVirtualListOptions {
 }
 
 export interface UseVirtualListResult {
-  containerRef: RefObject<HTMLDivElement | null>
+  containerRef: RefCallback<HTMLDivElement>
   totalHeight: number
   startIndex: number
   endIndex: number
@@ -33,31 +33,33 @@ export function useVirtualList({
   fallbackHeight = 256,
   resetKey,
 }: UseVirtualListOptions): UseVirtualListResult {
-  const containerRef = useRef<HTMLDivElement>(null)
+  const container = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(fallbackHeight)
 
-  useLayoutEffect(() => {
-    const node = containerRef.current
+  const containerRef = useCallback<RefCallback<HTMLDivElement>>((node) => {
     if (!node) return
+    container.current = node
 
     /** Syncs the measured container height when the popover resizes. */
     function measure(): void {
-      if (!node) return
-      const next = node.clientHeight
+      const next = container.current?.clientHeight ?? 0
       if (next > 0) setViewportHeight(next)
     }
 
     measure()
-    if (typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    return () => observer.disconnect()
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
+    observer?.observe(node)
+    return () => {
+      observer?.disconnect()
+      container.current = null
+    }
   }, [])
 
   useLayoutEffect(() => {
     if (resetKey === undefined) return
-    const node = containerRef.current
+    const node = container.current
     if (node) node.scrollTop = 0
     setScrollTop(0)
   }, [resetKey])
@@ -68,7 +70,7 @@ export function useVirtualList({
 
   const scrollToIndex = useCallback(
     (index: number) => {
-      const node = containerRef.current
+      const node = container.current
       if (!node || count === 0) return
       const clamped = Math.max(0, Math.min(count - 1, index))
       const top = clamped * rowHeight

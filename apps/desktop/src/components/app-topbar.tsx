@@ -11,10 +11,10 @@ import { TopbarAction } from "@/components/topbar-action"
 export function AppTopbar() {
   return (
     <header
-      data-tauri-drag-region="deep"
+      data-tauri-drag-region
       className="flex h-10 shrink-0 items-center justify-end gap-0.5 pr-2 select-none"
     >
-      <TopbarAction label="Search" shortcut="⌘K">
+      <TopbarAction label="Search (coming soon)" disabled>
         <Search />
       </TopbarAction>
       <GithubAvatar />

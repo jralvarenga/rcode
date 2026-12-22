@@ -41,7 +41,7 @@ Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over AC
 | Desktop shell  | **Tauri 2**                                                                        | macOS first, then Windows and Linux                                                                                                |
 | Frontend       | **React 19 + TanStack Router + TanStack Query**                                    | TanStack Start in **SPA mode only**: Tauri serves static assets, so there is no SSR or server functions in the desktop app         |
 | Agent host     | **TypeScript sidecar** (Bun-compiled binary)                                       | Runs the agent CLIs, the orchestrator, memory and indexing. It can later run headless for remote access, the same way T3 Code does. Sessions run in Rust until then |
-| Native bits    | Rust (Tauri commands)                                                              | PTY, file watching, keychain, sidecar lifecycle, shell environment                                                                 |
+| Native bits    | Rust (Tauri commands)                                                              | PTY, file watching, keychain, sidecar lifecycle, shell environment, window lifecycle and tray (FR-AG-5)                            |
 | Agent protocol | **Agent Client Protocol (ACP)** first, native adapters as fallback                 | One protocol for every agent where possible                                                                                        |
 | Storage        | SQLite (app state) + plain Markdown files (docs and memory) + git (knowledge repo) |                                                                                                                                    |
 | Editor         | Monaco or CodeMirror 6                                                             | CodeMirror 6 is preferred for the Markdown/Obsidian features                                                                       |
@@ -77,6 +77,14 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Permission modes: ask every time, auto-approve edits, or full auto (sandboxed where the CLI supports it).
 - Interrupt, resume and fork a session.
 - Show token and usage numbers when the CLI reports them.
+
+### FR-AG-5 Background execution
+
+- If I close the window while there's running work, rcode keeps the sidecar and agents alive in the background until the work and any follow-up memory pass or knowledge indexing it triggers finish (FR-ME-2, FR-KN-1, FR-KN-2), then quits. Running work means an active agent turn, an agent waiting for approval, or an unfinished orchestrated task. An idle orchestrator session (FR-OR-1) doesn't count.
+- While rcode runs in the background, a menu bar (tray) icon shows how many agents and tasks count as running work and lets me reopen the window or select "Stop everything", which triggers the global stop (FR-OR-5).
+- A system notification tells me when the background work finishes or fails, and when an agent is waiting for my approval, since that agent can't finish without me.
+- If I quit explicitly (⌘Q / Ctrl+Q, or Quit from the tray) while there's running work, rcode asks me to confirm before stopping it.
+- If nothing is running, closing the window quits the app.
 
 ## 5. Projects and repositories
 
@@ -218,7 +226,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
 - A mobile companion for watching and approving tasks.
-- Scheduled and background orchestrator runs.
+- Scheduled orchestrator runs and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
 - MCP server management in the UI.
 
 ## 13. Mascot and look and feel
@@ -273,3 +281,4 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Should the memory pass run on a cheap model (for example, Haiku) or on the project's own agent?
 - Should orchestrator approvals be per task or per plan?
 - License: MIT or Apache 2.0?
+- In the background (FR-AG-5), should an agent waiting for approval keep the app alive indefinitely, or time out and stop after a while?

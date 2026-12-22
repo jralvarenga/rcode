@@ -13,7 +13,7 @@ interface Props {
 
 /**
  * Sidebar row that navigates to a route and shows the active pill while that
- * route is current. `quiet` dims it for secondary actions like "Start a chat".
+ * route is current. `quiet` dims it for secondary actions like "New project".
  */
 export function NavItem({
   link,

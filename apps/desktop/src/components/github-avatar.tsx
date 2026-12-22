@@ -37,17 +37,32 @@ import { openExternal } from "@/lib/external"
  */
 export function GithubAvatar() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [tooltipOpen, setTooltipOpen] = useState(false)
+  const [linkError, setLinkError] = useState<string | null>(null)
   const { data, isPending } = useHostStatus("github")
   const switching = useSwitchAccount("github")
   const accounts = data?.accounts ?? []
   const activeUser = accounts.find(({ active }) => active) ?? null
+  const error = linkError ?? switching.error?.message
   const label = activeUser
     ? `@${activeUser.login}`
     : "GitHub account and appearance"
 
   return (
-    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-      <Tooltip open={menuOpen ? false : undefined}>
+    <DropdownMenu
+      open={menuOpen}
+      onOpenChange={(open) => {
+        setMenuOpen(open)
+        if (open) {
+          setTooltipOpen(false)
+          setLinkError(null)
+        }
+      }}
+    >
+      <Tooltip
+        open={!menuOpen && tooltipOpen}
+        onOpenChange={(open) => setTooltipOpen(!menuOpen && open)}
+      >
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
@@ -82,9 +97,15 @@ export function GithubAvatar() {
             <AccountHeader account={activeUser} />
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onSelect={() =>
-                void openExternal(`https://github.com/${activeUser.login}`)
-              }
+              closeOnSelect={false}
+              onSelect={() => {
+                setLinkError(null)
+                void openExternal(
+                  `https://github.com/${activeUser.login}`
+                ).catch(() =>
+                  setLinkError("Couldn't open your GitHub profile.")
+                )
+              }}
             >
               <UserRound />
               View account
@@ -107,13 +128,13 @@ export function GithubAvatar() {
         ) : (
           <SignedOutSection />
         )}
-        {switching.error ? (
+        {error ? (
           <p
             role="alert"
             className="flex items-start gap-2 px-2 py-1.5 text-xs text-muted-foreground"
           >
             <CircleAlert className="mt-px size-3.5 shrink-0 text-destructive" />
-            {switching.error.message}
+            {error}
           </p>
         ) : null}
         <DropdownMenuSeparator />

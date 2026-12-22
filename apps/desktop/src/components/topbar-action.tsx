@@ -9,7 +9,10 @@ import { cn } from "@repo/ui/lib/utils"
 import type { ComponentProps, ReactNode } from "react"
 
 interface Props
-  extends Omit<ComponentProps<typeof Button>, "aria-label" | "children"> {
+  extends Omit<
+    ComponentProps<typeof Button>,
+    "aria-label" | "children" | "variant" | "size"
+  > {
   label: string
   shortcut?: string
   children: ReactNode

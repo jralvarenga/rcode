@@ -8,6 +8,18 @@ type HistoryNavigation = {
   forward: () => void
 }
 
+/** Returns whether the keys belong to a text field or an open dialog. */
+function isBusy(): boolean {
+  const focused = document.activeElement
+  return (
+    Boolean(focused?.matches("input, textarea")) ||
+    (focused instanceof HTMLElement && focused.isContentEditable) ||
+    document.querySelector(
+      '[role="dialog"]:not([hidden], [data-closed], [aria-hidden="true"])'
+    ) !== null
+  )
+}
+
 /**
  * Moves through the router's history, and binds ⌘[ and ⌘] to it. The browser
  * doesn't tell whether there is a forward entry, so this remembers the last
@@ -37,7 +49,14 @@ export function useHistoryNavigation(): HistoryNavigation {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      if (
+        event.defaultPrevented ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        isBusy()
+      ) {
+        return
+      }
       if (event.key === "[") {
         event.preventDefault()
         back()

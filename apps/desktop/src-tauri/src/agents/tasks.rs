@@ -288,20 +288,15 @@ fn verify_sign_in(auth: Auth) -> Result<(), &'static str> {
 
 #[cfg(target_os = "macos")]
 fn handoff(env: &Environment, path: Option<&Path>, cancel: &AtomicBool) -> bool {
-    use std::{
-        fs::OpenOptions,
-        io::Write,
-        os::unix::fs::OpenOptionsExt,
-        time::{SystemTime, UNIX_EPOCH},
-    };
+    use std::{fs::OpenOptions, io::Write, os::unix::fs::OpenOptionsExt};
     let Some(path) = path else { return false };
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
+    let mut random = [0; 16];
+    if getrandom::fill(&mut random).is_err() {
+        return false;
+    }
     let script = std::env::temp_dir().join(format!(
-        "rcode-gemini-{}-{nonce}.command",
-        std::process::id()
+        "rcode-gemini-{:032x}.command",
+        u128::from_ne_bytes(random)
     ));
     let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let Ok(mut file) = OpenOptions::new()
