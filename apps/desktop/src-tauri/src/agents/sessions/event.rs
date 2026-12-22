@@ -55,8 +55,8 @@ pub enum Event {
     Notice {
         message: String,
     },
-    /// Every file the turn changed, however it did. It comes before the end,
-    /// and only when it says more than the tools did.
+    /// Every file the turn changed, however it did, as one diff each. It comes
+    /// before the end, and is missing when that can't be told.
     Changes {
         diffs: Vec<super::diff::FileDiff>,
     },

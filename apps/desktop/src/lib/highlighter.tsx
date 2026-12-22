@@ -16,6 +16,8 @@ const languages = {
   json: () => import("shiki/langs/json.mjs"),
   jsx: () => import("shiki/langs/jsx.mjs"),
   markdown: () => import("shiki/langs/markdown.mjs"),
+  toml: () => import("shiki/langs/toml.mjs"),
+  rust: () => import("shiki/langs/rust.mjs"),
   python: () => import("shiki/langs/python.mjs"),
   sql: () => import("shiki/langs/sql.mjs"),
   tsx: () => import("shiki/langs/tsx.mjs"),
@@ -24,7 +26,12 @@ const languages = {
 }
 
 const aliases: Record<string, keyof typeof languages> = {
+  cjs: "javascript",
+  htm: "html",
   js: "javascript",
+  mjs: "javascript",
+  mts: "typescript",
+  rs: "rust",
   md: "markdown",
   py: "python",
   sh: "bash",

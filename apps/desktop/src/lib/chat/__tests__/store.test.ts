@@ -149,6 +149,7 @@ test("undoing puts the files back and tells the agent once", async () => {
     path: "/w/a",
     change: "edited" as const,
     lines: ["-a", "+b"],
+    starts: [],
     added: 1,
     removed: 1,
     isBinary: false,

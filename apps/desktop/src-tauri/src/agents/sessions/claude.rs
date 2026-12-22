@@ -564,11 +564,14 @@ fn diffs(name: &str, input: &Value) -> Vec<FileDiff> {
     let field = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_owned();
     match name {
         "Write" => vec![FileDiff::created(&path, &field(input, "content"))],
-        "Edit" => vec![FileDiff::between(
-            &path,
-            &field(input, "old_string"),
-            &field(input, "new_string"),
-        )],
+        "Edit" => vec![
+            FileDiff::between(
+                &path,
+                &field(input, "old_string"),
+                &field(input, "new_string"),
+            )
+            .without_starts(),
+        ],
         _ => Vec::new(),
     }
 }

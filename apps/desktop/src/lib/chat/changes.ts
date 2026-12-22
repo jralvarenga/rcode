@@ -40,6 +40,8 @@ export function joinEdits(
       path,
       change: joinChanges(before.change, edit.change),
       lines: [...before.lines, "@@", ...edit.lines],
+      // Later edits moved the lines of the earlier ones.
+      starts: [],
       added: before.added + edit.added,
       removed: before.removed + edit.removed,
       isBinary: before.isBinary || edit.isBinary,
@@ -67,4 +69,30 @@ export function isWhole(diff: FileDiff): boolean {
 export function countHidden({ lines, added, removed }: FileDiff): number {
   const shown = lines.filter((line) => /^[+-]/.test(line)).length
   return added + removed - shown
+}
+
+type DiffLine = {
+  /** `@` stands for the unchanged lines left out between two parts. */
+  sign: "+" | "-" | " " | "@"
+  text: string
+  /** Missing for a removed line, which the new file doesn't have. */
+  number?: number
+}
+
+/** Takes the lines of a diff apart and gives them their number in the file. */
+export function numberLines({ lines, starts, change }: FileDiff): DiffLine[] {
+  const parts = starts.values()
+  let next = parts.next().value
+  return lines.map((line) => {
+    if (line === "@@") {
+      next = parts.next().value
+      return { sign: "@", text: "" }
+    }
+    const sign = line[0] === "+" || line[0] === "-" ? line[0] : " "
+    const text = line.slice(1)
+    if (next === undefined || (sign === "-" && change !== "deleted")) {
+      return { sign, text }
+    }
+    return { sign, text, number: next++ }
+  })
 }

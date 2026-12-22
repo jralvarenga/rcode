@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { isWhole, joinEdits, listEdits } from "@/lib/chat/changes"
+import { isWhole, joinEdits, listEdits, numberLines } from "@/lib/chat/changes"
 import type { FileDiff } from "@/models/agents/session"
 
 function edit(
@@ -8,7 +8,15 @@ function edit(
   change: FileDiff["change"] = "edited",
   lines = ["-a", "+b"]
 ): FileDiff {
-  return { path, change, lines, added: 1, removed: 1, isBinary: false }
+  return {
+    path,
+    change,
+    lines,
+    added: 1,
+    removed: 1,
+    isBinary: false,
+    starts: [],
+  }
 }
 
 test("joins the edits of a file, however its path is written", () => {
@@ -62,4 +70,15 @@ test("what a command changed counts over what the tools say", () => {
   expect(listEdits({ parts })).toEqual([edit("a")])
   expect(listEdits({ parts, changes: [edit("b")] })).toEqual([edit("b")])
   expect(listEdits({ parts, changes: [] })).toEqual([])
+})
+
+test("numbers the lines the way the new file has them", () => {
+  const lines = [" a", "-b", "+c", "@@", " d"]
+  const numbers = (diff: FileDiff) =>
+    numberLines(diff).map(({ number }) => number)
+  const diff = { ...edit("a", "edited", lines), starts: [4, 20] }
+  expect(numbers(diff)).toEqual([4, undefined, 5, undefined, 20])
+  expect(numbers({ ...diff, starts: [] }).some(Boolean)).toBe(false)
+  const gone = { ...edit("a", "deleted", ["-a", "-b"]), starts: [1] }
+  expect(numbers(gone)).toEqual([1, 2])
 })

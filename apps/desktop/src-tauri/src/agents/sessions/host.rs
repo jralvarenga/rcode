@@ -260,14 +260,14 @@ impl Host {
         }
     }
 
-    /// Reports what a turn changed, when its tools can't have said it all.
+    /// Reports what a turn changed, each file once however often it was edited.
     fn report_changes(&mut self) {
         let edits: Vec<_> = self.edits.drain(..).flat_map(|(_, diffs)| diffs).collect();
         let has_run = std::mem::take(&mut self.has_run);
         let Some(snapshots) = &mut self.snapshots else {
             return;
         };
-        if !has_run {
+        if !has_run && edits.is_empty() {
             snapshots.skip();
             return;
         }
@@ -276,7 +276,7 @@ impl Host {
             (self.sink)(std::mem::take(&mut self.pending));
             self.flushed = Instant::now();
         }
-        if let Some(diffs) = snapshots.end(&edits) {
+        if let Some(diffs) = snapshots.end(&edits, !has_run) {
             self.pending.push(Event::Changes { diffs });
         }
     }

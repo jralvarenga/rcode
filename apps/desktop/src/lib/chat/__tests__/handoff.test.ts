@@ -62,6 +62,7 @@ test("says what was done and where it stopped", () => {
       path: "/w/src/a.ts",
       change: "edited" as const,
       lines: [],
+      starts: [],
       added: 3,
       removed: 1,
       isBinary: false,

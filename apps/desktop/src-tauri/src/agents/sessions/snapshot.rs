@@ -85,8 +85,9 @@ impl Snapshots {
     }
 
     /// Lists what changed since `begin`, along with the edits the agent
-    /// reported that git leaves out. `None` when that can't be told.
-    pub fn end(&mut self, reported: &[FileDiff]) -> Option<Vec<FileDiff>> {
+    /// reported that git leaves out. `None` when that can't be told. When nothing
+    /// else could change files, only the reported ones are the agent's.
+    pub fn end(&mut self, reported: &[FileDiff], only_reported: bool) -> Option<Vec<FileDiff>> {
         let before = self.before.take()?;
         let store = self.store.as_ref()?;
         let until = Instant::now() + AFTER;
@@ -95,6 +96,13 @@ impl Snapshots {
             return None;
         }
         let mut changes = store.diff(&self.folder, &before.tree, &after, until)?;
+        if only_reported {
+            let paths: Vec<_> = reported
+                .iter()
+                .filter_map(|edit| self.inside(edit))
+                .collect();
+            changes.retain(|change| paths.iter().any(|path| path == Path::new(&change.path)));
+        }
         for edit in reported {
             if self.is_left_out(store, edit, &changes, until) {
                 changes.push(edit.clone());
@@ -108,6 +116,12 @@ impl Snapshots {
         self.before = None;
     }
 
+    /// The path of an edit in the folder, or `None` when it's elsewhere.
+    fn inside(&self, edit: &FileDiff) -> Option<PathBuf> {
+        let path = real_path(&self.folder.join(&edit.path))?;
+        path.strip_prefix(&self.folder).map(Path::to_owned).ok()
+    }
+
     fn is_left_out(
         &self,
         store: &Store,
@@ -115,12 +129,10 @@ impl Snapshots {
         changes: &[FileDiff],
         until: Instant,
     ) -> bool {
-        let path = self.folder.join(&edit.path);
-        let Some(inside) = real_path(&path)
-            .and_then(|path| path.strip_prefix(&self.folder).map(Path::to_owned).ok())
-        else {
+        let Some(inside) = self.inside(edit) else {
             return true;
         };
+        let path = self.folder.join(&inside);
         // One that was made and removed again left nothing behind.
         if changes
             .iter()
@@ -363,7 +375,7 @@ mod tests {
         fs::write(root.join("image"), [0, 1, 2]).unwrap();
         fs::write(root.join(".env"), "KEY=1\n").unwrap();
         fs::remove_file(root.join("gone")).unwrap();
-        let changes = snapshots.end(&[]).unwrap();
+        let changes = snapshots.end(&[], false).unwrap();
         assert_eq!(
             names(&changes),
             [
@@ -382,7 +394,7 @@ mod tests {
         snapshots.begin();
         fs::write(root.join("index.html"), "new\n").unwrap();
         fs::write(root.join("b"), "b\n").unwrap();
-        let changes = snapshots.end(&[]).unwrap();
+        let changes = snapshots.end(&[], false).unwrap();
         undo(&root, &changes).unwrap();
         assert_eq!(
             fs::read_to_string(root.join("index.html")).unwrap(),
@@ -422,7 +434,7 @@ mod tests {
             FileDiff::between("mine", "x\n", "mine\n"),
             FileDiff::created("removed", "x\n"),
         ];
-        let changes = snapshots.end(&reported).unwrap();
+        let changes = snapshots.end(&reported, false).unwrap();
         assert_eq!(
             names(&changes),
             [("a", Change::Edited), ("ignored", Change::Created)]
@@ -440,11 +452,21 @@ mod tests {
         first.begin();
         second.begin();
         fs::write(root.join("a"), "a\n").unwrap();
-        assert!(first.end(&[]).is_none());
-        assert!(second.end(&[]).is_none());
+        assert!(first.end(&[], false).is_none());
+        assert!(second.end(&[], false).is_none());
         first.begin();
         fs::write(root.join("b"), "b\n").unwrap();
-        assert_eq!(names(&first.end(&[]).unwrap()), [("b", Change::Created)]);
+        assert_eq!(
+            names(&first.end(&[], false).unwrap()),
+            [("b", Change::Created)]
+        );
+        // An agent that only used its edit tools didn't write the other file.
+        first.begin();
+        fs::write(root.join("b"), "B\n").unwrap();
+        fs::write(root.join("mine"), "m\n").unwrap();
+        let reported = [FileDiff::between("b", "b\n", "B\n")];
+        let changes = first.end(&reported, true).unwrap();
+        assert_eq!(names(&changes), [("b", Change::Edited)]);
         fs::remove_dir_all(root).unwrap();
     }
 }

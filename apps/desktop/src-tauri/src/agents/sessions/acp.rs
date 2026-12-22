@@ -556,7 +556,7 @@ fn diff(block: &Value) -> FileDiff {
             })
             .unwrap_or_else(|| value.to_owned())
     };
-    let mut diff = FileDiff::between(path, &body("-- ", old), &body("++ ", new));
+    let mut diff = FileDiff::between(path, &body("-- ", old), &body("++ ", new)).without_starts();
     if block["oldText"].is_null() || old.starts_with("-- /dev/null") {
         diff.change = Change::Created;
     }

@@ -8,6 +8,11 @@ const diffSchema = z.object({
   change: z.enum(["created", "edited", "deleted"]),
   /** Lines prefixed with `+`, `-` or a space. `@@` separates distant parts. */
   lines: z.array(z.string()),
+  /**
+   * The line of the new file each part starts at, or of the old one when it was
+   * deleted. Empty when it isn't known.
+   */
+  starts: z.array(z.number()),
   added: z.number(),
   removed: z.number(),
   /** Whether it isn't text, so it has no lines. */

@@ -25,6 +25,9 @@ pub struct FileDiff {
     pub change: Change,
     /// Lines prefixed with `+`, `-` or a space. `@@` separates distant parts.
     pub lines: Vec<String>,
+    /// The line of the new file each part starts at, or of the old one when it
+    /// was deleted. Empty when it isn't known.
+    pub starts: Vec<usize>,
     pub added: usize,
     pub removed: usize,
     /// Whether it isn't text, so it has no lines.
@@ -37,6 +40,7 @@ impl FileDiff {
             path: path.to_owned(),
             change: Change::Edited,
             lines: Vec::new(),
+            starts: Vec::new(),
             added: 0,
             removed: 0,
             is_binary: false,
@@ -56,6 +60,7 @@ impl FileDiff {
         let lines = text.lines().map(|line| format!("+{line}"));
         Self {
             change: Change::Created,
+            starts: vec![1],
             ..Self::from_lines(path, lines)
         }
     }
@@ -64,6 +69,7 @@ impl FileDiff {
         let lines = text.lines().map(|line| format!("-{line}"));
         Self {
             change: Change::Deleted,
+            starts: vec![1],
             ..Self::from_lines(path, lines)
         }
     }
@@ -84,7 +90,25 @@ impl FileDiff {
                 }
             })
         });
-        Self::from_lines(path, trim_separators(lines))
+        let starts = patch
+            .lines()
+            .filter(|line| line.starts_with("@@"))
+            .map_while(|line| {
+                let (_, new) = line.split_once(" +")?;
+                let end = new.find(|ch: char| !ch.is_ascii_digit())?;
+                new[..end].parse().ok()
+            })
+            .collect();
+        Self {
+            starts,
+            ..Self::from_lines(path, trim_separators(lines))
+        }
+    }
+
+    /// For an edit of a piece of the file, which doesn't say where that is.
+    pub fn without_starts(mut self) -> Self {
+        self.starts.clear();
+        self
     }
 
     pub fn between(path: &str, old: &str, new: &str) -> Self {
@@ -104,7 +128,11 @@ impl FileDiff {
             &mut lines,
         );
         lines.extend(old[old.len() - end..].iter().map(|line| (' ', *line)));
-        Self::from_lines(path, with_context(&lines))
+        let (lines, starts) = with_context(&lines);
+        Self {
+            starts,
+            ..Self::from_lines(path, lines)
+        }
     }
 }
 
@@ -144,8 +172,9 @@ fn changes<'a>(old: &[&'a str], new: &[&'a str], lines: &mut Vec<(char, &'a str)
     }
 }
 
-/// Keeps the lines around each change and marks what was left out.
-fn with_context(lines: &[(char, &str)]) -> Vec<String> {
+/// Keeps the lines around each change and marks what was left out. Also returns
+/// the new file's line each part starts at.
+fn with_context(lines: &[(char, &str)]) -> (Vec<String>, Vec<usize>) {
     let mut keep = vec![false; lines.len()];
     for (index, _) in lines
         .iter()
@@ -156,15 +185,21 @@ fn with_context(lines: &[(char, &str)]) -> Vec<String> {
         keep[index.saturating_sub(CONTEXT)..end].fill(true);
     }
     let mut result = Vec::new();
+    let mut starts = Vec::new();
+    let mut number = 1;
     for (index, (sign, line)) in lines.iter().enumerate() {
         if keep[index] {
-            if index > 0 && !keep[index - 1] && !result.is_empty() {
-                result.push("@@".to_owned());
+            if index == 0 || !keep[index - 1] {
+                if !result.is_empty() {
+                    result.push("@@".to_owned());
+                }
+                starts.push(number);
             }
             result.push(format!("{sign}{line}"));
         }
+        number += usize::from(*sign != '-');
     }
-    result
+    (result, starts)
 }
 
 fn trim_separators(lines: impl Iterator<Item = String>) -> impl Iterator<Item = String> {
@@ -190,15 +225,17 @@ mod tests {
             ]
         );
         assert_eq!((diff.added, diff.removed), (3, 2));
+        assert_eq!(diff.starts, [1, 7]);
     }
 
     #[test]
     fn reads_a_unified_patch_without_headers() {
         let diff = FileDiff::from_patch(
             "a.txt",
-            "--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+2\n\\ No newline at end of file\n",
+            "--- a/a.txt\n+++ b/a.txt\n@@ -4,2 +6,2 @@ fn a() {\n one\n-two\n+2\n\\ No newline at end of file\n",
         );
         assert_eq!(diff.lines, [" one", "-two", "+2"]);
+        assert_eq!(diff.starts, [6]);
         assert_eq!((diff.added, diff.removed), (1, 1));
     }
 
