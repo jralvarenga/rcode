@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test"
 
-import { isWhole, joinEdits, listEdits, numberLines } from "@/lib/chat/changes"
+import {
+  isMixed,
+  isWhole,
+  joinEdits,
+  listEdits,
+  numberLines,
+} from "@/lib/chat/changes"
 import type { FileDiff } from "@/models/agents/session"
 
 function edit(
@@ -81,4 +87,13 @@ test("numbers the lines the way the new file has them", () => {
   expect(numbers({ ...diff, starts: [] }).some(Boolean)).toBe(false)
   const gone = { ...edit("a", "deleted", ["-a", "-b"]), starts: [1] }
   expect(numbers(gone)).toEqual([1, 2])
+})
+
+test("keeps the signs of a new file that was edited afterwards", () => {
+  const created = edit("a", "created", ["+a", "+b"])
+  expect(isMixed(created)).toBe(false)
+  const edited = edit("a", "edited", [" a", "-b", "+c"])
+  const [joined] = joinEdits([created, edited], undefined)
+  expect(joined && isMixed(joined)).toBe(true)
+  expect(isMixed(edit("a", "edited", ["+a"]))).toBe(true)
 })

@@ -71,6 +71,16 @@ export function countHidden({ lines, added, removed }: FileDiff): number {
   return added + removed - shown
 }
 
+/**
+ * Whether a diff needs its signs. A file that is all new or all gone doesn't,
+ * unless it was also edited along the way.
+ */
+export function isMixed({ change, lines }: FileDiff): boolean {
+  if (change === "edited") return true
+  const sign = change === "created" ? "+" : "-"
+  return !lines.every((line) => line.startsWith(sign))
+}
+
 type DiffLine = {
   /** `@` stands for the unchanged lines left out between two parts. */
   sign: "+" | "-" | " " | "@"

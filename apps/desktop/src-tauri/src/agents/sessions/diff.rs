@@ -96,7 +96,8 @@ impl FileDiff {
             .map_while(|line| {
                 let (_, new) = line.split_once(" +")?;
                 let end = new.find(|ch: char| !ch.is_ascii_digit())?;
-                new[..end].parse().ok()
+                // It's 0 when no line of the new file is left.
+                new[..end].parse::<usize>().ok().map(|start| start.max(1))
             })
             .collect();
         Self {
@@ -236,6 +237,9 @@ mod tests {
         );
         assert_eq!(diff.lines, [" one", "-two", "+2"]);
         assert_eq!(diff.starts, [6]);
+        // Git says a deleted file continues at line 0.
+        let gone = FileDiff::from_patch("a", "@@ -1,2 +0,0 @@\n-one\n-two\n");
+        assert_eq!(gone.starts, [1]);
         assert_eq!((diff.added, diff.removed), (1, 1));
     }
 

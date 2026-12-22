@@ -3,7 +3,7 @@ import { cn } from "@repo/ui/lib/utils"
 import { useMemo } from "react"
 
 import { useHighlightedCode } from "@/hooks/use-highlighted-code"
-import { countHidden, numberLines } from "@/lib/chat/changes"
+import { countHidden, isMixed, numberLines } from "@/lib/chat/changes"
 import type { FileDiff } from "@/models/agents/session"
 
 const signs = { "+": "+", "-": "−" } as const
@@ -28,7 +28,7 @@ export function DiffLines({ diff, limit, className }: Props) {
   const extension = /\.([^./\\]+)$/.exec(diff.path)?.[1] ?? ""
   const highlighted = useHighlightedCode(code, extension)
   const hidden = countHidden(diff)
-  const isMixed = diff.change === "edited"
+  const hasSigns = isMixed(diff)
   const last = lines.findLast(({ number }) => number)?.number
   const gutter = { width: `${String(last ?? "").length}ch` }
 
@@ -47,8 +47,8 @@ export function DiffLines({ diff, limit, className }: Props) {
             />
           )
         }
-        const isAdded = isMixed && sign === "+"
-        const isRemoved = isMixed && sign === "-"
+        const isAdded = hasSigns && sign === "+"
+        const isRemoved = hasSigns && sign === "-"
         return (
           <CodeBlockLine
             className={cn(
@@ -68,7 +68,7 @@ export function DiffLines({ diff, limit, className }: Props) {
                   {number}
                 </span>
               )}
-              {isMixed && (
+              {hasSigns && (
                 <span
                   className={cn(
                     "w-[2ch] shrink-0 select-none",
@@ -82,7 +82,7 @@ export function DiffLines({ diff, limit, className }: Props) {
               <span
                 className={cn(
                   "min-w-0 flex-1",
-                  isMixed && sign === " " && "opacity-60"
+                  hasSigns && sign === " " && "opacity-60"
                 )}
               >
                 {highlighted[index] || "\n"}
