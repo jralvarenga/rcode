@@ -15,6 +15,7 @@ const callbacks: ((message: unknown) => void)[] = []
 const stubs = {
   isTauri: true,
   window: globalThis,
+  localStorage: { getItem: () => null, setItem: () => undefined },
   requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
   cancelAnimationFrame: clearTimeout,
   __TAURI_INTERNALS__: {
@@ -43,6 +44,7 @@ afterAll(() => {
 const { restore, resumeWork, sendPrompt, steer, stop, undoTurn, useChatStore } =
   await import("@/lib/chat/store")
 const { changeDraft } = await import("@/lib/chat/drafts")
+const { usePreferences } = await import("@/lib/chat/preferences")
 const { markChatRead } = await import("@/lib/chat/organize")
 const { useProjectStore } = await import("@/lib/projects/store")
 
@@ -99,6 +101,7 @@ beforeEach(() => {
   sending = undefined
   chat = crypto.randomUUID()
   useChatStore.setState({ chats: {} })
+  usePreferences.setState({ followUps: "queue" })
 })
 
 test("resuming a stopped turn uses the selected model and keeps the draft", async () => {
@@ -180,7 +183,10 @@ test("a stopped send that fails late preserves the resumed session", async () =>
 test("steering to another agent stops the first and hands over its work", async () => {
   sendPrompt(chat, undefined, prompt("build it"))
   await settle()
-  await report({ type: "text", id: "a", delta: "Half done" })
+  await report(
+    { type: "turnStarted" },
+    { type: "text", id: "a", delta: "Half done" }
+  )
   sendPrompt(chat, undefined, prompt("later"))
   sendPrompt(chat, undefined, prompt("take over", codex))
   expect(sent()).toEqual(["build it"])
@@ -200,14 +206,64 @@ test("steering to another agent stops the first and hands over its work", async 
 test("steering the same agent keeps its session", async () => {
   sendPrompt(chat, undefined, prompt("one"))
   await settle()
+  await report({ type: "turnStarted" })
   const opened = calls.length
   sendPrompt(chat, undefined, prompt("two"))
   steer(chat, "two")
   await report(end("interrupted"))
-  expect(sent().at(-1)).toBe("two")
+  expect(sent().at(-1)).toContain("User: one")
+  expect(sent().at(-1)).toEndWith("two")
   expect(
     calls.slice(opened).some(({ command }) => command === "open_session")
   ).toBe(false)
+})
+
+test("messages steer the agent, in order and without losing any", async () => {
+  const stops = () =>
+    calls.filter(({ command }) => command === "interrupt_turn").length
+  usePreferences.setState({ followUps: "steer" })
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  // The agent hasn't started on the first, so stopping it would lose it.
+  sendPrompt(chat, undefined, prompt("two"))
+  expect(stops()).toBe(0)
+  await report({ type: "turnStarted" })
+  expect(stops()).toBe(1)
+
+  sendPrompt(chat, undefined, prompt("three"))
+  expect(stops()).toBe(1)
+  await report(end("interrupted"))
+  expect(sent()).toHaveLength(2)
+  expect(sent().at(-1)).toContain("User: one")
+  expect(sent().at(-1)).toEndWith("two")
+  expect(stops()).toBe(1)
+  await report({ type: "turnStarted" })
+  expect(stops()).toBe(2)
+  await report(end("interrupted"))
+  expect(sent()).toHaveLength(3)
+  expect(sent().at(-1)).toContain("User: one")
+  expect(sent().at(-1)).toContain("User: two")
+  expect(sent().at(-1)).toEndWith("three")
+  expect(getChat()?.queue).toEqual([])
+
+  await report(end("completed"))
+  sendPrompt(chat, undefined, prompt("four"))
+  await settle()
+  expect(sent().at(-1)).toBe("four")
+})
+
+test("a message held back by a failure doesn't stop the next one", async () => {
+  usePreferences.setState({ followUps: "steer" })
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  sendPrompt(chat, undefined, prompt("held"))
+  await report({ type: "turnEnded", outcome: "failed", message: "No" })
+  sendPrompt(chat, undefined, prompt("next"))
+  await settle()
+  await report({ type: "turnStarted" })
+  expect(calls.some(({ command }) => command === "interrupt_turn")).toBe(false)
+  await report(end("completed"))
+  expect(sent()).toEqual(["one", "next", "held"])
 })
 
 test("restoring drops what came after and starts over from what is left", async () => {

@@ -99,3 +99,18 @@ export function parseFileLink(
   const line = colon ?? anchor
   return { path, line: line ? Number(line) : undefined }
 }
+
+/**
+ * Reads inline code that could name a file, such as `a.ts:12`. Whether there
+ * is such a file still has to be checked: `Node.js` looks like one too.
+ */
+export function parseFileMention(
+  code: string
+): { path: string; line?: number } | undefined {
+  if (code.length > 300 || /[\s*<>|"'`=;,]/.test(code)) return undefined
+  const file = parseFileLink(code)
+  if (!file || /[\\/]$/.test(file.path)) return undefined
+  // Few files have neither an extension nor a folder.
+  const isLikely = /[./\\]|^(?:\w+file|LICENSE)$/.test(file.path)
+  return isLikely && /\w/.test(file.path) ? file : undefined
+}

@@ -1,6 +1,10 @@
 import { cn } from "@repo/ui/lib/utils"
-import { Check, Minus, X } from "lucide-react"
-import type { ReactNode } from "react"
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type Variants,
+} from "motion/react"
 
 import type { Chat } from "@/models/chat"
 
@@ -8,86 +12,157 @@ interface Props {
   chat: Chat
 }
 
-/** How the work in a chat stands: going on, waiting for an answer, or over. */
-export function ChatActivity({ chat: { activity, status } }: Props) {
-  if (activity === "running") {
-    return (
-      <svg
-        aria-label="Working"
-        className="size-4 animate-spin text-working [animation-duration:2.5s] motion-reduce:animate-none"
-        fill="none"
-        role="img"
-        viewBox="0 0 16 16"
-      >
-        <circle
-          cx="8"
-          cy="8"
-          pathLength={11}
-          r="6"
-          stroke="currentColor"
-          strokeDasharray="0 1"
-          strokeLinecap="round"
-          strokeWidth="1.7"
-        />
-      </svg>
-    )
-  }
-  if (activity === "waiting") {
-    return (
-      <Badge className="bg-question" label="Needs your answer">
-        <svg aria-hidden="true" fill="none" viewBox="0 0 10 10">
-          <path
-            d="M3.4 3.7a1.6 1.6 0 1 1 2.5 1.3c-.6.4-.9.6-.9 1.2"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeWidth="1.3"
-          />
-          <circle cx="5" cy="8" fill="currentColor" r=".8" />
-        </svg>
-      </Badge>
-    )
-  }
-  if (status === "completed") {
-    return (
-      <Badge className="bg-success" label="Finished">
-        <Check aria-hidden="true" strokeWidth={4} />
-      </Badge>
-    )
-  }
-  if (status === "failed") {
-    return (
-      <Badge className="bg-destructive" label="Failed">
-        <X aria-hidden="true" strokeWidth={4} />
-      </Badge>
-    )
-  }
-  if (status === "interrupted") {
-    return (
-      <Badge className="bg-muted-foreground/60" label="Stopped">
-        <Minus aria-hidden="true" strokeWidth={4} />
-      </Badge>
-    )
-  }
-  return null
-}
-
-interface BadgeProps {
+interface Badge {
   label: string
   className: string
-  children: ReactNode
+  /** The strokes of its sign, drawn one after the other on a 10×10 grid. */
+  strokes: readonly string[]
+  hasDot?: boolean
 }
 
-function Badge({ label, className, children }: BadgeProps) {
+type BadgeId = "waiting" | NonNullable<Chat["status"]>
+
+const cross = ["M3.3 3.3 6.7 6.7", "M6.7 3.3 3.3 6.7"]
+
+const badges: Partial<Record<BadgeId, Badge>> = {
+  waiting: {
+    label: "Needs your answer",
+    className: "bg-question",
+    strokes: ["M3.4 3.7a1.6 1.6 0 1 1 2.5 1.3c-.6.4-.9.6-.9 1.2"],
+    hasDot: true,
+  },
+  completed: {
+    label: "Finished",
+    className: "bg-success",
+    strokes: ["M2.8 5.2 4.4 6.8 7.3 3.5"],
+  },
+  failed: {
+    label: "Failed",
+    className: "bg-destructive",
+    strokes: cross,
+  },
+  interrupted: {
+    label: "Stopped",
+    className: "bg-destructive",
+    strokes: cross,
+  },
+}
+
+// `ease-panel`, like the rows around it.
+const ease = [0.32, 0.72, 0, 1] as const
+
+const sign: Variants = {
+  hidden: { opacity: 0 },
+  shown: { opacity: 1 },
+  gone: { opacity: 0, scale: 0.6 },
+}
+const stroke: Variants = { hidden: { pathLength: 0 }, shown: { pathLength: 1 } }
+const dot: Variants = { hidden: { scale: 0 }, shown: { scale: 1 } }
+
+/**
+ * How the work in a chat stands: going on, waiting for an answer, or over.
+ * Its parts stay the same elements from one state to the next: the ring and
+ * the disc have the same outline, so the disc fills the ring when the work
+ * stops, changes color between results, and then has its sign drawn on it.
+ * What is there from the start doesn't animate.
+ */
+export function ChatActivity({ chat: { activity, status } }: Props) {
+  const isReduced = useReducedMotion()
+  const isRunning = activity === "running"
+  const id = isRunning ? undefined : (activity ?? status)
+  const badge = id && badges[id]
+  const label = isRunning ? "Working" : badge?.label
+  const move = (duration: number, delay = 0) =>
+    isReduced ? { duration: 0 } : { duration, delay, ease }
+
   return (
     <span
+      aria-hidden={!label}
       aria-label={label}
-      className={cn(
-        "flex size-3.5 items-center justify-center rounded-full text-background [&_svg]:size-2.5!",
-        className
-      )}
+      className="relative block size-4 shrink-0"
       role="img"
     >
-      {children}
+      <AnimatePresence initial={false}>
+        {isRunning && (
+          <motion.span
+            key="ring"
+            animate={{ opacity: 1 }}
+            className="absolute inset-0"
+            exit={{ opacity: 0 }}
+            initial={{ opacity: 0 }}
+            transition={move(0.25)}
+          >
+            <svg
+              aria-hidden="true"
+              className="size-4 animate-spin text-working [animation-duration:2.5s] motion-reduce:animate-none"
+              fill="none"
+              viewBox="0 0 16 16"
+            >
+              <circle
+                cx="8"
+                cy="8"
+                pathLength={11}
+                r="6"
+                stroke="currentColor"
+                strokeDasharray="0 1"
+                strokeLinecap="round"
+                strokeWidth="1.7"
+              />
+            </svg>
+          </motion.span>
+        )}
+        {badge && (
+          <motion.span
+            key="disc"
+            animate={{ opacity: 1, scale: 1 }}
+            className={cn(
+              "absolute inset-px rounded-full transition-[background-color] duration-250 ease-panel motion-reduce:transition-none",
+              badge.className
+            )}
+            exit={{ opacity: 0, scale: 0.4 }}
+            initial={{ opacity: 0, scale: 0.4 }}
+            transition={move(0.25)}
+          />
+        )}
+        {badge && (
+          <motion.svg
+            key={id}
+            animate="shown"
+            aria-hidden="true"
+            className="absolute inset-0 size-4 text-background"
+            exit="gone"
+            fill="none"
+            initial="hidden"
+            transition={move(0.12)}
+            variants={sign}
+            // As big as the disc's box, since buttons resize the icons in them.
+            viewBox="-3 -3 16 16"
+          >
+            {badge.strokes.map((d, index) => (
+              <motion.path
+                key={d}
+                d={d}
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.5"
+                transition={move(0.25, 0.1 + index * 0.08)}
+                variants={stroke}
+              />
+            ))}
+            {badge.hasDot && (
+              <motion.circle
+                cx="5"
+                cy="8"
+                fill="currentColor"
+                r=".8"
+                transition={move(0.15, 0.28)}
+                variants={dot}
+              />
+            )}
+          </motion.svg>
+        )}
+      </AnimatePresence>
     </span>
   )
 }

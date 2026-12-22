@@ -385,7 +385,10 @@ mod tests {
         let launch: Launch = Box::new(move |settings, resume| {
             let mut command = Command::new("/bin/sh");
             command.args(["-c", script, "sh", resume.as_deref().unwrap_or("new")]);
-            Ok((command, Box::new(Claude::new(settings.clone(), resume))))
+            Ok((
+                command,
+                Box::new(Claude::new(vec!["/w".into()], settings.clone(), resume)),
+            ))
         });
         let sink = Box::new(move |batch| {
             let _ = sender.send(batch);

@@ -17,6 +17,7 @@ import {
   findOpenedPullRequest,
   isMainBranch,
 } from "@/lib/chat/opened-pull-request"
+import { usePreferences } from "@/lib/chat/preferences"
 import { refreshPullRequests } from "@/lib/chat/pull-requests"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { findDescription } from "@/lib/projects/description"
@@ -35,7 +36,6 @@ import type {
   AgentId,
   ChatAttachment,
   ChatSummary,
-  ChatTurn,
   Conversation,
   Draft,
   Prompt,
@@ -88,6 +88,12 @@ type Connection = {
 const connections = new Map<string, Connection>()
 /** Messages that haven't reached their agent, so stopping them is local. */
 const undelivered = new Set<string>()
+/** Messages their agent hasn't started on. Stopping it now could lose them. */
+const unread = new Set<string>()
+/** Waiting messages that stop the agent as soon as nothing gets lost. */
+const steering = new Set<string>()
+/** The reply each chat's last steering stopped, so none is stopped twice. */
+const steered = new Map<string, string>()
 const pending = new Map<string, SessionEvent[]>()
 let frame: { cancel: () => void } | undefined
 
@@ -128,7 +134,15 @@ function flush(): void {
     }
     update(chatId, (chat) => applyEvents(chat, events, now))
     const end = events.findLast(({ type }) => type === "turnEnded")
+    if (!end && events.some(({ type }) => type === "turnStarted")) {
+      const last = getChat(chatId)?.turns.at(-1)
+      if (last) unread.delete(last.id)
+      steerNext(chatId)
+    }
     if (end?.type !== "turnEnded") continue
+    steered.delete(chatId)
+    const ended = getChat(chatId)?.turns.at(-1)
+    if (ended) unread.delete(ended.id)
     // A person who stopped it knows how it ended.
     if (end.outcome !== "interrupted") markUnread(chatId)
     void noteWork(chatId)
@@ -279,7 +293,10 @@ export function warmUp(
   if (!isRunning(getChat(chatId))) connect(chatId, folder, choice)
 }
 
-/** Sends a message, or holds it until the agent finishes the current one. */
+/**
+ * Sends a message. While the agent works, it stops the agent first or waits
+ * for it to finish, whichever is chosen in Settings.
+ */
 export function sendPrompt(
   chatId: string,
   folder: string | undefined,
@@ -288,8 +305,14 @@ export function sendPrompt(
   const chat = getChat(chatId)
   if (isRunning(chat)) {
     update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
+    if (usePreferences.getState().followUps === "steer") {
+      steering.add(prompt.id)
+      steerNext(chatId)
+    }
     return
   }
+  // What a failure held back waits its turn, instead of stopping this one.
+  for (const { id } of chat?.queue ?? []) steering.delete(id)
   if (!chat) {
     const created: Conversation = {
       id: chatId,
@@ -312,30 +335,18 @@ export function resumeWork(chatId: string, choice: SessionChoice): void {
   const chat = getChat(chatId)
   if (chat?.turns.at(-1)?.status !== "interrupted") return
 
-  // A CLI may have dropped the stopped prompt, even in the same session.
-  const lastFinished = chat.turns.findLastIndex(
-    ({ status }) => status !== "interrupted"
-  )
-  const interrupted = chat.turns.slice(lastFinished + 1)
-  start(
-    chatId,
-    {
-      ...choice,
-      id: crypto.randomUUID(),
-      text: "Resume work from where you left off.",
-      attachments: [],
-    },
-    interrupted
-  )
+  sendPrompt(chatId, chat.folder, {
+    ...choice,
+    id: crypto.randomUUID(),
+    text: "Resume work from where you left off.",
+    attachments: [],
+  })
 }
 
-function start(
-  chatId: string,
-  prompt: Prompt,
-  interrupted?: readonly ChatTurn[]
-): void {
+function start(chatId: string, prompt: Prompt): void {
   const now = Date.now()
   undelivered.add(prompt.id)
+  unread.add(prompt.id)
   update(chatId, (chat) => ({
     ...chat,
     // Writing in it brings it back to the list.
@@ -348,7 +359,7 @@ function start(
     updatedAt: new Date(now),
     turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
   }))
-  deliver(chatId, prompt, interrupted)
+  deliver(chatId, prompt)
     .catch((error: unknown) => {
       const last = getChat(chatId)?.turns.at(-1)
       if (last?.id !== prompt.id || last.status !== "running") return
@@ -358,7 +369,10 @@ function start(
       update(chatId, (chat) => endTurn(chat, "failed", message, Date.now()))
       markUnread(chatId)
     })
-    .finally(() => undelivered.delete(prompt.id))
+    .finally(() => {
+      undelivered.delete(prompt.id)
+      if (!isRunning(getChat(chatId))) unread.delete(prompt.id)
+    })
 }
 
 /**
@@ -393,16 +407,18 @@ export async function keepFile(attachment: ChatAttachment): Promise<string> {
   return name
 }
 
-async function deliver(
-  chatId: string,
-  prompt: Prompt,
-  interrupted: readonly ChatTurn[] = []
-): Promise<void> {
+async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   const chat = getChat(chatId)
   if (!chat) return
   const connection = connect(chatId, chat.folder, prompt)
   const informed = connection.informed
-  const earlier = informed ? interrupted : chat.turns.slice(0, -1)
+  const previous = chat.turns.slice(0, -1)
+  // A CLI can acknowledge a turn and still drop its prompt when interrupted.
+  const earlier = informed
+    ? previous.slice(
+        previous.findLastIndex(({ status }) => status !== "interrupted") + 1
+      )
+    : previous
   const { text, attachments } = withHandoff(prompt.text, earlier, chat.folder)
   const project = chat.folder
     ? (findProject(useProjectStore.getState().projects, chat.folder) ??
@@ -433,7 +449,7 @@ async function deliver(
     )
   }
   // A new agent reads it in the handoff.
-  if (connection.hasUndone && (informed || !earlier.length)) {
+  if (connection.hasUndone && informed) {
     notes.push(
       "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]"
     )
@@ -466,6 +482,7 @@ export function sendQueued(chatId: string, promptId: string): void {
   const chat = getChat(chatId)
   const prompt = chat?.queue.find(({ id }) => id === promptId)
   if (!prompt || isRunning(chat)) return
+  steering.delete(promptId)
   update(chatId, (chat) => ({
     ...chat,
     queue: chat.queue.filter(({ id }) => id !== promptId),
@@ -474,6 +491,7 @@ export function sendQueued(chatId: string, promptId: string): void {
 }
 
 export function removeQueued(chatId: string, promptId: string): void {
+  steering.delete(promptId)
   update(chatId, (chat) => {
     const removed = chat.queue.find(({ id }) => id === promptId)
     removed?.attachments.forEach(discardAttachment)
@@ -483,8 +501,10 @@ export function removeQueued(chatId: string, promptId: string): void {
 
 /** Sends the last message again, in place of the try that failed. */
 export function retry(chatId: string): void {
-  const last = getChat(chatId)?.turns.at(-1)
+  const chat = getChat(chatId)
+  const last = chat?.turns.at(-1)
   if (!last?.prompt || last.status === "running") return
+  for (const { id } of chat?.queue ?? []) steering.delete(id)
   const prompt = { ...last.prompt, id: crypto.randomUUID() }
   update(chatId, (chat) => ({ ...chat, turns: chat.turns.slice(0, -1) }))
   start(chatId, prompt)
@@ -495,6 +515,7 @@ export function stop(chatId: string): void {
   const turn = getChat(chatId)?.turns.at(-1)
   if (turn?.status !== "running") return
   if (undelivered.delete(turn.id)) {
+    unread.delete(turn.id)
     update(chatId, (chat) =>
       endTurn(chat, "interrupted", undefined, Date.now())
     )
@@ -502,6 +523,9 @@ export function stop(chatId: string): void {
     return
   }
   interruptTurn(chatId).catch(() => {
+    if (getChat(chatId)?.turns.at(-1)?.id !== turn.id) return
+    unread.delete(turn.id)
+    steered.delete(chatId)
     forgetAgent(chatId)
     update(chatId, (chat) =>
       endTurn(chat, "interrupted", undefined, Date.now())
@@ -516,7 +540,11 @@ export function stop(chatId: string): void {
  */
 export function endSession(chatId: string): void {
   const last = getChat(chatId)?.turns.at(-1)
-  if (last) undelivered.delete(last.id)
+  if (last) {
+    undelivered.delete(last.id)
+    unread.delete(last.id)
+  }
+  steered.delete(chatId)
   pending.delete(chatId)
   const connection = connections.get(chatId)
   if (connection) {
@@ -537,8 +565,8 @@ export function endSession(chatId: string): void {
 }
 
 /**
- * Sends a waiting follow-up right away. The agent stops first, and one that
- * takes over learns what it had done until then.
+ * Sends a waiting follow-up before the others. The agent stops first, and one
+ * that takes over learns what it had done until then.
  */
 export function steer(chatId: string, promptId: string): void {
   if (!isRunning(getChat(chatId))) {
@@ -550,6 +578,26 @@ export function steer(chatId: string, promptId: string): void {
     queue: chat.queue.toSorted(
       (a, b) => Number(b.id === promptId) - Number(a.id === promptId)
     ),
+  }))
+  steering.add(promptId)
+  steerNext(chatId)
+}
+
+/**
+ * Stops the agent for the first message that steers it. An agent that hasn't
+ * started on the last message would never see it, so that one goes first.
+ */
+function steerNext(chatId: string): void {
+  const chat = getChat(chatId)
+  const turn = chat?.turns.at(-1)
+  if (turn?.status !== "running" || unread.has(turn.id)) return
+  if (steered.get(chatId) === turn.id) return
+  const next = chat?.queue.find(({ id }) => steering.has(id))
+  if (!next) return
+  steered.set(chatId, turn.id)
+  update(chatId, (chat) => ({
+    ...chat,
+    queue: [next, ...chat.queue.filter(({ id }) => id !== next.id)],
   }))
   stop(chatId)
 }

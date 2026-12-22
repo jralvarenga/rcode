@@ -6,6 +6,7 @@ use super::{
         Access, Answer, Event, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
         Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
+    risk::{Guard, Reason},
     text::{clean, count, string, with_input},
 };
 use serde_json::{Value, json};
@@ -13,8 +14,11 @@ use std::collections::{HashMap, HashSet};
 
 /// The request that reads the context window, which has an answer to use.
 const CONTEXT_REQUEST: &str = "context";
+/// The hook that sees every tool before it runs.
+const BEFORE_TOOL: &str = "before-tool";
 
 pub struct Claude {
+    guard: Guard,
     settings: Settings,
     session: Option<String>,
     busy: bool,
@@ -44,8 +48,6 @@ pub fn arguments(settings: &Settings, resume: Option<&str>) -> Vec<String> {
         "summarized",
         "--permission-prompt-tool",
         "stdio",
-        // Only makes full access available. The mode below decides.
-        "--allow-dangerously-skip-permissions",
         "--permission-mode",
         mode(settings.access),
     ]
@@ -62,15 +64,16 @@ pub fn arguments(settings: &Settings, resume: Option<&str>) -> Vec<String> {
 
 fn mode(access: Access) -> &'static str {
     match access {
-        Access::Ask => "default",
+        // With full access rcode answers itself, except for what is risky.
+        Access::Ask | Access::Full => "default",
         Access::Edits => "acceptEdits",
-        Access::Full => "bypassPermissions",
     }
 }
 
 impl Claude {
-    pub fn new(settings: Settings, resume: Option<String>) -> Self {
+    pub fn new(folders: Vec<String>, settings: Settings, resume: Option<String>) -> Self {
         Self {
+            guard: Guard::new(&folders),
             // The effort isn't a flag here, so the first message still sets it.
             settings: Settings {
                 effort: None,
@@ -111,8 +114,8 @@ impl Claude {
             });
             self.control(request, out);
         }
-        if settings.access != self.settings.access {
-            let mode = mode(settings.access);
+        let mode = mode(settings.access);
+        if mode != self::mode(self.settings.access) {
             self.control(json!({"subtype": "set_permission_mode", "mode": mode}), out);
         }
         self.settings = settings.clone();
@@ -279,11 +282,53 @@ impl Claude {
         });
     }
 
+    fn risk(&self, name: &str, input: &Value) -> Option<Reason> {
+        let path = || {
+            input["file_path"]
+                .as_str()
+                .or(input["notebook_path"].as_str())
+        };
+        match name {
+            "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => self.guard.write(path()?),
+            "Read" => self.guard.read(path()?),
+            "Bash" => self.guard.command(input["command"].as_str()?, None),
+            // Its own tools only act on the session, unless they take a command.
+            _ if !name.starts_with("mcp__") => self.guard.tool("", input),
+            _ => self.guard.tool(name, input),
+        }
+    }
+
+    /// The user's own Claude Code rules can allow a tool without a request, so
+    /// with full access a risky one is made to ask.
+    fn before_tool(&self, call: &Value) -> Value {
+        let name = call["tool_name"].as_str().unwrap_or_default();
+        let risk = (self.settings.access == Access::Full)
+            .then(|| self.risk(name, &call["tool_input"]))
+            .flatten();
+        risk.map_or_else(
+            || json!({}),
+            |reason| {
+                json!({"hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "ask",
+                    "permissionDecisionReason": reason,
+                }})
+            },
+        )
+    }
+
     fn ask(&mut self, message: &Value, out: &mut Output) {
         let request = &message["request"];
         let Some(id) = string(message, "request_id") else {
             return;
         };
+        if request["subtype"] == "hook_callback" {
+            let output = self.before_tool(&request["input"]);
+            out.send(json!({"type": "control_response", "response": {
+                "subtype": "success", "request_id": id, "response": output,
+            }}));
+            return;
+        }
         if request["subtype"] != "can_use_tool" {
             out.send(json!({"type": "control_response", "response": {
                 "subtype": "error",
@@ -318,6 +363,16 @@ impl Claude {
             out.emit(Event::Question { id, questions });
             return;
         }
+        let is_full = self.settings.access == Access::Full;
+        let risk = is_full.then(|| self.risk(name, input)).flatten();
+        if is_full && risk.is_none() {
+            self.requests.remove(&id);
+            out.send(json!({"type": "control_response", "response": {
+                "subtype": "success", "request_id": id,
+                "response": {"behavior": "allow", "updatedInput": input},
+            }}));
+            return;
+        }
         let (kind, mut subject) = describe(name, input);
         if kind == ToolKind::Other {
             subject = with_input(subject, input);
@@ -328,11 +383,15 @@ impl Claude {
                 tool_id: string(request, "tool_use_id"),
                 kind,
                 subject,
-                reason: string(request, "decision_reason"),
+                reason: risk
+                    .map(str::to_owned)
+                    .or_else(|| string(request, "decision_reason")),
                 diffs: diffs(name, input),
-                can_always_allow: request["permission_suggestions"]
-                    .as_array()
-                    .is_some_and(|suggestions| !suggestions.is_empty()),
+                // Full access already covers the rest, so a risk is asked each time.
+                can_always_allow: !is_full
+                    && request["permission_suggestions"]
+                        .as_array()
+                        .is_some_and(|suggestions| !suggestions.is_empty()),
             },
         });
     }
@@ -391,7 +450,8 @@ impl Claude {
 
 impl Adapter for Claude {
     fn open(&mut self, out: &mut Output) {
-        self.control(json!({"subtype": "initialize"}), out);
+        let hooks = json!({"PreToolUse": [{"hookCallbackIds": [BEFORE_TOOL]}]});
+        self.control(json!({"subtype": "initialize", "hooks": hooks}), out);
     }
 
     fn receive(&mut self, message: &Value, out: &mut Output) {
@@ -494,14 +554,16 @@ impl Adapter for Claude {
         };
         let mut input = request["input"].clone();
         let response = match answer {
-            Answer::Allow => json!({"behavior": "allow", "updatedInput": input}),
-            Answer::AlwaysAllow => {
+            Answer::AlwaysAllow if self.settings.access != Access::Full => {
                 // For this session only, never written to the user's settings.
                 let mut rules = request["permission_suggestions"].clone();
                 for rule in rules.as_array_mut().into_iter().flatten() {
                     rule["destination"] = json!("session");
                 }
                 json!({"behavior": "allow", "updatedInput": input, "updatedPermissions": rules})
+            }
+            Answer::Allow | Answer::AlwaysAllow => {
+                json!({"behavior": "allow", "updatedInput": input})
             }
             Answer::Answers { answers } => {
                 let answers: HashMap<_, _> = answers

@@ -12,6 +12,11 @@ type Preferences = {
   folder: string | undefined
   /** Whether new chats let agents edit. Full access is never remembered. */
   access: "ask" | "edits"
+  /** What a message does while the agent works: stop it, or wait for it. */
+  followUps: "steer" | "queue"
+  /** The configured starting model and effort for new chats. */
+  newChatDefault?: { model: ChatModel; effort?: string }
+  setNewChatDefault: (choice: Preferences["newChatDefault"]) => void
   /** The model and effort of the last message sent. */
   model?: ChatModel
   effort?: string
@@ -24,6 +29,7 @@ type Preferences = {
   chooseProjectsFolder: (folder: string) => void
   rememberModel: (model: ChatModel, effort: string | undefined) => void
   setAccess: (access: Preferences["access"]) => void
+  setFollowUps: (followUps: Preferences["followUps"]) => void
 }
 
 /** Choices that carry over to the next chat, kept on this computer. */
@@ -33,6 +39,7 @@ export const usePreferences = create<Preferences>()(
       folders: [],
       folder: undefined,
       access: "ask",
+      followUps: "steer",
       collapsed: [],
       setCollapsed: (id, isCollapsed) =>
         set(({ collapsed }) => {
@@ -51,7 +58,9 @@ export const usePreferences = create<Preferences>()(
         })),
       chooseProjectsFolder: (projectsFolder) => set({ projectsFolder }),
       rememberModel: (model, effort) => set({ model, effort }),
+      setNewChatDefault: (newChatDefault) => set({ newChatDefault }),
       setAccess: (access) => set({ access }),
+      setFollowUps: (followUps) => set({ followUps }),
     }),
     { name: "rcode-preferences", version: 1 }
   )

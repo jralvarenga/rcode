@@ -1,12 +1,14 @@
 import { SidebarMenu } from "@repo/ui/components/sidebar"
-import { AnimatePresence } from "motion/react"
 import { useState } from "react"
 
 import { ChatFilter } from "@/components/sidebar/chat-filter"
-import { ChatRow } from "@/components/sidebar/chat-row"
+import { ChatRows } from "@/components/sidebar/chat-rows"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
 import { SidebarSection } from "@/components/sidebar/sidebar-section"
 import type { ChatView, ListedChat } from "@/models/chat"
+
+/** How many chats show before "Show more". */
+const LIMIT = 10
 
 interface Props {
   active: ListedChat[]
@@ -27,18 +29,18 @@ export function ChatsSection({ active, archived }: Props) {
       label={isArchive ? "Archived chats" : "Chats"}
     >
       <SidebarMenu className="gap-0 pt-0.5">
-        <AnimatePresence initial={false}>
-          {chats.length === 0 && (
+        <ChatRows
+          chats={chats}
+          empty={
             <SidebarRow key={view}>
               <p className="px-2 py-1 text-sm text-sidebar-foreground/70">
                 {isArchive ? "No archived chats" : "No chats yet"}
               </p>
             </SidebarRow>
-          )}
-          {chats.map((chat, index) => (
-            <ChatRow key={chat.id} below={chats.slice(index + 1)} chat={chat} />
-          ))}
-        </AnimatePresence>
+          }
+          key={view}
+          limit={LIMIT}
+        />
       </SidebarMenu>
     </SidebarSection>
   )

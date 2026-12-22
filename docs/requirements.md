@@ -74,8 +74,10 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 ### FR-AG-4 Session controls
 
 - Pick the model and reasoning effort per session, where the CLI supports it.
-- Permission modes: ask every time, auto-approve edits, or full auto (sandboxed where the CLI supports it).
+- Set an app-wide starting model and reasoning effort for every new direct chat, inside or outside a project.
+- Permission modes: ask every time, auto-approve edits, or full access. Full access still asks before anything that could put a database, a project, personal data or the computer at risk, and allows everything else.
 - Interrupt, resume and fork a session.
+- A message sent while the agent works steers it by default: the agent stops and gets it right away. A setting makes these messages wait for the agent to finish instead.
 - Show token and usage numbers when the CLI reports them.
 
 ### FR-AG-5 Background execution
