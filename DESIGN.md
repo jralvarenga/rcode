@@ -53,7 +53,7 @@ All colors are semantic tokens defined as `oklch` CSS variables in `globals.css`
 
 Rules:
 
-- `destructive` is the danger token and `warning` marks something running out, waiting for the person, or full access.
+- `destructive` is the danger token and `warning` marks something running out, or full access. A chat that waits for the person uses `question`.
 - `success` is for added lines and finished steps. Other success states use `primary`.
 - Never use color alone for status: pair it with an icon, a label or the mascot's state, so agent status (running, waiting for approval, failed, done) reads in grayscale.
 - Borders stay hairline (`border`); no heavy borders unless a design needs them.

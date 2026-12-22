@@ -31,8 +31,18 @@ pub async fn pull_requests(
 ) -> Result<Vec<PullRequest>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut found = Vec::new();
-        for some in wanted.chunks(MAX_WANTED) {
+        // Links are found without a repository in the folder, and branches aren't.
+        let (links, branches): (Vec<_>, Vec<_>) =
+            wanted.into_iter().partition(|value| is_link(value));
+        for some in links.chunks(MAX_WANTED) {
             found.extend(read(&folder, some)?);
+        }
+        for some in branches.chunks(MAX_WANTED) {
+            match read(&folder, some) {
+                Ok(more) => found.extend(more),
+                Err(error) if found.is_empty() => return Err(error),
+                Err(_) => break,
+            }
         }
         Ok(found)
     })
@@ -50,9 +60,12 @@ fn read(folder: &PathBuf, wanted: &[String]) -> Result<Vec<PullRequest>, String>
     command
         .current_dir(folder)
         .env("GH_PROMPT_DISABLED", "1")
-        .args(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}"])
+        .args(["api", "graphql"])
         .arg("-f")
         .arg(format!("query={}", query(wanted)));
+    if wanted.iter().any(|value| !is_link(value)) {
+        command.args(["-F", "owner={owner}", "-F", "name={repo}"]);
+    }
     for (index, value) in wanted.iter().enumerate() {
         // `-f` takes the value as it is, so a name can't mean anything else.
         command.arg("-f").arg(format!("v{index}={value}"));
@@ -86,13 +99,21 @@ fn query(wanted: &[String]) -> String {
             let _ = write!(names, ", $v{index}: String!");
             let _ = write!(
                 branches,
-                " v{index}: pullRequests(headRefName: $v{index}, first: 5, orderBy: {{ field: CREATED_AT, direction: DESC }}) {{ nodes {{ {FIELDS} }} }}"
+                " v{index}: pullRequests(headRefName: $v{index}, first: 20, orderBy: {{ field: CREATED_AT, direction: DESC }}) {{ nodes {{ {FIELDS} }} }}"
             );
         }
     }
-    format!(
-        "query($owner: String!, $name: String!{names}) {{ viewer {{ login }} repository(owner: $owner, name: $name) {{ defaultBranchRef {{ name }}{branches} }}{links} }}"
-    )
+    let (names, repository) = if branches.is_empty() {
+        (names.trim_start_matches(", ").to_owned(), String::new())
+    } else {
+        (
+            format!("$owner: String!, $name: String!{names}"),
+            format!(
+                " repository(owner: $owner, name: $name) {{ defaultBranchRef {{ name }}{branches} }}"
+            ),
+        )
+    };
+    format!("query({names}) {{ viewer {{ login }}{repository}{links} }}")
 }
 
 fn parse(json: &str, wanted: &[String]) -> Option<Vec<PullRequest>> {
@@ -198,6 +219,8 @@ mod tests {
         ]);
         assert!(!text.contains("evil") && !text.contains("github.com"));
         assert!(text.contains("$v0: String!") && text.contains("$v1: URI!"));
+        let links = query(&["https://github.com/a/b/pull/1".into()]);
+        assert!(links.starts_with("query($v0: URI!)") && !links.contains("repository"));
     }
 
     #[test]

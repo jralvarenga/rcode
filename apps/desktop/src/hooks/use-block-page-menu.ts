@@ -12,8 +12,12 @@ export function useBlockPageMenu(): void {
       const isUseful =
         target instanceof Element &&
         target.closest("input, textarea, [contenteditable], main a[href]")
-      const hasSelection = !window.getSelection()?.isCollapsed
-      if (!isUseful && !hasSelection) event.preventDefault()
+      const selection = window.getSelection()
+      const isSelected =
+        target instanceof Node &&
+        selection?.isCollapsed === false &&
+        selection.containsNode(target, true)
+      if (!isUseful && !isSelected) event.preventDefault()
     }
 
     window.addEventListener("contextmenu", block)

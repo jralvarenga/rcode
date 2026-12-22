@@ -73,6 +73,7 @@ type Connection = {
   /** Whether it was told about its project. */
   knowsProject?: boolean
   opened: Promise<void>
+  isOpen?: boolean
   /** The id the agent's CLI gave the conversation. */
   nativeId?: string
   /** Whether the agent knows what was said before. */
@@ -108,7 +109,7 @@ function getChat(chatId: string): Conversation | undefined {
   return useChatStore.getState().chats[chatId]
 }
 
-function isRunning(chat: Conversation | undefined): boolean {
+export function isRunning(chat: Conversation | undefined): boolean {
   return chat?.turns.at(-1)?.status === "running"
 }
 
@@ -150,7 +151,8 @@ async function noteWork(chatId: string): Promise<void> {
   if (current) {
     update(chatId, (chat) =>
       // Going back to the main branch doesn't undo the work on another.
-      chat.branch === current || (chat.branch && isMainBranch(current))
+      chat.branch === current ||
+      (chat.branch && isMainBranch(current, branches.main))
         ? chat
         : { ...chat, branch: current }
     )
@@ -257,7 +259,12 @@ function connect(
     ),
   }
   // Reported with the message that needs it.
-  connection.opened.catch(() => undefined)
+  connection.opened.then(
+    () => {
+      connection.isOpen = true
+    },
+    () => undefined
+  )
   connections.set(chatId, connection)
   return connection
 }
@@ -478,8 +485,20 @@ export function endSession(chatId: string): void {
   const last = getChat(chatId)?.turns.at(-1)
   if (last) undelivered.delete(last.id)
   pending.delete(chatId)
-  if (connections.delete(chatId)) {
-    closeSession(chatId).catch(() => undefined)
+  const connection = connections.get(chatId)
+  if (connection) {
+    connections.delete(chatId)
+    const close = () => closeSession(chatId).catch(() => undefined)
+    void close()
+    // One that was still starting would stay behind.
+    if (!connection.isOpen) {
+      connection.opened.then(
+        () => {
+          if (!connections.has(chatId)) void close()
+        },
+        () => undefined
+      )
+    }
   }
   update(chatId, (chat) => endTurn(chat, "interrupted", undefined, Date.now()))
 }

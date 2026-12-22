@@ -37,6 +37,16 @@ function getFiles(chatId: string): ChatAttachment[] {
   return useChatStore.getState().drafts[chatId]?.attachments ?? []
 }
 
+/** Choosing a file again gives another object for it. */
+function isSameFile(known: File | undefined, file: File): boolean {
+  return (
+    known?.name === file.name &&
+    known.size === file.size &&
+    known.lastModified === file.lastModified &&
+    known.webkitRelativePath === file.webkitRelativePath
+  )
+}
+
 /** Attaches valid, distinct files and returns why others were left out. */
 export function addDraftFiles(
   chatId: string,
@@ -48,7 +58,7 @@ export function addDraftFiles(
   const issues = new Set<string>()
   if (hasFolder) issues.add("Attach individual files, not folders.")
   for (const file of files) {
-    if (next.some((attachment) => attachment.file === file)) continue
+    if (next.some((attachment) => isSameFile(attachment.file, file))) continue
     if (file.size > maxAttachmentBytes) {
       issues.add("Files must be 20 MB or smaller.")
       continue

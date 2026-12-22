@@ -1,4 +1,4 @@
-import { folderName } from "@/lib/chat/workspaces"
+import { folderName, insideFolder } from "@/lib/chat/workspaces"
 import { suggestIcon } from "@/lib/projects/icons"
 import type { Project } from "@/models/project"
 
@@ -22,9 +22,9 @@ export function otherFolders(
 
 /** Names a file by its place in the project, with its folder if it has more. */
 export function projectPath({ folders }: Project, path: string): string {
-  const folder = folders.find((folder) => path.startsWith(`${folder}/`))
-  if (!folder) return path
-  const inside = path.slice(folder.length + 1)
+  const folder = folders.find((folder) => insideFolder(path, folder))
+  const inside = folder && insideFolder(path, folder)
+  if (!inside) return path
   return folders.length > 1 ? `${folderName(folder)}/${inside}` : inside
 }
 

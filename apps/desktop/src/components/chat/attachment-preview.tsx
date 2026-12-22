@@ -13,7 +13,10 @@ interface Props {
 /** Renders a bounded browser preview or a file details card. */
 export function AttachmentPreview({ attachment }: Props) {
   const { kind, name, size } = attachment
-  const { file, url, isMissing } = useAttachmentSource(attachment)
+  const { file, url, isMissing } = useAttachmentSource(
+    attachment,
+    kind !== "file"
+  )
   const preview = useTextPreview(kind === "text" ? file : undefined)
   const [unavailable, setUnavailable] = useState(false)
 
@@ -37,7 +40,11 @@ export function AttachmentPreview({ attachment }: Props) {
       />
     )
   }
-  if (!isMissing && (!file || (kind === "text" && !preview))) {
+  if (
+    kind !== "file" &&
+    !isMissing &&
+    (!file || (kind === "text" && !preview))
+  ) {
     return (
       <p role="status" className="text-muted-foreground">
         Reading file…

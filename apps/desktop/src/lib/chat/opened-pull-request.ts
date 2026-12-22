@@ -15,6 +15,7 @@ export function findOpenedPullRequest(
   return undefined
 }
 
-export function isMainBranch(name: string): boolean {
-  return name === "main" || name === "master"
+/** Whether it's the main branch, by its usual names when git can't tell. */
+export function isMainBranch(name: string, main: string | null): boolean {
+  return main ? name === main : name === "main" || name === "master"
 }

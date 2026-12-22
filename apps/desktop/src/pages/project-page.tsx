@@ -17,9 +17,12 @@ interface Props {
 
 /** A project: where its files are, and its chats. */
 export function ProjectPage({ projectId }: Props) {
-  const { projects } = useChatList().active
+  const { active, archived } = useChatList()
   const startChat = useStartChat()
-  const project = projects.find(({ id }) => id === projectId)
+  // A folder can have nothing but archived chats.
+  const project = [...active.projects, ...archived.projects].find(
+    ({ id }) => id === projectId
+  )
 
   if (!project) {
     return (

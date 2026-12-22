@@ -11,7 +11,7 @@ use crate::cli::{environment, process};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Command,
     sync::{
         Arc, LazyLock, Mutex, Weak,
@@ -71,8 +71,14 @@ impl Snapshots {
             let folder = named.canonicalize().unwrap_or_else(|_| named.clone());
             // Twice, it would look like two agents at work in it.
             if followed.iter().all(|other| other.folder != folder) {
+                // An undo refuses paths that go up a folder.
+                let goes_up = named.components().any(|part| part == Component::ParentDir);
                 followed.push(Followed {
-                    named: named.clone(),
+                    named: if goes_up {
+                        folder.clone()
+                    } else {
+                        named.clone()
+                    },
                     folder,
                     store: None,
                     before: None,
@@ -546,7 +552,9 @@ mod tests {
         git(&inner, &["commit", "-q", "--allow-empty", "-m", "a"]);
         fs::write(api.join("a"), "1\n").unwrap();
         fs::write(api.join(".env"), "1\n").unwrap();
-        let folders = [app.clone(), api.clone(), inner.clone(), app.clone()];
+        // However it's written, its files can be undone.
+        let up = app.join("..").join("api");
+        let folders = [app.clone(), up, inner.clone(), app.clone()];
         let mut snapshots = Snapshots::new(&folders);
         snapshots.begin();
         fs::write(app.join("a"), "app\n").unwrap();

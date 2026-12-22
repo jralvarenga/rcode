@@ -14,7 +14,10 @@ export function ChatRename({ title, onDone }: Props) {
 
   // The menu that opened this is still closing.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => inputRef.current?.select())
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    })
     return () => cancelAnimationFrame(frame)
   }, [])
 

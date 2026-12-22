@@ -2,7 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 
 import { usePreferences } from "@/lib/chat/preferences"
-import { folderName, pickFolder } from "@/lib/chat/workspaces"
+import { folderName, insideFolder, pickFolder } from "@/lib/chat/workspaces"
 import {
   cancelClone,
   cloneRepository,
@@ -143,7 +143,7 @@ export function useProjectForm(
         folders: ready,
         // It stays only while its folder does.
         description: ready.some((folder) =>
-          project?.description?.startsWith(`${folder}/`)
+          insideFolder(project?.description ?? "", folder)
         )
           ? project?.description
           : undefined,

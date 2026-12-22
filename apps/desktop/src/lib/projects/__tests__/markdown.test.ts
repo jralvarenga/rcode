@@ -103,3 +103,16 @@ test("markdownStyle goes on with the marks of the file", () => {
     emphasis: "*",
   })
 })
+
+test("an edit in a table's cell counts, even if it's a hyphen", () => {
+  const table = "| a |\n| --- |\n| foo--bar |\n"
+  const edited = "| a |\n| - |\n| foo-bar |\n"
+  expect(mergeEdit(table, table, edited)).toBe("| a |\n| --- |\n| foo-bar |\n")
+})
+
+test("gives links back to Obsidian, but not in inline code", () => {
+  const next = "See \\[\\[Page]] and `\\[\\[code]]`.\n"
+  expect(mergeEdit("Old.\n", "Old.\n", next)).toBe(
+    "See [[Page]] and `\\[\\[code]]`.\n"
+  )
+})

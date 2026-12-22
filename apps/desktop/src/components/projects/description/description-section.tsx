@@ -196,7 +196,7 @@ export function DescriptionSection({ project }: Props) {
           path={data.path}
           project={plain}
         >
-          <DescriptionText project={plain} text={data.text} />
+          <DescriptionText path={data.path} project={plain} text={data.text} />
         </DescriptionSheet>
       ) : (
         <DescriptionEmpty

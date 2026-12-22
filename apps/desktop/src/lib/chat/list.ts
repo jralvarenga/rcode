@@ -103,6 +103,17 @@ function lastUsed({ createdAt, recentChats }: ListedProject): number {
   return Math.max(createdAt, recentChats[0]?.updatedAt.getTime() ?? 0)
 }
 
+/** The chats that work in some folders and aren't archived. */
+export function listActive(
+  chats: Record<string, ChatSummary>,
+  folders: readonly string[]
+): ChatSummary[] {
+  return Object.values(chats).filter(
+    ({ folder, archivedAt }) =>
+      !archivedAt && folder !== undefined && folders.includes(folder)
+  )
+}
+
 export function listArchived(chats: Record<string, ChatSummary>): ListedChat[] {
   return Object.values(chats)
     .filter(({ archivedAt }) => archivedAt)

@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::{
     fs, io,
     path::{Component, Path, PathBuf},
+    sync::{Mutex, PoisonError},
     time::UNIX_EPOCH,
 };
 
@@ -35,7 +36,7 @@ pub struct Description {
     text: Option<String>,
     /// In milliseconds since 1970.
     modified_at: Option<u64>,
-    /// Other files that could be it, when it doesn't exist.
+    /// Other files that could be it, when it doesn't exist or is empty.
     candidates: Vec<String>,
 }
 
@@ -83,7 +84,7 @@ fn read(folders: &[PathBuf], path: Option<PathBuf>) -> Result<Description, Strin
         .ok()
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .and_then(|time| time.as_millis().try_into().ok());
-    let candidates = if text.is_none() {
+    let candidates = if text.as_deref().is_none_or(|text| text.trim().is_empty()) {
         find_candidates(folders)
     } else {
         Vec::new()
@@ -113,7 +114,13 @@ fn read_text(path: &Path) -> Result<Option<String>, String> {
 }
 
 fn save(path: &Path, text: &str, expected: Option<&str>) -> Result<(), String> {
+    static SAVING: Mutex<()> = Mutex::new(());
+    // One at a time, or two could both find what they expect.
+    let _saving = SAVING.lock().unwrap_or_else(PoisonError::into_inner);
     let name = name_of(path);
+    if text.len() as u64 > MAX_BYTES {
+        return Err(format!("{name} would be too big to be a description."));
+    }
     if read_text(path)?.as_deref() != expected {
         return Err(format!(
             "{name} has changed on this computer since you opened it, so nothing was saved."
@@ -133,9 +140,8 @@ fn save(path: &Path, text: &str, expected: Option<&str>) -> Result<(), String> {
 fn check(folders: &[PathBuf], path: &Path) -> Result<PathBuf, String> {
     let name = name_of(path);
     let is_plain = path.is_absolute()
-        && path
-            .components()
-            .all(|part| part != Component::ParentDir && part.as_os_str() != ".obsidian");
+        && path.components().all(|part| part != Component::ParentDir)
+        && !is_in_vault_settings(path);
     let is_markdown = path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
@@ -153,11 +159,17 @@ fn check(folders: &[PathBuf], path: &Path) -> Result<PathBuf, String> {
         .iter()
         .filter_map(|folder| folder.canonicalize().ok())
         .any(|folder| real.starts_with(folder));
-    if is_inside {
+    if is_inside && !is_in_vault_settings(&real) {
         Ok(path.to_owned())
     } else {
         Err(format!("{name} is outside the project's folders."))
     }
+}
+
+/// Obsidian's own folder is never touched, however its name is written (FR-DO-2).
+fn is_in_vault_settings(path: &Path) -> bool {
+    path.components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".obsidian"))
 }
 
 fn find_candidates(folders: &[PathBuf]) -> Vec<String> {
@@ -170,10 +182,8 @@ fn find_candidates(folders: &[PathBuf]) -> Vec<String> {
             found.collect::<Vec<_>>()
         })
         .filter(|path| check(folders, path).is_ok())
-        .filter(|path| {
-            path.metadata()
-                .is_ok_and(|data| data.is_file() && data.len() > 0 && data.len() <= MAX_BYTES)
-        })
+        // Only what the page can open.
+        .filter(|path| matches!(read_text(path), Ok(Some(text)) if !text.trim().is_empty()))
         .take(MAX_CANDIDATES)
         .map(|path| path.to_string_lossy().into_owned())
         .collect()
@@ -216,6 +226,8 @@ mod tests {
         let found = read(&folders, None).unwrap();
         assert_eq!(found.text.as_deref(), Some("# One\n"));
         assert!(found.modified_at.is_some());
+        let huge = "x".repeat(MAX_BYTES as usize + 1);
+        assert!(save(&path, &huge, Some("# One\n")).is_err());
         // Made or changed by someone else in the meantime.
         assert!(save(&path, "# Two\n", None).is_err());
         assert!(save(&path, "# Two\n", Some("# Old\n")).is_err());
@@ -234,6 +246,9 @@ mod tests {
         fs::write(app.join("README.md"), "app").unwrap();
         fs::write(app.join("docs/requirements.md"), "spec").unwrap();
         fs::write(api.join("README.md"), "").unwrap();
+        fs::write(app.join("SPEC.md"), [0xff, 0xfe]).unwrap();
+        // An empty description is as good as none.
+        fs::write(app.join(NAME), " \n").unwrap();
         let folders = [app.clone(), api];
         let found = read(&folders, None).unwrap().candidates;
         let expected = ["docs/requirements.md", "README.md"].map(|name| app.join(name));
@@ -255,8 +270,12 @@ mod tests {
         fs::write(root.join("secret.md"), "x").unwrap();
         std::os::unix::fs::symlink(root.join("secret.md"), project.join("link.md")).unwrap();
         std::os::unix::fs::symlink(root.join("nothing.md"), project.join("dangling.md")).unwrap();
+        fs::create_dir(project.join(".obsidian")).unwrap();
+        std::os::unix::fs::symlink(project.join(".obsidian"), project.join("notes")).unwrap();
         let folders = [project.clone()];
         for path in [
+            project.join("notes/a.md"),
+            project.join(".Obsidian/a.md"),
             root.join("secret.md"),
             project.join("../secret.md"),
             project.join("link.md"),

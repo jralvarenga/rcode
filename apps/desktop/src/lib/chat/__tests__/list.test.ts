@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { groupChats, listDraft } from "@/lib/chat/list"
+import { groupChats, listActive, listDraft } from "@/lib/chat/list"
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
 
@@ -42,16 +42,22 @@ test("pinned chats go first and archived ones have their own view", () => {
     chat("b", 3),
     chat("c", 2, { archivedAt: at(4) }),
     chat("d", 1, { archivedAt: at(4), folder: "/work/app" }),
+    chat("f", 5, { folder: "/work/api" }),
+    chat("g", 1, { folder: "/work/api", isPinned: true }),
   ]
   // What was written in an archived chat doesn't bring it back.
   const drafts = [draft("c", "Later", 5), draft("e", "Unsent", 6)]
   const active = groupChats(chats, drafts, [])
   expect(active.chats.map(({ id }) => id)).toEqual(["a", "e", "b"])
-  expect(active.projects).toEqual([])
+  const ids = active.projects.map(({ recentChats }) =>
+    recentChats.map(({ id }) => id)
+  )
+  expect(ids).toEqual([["g", "f"]])
 
   const archived = groupChats(chats, drafts, [], "archived")
   expect(archived.chats.map(({ id }) => id)).toEqual(["c"])
   expect(archived.projects.map(({ name }) => name)).toEqual(["app"])
+  expect(archived.projects[0]?.recentChats.map(({ id }) => id)).toEqual(["d"])
 })
 
 test("a sent chat keeps its title, place and folder while it has a draft", () => {
@@ -101,4 +107,17 @@ test("a project holds the chats of all its folders, and is listed without any", 
     ["other", false, "c"],
   ])
   expect(groupChats(chats, [], saved, "archived").projects).toEqual([])
+})
+
+test("removing a project takes the chats that aren't archived yet", () => {
+  const chats = Object.fromEntries(
+    [
+      { id: "a", folder: "/w/web" },
+      { id: "b", folder: "/w/web", archivedAt: at(1) },
+      { id: "c", folder: "/w/other" },
+      { id: "d", folder: undefined },
+    ].map((chat) => [chat.id, { ...chat, title: chat.id, updatedAt: at(0) }])
+  )
+  const found = listActive(chats, ["/w/web", "/w/api"])
+  expect(found.map(({ id }) => id)).toEqual(["a"])
 })

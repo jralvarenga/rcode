@@ -11,6 +11,9 @@ import {
 import { useState } from "react"
 
 import { useChatActions } from "@/hooks/chat/use-chat-actions"
+import { changeDraft } from "@/lib/chat/drafts"
+import { listActive } from "@/lib/chat/list"
+import { isRunning, useChatStore } from "@/lib/chat/store"
 import { closeProjectDialog } from "@/lib/projects/dialog"
 import { forgetProject } from "@/lib/projects/store"
 import type { ListedProject } from "@/models/project"
@@ -24,14 +27,27 @@ interface Props {
 export function RemoveProjectDialog({ project, isOpen }: Props) {
   const { archive } = useChatActions()
   const [error, setError] = useState("")
-  const chats = project.recentChats.filter(({ isUnsent }) => !isUnsent)
-  const isWorking = chats.some(({ activity }) => activity)
+  // As they are when it opens, archived view or not.
+  const [{ chats, drafts, isWorking }] = useState(() => {
+    const { chats: opened, saved, drafts } = useChatStore.getState()
+    const all = { ...saved, ...opened }
+    const chats = listActive(all, project.folders)
+    return {
+      chats,
+      isWorking: chats.some(({ id }) => isRunning(opened[id])),
+      drafts: Object.entries(drafts).flatMap(([id, { folder }]) =>
+        !all[id] && folder && project.folders.includes(folder) ? id : []
+      ),
+    }
+  })
 
   async function remove(): Promise<void> {
     try {
       if (project.isSaved) await forgetProject(project.id)
       // Listed on their own, they would bring its folder back.
       await archive(chats.map(({ id }) => id))
+      // So would what wasn't sent there, which stays under Chats.
+      for (const id of drafts) changeDraft(id, { folder: undefined })
       closeProjectDialog()
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error))

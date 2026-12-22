@@ -5,7 +5,11 @@ import { z } from "zod"
 import { callDesktop } from "@/lib/desktop"
 
 const branchesSchema = z
-  .object({ current: z.string().nullable(), names: z.array(z.string()) })
+  .object({
+    current: z.string().nullable(),
+    main: z.string().nullable(),
+    names: z.array(z.string()),
+  })
   .nullable()
 
 export type Branches = NonNullable<z.infer<typeof branchesSchema>>
@@ -20,12 +24,21 @@ function withSlashes(path: string): string {
   return /^[a-z]:\\/i.test(path) ? path.replaceAll("\\", "/") : path
 }
 
+/** The rest of a path inside a folder, or `undefined` when it's elsewhere. */
+export function insideFolder(path: string, folder: string): string | undefined {
+  const full = withSlashes(path)
+  const root = withSlashes(folder)
+  return full.startsWith(`${root}/`) ? full.slice(root.length + 1) : undefined
+}
+
 /** Shortens a path to what is inside the folder the agent works in. */
 export function relativePath(path: string, folder: string | undefined): string {
-  const full = withSlashes(path)
-  const root = folder && withSlashes(folder)
-  if (root && full.startsWith(`${root}/`)) return full.slice(root.length + 1)
-  return full.replace(/^(?:[a-z]:)?\/(?:Users|home)\/[^/]+\//i, "~/")
+  const inside = folder && insideFolder(path, folder)
+  if (inside) return inside
+  return withSlashes(path).replace(
+    /^(?:[a-z]:)?\/(?:Users|home)\/[^/]+\//i,
+    "~/"
+  )
 }
 
 /** Asks for a folder with the system's own dialog. */

@@ -1,4 +1,5 @@
 import { Button } from "@repo/ui/components/button"
+import { useMutation } from "@tanstack/react-query"
 
 import { DescriptionSheet } from "@/components/projects/description/description-sheet"
 import { DescriptionText } from "@/components/projects/description/description-text"
@@ -19,12 +20,14 @@ export function DescriptionProposal({ projectId, run, onRetry }: Props) {
   const { project, path, proposal, error, before } = run
   // The first one is saved by itself.
   const isSaving = proposal && before === null && !error
+  const accepting = useMutation({ mutationFn: acceptProposal })
   return (
     <DescriptionSheet
       actions={
         !isSaving && (
           <>
             <Button
+              disabled={accepting.isPending}
               onClick={() => dismissDescribing(projectId)}
               size="sm"
               variant="ghost"
@@ -32,9 +35,8 @@ export function DescriptionProposal({ projectId, run, onRetry }: Props) {
               {proposal ? "Discard" : "Close"}
             </Button>
             <Button
-              onClick={
-                proposal ? () => void acceptProposal(projectId) : onRetry
-              }
+              disabled={accepting.isPending}
+              onClick={proposal ? () => accepting.mutate(projectId) : onRetry}
               size="sm"
             >
               {!proposal
@@ -60,7 +62,9 @@ export function DescriptionProposal({ projectId, run, onRetry }: Props) {
           {error}
         </p>
       )}
-      {proposal && <DescriptionText project={project} text={proposal} />}
+      {proposal && (
+        <DescriptionText path={path} project={project} text={proposal} />
+      )}
     </DescriptionSheet>
   )
 }

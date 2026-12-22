@@ -53,18 +53,22 @@ async function start(): Promise<void> {
   for (const chat of history.chats) saved[chat.id] = readSummary(chat)
   const drafts: Record<string, Draft> = {}
   for (const { chatId, data } of history.drafts) {
-    const draft = draftSchema.safeParse(parse(data))
+    const draft = draftSchema.safeParse(parseRow(data))
     // One that can't be read stays in the database, not in the way.
     if (!draft.success) continue
     drafts[chatId] = draft.data
     writtenDrafts.add(chatId)
   }
   // Before the list shows, so nothing in the sidebar moves.
-  useProjectStore.setState({
-    projects: history.projects.flatMap(({ data }) => {
-      const project = projectSchema.safeParse(parse(data))
-      return project.success ? [project.data] : []
-    }),
+  const projects = history.projects.flatMap(({ data }) => {
+    const project = projectSchema.safeParse(parseRow(data))
+    return project.success ? [project.data] : []
+  })
+  useProjectStore.setState((state) => {
+    // What was saved while this loaded is newer.
+    const added = new Set(state.projects.map(({ id }) => id))
+    const others = projects.filter(({ id }) => !added.has(id))
+    return { projects: [...others, ...state.projects] }
   })
   useChatStore.setState((state) => ({
     saved,
@@ -155,6 +159,9 @@ function closeOpenTurn(chat: Conversation): Conversation {
   return { ...endTurn(chat, "interrupted", undefined, lastSeen), updatedAt }
 }
 
+/** What each saver couldn't save yet. */
+const failures: Set<string>[] = []
+
 const chatSaver = createSaver(async (chatId) => {
   const { chats, saved } = useChatStore.getState()
   const chat = chats[chatId]
@@ -193,7 +200,12 @@ const chatSaver = createSaver(async (chatId) => {
 })
 
 const draftSaver = createSaver(async (chatId) => {
-  const draft = useChatStore.getState().drafts[chatId]
+  const written = useChatStore.getState().drafts[chatId]
+  // A file that isn't copied yet would come back empty. Its copy saves again.
+  const draft = written && {
+    ...written,
+    attachments: written.attachments.filter(({ saved }) => saved),
+  }
   if (isWritten(draft)) {
     const data = stringify(draft)
     await callDesktop("save_draft", { draft: { chatId, data } }, z.null())
@@ -258,6 +270,8 @@ function createSaver(save: (chatId: string) => Promise<void>) {
   const due = new Map<string, { at: number; timer: number }>()
   const running = new Set<string>()
   const waiting = new Set<string>()
+  const failing = new Set<string>()
+  failures.push(failing)
 
   function schedule(chatId: string, delay: number): void {
     const at = Date.now() + delay
@@ -278,10 +292,15 @@ function createSaver(save: (chatId: string) => Promise<void>) {
     running.add(chatId)
     try {
       await save(chatId)
-      if (useChatStore.getState().historyError) {
+      failing.delete(chatId)
+      if (
+        useChatStore.getState().historyError &&
+        failures.every(({ size }) => size === 0)
+      ) {
         useChatStore.setState({ historyError: undefined })
       }
     } catch (error) {
+      failing.add(chatId)
       useChatStore.setState({ historyError: describe(error) })
       schedule(chatId, RETRY_DELAY_MS)
     }
@@ -318,6 +337,15 @@ function stringify(value: unknown): string {
 
 function parse(json: string): unknown {
   return JSON.parse(json)
+}
+
+/** Reads a row of a list, where a broken one mustn't hide the others. */
+function parseRow(json: string): unknown {
+  try {
+    return parse(json)
+  } catch {
+    return undefined
+  }
 }
 
 function describe(error: unknown): string {

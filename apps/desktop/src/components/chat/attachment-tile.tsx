@@ -16,6 +16,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@repo/ui/components/dialog"
+import { Skeleton } from "@repo/ui/components/skeleton"
 import { cn } from "@repo/ui/lib/utils"
 import { FileIcon, X } from "lucide-react"
 import { useState } from "react"
@@ -69,7 +70,7 @@ export function AttachmentTile({ attachment, onRemove }: Props) {
         </DialogContent>
       </Dialog>
       {thumbnail ? (
-        url && (
+        url ? (
           <img
             alt=""
             className="size-full object-cover"
@@ -77,6 +78,8 @@ export function AttachmentTile({ attachment, onRemove }: Props) {
             onError={() => setImageError(true)}
             src={url}
           />
+        ) : (
+          <Skeleton className="size-full rounded-none" />
         )
       ) : (
         <>

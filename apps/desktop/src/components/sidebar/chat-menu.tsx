@@ -29,7 +29,7 @@ interface Props {
 }
 
 function copy(text: string): void {
-  void navigator.clipboard.writeText(text)
+  navigator.clipboard.writeText(text).catch(() => undefined)
 }
 
 /** What a right-click on a chat offers. A draft can only be copied or deleted. */

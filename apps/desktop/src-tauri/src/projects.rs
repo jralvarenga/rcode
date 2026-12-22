@@ -147,7 +147,14 @@ fn check_url(url: &str) -> Result<(), String> {
         }
         host
     } else if let Some(rest) = url.strip_prefix("ssh://") {
-        rest.split('/').next().unwrap_or_default()
+        let host = rest.split('/').next().unwrap_or_default();
+        if host
+            .rsplit_once('@')
+            .is_some_and(|(user, _)| user.contains(':') || user.to_lowercase().contains("%3a"))
+        {
+            return Err("Remove the password from the link. rcode uses your SSH keys.".into());
+        }
+        host
     } else {
         match url.split_once(':') {
             Some((host, path)) if host.contains('@') && !path.starts_with(':') => host,
@@ -194,7 +201,13 @@ fn clone(
         return Ok(folder);
     }
     // It was created empty above, so all that's in it came from this clone.
-    let _ = fs::remove_dir_all(&folder);
+    if let Err(error) = fs::remove_dir_all(&folder)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        return Err(format!(
+            "The clone stopped, but what it left in {folder} couldn't be removed. {error}"
+        ));
+    }
     if cancel.load(Ordering::SeqCst) {
         return Err("The clone was canceled.".into());
     }
@@ -348,6 +361,8 @@ mod tests {
             "-oProxyCommand=x@y:z",
             "https://",
             "https://token@github.com/a/b",
+            "ssh://git:secret@host/a/b",
+            "ssh://git%3Asecret@host/a/b",
             "https://github.com/a b",
         ] {
             assert!(check_url(url).is_err(), "{url}");

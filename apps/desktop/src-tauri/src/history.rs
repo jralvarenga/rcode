@@ -132,8 +132,9 @@ pub async fn delete_chat(
     chat_id: String,
 ) -> Result<(), String> {
     sessions.stop(&chat_id);
-    with(&app, &state, |db| erase_chat(db, &chat_id))?;
-    delete_chat_files(&app, &chat_id)
+    // While the chat is there, deleting it can be tried again.
+    delete_chat_files(&app, &chat_id)?;
+    with(&app, &state, |db| erase_chat(db, &chat_id))
 }
 
 #[tauri::command]

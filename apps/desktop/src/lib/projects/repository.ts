@@ -31,6 +31,8 @@ export function parseRepository(text: string): Repository | undefined {
     : value
   if (!URL.canParse(link)) return undefined
   const url = new URL(link)
+  // Git would keep a password in the folder.
+  if (url.password || /%3a/i.test(url.username)) return undefined
   if (url.protocol === "ssh:")
     return named(link, url.pathname.split("/").at(-1))
   if (url.protocol !== "https:") return undefined

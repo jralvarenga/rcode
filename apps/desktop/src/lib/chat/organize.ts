@@ -1,3 +1,4 @@
+import { discardAttachment } from "@/lib/chat/attachments"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
 import type { ChatSummary } from "@/models/chat"
@@ -74,7 +75,7 @@ export function deleteChat(id: string): void {
     drafts[id],
   ]
   for (const attachment of prompts.flatMap((from) => from?.attachments ?? [])) {
-    if (attachment.url) URL.revokeObjectURL(attachment.url)
+    discardAttachment(attachment)
   }
   useChatStore.setState((state) => {
     const { [id]: _chat, ...chats } = state.chats

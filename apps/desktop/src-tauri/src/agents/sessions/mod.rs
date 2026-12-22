@@ -203,7 +203,7 @@ pub async fn delete_attachment(
     chat_id: String,
     name: String,
 ) -> Result<(), String> {
-    let path = saved_file(&chat_dir(&app, "attachments", &chat_id)?, &name)?;
+    let path = saved_file(&chat_path(&app, "attachments", &chat_id)?, &name)?;
     fs::remove_file(path).map_err(|error| format!("{name} couldn't be deleted. {error}"))
 }
 

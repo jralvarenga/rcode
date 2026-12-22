@@ -97,7 +97,7 @@ export function DescriptionProgress({ projectId, run }: Props) {
                 <PieceIn key={part.id}>
                   <ToolRow
                     folder={work.folder}
-                    isLatest={false}
+                    isLatest={part === steps.at(-1)}
                     nested={NONE}
                     part={part}
                   />

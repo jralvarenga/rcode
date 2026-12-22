@@ -159,6 +159,12 @@ function prompt(id: string, access: Prompt["access"] = "ask"): Prompt {
 
 const wait = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Waits for something to be saved, instead of for how long that takes. */
+async function until(isDone: () => boolean): Promise<void> {
+  for (let tries = 0; !isDone() && tries < 300; tries++) await wait(10)
+  if (!isDone()) throw new Error("It never happened")
+}
+
 const received = new Map<number, number>()
 
 async function report(...events: SessionEvent[]): Promise<void> {
@@ -237,7 +243,7 @@ test("a reply that was cut off comes back as far as it got", async () => {
   app.sendPrompt("a", undefined, prompt("one"))
   await wait()
   await report({ type: "text", id: "t", delta: "Half" })
-  await wait(1100)
+  await until(() => Boolean(chats.get("a")?.turns[0]?.includes("Half")))
 
   app = await launch()
   await app.openChat("a")
@@ -250,7 +256,7 @@ test("a draft and its files come back until they are sent", async () => {
   let app = await launch()
   app.changeDraft("a", { text: "Not yet", folder: "/work/app" })
   app.addDraftFiles("a", [new File(["hello"], "notes.txt")])
-  await wait(400)
+  await until(() => Boolean(drafts.get("a")?.includes("2-notes.txt")))
 
   app = await launch()
   const draft = app.useChatStore.getState().drafts.a
@@ -332,6 +338,7 @@ test("projects come back after a restart, and removed ones don't", async () => {
   await app.saveProject({ ...project, folders: [...project.folders] })
   await app.saveProject({ ...project, name: "Store", folders: ["/w/web"] })
   projects.set("broken", "{}")
+  projects.set("cut", "{")
 
   app = await launch()
   expect(app.useProjectStore.getState().projects).toEqual([

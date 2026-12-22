@@ -215,7 +215,8 @@ function moveFocus(event: KeyboardEvent<HTMLElement>): void {
     ? buttons.slice(0, index).reverse()
     : buttons.slice(index + 1)
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-    ahead[0]?.focus()
+    // The end of a row is where it stops.
+    if (ahead[0]?.getBoundingClientRect().top === start.top) ahead[0].focus()
     return
   }
   const row = ahead.find(

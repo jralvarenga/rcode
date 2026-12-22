@@ -23,7 +23,8 @@ const stubs = {
     invoke: async (command: string, args: Record<string, unknown>) => {
       calls.push({ command, args })
       if (command === "project_description") return described
-      if (command === "workspace_branches") return { current, names: [] }
+      if (command === "workspace_branches")
+        return { current, main: null, names: [] }
     },
   },
 }

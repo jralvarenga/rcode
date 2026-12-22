@@ -76,8 +76,7 @@ export function DescriptionDialog({ project, description, onClose }: Props) {
 
   function save(): void {
     void finish((text) => {
-      if (text === before) onClose()
-      else saving.mutate(text)
+      if (text !== before) saving.mutate(text)
     })
   }
 

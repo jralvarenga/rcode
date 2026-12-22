@@ -64,8 +64,9 @@ export function findDocument(
   const start = said.lastIndexOf(open)
   if (start < 0) {
     // Some models forget the tags, but a document starts with its title.
-    const last = texts.at(-1)?.trim()
-    return isDone && last && /^# \S/.test(last) ? `${last}\n` : undefined
+    const first = texts.findLastIndex((text) => /^\s*# \S/.test(text))
+    if (!isDone || first < 0) return undefined
+    return `${texts.slice(first).join("\n\n").trim()}\n`
   }
   const rest = said.slice(start + open.length)
   const end = rest.indexOf(`</${TAG}>`)

@@ -118,10 +118,9 @@ function matchLines(
 /** A table row without the padding that lines up its columns. */
 function rowKey(line: string): string {
   if (!line.startsWith("|")) return line
-  return line
-    .trim()
-    .replace(/\s*\|\s*/g, "|")
-    .replace(/-{2,}/g, "-")
+  const row = line.trim().replace(/\s*\|\s*/g, "|")
+  // The line under the header is as wide as its columns.
+  return /^[|:-]+$/.test(row) ? row.replace(/-{2,}/g, "-") : row
 }
 
 /** What a line says, however its Markdown is written. */
@@ -160,9 +159,17 @@ function unescapeLinks(text: string): string {
       if (mark && !fence) fence = mark
       else if (mark && line.trim().startsWith(fence)) fence = ""
       if (fence || mark) return line
+      // Every other piece is inline code, which says what it says.
       return line
-        .replace(/\\\[\\\[([^\]\n]+)\]\]/g, "[[$1]]")
-        .replace(/!\\\[\\\[/g, "![[")
+        .split(/((?<!`)(`+)(?!`).+?(?<!`)\2(?!`))/)
+        .map((piece, index) => {
+          if (index % 3 === 2) return ""
+          if (index % 3 === 1) return piece
+          return piece
+            .replace(/\\\[\\\[([^\]\n]+)\]\]/g, "[[$1]]")
+            .replace(/!\\\[\\\[/g, "![[")
+        })
+        .join("")
     })
     .join("\n")
 }

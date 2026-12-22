@@ -13,6 +13,8 @@ const SWITCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub struct Branches {
     /// `None` when it isn't on a branch.
     current: Option<String>,
+    /// The main one, when its remote says which.
+    main: Option<String>,
     /// The ones with the latest commits first.
     names: Vec<String>,
 }
@@ -91,7 +93,20 @@ fn branches(folder: &str) -> Result<Option<Branches>, String> {
     if let Some(current) = current.as_ref().filter(|name| !names.contains(name)) {
         names.insert(0, current.clone());
     }
-    Ok(Some(Branches { current, names }))
+    let head = git(
+        folder,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    )?;
+    let main = head
+        .text()
+        .trim()
+        .strip_prefix("refs/remotes/origin/")
+        .map(str::to_owned);
+    Ok(Some(Branches {
+        current,
+        main,
+        names,
+    }))
 }
 
 fn branch_at(folder: &str, at: i64) -> Result<Option<String>, String> {
@@ -108,7 +123,9 @@ fn branch_at(folder: &str, at: i64) -> Result<Option<String>, String> {
     if log.success()
         && let Some(name) = left_after(&log.text(), at)
     {
-        return Ok(Some(name));
+        // Without a branch, git notes the commit it was on.
+        let is_commit = name.len() >= 40 && name.chars().all(|ch| ch.is_ascii_hexdigit());
+        return Ok((!is_commit).then_some(name));
     }
     Ok(branches(folder)?.and_then(|branches| branches.current))
 }

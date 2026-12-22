@@ -40,6 +40,8 @@ describe("findDocument", () => {
     const parts = texts("Let me look.", "# App\n\nText.")
     expect(findDocument(parts, false)).toBeUndefined()
     expect(findDocument(parts, true)).toBe("# App\n\nText.\n")
+    const split = texts("Let me look.", "# App", "## Use\n\nText.")
+    expect(findDocument(split, true)).toBe("# App\n\n## Use\n\nText.\n")
     expect(findDocument(texts("I couldn't read it."), true)).toBeUndefined()
   })
 })

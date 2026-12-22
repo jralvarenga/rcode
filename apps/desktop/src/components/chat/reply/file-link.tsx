@@ -24,9 +24,11 @@ export function FileLink({ path, line }: Props) {
   const showing = useMutation({
     mutationFn: async () => {
       if (!workspace) return
-      const { chatId, folder } = workspace
+      const { chatId, folder, base } = workspace
+      const isAbsolute = /^(?:[\\/]|[a-z]:)/i.test(path)
+      const file = base && !isAbsolute ? `${base}/${path}` : path
       const { projects } = useProjectStore.getState()
-      await showFile(chatId, folder, otherFolders(projects, folder), path)
+      await showFile(chatId, folder, otherFolders(projects, folder), file)
     },
   })
   const name = folderName(path)

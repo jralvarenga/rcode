@@ -13,11 +13,13 @@ const FOLDED_HEIGHT = 340
 
 interface Props {
   project: Project
+  /** The file it's in, which its links start from. */
+  path: string
   text: string
 }
 
 /** A description to read. A long one starts folded. */
-export function DescriptionText({ project, text }: Props) {
+export function DescriptionText({ project, path, text }: Props) {
   const contentRef = useRef<HTMLDivElement>(null)
   const [isLong, setLong] = useState(false)
   const [isOpen, setOpen] = useState(false)
@@ -44,7 +46,11 @@ export function DescriptionText({ project, text }: Props) {
         style={isFolded ? { maxHeight: FOLDED_HEIGHT } : undefined}
       >
         <div className="px-5 pt-1 pb-6 select-text" ref={contentRef}>
-          <WorkspaceProvider chatId={project.id} folder={project.folders[0]}>
+          <WorkspaceProvider
+            base={path.replace(/[\\/][^\\/]*$/, "")}
+            chatId={project.id}
+            folder={project.folders[0]}
+          >
             <Markdown isStreaming={false} text={splitFrontmatter(text).body} />
           </WorkspaceProvider>
         </div>
