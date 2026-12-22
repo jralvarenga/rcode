@@ -2,6 +2,7 @@
 mod locate;
 mod models;
 mod probe;
+pub(crate) mod sessions;
 pub(crate) mod tasks;
 mod usage;
 

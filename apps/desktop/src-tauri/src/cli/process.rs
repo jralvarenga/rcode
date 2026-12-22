@@ -2,7 +2,7 @@
 use std::{
     collections::HashSet,
     io::{Read, Write},
-    process::{Child, ChildStdin, Command, ExitStatus, Stdio},
+    process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
     sync::{
         Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -63,6 +63,63 @@ impl Capture {
     }
 }
 
+/// Gives the command a session of its own, not only a group: without a
+/// controlling terminal, an interactive shell or an installer can't be stopped
+/// by job control or prompt on /dev/tty when rcode was started from a terminal.
+fn detach(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe and touches no Rust state.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = command;
+}
+
+/// A process that runs until it is dropped, with every descendant.
+pub struct Live {
+    child: Child,
+    pub stdin: Option<ChildStdin>,
+    pub stdout: Option<ChildStdout>,
+    pub stderr: Option<ChildStderr>,
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        let pid = self.child.id();
+        kill(&mut self.child);
+        groups().lock().unwrap().remove(&pid);
+    }
+}
+
+pub fn spawn(mut command: Command) -> std::io::Result<Live> {
+    detach(&mut command);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut active = groups().lock().unwrap();
+    if EXITING.load(Ordering::SeqCst) {
+        return Err(std::io::ErrorKind::Interrupted.into());
+    }
+    let mut child = command.spawn()?;
+    active.insert(child.id());
+    Ok(Live {
+        stdin: child.stdin.take(),
+        stdout: child.stdout.take(),
+        stderr: child.stderr.take(),
+        child,
+    })
+}
+
 /// Each reader sends chunks independently. Dropping the receiver bounds waiting
 /// even when an escaped descendant keeps a pipe open.
 fn drain(
@@ -89,22 +146,7 @@ pub fn run(
     input: Option<&str>,
     mut on_chunk: impl FnMut(bool, &[u8], &mut Option<ChildStdin>) -> bool,
 ) -> Option<Capture> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // A new session, not only a new group: without a controlling terminal,
-        // an interactive shell or an installer can't be stopped by job control
-        // or prompt on /dev/tty when rcode itself was started from a terminal.
-        // SAFETY: setsid is async-signal-safe and touches no Rust state.
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
+    detach(&mut command);
     command
         .stdin(if input.is_some() {
             Stdio::piped()

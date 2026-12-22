@@ -1,0 +1,389 @@
+//! Runs one agent session: a thread owns the CLI's process and its adapter,
+//! and passes on what happens in small batches.
+use super::{
+    adapter::{Adapter, Output},
+    event::{Answer, Event, Outcome, Settings, Turn},
+};
+use crate::cli::{process, stream::strip_ansi};
+use serde_json::Value;
+use std::{
+    io::{BufRead, BufReader, Write},
+    process::Command,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
+
+/// One frame. The first event of a quiet session never waits for it.
+const BATCH: Duration = Duration::from_millis(16);
+/// How long an agent may take to stop by itself before its process is ended.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+/// An unused process is closed. The next message resumes the conversation.
+const IDLE: Duration = Duration::from_secs(15 * 60);
+
+pub type Launched = (Command, Box<dyn Adapter>);
+
+/// Prepares a process for these settings, resuming a conversation by its id.
+pub type Launch = Box<dyn Fn(&Settings, Option<String>) -> Result<Launched, String> + Send>;
+pub type Sink = Box<dyn Fn(Vec<Event>) + Send>;
+
+pub enum Input {
+    Turn(Turn),
+    Interrupt,
+    Respond { id: String, answer: Answer },
+    Stop,
+    Line { process: u64, message: Value },
+    Exited { process: u64 },
+}
+
+struct Running {
+    adapter: Box<dyn Adapter>,
+    process: process::Live,
+    errors: Arc<Mutex<String>>,
+}
+
+struct Host {
+    launch: Launch,
+    sink: Sink,
+    sender: mpsc::Sender<Input>,
+    running: Option<Running>,
+    process_id: u64,
+    /// Set once a message was sent. Before that there is nothing to resume.
+    resume: Option<String>,
+    used: bool,
+    pending: Vec<Event>,
+    flushed: Instant,
+    stop_at: Option<Instant>,
+}
+
+/// Starts a session and its process, so it is warm by the first message.
+pub fn start(
+    launch: Launch,
+    settings: Settings,
+    resume: Option<String>,
+    sink: Sink,
+) -> mpsc::Sender<Input> {
+    let (sender, receiver) = mpsc::channel();
+    let mut host = Host {
+        launch,
+        sink,
+        sender: sender.clone(),
+        running: None,
+        process_id: 0,
+        used: resume.is_some(),
+        resume,
+        pending: Vec::new(),
+        flushed: Instant::now() - BATCH,
+        stop_at: None,
+    };
+    thread::spawn(move || {
+        // A failure is reported with the first message, which tries again.
+        let _ = host.spawn(&settings);
+        host.flush();
+        host.work(&receiver);
+    });
+    sender
+}
+
+impl Host {
+    fn work(&mut self, receiver: &mpsc::Receiver<Input>) {
+        loop {
+            let now = Instant::now();
+            let batch = (!self.pending.is_empty()).then(|| self.flushed + BATCH);
+            let wake = [batch, self.stop_at].into_iter().flatten().min();
+            let wait = wake.map_or(IDLE, |at| at.saturating_duration_since(now));
+            match receiver.recv_timeout(wait) {
+                Ok(Input::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(input) => self.handle(input),
+                Err(mpsc::RecvTimeoutError::Timeout) if wake.is_none() => {
+                    if self
+                        .running
+                        .as_ref()
+                        .is_some_and(|running| !running.adapter.is_busy())
+                    {
+                        self.close();
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if self.stop_at.is_some_and(|at| at <= Instant::now()) {
+                self.close();
+                self.fail(Outcome::Interrupted, None);
+            }
+            if !self.pending.is_empty() && self.flushed.elapsed() >= BATCH {
+                self.flush();
+            }
+        }
+    }
+
+    fn handle(&mut self, input: Input) {
+        match input {
+            Input::Turn(turn) => self.turn(turn),
+            Input::Interrupt => {
+                self.adapt(|adapter, out| adapter.interrupt(out));
+                if self
+                    .running
+                    .as_ref()
+                    .is_some_and(|running| running.adapter.is_busy())
+                {
+                    self.stop_at = Some(Instant::now() + STOP_GRACE);
+                }
+            }
+            Input::Respond { id, answer } => {
+                self.adapt(|adapter, out| adapter.respond(&id, answer, out));
+            }
+            Input::Line { process, message } if process == self.process_id => {
+                self.adapt(|adapter, out| adapter.receive(&message, out));
+            }
+            Input::Exited { process } if process == self.process_id => self.exited(),
+            Input::Line { .. } | Input::Exited { .. } | Input::Stop => {}
+        }
+    }
+
+    fn turn(&mut self, turn: Turn) {
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|running| running.adapter.needs_restart(&turn.settings))
+        {
+            self.close();
+        }
+        if self.running.is_none()
+            && let Err(error) = self.spawn(&turn.settings)
+        {
+            self.fail(Outcome::Failed, Some(error));
+            return;
+        }
+        self.used = true;
+        self.adapt(|adapter, out| adapter.send_turn(turn, out));
+    }
+
+    fn spawn(&mut self, settings: &Settings) -> Result<(), String> {
+        let resume = self.resume.clone().filter(|_| self.used);
+        let (command, adapter) = (self.launch)(settings, resume)?;
+        let mut process =
+            process::spawn(command).map_err(|error| format!("The CLI couldn't start. {error}"))?;
+        self.process_id += 1;
+        let errors = Arc::new(Mutex::new(String::new()));
+        if let Some(stdout) = process.stdout.take() {
+            let (sender, process) = (self.sender.clone(), self.process_id);
+            thread::spawn(move || {
+                let mut reader = BufReader::new(stdout);
+                let mut line = Vec::new();
+                while matches!(reader.read_until(b'\n', &mut line), Ok(size) if size > 0) {
+                    // Anything that isn't JSON is a log line the CLI let slip.
+                    if let Ok(message) = serde_json::from_slice(&line)
+                        && sender.send(Input::Line { process, message }).is_err()
+                    {
+                        return;
+                    }
+                    line.clear();
+                }
+                let _ = sender.send(Input::Exited { process });
+            });
+        }
+        if let Some(stderr) = process.stderr.take() {
+            let errors = errors.clone();
+            thread::spawn(move || {
+                let mut reader = BufReader::new(stderr);
+                let mut line = Vec::new();
+                while matches!(reader.read_until(b'\n', &mut line), Ok(size) if size > 0) {
+                    let text = strip_ansi(&String::from_utf8_lossy(&line));
+                    if !text.trim().is_empty() {
+                        *errors.lock().unwrap() = text.chars().take(500).collect();
+                    }
+                    line.clear();
+                }
+            });
+        }
+        self.running = Some(Running {
+            adapter,
+            process,
+            errors,
+        });
+        self.adapt(|adapter, out| adapter.open(out));
+        Ok(())
+    }
+
+    /// Runs one step of the adapter, then writes and queues what it returns.
+    fn adapt(&mut self, step: impl FnOnce(&mut dyn Adapter, &mut Output)) {
+        let Some(running) = &mut self.running else {
+            return;
+        };
+        let mut out = Output::default();
+        step(running.adapter.as_mut(), &mut out);
+        if let Some(stdin) = &mut running.process.stdin {
+            for message in out.messages {
+                let mut line = message.to_string();
+                line.push('\n');
+                // A closed pipe means it exited, which its reader reports.
+                if stdin.write_all(line.as_bytes()).is_err() {
+                    break;
+                }
+            }
+            let _ = stdin.flush();
+        }
+        if let Some(id) = running.adapter.native_id() {
+            self.resume = Some(id.to_owned());
+        }
+        for event in out.events {
+            self.push(event);
+        }
+    }
+
+    fn push(&mut self, event: Event) {
+        if matches!(event, Event::TurnEnded { .. }) {
+            self.stop_at = None;
+        }
+        match (self.pending.last_mut(), &event) {
+            (
+                Some(Event::Text { id, delta }),
+                Event::Text {
+                    id: next,
+                    delta: more,
+                },
+            )
+            | (
+                Some(Event::Thinking { id, delta }),
+                Event::Thinking {
+                    id: next,
+                    delta: more,
+                },
+            )
+            | (
+                Some(Event::ToolOutput { id, delta }),
+                Event::ToolOutput {
+                    id: next,
+                    delta: more,
+                },
+            ) if id == next => delta.push_str(more),
+            _ => self.pending.push(event),
+        }
+    }
+
+    fn flush(&mut self) {
+        if !self.pending.is_empty() {
+            (self.sink)(std::mem::take(&mut self.pending));
+            self.flushed = Instant::now();
+        }
+    }
+
+    fn exited(&mut self) {
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        if running.adapter.is_busy() {
+            let error = running.errors.lock().unwrap().trim().to_owned();
+            let message = if error.is_empty() {
+                "The CLI closed before it finished.".to_owned()
+            } else {
+                error
+            };
+            self.fail(Outcome::Failed, Some(message));
+        }
+    }
+
+    fn close(&mut self) {
+        self.running = None;
+        // Late lines from the old process must not reach a new one.
+        self.process_id += 1;
+    }
+
+    fn fail(&mut self, outcome: Outcome, message: Option<String>) {
+        self.push(Event::TurnEnded { outcome, message });
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::{super::claude::Claude, *};
+
+    /// A stand-in CLI that runs this script for every process it starts.
+    fn session(script: &'static str) -> (mpsc::Sender<Input>, mpsc::Receiver<Vec<Event>>) {
+        let (sender, events) = mpsc::channel();
+        let launch: Launch = Box::new(move |settings, resume| {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", script, "sh", resume.as_deref().unwrap_or("new")]);
+            Ok((command, Box::new(Claude::new(settings.clone(), resume))))
+        });
+        let sink = Box::new(move |batch| {
+            let _ = sender.send(batch);
+        });
+        (start(launch, Settings::default(), None, sink), events)
+    }
+
+    fn turn() -> Input {
+        Input::Turn(Turn {
+            text: "hi".into(),
+            attachments: Vec::new(),
+            settings: Settings::default(),
+        })
+    }
+
+    fn until_end(events: &mpsc::Receiver<Vec<Event>>) -> Vec<Event> {
+        let mut all = Vec::new();
+        while !matches!(all.last(), Some(Event::TurnEnded { .. })) {
+            all.extend(events.recv_timeout(Duration::from_secs(10)).unwrap());
+        }
+        all
+    }
+
+    #[test]
+    fn joins_a_burst_of_text_into_few_batches() {
+        let (_session, events) = session(
+            r#"read a; read b
+            echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}'
+            for i in 1 2 3 4 5 6 7 8 9; do
+              echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"x"}}}'
+            done
+            echo '{"type":"result","is_error":false}'; read c; read d"#,
+        );
+        _session.send(turn()).unwrap();
+        let all = until_end(&events);
+        let texts: Vec<_> = all
+            .iter()
+            .filter_map(|event| match event {
+                Event::Text { delta, .. } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.concat(), "xxxxxxxxx");
+        assert!(texts.len() < 9);
+    }
+
+    #[test]
+    fn a_crash_ends_the_turn_and_the_next_one_resumes() {
+        let (session, events) = session(
+            r#"read a; read b
+            if [ "$1" = new ]; then
+              echo '{"type":"system","subtype":"init","session_id":"s1"}'
+              echo 'it broke' >&2; sleep 0.1; exit 1
+            fi
+            echo "{\"type\":\"result\",\"is_error\":true,\"result\":\"resumed $1\"}"; read c"#,
+        );
+        session.send(turn()).unwrap();
+        let ended = |message: &str| Event::TurnEnded {
+            outcome: Outcome::Failed,
+            message: Some(message.into()),
+        };
+        assert_eq!(until_end(&events).last(), Some(&ended("it broke")));
+        session.send(turn()).unwrap();
+        assert_eq!(until_end(&events).last(), Some(&ended("resumed s1")));
+    }
+
+    #[test]
+    fn an_agent_that_ignores_stop_is_ended() {
+        let (session, events) = session("while :; do sleep 1; done");
+        session.send(turn()).unwrap();
+        session.send(Input::Interrupt).unwrap();
+        let started = Instant::now();
+        assert_eq!(
+            until_end(&events).last(),
+            Some(&Event::TurnEnded {
+                outcome: Outcome::Interrupted,
+                message: None
+            })
+        );
+        assert!(started.elapsed() < STOP_GRACE * 2);
+    }
+}

@@ -73,7 +73,7 @@ pub fn run(
 }
 
 /// Removes CSI and OSC escape sequences, including OSC hyperlinks.
-fn strip_ansi(text: &str) -> String {
+pub fn strip_ansi(text: &str) -> String {
     let mut chars = text.chars().peekable();
     let mut result = String::new();
     while let Some(ch) = chars.next() {

@@ -1,6 +1,7 @@
 mod accounts;
 mod agents;
 mod cli;
+mod workspaces;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -12,7 +13,9 @@ fn greet(name: &str) -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(agents::TaskState::default())
+        .manage(agents::sessions::SessionState::default())
         .manage(accounts::TaskState::default())
         .invoke_handler(tauri::generate_handler![
             greet,
@@ -28,7 +31,16 @@ pub fn run() {
             agents::tasks::agent_tasks,
             agents::tasks::start_agent_task,
             agents::tasks::cancel_agent_task,
-            agents::test_agent_connection
+            agents::test_agent_connection,
+            agents::sessions::open_session,
+            agents::sessions::send_turn,
+            agents::sessions::interrupt_turn,
+            agents::sessions::answer_request,
+            agents::sessions::close_session,
+            agents::sessions::close_all_sessions,
+            agents::sessions::save_attachment,
+            workspaces::workspace_branches,
+            workspaces::switch_branch
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

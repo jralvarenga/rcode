@@ -1,0 +1,576 @@
+//! Claude Code over its stream-json protocol.
+use super::{
+    adapter::{Adapter, Output},
+    diff::FileDiff,
+    event::{
+        Access, Answer, Event, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
+        Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
+    },
+    text::{clean, count, string},
+};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+/// The request that reads the context window, which has an answer to use.
+const CONTEXT_REQUEST: &str = "context";
+
+pub struct Claude {
+    settings: Settings,
+    session: Option<String>,
+    busy: bool,
+    interrupting: bool,
+    next_id: u64,
+    /// The message being streamed, and every one that was.
+    message: String,
+    streamed: HashSet<String>,
+    tools: HashMap<String, Tool>,
+    inputs: HashMap<String, Value>,
+    requests: HashMap<String, Value>,
+    /// The agent's task list, by its own ids.
+    tasks: Vec<(String, PlanStep)>,
+}
+
+/// The flags of a new process. Everything else is set over the protocol.
+pub fn arguments(settings: &Settings, resume: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--thinking-display",
+        "summarized",
+        "--permission-prompt-tool",
+        "stdio",
+        // Only makes full access available. The mode below decides.
+        "--allow-dangerously-skip-permissions",
+        "--permission-mode",
+        mode(settings.access),
+    ]
+    .map(str::to_owned)
+    .into();
+    if let Some(model) = settings.model.as_ref().filter(|model| *model != "default") {
+        args.extend(["--model".into(), model.clone()]);
+    }
+    if let Some(session) = resume {
+        args.extend(["--resume".into(), session.to_owned()]);
+    }
+    args
+}
+
+fn mode(access: Access) -> &'static str {
+    match access {
+        Access::Ask => "default",
+        Access::Edits => "acceptEdits",
+        Access::Full => "bypassPermissions",
+    }
+}
+
+impl Claude {
+    pub fn new(settings: Settings, resume: Option<String>) -> Self {
+        Self {
+            // The effort isn't a flag here, so the first message still sets it.
+            settings: Settings {
+                effort: None,
+                ..settings
+            },
+            session: resume,
+            busy: false,
+            interrupting: false,
+            next_id: 0,
+            message: String::new(),
+            streamed: HashSet::new(),
+            tools: HashMap::new(),
+            inputs: HashMap::new(),
+            requests: HashMap::new(),
+            tasks: Vec::new(),
+        }
+    }
+
+    fn control(&mut self, request: Value, out: &mut Output) {
+        self.next_id += 1;
+        out.send(json!({
+            "type": "control_request",
+            "request_id": self.next_id.to_string(),
+            "request": request,
+        }));
+    }
+
+    fn apply(&mut self, settings: &Settings, out: &mut Output) {
+        if settings.model != self.settings.model {
+            let model = settings.model.as_deref().unwrap_or("default");
+            self.control(json!({"subtype": "set_model", "model": model}), out);
+        }
+        if settings.effort != self.settings.effort
+            && let Some(effort) = &settings.effort
+        {
+            let request = json!({
+                "subtype": "apply_flag_settings",
+                "settings": {"effortLevel": effort},
+            });
+            self.control(request, out);
+        }
+        if settings.access != self.settings.access {
+            let mode = mode(settings.access);
+            self.control(json!({"subtype": "set_permission_mode", "mode": mode}), out);
+        }
+        self.settings = settings.clone();
+    }
+
+    /// A finished background task can start a turn nobody asked for.
+    fn work(&mut self, out: &mut Output) {
+        if !self.busy {
+            self.busy = true;
+            out.emit(Event::TurnStarted);
+        }
+    }
+
+    fn stream(&mut self, event: &Value, out: &mut Output) {
+        let part = |index: &Value| format!("{}:{index}", self.message);
+        match event["type"].as_str() {
+            Some("message_start") => {
+                self.work(out);
+                self.message = string(&event["message"], "id").unwrap_or_default();
+                self.streamed.insert(self.message.clone());
+            }
+            Some("content_block_start") => {
+                let block = &event["content_block"];
+                match block["type"].as_str() {
+                    Some("thinking") => out.emit(Event::Thinking {
+                        id: part(&event["index"]),
+                        delta: String::new(),
+                    }),
+                    Some("tool_use") => self.tool(block, None, out),
+                    _ => {}
+                }
+            }
+            Some("content_block_delta") => {
+                let id = part(&event["index"]);
+                let delta = &event["delta"];
+                if let Some(delta) = string(delta, "text") {
+                    out.emit(Event::Text { id, delta });
+                } else if let Some(delta) = string(delta, "thinking") {
+                    out.emit(Event::Thinking { id, delta });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn tool(&mut self, block: &Value, parent_id: Option<String>, out: &mut Output) {
+        let (Some(id), Some(name)) = (string(block, "id"), string(block, "name")) else {
+            return;
+        };
+        let input = &block["input"];
+        if name == "TodoWrite" {
+            if let Some(todos) = input["todos"].as_array() {
+                out.emit(Event::Plan {
+                    steps: todos
+                        .iter()
+                        .map(|todo| PlanStep {
+                            text: string(todo, "content").unwrap_or_default(),
+                            status: StepStatus::parse(todo["status"].as_str()),
+                        })
+                        .collect(),
+                });
+            }
+            return;
+        }
+        // These answer through a question or the plan instead of a row.
+        if matches!(
+            name.as_str(),
+            "AskUserQuestion" | "TaskCreate" | "TaskUpdate"
+        ) {
+            let mut input = input.clone();
+            input["_tool"] = json!(name);
+            self.inputs.insert(id, input);
+            return;
+        }
+        let (kind, subject) = describe(&name, input);
+        let tool = Tool {
+            id: id.clone(),
+            kind,
+            subject,
+            diffs: diffs(&name, input),
+            parent_id,
+            ..Tool::default()
+        };
+        self.tools.insert(id, tool.clone());
+        out.emit(Event::Tool { tool });
+    }
+
+    fn result(&mut self, block: &Value, details: &Value, out: &mut Output) {
+        let Some(id) = string(block, "tool_use_id") else {
+            return;
+        };
+        if let Some(input) = self.inputs.remove(&id) {
+            self.task(&input, details, out);
+            return;
+        }
+        let Some(mut tool) = self.tools.remove(&id) else {
+            return;
+        };
+        let failed = block["is_error"] == true;
+        let declined = details == "User rejected tool use"
+            || content(&block["content"]).starts_with("The user doesn't want to");
+        tool.status = match (declined, failed) {
+            (true, _) => ToolStatus::Declined,
+            (_, true) => ToolStatus::Failed,
+            _ => ToolStatus::Done,
+        };
+        if let Some(hunks) = details["structuredPatch"]
+            .as_array()
+            .filter(|hunks| !hunks.is_empty())
+        {
+            let lines = hunks.iter().enumerate().flat_map(|(index, hunk)| {
+                let lines = hunk["lines"].as_array().map_or(&[][..], Vec::as_slice);
+                (index > 0)
+                    .then(|| "@@".to_owned())
+                    .into_iter()
+                    .chain(lines.iter().filter_map(Value::as_str).map(str::to_owned))
+            });
+            tool.diffs = vec![FileDiff::from_lines(&tool.subject, lines)];
+        }
+        // What it read or wrote is already named, and can be a whole file.
+        let quiet = matches!(tool.kind, ToolKind::Read | ToolKind::Edit) && !failed;
+        if !quiet && !declined {
+            tool.output = Some(clean(&content(&block["content"]))).filter(|text| !text.is_empty());
+        }
+        out.emit(Event::Tool { tool });
+    }
+
+    fn task(&mut self, input: &Value, details: &Value, out: &mut Output) {
+        match input["_tool"].as_str() {
+            Some("TaskCreate") => {
+                let id = string(&details["task"], "id")
+                    .unwrap_or_else(|| (self.tasks.len() + 1).to_string());
+                let text = string(input, "subject").unwrap_or_default();
+                let status = StepStatus::Pending;
+                self.tasks.push((id, PlanStep { text, status }));
+            }
+            Some("TaskUpdate") => {
+                let id = input["taskId"].as_str().unwrap_or_default();
+                let status = input["status"].as_str();
+                if status == Some("deleted") {
+                    self.tasks.retain(|(task, _)| task != id);
+                } else if let Some((_, step)) = self.tasks.iter_mut().find(|(task, _)| task == id) {
+                    if status.is_some() {
+                        step.status = StepStatus::parse(status);
+                    }
+                    if let Some(subject) = string(input, "subject") {
+                        step.text = subject;
+                    }
+                }
+            }
+            _ => return,
+        }
+        out.emit(Event::Plan {
+            steps: self.tasks.iter().map(|(_, step)| step.clone()).collect(),
+        });
+    }
+
+    fn ask(&mut self, message: &Value, out: &mut Output) {
+        let request = &message["request"];
+        let Some(id) = string(message, "request_id") else {
+            return;
+        };
+        if request["subtype"] != "can_use_tool" {
+            out.send(json!({"type": "control_response", "response": {
+                "subtype": "error",
+                "request_id": id,
+                "error": "rcode doesn't support this request",
+            }}));
+            return;
+        }
+        let name = request["tool_name"].as_str().unwrap_or_default();
+        let input = &request["input"];
+        self.requests.insert(id.clone(), request.clone());
+        if name == "AskUserQuestion" {
+            let questions = input["questions"].as_array().map_or(&[][..], Vec::as_slice);
+            let questions = questions
+                .iter()
+                .map(|question| Question {
+                    id: string(question, "question").unwrap_or_default(),
+                    header: string(question, "header").unwrap_or_default(),
+                    text: string(question, "question").unwrap_or_default(),
+                    options: question["options"]
+                        .as_array()
+                        .map_or(&[][..], Vec::as_slice)
+                        .iter()
+                        .map(|option| QuestionOption {
+                            label: string(option, "label").unwrap_or_default(),
+                            description: string(option, "description").unwrap_or_default(),
+                        })
+                        .collect(),
+                    multiple: question["multiSelect"] == true,
+                })
+                .collect();
+            out.emit(Event::Question { id, questions });
+            return;
+        }
+        let (kind, subject) = describe(name, input);
+        out.emit(Event::Permission {
+            request: Permission {
+                id,
+                tool_id: string(request, "tool_use_id"),
+                kind,
+                subject,
+                reason: string(request, "decision_reason"),
+                diffs: diffs(name, input),
+                can_always_allow: request["permission_suggestions"]
+                    .as_array()
+                    .is_some_and(|suggestions| !suggestions.is_empty()),
+            },
+        });
+    }
+
+    fn finish(&mut self, message: &Value, out: &mut Output) {
+        let (outcome, text) = if self.interrupting {
+            (Outcome::Interrupted, None)
+        } else if message["is_error"] == true {
+            let text = string(message, "result").or_else(|| {
+                message["errors"][0]
+                    .as_str()
+                    .filter(|error| !error.starts_with('['))
+                    .map(str::to_owned)
+            });
+            (Outcome::Failed, text)
+        } else {
+            (Outcome::Completed, None)
+        };
+        self.busy = false;
+        self.interrupting = false;
+        self.requests.clear();
+        out.emit(Event::TurnEnded {
+            outcome,
+            message: text,
+        });
+        out.send(json!({
+            "type": "control_request",
+            "request_id": CONTEXT_REQUEST,
+            "request": {"subtype": "get_context_usage"},
+        }));
+    }
+
+    fn context(response: &Value, out: &mut Output) {
+        let max_tokens = count(&response["maxTokens"]);
+        let categories = response["categories"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice);
+        let mut segments: Vec<_> = categories
+            .iter()
+            .filter(|category| category["kind"] == "used" && category["isDeferred"] != true)
+            .map(|category| Segment {
+                label: string(category, "name").unwrap_or_default(),
+                tokens: count(&category["tokens"]),
+            })
+            .collect();
+        segments.sort_by_key(|segment| std::cmp::Reverse(segment.tokens));
+        if max_tokens > 0 {
+            out.emit(Event::Context {
+                used_tokens: count(&response["totalTokens"]),
+                max_tokens,
+                segments,
+            });
+        }
+    }
+}
+
+impl Adapter for Claude {
+    fn open(&mut self, out: &mut Output) {
+        self.control(json!({"subtype": "initialize"}), out);
+    }
+
+    fn receive(&mut self, message: &Value, out: &mut Output) {
+        let parent = string(message, "parent_tool_use_id");
+        match message["type"].as_str() {
+            Some("system") if message["subtype"] == "init" => {
+                if let Some(native_id) = string(message, "session_id")
+                    && self.session.as_ref() != Some(&native_id)
+                {
+                    self.session = Some(native_id.clone());
+                    out.emit(Event::Ready { native_id });
+                }
+            }
+            Some("stream_event") if parent.is_none() => self.stream(&message["event"], out),
+            Some("assistant") => {
+                let body = &message["message"];
+                let id = string(body, "id").unwrap_or_default();
+                let blocks = body["content"].as_array().map_or(&[][..], Vec::as_slice);
+                for block in blocks {
+                    match block["type"].as_str() {
+                        Some("tool_use") => self.tool(block, parent.clone(), out),
+                        // Errors come as messages too, and end the turn with it.
+                        Some("text")
+                            if parent.is_none()
+                                && !self.streamed.contains(&id)
+                                && body["model"] != "<synthetic>" =>
+                        {
+                            out.emit(Event::Text {
+                                id: id.clone(),
+                                delta: string(block, "text").unwrap_or_default(),
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Some("user") => {
+                let blocks = message["message"]["content"]
+                    .as_array()
+                    .map_or(&[][..], Vec::as_slice);
+                for block in blocks.iter().filter(|block| block["type"] == "tool_result") {
+                    self.result(block, &message["tool_use_result"], out);
+                }
+            }
+            Some("control_request") => self.ask(message, out),
+            Some("control_cancel_request") => {
+                if let Some(id) = string(message, "request_id")
+                    && self.requests.remove(&id).is_some()
+                {
+                    out.emit(Event::RequestClosed { id });
+                }
+            }
+            Some("control_response") => {
+                let response = &message["response"];
+                if response["request_id"] == CONTEXT_REQUEST {
+                    Self::context(&response["response"], out);
+                } else if response["subtype"] == "error"
+                    && let Some(error) = string(response, "error")
+                {
+                    out.emit(Event::Notice { message: error });
+                }
+            }
+            Some("result") => self.finish(message, out),
+            _ => {}
+        }
+    }
+
+    fn send_turn(&mut self, turn: Turn, out: &mut Output) {
+        self.apply(&turn.settings, out);
+        let images = turn.attachments.iter().filter_map(|file| {
+            let (media_type, data) = file.image.as_ref()?;
+            Some(json!({
+                "type": "image",
+                "source": {"type": "base64", "media_type": media_type, "data": data},
+            }))
+        });
+        let mut content: Vec<_> = images.collect();
+        let prompt = turn.prompt();
+        if !prompt.is_empty() {
+            content.push(json!({"type": "text", "text": prompt}));
+        }
+        self.work(out);
+        out.send(json!({
+            "type": "user",
+            "message": {"role": "user", "content": content},
+            "parent_tool_use_id": null,
+        }));
+    }
+
+    fn interrupt(&mut self, out: &mut Output) {
+        if self.busy {
+            self.interrupting = true;
+            self.control(json!({"subtype": "interrupt"}), out);
+        }
+    }
+
+    fn respond(&mut self, id: &str, answer: Answer, out: &mut Output) {
+        let Some(request) = self.requests.remove(id) else {
+            return;
+        };
+        let mut input = request["input"].clone();
+        let response = match answer {
+            Answer::Allow => json!({"behavior": "allow", "updatedInput": input}),
+            Answer::AlwaysAllow => {
+                // For this session only, never written to the user's settings.
+                let mut rules = request["permission_suggestions"].clone();
+                for rule in rules.as_array_mut().into_iter().flatten() {
+                    rule["destination"] = json!("session");
+                }
+                json!({"behavior": "allow", "updatedInput": input, "updatedPermissions": rules})
+            }
+            Answer::Answers { answers } => {
+                let answers: HashMap<_, _> = answers
+                    .into_iter()
+                    .map(|(question, answers)| (question, answers.join(", ")))
+                    .collect();
+                input["answers"] = json!(answers);
+                json!({"behavior": "allow", "updatedInput": input})
+            }
+            Answer::Deny => json!({
+                "behavior": "deny",
+                "message": "The user doesn't want to do this. Continue without it, or ask what to do instead.",
+            }),
+        };
+        out.send(json!({"type": "control_response", "response": {
+            "subtype": "success", "request_id": id, "response": response,
+        }}));
+        out.emit(Event::RequestClosed { id: id.to_owned() });
+    }
+
+    fn is_busy(&self) -> bool {
+        self.busy
+    }
+
+    fn native_id(&self) -> Option<&str> {
+        self.session.as_deref()
+    }
+}
+
+fn describe(name: &str, input: &Value) -> (ToolKind, String) {
+    let first = |keys: &[&str]| keys.iter().find_map(|key| string(input, key));
+    let (kind, subject) = match name {
+        "Bash" => (ToolKind::Command, first(&["command"])),
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
+            (ToolKind::Edit, first(&["file_path", "notebook_path"]))
+        }
+        "Read" => (ToolKind::Read, first(&["file_path"])),
+        "Grep" | "Glob" => (ToolKind::Search, first(&["pattern"])),
+        "WebSearch" | "WebFetch" => (ToolKind::Web, first(&["query", "url"])),
+        "Task" | "Agent" => (ToolKind::Agent, first(&["description"])),
+        "Skill" => (
+            ToolKind::Other,
+            first(&["skill"]).map(|skill| format!("{skill} skill")),
+        ),
+        _ => (
+            ToolKind::Other,
+            Some(
+                name.strip_prefix("mcp__")
+                    .map_or_else(|| name.to_owned(), |name| name.replacen("__", " · ", 1)),
+            ),
+        ),
+    };
+    (kind, subject.unwrap_or_default())
+}
+
+fn diffs(name: &str, input: &Value) -> Vec<FileDiff> {
+    let Some(path) = string(input, "file_path") else {
+        return Vec::new();
+    };
+    let field = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_owned();
+    match name {
+        "Write" => vec![FileDiff::created(&path, &field(input, "content"))],
+        "Edit" => vec![FileDiff::between(
+            &path,
+            &field(input, "old_string"),
+            &field(input, "new_string"),
+        )],
+        _ => Vec::new(),
+    }
+}
+
+/// A tool's result is either text or a list of blocks.
+fn content(value: &Value) -> String {
+    if let Some(text) = value.as_str() {
+        return text.to_owned();
+    }
+    let blocks = value.as_array().map_or(&[][..], Vec::as_slice);
+    blocks
+        .iter()
+        .filter_map(|block| block["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}

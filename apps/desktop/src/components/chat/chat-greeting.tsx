@@ -1,6 +1,7 @@
 import { cn } from "@repo/ui/lib/utils"
 import { useEffect, useState } from "react"
 
+import { TextIn } from "@/components/chat/text-in"
 import { pickGreeting, rememberGreeting } from "@/lib/chat/greetings"
 
 interface Props {
@@ -21,7 +22,7 @@ export function ChatGreeting({ hidden }: Props) {
         hidden && "invisible absolute inset-x-0 bottom-full opacity-0"
       )}
     >
-      {greeting}
+      <TextIn>{greeting}</TextIn>
     </h1>
   )
 }

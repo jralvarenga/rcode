@@ -1,0 +1,299 @@
+import { create } from "zustand"
+
+import {
+  answerRequest,
+  closeAllSessions,
+  interruptTurn,
+  openSession,
+  saveAttachment,
+  sendTurn,
+} from "@/lib/agents/session"
+import { revokeAttachment } from "@/lib/chat/attachments"
+import { applyEvents, endTurn, startTurn } from "@/lib/chat/events"
+import { withHandoff } from "@/lib/chat/handoff"
+import type {
+  SessionAnswer,
+  SessionEvent,
+  SessionSettings,
+} from "@/models/agents/session"
+import type { AgentId, Conversation, Prompt } from "@/models/chat"
+
+type ChatStore = {
+  chats: Record<string, Conversation>
+  /** The chat that `/` writes. It becomes a real one with its first message. */
+  draftId: string
+}
+
+/** Every chat of this session. They live outside the pages, so an agent keeps
+ * working while another page is open. */
+export const useChatStore = create<ChatStore>()(() => ({
+  chats: {},
+  draftId: crypto.randomUUID(),
+}))
+
+type Connection = {
+  agent: AgentId
+  folder: string | undefined
+  opened: Promise<void>
+  /** Whether the agent knows what was said before. */
+  informed: boolean
+}
+
+const connections = new Map<string, Connection>()
+/** Messages that haven't reached their agent, so stopping them is local. */
+const undelivered = new Set<string>()
+const pending = new Map<string, SessionEvent[]>()
+let frame: { cancel: () => void } | undefined
+
+// A reload loses the chats, so their agents have nobody to answer to.
+const ready = closeAllSessions().catch(() => undefined)
+
+function update(
+  chatId: string,
+  change: (chat: Conversation) => Conversation
+): void {
+  useChatStore.setState(({ chats }) => {
+    const chat = chats[chatId]
+    if (!chat) return {}
+    const next = change(chat)
+    return next === chat ? {} : { chats: { ...chats, [chatId]: next } }
+  })
+}
+
+function getChat(chatId: string): Conversation | undefined {
+  return useChatStore.getState().chats[chatId]
+}
+
+function isRunning(chat: Conversation | undefined): boolean {
+  return chat?.turns.at(-1)?.status === "running"
+}
+
+/** Applies everything that arrived since the last frame in one render. */
+function flush(): void {
+  frame?.cancel()
+  frame = undefined
+  const batches = [...pending]
+  pending.clear()
+  const now = Date.now()
+  for (const [chatId, events] of batches) {
+    update(chatId, (chat) => applyEvents(chat, events, now))
+    if (events.some(({ type }) => type === "turnEnded")) sendNext(chatId)
+  }
+}
+
+function receive(chatId: string, events: SessionEvent[]): void {
+  const waiting = pending.get(chatId)
+  if (waiting) waiting.push(...events)
+  else pending.set(chatId, [...events])
+  if (frame) return
+  // A hidden window gets no frames, but its agents still make progress.
+  const request = requestAnimationFrame(flush)
+  const timer = setTimeout(flush, 100)
+  frame = {
+    cancel: () => {
+      cancelAnimationFrame(request)
+      clearTimeout(timer)
+    },
+  }
+}
+
+type SessionChoice = Pick<Prompt, "model" | "effort" | "access">
+
+function toSettings({ model, effort, access }: SessionChoice): SessionSettings {
+  const option = model.efforts.find(({ id }) => id === effort)
+  return {
+    // Some CLIs have a model id per effort instead of a setting.
+    model: option?.modelId ?? model.cliId,
+    effort: option && !option.modelId ? option.id : null,
+    access,
+  }
+}
+
+/** Returns the chat's agent, starting it when it isn't the one asked for. */
+function connect(
+  chatId: string,
+  folder: string | undefined,
+  choice: SessionChoice
+): Connection {
+  const { agent } = choice.model
+  const current = connections.get(chatId)
+  if (current?.agent === agent && current.folder === folder) return current
+  const connection: Connection = {
+    agent,
+    folder,
+    informed: false,
+    opened: ready.then(() =>
+      openSession({
+        chatId,
+        provider: agent,
+        folder,
+        settings: toSettings(choice),
+        onEvents: (events) => {
+          if (connections.get(chatId) === connection) receive(chatId, events)
+        },
+      })
+    ),
+  }
+  // Reported with the message that needs it.
+  connection.opened.catch(() => undefined)
+  connections.set(chatId, connection)
+  return connection
+}
+
+/** Starts the agent while the message is still being written. */
+export function warmUp(
+  chatId: string,
+  folder: string | undefined,
+  choice: SessionChoice
+): void {
+  if (!isRunning(getChat(chatId))) connect(chatId, folder, choice)
+}
+
+/** Sends a message, or holds it until the agent finishes the current one. */
+export function sendPrompt(
+  chatId: string,
+  folder: string | undefined,
+  prompt: Prompt
+): void {
+  const chat = getChat(chatId)
+  if (isRunning(chat)) {
+    update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
+    return
+  }
+  if (!chat) {
+    const created: Conversation = {
+      id: chatId,
+      title: toTitle(prompt),
+      updatedAt: new Date(),
+      folder,
+      turns: [],
+      queue: [],
+      requests: [],
+    }
+    useChatStore.setState(({ chats }) => ({
+      chats: { ...chats, [chatId]: created },
+    }))
+  }
+  start(chatId, prompt)
+}
+
+function start(chatId: string, prompt: Prompt): void {
+  const now = Date.now()
+  undelivered.add(prompt.id)
+  update(chatId, (chat) => ({
+    ...chat,
+    updatedAt: new Date(now),
+    turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
+  }))
+  deliver(chatId, prompt)
+    .catch((error: unknown) => {
+      // The next try starts from a new session.
+      connections.delete(chatId)
+      if (getChat(chatId)?.turns.at(-1)?.id !== prompt.id) return
+      const message = error instanceof Error ? error.message : String(error)
+      update(chatId, (chat) => endTurn(chat, "failed", message, Date.now()))
+    })
+    .finally(() => undelivered.delete(prompt.id))
+}
+
+async function deliver(chatId: string, prompt: Prompt): Promise<void> {
+  const chat = getChat(chatId)
+  if (!chat) return
+  const connection = connect(chatId, chat.folder, prompt)
+  const [names] = await Promise.all([
+    Promise.all(
+      prompt.attachments.map(({ file }) => saveAttachment(chatId, file))
+    ),
+    connection.opened,
+  ])
+  // It was stopped on the way.
+  if (!undelivered.delete(prompt.id)) return
+  const earlier = connection.informed ? [] : chat.turns.slice(0, -1)
+  connection.informed = true
+  const text = withHandoff(prompt.text, earlier)
+  await sendTurn(chatId, text, names, toSettings(prompt))
+}
+
+/** Sends the next held message, unless the last one went wrong. */
+function sendNext(chatId: string): void {
+  const chat = getChat(chatId)
+  if (!chat || isRunning(chat) || chat.turns.at(-1)?.status === "failed") return
+  const next = chat.queue[0]
+  if (next) sendQueued(chatId, next.id)
+}
+
+export function sendQueued(chatId: string, promptId: string): void {
+  const chat = getChat(chatId)
+  const prompt = chat?.queue.find(({ id }) => id === promptId)
+  if (!prompt || isRunning(chat)) return
+  update(chatId, (chat) => ({
+    ...chat,
+    queue: chat.queue.filter(({ id }) => id !== promptId),
+  }))
+  start(chatId, prompt)
+}
+
+export function removeQueued(chatId: string, promptId: string): void {
+  update(chatId, (chat) => {
+    const removed = chat.queue.find(({ id }) => id === promptId)
+    removed?.attachments.forEach(revokeAttachment)
+    return { ...chat, queue: chat.queue.filter((item) => item !== removed) }
+  })
+}
+
+/** Sends the last message again, in place of the try that failed. */
+export function retry(chatId: string): void {
+  const last = getChat(chatId)?.turns.at(-1)
+  if (!last?.prompt || last.status === "running") return
+  const prompt = { ...last.prompt, id: crypto.randomUUID() }
+  update(chatId, (chat) => ({ ...chat, turns: chat.turns.slice(0, -1) }))
+  start(chatId, prompt)
+}
+
+/** Stops the agent. What it did so far stays. */
+export function stop(chatId: string): void {
+  const turn = getChat(chatId)?.turns.at(-1)
+  if (turn?.status !== "running") return
+  if (undelivered.delete(turn.id)) {
+    update(chatId, (chat) =>
+      endTurn(chat, "interrupted", undefined, Date.now())
+    )
+    sendNext(chatId)
+    return
+  }
+  interruptTurn(chatId).catch(() => {
+    connections.delete(chatId)
+    update(chatId, (chat) =>
+      endTurn(chat, "interrupted", undefined, Date.now())
+    )
+  })
+}
+
+export function answer(
+  chatId: string,
+  requestId: string,
+  reply: SessionAnswer
+): void {
+  update(chatId, (chat) => ({
+    ...chat,
+    requests: chat.requests.filter(({ id }) => id !== requestId),
+  }))
+  answerRequest(chatId, requestId, reply).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error)
+    connections.delete(chatId)
+    update(chatId, (chat) => endTurn(chat, "failed", message, Date.now()))
+  })
+}
+
+/** Gives `/` an empty chat again once its last one was sent. */
+export function renewDraft(): void {
+  const { chats, draftId } = useChatStore.getState()
+  if (chats[draftId]) {
+    useChatStore.setState({ draftId: crypto.randomUUID() })
+  }
+}
+
+function toTitle({ text, attachments }: Prompt): string {
+  const line = text.split("\n").find((part) => part.trim())
+  return line?.trim().slice(0, 80) || attachments[0]?.file.name || "New chat"
+}

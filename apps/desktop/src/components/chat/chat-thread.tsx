@@ -1,90 +1,102 @@
-import { Bubble, BubbleContent } from "@repo/ui/components/bubble"
 import {
-  Message,
-  MessageContent,
-  MessageGroup,
-  MessageHeader,
-} from "@repo/ui/components/message"
-import { Fragment, type RefObject } from "react"
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@repo/ui/components/message-scroller"
+import { cn } from "@repo/ui/lib/utils"
+import { Fragment, type RefObject, useCallback, useState } from "react"
 
-import { AgentIcon } from "@/components/agent-icon"
-import { AttachmentTile } from "@/components/chat/attachment-tile"
+import { ChatReply } from "@/components/chat/reply/chat-reply"
+import { UserMessage } from "@/components/chat/user-message"
+import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
-import { agentNames } from "@/lib/chat/options"
-import type { ChatMessage } from "@/models/chat"
+import { retry } from "@/lib/chat/store"
+import type { Conversation } from "@/models/chat"
 
 interface Props {
-  messages: ChatMessage[]
+  chat: Conversation
   /** The top of the draft in the viewport when it was sent. */
   originRef: RefObject<number>
 }
 
-/** Renders local user messages and one quiet notice in lieu of an agent session. */
-export function ChatThread({ messages, originRef }: Props) {
-  const { scrollerRef, listRef, onScroll } = useSendMotion({
-    count: messages.length,
+/**
+ * The messages of a chat. A new one settles near the top and its reply grows
+ * below it, so nothing moves while reading. Past the bottom edge the view
+ * follows the reply, until the reader scrolls away.
+ */
+export function ChatThread({ chat, originRef }: Props) {
+  // The first message is sent just before this mounts.
+  const [openedAt] = useState(() => Date.now() - 1000)
+  const { id: chatId, folder, turns } = chat
+  const last = turns.at(-1)
+  const isNew = Boolean(last && last.startedAt >= openedAt)
+  const { contentRef, onScroll } = useSendMotion({
+    lastId: last?.id,
+    isNew,
     originRef,
   })
+  const handleRetry = useCallback(() => retry(chatId), [chatId])
 
   return (
-    <div
-      aria-label="Conversation"
-      className="min-h-0 flex-1 scroll-fade overflow-y-auto overscroll-contain"
-      onScroll={onScroll}
-      ref={scrollerRef}
-      role="log"
-    >
-      {/* Clips messages on their way in, so they never add scroll height. */}
-      <div className="min-h-full overflow-clip">
-        <MessageGroup className="gap-6 px-1 pt-5 pb-4" ref={listRef}>
-          {messages.map(({ attachments, id, model, text }) => (
-            <Fragment key={id}>
-              <Message align="end" data-sent="">
-                <MessageContent className="items-end">
-                  {attachments.length > 0 && (
-                    <div className="flex max-w-full flex-wrap items-start justify-end gap-1.5">
-                      {attachments.map((attachment) => (
-                        <AttachmentTile
-                          attachment={attachment}
-                          key={attachment.id}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  {text && (
-                    <Bubble align="end" variant="muted">
-                      <BubbleContent className="text-base whitespace-pre-wrap">
-                        {text}
-                      </BubbleContent>
-                    </Bubble>
-                  )}
-                </MessageContent>
-              </Message>
-              <Message data-reply="">
-                <MessageContent className="gap-1.5">
-                  <MessageHeader className="gap-2">
-                    {model ? (
-                      <>
-                        <AgentIcon agent={model.agent} />
-                        {model.name}
-                      </>
-                    ) : (
-                      "No model"
+    <ArrivalProvider startsNew={isNew}>
+      <MessageScrollerProvider
+        autoScroll
+        defaultScrollPosition="last-anchor"
+        scrollPreviousItemPeek={24}
+      >
+        <MessageScroller className="min-h-0 flex-1">
+          <MessageScrollerViewport
+            aria-label="Conversation"
+            className="[scrollbar-gutter:auto]"
+            onScroll={onScroll}
+          >
+            <MessageScrollerContent
+              className="mx-auto w-full max-w-[688px] gap-6 px-6 pt-6 pb-8"
+              ref={contentRef}
+            >
+              {turns.map((turn, index) => {
+                const isLast = turn === last
+                // Moving messages would be cut off at the edges of their row.
+                const row = cn(
+                  index >= turns.length - 2 && "[content-visibility:visible]"
+                )
+                return (
+                  <Fragment key={turn.id}>
+                    {turn.prompt && (
+                      <MessageScrollerItem
+                        className={row}
+                        messageId={turn.id}
+                        scrollAnchor
+                      >
+                        <UserMessage prompt={turn.prompt} />
+                      </MessageScrollerItem>
                     )}
-                  </MessageHeader>
-                  <Bubble variant="ghost">
-                    <BubbleContent className="text-base text-muted-foreground">
-                      {model
-                        ? `rcode can’t send messages to ${agentNames[model.agent]} yet. Agent sessions arrive in M1.`
-                        : "Connect a provider in Settings to choose a model. Agent sessions arrive in M1."}
-                    </BubbleContent>
-                  </Bubble>
-                </MessageContent>
-              </Message>
-            </Fragment>
-          ))}
-        </MessageGroup>
-      </div>
-    </div>
+                    <MessageScrollerItem
+                      className={row}
+                      messageId={`${turn.id}-reply`}
+                    >
+                      <ChatReply
+                        folder={folder}
+                        isBlocked={isLast && chat.requests.length > 0}
+                        isLast={isLast}
+                        onRetry={handleRetry}
+                        showsModel={
+                          turns[index - 1]?.model.id !== turn.model.id
+                        }
+                        turn={turn}
+                      />
+                    </MessageScrollerItem>
+                  </Fragment>
+                )
+              })}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton className="rounded-full shadow-sm" />
+        </MessageScroller>
+      </MessageScrollerProvider>
+    </ArrivalProvider>
   )
 }

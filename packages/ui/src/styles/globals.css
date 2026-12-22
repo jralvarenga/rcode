@@ -9,6 +9,7 @@
 @source "../../../apps/**/*.{ts,tsx}";
 @source "../../../components/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
+@source "../../../../node_modules/streamdown/dist/*.js";
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -26,6 +27,7 @@
   --color-nav-new-chat: var(--nav-new-chat);
   --color-usage: var(--usage);
   --color-warning: var(--warning);
+  --color-success: var(--success);
   --color-context-1: var(--context-1);
   --color-context-2: var(--context-2);
   --color-context-3: var(--context-3);
@@ -62,6 +64,8 @@
   --radius-4xl: calc(var(--radius) * 2.6);
   --font-sans: "Geist Variable", sans-serif;
   --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-text-in: sd-blurInUp 400ms ease-in-out var(--text-in-delay, 0ms)
+    backwards;
 }
 
 :root {
@@ -99,6 +103,7 @@
   --sidebar-ring: oklch(0.708 0 0);
   --usage: oklch(0.55 0.16 250);
   --warning: oklch(0.55 0.13 65);
+  --success: oklch(0.52 0.13 155);
   --context-1: oklch(0.55 0.16 250);
   --context-2: oklch(0.63 0.19 40);
   --context-3: oklch(0.6 0.14 160);
@@ -143,6 +148,7 @@
   --sidebar-ring: oklch(0.556 0 0);
   --usage: oklch(0.72 0.15 245);
   --warning: oklch(0.78 0.15 70);
+  --success: oklch(0.76 0.15 155);
   --context-1: oklch(0.63 0.18 255);
   --context-2: oklch(0.68 0.18 40);
   --context-3: oklch(0.7 0.14 160);
@@ -165,12 +171,41 @@
   --sidebar: oklch(0.145 0 0 / 25%);
 }
 
+/*
+ * How text and everything an agent shows appears: Magic UI's "blur in up".
+ * It ends at whatever the element looks like by itself. The `sd-` prefix is
+ * how Streamdown finds it for streamed words.
+ */
+@keyframes sd-blurInUp {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(20px);
+  }
+  75% {
+    filter: blur(0);
+    transform: none;
+  }
+}
+
+/* Inline boxes can't move. */
+span[data-sd-animate] {
+  display: inline-block;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   body {
     @apply bg-sidebar text-foreground;
+  }
+  /* Not on the root, which would paint over the window's vibrancy. */
+  body {
+    color-scheme: light;
+  }
+  .dark body {
+    color-scheme: dark;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {

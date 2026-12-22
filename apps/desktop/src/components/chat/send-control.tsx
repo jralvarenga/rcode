@@ -5,57 +5,74 @@ import {
   TooltipTrigger,
 } from "@repo/ui/components/tooltip"
 import { cn } from "@repo/ui/lib/utils"
-import { ArrowUp, AudioLines } from "lucide-react"
+import { ArrowUp, AudioLines, Square } from "lucide-react"
 
 interface Props {
-  /** Whether there is a draft to send. Without one, this is the voice button. */
+  /** Whether there is a draft to send. */
   canSend: boolean
+  /** Whether the agent is working. Without a draft, the button stops it. */
+  isBusy: boolean
+  onStop: () => void
 }
 
-const iconClass =
-  "absolute inset-0 flex items-center justify-center transition-[opacity,scale,translate,filter] duration-200 ease-panel motion-reduce:transition-none"
+type Action = "voice" | "send" | "stop"
+
+const labels: Record<Action, string> = {
+  voice: "Voice mode unavailable",
+  send: "Send message",
+  stop: "Stop",
+}
+const icons = [
+  { action: "voice", icon: <AudioLines />, away: "-translate-y-1" },
+  { action: "send", icon: <ArrowUp />, away: "translate-y-1.5" },
+  {
+    action: "stop",
+    icon: <Square className="size-3 fill-current" />,
+    away: "",
+  },
+] as const
 
 /**
  * The round button at the end of the composer. It stays one element while its
- * icon turns from voice into send, so it never blinks and keeps its hover, and
- * a change of mind halfway simply plays back.
+ * icon turns from voice into send or stop, so it never blinks and keeps its
+ * hover, and a change of mind halfway simply plays back.
  */
-export function SendControl({ canSend }: Props) {
+export function SendControl({ canSend, isBusy, onStop }: Props) {
+  const action: Action = canSend ? "send" : isBusy ? "stop" : "voice"
+
   return (
-    <Tooltip disabled={canSend}>
+    <Tooltip disabled={action === "send"}>
       <TooltipTrigger
-        aria-disabled={canSend ? undefined : "true"}
-        aria-label={canSend ? "Send message" : "Voice mode unavailable"}
+        aria-disabled={action === "voice" ? "true" : undefined}
+        aria-label={labels[action]}
         render={
           <InputGroupButton
             className={cn(
               "relative size-7 shrink-0 rounded-full",
-              !canSend && "cursor-default"
+              action === "voice" && "cursor-default"
             )}
+            onClick={action === "stop" ? onStop : undefined}
             size="icon-sm"
-            type={canSend ? "submit" : "button"}
+            type={action === "send" ? "submit" : "button"}
             variant="default"
           />
         }
       >
-        <span
-          className={cn(
-            iconClass,
-            canSend && "-translate-y-1 scale-50 opacity-0 blur-[2px]"
-          )}
-        >
-          <AudioLines />
-        </span>
-        <span
-          className={cn(
-            iconClass,
-            !canSend && "translate-y-1.5 scale-50 opacity-0 blur-[2px]"
-          )}
-        >
-          <ArrowUp />
-        </span>
+        {icons.map(({ action: id, icon, away }) => (
+          <span
+            className={cn(
+              "absolute inset-0 flex items-center justify-center transition-[opacity,scale,translate,filter] duration-200 ease-panel motion-reduce:transition-none",
+              id !== action && `scale-50 opacity-0 blur-[2px] ${away}`
+            )}
+            key={id}
+          >
+            {icon}
+          </span>
+        ))}
       </TooltipTrigger>
-      <TooltipContent>Voice mode isn’t available yet</TooltipContent>
+      <TooltipContent>
+        {action === "stop" ? "Stop (Esc)" : "Voice mode isn’t available yet"}
+      </TooltipContent>
     </Tooltip>
   )
 }

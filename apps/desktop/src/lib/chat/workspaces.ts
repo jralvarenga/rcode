@@ -1,44 +1,43 @@
-import { filterBranches } from "@/lib/chat/branches"
-import { docsVaults, projects } from "@/lib/chat/options"
+import { invoke, isTauri } from "@tauri-apps/api/core"
+import { open } from "@tauri-apps/plugin-dialog"
+import { z } from "zod"
 
-export type WorkspaceKind = "project" | "docs"
+const branchesSchema = z
+  .object({ current: z.string().nullable(), names: z.array(z.string()) })
+  .nullable()
 
-/** Where a new chat runs: a project's code or a docs vault. */
-export type Workspace = {
-  kind: WorkspaceKind
-  name: string
+export type Branches = NonNullable<z.infer<typeof branchesSchema>>
+
+/** The last part of a path, which is what people call the folder. */
+export function folderName(folder: string): string {
+  return folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder
 }
 
-export type WorkspaceGroup = {
-  kind: WorkspaceKind
-  label: string
-  items: Workspace[]
+/** Shortens a path to what is inside the folder the agent works in. */
+export function relativePath(path: string, folder: string | undefined): string {
+  if (folder && path.startsWith(`${folder}/`)) {
+    return path.slice(folder.length + 1)
+  }
+  return path.replace(/^\/(?:Users|home)\/[^/]+\//, "~/")
 }
 
-const groups: WorkspaceGroup[] = [
-  {
-    kind: "project",
-    label: "Projects",
-    items: projects.map(({ name }) => ({ kind: "project", name })),
-  },
-  {
-    kind: "docs",
-    label: "Docs",
-    items: docsVaults.map((name) => ({ kind: "docs", name })),
-  },
-]
+/** Asks for a folder with the system's own dialog. */
+export async function pickFolder(): Promise<string | undefined> {
+  if (!isTauri()) return undefined
+  const folder = await open({ directory: true, title: "Open folder" })
+  return folder ?? undefined
+}
 
-/** Ranks matches inside each group and drops the groups without any. */
-export function searchWorkspaces(query: string): WorkspaceGroup[] {
-  return groups
-    .map(({ kind, label, items }) => ({
-      kind,
-      label,
-      items: filterBranches(
-        items.map(({ name }) => name),
-        query,
-        ""
-      ).branches.map((name) => ({ kind, name })),
-    }))
-    .filter(({ items }) => items.length > 0)
+/** Lists a folder's branches, or `null` when git doesn't track it. */
+export async function fetchBranches(folder: string): Promise<Branches | null> {
+  return branchesSchema.parse(await invoke("workspace_branches", { folder }))
+}
+
+/** Switches branches like `git switch`, which refuses to lose changes. */
+export async function switchBranch(
+  folder: string,
+  name: string,
+  create: boolean
+): Promise<void> {
+  await invoke("switch_branch", { folder, name, create })
 }

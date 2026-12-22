@@ -1,0 +1,139 @@
+//! The folders chats work in, and their git branches (FR-CH-1).
+use crate::cli::{environment, process};
+use serde::Serialize;
+use std::{path::PathBuf, sync::atomic::AtomicBool, time::Duration};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Branches {
+    /// `None` when it isn't on a branch.
+    current: Option<String>,
+    /// The most recently used first.
+    names: Vec<String>,
+}
+
+/// Lists a folder's local branches, or `None` when git doesn't track it.
+#[tauri::command]
+pub async fn workspace_branches(folder: String) -> Result<Option<Branches>, String> {
+    blocking(move || branches(&folder)).await
+}
+
+/// Switches branches the way `git switch` does. Git refuses when that would
+/// lose changes, and its reason is returned.
+#[tauri::command]
+pub async fn switch_branch(folder: String, name: String, create: bool) -> Result<(), String> {
+    blocking(move || switch(&folder, &name, create)).await
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| "Git didn't answer. Try again.".to_owned())?
+}
+
+fn git(folder: &str, args: &[&str]) -> Result<process::Capture, String> {
+    let path = PathBuf::from(folder);
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(format!("{folder} doesn't exist anymore."));
+    }
+    let env = environment::get(false);
+    let git = env.resolve("git").ok_or("Git isn't installed.")?;
+    let mut command = env.command(&git);
+    command.args(args).current_dir(path);
+    process::run(
+        command,
+        Duration::from_secs(30),
+        &AtomicBool::new(false),
+        None,
+        |_, _, _| false,
+    )
+    .ok_or_else(|| "Git couldn't start.".to_owned())
+}
+
+fn branches(folder: &str) -> Result<Option<Branches>, String> {
+    let head = git(folder, &["branch", "--show-current"])?;
+    if !head.success() {
+        return Ok(None);
+    }
+    let list = git(
+        folder,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)",
+            "refs/heads",
+        ],
+    )?;
+    let current = Some(head.text().trim().to_owned()).filter(|name| !name.is_empty());
+    let mut names: Vec<_> = list.text().lines().map(str::to_owned).collect();
+    // A repository without commits has a branch that isn't listed yet.
+    if let Some(current) = current.as_ref().filter(|name| !names.contains(name)) {
+        names.insert(0, current.clone());
+    }
+    Ok(Some(Branches { current, names }))
+}
+
+fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
+    if name.is_empty() || name.starts_with('-') {
+        return Err("That isn't a valid branch name.".into());
+    }
+    let args: &[&str] = if create {
+        &["switch", "-c", name]
+    } else {
+        &["switch", "--no-guess", name]
+    };
+    let result = git(folder, args)?;
+    if result.success() {
+        return Ok(());
+    }
+    let error = String::from_utf8_lossy(&result.stderr);
+    let error = error.trim();
+    Err(error
+        .strip_prefix("error: ")
+        .or_else(|| error.strip_prefix("fatal: "))
+        .unwrap_or(error)
+        .to_owned())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_creates_and_switches_branches() {
+        let root = std::env::temp_dir().join(format!("rcode-branches-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let folder = root.to_str().unwrap();
+        assert!(branches(folder).unwrap().is_none());
+
+        assert!(git(folder, &["init", "-b", "main"]).unwrap().success());
+        let unborn = branches(folder).unwrap().unwrap();
+        assert_eq!(unborn.names, ["main"]);
+        let commit = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "a",
+        ];
+        assert!(git(folder, &commit).unwrap().success());
+
+        switch(folder, "feat/a", true).unwrap();
+        assert_eq!(
+            branches(folder).unwrap().unwrap().current.as_deref(),
+            Some("feat/a")
+        );
+        switch(folder, "main", false).unwrap();
+        assert_eq!(branches(folder).unwrap().unwrap().names.len(), 2);
+        assert!(switch(folder, "missing", false).is_err());
+        assert!(switch(folder, "--detach", false).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

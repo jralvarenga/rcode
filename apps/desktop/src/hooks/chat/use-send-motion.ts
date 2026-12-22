@@ -1,82 +1,83 @@
 import { type RefObject, useLayoutEffect, useRef } from "react"
 
-import {
-  currentOffset,
-  prefersReducedMotion,
-  sendTiming,
-  slideIn,
-} from "@/lib/chat/motion"
+import { prefersReducedMotion, slideIn } from "@/lib/chat/motion"
 
 interface Options {
-  /** How many messages the thread shows. */
-  count: number
+  /** Changes with every message sent. */
+  lastId: string | undefined
+  /** Whether that message was just sent, instead of being there already. */
+  isNew: boolean
   /** The top of the draft in the viewport when it was sent. */
   originRef: RefObject<number>
 }
 
 type SendMotion = {
-  scrollerRef: RefObject<HTMLDivElement | null>
-  listRef: RefObject<HTMLDivElement | null>
+  contentRef: RefObject<HTMLDivElement | null>
   onScroll: () => void
 }
 
 /**
  * Animates sent messages: the new one leaves the composer from where it was
- * typed, while the ones above move up to make room. Sending again halfway
- * continues from wherever everything is.
+ * typed, while the ones above move up to make room.
  *
- * Mark the message with `data-sent` and its reply with `data-reply`.
+ * The scroller measures its rows to place them, so only what is inside each
+ * row moves. Mark a message with `data-sent`.
  */
-export function useSendMotion({ count, originRef }: Options): SendMotion {
-  const scrollerRef = useRef<HTMLDivElement>(null)
-  const listRef = useRef<HTMLDivElement>(null)
+export function useSendMotion({
+  lastId,
+  isNew,
+  originRef,
+}: Options): SendMotion {
+  const contentRef = useRef<HTMLDivElement>(null)
   const scrollTop = useRef(0)
-  const shownCount = useRef(0)
+  const animated = useRef<string>(undefined)
 
-  /** Remembers the position, which the browser may clamp on the next layout. */
+  /** Remembers the position, which the scroller changes for a new message. */
   function onScroll(): void {
-    scrollTop.current = scrollerRef.current?.scrollTop ?? 0
+    scrollTop.current = contentRef.current?.parentElement?.scrollTop ?? 0
   }
 
   useLayoutEffect(() => {
-    const scroller = scrollerRef.current
-    const list = listRef.current
-    if (!scroller || !list || count <= shownCount.current) return
-    shownCount.current = count
-
+    if (!lastId || animated.current === lastId) return
+    animated.current = lastId
+    if (!isNew || prefersReducedMotion()) return
     const before = scrollTop.current
-    scroller.scrollTop = scroller.scrollHeight
-    scrollTop.current = scroller.scrollTop
-    if (prefersReducedMotion()) return
 
-    // Coming from far up, only the last screenful is worth showing.
-    const listOffset = Math.min(
-      scroller.scrollTop - before + currentOffset(list),
-      scroller.clientHeight
-    )
-    for (const animation of list.getAnimations()) animation.cancel()
+    // The scroller settles right after this commit, still before the paint.
+    queueMicrotask(() => {
+      const content = contentRef.current
+      const viewport = content?.parentElement
+      if (!content || !viewport) return
+      const rows = [...content.children] as HTMLElement[]
+      const sentIndex = rows.findLastIndex((row) =>
+        row.querySelector("[data-sent]")
+      )
+      const sent = rows[sentIndex]?.firstElementChild
+      if (!(sent instanceof HTMLElement)) return
 
-    const sent = list.querySelector<HTMLElement>(
-      "[data-sent]:nth-last-child(2)"
-    )
-    const reply = list.querySelector<HTMLElement>("[data-reply]:last-child")
-    if (sent) {
-      const top = sent.getBoundingClientRect().top + listOffset
-      slideIn(sent, Math.max(originRef.current - top, 0))
+      // Coming from far up, only the last screenful is worth showing.
+      const shift = Math.min(viewport.scrollTop - before, viewport.clientHeight)
+      const top = viewport.getBoundingClientRect().top
+      for (const row of rows.slice(0, sentIndex)) {
+        const inner = row.firstElementChild
+        if (
+          inner instanceof HTMLElement &&
+          row.getBoundingClientRect().bottom + shift > top
+        ) {
+          slideIn(inner, shift)
+        }
+      }
+
+      slideIn(
+        sent,
+        Math.max(originRef.current - sent.getBoundingClientRect().top, 0)
+      )
       sent.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: 160,
         easing: "ease-out",
       })
-    }
-    reply?.animate(
-      [
-        { opacity: 0, transform: "translateY(8px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { ...sendTiming, delay: 180, fill: "backwards" }
-    )
-    slideIn(list, listOffset)
-  }, [count, originRef])
+    })
+  }, [lastId, isNew, originRef])
 
-  return { scrollerRef, listRef, onScroll }
+  return { contentRef, onScroll }
 }

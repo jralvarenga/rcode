@@ -1,0 +1,535 @@
+//! Codex over its own `app-server` protocol.
+use super::{
+    adapter::{Adapter, Output},
+    diff::FileDiff,
+    event::{
+        Access, Answer, Event, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
+        Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
+    },
+    text::{clean, count, string},
+};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+const INITIALIZE: u64 = 1;
+const OPEN_THREAD: u64 = 2;
+
+enum Request {
+    Approval,
+    Permissions(Value),
+    Questions,
+}
+
+pub struct Codex {
+    cwd: String,
+    thread: Option<String>,
+    resume: bool,
+    open: bool,
+    queued: Option<Turn>,
+    turn_request: Option<u64>,
+    turn: Option<String>,
+    interrupting: bool,
+    /// The session couldn't open. Only a new process can try again.
+    broken: bool,
+    next_id: u64,
+    /// Messages that arrived piece by piece, so their end isn't shown twice.
+    streamed: HashSet<String>,
+    requests: HashMap<String, (Value, Request)>,
+    /// The files of each edit, which its approval request doesn't repeat.
+    edits: HashMap<String, Vec<FileDiff>>,
+}
+
+impl Codex {
+    pub fn new(cwd: String, resume: Option<String>) -> Self {
+        Self {
+            cwd,
+            resume: resume.is_some(),
+            thread: resume,
+            open: false,
+            queued: None,
+            turn_request: None,
+            turn: None,
+            interrupting: false,
+            broken: false,
+            next_id: OPEN_THREAD,
+            streamed: HashSet::new(),
+            requests: HashMap::new(),
+            edits: HashMap::new(),
+        }
+    }
+
+    fn request(&mut self, method: &str, params: Value, out: &mut Output) -> u64 {
+        self.next_id += 1;
+        out.send(json!({"id": self.next_id, "method": method, "params": params}));
+        self.next_id
+    }
+
+    fn start(&mut self, turn: &Turn, out: &mut Output) {
+        let mut input = vec![json!({"type": "text", "text": turn.prompt()})];
+        input.extend(
+            turn.attachments
+                .iter()
+                .filter(|file| file.image.is_some())
+                .map(|file| json!({"type": "localImage", "path": file.path})),
+        );
+        // In the sandbox, reading is free and Codex asks before leaving it.
+        let (approval, sandbox) = match turn.settings.access {
+            Access::Ask => ("on-request", "readOnly"),
+            Access::Edits => ("on-request", "workspaceWrite"),
+            Access::Full => ("never", "dangerFullAccess"),
+        };
+        let mut params = json!({
+            "threadId": self.thread,
+            "input": input,
+            "summary": "auto",
+            "approvalPolicy": approval,
+            "sandboxPolicy": {"type": sandbox},
+        });
+        if let Some(model) = &turn.settings.model {
+            params["model"] = json!(model);
+        }
+        if let Some(effort) = &turn.settings.effort {
+            params["effort"] = json!(effort);
+        }
+        self.interrupting = false;
+        self.turn_request = Some(self.request("turn/start", params, out));
+    }
+
+    fn stop_turn(&mut self, out: &mut Output) {
+        if let Some(turn) = self.turn.clone() {
+            let params = json!({"threadId": self.thread, "turnId": turn});
+            self.request("turn/interrupt", params, out);
+        }
+    }
+
+    fn end(&mut self, outcome: Outcome, message: Option<String>, out: &mut Output) {
+        self.turn = None;
+        self.turn_request = None;
+        self.queued = None;
+        self.interrupting = false;
+        self.requests.clear();
+        self.edits.clear();
+        out.emit(Event::TurnEnded { outcome, message });
+    }
+
+    fn response(&mut self, id: u64, message: &Value, out: &mut Output) {
+        let error = message["error"]["message"].as_str();
+        match id {
+            INITIALIZE if error.is_none() => {
+                out.send(json!({"method": "initialized"}));
+                let method = if self.resume {
+                    "thread/resume"
+                } else {
+                    "thread/start"
+                };
+                let mut params = json!({"cwd": self.cwd});
+                if self.resume {
+                    params["threadId"] = json!(self.thread);
+                    params["excludeTurns"] = json!(true);
+                }
+                out.send(json!({"id": OPEN_THREAD, "method": method, "params": params}));
+            }
+            OPEN_THREAD if error.is_none() => {
+                self.thread = string(&message["result"]["thread"], "id");
+                self.open = true;
+                if let Some(native_id) = self.thread.clone() {
+                    out.emit(Event::Ready { native_id });
+                }
+                if let Some(turn) = self.queued.take() {
+                    self.start(&turn, out);
+                }
+            }
+            INITIALIZE | OPEN_THREAD => {
+                self.broken = true;
+                if self.queued.is_some() {
+                    self.end(Outcome::Failed, error.map(str::to_owned), out);
+                }
+            }
+            _ if Some(id) == self.turn_request => match error {
+                Some(error) => self.end(Outcome::Failed, Some(error.to_owned()), out),
+                None => {
+                    self.turn = string(&message["result"]["turn"], "id");
+                    if self.interrupting {
+                        self.stop_turn(out);
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
+    fn ask(&mut self, message: &Value, method: &str, out: &mut Output) {
+        let params = &message["params"];
+        let id = message["id"].to_string();
+        let tool_id = string(params, "itemId");
+        let mut permission = Permission {
+            id: id.clone(),
+            tool_id: tool_id.clone(),
+            kind: ToolKind::Other,
+            subject: String::new(),
+            reason: string(params, "reason"),
+            diffs: Vec::new(),
+            can_always_allow: false,
+        };
+        let request = match method {
+            "item/commandExecution/requestApproval" => {
+                permission.kind = ToolKind::Command;
+                permission.subject = command_text(params);
+                permission.can_always_allow =
+                    params["availableDecisions"]
+                        .as_array()
+                        .is_none_or(|decisions| {
+                            decisions
+                                .iter()
+                                .any(|decision| decision == "acceptForSession")
+                        });
+                Request::Approval
+            }
+            "item/fileChange/requestApproval" => {
+                permission.kind = ToolKind::Edit;
+                permission.diffs = tool_id
+                    .and_then(|id| self.edits.get(&id).cloned())
+                    .unwrap_or_default();
+                permission.subject = paths(&permission.diffs);
+                permission.can_always_allow = true;
+                Request::Approval
+            }
+            "item/permissions/requestApproval" => {
+                permission.subject = "more access than its sandbox allows".into();
+                Request::Permissions(params["permissions"].clone())
+            }
+            "item/tool/requestUserInput" => {
+                let questions = params["questions"]
+                    .as_array()
+                    .map_or(&[][..], Vec::as_slice);
+                let questions = questions
+                    .iter()
+                    .map(|question| Question {
+                        id: string(question, "id").unwrap_or_default(),
+                        header: string(question, "header").unwrap_or_default(),
+                        text: string(question, "question").unwrap_or_default(),
+                        options: options(&question["options"]),
+                        multiple: false,
+                    })
+                    .collect();
+                self.requests
+                    .insert(id.clone(), (message["id"].clone(), Request::Questions));
+                out.emit(Event::Question { id, questions });
+                return;
+            }
+            _ => {
+                out.send(json!({
+                    "id": message["id"],
+                    "error": {"code": -32601, "message": "rcode doesn't support this request"},
+                }));
+                return;
+            }
+        };
+        self.requests.insert(id, (message["id"].clone(), request));
+        out.emit(Event::Permission {
+            request: permission,
+        });
+    }
+
+    fn item(&mut self, item: &Value, finished: bool, out: &mut Output) {
+        let Some(id) = string(item, "id") else { return };
+        let kind = item["type"].as_str().unwrap_or_default();
+        match kind {
+            "agentMessage" | "plan" => {
+                if finished
+                    && !self.streamed.contains(&id)
+                    && let Some(delta) = string(item, "text")
+                {
+                    out.emit(Event::Text { id, delta });
+                }
+            }
+            "reasoning" => {
+                // An empty piece shows that it is thinking before it says so.
+                if !finished {
+                    out.emit(Event::Thinking {
+                        id,
+                        delta: String::new(),
+                    });
+                }
+            }
+            "userMessage" | "hookPrompt" => {}
+            _ => {
+                let Some(tool) = tool(id, kind, item, finished) else {
+                    return;
+                };
+                if tool.kind == ToolKind::Edit {
+                    self.edits.insert(tool.id.clone(), tool.diffs.clone());
+                }
+                out.emit(Event::Tool { tool });
+            }
+        }
+    }
+
+    fn notification(&mut self, method: &str, params: &Value, out: &mut Output) {
+        // Subagents run in threads of their own.
+        if let Some(thread) = params["threadId"].as_str()
+            && self.thread.as_deref() != Some(thread)
+        {
+            return;
+        }
+        let id = || string(params, "itemId").unwrap_or_default();
+        let delta = || string(params, "delta").unwrap_or_default();
+        match method {
+            "turn/started" => {
+                self.turn = string(&params["turn"], "id");
+                out.emit(Event::TurnStarted);
+                if self.interrupting {
+                    self.stop_turn(out);
+                }
+            }
+            "item/agentMessage/delta" | "item/plan/delta" => {
+                self.streamed.insert(id());
+                out.emit(Event::Text {
+                    id: id(),
+                    delta: delta(),
+                });
+            }
+            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+                out.emit(Event::Thinking {
+                    id: id(),
+                    delta: delta(),
+                });
+            }
+            "item/reasoning/summaryPartAdded" if params["summaryIndex"] != 0 => {
+                out.emit(Event::Thinking {
+                    id: id(),
+                    delta: "\n\n".into(),
+                });
+            }
+            "item/commandExecution/outputDelta" => out.emit(Event::ToolOutput {
+                id: id(),
+                delta: clean(&delta()),
+            }),
+            "item/started" => self.item(&params["item"], false, out),
+            "item/completed" => self.item(&params["item"], true, out),
+            "turn/plan/updated" => {
+                let steps = params["plan"].as_array().map_or(&[][..], Vec::as_slice);
+                out.emit(Event::Plan {
+                    steps: steps
+                        .iter()
+                        .map(|step| PlanStep {
+                            text: string(step, "step").unwrap_or_default(),
+                            status: StepStatus::parse(step["status"].as_str()),
+                        })
+                        .collect(),
+                });
+            }
+            "thread/tokenUsage/updated" => {
+                let usage = &params["tokenUsage"];
+                let used_tokens = count(&usage["last"]["totalTokens"]);
+                let max_tokens = count(&usage["modelContextWindow"]);
+                if max_tokens > 0 {
+                    out.emit(Event::Context {
+                        used_tokens,
+                        max_tokens,
+                        segments: vec![Segment {
+                            label: "Conversation".into(),
+                            tokens: used_tokens,
+                        }],
+                    });
+                }
+            }
+            "serverRequest/resolved" => {
+                let id = params["requestId"].to_string();
+                if self.requests.remove(&id).is_some() {
+                    out.emit(Event::RequestClosed { id });
+                }
+            }
+            "turn/completed" => {
+                let turn = &params["turn"];
+                let outcome = match turn["status"].as_str() {
+                    Some("interrupted") => Outcome::Interrupted,
+                    Some("failed") => Outcome::Failed,
+                    _ => Outcome::Completed,
+                };
+                self.end(outcome, string(&turn["error"], "message"), out);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Adapter for Codex {
+    fn open(&mut self, out: &mut Output) {
+        out.send(json!({"id": INITIALIZE, "method": "initialize", "params": {
+            "clientInfo": {"name": "rcode", "title": "rcode", "version": env!("CARGO_PKG_VERSION")},
+        }}));
+    }
+
+    fn receive(&mut self, message: &Value, out: &mut Output) {
+        match (message["method"].as_str(), message.get("id")) {
+            (Some(method), Some(_)) => self.ask(message, method, out),
+            (Some(method), None) => self.notification(method, &message["params"], out),
+            (None, Some(id)) => self.response(id.as_u64().unwrap_or_default(), message, out),
+            (None, None) => {}
+        }
+    }
+
+    fn send_turn(&mut self, turn: Turn, out: &mut Output) {
+        if self.open {
+            self.start(&turn, out);
+        } else {
+            self.queued = Some(turn);
+        }
+    }
+
+    fn interrupt(&mut self, out: &mut Output) {
+        if self.queued.is_some() {
+            self.end(Outcome::Interrupted, None, out);
+        } else if self.is_busy() {
+            self.interrupting = true;
+            self.stop_turn(out);
+        }
+    }
+
+    fn respond(&mut self, id: &str, answer: Answer, out: &mut Output) {
+        let Some((request_id, request)) = self.requests.remove(id) else {
+            return;
+        };
+        let result = match (request, answer) {
+            (Request::Approval, Answer::Allow) => json!({"decision": "accept"}),
+            (Request::Approval, Answer::AlwaysAllow) => json!({"decision": "acceptForSession"}),
+            (Request::Approval, _) => json!({"decision": "decline"}),
+            (Request::Permissions(permissions), Answer::Allow | Answer::AlwaysAllow) => {
+                json!({"permissions": permissions, "scope": "turn"})
+            }
+            (Request::Permissions(_), _) => json!({"permissions": {}, "scope": "turn"}),
+            (Request::Questions, Answer::Answers { answers }) => {
+                let answers: HashMap<_, _> = answers
+                    .into_iter()
+                    .map(|(id, answers)| (id, json!({"answers": answers})))
+                    .collect();
+                json!({"answers": answers})
+            }
+            (Request::Questions, _) => json!({"answers": {}}),
+        };
+        out.send(json!({"id": request_id, "result": result}));
+        out.emit(Event::RequestClosed { id: id.to_owned() });
+    }
+
+    fn needs_restart(&self, _settings: &Settings) -> bool {
+        self.broken
+    }
+
+    fn is_busy(&self) -> bool {
+        self.turn.is_some() || self.turn_request.is_some() || self.queued.is_some()
+    }
+
+    fn native_id(&self) -> Option<&str> {
+        self.thread.as_deref()
+    }
+}
+
+/// The command as the agent wrote it, without the shell Codex wraps it in.
+fn command_text(value: &Value) -> String {
+    let actions = value["commandActions"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let commands: Vec<_> = actions
+        .iter()
+        .filter_map(|action| action["command"].as_str())
+        .collect();
+    if commands.is_empty() {
+        return string(value, "command").unwrap_or_default();
+    }
+    commands.join(" && ")
+}
+
+fn options(value: &Value) -> Vec<QuestionOption> {
+    let options = value.as_array().map_or(&[][..], Vec::as_slice);
+    options
+        .iter()
+        .map(|option| QuestionOption {
+            label: string(option, "label").unwrap_or_default(),
+            description: string(option, "description").unwrap_or_default(),
+        })
+        .collect()
+}
+
+fn paths(diffs: &[FileDiff]) -> String {
+    let paths: Vec<_> = diffs.iter().map(|diff| diff.path.as_str()).collect();
+    paths.join(", ")
+}
+
+fn tool(id: String, kind: &str, item: &Value, finished: bool) -> Option<Tool> {
+    let status = match item["status"].as_str() {
+        Some("failed") => ToolStatus::Failed,
+        Some("declined") => ToolStatus::Declined,
+        _ if finished => ToolStatus::Done,
+        _ => ToolStatus::Running,
+    };
+    let mut tool = Tool {
+        id,
+        status,
+        ..Tool::default()
+    };
+    match kind {
+        "commandExecution" => {
+            tool.kind = ToolKind::Command;
+            tool.subject = command_text(item);
+            // One plain read or search says more as what it did.
+            if let Some([action]) = item["commandActions"].as_array().map(Vec::as_slice) {
+                match action["type"].as_str() {
+                    Some("read") => {
+                        tool.kind = ToolKind::Read;
+                        tool.subject =
+                            string(action, "path").unwrap_or_else(|| tool.subject.clone());
+                    }
+                    Some("search") if action["query"].is_string() => {
+                        tool.kind = ToolKind::Search;
+                        tool.subject = string(action, "query")?;
+                    }
+                    _ => {}
+                }
+            }
+            tool.output = item["aggregatedOutput"].as_str().map(clean);
+        }
+        "fileChange" => {
+            tool.kind = ToolKind::Edit;
+            let changes = item["changes"].as_array().map_or(&[][..], Vec::as_slice);
+            tool.diffs = changes
+                .iter()
+                .map(|change| {
+                    let path = change["path"].as_str().unwrap_or_default();
+                    let diff = change["diff"].as_str().unwrap_or_default();
+                    match change["kind"]["type"].as_str() {
+                        Some("add") => FileDiff::created(path, diff),
+                        Some("delete") => FileDiff::deleted(path, diff),
+                        _ => FileDiff::from_patch(path, diff),
+                    }
+                })
+                .collect();
+            tool.subject = paths(&tool.diffs);
+        }
+        "webSearch" => {
+            tool.kind = ToolKind::Web;
+            tool.subject = string(item, "query").unwrap_or_default();
+        }
+        "mcpToolCall" => {
+            tool.subject = [string(item, "server"), string(item, "tool")]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ");
+            tool.output = string(&item["error"], "message");
+        }
+        "dynamicToolCall" => tool.subject = string(item, "tool")?,
+        "collabAgentToolCall" => {
+            tool.kind = ToolKind::Agent;
+            tool.subject = string(item, "prompt").or_else(|| string(item, "tool"))?;
+        }
+        "imageView" => {
+            tool.kind = ToolKind::Read;
+            tool.subject = string(item, "path")?;
+        }
+        "imageGeneration" => tool.subject = "Image generation".into(),
+        "contextCompaction" => tool.subject = "Context compaction".into(),
+        _ => return None,
+    }
+    Some(tool)
+}

@@ -32,6 +32,7 @@ import type { ChatAttachment, ChatModel } from "@/models/chat"
 
 interface Props {
   docked: boolean
+  isBusy: boolean
   agents: AgentModels[]
   model: ChatModel | undefined
   effort: string | undefined
@@ -46,6 +47,7 @@ interface Props {
   onAdd: (files: File[]) => void
   onRemove: (id: string) => void
   onSend: () => void
+  onStop: () => void
 }
 
 const compactStartInset = 44
@@ -117,6 +119,7 @@ function assignRef(
 /** Composes shadcn’s prompt-input pattern around the local chat draft. */
 export function PromptComposer({
   docked,
+  isBusy,
   agents,
   model,
   effort,
@@ -131,6 +134,7 @@ export function PromptComposer({
   onAdd,
   onRemove,
   onSend,
+  onStop,
 }: Props) {
   const formRef = useRef<HTMLFormElement>(null)
   const pickerRef = useRef<HTMLInputElement>(null)
@@ -321,8 +325,16 @@ export function PromptComposer({
     if (canSend) onSend()
   }
 
-  /** Preserves Shift+Enter line breaks and IME candidate confirmation. */
+  /**
+   * Sends with Enter and stops the agent with Escape. Preserves Shift+Enter
+   * line breaks and IME candidate confirmation.
+   */
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (event.key === "Escape" && isBusy && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      onStop()
+      return
+    }
     if (
       event.key !== "Enter" ||
       event.shiftKey ||
@@ -405,11 +417,7 @@ export function PromptComposer({
           onChange={(event) => onTextChange(event.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder={
-            docked
-              ? "Send follow-up"
-              : "Plan, Build, / for skills, @ for context"
-          }
+          placeholder={docked ? "Send follow-up" : "Ask anything"}
           ref={setTextarea}
           rows={1}
           style={{
@@ -445,7 +453,7 @@ export function PromptComposer({
               onModelChange={onModelChange}
             />
             <DictationControl />
-            <SendControl canSend={canSend} />
+            <SendControl canSend={canSend} isBusy={isBusy} onStop={onStop} />
           </div>
         </InputGroupAddon>
         {isDragging && (

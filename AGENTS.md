@@ -19,7 +19,7 @@ Read [DESIGN.md](DESIGN.md) before any UI work.
 
 ## Status
 
-Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell has an overlay titlebar, a full-height translucent sidebar over native macOS vibrancy, a topbar, a local-only New chat screen, a Settings dialog, and placeholder pages for the other routes. Settings → Accounts connects GitHub, Origin, GitLab and Bitbucket through their CLIs. Settings → Agents → Providers detects, signs in, installs, updates and tests the real agent CLIs. The New chat model picker lists the models those CLIs report. Agent sessions, persistence, and real project data are not connected. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
+Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell has an overlay titlebar, a full-height translucent sidebar over native macOS vibrancy, a topbar, chats with the real agent CLIs, a Settings dialog, and placeholder pages for the other routes. Settings → Accounts connects GitHub, Origin, GitLab and Bitbucket through their CLIs. Settings → Agents → Providers detects, signs in, installs, updates and tests the real agent CLIs. The New chat model picker lists the models those CLIs report. Chats stream from those CLIs, with permissions, questions, follow-ups and stop. They stay in memory only: nothing saves them yet. The Projects, Docs and Pull requests pages have no data. Antigravity and Gemini sessions are only tested against fixtures. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
 
 ## Stack
 
@@ -33,7 +33,18 @@ Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell
 
 Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, in dev, from the Vite server on port 1420. The window opens at 1292×788 (minimum 800×600). It is `transparent` with the macOS `sidebar` window effect, which needs `app.macOSPrivateApi` and tauri's `macos-private-api` Cargo feature. `main.tsx` marks `<html data-tauri>` so the CSS can let the vibrancy through, and the theme provider syncs the native window theme (`core:window:allow-set-theme`). The Rust side registers the opener plugin, a sample `greet` command that nothing calls, the account commands and the agent commands. The first are described under [Accounts](#accounts), the second under [Agent connections](#agent-connections). Routes are files in [src/routes](apps/desktop/src/routes) (TanStack Router); the Vite plugin generates `src/routeTree.gen.ts`, which is committed so `tsc` works on a clean checkout. [__root.tsx](apps/desktop/src/routes/__root.tsx) is the window layout. Settings is a dialog driven by the validated `?settings=<section>` search param ([use-settings.ts](apps/desktop/src/hooks/use-settings.ts)), so the page under it stays mounted; it replaces the history entry, so back and forward only move between pages.
 
-[New chat](apps/desktop/src/pages/new-chat-page.tsx) is the local scaffold for FR-CH-1 and FR-AG-4. It holds drafts and messages in memory and releases attachment URLs when the route unmounts. Files move from draft ownership to message ownership on send. The Tauri window disables native drag handling so the webview receives HTML file drops. Neither files nor messages leave the webview.
+### Chat
+
+[chat-page.tsx](apps/desktop/src/pages/chat-page.tsx) is both `/` and `/chats/$chatId` (FR-CH-1), through the pathless [_chat.tsx](apps/desktop/src/routes/_chat.tsx) layout. A new chat already has its id, so the first message changes the address without remounting the composer.
+
+- **Store:** [store.ts](apps/desktop/src/lib/chat/store.ts) (zustand) holds every chat outside React, so agents keep working while another page is open. [events.ts](apps/desktop/src/lib/chat/events.ts) is the pure reducer that turns session events into turns.
+- **Speed:** the agent starts on the first keystroke, not on send. Rust batches events for 16 ms and the store applies them once per frame. [use-smooth-text.ts](apps/desktop/src/hooks/chat/use-smooth-text.ts) reveals bursts at an even pace, never more than a moment behind.
+- **Follow-ups** sent while the agent works wait in a queue. They go out when it finishes or is stopped, and stay when it failed.
+- **Switching agents** mid-chat opens a new session and passes the latest messages along with the first one (FR-CH-2, [handoff.ts](apps/desktop/src/lib/chat/handoff.ts)).
+- **Preferences:** recent folders and the access level are kept in `localStorage`. Full access is never remembered.
+- The Tauri window disables native drag handling so the webview receives HTML file drops. Attachments are copied to the app's data folder when they are sent.
+- **Math** is drawn with KaTeX ([markdown-math.tsx](apps/desktop/src/components/chat/reply/markdown-math.tsx)). [math.ts](apps/desktop/src/lib/chat/math.ts) first turns the marks agents use (`\( \)`, `\[ \]`, `$ $`) into the one the Markdown parser reads, skips code and prices, and holds back a formula until all of it has arrived.
+- Agent Markdown is untrusted: links open in the browser and images show as links, so nothing loads by itself.
 
 ### Accounts
 
@@ -57,6 +68,16 @@ Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, 
 - **Grok Build** is one provider with three possible executables ([locate.rs](apps/desktop/src-tauri/src/agents/locate.rs)): the unified 2.x CLI, or one of the two it replaced, `cursor-agent` and Grok 1.x. It prefers them in that order, and Update runs the legacy CLI's own switch to 2.x. Never resolve plain `agent` or `cursor`: the first can belong to either CLI and the second is the IDE.
 - **Models** (`agent_models`, [models.rs](apps/desktop/src-tauri/src/agents/models.rs)) are read from the CLI, never hard-coded: Codex `model/list`, Claude's `initialize`, Grok's ACP model state, `cursor-agent models`, `agy models`, and Gemini's ACP `session/new`. CLIs that list one id per effort (`gpt-5.5-high`) are joined into one model, and each effort keeps the id to pass.
 - **Plan limits** (`agent_usage`, [usage.rs](apps/desktop/src-tauri/src/agents/usage.rs)) also come from the CLI and send no prompt: Codex `account/rateLimits/read` and Claude's `get_usage` control request. The other CLIs don't report them, so they return `None`, never zero. Context use needs an open session, so nothing reports it yet: `UsageControl` takes it as its `context` prop.
+
+### Agent sessions
+
+[src-tauri/src/agents/sessions](apps/desktop/src-tauri/src/agents/sessions) runs the conversations (FR-AG-2, FR-AG-4). Each CLI is an `Adapter` that turns its protocol into the events in [event.rs](apps/desktop/src-tauri/src/agents/sessions/event.rs): Codex `app-server`, Claude stream-json, and ACP for the rest. The UI only knows those events ([session.ts](apps/desktop/src/models/agents/session.ts)), so change both files together.
+
+- **Commands:** `open_session`, `send_turn`, `interrupt_turn`, `answer_request`, `close_session`, `close_all_sessions` and `save_attachment`. Events arrive in batches through a Tauri `Channel`.
+- **Host** ([host.rs](apps/desktop/src-tauri/src/agents/sessions/host.rs)): one thread per session. An idle session closes after 15 minutes and resumes with the next message, and a crashed one restarts.
+- **Access** maps to each CLI's own modes. `cursor-agent` edits files without asking even in `ask`, and the picker says so.
+- **Folders:** [workspaces.rs](apps/desktop/src-tauri/src/workspaces.rs) lists and switches git branches (`workspace_branches`, `switch_branch`). A chat without a project gets a folder in the app's data.
+- Sessions run in Rust for now, not in the sidecar the spec plans, because the process runner and login-shell environment are already there.
 
 Planned, per spec §3 and §4:
 
@@ -88,9 +109,11 @@ bun run check                        # biome lint + format check, whole repo
 bun run format                       # biome: apply formatting, import order, Tailwind class order
 bun run --cwd apps/desktop build:app # release desktop bundle (tauri build)
 bunx shadcn@latest add <component> -c apps/desktop   # adds to packages/ui/src/components
+bun run --cwd apps/desktop test      # frontend unit tests (bun test)
 cd apps/desktop/src-tauri && cargo check   # Rust only
 cd apps/desktop/src-tauri && cargo test    # Rust unit tests
 cd apps/desktop/src-tauri && cargo test live_ -- --ignored --nocapture   # probes the agent and account CLIs installed on this machine
+cd apps/desktop/src-tauri && cargo test chat_ -- --ignored --nocapture   # sends two tiny prompts to each signed-in CLI (uses plan quota)
 ```
 
 - `bun dev` needs `cargo` on PATH. Open a new terminal after installing Rust, or `source ~/.cargo/env`.
@@ -113,7 +136,7 @@ No environment variables are used yet. `TAURI_DEV_HOST` is read by [apps/desktop
 
 ## Testing
 
-Rust unit tests run with `cargo test`. No frontend test runner is set up yet. Verify the New chat scaffold in the Vite preview and native Tauri window, including file drop, keyboard submit, dialog focus, and first-send docking. Follow the testing skill when adding a runner.
+Rust unit tests run with `cargo test`. Pure frontend logic is tested with `bun test`, in a `__tests__` folder next to the code. There is no component test setup yet. Agents only run in the native Tauri window, so verify chats there: first-send docking, streaming, permissions, stop, follow-ups, file drop and keyboard submit. Follow the testing skill when adding a runner.
 
 ## Deployment
 
@@ -137,5 +160,5 @@ Not set up. Targets from NFR-5: signed and notarized macOS builds, auto-update t
 ## Open questions
 
 - Where the sidecar lives (`apps/sidecar` or `packages/agent-host`), and how Tauri bundles it as an external binary.
-- Which test runner to use: `bun test`, Vitest, or both. Rust tests use `cargo test`.
+- Which runner to use for component tests. Pure logic uses `bun test`, and Rust uses `cargo test`.
 - Product questions are tracked in [docs/requirements.md §17](docs/requirements.md#17-open-questions): domain, knowledge repo scope, memory-pass model, approval granularity, license.

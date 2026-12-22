@@ -1,0 +1,105 @@
+import { Button } from "@repo/ui/components/button"
+import { CodeBlock, CodeBlockContent } from "@repo/ui/components/code-block"
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@repo/ui/components/item"
+
+import { DiffView } from "@/components/chat/reply/diff-view"
+import { toolStyles, toolSubject } from "@/lib/chat/activity"
+import { agentNames } from "@/lib/chat/options"
+import type {
+  AgentPermission,
+  SessionAnswer,
+  ToolKind,
+} from "@/models/agents/session"
+import type { AgentId } from "@/models/chat"
+
+const requests: Record<ToolKind, string> = {
+  command: "run a command",
+  edit: "edit a file",
+  read: "read a file",
+  search: "search",
+  web: "go online",
+  agent: "start a subagent",
+  other: "use a tool",
+}
+
+interface Props {
+  request: AgentPermission
+  agent: AgentId
+  folder: string | undefined
+  onAnswer: (answer: SessionAnswer) => void
+}
+
+/** Asks before the agent does something, showing exactly what it is. */
+export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
+  const { kind, subject, reason, diffs, canAlwaysAllow } = request
+  const { icon: Icon } = toolStyles[kind]
+
+  return (
+    <Item
+      aria-label={`${agentNames[agent]} asks to ${requests[kind]}`}
+      className="gap-3 rounded-2xl bg-card shadow-sm"
+      role="alertdialog"
+      variant="outline"
+    >
+      <ItemMedia className="self-start" variant="icon">
+        <Icon />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle>
+          {agentNames[agent]} wants to {requests[kind]}
+        </ItemTitle>
+        {reason && (
+          <ItemDescription className="line-clamp-none">
+            {reason}
+          </ItemDescription>
+        )}
+      </ItemContent>
+      <div className="flex w-full min-w-0 flex-col gap-2">
+        {diffs.length > 0
+          ? diffs.map((diff) => (
+              <DiffView
+                className="max-h-48"
+                diff={diff}
+                folder={folder}
+                key={diff.path}
+              />
+            ))
+          : subject && (
+              <CodeBlock size="sm">
+                <CodeBlockContent className="max-h-40 scroll-fade" wrap>
+                  {kind === "command" ? subject : toolSubject(request, folder)}
+                </CodeBlockContent>
+              </CodeBlock>
+            )}
+      </div>
+      <ItemActions className="w-full justify-end gap-1.5">
+        <Button
+          onClick={() => onAnswer({ type: "deny" })}
+          size="sm"
+          variant="ghost"
+        >
+          Deny
+        </Button>
+        {canAlwaysAllow && (
+          <Button
+            onClick={() => onAnswer({ type: "alwaysAllow" })}
+            size="sm"
+            variant="outline"
+          >
+            Allow for this chat
+          </Button>
+        )}
+        <Button onClick={() => onAnswer({ type: "allow" })} size="sm">
+          Allow
+        </Button>
+      </ItemActions>
+    </Item>
+  )
+}

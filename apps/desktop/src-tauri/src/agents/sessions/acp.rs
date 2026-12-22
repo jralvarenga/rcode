@@ -1,0 +1,480 @@
+//! The Agent Client Protocol, for Grok Build, Antigravity and Gemini.
+use super::{
+    super::{ProviderId, locate::Flavor},
+    adapter::{Adapter, Output},
+    diff::FileDiff,
+    event::{
+        Access, Answer, Event, Outcome, Permission, PlanStep, Segment, Settings, StepStatus, Tool,
+        ToolKind, ToolStatus, Turn,
+    },
+    text::{clean, count, string},
+};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+const INITIALIZE: u64 = 1;
+const OPEN_SESSION: u64 = 2;
+const AUTH_REQUIRED: i64 = -32000;
+
+/// How a CLI is told which model to run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModelSwitch {
+    /// Only when it starts, with `--model`.
+    Launch,
+    Method,
+    ConfigOption,
+}
+
+pub struct Acp {
+    cwd: String,
+    switch: ModelSwitch,
+    settings: Settings,
+    applied: (Option<String>, Option<String>),
+    session: Option<String>,
+    resume: bool,
+    open: bool,
+    broken: bool,
+    queued: Option<Turn>,
+    prompt: Option<u64>,
+    model_request: Option<u64>,
+    next_id: u64,
+    /// Text has no id here, so a change of kind starts a new part.
+    part: (char, u64),
+    tools: HashMap<String, Tool>,
+    requests: HashMap<String, Value>,
+}
+
+/// The CLI's arguments, with the model for the one that needs it up front.
+pub fn arguments(flavor: Flavor, handshake: &[&str], settings: &Settings) -> Vec<String> {
+    let mut args = Vec::new();
+    if flavor == Flavor::LegacyAgent
+        && let Some(model) = &settings.model
+    {
+        args.extend(["--model".into(), model.clone()]);
+    }
+    args.extend(handshake.iter().map(|arg| (*arg).to_owned()));
+    args
+}
+
+impl Acp {
+    pub fn new(
+        provider: ProviderId,
+        flavor: Flavor,
+        cwd: String,
+        settings: Settings,
+        resume: Option<String>,
+    ) -> Self {
+        Self {
+            cwd,
+            switch: match (provider, flavor) {
+                (_, Flavor::LegacyAgent) => ModelSwitch::Launch,
+                (ProviderId::Antigravity, _) => ModelSwitch::ConfigOption,
+                _ => ModelSwitch::Method,
+            },
+            settings,
+            applied: (None, None),
+            resume: resume.is_some(),
+            session: resume,
+            open: false,
+            broken: false,
+            queued: None,
+            prompt: None,
+            model_request: None,
+            next_id: OPEN_SESSION,
+            part: (' ', 0),
+            tools: HashMap::new(),
+            requests: HashMap::new(),
+        }
+    }
+
+    fn request(&mut self, method: &str, params: Value, out: &mut Output) -> u64 {
+        self.next_id += 1;
+        out.send(json!({
+            "jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params,
+        }));
+        self.next_id
+    }
+
+    fn select_model(&mut self, settings: &Settings, out: &mut Output) {
+        let wanted = (settings.model.clone(), settings.effort.clone());
+        self.settings = settings.clone();
+        let Some(model) = &settings.model else { return };
+        if self.switch == ModelSwitch::Launch || wanted == self.applied {
+            return;
+        }
+        let id = if self.switch == ModelSwitch::ConfigOption {
+            let params = json!({"sessionId": self.session, "configId": "model", "value": model});
+            self.request("session/set_config_option", params, out)
+        } else {
+            let mut params = json!({"sessionId": self.session, "modelId": model});
+            if let Some(effort) = &settings.effort {
+                params["_meta"] = json!({"reasoningEffort": effort});
+            }
+            self.request("session/set_model", params, out)
+        };
+        self.model_request = Some(id);
+        self.applied = wanted;
+    }
+
+    fn start(&mut self, turn: &Turn, out: &mut Output) {
+        self.select_model(&turn.settings, out);
+        let mut prompt: Vec<_> = turn
+            .attachments
+            .iter()
+            .filter_map(|file| {
+                let (mime, data) = file.image.as_ref()?;
+                Some(json!({"type": "image", "mimeType": mime, "data": data}))
+            })
+            .collect();
+        prompt.push(json!({"type": "text", "text": turn.prompt()}));
+        let params = json!({"sessionId": self.session, "prompt": prompt});
+        self.prompt = Some(self.request("session/prompt", params, out));
+        out.emit(Event::TurnStarted);
+    }
+
+    fn end(&mut self, outcome: Outcome, message: Option<String>, out: &mut Output) {
+        self.prompt = None;
+        self.queued = None;
+        self.requests.clear();
+        self.tools.clear();
+        self.part = (' ', self.part.1);
+        out.emit(Event::TurnEnded { outcome, message });
+    }
+
+    fn response(&mut self, id: u64, message: &Value, out: &mut Output) {
+        let error = message.get("error").map(|error| {
+            if error["code"] == AUTH_REQUIRED {
+                return "This CLI isn't signed in. Sign in from Settings, then try again.".into();
+            }
+            string(&error["data"], "message")
+                .or_else(|| string(error, "message"))
+                .unwrap_or_else(|| "The CLI refused the request.".into())
+        });
+        let result = &message["result"];
+        match id {
+            INITIALIZE if error.is_none() => {
+                let mut params = json!({"cwd": self.cwd, "mcpServers": []});
+                let method = if self.resume {
+                    params["sessionId"] = json!(self.session);
+                    "session/load"
+                } else {
+                    "session/new"
+                };
+                out.send(json!({
+                    "jsonrpc": "2.0", "id": OPEN_SESSION, "method": method, "params": params,
+                }));
+            }
+            OPEN_SESSION if error.is_none() => {
+                self.open = true;
+                if let Some(session) = string(result, "sessionId") {
+                    self.session = Some(session);
+                }
+                if let Some(native_id) = self.session.clone() {
+                    out.emit(Event::Ready { native_id });
+                }
+                match self.queued.take() {
+                    Some(turn) => self.start(&turn, out),
+                    None => self.select_model(&self.settings.clone(), out),
+                }
+            }
+            INITIALIZE | OPEN_SESSION => {
+                self.broken = true;
+                if self.queued.is_some() {
+                    self.end(Outcome::Failed, error, out);
+                }
+            }
+            _ if Some(id) == self.prompt => match (error, result["stopReason"].as_str()) {
+                (Some(error), _) => self.end(Outcome::Failed, Some(error), out),
+                (None, Some("cancelled")) => self.end(Outcome::Interrupted, None, out),
+                (None, Some("refusal")) => {
+                    let message = "The model declined to answer.".to_owned();
+                    self.end(Outcome::Failed, Some(message), out);
+                }
+                _ => self.end(Outcome::Completed, None, out),
+            },
+            _ if Some(id) == self.model_request => {
+                if let Some(error) = error {
+                    let model = self.applied.0.take().unwrap_or_default();
+                    out.emit(Event::Notice {
+                        message: format!(
+                            "Couldn't switch to {model}, so it kept its model. {error}"
+                        ),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn part(&mut self, kind: char) -> String {
+        if self.part.0 != kind {
+            self.part = (kind, self.part.1 + 1);
+        }
+        format!("{kind}{}", self.part.1)
+    }
+
+    fn update(&mut self, update: &Value, out: &mut Output) {
+        let delta = || string(&update["content"], "text").unwrap_or_default();
+        match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") => {
+                let id = self.part('t');
+                out.emit(Event::Text { id, delta: delta() });
+            }
+            Some("agent_thought_chunk") => {
+                let id = self.part('r');
+                out.emit(Event::Thinking { id, delta: delta() });
+            }
+            Some("tool_call" | "tool_call_update") => {
+                self.part.0 = ' ';
+                let Some(id) = string(update, "toolCallId") else {
+                    return;
+                };
+                let tool = self.tools.entry(id.clone()).or_insert_with(|| Tool {
+                    id,
+                    ..Tool::default()
+                });
+                merge(tool, update);
+                out.emit(Event::Tool { tool: tool.clone() });
+            }
+            Some("plan") => {
+                let entries = update["entries"].as_array().map_or(&[][..], Vec::as_slice);
+                out.emit(Event::Plan {
+                    steps: entries
+                        .iter()
+                        .map(|entry| PlanStep {
+                            text: string(entry, "content").unwrap_or_default(),
+                            status: StepStatus::parse(entry["status"].as_str()),
+                        })
+                        .collect(),
+                });
+            }
+            Some("usage_update") => {
+                let (used_tokens, max_tokens) = (count(&update["used"]), count(&update["size"]));
+                if max_tokens > 0 {
+                    out.emit(Event::Context {
+                        used_tokens,
+                        max_tokens,
+                        segments: vec![Segment {
+                            label: "Conversation".into(),
+                            tokens: used_tokens,
+                        }],
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn ask(&mut self, message: &Value, out: &mut Output) {
+        if message["method"] != "session/request_permission" {
+            out.send(json!({
+                "jsonrpc": "2.0", "id": message["id"],
+                "error": {"code": -32601, "message": "rcode doesn't support this request"},
+            }));
+            return;
+        }
+        let params = &message["params"];
+        let call = &params["toolCall"];
+        let tool_id = string(call, "toolCallId");
+        let mut tool = tool_id
+            .as_ref()
+            .and_then(|id| self.tools.get(id).cloned())
+            .unwrap_or_default();
+        merge(&mut tool, call);
+        let id = message["id"].to_string();
+        self.requests.insert(id.clone(), message.clone());
+        let allowed = match self.settings.access {
+            Access::Full => true,
+            Access::Edits => tool.kind == ToolKind::Edit,
+            Access::Ask => false,
+        };
+        if allowed {
+            self.answer(&id, &["allow_once", "allow_always"], out);
+            return;
+        }
+        out.emit(Event::Permission {
+            request: Permission {
+                id,
+                tool_id,
+                kind: tool.kind,
+                subject: tool.subject,
+                reason: None,
+                diffs: tool.diffs,
+                can_always_allow: option(params, "allow_always").is_some(),
+            },
+        });
+    }
+
+    /// Picks the first of these kinds of option the CLI offers.
+    fn answer(&mut self, id: &str, kinds: &[&str], out: &mut Output) {
+        let Some(message) = self.requests.remove(id) else {
+            return;
+        };
+        let choice = kinds
+            .iter()
+            .find_map(|kind| option(&message["params"], kind));
+        let outcome = choice.map_or_else(
+            || json!({"outcome": "cancelled"}),
+            |id| json!({"outcome": "selected", "optionId": id}),
+        );
+        out.send(json!({
+            "jsonrpc": "2.0", "id": message["id"], "result": {"outcome": outcome},
+        }));
+    }
+}
+
+fn option(params: &Value, kind: &str) -> Option<String> {
+    let options = params["options"].as_array()?;
+    let option = options.iter().find(|option| option["kind"] == kind)?;
+    string(option, "optionId")
+}
+
+impl Adapter for Acp {
+    fn open(&mut self, out: &mut Output) {
+        out.send(json!({
+            "jsonrpc": "2.0", "id": INITIALIZE, "method": "initialize", "params": {
+                "protocolVersion": 1,
+                "clientCapabilities": {},
+                "clientInfo": {"name": "rcode", "version": env!("CARGO_PKG_VERSION")},
+            },
+        }));
+    }
+
+    fn receive(&mut self, message: &Value, out: &mut Output) {
+        match (message["method"].as_str(), message.get("id")) {
+            (Some(_), Some(_)) => self.ask(message, out),
+            // Loading a session replays it. The UI already has it.
+            (Some("session/update"), None) if self.prompt.is_some() => {
+                self.update(&message["params"]["update"], out);
+            }
+            (None, Some(id)) => self.response(id.as_u64().unwrap_or_default(), message, out),
+            _ => {}
+        }
+    }
+
+    fn send_turn(&mut self, turn: Turn, out: &mut Output) {
+        if self.open {
+            self.start(&turn, out);
+        } else {
+            self.queued = Some(turn);
+        }
+    }
+
+    fn interrupt(&mut self, out: &mut Output) {
+        if self.queued.is_some() {
+            self.end(Outcome::Interrupted, None, out);
+        } else if self.prompt.is_some() {
+            out.send(json!({
+                "jsonrpc": "2.0", "method": "session/cancel",
+                "params": {"sessionId": self.session},
+            }));
+            // The protocol wants every open request answered as cancelled.
+            for id in self.requests.keys().cloned().collect::<Vec<_>>() {
+                self.answer(&id, &[], out);
+                out.emit(Event::RequestClosed { id });
+            }
+        }
+    }
+
+    fn respond(&mut self, id: &str, answer: Answer, out: &mut Output) {
+        let kinds: &[&str] = match answer {
+            Answer::Allow => &["allow_once", "allow_always"],
+            Answer::AlwaysAllow => &["allow_always", "allow_once"],
+            _ => &["reject_once", "reject_always"],
+        };
+        self.answer(id, kinds, out);
+        out.emit(Event::RequestClosed { id: id.to_owned() });
+    }
+
+    fn needs_restart(&self, settings: &Settings) -> bool {
+        self.broken || (self.switch == ModelSwitch::Launch && settings.model != self.settings.model)
+    }
+
+    fn is_busy(&self) -> bool {
+        self.prompt.is_some() || self.queued.is_some()
+    }
+
+    fn native_id(&self) -> Option<&str> {
+        self.session.as_deref()
+    }
+}
+
+/// Adds what an update says to what is already known about a tool call.
+fn merge(tool: &mut Tool, update: &Value) {
+    if let Some(kind) = update["kind"].as_str() {
+        tool.kind = match kind {
+            "execute" => ToolKind::Command,
+            "edit" | "delete" | "move" => ToolKind::Edit,
+            "read" => ToolKind::Read,
+            "search" => ToolKind::Search,
+            "fetch" => ToolKind::Web,
+            _ => ToolKind::Other,
+        };
+    }
+    tool.status = match update["status"].as_str() {
+        Some("completed") => ToolStatus::Done,
+        Some("failed") => ToolStatus::Failed,
+        Some(_) => ToolStatus::Running,
+        None => tool.status,
+    };
+    let input = &update["rawInput"];
+    let known = ["command", "path", "pattern", "query", "url"];
+    let subject = known
+        .iter()
+        .find_map(|key| string(input, key))
+        .or_else(|| string(&update["locations"][0], "path"));
+    if let Some(subject) = subject {
+        tool.subject = subject;
+    } else if tool.subject.is_empty()
+        && let Some(title) = string(update, "title")
+    {
+        tool.subject = title.replace('`', "");
+    }
+    let blocks = update["content"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut text = Vec::new();
+    let mut diffs = Vec::new();
+    for block in blocks {
+        match block["type"].as_str() {
+            Some("diff") => diffs.push(diff(block)),
+            Some("content") => text.extend(string(&block["content"], "text")),
+            _ => {}
+        }
+    }
+    if !diffs.is_empty() {
+        tool.diffs = diffs;
+    }
+    let raw = &update["rawOutput"];
+    let streams: Vec<_> = ["stdout", "stderr"]
+        .iter()
+        .filter_map(|key| string(raw, key))
+        .collect();
+    if count(&raw["exitCode"]) > 0 {
+        tool.status = ToolStatus::Failed;
+    }
+    // A finished read repeats the whole file.
+    if tool.kind != ToolKind::Read {
+        if !streams.is_empty() {
+            tool.output = Some(clean(&streams.join("\n")));
+        } else if !text.is_empty() {
+            tool.output = Some(clean(&text.join("\n")));
+        }
+    }
+}
+
+fn diff(block: &Value) -> FileDiff {
+    let path = block["path"].as_str().unwrap_or_default();
+    let old = block["oldText"].as_str().unwrap_or_default();
+    let new = block["newText"].as_str().unwrap_or_default();
+    // cursor-agent leaves the headers of a patch in the text of a new file.
+    let body = |text: &'static str, value: &str| {
+        value
+            .strip_prefix(text)
+            .map(|rest| {
+                rest.split_once('\n')
+                    .map_or("", |(_, rest)| rest)
+                    .to_owned()
+            })
+            .unwrap_or_else(|| value.to_owned())
+    };
+    FileDiff::between(path, &body("-- ", old), &body("++ ", new))
+}

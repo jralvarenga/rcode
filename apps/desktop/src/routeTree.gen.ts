@@ -9,16 +9,16 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
+import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as PullRequestsRouteImport } from './routes/pull-requests'
-import { Route as ChatsChatIdRouteImport } from './routes/chats.$chatId'
+import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
+import { Route as ChatChatsChatIdRouteImport } from './routes/_chat.chats.$chatId'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const ChatRoute = ChatRouteImport.update({
+  id: '/_chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsRoute = DocsRouteImport.update({
@@ -31,10 +31,10 @@ const PullRequestsRoute = PullRequestsRouteImport.update({
   path: '/pull-requests',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ChatsChatIdRoute = ChatsChatIdRouteImport.update({
-  id: '/chats/$chatId',
-  path: '/chats/$chatId',
-  getParentRoute: () => rootRouteImport,
+const ChatIndexRoute = ChatIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ChatRoute,
 } as any)
 const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
   id: '/projects/',
@@ -46,31 +46,37 @@ const ProjectsProjectIdRoute = ProjectsProjectIdRouteImport.update({
   path: '/projects/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChatChatsChatIdRoute = ChatChatsChatIdRouteImport.update({
+  id: '/chats/$chatId',
+  path: '/chats/$chatId',
+  getParentRoute: () => ChatRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
+  '/': typeof ChatIndexRoute
   '/docs': typeof DocsRoute
   '/pull-requests': typeof PullRequestsRoute
-  '/chats/$chatId': typeof ChatsChatIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/chats/$chatId': typeof ChatChatsChatIdRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
   '/docs': typeof DocsRoute
   '/pull-requests': typeof PullRequestsRoute
-  '/chats/$chatId': typeof ChatsChatIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/': typeof ChatIndexRoute
   '/projects': typeof ProjectsIndexRoute
+  '/chats/$chatId': typeof ChatChatsChatIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
+  '/_chat': typeof ChatRouteWithChildren
   '/docs': typeof DocsRoute
   '/pull-requests': typeof PullRequestsRoute
-  '/chats/$chatId': typeof ChatsChatIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/_chat/': typeof ChatIndexRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/_chat/chats/$chatId': typeof ChatChatsChatIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -78,43 +84,43 @@ export interface FileRouteTypes {
     | '/'
     | '/docs'
     | '/pull-requests'
-    | '/chats/$chatId'
     | '/projects/$projectId'
     | '/projects/'
+    | '/chats/$chatId'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/'
     | '/docs'
     | '/pull-requests'
-    | '/chats/$chatId'
     | '/projects/$projectId'
+    | '/'
     | '/projects'
+    | '/chats/$chatId'
   id:
     | '__root__'
-    | '/'
+    | '/_chat'
     | '/docs'
     | '/pull-requests'
-    | '/chats/$chatId'
     | '/projects/$projectId'
+    | '/_chat/'
     | '/projects/'
+    | '/_chat/chats/$chatId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
+  ChatRoute: typeof ChatRouteWithChildren
   DocsRoute: typeof DocsRoute
   PullRequestsRoute: typeof PullRequestsRoute
-  ChatsChatIdRoute: typeof ChatsChatIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
+    '/_chat': {
+      id: '/_chat'
+      path: ''
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+      preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs': {
@@ -131,12 +137,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PullRequestsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/chats/$chatId': {
-      id: '/chats/$chatId'
-      path: '/chats/$chatId'
-      fullPath: '/chats/$chatId'
-      preLoaderRoute: typeof ChatsChatIdRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_chat/': {
+      id: '/_chat/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof ChatIndexRouteImport
+      parentRoute: typeof ChatRoute
     }
     '/projects/': {
       id: '/projects/'
@@ -152,14 +158,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_chat/chats/$chatId': {
+      id: '/_chat/chats/$chatId'
+      path: '/chats/$chatId'
+      fullPath: '/chats/$chatId'
+      preLoaderRoute: typeof ChatChatsChatIdRouteImport
+      parentRoute: typeof ChatRoute
+    }
   }
 }
 
+interface ChatRouteChildren {
+  ChatIndexRoute: typeof ChatIndexRoute
+  ChatChatsChatIdRoute: typeof ChatChatsChatIdRoute
+}
+
+const ChatRouteChildren: ChatRouteChildren = {
+  ChatIndexRoute: ChatIndexRoute,
+  ChatChatsChatIdRoute: ChatChatsChatIdRoute,
+}
+
+const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
+  ChatRoute: ChatRouteWithChildren,
   DocsRoute: DocsRoute,
   PullRequestsRoute: PullRequestsRoute,
-  ChatsChatIdRoute: ChatsChatIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
 }

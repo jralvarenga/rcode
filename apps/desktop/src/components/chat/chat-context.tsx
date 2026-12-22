@@ -1,71 +1,36 @@
-import { Button } from "@repo/ui/components/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@repo/ui/components/dropdown-menu"
 import { cn } from "@repo/ui/lib/utils"
-import { ChevronDown, Laptop } from "lucide-react"
-import { useMemo, useState } from "react"
 
 import { BranchPicker } from "@/components/chat/branch-picker"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
-import { projects } from "@/lib/chat/options"
-import type { Workspace } from "@/lib/chat/workspaces"
-
-const triggerClass = "h-7 min-w-0 gap-1 px-2 font-normal text-muted-foreground"
+import { useBranches } from "@/hooks/chat/use-branches"
+import { usePreferences } from "@/lib/chat/preferences"
 
 interface Props {
+  triggerClassName: string
   /** Fades out in place, below a composer that has left for the bottom. */
   hidden: boolean
+  onError: (message: string) => void
 }
 
-/** Shows the placeholder workspace, branch, and machine for a new conversation. */
-export function ChatContext({ hidden }: Props) {
-  const [workspace, setWorkspace] = useState<Workspace>({
-    kind: "project",
-    name: projects[0].name,
-  })
-  // Stays on the last project while a docs vault is chosen.
-  const [project, setProject] = useState<(typeof projects)[number]>(projects[0])
-  const [branch, setBranch] = useState<string>(projects[0].branches[0])
-  const [createdBranches, setCreatedBranches] = useState<
-    Record<string, string[]>
-  >({})
-  const [machineOpen, setMachineOpen] = useState(false)
+/** Chooses where a new chat works: its folder, and that folder's branch. */
+export function ChatContext({ triggerClassName, hidden, onError }: Props) {
+  const { folder, folders, chooseFolder } = usePreferences()
+  const { branches, change } = useBranches(folder)
 
-  const branches = useMemo(() => {
-    const extra = createdBranches[project.name] ?? []
-    return extra.length > 0 ? [...extra, ...project.branches] : project.branches
-  }, [createdBranches, project])
-
-  /** Resets the branch when switching to another project. */
-  function chooseWorkspace(next: Workspace): void {
-    setWorkspace(next)
-    const nextProject = projects.find(({ name }) => name === next.name)
-    if (next.kind !== "project" || !nextProject || nextProject === project) {
-      return
-    }
-    setProject(nextProject)
-    setBranch(createdBranches[nextProject.name]?.[0] ?? nextProject.branches[0])
-  }
-
-  /** Adds a placeholder branch to the current project and selects it. */
-  function createBranch(name: string): void {
-    setCreatedBranches((current) => {
-      const existing = current[project.name] ?? []
-      if (
-        existing.includes(name) ||
-        (project.branches as readonly string[]).includes(name)
-      ) {
-        return current
+  /** Switches the real branch. Git's reason shows when it refuses. */
+  function changeBranch(name: string, create: boolean): void {
+    if (!create && name === branches.data?.current) return
+    onError("")
+    change.mutate(
+      { name, create },
+      {
+        onError: (error) =>
+          onError(error instanceof Error ? error.message : String(error)),
       }
-      return { ...current, [project.name]: [name, ...existing] }
-    })
-    setBranch(name)
+    )
   }
+
+  const pendingName = change.isPending ? change.variables.name : undefined
 
   return (
     <div
@@ -76,48 +41,23 @@ export function ChatContext({ hidden }: Props) {
       inert={hidden}
     >
       <WorkspacePicker
-        onChange={chooseWorkspace}
-        triggerClassName={triggerClass}
-        value={workspace}
+        folders={folders}
+        onChange={(next) => {
+          onError("")
+          chooseFolder(next)
+        }}
+        triggerClassName={triggerClassName}
+        value={folder}
       />
-      {workspace.kind === "project" && (
+      {folder && branches.data && (
         <BranchPicker
-          branches={branches}
-          onChange={setBranch}
-          onCreate={createBranch}
-          triggerClassName={triggerClass}
-          value={branch}
+          branches={branches.data.names}
+          onChange={(name) => changeBranch(name, false)}
+          onCreate={(name) => changeBranch(name, true)}
+          triggerClassName={triggerClassName}
+          value={pendingName ?? branches.data.current ?? "No branch"}
         />
       )}
-      <DropdownMenu open={machineOpen} onOpenChange={setMachineOpen}>
-        <DropdownMenuTrigger
-          aria-label="Machine: This Mac"
-          render={
-            <Button
-              className={`${triggerClass} shrink-0`}
-              size="sm"
-              variant="ghost"
-            />
-          }
-        >
-          <Laptop className="size-3.5" />
-          This Mac
-          <ChevronDown className="size-3" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuRadioGroup
-            value="local"
-            onValueChange={() => setMachineOpen(false)}
-          >
-            <DropdownMenuRadioItem value="local">
-              This Mac
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="remote" disabled>
-              Remote
-            </DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </div>
   )
 }

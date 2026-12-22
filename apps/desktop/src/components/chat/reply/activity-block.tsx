@@ -1,0 +1,127 @@
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceLine,
+  TraceTitle,
+} from "@repo/ui/components/trace"
+import { useState } from "react"
+import { LineCount } from "@/components/chat/reply/line-count"
+import { ThinkingRow } from "@/components/chat/reply/thinking-row"
+import { ThinkingText } from "@/components/chat/reply/thinking-text"
+import { ToolRow } from "@/components/chat/reply/tool-row"
+import { TextIn } from "@/components/chat/text-in"
+import { useElapsed } from "@/hooks/chat/use-elapsed"
+import {
+  type ActivityPart,
+  countLines,
+  formatDuration,
+  summarize,
+} from "@/lib/chat/activity"
+import type { ReplyPart, ToolPart } from "@/models/chat"
+
+/** Below this, a running clock says nothing. */
+const SHOW_CLOCK_AFTER_MS = 3000
+
+interface Props {
+  parts: ActivityPart[]
+  /** Every part of the reply, to find what subagents did. */
+  allParts: readonly ReplyPart[]
+  startedAt: number
+  /** Whether the agent is still at it. */
+  isActive: boolean
+  /** Whether it waits for an answer. */
+  isBlocked: boolean
+  folder: string | undefined
+}
+
+/**
+ * The work between two texts. It lists each step while it happens, then folds
+ * into one line that says what was done and how long it took.
+ */
+export function ActivityBlock({
+  parts,
+  allParts,
+  startedAt,
+  isActive,
+  isBlocked,
+  folder,
+}: Props) {
+  const [open, setOpen] = useState<boolean>()
+  const lastEnd = Math.max(...parts.map(({ endedAt }) => endedAt ?? 0))
+  const endedAt = isActive ? undefined : lastEnd || startedAt
+  const elapsed = useElapsed(startedAt, endedAt)
+  const thoughts = parts.filter((part) => part.type === "thinking")
+  const tools = parts.filter((part) => part.type === "tool")
+  const isThinking = tools.length === 0
+  const hasContent = isThinking
+    ? thoughts.some(({ text }) => text.trim())
+    : true
+
+  const summary = isActive ? "" : summarize(parts)
+  const doneTitle = isThinking
+    ? `Thought for ${formatDuration(elapsed)}`
+    : summary
+      ? summary[0]?.toUpperCase() + summary.slice(1)
+      : "Worked"
+  const activeTitle = isBlocked
+    ? "Waiting for you"
+    : isThinking
+      ? "Thinking"
+      : "Working"
+  const showsClock = isActive && !isBlocked && elapsed >= SHOW_CLOCK_AFTER_MS
+
+  const line = (
+    <TraceLine status={isActive && !isBlocked ? "running" : undefined}>
+      <TraceTitle className="overflow-x-clip overflow-y-visible">
+        <TextIn>{isActive ? activeTitle : doneTitle}</TextIn>
+      </TraceTitle>
+      <LineCount {...countLines(tools.map(({ tool }) => tool))} />
+      {(showsClock || (!isActive && !isThinking)) && (
+        <TraceDescription>{formatDuration(elapsed)}</TraceDescription>
+      )}
+    </TraceLine>
+  )
+  if (!hasContent) return <div className="flex h-5 items-center">{line}</div>
+
+  /** Collects the calls a subagent made under the one that started it. */
+  function nestedIn(id: string): ToolPart[] {
+    return allParts.filter(
+      (part) => part.type === "tool" && part.tool.parentId === id
+    ) as ToolPart[]
+  }
+
+  return (
+    <TraceCollapsible onOpenChange={setOpen} open={open ?? isActive}>
+      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        {isThinking ? (
+          <div className="flex flex-col gap-3">
+            {thoughts.map((part) => (
+              <ThinkingText key={part.id} part={part} />
+            ))}
+          </div>
+        ) : (
+          <Trace>
+            {parts.map((part) => (
+              <div key={`${part.type}-${part.id}`}>
+                {part.type === "tool" ? (
+                  <ToolRow
+                    folder={folder}
+                    isLatest={isActive && part === parts.at(-1)}
+                    nested={nestedIn(part.id)}
+                    part={part}
+                  />
+                ) : (
+                  <ThinkingRow part={part} />
+                )}
+              </div>
+            ))}
+          </Trace>
+        )}
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+}
