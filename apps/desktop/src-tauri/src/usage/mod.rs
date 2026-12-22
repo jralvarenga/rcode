@@ -295,6 +295,7 @@ impl Scanner {
 
 fn merge_duplicate(saved: &mut Record, record: &Record) {
     saved.tokens.combine(record.tokens, u64::max);
+    saved.calls = saved.calls.max(record.calls);
     saved.time = saved.time.min(record.time);
     saved.one_hour = saved.one_hour.max(record.one_hour);
     saved.reported = match (saved.reported, record.reported) {

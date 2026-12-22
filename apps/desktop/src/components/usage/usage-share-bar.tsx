@@ -59,7 +59,7 @@ export function UsageShareBar({ metric, segments }: Props) {
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No cost breakdown available.
+          No {metric === "cost" ? "cost" : "token"} breakdown available.
         </p>
       )}
     </section>

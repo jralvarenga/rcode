@@ -14,7 +14,12 @@ export function useUsageDialog(): UsageDialogState {
   function show(visible: boolean): void {
     void navigate({
       to: ".",
-      search: (current) => ({ ...current, usage: visible ? true : undefined }),
+      // Usage and Settings take turns, so opening one closes the other.
+      search: (current) => ({
+        ...current,
+        usage: visible ? true : undefined,
+        settings: visible ? undefined : current.settings,
+      }),
       replace: true,
     })
   }

@@ -1,24 +1,23 @@
 import type { UsageMetric } from "@/lib/usage/preferences"
 
-const compact = new Intl.NumberFormat(undefined, {
+// Figures follow the app's English text, and USD always reads "$", never
+// the "US$" some locales use, even with a narrow symbol.
+const locale = "en-US"
+const compact = new Intl.NumberFormat(locale, {
   notation: "compact",
   maximumFractionDigits: 1,
 })
-const count = new Intl.NumberFormat()
-const money = new Intl.NumberFormat(undefined, {
+const count = new Intl.NumberFormat(locale)
+const money = new Intl.NumberFormat(locale, {
   style: "currency",
   currency: "USD",
-  // "$", never the "US$" some locales use.
-  currencyDisplay: "narrowSymbol",
 })
-const smallMoney = new Intl.NumberFormat(undefined, {
+const smallMoney = new Intl.NumberFormat(locale, {
   style: "currency",
   currency: "USD",
-  // "$", never the "US$" some locales use.
-  currencyDisplay: "narrowSymbol",
   maximumFractionDigits: 4,
 })
-const percent = new Intl.NumberFormat(undefined, {
+const percent = new Intl.NumberFormat(locale, {
   style: "percent",
   maximumFractionDigits: 1,
 })

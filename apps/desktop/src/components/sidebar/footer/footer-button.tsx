@@ -6,7 +6,7 @@ import type { ComponentProps } from "react"
 export function FooterButton({
   className,
   ...props
-}: ComponentProps<typeof Button>) {
+}: Omit<ComponentProps<typeof Button>, "size" | "variant">) {
   return (
     <Button
       className={cn(

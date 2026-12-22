@@ -115,7 +115,9 @@ fn parse_cursor(value: &Value) -> Option<Vec<UsageLimit>> {
         .zip(end)
         .map(|(start, end)| (end - start) / 60_000)
         .filter(|minutes| *minutes > 0);
-    let total = plan["totalPercentUsed"].as_f64();
+    // Percents may come as numbers or, like the times, as strings.
+    let percent = |value: &Value| value.as_f64().or_else(|| value.as_str()?.parse().ok());
+    let total = percent(&plan["totalPercentUsed"]);
     let limit = |used_percent, scope: Option<&str>| UsageLimit {
         scope: scope.map(str::to_owned),
         window_minutes,
@@ -124,7 +126,7 @@ fn parse_cursor(value: &Value) -> Option<Vec<UsageLimit>> {
     };
     let mut limits: Vec<_> = total.map(|used| limit(used, None)).into_iter().collect();
     for (key, scope) in [("autoPercentUsed", "Auto"), ("apiPercentUsed", "API")] {
-        if let Some(used) = plan[key].as_f64()
+        if let Some(used) = percent(&plan[key])
             && total.is_none_or(|total| (total - used).abs() >= 0.5)
         {
             limits.push(limit(used, Some(scope)));
@@ -144,6 +146,10 @@ const CURSOR_USAGE_URL: &str =
 /// touching a CLI's credentials (FR-AG-3): read for this request, never kept,
 /// logged or sent anywhere else.
 fn cursor_token(cancel: &AtomicBool) -> Option<String> {
+    // Only macOS keeps it in a keychain `security` can read.
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
     let mut command = Command::new("/usr/bin/security");
     command.args([
         "find-generic-password",
@@ -264,6 +270,8 @@ mod tests {
     fn grok_build_without_plan_usage_is_unread() {
         assert_eq!(parse_cursor(&json!({"enabled": false})), None);
         assert_eq!(parse_cursor(&json!({"planUsage": {}})), None);
+        let strings = parse_cursor(&json!({"planUsage": {"totalPercentUsed": "12.5"}})).unwrap();
+        assert_eq!(strings[0].used_percent, 12.5);
         let limits = parse_cursor(&json!({"planUsage": {"totalPercentUsed": 5}})).unwrap();
         assert_eq!(limits[0].window_minutes, None);
         assert_eq!(limits[0].resets_at, None);

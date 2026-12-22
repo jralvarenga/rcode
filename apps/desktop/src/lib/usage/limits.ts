@@ -13,7 +13,9 @@ export type LimitPace = "ahead" | "on" | "under"
  * the CLI didn't say how long the window is or when it resets.
  */
 export function elapsedShare(limit: UsageLimit, now: number): number | null {
-  if (!limit.resetsAt || !limit.windowMinutes) return null
+  if (!limit.resetsAt || !limit.windowMinutes || limit.windowMinutes <= 0) {
+    return null
+  }
   const length = limit.windowMinutes * 60_000
   const left = limit.resetsAt.getTime() - now
   return Math.min(1, Math.max(0, (length - left) / length))

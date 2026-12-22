@@ -56,7 +56,11 @@ export function UsageLimitCard({
             Couldn’t read its limits. Refresh to try again.
           </p>
         ) : !limits ? (
-          <Skeleton aria-label="Reading plan limits" className="h-16 w-full" />
+          <Skeleton
+            aria-label="Reading plan limits"
+            className="h-16 w-full"
+            role="status"
+          />
         ) : limits.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             This account has no plan limits.
