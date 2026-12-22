@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { groupChats, listActive, listDraft } from "@/lib/chat/list"
+import { findBusy, groupChats, listActive, listDraft } from "@/lib/chat/list"
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
 
@@ -120,4 +120,14 @@ test("removing a project takes the chats that aren't archived yet", () => {
   )
   const found = listActive(chats, ["/w/web", "/w/api"])
   expect(found.map(({ id }) => id)).toEqual(["a"])
+})
+
+test("a chat waiting for an answer comes before one that works", () => {
+  const row = { title: "A", folder: undefined, updatedAt: at(0) }
+  const idle = { ...row, id: "a" }
+  const running = { ...row, id: "b", activity: "running" as const }
+  const waiting = { ...row, id: "c", activity: "waiting" as const }
+  expect(findBusy([idle, running, waiting])?.id).toBe("c")
+  expect(findBusy([idle, running])?.id).toBe("b")
+  expect(findBusy([idle])).toBeUndefined()
 })

@@ -120,6 +120,14 @@ export function listArchived(chats: Record<string, ChatSummary>): ListedChat[] {
     .sort((a, b) => Number(b.archivedAt) - Number(a.archivedAt))
 }
 
+/** The chat that most needs a look: one waiting for an answer, or working. */
+export function findBusy(chats: readonly ListedChat[]): ListedChat | undefined {
+  return (
+    chats.find(({ activity }) => activity === "waiting") ??
+    chats.find(({ activity }) => activity === "running")
+  )
+}
+
 function pinnedFirst(chats: readonly ListedChat[]): ListedChat[] {
   return chats.toSorted(
     (a, b) => Number(b.isPinned ?? false) - Number(a.isPinned ?? false)

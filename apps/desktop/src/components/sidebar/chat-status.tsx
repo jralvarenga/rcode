@@ -1,3 +1,4 @@
+import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useEffect, useState } from "react"
 
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
@@ -16,6 +17,7 @@ interface Props {
  */
 export function ChatStatus({ chat, isActive }: Props) {
   const pullRequest = usePullRequest(chat)
+  const isReduced = useReducedMotion()
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
@@ -23,26 +25,45 @@ export function ChatStatus({ chat, isActive }: Props) {
     return () => window.clearInterval(timer)
   }, [])
 
-  if (pullRequest || chat.isUnread) {
-    return (
-      <span className="flex shrink-0 items-center gap-2">
-        {pullRequest && <PullRequestIcon state={pullRequest.state} />}
-        {chat.isUnread && <UnreadDot />}
-      </span>
-    )
-  }
-  if (chat.hasDraft && !isActive) {
-    return (
-      <span className="shrink-0 text-xs text-sidebar-foreground/65">Draft</span>
-    )
-  }
+  const isDraft = chat.hasDraft && !isActive
+  const kind =
+    pullRequest || chat.isUnread
+      ? `${pullRequest?.state ?? "none"}-${chat.isUnread ?? false}`
+      : isDraft
+        ? "draft"
+        : "time"
+
   return (
-    <time
-      dateTime={chat.updatedAt.toISOString()}
-      className="shrink-0 font-mono text-xs text-sidebar-foreground/65 tabular-nums"
-    >
-      {formatRelativeTime(chat.updatedAt, now)}
-    </time>
+    // Both share one cell while they trade places, so neither moves.
+    <span className="grid shrink-0 items-center justify-items-end">
+      <AnimatePresence initial={false}>
+        <motion.span
+          key={kind}
+          animate={{ opacity: 1, scale: 1 }}
+          className="col-start-1 row-start-1 flex origin-right items-center gap-2"
+          exit={{ opacity: 0, scale: 0.8 }}
+          initial={{ opacity: 0, scale: 0.8 }}
+          transition={{
+            duration: isReduced ? 0 : 0.25,
+            ease: [0.32, 0.72, 0, 1],
+          }}
+        >
+          {pullRequest && <PullRequestIcon state={pullRequest.state} />}
+          {chat.isUnread && <UnreadDot />}
+          {kind === "draft" && (
+            <span className="text-xs text-sidebar-foreground/65">Draft</span>
+          )}
+          {kind === "time" && (
+            <time
+              dateTime={chat.updatedAt.toISOString()}
+              className="font-mono text-xs text-sidebar-foreground/65 tabular-nums"
+            >
+              {formatRelativeTime(chat.updatedAt, now)}
+            </time>
+          )}
+        </motion.span>
+      </AnimatePresence>
+    </span>
   )
 }
 
