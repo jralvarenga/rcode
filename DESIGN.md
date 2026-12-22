@@ -150,7 +150,7 @@ Installed today:
 
 The first section of a project's page ([components/projects/description](apps/desktop/src/components/projects/description)) is a sheet of paper: a `rounded-2xl` card with the file's name in mono along the top.
 
-- **Empty:** one row, with Generate, Write and the model. Files the project already has are offered under it. No explanations.
+- **Empty:** the same sheet, blank: the file it will write and "Not written yet" along the top with the model, a few faint static lines of an empty page, then Generate and Write it. Files the project already has are offered in a quiet footer, "Or use a file". No explanations.
 - **Being written:** the last five things the agent did, then the text as it arrives, in the same sheet. It follows the text until the person scrolls up.
 - **Written:** the Markdown of chats, folded at 340px with a fade and "Read all of it". Updating it shows the new version with Discard and Replace.
 - **Editor:** a dialog of up to 960×896px with a toolbar, a 736px page and a footer with the file's path and Save (`⌘S`). Page and Markdown switch between the two views. Its text is styled in [markdown-editor.css](apps/desktop/src/components/projects/description/markdown-editor.css), because MDXEditor's own styles aren't in a layer. The controls of tables and code blocks show on hover and focus. Closing with changes asks first.

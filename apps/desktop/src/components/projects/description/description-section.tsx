@@ -210,6 +210,7 @@ export function DescriptionSection({ project }: Props) {
           onModelChange={(model) => setChoice({ ...choice, model })}
           onPrepareEdit={() => void loadEditor()}
           onWrite={write}
+          path={data.path}
           project={plain}
         />
       )}
