@@ -1,7 +1,9 @@
+import { Kbd } from "@repo/ui/components/kbd"
 import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { useId } from "react"
 
 import { usePreferences } from "@/lib/chat/preferences"
+import { modifierKey } from "@/lib/platform"
 
 const options = [
   {
@@ -62,6 +64,10 @@ export function GeneralPage() {
           </div>
         ))}
       </RadioGroup>
+      <p className="text-muted-foreground">
+        Send with <Kbd>{modifierKey}↵</Kbd> to{" "}
+        {followUps === "steer" ? "queue" : "steer with"} one message instead.
+      </p>
     </section>
   )
 }

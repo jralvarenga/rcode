@@ -41,8 +41,18 @@ afterAll(() => {
     else Reflect.deleteProperty(globalThis, name)
   }
 })
-const { restore, resumeWork, sendPrompt, steer, stop, undoTurn, useChatStore } =
-  await import("@/lib/chat/store")
+const {
+  editQueued,
+  finishQueued,
+  restore,
+  resumeWork,
+  sendPrompt,
+  steer,
+  stop,
+  undoTurn,
+  useChatStore,
+  videoNote,
+} = await import("@/lib/chat/store")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
 const { markChatRead } = await import("@/lib/chat/organize")
@@ -69,10 +79,11 @@ function prompt(id: string, model = claude): Prompt {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+/** What was sent, without the note every new agent gets about videos. */
 const sent = () =>
   calls
     .filter(({ command }) => command === "send_turn")
-    .map(({ args }) => String(args.text))
+    .map(({ args }) => String(args.text).replace(`${videoNote}\n\n`, ""))
 const getChat = () => useChatStore.getState().chats[chat]
 
 /** Its own for each test, since connections outlive the store. */
@@ -266,6 +277,72 @@ test("a message held back by a failure doesn't stop the next one", async () => {
   expect(sent()).toEqual(["one", "next", "held"])
 })
 
+test("the other send queues a message while steering is the default", async () => {
+  usePreferences.setState({ followUps: "steer" })
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report({ type: "turnStarted" })
+  sendPrompt(chat, undefined, prompt("later"), "queue")
+  expect(calls.some(({ command }) => command === "interrupt_turn")).toBe(false)
+  expect(getChat()?.queue.map(({ id }) => id)).toEqual(["later"])
+  await report(end("completed"))
+  expect(sent()).toEqual(["one", "later"])
+})
+
+test("the other send steers while queueing is the default", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report({ type: "turnStarted" })
+  sendPrompt(chat, undefined, prompt("now"), "steer")
+  expect(calls.at(-1)?.command).toBe("interrupt_turn")
+  await report(end("interrupted"))
+  expect(sent().at(-1)).toEndWith("now")
+})
+
+test("a follow-up being edited waits, then goes with its new text", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report({ type: "turnStarted" })
+  sendPrompt(chat, undefined, prompt("draft"))
+  editQueued("draft")
+  await report(end("completed"))
+  expect(sent()).toEqual(["one"])
+  expect(getChat()?.queue.map(({ id }) => id)).toEqual(["draft"])
+
+  finishQueued(chat, "draft", "edited")
+  await settle()
+  expect(sent()).toEqual(["one", "edited"])
+  expect(getChat()?.queue).toEqual([])
+})
+
+test("a canceled edit sends the follow-up as it was", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report({ type: "turnStarted" })
+  sendPrompt(chat, undefined, prompt("draft"))
+  editQueued("draft")
+  await report(end("completed"))
+  finishQueued(chat, "draft")
+  await settle()
+  expect(sent()).toEqual(["one", "draft"])
+})
+
+test("a steering follow-up waits for its edit before stopping the agent", async () => {
+  const stops = () =>
+    calls.filter(({ command }) => command === "interrupt_turn").length
+  usePreferences.setState({ followUps: "steer" })
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  sendPrompt(chat, undefined, prompt("two"))
+  editQueued("two")
+  await report({ type: "turnStarted" })
+  expect(stops()).toBe(0)
+  finishQueued(chat, "two", "two, changed")
+  expect(stops()).toBe(1)
+  await report(end("interrupted"))
+  expect(sent().at(-1)).toEndWith("two, changed")
+})
+
 test("restoring drops what came after and starts over from what is left", async () => {
   sendPrompt(chat, undefined, prompt("first"))
   await settle()
@@ -369,6 +446,20 @@ test("an agent can work in all of its project's folders", async () => {
   expect(sent().at(-1)).toMatch(/: \/api, \/docs\]\n\nthree$/)
   await report(end("completed"))
   useProjectStore.setState({ projects: [] })
+})
+
+test("a new agent is told once how to show a video", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report(end("completed"))
+  sendPrompt(chat, undefined, prompt("two"))
+  await settle()
+  await report(end("completed"))
+  const texts = calls
+    .filter(({ command }) => command === "send_turn")
+    .map(({ args }) => String(args.text))
+  expect(texts.filter((text) => text.includes(videoNote))).toHaveLength(1)
+  expect(texts.at(-1)).toBe("two")
 })
 
 test("an agent is pointed to its project's description once", async () => {

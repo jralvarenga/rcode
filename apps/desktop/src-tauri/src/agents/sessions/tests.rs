@@ -1258,3 +1258,37 @@ fn codex_may_write_in_every_folder_only_when_it_may_edit() {
     );
     assert_eq!(policy(Access::Ask), json!({"type": "readOnly"}));
 }
+
+#[test]
+fn videos_are_found_by_path_or_address_and_nothing_else() {
+    let root = std::env::temp_dir().join(format!("rcode-videos-{}", std::process::id()));
+    let folder = root.join("project");
+    fs::create_dir_all(folder.join("out")).unwrap();
+    fs::write(folder.join("out/demo clip.mp4"), b"video").unwrap();
+    fs::write(folder.join("notes.txt"), b"text").unwrap();
+    fs::write(root.join("outside.MOV"), b"video").unwrap();
+    let folders = [folder.canonicalize().unwrap()];
+    let clip = folders[0].join("out/demo clip.mp4");
+
+    assert_eq!(find_video(&folders, "out/demo clip.mp4"), Ok(clip.clone()));
+    assert_eq!(find_video(&folders, &clip.to_string_lossy()), Ok(clip.clone()));
+    let address = format!("file://{}", clip.to_string_lossy().replace(' ', "%20"));
+    assert_eq!(find_video(&folders, &address), Ok(clip.clone()));
+    assert_eq!(find_video(&folders, &format!("{address}?t=3#start")), Ok(clip.clone()));
+    assert_eq!(find_video(&folders, "out/demo clip.mp4#t=0.5"), Ok(clip));
+    // A video the agent saved elsewhere on this computer, such as a temporary folder.
+    let outside = root.join("outside.MOV").canonicalize().unwrap();
+    assert_eq!(find_video(&folders, &outside.to_string_lossy()), Ok(outside));
+
+    assert_eq!(find_video(&folders, "notes.txt"), Err("notes.txt isn't a video.".into()));
+    assert_eq!(
+        find_video(&folders, "missing.webm"),
+        Err("missing.webm isn't there anymore.".into())
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(folder.join("notes.txt"), folder.join("fake.mp4")).unwrap();
+        assert!(find_video(&folders, &folder.join("fake.mp4").to_string_lossy()).is_err());
+    }
+    fs::remove_dir_all(root).unwrap();
+}

@@ -5,6 +5,13 @@ import type { ChatModel } from "@/models/chat"
 
 const MAX_FOLDERS = 20
 
+export type FollowUps = "steer" | "queue"
+
+/** The follow-up behavior ⌘↵ gives, the one not chosen in Settings. */
+export function otherFollowUp(followUps: FollowUps): FollowUps {
+  return followUps === "steer" ? "queue" : "steer"
+}
+
 type Preferences = {
   /** Folders opened before, the latest first. */
   folders: string[]
@@ -13,7 +20,7 @@ type Preferences = {
   /** Whether new chats let agents edit. Full access is never remembered. */
   access: "ask" | "edits"
   /** What a message does while the agent works: stop it, or wait for it. */
-  followUps: "steer" | "queue"
+  followUps: FollowUps
   /** The configured starting model and effort for new chats. */
   newChatDefault?: { model: ChatModel; effort?: string }
   setNewChatDefault: (choice: Preferences["newChatDefault"]) => void

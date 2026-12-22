@@ -94,6 +94,8 @@ const unread = new Set<string>()
 const steering = new Set<string>()
 /** The reply each chat's last steering stopped, so none is stopped twice. */
 const steered = new Map<string, string>()
+/** Follow-ups being edited, which wait until the edit ends. */
+const editing = new Set<string>()
 const pending = new Map<string, SessionEvent[]>()
 let frame: { cancel: () => void } | undefined
 
@@ -295,17 +297,18 @@ export function warmUp(
 
 /**
  * Sends a message. While the agent works, it stops the agent first or waits
- * for it to finish, whichever is chosen in Settings.
+ * for it to finish: whichever is chosen in Settings, unless `followUp` says.
  */
 export function sendPrompt(
   chatId: string,
   folder: string | undefined,
-  prompt: Prompt
+  prompt: Prompt,
+  followUp = usePreferences.getState().followUps
 ): void {
   const chat = getChat(chatId)
   if (isRunning(chat)) {
     update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
-    if (usePreferences.getState().followUps === "steer") {
+    if (followUp === "steer") {
       steering.add(prompt.id)
       steerNext(chatId)
     }
@@ -454,6 +457,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]"
     )
   }
+  // An agent that goes on with its own conversation was told already.
+  if (!informed) notes.push(videoNote)
   if (description && !connection.knowsProject) {
     notes.push(
       `[This project is described in ${description}. Read it for context before you start.]`
@@ -470,12 +475,16 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   )
 }
 
+/** Tells a new agent how a video it made shows in the chat. */
+export const videoNote =
+  "[To show me a video, put it in your reply as a Markdown image with its absolute path, such as ![Demo](/path/to/demo.mp4). It plays in the chat.]"
+
 /** Sends the next held message, unless the last one went wrong. */
 function sendNext(chatId: string): void {
   const chat = getChat(chatId)
   if (!chat || isRunning(chat) || chat.turns.at(-1)?.status === "failed") return
   const next = chat.queue[0]
-  if (next) sendQueued(chatId, next.id)
+  if (next && !editing.has(next.id)) sendQueued(chatId, next.id)
 }
 
 export function sendQueued(chatId: string, promptId: string): void {
@@ -490,8 +499,36 @@ export function sendQueued(chatId: string, promptId: string): void {
   start(chatId, prompt)
 }
 
+/** Holds a follow-up while it's edited, so it isn't sent half changed. */
+export function editQueued(promptId: string): void {
+  editing.add(promptId)
+}
+
+/**
+ * Ends the edit of a follow-up, with its new text unless it was canceled, and
+ * sends it if its turn came meanwhile.
+ */
+export function finishQueued(
+  chatId: string,
+  promptId: string,
+  text?: string
+): void {
+  editing.delete(promptId)
+  if (text !== undefined) {
+    update(chatId, (chat) => ({
+      ...chat,
+      queue: chat.queue.map((prompt) =>
+        prompt.id === promptId ? { ...prompt, text } : prompt
+      ),
+    }))
+  }
+  if (steering.has(promptId)) steerNext(chatId)
+  sendNext(chatId)
+}
+
 export function removeQueued(chatId: string, promptId: string): void {
   steering.delete(promptId)
+  editing.delete(promptId)
   update(chatId, (chat) => {
     const removed = chat.queue.find(({ id }) => id === promptId)
     removed?.attachments.forEach(discardAttachment)
@@ -592,7 +629,9 @@ function steerNext(chatId: string): void {
   const turn = chat?.turns.at(-1)
   if (turn?.status !== "running" || unread.has(turn.id)) return
   if (steered.get(chatId) === turn.id) return
-  const next = chat?.queue.find(({ id }) => steering.has(id))
+  const next = chat?.queue.find(
+    ({ id }) => steering.has(id) && !editing.has(id)
+  )
   if (!next) return
   steered.set(chatId, turn.id)
   update(chatId, (chat) => ({

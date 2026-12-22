@@ -348,6 +348,81 @@ pub async fn find_file(
         .map_err(|_| "The file couldn't be looked up. Try again.".to_owned())
 }
 
+/// The kinds of video a reply can show, which the webview can play.
+const VIDEO_EXTENSIONS: [&str; 5] = ["mp4", "m4v", "mov", "webm", "ogv"];
+
+/// Finds a video a reply shows and lets the webview stream that one file
+/// through the asset protocol, whose scope starts empty. It is read from this
+/// computer, so showing it sends nothing anywhere.
+#[tauri::command]
+pub async fn video_file(
+    app: AppHandle,
+    chat_id: String,
+    folder: Option<String>,
+    other_folders: Vec<String>,
+    path: String,
+) -> Result<PathBuf, String> {
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    let found = tauri::async_runtime::spawn_blocking(move || find_video(&folders, &path))
+        .await
+        .map_err(|_| "The video couldn't be looked up. Try again.".to_owned())??;
+    app.asset_protocol_scope()
+        .allow_file(&found)
+        .map_err(|error| format!("The video couldn't be opened. {error}"))?;
+    Ok(found)
+}
+
+fn is_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| {
+            VIDEO_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        })
+}
+
+/// A video by its absolute path, its `file://` address, or a path in the
+/// chat's folders. A link that leads to something else isn't one.
+fn find_video(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
+    // An address's query and fragment aren't part of the file. A path keeps
+    // them when the file's own name has `?` or `#` in it.
+    let without_suffix = |text: &str| text.split(['?', '#']).next().unwrap_or(text).to_owned();
+    let path = match path.strip_prefix("file://") {
+        Some(rest) => {
+            let rest = without_suffix(rest.strip_prefix("localhost").unwrap_or(rest));
+            let decoded = percent_decode(&rest)
+                .ok_or_else(|| "The video's address can't be read.".to_owned())?;
+            windows_drive(decoded)
+        }
+        None if is_video(Path::new(path)) => path.to_owned(),
+        None => without_suffix(path),
+    };
+    let name = Path::new(&path)
+        .file_name()
+        .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+    if !is_video(Path::new(&path)) {
+        return Err(format!("{name} isn't a video."));
+    }
+    let found = if Path::new(&path).is_absolute() {
+        Path::new(&path).canonicalize().ok().filter(|found| found.is_file())
+    } else {
+        find(folders, &path)
+    };
+    found
+        .filter(|found| is_video(found))
+        .ok_or_else(|| format!("{name} isn't there anymore."))
+}
+
+/// `file:///C:/clip.mp4` names `C:/clip.mp4` on Windows, not `/C:/clip.mp4`.
+fn windows_drive(path: String) -> String {
+    let bytes = path.as_bytes();
+    let is_drive = cfg!(windows)
+        && bytes.len() > 2
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':';
+    if is_drive { path[1..].to_owned() } else { path }
+}
+
 /// Agents often shorten a path to its end, such as only the file's name.
 fn find(folders: &[PathBuf], path: &str) -> Option<PathBuf> {
     let canonical_file = |full: PathBuf| {
