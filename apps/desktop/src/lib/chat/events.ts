@@ -1,0 +1,209 @@
+import type { SessionEvent } from "@/models/agents/session"
+import type {
+  ChatModel,
+  ChatTurn,
+  Conversation,
+  ReplyPart,
+} from "@/models/chat"
+
+/**
+ * Adds what an agent reported to a conversation. Only what changed gets a new
+ * object, so everything else skips rendering.
+ */
+export function applyEvents(
+  chat: Conversation,
+  events: readonly SessionEvent[],
+  now: number
+): Conversation {
+  return events.reduce((next, event) => applyEvent(next, event, now), chat)
+}
+
+function applyEvent(
+  chat: Conversation,
+  event: SessionEvent,
+  now: number
+): Conversation {
+  switch (event.type) {
+    case "ready":
+    case "forgotten":
+      return chat
+    case "turnStarted": {
+      const last = chat.turns.at(-1)
+      if (!last || last.status === "running") return chat
+      return {
+        ...chat,
+        turns: [...chat.turns, startTurn(last.model, now)],
+      }
+    }
+    case "text":
+    case "thinking":
+      return updateParts(chat, (parts) => {
+        const index = findPart(parts, event.type, event.id)
+        const part = parts[index]
+        if (part?.type === event.type) {
+          return replace(parts, index, {
+            ...part,
+            text: part.text + event.delta,
+          })
+        }
+        return [
+          ...settle(parts, now),
+          { type: event.type, id: event.id, text: event.delta, startedAt: now },
+        ]
+      })
+    case "tool":
+      return updateParts(chat, (parts) => {
+        const { tool } = event
+        const index = findPart(parts, "tool", tool.id)
+        const part = parts[index]
+        const endedAt = tool.status === "running" ? undefined : now
+        if (part?.type === "tool") {
+          // Streamed output stays when the final report leaves it out.
+          const output = tool.output ?? part.tool.output
+          return replace(parts, index, {
+            ...part,
+            tool: { ...tool, output },
+            endedAt: part.endedAt ?? endedAt,
+          })
+        }
+        return [
+          ...settle(parts, now),
+          { type: "tool", id: tool.id, tool, startedAt: now, endedAt },
+        ]
+      })
+    case "toolOutput":
+      return updateParts(chat, (parts) => {
+        const index = findPart(parts, "tool", event.id)
+        const part = parts[index]
+        if (part?.type !== "tool") return parts
+        const output = (part.tool.output ?? "") + event.delta
+        return replace(parts, index, {
+          ...part,
+          tool: { ...part.tool, output },
+        })
+      })
+    case "plan":
+      return updateParts(chat, (parts) => {
+        const index = parts.findIndex(({ type }) => type === "plan")
+        const part = parts[index]
+        if (part?.type === "plan") {
+          return replace(parts, index, { ...part, steps: event.steps })
+        }
+        return [
+          ...settle(parts, now),
+          { type: "plan", id: "plan", steps: event.steps, startedAt: now },
+        ]
+      })
+    case "notice":
+      return updateParts(chat, (parts) => [
+        ...settle(parts, now),
+        {
+          type: "notice",
+          id: `notice-${parts.length}`,
+          text: event.message,
+          startedAt: now,
+        },
+      ])
+    case "permission":
+      return {
+        ...chat,
+        requests: [...chat.requests, { type: "permission", ...event.request }],
+      }
+    case "question":
+      return { ...chat, requests: [...chat.requests, event] }
+    case "requestClosed":
+      return {
+        ...chat,
+        requests: chat.requests.filter(({ id }) => id !== event.id),
+      }
+    case "context": {
+      const { usedTokens, maxTokens, segments } = event
+      return { ...chat, context: { usedTokens, maxTokens, segments } }
+    }
+    case "changes": {
+      const turn = chat.turns.at(-1)
+      if (turn?.status !== "running") return chat
+      const changed = { ...turn, changes: event.diffs }
+      return { ...chat, turns: [...chat.turns.slice(0, -1), changed] }
+    }
+    case "turnEnded":
+      return endTurn(chat, event.outcome, event.message ?? undefined, now)
+  }
+}
+
+export function startTurn(
+  model: ChatModel,
+  now: number,
+  prompt?: ChatTurn["prompt"]
+): ChatTurn {
+  return {
+    id: prompt?.id ?? crypto.randomUUID(),
+    prompt,
+    model,
+    parts: [],
+    status: "running",
+    startedAt: now,
+  }
+}
+
+/** Closes the running turn, along with anything still open in it. */
+export function endTurn(
+  chat: Conversation,
+  status: Exclude<ChatTurn["status"], "running">,
+  error: string | undefined,
+  now: number
+): Conversation {
+  const turn = chat.turns.at(-1)
+  if (turn?.status !== "running") return chat
+  const parts = settle(turn.parts, now).map((part): ReplyPart => {
+    if (part.type !== "tool" || part.tool.status !== "running") return part
+    const tool = {
+      ...part.tool,
+      status: status === "completed" ? ("done" as const) : ("failed" as const),
+    }
+    return { ...part, tool, endedAt: now }
+  })
+  const ended: ChatTurn = { ...turn, parts, status, error, endedAt: now }
+  return {
+    ...chat,
+    turns: [...chat.turns.slice(0, -1), ended],
+    requests: [],
+    updatedAt: new Date(now),
+  }
+}
+
+function updateParts(
+  chat: Conversation,
+  update: (parts: ReplyPart[]) => ReplyPart[]
+): Conversation {
+  const turn = chat.turns.at(-1)
+  if (turn?.status !== "running") return chat
+  const parts = update(turn.parts)
+  if (parts === turn.parts) return chat
+  return { ...chat, turns: [...chat.turns.slice(0, -1), { ...turn, parts }] }
+}
+
+/** Ends the thought or text in progress, since the agent moved on. */
+function settle(parts: ReplyPart[], now: number): ReplyPart[] {
+  const last = parts.at(-1)
+  if (!last || last.endedAt || last.type === "tool") return parts
+  return replace(parts, parts.length - 1, { ...last, endedAt: now })
+}
+
+function findPart(
+  parts: readonly ReplyPart[],
+  type: ReplyPart["type"],
+  id: string
+): number {
+  return parts.findLastIndex((part) => part.type === type && part.id === id)
+}
+
+function replace(
+  parts: readonly ReplyPart[],
+  index: number,
+  part: ReplyPart
+): ReplyPart[] {
+  const next = [...parts]
+  next[index] = part
+  return next
+}

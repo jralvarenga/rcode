@@ -1,0 +1,306 @@
+//! Reads who is signed in to each host's CLI.
+use super::{Account, Auth, HostId, HostStatus, github, run};
+use crate::cli::{environment::Environment, process::Capture};
+use serde_json::Value;
+use std::{path::Path, thread};
+
+pub(super) fn read(id: HostId, env: &Environment) -> HostStatus {
+    let host = id.definition();
+    let mut status = HostStatus {
+        id,
+        installed: false,
+        path: None,
+        version: None,
+        auth: Auth::Unknown,
+        accounts: Vec::new(),
+        install_command: host.install.to_owned(),
+        sign_in_command: host.sign_in_command(),
+        message: None,
+    };
+    let Some(path) = env.resolve(host.binary) else {
+        if env.shell_failed {
+            status.message = Some(
+                "rcode couldn't read your login shell, so it may have missed an installed CLI."
+                    .into(),
+            );
+        }
+        return status;
+    };
+    status.installed = true;
+    status.path = Some(path.to_string_lossy().into_owned());
+
+    let (version, found) = thread::scope(|scope| {
+        let version = scope.spawn(|| {
+            run(env, &path, &["--version"]).and_then(|output| parse_version(&output.combined()))
+        });
+        let found = match id {
+            HostId::Github => read_github(env, &path),
+            HostId::Origin => run(env, &path, &["auth", "status"])
+                .and_then(|output| parse_origin(&output.combined())),
+            HostId::Gitlab => read_gitlab(env, &path),
+            HostId::Bitbucket => run(env, &path, &["auth", "status", "--json"])
+                .and_then(|output| parse_bitbucket(&output.text())),
+        };
+        (version.join().ok().flatten(), found)
+    });
+    status.version = version;
+    match found {
+        Some(accounts) => {
+            status.auth = if accounts.is_empty() {
+                Auth::SignedOut
+            } else {
+                Auth::SignedIn
+            };
+            status.accounts = accounts;
+        }
+        None => {
+            status.message = Some(format!(
+                "{} didn't say who is signed in. Refresh to check again.",
+                host.binary
+            ));
+        }
+    }
+    status
+}
+
+/// The first word that looks like a version, such as `2.103.2`.
+fn parse_version(text: &str) -> Option<String> {
+    text.split_whitespace()
+        .map(|word| word.trim_start_matches('v').trim_end_matches(','))
+        .find(|word| word.contains('.') && word.starts_with(|c: char| c.is_ascii_digit()))
+        .map(str::to_owned)
+}
+
+fn read_github(env: &Environment, path: &Path) -> Option<Vec<Account>> {
+    let hostname = ["auth", "status", "--hostname", github::HOSTNAME];
+    let (output, profile) = thread::scope(|scope| {
+        let profile = scope.spawn(|| {
+            run(env, path, &["api", "user", "--hostname", github::HOSTNAME])
+                .filter(Capture::success)
+                .and_then(|output| github::parse_profile(&output.text()))
+        });
+        let output = run(env, path, &[&hostname[..], &["--json", "hosts"]].concat());
+        (output, profile.join().ok().flatten())
+    });
+    let mut accounts = match github::parse_json(&output?.text()) {
+        Some(accounts) => accounts,
+        None => github::parse_text(&run(env, path, &hostname)?.combined())?,
+    };
+    if let Some(profile) = profile {
+        github::add_profile(&mut accounts, profile);
+    }
+    Some(accounts)
+}
+
+fn read_gitlab(env: &Environment, path: &Path) -> Option<Vec<Account>> {
+    let output = run(env, path, &["auth", "status", "--all", "--output", "json"])?;
+    parse_gitlab(&output.text(), &output.combined()).or_else(|| {
+        // Versions without JSON.
+        let text = run(env, path, &["auth", "status", "--all"])?.combined();
+        parse_gitlab("", &text)
+    })
+}
+
+/// `glab` keeps one account per instance.
+fn parse_gitlab(json: &str, text: &str) -> Option<Vec<Account>> {
+    if text.contains("no GitLab instances have been authenticated")
+        || text.contains("No GitLab instances have been authenticated")
+    {
+        return Some(Vec::new());
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(json) {
+        return Some(
+            value["hosts"]
+                .as_array()?
+                .iter()
+                // Instances from the default configuration, without a sign-in.
+                .filter(|host| host["token_source"] != "none")
+                .filter_map(|host| {
+                    let hostname = host["host"].as_str()?;
+                    let failed = host["state"].as_str() != Some("success");
+                    Some(gitlab_account(hostname, host["user"].as_str(), failed))
+                })
+                .collect(),
+        );
+    }
+    let accounts: Vec<Account> = text
+        .lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once("Logged in to ")?;
+            let mut words = rest.split_whitespace();
+            let hostname = words.next()?;
+            (words.next()? == "as").then_some(())?;
+            Some(gitlab_account(hostname, words.next(), false))
+        })
+        .collect();
+    (!accounts.is_empty()).then_some(accounts)
+}
+
+fn gitlab_account(hostname: &str, user: Option<&str>, failed: bool) -> Account {
+    Account {
+        key: hostname.to_owned(),
+        login: user.map(str::to_owned),
+        hostname: hostname.to_owned(),
+        active: true,
+        error: failed.then(|| {
+            format!(
+                "It refused the sign-in or didn't answer. Run glab auth login --hostname {hostname} to sign in again."
+            )
+        }),
+        ..Account::default()
+    }
+}
+
+/// `origin` has one account, printed as `Label: value` lines.
+fn parse_origin(text: &str) -> Option<Vec<Account>> {
+    if text.contains("Not logged in") {
+        return Some(Vec::new());
+    }
+    let field = |label: &str| {
+        text.lines()
+            .find_map(|line| line.trim().strip_prefix(label)?.strip_prefix(':'))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    field("Auth method").or_else(|| field("Account"))?;
+    Some(vec![Account {
+        key: "origin".into(),
+        login: field("Account").map(str::to_owned),
+        hostname: "origin.cursor.com".into(),
+        active: true,
+        error: (field("Token") == Some("expired"))
+            .then(|| "Its sign-in expired. Sign in again.".to_owned()),
+        ..Account::default()
+    }])
+}
+
+/// `bkt` keeps one account per host, or more under aliases.
+fn parse_bitbucket(json: &str) -> Option<Vec<Account>> {
+    let value: Value = serde_json::from_str(json).ok()?;
+    value["hosts"]
+        .as_array()?
+        .iter()
+        .map(|host| {
+            let key = host["key"].as_str()?;
+            let url = host["base_url"].as_str().unwrap_or_default();
+            let hostname = tauri::Url::parse(url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| key.to_owned());
+            // `refresh` only shows up on an expired sign-in, and says whether
+            // bkt can renew it.
+            let expired = host["refresh"]
+                .as_str()
+                .is_some_and(|refresh| refresh != "available");
+            Some(Account {
+                key: key.to_owned(),
+                login: host["username"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned),
+                hostname: hostname
+                    .strip_prefix("api.")
+                    .unwrap_or(&hostname)
+                    .to_owned(),
+                active: true,
+                error: expired.then(|| "Its sign-in expired. Sign in again.".to_owned()),
+                ..Account::default()
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        for (text, expected) in [
+            (
+                "gh version 2.103.2 (2026-10-23)\nhttps://github.com/cli/cli",
+                "2.103.2",
+            ),
+            ("2026.08.24-21-50-47-ef4ede3", "2026.08.24-21-50-47-ef4ede3"),
+            ("glab 1.80.0 (abc)", "1.80.0"),
+            ("bkt version v0.43.1", "0.43.1"),
+        ] {
+            assert_eq!(parse_version(text).as_deref(), Some(expected));
+        }
+        assert_eq!(parse_version("no version"), None);
+    }
+
+    #[test]
+    fn origin_signed_in_expired_and_out() {
+        let text = "Account:     me@example.com\nAuth method: login\nEndpoint:    https://origin.cursor.com\nToken:       valid\n";
+        let accounts = parse_origin(text).unwrap();
+        assert_eq!(accounts[0].login.as_deref(), Some("me@example.com"));
+        assert_eq!(accounts[0].error, None);
+
+        let accounts = parse_origin("Auth method: login\nToken:       expired\n").unwrap();
+        assert_eq!(accounts[0].login, None);
+        assert!(accounts[0].error.is_some());
+
+        let out = "Not logged in. Run `origin auth login` to sign in.\n";
+        assert_eq!(parse_origin(out).unwrap(), []);
+        assert!(parse_origin("fetch failed").is_none());
+    }
+
+    #[test]
+    fn gitlab_json_text_and_signed_out() {
+        let json = r#"{"hosts":[
+            {"host":"gitlab.com","state":"success","user":"octo","token_source":"keyring"},
+            {"host":"git.example.com","state":"error","error":"401","token_source":"keyring"},
+            {"host":"unused.example","state":"error","token_source":"none"}
+        ]}"#;
+        let accounts = parse_gitlab(json, json).unwrap();
+        assert_eq!(accounts.len(), 2);
+        assert_eq!(accounts[0].login.as_deref(), Some("octo"));
+        assert_eq!(accounts[1].key, "git.example.com");
+        assert!(accounts[1].error.is_some());
+
+        let text = "gitlab.com\n  ✓ Logged in to gitlab.com as octo (keyring)\n";
+        assert_eq!(parse_gitlab("", text).unwrap()[0].hostname, "gitlab.com");
+        let out = "no GitLab instances have been authenticated with glab; run `glab auth login`";
+        assert_eq!(parse_gitlab("", out).unwrap(), []);
+        assert!(parse_gitlab("", "unknown flag: --output").is_none());
+    }
+
+    #[test]
+    fn bitbucket_accounts_and_signed_out() {
+        let json = r#"{"hosts":[
+            {"key":"api.bitbucket.org","kind":"cloud","base_url":"https://api.bitbucket.org/2.0","username":"octo","auth_method":"oauth","token_source":"keyring","expires":"expired","refresh":"available"},
+            {"key":"team-b","kind":"cloud","base_url":"https://api.bitbucket.org/2.0","auth_method":"oauth","token_source":"keyring","expires":"expired","refresh":"unavailable; no client"}
+        ],"contexts":[]}"#;
+        let accounts = parse_bitbucket(json).unwrap();
+        assert_eq!(accounts[0].hostname, "bitbucket.org");
+        assert_eq!(accounts[0].error, None);
+        assert_eq!(accounts[1].key, "team-b");
+        assert_eq!(accounts[1].login, None);
+        assert!(accounts[1].error.is_some());
+        assert_eq!(
+            parse_bitbucket(r#"{"hosts":[],"contexts":[]}"#).unwrap(),
+            []
+        );
+        assert!(parse_bitbucket("error").is_none());
+    }
+
+    #[test]
+    #[ignore = "reads the CLIs installed on this computer"]
+    fn live_status() {
+        let env = crate::cli::environment::get(false);
+        for host in &super::super::HOSTS {
+            let status = read(host.id, &env);
+            println!(
+                "{:?}: installed={} version={:?} auth={:?} accounts={} errors={} message={:?}",
+                host.id,
+                status.installed,
+                status.version,
+                status.auth,
+                status.accounts.len(),
+                status.accounts.iter().filter(|a| a.error.is_some()).count(),
+                status.message
+            );
+        }
+    }
+}

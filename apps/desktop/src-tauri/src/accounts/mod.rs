@@ -1,0 +1,270 @@
+//! Accounts on code hosts, connected through each host's own CLI. rcode never
+//! reads their tokens (FR-AG-3): it runs the CLI's sign-in, status, switch and
+//! sign-out commands.
+mod github;
+mod status;
+pub(crate) mod tasks;
+
+use crate::cli::{
+    environment::{self, Environment},
+    process::{self, Capture},
+};
+use serde::{Deserialize, Serialize};
+use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
+pub use tasks::TaskState;
+
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HostId {
+    Github,
+    Origin,
+    Gitlab,
+    Bitbucket,
+}
+
+struct Host {
+    id: HostId,
+    binary: &'static str,
+    install: &'static str,
+    login: &'static [&'static str],
+}
+
+static HOSTS: [Host; 4] = [
+    Host {
+        id: HostId::Github,
+        binary: "gh",
+        install: "brew install gh",
+        login: &["auth", "login", "--hostname", github::HOSTNAME, "--web"],
+    },
+    Host {
+        id: HostId::Origin,
+        binary: "origin",
+        install: "curl -fsSL https://downloads.cursor.com/origin/install.sh | sh",
+        login: &["auth", "login"],
+    },
+    Host {
+        id: HostId::Gitlab,
+        binary: "glab",
+        install: "brew install glab",
+        login: &["auth", "login", "--hostname", "gitlab.com", "--web"],
+    },
+    // Atlassian's own `acli` has no Bitbucket commands, so this one is a
+    // community CLI.
+    Host {
+        id: HostId::Bitbucket,
+        binary: "bkt",
+        install: "brew install bitbucket-cli",
+        login: &[
+            "auth",
+            "login",
+            "https://bitbucket.org",
+            "--kind",
+            "cloud",
+            "--web",
+        ],
+    },
+];
+
+impl HostId {
+    fn definition(self) -> &'static Host {
+        HOSTS.iter().find(|host| host.id == self).unwrap()
+    }
+}
+
+impl Host {
+    fn sign_in_command(&self) -> String {
+        [&[self.binary], self.login].concat().join(" ")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Auth {
+    SignedIn,
+    SignedOut,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Account {
+    /// What the CLI calls this account when signing out of it.
+    key: String,
+    login: Option<String>,
+    name: Option<String>,
+    avatar_url: Option<String>,
+    /// The instance it belongs to, such as `gitlab.com`.
+    hostname: String,
+    /// The account the CLI uses.
+    active: bool,
+    /// Why the account can't be used right now.
+    error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostStatus {
+    id: HostId,
+    installed: bool,
+    path: Option<String>,
+    version: Option<String>,
+    auth: Auth,
+    accounts: Vec<Account>,
+    install_command: String,
+    sign_in_command: String,
+    message: Option<String>,
+}
+
+fn run(env: &Environment, path: &Path, args: &[&str]) -> Option<Capture> {
+    let mut command = env.command(path);
+    command
+        .args(args)
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1");
+    process::run(
+        command,
+        TIMEOUT,
+        &AtomicBool::new(false),
+        None,
+        |_, _, _| false,
+    )
+    .filter(|output| output.status.is_some())
+}
+
+#[tauri::command]
+pub async fn account_status(id: HostId, refresh_env: bool) -> Result<HostStatus, String> {
+    blocking(move || Ok(status::read(id, &environment::get(refresh_env)))).await
+}
+
+/// Makes another signed-in account the one the CLI uses.
+#[tauri::command]
+pub async fn switch_account(id: HostId, key: String) -> Result<HostStatus, String> {
+    blocking(move || change(id, &key, Change::Switch, &environment::get(false))).await
+}
+
+/// Signs the CLI out of an account on this computer.
+#[tauri::command]
+pub async fn sign_out_account(id: HostId, key: String) -> Result<HostStatus, String> {
+    blocking(move || change(id, &key, Change::SignOut, &environment::get(false))).await
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| "Something went wrong. Try again.".to_owned())?
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Switch,
+    SignOut,
+}
+
+fn change_args(id: HostId, key: &str, change: Change) -> Option<Vec<&str>> {
+    Some(match (id, change) {
+        (HostId::Github, change) => {
+            let verb = match change {
+                Change::Switch => "switch",
+                Change::SignOut => "logout",
+            };
+            vec!["auth", verb, "--hostname", github::HOSTNAME, "--user", key]
+        }
+        (HostId::Origin, Change::SignOut) => vec!["auth", "logout"],
+        (HostId::Gitlab, Change::SignOut) => vec!["auth", "logout", "--hostname", key],
+        (HostId::Bitbucket, Change::SignOut) => vec!["auth", "logout", "--host", key],
+        (_, Change::Switch) => return None,
+    })
+}
+
+fn change(id: HostId, key: &str, change: Change, env: &Environment) -> Result<HostStatus, String> {
+    let host = id.definition();
+    let path = env
+        .resolve(host.binary)
+        .ok_or_else(|| format!("{} isn't installed anymore. Refresh the list.", host.binary))?;
+    // Only a name the CLI itself just listed is ever passed back to it.
+    let current = status::read(id, env);
+    let account = current
+        .accounts
+        .iter()
+        .find(|account| account.key == key && !key.starts_with('-'))
+        .ok_or("That account isn't signed in anymore. Refresh the list.")?;
+    let args = change_args(id, &account.key, change)
+        .ok_or_else(|| format!("{} can't switch accounts.", host.binary))?;
+    let output = run(env, &path, &args)
+        .ok_or_else(|| format!("{} didn't finish in time. Try again.", host.binary))?;
+    if !output.success() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        return Err(error
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map_or_else(
+                || format!("{} couldn't do that. Try again.", host.binary),
+                str::to_owned,
+            ));
+    }
+    Ok(status::read(id, env))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_github_switches_accounts() {
+        assert_eq!(
+            change_args(HostId::Github, "octocat", Change::Switch).unwrap(),
+            [
+                "auth",
+                "switch",
+                "--hostname",
+                "github.com",
+                "--user",
+                "octocat"
+            ]
+        );
+        for id in [HostId::Origin, HostId::Gitlab, HostId::Bitbucket] {
+            assert!(change_args(id, "key", Change::Switch).is_none());
+            assert!(change_args(id, "key", Change::SignOut).is_some());
+        }
+    }
+
+    /// A fake `glab` that remembers being signed out.
+    #[cfg(unix)]
+    #[test]
+    fn signs_out_only_of_accounts_the_cli_lists() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("rcode-accounts-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("glab");
+        std::fs::write(
+            &path,
+            r#"#!/bin/sh
+case "$*" in
+  "auth status --all --output json")
+    if [ -e "$(dirname "$0")/out" ]; then
+      echo 'no GitLab instances have been authenticated with glab; run `glab auth login`' >&2; exit 1
+    fi
+    echo '{"hosts":[{"host":"gitlab.com","state":"success","user":"octo"}]}' ;;
+  "auth logout --hostname gitlab.com") touch "$(dirname "$0")/out" ;;
+  *) echo 'glab 1.80.0' ;;
+esac
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let env = Environment::fixture(&root);
+
+        let sign_out = |key| change(HostId::Gitlab, key, Change::SignOut, &env);
+        assert!(sign_out("evil.example").is_err());
+        assert_eq!(status::read(HostId::Gitlab, &env).accounts.len(), 1);
+        let after = sign_out("gitlab.com").unwrap();
+        assert_eq!(after.auth, Auth::SignedOut);
+        assert!(after.accounts.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

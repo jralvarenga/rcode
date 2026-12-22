@@ -1,0 +1,136 @@
+import {
+  Brain,
+  CircleUser,
+  Cpu,
+  Keyboard,
+  type LucideIcon,
+  Palette,
+  Plug,
+  Settings2,
+  Sparkles,
+} from "lucide-react"
+
+export const settingsSectionIds = [
+  "general",
+  "accounts",
+  "appearance",
+  "keyboard",
+  "providers",
+  "models",
+  "skills",
+  "memory",
+] as const
+
+export type SettingsSectionId = (typeof settingsSectionIds)[number]
+
+export type SettingsSection = {
+  id: SettingsSectionId
+  title: string
+  description: string
+  icon: LucideIcon
+  /** Other words people search for. */
+  keywords: string
+}
+
+export type SettingsGroup = {
+  label?: string
+  sections: readonly SettingsSection[]
+}
+
+/** The Settings sidebar, group by group. */
+export const settingsGroups: readonly SettingsGroup[] = [
+  {
+    sections: [
+      {
+        id: "general",
+        title: "General",
+        description: "Startup, notifications and updates.",
+        icon: Settings2,
+        keywords: "startup notifications updates",
+      },
+      {
+        id: "accounts",
+        title: "Accounts",
+        description:
+          "Where your code lives. rcode uses each host’s own CLI, so your sign-in stays there and rcode never sees it.",
+        icon: CircleUser,
+        keywords:
+          "github gh gitlab glab bitbucket bkt cursor origin git host sign in login out switch",
+      },
+      {
+        id: "appearance",
+        title: "Appearance",
+        description: "Theme, density and the mascot.",
+        icon: Palette,
+        keywords: "theme dark light mascot",
+      },
+      {
+        id: "keyboard",
+        title: "Keyboard",
+        description: "Shortcuts for every main action.",
+        icon: Keyboard,
+        keywords: "shortcuts keys bindings",
+      },
+    ],
+  },
+  {
+    label: "Agents",
+    sections: [
+      {
+        id: "providers",
+        title: "Providers",
+        description:
+          "rcode runs the agent CLIs you already pay for. Each one keeps its own sign-in, and rcode never sees it.",
+        icon: Plug,
+        keywords:
+          "agents connect cli sign in login install chatgpt codex openai claude anthropic cursor grok xai antigravity gemini google",
+      },
+      {
+        id: "models",
+        title: "Models",
+        description: "Default model and reasoning effort for each agent.",
+        icon: Cpu,
+        keywords: "default reasoning effort",
+      },
+      {
+        id: "skills",
+        title: "Skills",
+        description: "The rstack skills installed into each agent.",
+        icon: Sparkles,
+        keywords: "rstack",
+      },
+      {
+        id: "memory",
+        title: "Memory",
+        description: "What rcode remembers between chats.",
+        icon: Brain,
+        keywords: "knowledge",
+      },
+    ],
+  },
+]
+
+/** Finds a section by id. */
+export function settingsSection(id: SettingsSectionId): SettingsSection {
+  for (const group of settingsGroups) {
+    const match = group.sections.find((section) => section.id === id)
+    if (match) return match
+  }
+  throw new Error(`Unknown settings section: ${id}`)
+}
+
+/** Keeps the groups and sections whose title or keywords have every word. */
+export function searchSettings(query: string): SettingsGroup[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return [...settingsGroups]
+
+  return settingsGroups
+    .map((group) => ({
+      ...group,
+      sections: group.sections.filter(({ title, keywords }) => {
+        const text = `${title} ${keywords}`.toLowerCase()
+        return words.every((word) => text.includes(word))
+      }),
+    }))
+    .filter((group) => group.sections.length > 0)
+}

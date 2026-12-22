@@ -45,9 +45,11 @@ export function AttachmentPreview({ attachment }: Props) {
   if (preview && "text" in preview) {
     return (
       <div className="min-w-0 space-y-2">
-        <pre className="max-h-[55svh] overflow-auto rounded-lg bg-muted p-3 font-mono text-sm">
-          {preview.text || "This file is empty."}
-        </pre>
+        <div className="overflow-hidden rounded-lg bg-muted">
+          <pre className="max-h-[55svh] scroll-fade overflow-auto p-3 font-mono text-sm">
+            {preview.text || "This file is empty."}
+          </pre>
+        </div>
         {file.size > maxPreviewBytes && (
           <p className="text-xs text-muted-foreground">
             Showing the first 200 KB.

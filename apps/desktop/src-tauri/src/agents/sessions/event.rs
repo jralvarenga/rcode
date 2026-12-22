@@ -1,0 +1,241 @@
+//! What the UI needs to know about a session, the same for every agent
+//! (FR-AG-2). Adapters translate their CLI's protocol into these.
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Event {
+    /// The CLI's own session is open. `native_id` resumes it later.
+    Ready {
+        native_id: String,
+    },
+    /// The CLI couldn't resume its conversation. The next message needs a new
+    /// session, told what was said before.
+    Forgotten,
+    TurnStarted,
+    Text {
+        id: String,
+        delta: String,
+    },
+    Thinking {
+        id: String,
+        delta: String,
+    },
+    /// A tool call, whole. A later one with the same id replaces it.
+    Tool {
+        tool: Tool,
+    },
+    ToolOutput {
+        id: String,
+        delta: String,
+    },
+    Plan {
+        steps: Vec<PlanStep>,
+    },
+    Permission {
+        request: Permission,
+    },
+    Question {
+        id: String,
+        questions: Vec<Question>,
+    },
+    /// The CLI no longer waits for an answer to this request.
+    RequestClosed {
+        id: String,
+    },
+    Context {
+        used_tokens: u64,
+        max_tokens: u64,
+        segments: Vec<Segment>,
+    },
+    Notice {
+        message: String,
+    },
+    /// Every file the turn changed, however it did, as one diff each. It comes
+    /// before the end, and is missing when that can't be told.
+    Changes {
+        diffs: Vec<super::diff::FileDiff>,
+    },
+    TurnEnded {
+        outcome: Outcome,
+        message: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Outcome {
+    Completed,
+    Interrupted,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolKind {
+    Command,
+    Edit,
+    Read,
+    Search,
+    Web,
+    Agent,
+    #[default]
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolStatus {
+    #[default]
+    Running,
+    Done,
+    Failed,
+    Declined,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tool {
+    pub id: String,
+    pub kind: ToolKind,
+    /// What it works on: a command, a path, a query or the tool's own name.
+    pub subject: String,
+    pub status: ToolStatus,
+    pub output: Option<String>,
+    pub diffs: Vec<super::diff::FileDiff>,
+    /// The subagent call this one belongs to.
+    pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    pub text: String,
+    pub status: StepStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepStatus {
+    Pending,
+    Running,
+    Done,
+}
+
+impl StepStatus {
+    /// Reads the names the CLIs use, in either case style.
+    pub fn parse(status: Option<&str>) -> Self {
+        match status {
+            Some("completed") => Self::Done,
+            Some("in_progress" | "inProgress") => Self::Running,
+            _ => Self::Pending,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Permission {
+    pub id: String,
+    pub tool_id: Option<String>,
+    pub kind: ToolKind,
+    pub subject: String,
+    pub reason: Option<String>,
+    pub diffs: Vec<super::diff::FileDiff>,
+    /// Whether the CLI can remember the answer for this session.
+    pub can_always_allow: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: String,
+    pub header: String,
+    pub text: String,
+    pub options: Vec<QuestionOption>,
+    pub multiple: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionOption {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Segment {
+    pub label: String,
+    pub tokens: u64,
+}
+
+/// How much an agent may do without asking (FR-AG-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Access {
+    #[default]
+    Ask,
+    Edits,
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub access: Access,
+}
+
+/// A file sent with a message, already saved where the agent can read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub path: String,
+    /// The type and the base64 content, for images only.
+    pub image: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    pub text: String,
+    pub attachments: Vec<Attachment>,
+    pub settings: Settings,
+}
+
+impl Turn {
+    /// The message, naming the attached files the agent has to open itself.
+    pub fn prompt(&self) -> String {
+        let files: Vec<_> = self
+            .attachments
+            .iter()
+            .filter(|file| file.image.is_none())
+            .map(|file| format!("- {}", file.path))
+            .collect();
+        if files.is_empty() {
+            return self.text.clone();
+        }
+        let files = format!("Attached files:\n{}", files.join("\n"));
+        if self.text.trim().is_empty() {
+            return files;
+        }
+        format!("{}\n\n{files}", self.text)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Answer {
+    Allow,
+    AlwaysAllow,
+    Deny,
+    /// The chosen labels or typed text, by question id.
+    Answers {
+        answers: std::collections::HashMap<String, Vec<String>>,
+    },
+}

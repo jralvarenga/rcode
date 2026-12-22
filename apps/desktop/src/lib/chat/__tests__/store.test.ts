@@ -1,0 +1,185 @@
+import { afterAll, beforeEach, expect, test } from "bun:test"
+
+import type { SessionEvent } from "@/models/agents/session"
+import type { ChatModel, Prompt } from "@/models/chat"
+
+type Call = { command: string; args: Record<string, unknown> }
+
+/** Stands in for the Rust side, the only part that isn't ours to run here. */
+const calls: Call[] = []
+const callbacks: ((message: unknown) => void)[] = []
+const stubs = {
+  isTauri: true,
+  window: globalThis,
+  requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
+  cancelAnimationFrame: clearTimeout,
+  __TAURI_INTERNALS__: {
+    transformCallback: (callback: (message: unknown) => void) =>
+      callbacks.push(callback) - 1,
+    unregisterCallback: () => undefined,
+    invoke: async (command: string, args: Record<string, unknown>) => {
+      calls.push({ command, args })
+    },
+  },
+}
+const originals = Object.keys(stubs).map(
+  (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const
+)
+Object.assign(globalThis, stubs)
+afterAll(() => {
+  for (const [name, original] of originals) {
+    if (original) Object.defineProperty(globalThis, name, original)
+    else Reflect.deleteProperty(globalThis, name)
+  }
+})
+const { restore, sendPrompt, steer, undoTurn, useChatStore } = await import(
+  "@/lib/chat/store"
+)
+
+const claude = {
+  id: "claude:m",
+  agent: "claude",
+  cliId: "m",
+  name: "Opus",
+  efforts: [],
+} as unknown as ChatModel
+const codex: ChatModel = { ...claude, id: "openai:g", agent: "openai" }
+
+function prompt(id: string, model = claude): Prompt {
+  return {
+    id,
+    text: id,
+    attachments: [],
+    model,
+    effort: undefined,
+    access: "ask",
+  }
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+const sent = () =>
+  calls
+    .filter(({ command }) => command === "send_turn")
+    .map(({ args }) => String(args.text))
+const getChat = () => useChatStore.getState().chats[chat]
+
+/** Its own for each test, since connections outlive the store. */
+let chat = ""
+
+const received = new Map<unknown, number>()
+
+/** Reports events as the session that was opened last. */
+async function report(...events: SessionEvent[]): Promise<void> {
+  const channel = calls.findLast(({ command }) => command === "open_session")
+    ?.args.events as { id: number }
+  const index = received.get(channel) ?? 0
+  received.set(channel, index + 1)
+  callbacks[channel.id]?.({ message: events, index })
+  await settle()
+}
+
+const end = (outcome: "completed" | "interrupted"): SessionEvent => ({
+  type: "turnEnded",
+  outcome,
+  message: null,
+})
+
+beforeEach(() => {
+  calls.length = 0
+  chat = crypto.randomUUID()
+  useChatStore.setState({ chats: {} })
+})
+
+test("steering to another agent stops the first and hands over its work", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  await report({ type: "text", id: "a", delta: "Half done" })
+  sendPrompt(chat, undefined, prompt("later"))
+  sendPrompt(chat, undefined, prompt("take over", codex))
+  expect(sent()).toEqual(["build it"])
+
+  steer(chat, "take over")
+  expect(calls.at(-1)?.command).toBe("interrupt_turn")
+  await report(end("interrupted"))
+
+  const text = sent()[1] ?? ""
+  expect(text).toContain("User: build it")
+  expect(text).toContain("Half done")
+  expect(text).toContain("stopped this before it was finished")
+  expect(text).toEndWith("take over")
+  expect(getChat()?.queue[0]?.id).toBe("later")
+})
+
+test("steering the same agent keeps its session", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  const opened = calls.length
+  sendPrompt(chat, undefined, prompt("two"))
+  steer(chat, "two")
+  await report(end("interrupted"))
+  expect(sent().at(-1)).toBe("two")
+  expect(
+    calls.slice(opened).some(({ command }) => command === "open_session")
+  ).toBe(false)
+})
+
+test("restoring drops what came after and starts over from what is left", async () => {
+  sendPrompt(chat, undefined, prompt("first"))
+  await settle()
+  await report(end("completed"))
+  sendPrompt(chat, undefined, prompt("second", codex))
+  await settle()
+  restore(chat, "second")
+  expect(getChat()?.turns).toHaveLength(2)
+
+  await report(end("completed"))
+  restore(chat, "second")
+  expect(getChat()?.turns.map(({ id }) => id)).toEqual(["first"])
+
+  sendPrompt(chat, undefined, prompt("third", codex))
+  await settle()
+  expect(sent().at(-1)).toContain("User: first")
+  expect(sent().at(-1)).not.toContain("second")
+})
+
+test("undoing puts the files back and tells the agent once", async () => {
+  sendPrompt(chat, "/w", prompt("edit it"))
+  await settle()
+  const diff = {
+    path: "/w/a",
+    change: "edited" as const,
+    lines: ["-a", "+b"],
+    starts: [],
+    added: 1,
+    removed: 1,
+    isBinary: false,
+  }
+  const tool = {
+    id: "t",
+    kind: "edit" as const,
+    subject: "/w/a",
+    status: "done" as const,
+    output: null,
+    diffs: [diff],
+    parentId: null,
+  }
+  await report({ type: "tool", tool })
+  await undoTurn(chat, "edit it")
+  expect(getChat()?.turns[0]?.isUndone).toBeUndefined()
+
+  await report(end("completed"))
+  await undoTurn(chat, "edit it")
+  expect(calls.at(-1)).toEqual({
+    command: "undo_changes",
+    args: { chatId: chat, folder: "/w", diffs: [diff] },
+  })
+  expect(getChat()?.turns[0]?.isUndone).toBe(true)
+
+  sendPrompt(chat, "/w", prompt("next"))
+  await settle()
+  expect(sent().at(-1)).toStartWith("[I undid file changes")
+  await report(end("completed"))
+  sendPrompt(chat, "/w", prompt("last"))
+  await settle()
+  expect(sent().at(-1)).toBe("last")
+})

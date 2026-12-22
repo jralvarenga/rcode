@@ -1,0 +1,119 @@
+import { z } from "zod"
+
+import type { Access } from "@/models/chat"
+
+const diffSchema = z.object({
+  path: z.string(),
+  /** What happened to the file as a whole. */
+  change: z.enum(["created", "edited", "deleted"]),
+  /** Lines prefixed with `+`, `-` or a space. `@@` separates distant parts. */
+  lines: z.array(z.string()),
+  /**
+   * The line of the new file each part starts at, or of the old one when it was
+   * deleted. Empty when it isn't known.
+   */
+  starts: z.array(z.number()),
+  added: z.number(),
+  removed: z.number(),
+  /** Whether it isn't text, so it has no lines. */
+  isBinary: z.boolean(),
+})
+
+const toolKindSchema = z.enum([
+  "command",
+  "edit",
+  "read",
+  "search",
+  "web",
+  "agent",
+  "other",
+])
+
+const toolSchema = z.object({
+  id: z.string(),
+  kind: toolKindSchema,
+  subject: z.string(),
+  status: z.enum(["running", "done", "failed", "declined"]),
+  output: z.string().nullable(),
+  diffs: z.array(diffSchema),
+  parentId: z.string().nullable(),
+})
+
+const planStepSchema = z.object({
+  text: z.string(),
+  status: z.enum(["pending", "running", "done"]),
+})
+
+const permissionSchema = z.object({
+  id: z.string(),
+  toolId: z.string().nullable(),
+  kind: toolKindSchema,
+  subject: z.string(),
+  reason: z.string().nullable(),
+  diffs: z.array(diffSchema),
+  canAlwaysAllow: z.boolean(),
+})
+
+const questionSchema = z.object({
+  id: z.string(),
+  header: z.string(),
+  text: z.string(),
+  options: z.array(z.object({ label: z.string(), description: z.string() })),
+  multiple: z.boolean(),
+})
+
+/** What an agent session reports, the same for every provider (FR-AG-2). */
+export const sessionEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("ready"), nativeId: z.string() }),
+  z.object({ type: z.literal("forgotten") }),
+  z.object({ type: z.literal("turnStarted") }),
+  z.object({ type: z.literal("text"), id: z.string(), delta: z.string() }),
+  z.object({ type: z.literal("thinking"), id: z.string(), delta: z.string() }),
+  z.object({ type: z.literal("tool"), tool: toolSchema }),
+  z.object({
+    type: z.literal("toolOutput"),
+    id: z.string(),
+    delta: z.string(),
+  }),
+  z.object({ type: z.literal("plan"), steps: z.array(planStepSchema) }),
+  z.object({ type: z.literal("permission"), request: permissionSchema }),
+  z.object({
+    type: z.literal("question"),
+    id: z.string(),
+    questions: z.array(questionSchema),
+  }),
+  z.object({ type: z.literal("requestClosed"), id: z.string() }),
+  z.object({
+    type: z.literal("context"),
+    usedTokens: z.number(),
+    maxTokens: z.number(),
+    segments: z.array(z.object({ label: z.string(), tokens: z.number() })),
+  }),
+  z.object({ type: z.literal("notice"), message: z.string() }),
+  z.object({ type: z.literal("changes"), diffs: z.array(diffSchema) }),
+  z.object({
+    type: z.literal("turnEnded"),
+    outcome: z.enum(["completed", "interrupted", "failed"]),
+    message: z.string().nullable(),
+  }),
+])
+
+export type SessionEvent = z.infer<typeof sessionEventSchema>
+export type AgentTool = z.infer<typeof toolSchema>
+export type ToolKind = AgentTool["kind"]
+export type FileDiff = z.infer<typeof diffSchema>
+export type PlanStep = z.infer<typeof planStepSchema>
+export type AgentPermission = z.infer<typeof permissionSchema>
+export type AgentQuestion = z.infer<typeof questionSchema>
+
+export type SessionSettings = {
+  model: string
+  effort: string | null
+  access: Access
+}
+
+export type SessionAnswer =
+  | { type: "allow" }
+  | { type: "alwaysAllow" }
+  | { type: "deny" }
+  | { type: "answers"; answers: Record<string, string[]> }

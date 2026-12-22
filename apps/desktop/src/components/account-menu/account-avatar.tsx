@@ -2,16 +2,17 @@ import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/components/avatar"
 import { UserRound } from "lucide-react"
 import type { ComponentProps } from "react"
 
-import type { GithubAccount } from "@/lib/github"
+import { accountTitle } from "@/lib/accounts/hosts"
+import type { HostAccount } from "@/models/accounts/connection"
 
 interface Props {
-  account: GithubAccount | null
+  account: HostAccount | null
   size?: ComponentProps<typeof Avatar>["size"]
   className?: string
 }
 
 /**
- * A `gh` account's avatar, falling back to its initial, or to a neutral
+ * An account's avatar, falling back to its initial, or to a neutral
  * person icon when no account is linked.
  */
 export function AccountAvatar({ account, size = "sm", className }: Props) {
@@ -22,7 +23,7 @@ export function AccountAvatar({ account, size = "sm", className }: Props) {
       ) : null}
       <AvatarFallback>
         {account ? (
-          account.login.charAt(0).toUpperCase()
+          accountTitle(account).charAt(0).toUpperCase()
         ) : (
           <UserRound className="size-3.5" />
         )}

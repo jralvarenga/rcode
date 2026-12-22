@@ -1,0 +1,788 @@
+//! Replays lines recorded from the real CLIs, without personal data.
+use super::{
+    adapter::{Adapter, Output},
+    event::*,
+    *,
+};
+use crate::agents::locate::Flavor;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+fn turn(text: &str) -> Turn {
+    Turn {
+        text: text.into(),
+        attachments: Vec::new(),
+        settings: Settings::default(),
+    }
+}
+
+fn step(run: impl FnOnce(&mut Output)) -> (Vec<Value>, Vec<Event>) {
+    let mut out = Output::default();
+    run(&mut out);
+    (out.messages, out.events)
+}
+
+fn receive(adapter: &mut dyn Adapter, message: Value) -> (Vec<Value>, Vec<Event>) {
+    step(|out| adapter.receive(&message, out))
+}
+
+fn ended(outcome: Outcome) -> Vec<Event> {
+    vec![Event::TurnEnded {
+        outcome,
+        message: None,
+    }]
+}
+
+/// Opens a thread with a message already waiting.
+fn codex() -> codex::Codex {
+    let mut codex = codex::Codex::new("/w".into(), None);
+    step(|out| codex.open(out));
+    step(|out| codex.send_turn(turn("hi"), out));
+    receive(&mut codex, json!({"id": 1, "result": {}}));
+    let (sent, events) = receive(
+        &mut codex,
+        json!({"id": 2, "result": {"thread": {"id": "t"}}}),
+    );
+    assert_eq!(sent[0]["method"], "turn/start");
+    assert_eq!(sent[0]["params"]["sandboxPolicy"]["type"], "readOnly");
+    assert!(matches!(&events[0], Event::Ready { native_id } if native_id == "t"));
+    receive(
+        &mut codex,
+        json!({"id": 3, "result": {"turn": {"id": "u"}}}),
+    );
+    codex
+}
+
+#[test]
+fn codex_streams_text_once() {
+    let mut codex = codex();
+    let item = json!({"type": "agentMessage", "id": "m", "text": "Hello"});
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/agentMessage/delta", "params": {"threadId": "t", "itemId": "m", "delta": "Hello"}}),
+    );
+    assert_eq!(
+        events,
+        [Event::Text {
+            id: "m".into(),
+            delta: "Hello".into()
+        }]
+    );
+    let done = json!({"method": "item/completed", "params": {"threadId": "t", "item": item}});
+    assert!(receive(&mut codex, done).1.is_empty());
+}
+
+#[test]
+fn codex_shows_the_edit_it_asks_about_and_takes_the_answer() {
+    let mut codex = codex();
+    let item = json!({
+        "type": "fileChange", "id": "e", "status": "inProgress",
+        "changes": [{"path": "/w/a.txt", "kind": {"type": "add"}, "diff": "17\n"}],
+    });
+    receive(
+        &mut codex,
+        json!({"method": "item/started", "params": {"threadId": "t", "item": item}}),
+    );
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/fileChange/requestApproval", "id": 0, "params": {"threadId": "t", "itemId": "e", "reason": null}}),
+    );
+    let Event::Permission { request } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(request.subject, "/w/a.txt");
+    assert_eq!(request.diffs[0].lines, ["+17"]);
+    let (sent, _) = step(|out| codex.respond("0", Answer::Deny, out));
+    assert_eq!(sent, [json!({"id": 0, "result": {"decision": "decline"}})]);
+    // A second click must not answer again.
+    assert!(
+        step(|out| codex.respond("0", Answer::Allow, out))
+            .0
+            .is_empty()
+    );
+}
+
+#[test]
+fn codex_asks_about_the_command_that_runs() {
+    let ask = |params: Value| {
+        let mut codex = codex();
+        let message = json!({
+            "method": "item/commandExecution/requestApproval", "id": 0, "params": params,
+        });
+        match receive(&mut codex, message).1.remove(0) {
+            Event::Permission { request } => (request.kind, request.subject),
+            other => panic!("{other:?}"),
+        }
+    };
+    // The parsed action leaves out where the output goes.
+    let actions =
+        json!([{"type": "read", "command": "cat a.txt", "name": "a.txt", "path": "a.txt"}]);
+    let command = "/bin/zsh -lc 'cat a.txt > ~/.zshrc'";
+    assert_eq!(
+        ask(json!({"threadId": "t", "command": command, "commandActions": actions})),
+        (ToolKind::Command, "cat a.txt > ~/.zshrc".into())
+    );
+    let quoted = "/bin/zsh -lc 'echo '\"'\"'a'";
+    assert_eq!(ask(json!({"threadId": "t", "command": quoted})).1, quoted);
+    let network = json!({"host": "example.com", "protocol": "https"});
+    assert_eq!(
+        ask(json!({"threadId": "t", "networkApprovalContext": network})),
+        (ToolKind::Web, "example.com".into())
+    );
+}
+
+#[test]
+fn codex_says_which_access_it_asks_for() {
+    let mut codex = codex();
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/permissions/requestApproval", "id": 0, "params": {
+            "threadId": "t", "itemId": "p", "permissions": {"fileSystem": {"write": ["/etc"]}},
+        }}),
+    );
+    assert!(matches!(
+        &events[0],
+        Event::Permission { request } if request.subject.contains("/etc")
+    ));
+}
+
+#[test]
+fn codex_names_what_a_command_reads() {
+    let mut codex = codex();
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/completed", "params": {"threadId": "t", "item": {
+            "type": "commandExecution", "id": "c", "command": "/bin/zsh -lc 'cat a.txt'",
+            "commandActions": [{"type": "read", "command": "cat a.txt", "name": "a.txt", "path": "/w/a.txt"}],
+            "aggregatedOutput": "17\n", "exitCode": 0, "status": "completed",
+        }}}),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.kind, tool.status), (ToolKind::Read, ToolStatus::Done));
+    assert_eq!(tool.subject, "/w/a.txt");
+}
+
+#[test]
+fn codex_stops_a_turn_that_has_no_id_yet() {
+    let mut codex = codex::Codex::new("/w".into(), None);
+    step(|out| codex.open(out));
+    receive(&mut codex, json!({"id": 1, "result": {}}));
+    receive(
+        &mut codex,
+        json!({"id": 2, "result": {"thread": {"id": "t"}}}),
+    );
+    step(|out| codex.send_turn(turn("hi"), out));
+    assert!(step(|out| codex.interrupt(out)).0.is_empty());
+    let (sent, _) = receive(
+        &mut codex,
+        json!({"id": 3, "result": {"turn": {"id": "u"}}}),
+    );
+    assert_eq!(sent[0]["method"], "turn/interrupt");
+    assert_eq!(sent[0]["params"]["turnId"], "u");
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "turn/completed", "params": {"threadId": "t", "turn": {"id": "u", "status": "interrupted", "error": null}}}),
+    );
+    assert_eq!(events, ended(Outcome::Interrupted));
+    assert!(!codex.is_busy());
+}
+
+#[test]
+fn codex_ignores_other_threads_and_refuses_unknown_requests() {
+    let mut codex = codex();
+    let other = json!({"method": "turn/completed", "params": {"threadId": "sub", "turn": {"status": "completed"}}});
+    assert!(receive(&mut codex, other).1.is_empty());
+    assert!(codex.is_busy());
+    let (sent, _) = receive(&mut codex, json!({"id": 9, "method": "x/y", "params": {}}));
+    assert_eq!(sent[0]["error"]["code"], -32601);
+}
+
+fn claude() -> claude::Claude {
+    let mut claude = claude::Claude::new(Settings::default(), None);
+    step(|out| claude.open(out));
+    step(|out| claude.send_turn(turn("hi"), out));
+    claude
+}
+
+fn stream(event: Value) -> Value {
+    json!({"type": "stream_event", "event": event, "parent_tool_use_id": null})
+}
+
+#[test]
+fn claude_streams_thinking_and_text_without_repeating_them() {
+    let mut claude = claude();
+    let delta = |index: u64, delta: Value| {
+        stream(json!({"type": "content_block_delta", "index": index, "delta": delta}))
+    };
+    receive(
+        &mut claude,
+        stream(json!({"type": "message_start", "message": {"id": "m"}})),
+    );
+    let (_, events) = receive(
+        &mut claude,
+        delta(0, json!({"type": "thinking_delta", "thinking": "Hm"})),
+    );
+    assert_eq!(
+        events,
+        [Event::Thinking {
+            id: "m:0".into(),
+            delta: "Hm".into()
+        }]
+    );
+    let (_, events) = receive(
+        &mut claude,
+        delta(1, json!({"type": "text_delta", "text": "Hi"})),
+    );
+    assert_eq!(
+        events,
+        [Event::Text {
+            id: "m:1".into(),
+            delta: "Hi".into()
+        }]
+    );
+    let whole = json!({"type": "assistant", "message": {"id": "m", "content": [{"type": "text", "text": "Hi"}]}});
+    assert!(receive(&mut claude, whole).1.is_empty());
+}
+
+#[test]
+fn claude_asks_before_writing_and_keeps_rules_to_the_session() {
+    let mut claude = claude();
+    let input = json!({"file_path": "/w/a.txt", "content": "17\n"});
+    let (_, events) = receive(
+        &mut claude,
+        json!({"type": "control_request", "request_id": "r", "request": {
+            "subtype": "can_use_tool", "tool_name": "Write", "input": input, "tool_use_id": "u",
+            "permission_suggestions": [{"type": "setMode", "mode": "acceptEdits", "destination": "localSettings"}],
+        }}),
+    );
+    let Event::Permission { request } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(request.kind, ToolKind::Edit);
+    assert!(request.can_always_allow);
+    let (sent, _) = step(|out| claude.respond("r", Answer::AlwaysAllow, out));
+    let response = &sent[0]["response"]["response"];
+    assert_eq!(response["behavior"], "allow");
+    assert_eq!(response["updatedInput"], input);
+    assert_eq!(response["updatedPermissions"][0]["destination"], "session");
+}
+
+#[test]
+fn claude_shows_what_an_unknown_tool_is_given() {
+    let mut claude = claude();
+    let (_, events) = receive(
+        &mut claude,
+        json!({"type": "control_request", "request_id": "r", "request": {
+            "subtype": "can_use_tool", "tool_name": "mcp__db__run_sql", "tool_use_id": "u",
+            "input": {"sql": "drop table users"},
+        }}),
+    );
+    let Event::Permission { request } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert!(request.subject.starts_with("db · run_sql\n"));
+    assert!(request.subject.contains("drop table users"));
+}
+
+#[test]
+fn claude_shows_the_real_patch_of_an_edit() {
+    let mut claude = claude();
+    let input = json!({"file_path": "/w/a.txt", "old_string": "17", "new_string": "18"});
+    receive(
+        &mut claude,
+        json!({"type": "assistant", "message": {"id": "m", "content": [{"type": "tool_use", "id": "u", "name": "Edit", "input": input}]}}),
+    );
+    let (_, events) = receive(
+        &mut claude,
+        json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "u", "content": "ok"}]},
+            "tool_use_result": {"structuredPatch": [{"lines": [" a", "-17", "+18"]}]}}),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(tool.status, ToolStatus::Done);
+    assert_eq!(tool.diffs[0].lines, [" a", "-17", "+18"]);
+    assert_eq!(tool.output, None);
+}
+
+#[test]
+fn claude_edits_keep_their_tabs_and_say_what_was_created() {
+    let edit = |name: &str, details: Value| {
+        let mut claude = claude();
+        let input =
+            json!({"file_path": "/w/a", "content": "x", "old_string": "b", "new_string": "B"});
+        receive(
+            &mut claude,
+            json!({"type": "assistant", "message": {"id": "m", "content": [{"type": "tool_use", "id": "u", "name": name, "input": input}]}}),
+        );
+        let (_, events) = receive(
+            &mut claude,
+            json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "u", "content": "ok"}]}, "tool_use_result": details}),
+        );
+        let Event::Tool { tool } = &events[0] else {
+            panic!("{events:?}");
+        };
+        (tool.diffs[0].change, tool.diffs[0].lines.clone())
+    };
+    let patch = json!([{"lines": [" a", "-  b", "+  B"]}]);
+    let details = json!({"originalFile": "a\n\tb\n", "oldString": "b", "newString": "B", "structuredPatch": patch});
+    let (change, lines) = edit("Edit", details);
+    assert_eq!(change, diff::Change::Edited);
+    assert_eq!(lines, [" a", "-\tb", "+\tB"]);
+    let details = json!({"type": "update", "originalFile": "\ty\n", "content": "x", "structuredPatch": patch});
+    let (change, lines) = edit("Write", details);
+    assert_eq!(change, diff::Change::Edited);
+    assert_eq!(lines, ["-\ty", "+x"]);
+    let details =
+        json!({"type": "create", "originalFile": null, "content": "x", "structuredPatch": []});
+    let (change, lines) = edit("Write", details);
+    assert_eq!(change, diff::Change::Created);
+    assert_eq!(lines, ["+x"]);
+}
+
+#[test]
+fn claude_only_sends_the_settings_that_changed() {
+    let mut claude = claude();
+    let mut next = turn("again");
+    next.settings.access = Access::Full;
+    next.settings.effort = Some("high".into());
+    let (sent, _) = step(|out| claude.send_turn(next.clone(), out));
+    let subtypes: Vec<_> = sent
+        .iter()
+        .map(|sent| &sent["request"]["subtype"])
+        .collect();
+    assert_eq!(
+        subtypes,
+        [
+            &json!("apply_flag_settings"),
+            &json!("set_permission_mode"),
+            &Value::Null
+        ]
+    );
+    let (sent, _) = step(|out| claude.send_turn(next, out));
+    assert_eq!(sent.len(), 1);
+}
+
+#[test]
+fn claude_reports_a_stop_as_a_stop() {
+    let mut claude = claude();
+    step(|out| claude.interrupt(out));
+    let (_, events) = receive(
+        &mut claude,
+        json!({"type": "result", "is_error": true, "subtype": "error_during_execution", "errors": ["[ede_diagnostic] x"]}),
+    );
+    assert_eq!(events, ended(Outcome::Interrupted));
+}
+
+fn acp(flavor: Flavor, access: Access) -> acp::Acp {
+    let settings = Settings {
+        model: Some("m1".into()),
+        access,
+        ..Settings::default()
+    };
+    let mut acp = acp::Acp::new(
+        ProviderId::Grok,
+        flavor,
+        "/w".into(),
+        settings.clone(),
+        None,
+    );
+    step(|out| acp.open(out));
+    let message = Turn {
+        settings,
+        ..turn("hi")
+    };
+    step(|out| acp.send_turn(message, out));
+    receive(&mut acp, json!({"id": 1, "result": {}}));
+    receive(&mut acp, json!({"id": 2, "result": {"sessionId": "s"}}));
+    acp
+}
+
+fn update(update: Value) -> Value {
+    json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s", "update": update}})
+}
+
+fn permission(kind: &str, path: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": 0, "method": "session/request_permission", "params": {
+        "toolCall": {
+            "toolCallId": format!("{kind} {path}"), "kind": kind, "title": "`ls`",
+            "rawInput": {}, "locations": [{"path": path}],
+        },
+        "options": [
+            {"optionId": "yes", "kind": "allow_once"},
+            {"optionId": "no", "kind": "reject_once"},
+        ],
+    }})
+}
+
+#[test]
+fn acp_starts_a_new_part_after_a_tool() {
+    let mut acp = acp(Flavor::Current, Access::Ask);
+    let text = || {
+        update(
+            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "a"}}),
+        )
+    };
+    let id = |events: Vec<Event>| match events.into_iter().next() {
+        Some(Event::Text { id, .. }) => id,
+        other => panic!("{other:?}"),
+    };
+    let first = id(receive(&mut acp, text()).1);
+    assert_eq!(first, id(receive(&mut acp, text()).1));
+    let call = json!({"sessionUpdate": "tool_call", "toolCallId": "c", "title": "Edit", "kind": "edit", "status": "pending"});
+    receive(&mut acp, update(call));
+    let (_, events) = receive(
+        &mut acp,
+        update(
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "completed",
+            "content": [{"type": "diff", "path": "/w/a.txt", "oldText": "-- /dev/null\n", "newText": "++ b//w/a.txt\n17"}]}),
+        ),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.kind, tool.status), (ToolKind::Edit, ToolStatus::Done));
+    assert_eq!(tool.diffs[0].lines, ["+17"]);
+    assert_ne!(first, id(receive(&mut acp, text()).1));
+}
+
+#[test]
+fn acp_only_answers_by_itself_what_the_access_allows() {
+    let mut edits = acp(Flavor::Current, Access::Edits);
+    assert_eq!(
+        receive(&mut edits, permission("edit", "/w/a.txt")).0[0]["result"]["outcome"]["optionId"],
+        "yes"
+    );
+    let (_, events) = receive(&mut edits, permission("delete", "/w/a.txt"));
+    assert!(matches!(
+        &events[0],
+        Event::Permission { request } if request.subject == "Delete /w/a.txt"
+    ));
+    for (kind, path) in [
+        ("edit", "/etc/hosts"),
+        ("edit", "/w/../etc/hosts"),
+        ("edit", "/words/a.txt"),
+        ("edit", ""),
+        ("move", "/w/a.txt"),
+        ("execute", "/w"),
+    ] {
+        let (sent, events) = receive(&mut edits, permission(kind, path));
+        assert!(sent.is_empty(), "{kind} {path}");
+        assert!(matches!(events[0], Event::Permission { .. }));
+    }
+    let (sent, _) = step(|out| edits.respond("0", Answer::Deny, out));
+    assert_eq!(sent[0]["result"]["outcome"]["optionId"], "no");
+}
+
+#[test]
+fn acp_cancels_open_requests_when_stopped() {
+    let mut acp = acp(Flavor::Current, Access::Ask);
+    receive(&mut acp, permission("execute", "/w"));
+    let (sent, _) = step(|out| acp.interrupt(out));
+    assert_eq!(sent[0]["method"], "session/cancel");
+    assert_eq!(sent[1]["result"]["outcome"]["outcome"], "cancelled");
+}
+
+#[test]
+fn acp_model_switch_depends_on_the_cli() {
+    let settings = |model: &str| Settings {
+        model: Some(model.into()),
+        ..Settings::default()
+    };
+    let legacy = acp(Flavor::LegacyAgent, Access::Ask);
+    assert!(legacy.needs_restart(&settings("m2")));
+    assert!(!legacy.needs_restart(&settings("m1")));
+    assert!(!acp(Flavor::Current, Access::Ask).needs_restart(&settings("m2")));
+    assert_eq!(
+        acp::arguments(Flavor::LegacyAgent, &["acp"], &settings("m1")),
+        ["--model", "m1", "acp"]
+    );
+}
+
+#[test]
+fn acp_says_when_the_cli_is_signed_out() {
+    let mut acp = acp::Acp::new(
+        ProviderId::Grok,
+        Flavor::LegacyGrok,
+        "/w".into(),
+        Settings::default(),
+        None,
+    );
+    step(|out| acp.open(out));
+    step(|out| acp.send_turn(turn("hi"), out));
+    receive(&mut acp, json!({"id": 1, "result": {}}));
+    let (_, events) = receive(
+        &mut acp,
+        json!({"id": 2, "error": {"code": -32000, "message": "Authentication required"}}),
+    );
+    assert!(matches!(
+        &events[0],
+        Event::TurnEnded { outcome: Outcome::Failed, message: Some(message) } if message.contains("Sign in")
+    ));
+    assert!(acp.needs_restart(&Settings::default()));
+}
+
+#[test]
+fn attachments_stay_in_the_chat_folder() {
+    let root = std::env::temp_dir().join(format!("rcode-uploads-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    assert_eq!(save_new(&root, "../../a.png", b"x").unwrap(), "-..-a.png");
+    assert_eq!(save_new(&root, "a.png", b"x").unwrap(), "a.png");
+    assert_eq!(save_new(&root, "a.png", b"y").unwrap(), "2-a.png");
+    assert_eq!(save_new(&root, "x|y?.txt", b"y").unwrap(), "x-y-.txt");
+    assert_eq!(
+        attachment(&root, "a.png").unwrap().image,
+        Some(("image/png".into(), "eA==".into()))
+    );
+    assert!(attachment(&root, "../a.png").is_err());
+    assert!(attachment(&root, "/etc/hosts").is_err());
+    assert_eq!(percent_decode("a%20%C3%B1").as_deref(), Some("a ñ"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn files_with_one_name_saved_together_all_stay() {
+    let root = std::env::temp_dir().join(format!("rcode-same-name-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let names: Vec<_> = std::thread::scope(|scope| {
+        let saves: Vec<_> = (0..8_u8)
+            .map(|byte| {
+                let root = &root;
+                scope.spawn(move || (byte, save_new(root, "image.png", &[byte]).unwrap()))
+            })
+            .collect();
+        saves.into_iter().map(|save| save.join().unwrap()).collect()
+    });
+    for (byte, name) in names {
+        assert_eq!(std::fs::read(root.join(name)).unwrap(), [byte]);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sessions_end_when_replaced_and_when_the_page_goes() {
+    let state = SessionState::default();
+    // Each session keeps a sender of its own, as the real ones do.
+    let session = || {
+        let (sender, receiver) = mpsc::channel();
+        (sender.clone(), sender, receiver)
+    };
+    let (_own, first, first_inputs) = session();
+    let (_other, second, second_inputs) = session();
+    state.insert("chat".into(), first);
+    state.insert("chat".into(), second);
+    assert!(matches!(first_inputs.try_recv(), Ok(Input::Stop)));
+    assert!(second_inputs.try_recv().is_err());
+    state.stop_all();
+    assert!(matches!(second_inputs.try_recv(), Ok(Input::Stop)));
+}
+
+/// Sends two short messages to a CLI installed here. It uses a little of the
+/// account's plan, so it only runs when asked for by name.
+fn live(provider: ProviderId, model: Option<&str>) {
+    let root = std::env::temp_dir().join(format!("rcode-live-{provider:?}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let env = environment::get(false);
+    let settings = Settings {
+        model: model.map(str::to_owned),
+        ..Settings::default()
+    };
+    let (sender, events) = mpsc::channel();
+    let cwd = root.clone();
+    let session = host::start(
+        Box::new(move |settings, resume| prepare(provider, &cwd, &cwd, settings, resume, &env)),
+        settings.clone(),
+        None,
+        None,
+        Box::new(move |batch| {
+            let _ = sender.send((Instant::now(), batch));
+        }),
+    );
+    // As when a person types: the process gets a head start.
+    std::thread::sleep(Duration::from_secs(4));
+    for text in [
+        "Remember the number 17. Write two sentences about the sea.",
+        "Which number did I say? Answer with only the number.",
+    ] {
+        let sent = Instant::now();
+        let mut first = None;
+        let mut batches = 0;
+        let mut reply = String::new();
+        session
+            .send(Input::Turn(Turn {
+                settings: settings.clone(),
+                ..turn(text)
+            }))
+            .unwrap();
+        'turn: loop {
+            let (at, batch) = events.recv_timeout(Duration::from_secs(60)).unwrap();
+            batches += 1;
+            for event in batch {
+                match event {
+                    Event::Text { delta, .. } => {
+                        first.get_or_insert(at - sent);
+                        reply += &delta;
+                    }
+                    Event::TurnEnded { outcome, message } => {
+                        println!(
+                            "{provider:?} {outcome:?} {message:?} first={first:?} total={:?} batches={batches} {reply:?}",
+                            at - sent
+                        );
+                        assert_eq!(outcome, Outcome::Completed);
+                        break 'turn;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if text.starts_with("Which") {
+            assert!(reply.contains("17"));
+        }
+    }
+    let _ = session.send(Input::Stop);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "sends messages to Codex"]
+fn chat_codex() {
+    live(ProviderId::Openai, None);
+}
+
+#[test]
+#[ignore = "sends messages to Claude"]
+fn chat_claude() {
+    live(ProviderId::Claude, Some("haiku"));
+}
+
+#[test]
+#[ignore = "sends messages to Grok Build"]
+fn chat_grok() {
+    live(ProviderId::Grok, None);
+}
+
+/// Has a real CLI edit and create a file, then takes both back.
+fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
+    let root = std::env::temp_dir().join(format!(
+        "rcode-undo-{provider:?}-{uses_shell}-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let before = "one\ntwo\nthree\nfour\n\tfive\nsix\nseven\neight\n";
+    std::fs::write(root.join("notes.txt"), before).unwrap();
+    let env = environment::get(false);
+    let settings = Settings {
+        model: model.map(str::to_owned),
+        access: if uses_shell {
+            Access::Full
+        } else {
+            Access::Edits
+        },
+        ..Settings::default()
+    };
+    let (sender, events) = mpsc::channel();
+    let cwd = root.clone();
+    let session = host::start(
+        Box::new(move |settings, resume| prepare(provider, &cwd, &cwd, settings, resume, &env)),
+        settings.clone(),
+        None,
+        Some(Snapshots::new(root.clone())),
+        Box::new(move |batch| {
+            let _ = sender.send(batch);
+        }),
+    );
+    session
+        .send(Input::Turn(Turn {
+            settings,
+            ..turn(&format!(
+                "Use only {}. In notes.txt, replace the \
+                 line `four` with `FOUR`. Then create new.txt with the two lines `a` and `b`. \
+                 Reply with only: done",
+                if uses_shell {
+                    "shell commands, never your file editing tools"
+                } else {
+                    "your file editing tools, never the shell"
+                },
+            ))
+        }))
+        .unwrap();
+    let mut diffs = Vec::new();
+    'turn: loop {
+        for event in events.recv_timeout(Duration::from_secs(90)).unwrap() {
+            match event {
+                Event::Tool { tool } if tool.status == ToolStatus::Done => {
+                    diffs.extend(tool.diffs);
+                }
+                Event::Changes { diffs: all } => diffs = all,
+                Event::Permission { request } => panic!("asked for {request:?}"),
+                Event::TurnEnded { outcome, message } => {
+                    assert_eq!(outcome, Outcome::Completed, "{message:?}");
+                    break 'turn;
+                }
+                _ => {}
+            }
+        }
+    }
+    let _ = session.send(Input::Stop);
+    println!("{provider:?} {diffs:#?}");
+    let changed = std::fs::read_to_string(root.join("notes.txt")).unwrap();
+    assert!(changed.contains("FOUR"));
+    assert!(root.join("new.txt").exists());
+    undo::undo(&root, &diffs).unwrap();
+    let after = std::fs::read_to_string(root.join("notes.txt")).unwrap();
+    assert_eq!(after, before);
+    assert!(!root.join("new.txt").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "sends a message to Codex"]
+fn chat_undo_codex() {
+    live_undo(ProviderId::Openai, None, false);
+}
+
+#[test]
+#[ignore = "sends a message to Claude"]
+fn chat_undo_claude() {
+    live_undo(ProviderId::Claude, Some("haiku"), false);
+}
+
+#[test]
+#[ignore = "sends a message to Grok Build"]
+fn chat_undo_grok() {
+    live_undo(ProviderId::Grok, None, false);
+}
+
+#[test]
+#[ignore = "sends a message to Codex"]
+fn chat_undo_codex_shell() {
+    live_undo(ProviderId::Openai, None, true);
+}
+
+#[test]
+#[ignore = "sends a message to Claude"]
+fn chat_undo_claude_shell() {
+    live_undo(ProviderId::Claude, Some("haiku"), true);
+}
+
+#[test]
+#[ignore = "sends a message to Grok Build"]
+fn chat_undo_grok_shell() {
+    live_undo(ProviderId::Grok, None, true);
+}
+
+#[test]
+fn only_files_in_the_chats_folder_are_shown() {
+    let root = std::env::temp_dir().join(format!("rcode-inside-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("chat")).unwrap();
+    std::fs::write(root.join("chat/a"), "").unwrap();
+    std::fs::write(root.join("secret"), "").unwrap();
+    let chat = root.join("chat");
+    assert!(inside(&chat, "a").is_ok());
+    assert!(inside(&chat, chat.join("a").to_str().unwrap()).is_ok());
+    assert!(inside(&chat, "../secret").unwrap_err().contains("outside"));
+    assert!(inside(&chat, "b").unwrap_err().contains("anymore"));
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -8,7 +8,13 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/src-tauri/target", "!**/src-tauri/gen", "!docs"]
+    "includes": [
+      "**",
+      "!**/src-tauri/target",
+      "!**/src-tauri/gen",
+      "!**/routeTree.gen.ts",
+      "!docs"
+    ]
   },
   "formatter": {
     "enabled": true,

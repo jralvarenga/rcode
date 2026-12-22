@@ -6,14 +6,14 @@ import {
   SidebarGroupContent,
   SidebarMenu,
 } from "@repo/ui/components/sidebar"
-import { BookOpen, Folders, GitPullRequest, Plus, Settings } from "lucide-react"
+import { BookOpen, Folders, GitPullRequest, Plus } from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
 import { NavItem } from "@/components/sidebar/nav-item"
 import { ProjectsSection } from "@/components/sidebar/projects-section"
+import { SettingsItem } from "@/components/sidebar/settings-item"
+import { useChatList } from "@/hooks/chat/use-chat-list"
 import { routes } from "@/lib/routes"
-import type { Chat } from "@/models/chat"
-import type { Project } from "@/models/project"
 
 const primaryNav = [
   { route: routes.newChat, icon: Plus, iconClassName: "text-nav-new-chat" },
@@ -26,9 +26,6 @@ const primaryNav = [
   },
 ]
 
-const projects: Project[] = []
-const chats: Chat[] = []
-
 /**
  * Full-height project sidebar (FR-PR-1): primary navigation, projects with
  * their recent chats, standalone chats, and settings pinned to the bottom.
@@ -37,17 +34,19 @@ const chats: Chat[] = []
  * it draws the divider.
  */
 export function AppSidebar() {
+  const { projects, chats } = useChatList()
+
   return (
     <Sidebar className="group-data-[side=left]:border-r-0 [&>[data-slot=sidebar-inner]]:bg-transparent">
       <div data-tauri-drag-region className="h-10 shrink-0" />
-      <SidebarContent className="gap-0 mask-b-from-[calc(100%-1.5rem)] pt-1 pb-4">
+      <SidebarContent className="gap-0 pt-1 pb-4">
         <SidebarGroup className="pb-1">
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
               {primaryNav.map(({ route, icon, iconClassName }) => (
                 <NavItem
                   key={route.path}
-                  path={route.path}
+                  link={{ to: route.path }}
                   label={route.title}
                   icon={icon}
                   iconClassName={iconClassName}
@@ -61,11 +60,7 @@ export function AppSidebar() {
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          <NavItem
-            path={routes.settings.path}
-            label={routes.settings.title}
-            icon={Settings}
-          />
+          <SettingsItem />
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>

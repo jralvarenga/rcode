@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, PanelLeft } from "lucide-react"
 
 import { LogoMark } from "@/components/logo-mark"
 import { TopbarAction } from "@/components/topbar-action"
-import { useNavigationHistory } from "@/contexts/navigation-history"
+import { useHistoryNavigation } from "@/hooks/use-history-navigation"
 import { isMacTauri } from "@/lib/platform"
 
 /**
@@ -15,7 +15,7 @@ import { isMacTauri } from "@/lib/platform"
  */
 export function TopbarNav() {
   const { open, toggleSidebar } = useSidebar()
-  const { canGoBack, canGoForward, back, forward } = useNavigationHistory()
+  const { canGoBack, canGoForward, back, forward } = useHistoryNavigation()
 
   return (
     <nav

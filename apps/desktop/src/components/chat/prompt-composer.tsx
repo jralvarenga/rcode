@@ -6,7 +6,7 @@ import {
   InputGroupTextarea,
 } from "@repo/ui/components/input-group"
 import { cn } from "@repo/ui/lib/utils"
-import { ArrowUp, Plus, Upload } from "lucide-react"
+import { Plus, Upload } from "lucide-react"
 import {
   type ChangeEvent,
   type ClipboardEvent,
@@ -19,14 +19,23 @@ import {
 } from "react"
 
 import { AttachmentTile } from "@/components/chat/attachment-tile"
+import { DictationControl } from "@/components/chat/dictation-control"
 import { ModelPicker } from "@/components/chat/model-picker"
-import { VoiceControl } from "@/components/chat/voice-control"
-import type { ChatAttachment, ChatModel, Effort } from "@/models/chat"
+import { SendControl } from "@/components/chat/send-control"
+import type { AgentModels } from "@/hooks/agents/use-agent-models"
+import {
+  morphTiming,
+  prefersReducedMotion,
+  sendTiming,
+} from "@/lib/chat/motion"
+import type { ChatAttachment, ChatModel } from "@/models/chat"
 
 interface Props {
   docked: boolean
-  model: ChatModel
-  effort: Effort | undefined
+  isBusy: boolean
+  agents: AgentModels[]
+  model: ChatModel | undefined
+  effort: string | undefined
   text: string
   attachments: ChatAttachment[]
   notice: string
@@ -34,20 +43,16 @@ interface Props {
   inputRef: Ref<HTMLTextAreaElement>
   onTextChange: (text: string) => void
   onModelChange: (model: ChatModel) => void
-  onEffortChange: (effort: Effort) => void
+  onEffortChange: (effort: string) => void
   onAdd: (files: File[]) => void
   onRemove: (id: string) => void
   onSend: () => void
+  onStop: () => void
 }
 
 const compactStartInset = 44
 const compactEndGap = 16
 const expandedPaddingX = 12
-const morphTiming: KeyframeAnimationOptions = {
-  duration: 240,
-  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-}
-
 interface ComposerMetrics {
   groupHeight: number
   radius: string
@@ -101,14 +106,6 @@ function readMetrics(
   }
 }
 
-/** Returns whether the user prefers reduced motion. */
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  )
-}
-
 /** Assigns a textarea node to a callback or object ref. */
 function assignRef(
   ref: Ref<HTMLTextAreaElement> | undefined,
@@ -122,6 +119,8 @@ function assignRef(
 /** Composes shadcn’s prompt-input pattern around the local chat draft. */
 export function PromptComposer({
   docked,
+  isBusy,
+  agents,
   model,
   effort,
   text,
@@ -135,6 +134,7 @@ export function PromptComposer({
   onAdd,
   onRemove,
   onSend,
+  onStop,
 }: Props) {
   const formRef = useRef<HTMLFormElement>(null)
   const pickerRef = useRef<HTMLInputElement>(null)
@@ -212,13 +212,15 @@ export function PromptComposer({
     prevDockedRef.current = docked
     prevCompactRef.current = compact
 
-    if (!docked || !wasDocked) {
+    if (!docked) {
       for (const animation of animationsRef.current) animation.cancel()
       animationsRef.current = []
       lastMetricsRef.current = readMetrics(group, attach, textarea)
       return
     }
 
+    // The first send folds the composer on its way down, in step with it.
+    const timing = wasDocked ? morphTiming : sendTiming
     if (wasCompact === compact) {
       return
     }
@@ -256,7 +258,7 @@ export function PromptComposer({
             overflow: "hidden",
           },
         ],
-        morphTiming
+        timing
       ),
       textarea.animate(
         [
@@ -279,7 +281,7 @@ export function PromptComposer({
             overflowY: "hidden",
           },
         ],
-        morphTiming
+        timing
       ),
     ]
 
@@ -298,7 +300,7 @@ export function PromptComposer({
               overflow: "hidden",
             },
           ],
-          morphTiming
+          timing
         )
       )
     }
@@ -323,8 +325,16 @@ export function PromptComposer({
     if (canSend) onSend()
   }
 
-  /** Preserves Shift+Enter line breaks and IME candidate confirmation. */
+  /**
+   * Sends with Enter and stops the agent with Escape. Preserves Shift+Enter
+   * line breaks and IME candidate confirmation.
+   */
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (event.key === "Escape" && isBusy && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      onStop()
+      return
+    }
     if (
       event.key !== "Enter" ||
       event.shiftKey ||
@@ -359,7 +369,7 @@ export function PromptComposer({
   return (
     <form
       aria-label="Chat composer"
-      className="relative [view-transition-name:chat-composer]"
+      className="relative"
       onSubmit={submit}
       ref={formRef}
     >
@@ -399,19 +409,15 @@ export function PromptComposer({
         <InputGroupTextarea
           aria-label="Message"
           className={cn(
-            "relative z-0 max-h-[28svh] w-full overflow-y-auto text-base leading-6 md:text-base",
+            "relative z-0 max-h-[28svh] w-full overflow-y-auto text-base leading-6 scroll-fade-4 md:text-base",
             compact
-              ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5"
+              ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5 scroll-fade-none"
               : "mb-0 min-h-16 pt-2.5 pb-1"
           )}
           onChange={(event) => onTextChange(event.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder={
-            docked
-              ? "Send follow-up"
-              : "Plan, Build, / for skills, @ for context"
-          }
+          placeholder={docked ? "Send follow-up" : "Ask anything"}
           ref={setTextarea}
           rows={1}
           style={{
@@ -440,25 +446,14 @@ export function PromptComposer({
             ref={endRef}
           >
             <ModelPicker
+              agents={agents}
               effort={effort}
               model={model}
               onEffortChange={onEffortChange}
               onModelChange={onModelChange}
             />
-            <VoiceControl mode="dictation" />
-            {canSend ? (
-              <InputGroupButton
-                aria-label="Send message"
-                className="size-7 shrink-0 rounded-full"
-                size="icon-sm"
-                type="submit"
-                variant="default"
-              >
-                <ArrowUp />
-              </InputGroupButton>
-            ) : (
-              <VoiceControl mode="voice" />
-            )}
+            <DictationControl />
+            <SendControl canSend={canSend} isBusy={isBusy} onStop={onStop} />
           </div>
         </InputGroupAddon>
         {isDragging && (

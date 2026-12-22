@@ -21,7 +21,7 @@ export function ProjectsSection({ projects }: Props) {
       <SidebarMenu className="gap-0.5 py-0.5">
         {projects.length === 0 ? (
           <NavItem
-            path={routes.projects.path}
+            link={{ to: routes.projects.path }}
             label="New project"
             icon={FolderPlus}
             quiet

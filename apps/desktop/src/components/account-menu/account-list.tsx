@@ -7,13 +7,13 @@ import {
 import { LoaderCircle } from "lucide-react"
 
 import { AccountAvatar } from "@/components/account-menu/account-avatar"
-import type { GithubAccount } from "@/lib/github"
+import type { HostAccount } from "@/models/accounts/connection"
 
 interface Props {
-  accounts: GithubAccount[]
-  activeLogin: string | null
+  accounts: HostAccount[]
+  activeKey: string | null
   switchingTo: string | null
-  onSwitch: (login: string) => void
+  onSwitch: (key: string) => void
 }
 
 /**
@@ -22,7 +22,7 @@ interface Props {
  */
 export function AccountList({
   accounts,
-  activeLogin,
+  activeKey,
   switchingTo,
   onSwitch,
 }: Props) {
@@ -30,23 +30,23 @@ export function AccountList({
     <DropdownMenuGroup>
       <DropdownMenuLabel>Accounts</DropdownMenuLabel>
       <DropdownMenuRadioGroup
-        value={activeLogin}
-        onValueChange={(login) => {
-          if (login !== activeLogin) {
-            onSwitch(login)
+        value={activeKey}
+        onValueChange={(key) => {
+          if (key !== activeKey) {
+            onSwitch(key)
           }
         }}
       >
         {accounts.map((account) => (
           <DropdownMenuRadioItem
-            key={account.login}
-            value={account.login}
-            label={account.login}
+            key={account.key}
+            value={account.key}
+            label={account.login ?? account.key}
             disabled={switchingTo !== null}
           >
             <AccountAvatar account={account} />
             <span className="truncate">@{account.login}</span>
-            {switchingTo === account.login ? (
+            {switchingTo === account.key ? (
               <span className="absolute right-2 flex items-center">
                 <LoaderCircle className="animate-spin text-muted-foreground motion-reduce:animate-none" />
                 <span className="sr-only">Switching account</span>
