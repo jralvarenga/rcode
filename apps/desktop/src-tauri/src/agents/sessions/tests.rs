@@ -1163,8 +1163,13 @@ fn finds_the_file_an_agent_names() {
         .status()
         .unwrap();
     assert!(status.success());
-    let file = |name: &str| Some(root.join(name));
+    let file = |name: &str| Some(root.join(name).canonicalize().unwrap());
     assert_eq!(find(&folders, "README.md"), file("app/README.md"));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("README.md", root.join("app/guide.md")).unwrap();
+        assert_eq!(find(&folders, "guide.md"), file("app/README.md"));
+    }
     assert_eq!(find(&folders, "notes.md"), file("other/notes.md"));
     assert_eq!(find(&folders, "[id].tsx"), file("app/src/deep/[id].tsx"));
     assert_eq!(find(&folders, "./deep/i.tsx"), file("app/src/deep/i.tsx"));

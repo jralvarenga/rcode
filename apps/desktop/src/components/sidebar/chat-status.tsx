@@ -16,7 +16,7 @@ interface Props {
  * seen. Without either it says when it was last used, or that it has a draft.
  */
 export function ChatStatus({ chat, isActive }: Props) {
-  const pullRequest = usePullRequest(chat)
+  const { data: pullRequest, isLoading } = usePullRequest(chat)
   const isReduced = useReducedMotion()
   const [now, setNow] = useState(() => new Date())
 
@@ -36,7 +36,7 @@ export function ChatStatus({ chat, isActive }: Props) {
   return (
     // Both share one cell while they trade places, so neither moves.
     <span className="grid shrink-0 items-center justify-items-end">
-      <AnimatePresence initial={false}>
+      <AnimatePresence initial={false} key={Number(isLoading)}>
         <motion.span
           key={kind}
           animate={{ opacity: 1, scale: 1 }}

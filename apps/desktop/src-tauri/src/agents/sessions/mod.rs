@@ -350,10 +350,15 @@ pub async fn find_file(
 
 /// Agents often shorten a path to its end, such as only the file's name.
 fn find(folders: &[PathBuf], path: &str) -> Option<PathBuf> {
-    let is_file = |full: &PathBuf| {
-        inside(folders, &full.to_string_lossy()).is_ok_and(|found| found.is_file())
+    let canonical_file = |full: PathBuf| {
+        inside(folders, &full.to_string_lossy())
+            .ok()
+            .filter(|found| found.is_file())
     };
-    let exact = folders.iter().map(|folder| folder.join(path)).find(is_file);
+    let exact = folders
+        .iter()
+        .map(|folder| folder.join(path))
+        .find_map(canonical_file);
     if exact.is_some() {
         return exact;
     }
@@ -368,7 +373,7 @@ fn find(folders: &[PathBuf], path: &str) -> Option<PathBuf> {
                 .into_iter()
                 .map(|name| folder.join(name))
         })
-        .filter(is_file);
+        .filter_map(canonical_file);
     let only = found.next()?;
     // A project's folders can overlap, and then list the same file twice.
     found.all(|other| other == only).then_some(only)
