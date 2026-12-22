@@ -9,6 +9,7 @@ type Call = { command: string; args: Record<string, unknown> }
 const calls: Call[] = []
 /** The file that describes the project, when there is one. */
 let described: unknown
+let sending: Promise<void> | undefined
 let current = "main"
 const callbacks: ((message: unknown) => void)[] = []
 const stubs = {
@@ -22,6 +23,7 @@ const stubs = {
     unregisterCallback: () => undefined,
     invoke: async (command: string, args: Record<string, unknown>) => {
       calls.push({ command, args })
+      if (command === "send_turn") return sending
       if (command === "project_description") return described
       if (command === "workspace_branches")
         return { current, main: null, names: [] }
@@ -94,6 +96,7 @@ const end = (outcome: "completed" | "interrupted"): SessionEvent => ({
 
 beforeEach(() => {
   calls.length = 0
+  sending = undefined
   chat = crypto.randomUUID()
   useChatStore.setState({ chats: {} })
 })
@@ -154,6 +157,24 @@ test("resuming keeps the current session and restores a prompt stopped before de
     calls.filter(({ command }) => command === "open_session")
   ).toHaveLength(1)
   expect(getChat()?.queue).toEqual([])
+})
+
+test("a stopped send that fails late preserves the resumed session", async () => {
+  const first = Promise.withResolvers<void>()
+  sending = first.promise
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  stop(chat)
+  await report(end("interrupted"))
+
+  sending = undefined
+  resumeWork(chat, prompt("continue", codex))
+  await settle()
+  await report({ type: "ready", nativeId: "resumed" })
+  first.reject(new Error("The stopped send failed"))
+  await settle()
+
+  expect(getChat()?.thread?.id).toBe("resumed")
 })
 
 test("steering to another agent stops the first and hands over its work", async () => {

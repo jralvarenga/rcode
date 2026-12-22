@@ -350,9 +350,10 @@ function start(
   }))
   deliver(chatId, prompt, interrupted)
     .catch((error: unknown) => {
+      const last = getChat(chatId)?.turns.at(-1)
+      if (last?.id !== prompt.id || last.status !== "running") return
       // The next try starts from a new session.
       forgetAgent(chatId)
-      if (getChat(chatId)?.turns.at(-1)?.id !== prompt.id) return
       const message = error instanceof Error ? error.message : String(error)
       update(chatId, (chat) => endTurn(chat, "failed", message, Date.now()))
       markUnread(chatId)
