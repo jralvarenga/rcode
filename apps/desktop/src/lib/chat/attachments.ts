@@ -1,3 +1,8 @@
+import {
+  deleteAttachment,
+  readAttachment,
+  saveAttachment,
+} from "@/lib/agents/session"
 import type { ChatAttachment } from "@/models/chat"
 
 export const maxAttachments = 10
@@ -16,7 +21,9 @@ export function getAttachmentKind(file: File): ChatAttachment["kind"] {
 }
 
 /** Formats metadata for both attachment chips and the preview dialog. */
-export function describeFile(file: File): string {
+export function describeFile(
+  file: Pick<File, "name" | "size" | "type">
+): string {
   const type = file.name.match(/\.([^.]+)$/)?.[1]?.toUpperCase() ?? file.type
   const size =
     file.size < 1024
@@ -25,11 +32,6 @@ export function describeFile(file: File): string {
         ? `${(file.size / 1024).toFixed(1)} KB`
         : `${(file.size / (1024 * 1024)).toFixed(1)} MB`
   return type ? `${type} · ${size}` : size
-}
-
-/** Deduplicates repeated references without treating file metadata as identity. */
-export function sameFile(first: File, second: File): boolean {
-  return first === second
 }
 
 /** Reads drop files synchronously and skips directory entries. */
@@ -56,7 +58,63 @@ export function getDroppedFiles(transfer: DataTransfer): {
   return { files, hasFolder }
 }
 
-/** Releases an attachment once its owner no longer renders it. */
-export function revokeAttachment(attachment: ChatAttachment): void {
-  if (attachment.url) URL.revokeObjectURL(attachment.url)
+/** Makes a URL to show a file with. Only images and PDFs are shown by one. */
+export function createPreviewUrl(
+  file: File,
+  kind: ChatAttachment["kind"]
+): string | undefined {
+  if (kind === "image") return URL.createObjectURL(file)
+  if (kind !== "pdf") return undefined
+  return URL.createObjectURL(file.slice(0, file.size, "application/pdf"))
+}
+
+export function createAttachment(chatId: string, file: File): ChatAttachment {
+  const kind = getAttachmentKind(file)
+  return {
+    id: crypto.randomUUID(),
+    chatId,
+    name: file.name,
+    size: file.size,
+    type: file.type,
+    kind,
+    file,
+    url: createPreviewUrl(file, kind),
+  }
+}
+
+/** The copies being made or made in this session, by attachment. */
+const copies = new Map<string, Promise<string>>()
+
+/**
+ * Copies a file to its chat once, however often it is sent, and returns the
+ * name of the copy.
+ */
+export function copyAttachment(attachment: ChatAttachment): Promise<string> {
+  const { id, chatId, file, name, saved } = attachment
+  if (saved) return Promise.resolve(saved)
+  const known = copies.get(id)
+  if (known) return known
+  if (!file) return Promise.reject(new Error(`${name} is no longer available.`))
+  const copy = saveAttachment(chatId, file)
+  copies.set(id, copy)
+  copy.catch(() => copies.delete(id))
+  return copy
+}
+
+/** Returns the content of a file, from the chat's copy after a restart. */
+export async function readFile(attachment: ChatAttachment): Promise<File> {
+  const { chatId, file, name, type } = attachment
+  if (file) return file
+  const copy = await copyAttachment(attachment)
+  return new File([await readAttachment(chatId, copy)], name, { type })
+}
+
+/** Releases a file that was taken out of its chat, along with its copy. */
+export function discardAttachment(attachment: ChatAttachment): void {
+  const { id, chatId, saved, url } = attachment
+  if (url) URL.revokeObjectURL(url)
+  const copy = saved ? Promise.resolve(saved) : copies.get(id)
+  copies.delete(id)
+  // One that is gone already is just as good.
+  copy?.then((name) => deleteAttachment(chatId, name)).catch(() => undefined)
 }

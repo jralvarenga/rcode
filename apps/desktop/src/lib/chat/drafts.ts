@@ -1,0 +1,107 @@
+import {
+  createAttachment,
+  discardAttachment,
+  maxAttachmentBytes,
+  maxAttachments,
+} from "@/lib/chat/attachments"
+import { usePreferences } from "@/lib/chat/preferences"
+import { keepFile, useChatStore } from "@/lib/chat/store"
+import type { ChatAttachment, Draft } from "@/models/chat"
+
+/** Returns whether a draft holds anything worth keeping. */
+export function isWritten(draft: Draft | undefined): draft is Draft {
+  return Boolean(draft?.text.trim() || draft?.attachments.length)
+}
+
+/** Changes what is written in a chat, or the choices made for it. */
+export function changeDraft(
+  chatId: string,
+  change: Partial<Omit<Draft, "updatedAt">>
+): void {
+  useChatStore.setState(({ drafts }) => {
+    const draft = drafts[chatId] ?? {
+      text: "",
+      attachments: [],
+      folder: usePreferences.getState().folder,
+      updatedAt: Date.now(),
+    }
+    const isEdit = Boolean(change.attachments) || change.text !== undefined
+    const updatedAt = isEdit ? Date.now() : draft.updatedAt
+    return {
+      drafts: { ...drafts, [chatId]: { ...draft, ...change, updatedAt } },
+    }
+  })
+}
+
+function getFiles(chatId: string): ChatAttachment[] {
+  return useChatStore.getState().drafts[chatId]?.attachments ?? []
+}
+
+/** Choosing a file again gives another object for it. */
+function isSameFile(known: File | undefined, file: File): boolean {
+  return (
+    known?.name === file.name &&
+    known.size === file.size &&
+    known.lastModified === file.lastModified &&
+    known.webkitRelativePath === file.webkitRelativePath
+  )
+}
+
+/** Attaches valid, distinct files and returns why others were left out. */
+export function addDraftFiles(
+  chatId: string,
+  files: readonly File[],
+  hasFolder = false
+): string {
+  const next = [...getFiles(chatId)]
+  const added: ChatAttachment[] = []
+  const issues = new Set<string>()
+  if (hasFolder) issues.add("Attach individual files, not folders.")
+  for (const file of files) {
+    if (next.some((attachment) => isSameFile(attachment.file, file))) continue
+    if (file.size > maxAttachmentBytes) {
+      issues.add("Files must be 20 MB or smaller.")
+      continue
+    }
+    if (next.length >= maxAttachments) {
+      issues.add("You can attach up to 10 files per message.")
+      break
+    }
+    const attachment = createAttachment(chatId, file)
+    next.push(attachment)
+    added.push(attachment)
+  }
+  if (added.length) changeDraft(chatId, { attachments: next })
+  // Sending tries again, and says so when it fails there too.
+  for (const attachment of added) keepFile(attachment).catch(() => undefined)
+  return [...issues].join(" ")
+}
+
+export function removeDraftFile(chatId: string, id: string): void {
+  const files = getFiles(chatId)
+  const removed = files.find((file) => file.id === id)
+  if (!removed) return
+  changeDraft(chatId, { attachments: files.filter((file) => file !== removed) })
+  discardAttachment(removed)
+}
+
+/** Empties a draft, handing its files to the message that takes them. */
+export function takeDraft(chatId: string): ChatAttachment[] {
+  const files = getFiles(chatId)
+  changeDraft(chatId, { text: "", attachments: [] })
+  return files
+}
+
+/** Gives `/` an empty chat again once its last one was sent. */
+export function renewDraft(): void {
+  const { chats, draftId } = useChatStore.getState()
+  if (chats[draftId]) useChatStore.setState({ draftId: crypto.randomUUID() })
+}
+
+/** Gives `/` an empty chat. What was written there stays as a draft. */
+export function startNewChat(): void {
+  const { chats, drafts, draftId } = useChatStore.getState()
+  if (chats[draftId] || drafts[draftId]) {
+    useChatStore.setState({ draftId: crypto.randomUUID() })
+  }
+}

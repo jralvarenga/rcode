@@ -17,7 +17,13 @@ interface OpenOptions {
   provider: AgentId
   /** Where the agent works. Without one it gets a folder of its own. */
   folder: string | undefined
+  /** The rest of its project's folders, where it may work too. */
+  otherFolders: string[]
   settings: SessionSettings
+  /** The conversation to go on with, from before a restart. */
+  resume?: string
+  /** Whether to list the files each turn changed. */
+  followsChanges?: boolean
   onEvents: (events: SessionEvent[]) => void
 }
 
@@ -42,7 +48,10 @@ export async function openSession({
   chatId,
   provider,
   folder,
+  otherFolders,
   settings,
+  resume,
+  followsChanges = true,
   onEvents,
 }: OpenOptions): Promise<void> {
   const events = new Channel<unknown>((batch) => {
@@ -53,7 +62,10 @@ export async function openSession({
     chatId,
     provider,
     folder: folder ?? null,
+    otherFolders,
     settings,
+    resume: resume ?? null,
+    followChanges: followsChanges,
     events,
   })
 }
@@ -80,6 +92,11 @@ export async function answerRequest(
   await call("answer_request", { chatId, requestId, answer })
 }
 
+/** Ends a chat's session. Its next message starts another. */
+export async function closeSession(chatId: string): Promise<void> {
+  if (isTauri()) await call("close_session", { chatId })
+}
+
 /** Ends the sessions a page left behind when it reloaded. */
 export async function closeAllSessions(): Promise<void> {
   if (isTauri()) await call("close_all_sessions", {})
@@ -96,6 +113,25 @@ export async function saveAttachment(
     headers: { "chat-id": chatId, "file-name": encodeURIComponent(file.name) },
   }).catch(rethrow)
   return z.string().parse(name)
+}
+
+/** Reads back the chat's copy of a file. */
+export async function readAttachment(
+  chatId: string,
+  name: string
+): Promise<ArrayBuffer> {
+  assertDesktop()
+  const args = { chatId, name }
+  const bytes = await invoke<unknown>("read_attachment", args).catch(rethrow)
+  return z.instanceof(ArrayBuffer).parse(bytes)
+}
+
+/** Deletes the chat's copy of a file. The original stays where it is. */
+export async function deleteAttachment(
+  chatId: string,
+  name: string
+): Promise<void> {
+  await call("delete_attachment", { chatId, name })
 }
 
 async function call(
@@ -120,22 +156,24 @@ function rethrow(error: unknown): never {
 export async function undoChanges(
   chatId: string,
   folder: string | undefined,
+  otherFolders: string[],
   diffs: readonly FileDiff[]
 ): Promise<void> {
-  await invoke("undo_changes", { chatId, folder, diffs }).catch(
+  await invoke("undo_changes", { chatId, folder, otherFolders, diffs }).catch(
     (error: unknown) => {
       throw error instanceof Error ? error : new Error(String(error))
     }
   )
 }
 
-/** Shows a file of the chat's folder in the system's file manager. */
+/** Shows a file of the chat's folders in the system's file manager. */
 export async function showFile(
   chatId: string,
   folder: string | undefined,
+  otherFolders: string[],
   path: string
 ): Promise<void> {
-  await invoke("show_file", { chatId, folder, path }).catch(
+  await invoke("show_file", { chatId, folder, otherFolders, path }).catch(
     (error: unknown) => {
       throw error instanceof Error ? error : new Error(String(error))
     }

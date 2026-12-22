@@ -23,16 +23,24 @@ struct File {
     after: Content,
 }
 
-/// Reverses edits, given in the order they were made, inside `folder` only.
-pub fn undo(folder: &Path, diffs: &[FileDiff]) -> Result<(), String> {
-    let root = folder
-        .canonicalize()
-        .map_err(|_| "The chat's folder doesn't exist anymore.")?;
+/// Reverses edits, given in the order they were made, inside these folders only.
+/// Paths that aren't absolute start in the first.
+pub fn undo(folders: &[PathBuf], diffs: &[FileDiff]) -> Result<(), String> {
+    let root = folders
+        .first()
+        .and_then(|folder| folder.canonicalize().ok())
+        .ok_or("The chat's folder doesn't exist anymore.")?;
+    let others = folders.iter().skip(1);
+    let others: Vec<_> = others
+        .filter_map(|folder| folder.canonicalize().ok())
+        .collect();
     let mut files: BTreeMap<PathBuf, File> = BTreeMap::new();
     for diff in diffs.iter().rev() {
         let path = real_path(&root.join(&diff.path))
-            .filter(|path| path.starts_with(&root))
-            .ok_or_else(|| format!("{} is outside the chat's folder.", diff.path))?;
+            .filter(|path| {
+                path.starts_with(&root) || others.iter().any(|other| path.starts_with(other))
+            })
+            .ok_or_else(|| format!("{} is outside the chat's folders.", diff.path))?;
         let name = path
             .strip_prefix(&root)
             .unwrap_or(&path)
@@ -201,7 +209,7 @@ mod tests {
             FileDiff::between("created", "one\n", "one\ntwo\n"),
             FileDiff::deleted("deleted", "gone\n"),
         ];
-        undo(&root, &diffs).unwrap();
+        undo(std::slice::from_ref(&root), &diffs).unwrap();
         assert_eq!(fs::read_to_string(root.join("edited")).unwrap(), old);
         assert!(!root.join("created").exists());
         assert_eq!(fs::read_to_string(root.join("deleted")).unwrap(), "gone\n");
@@ -218,7 +226,7 @@ mod tests {
             FileDiff::between("b", "old\nsame\n", "new\nsame\n"),
         ];
         assert!(
-            undo(&root, &diffs)
+            undo(std::slice::from_ref(&root), &diffs)
                 .unwrap_err()
                 .starts_with("b has changed")
         );
@@ -255,7 +263,11 @@ mod tests {
         fs::write(outside.join("f"), "x\n").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
         for path in [outside.join("f").to_str().unwrap(), "link/f", "../f"] {
-            let error = undo(&root, &[FileDiff::created(path, "x\n")]).unwrap_err();
+            let error = undo(
+                std::slice::from_ref(&root),
+                &[FileDiff::created(path, "x\n")],
+            )
+            .unwrap_err();
             assert!(error.contains("outside"), "{path}: {error}");
         }
         assert!(outside.join("f").exists());

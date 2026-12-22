@@ -8,13 +8,25 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@repo/ui/components/dropdown-menu"
-import { Box, ChevronDown, FolderOpen, MessageCircle } from "lucide-react"
+import { cn } from "@repo/ui/lib/utils"
+import {
+  ChevronDown,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  MessageCircle,
+} from "lucide-react"
 
-import { folderName, pickFolder, relativePath } from "@/lib/chat/workspaces"
+import { ProjectGlyph } from "@/components/projects/project-glyph"
+import { pickFolder, relativePath } from "@/lib/chat/workspaces"
+import { openProjectDialog } from "@/lib/projects/dialog"
+import { findProject, workplaceName } from "@/lib/projects/projects"
+import { useProjectStore } from "@/lib/projects/store"
 
 const NO_FOLDER = ""
 
 interface Props {
+  /** Folders opened before, in a project or not. */
   folders: readonly string[]
   value: string | undefined
   triggerClassName?: string
@@ -28,8 +40,10 @@ export function WorkspacePicker({
   triggerClassName,
   onChange,
 }: Props) {
-  const Icon = value ? Box : MessageCircle
-  const name = value ? folderName(value) : "No project"
+  const projects = useProjectStore((state) => state.projects)
+  const name = value ? workplaceName(projects, value) : "No project"
+  const inProjects = projects.toReversed().flatMap(({ folders }) => folders)
+  const others = folders.filter((folder) => !inProjects.includes(folder))
 
   /** Opens the system's folder dialog and keeps the choice if it's closed. */
   async function openFolder(): Promise<void> {
@@ -45,7 +59,7 @@ export function WorkspacePicker({
           <Button className={triggerClassName} size="sm" variant="ghost" />
         }
       >
-        <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+        <FolderMark className="size-3.5 shrink-0" folder={value} />
         <span className="truncate">{name}</span>
         <ChevronDown className="size-3 shrink-0" />
       </DropdownMenuTrigger>
@@ -57,10 +71,16 @@ export function WorkspacePicker({
           onValueChange={(folder) => onChange(folder || undefined)}
           value={value ?? NO_FOLDER}
         >
-          {folders.map((folder) => (
+          {[...inProjects, ...others].map((folder) => (
             <DropdownMenuRadioItem closeOnSelect key={folder} value={folder}>
+              <FolderMark
+                className="mt-0.5 size-4 self-start"
+                folder={folder}
+              />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate">{folderName(folder)}</span>
+                <span className="truncate">
+                  {workplaceName(projects, folder)}
+                </span>
                 <span className="truncate text-xs text-muted-foreground">
                   {relativePath(folder, undefined)}
                 </span>
@@ -68,15 +88,39 @@ export function WorkspacePicker({
             </DropdownMenuRadioItem>
           ))}
           <DropdownMenuRadioItem closeOnSelect value={NO_FOLDER}>
+            <MessageCircle className="text-muted-foreground" />
             No project
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => openProjectDialog()}>
+          <FolderPlus />
+          New project…
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void openFolder()}>
           <FolderOpen />
           Open folder…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+interface MarkProps {
+  folder: string | undefined
+  className: string
+}
+
+/** The icon of the project a folder is in, or a plain one. */
+function FolderMark({ folder, className }: MarkProps) {
+  const projects = useProjectStore((state) => state.projects)
+  const project = findProject(projects, folder)
+  if (project) return <ProjectGlyph className={className} icon={project.icon} />
+  const Icon = folder ? Folder : MessageCircle
+  return (
+    <Icon
+      aria-hidden="true"
+      className={cn("text-muted-foreground", className)}
+    />
   )
 }

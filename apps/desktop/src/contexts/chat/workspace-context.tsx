@@ -4,6 +4,8 @@ type Workspace = {
   chatId: string
   /** Missing for a chat without a project. */
   folder: string | undefined
+  /** Where its relative paths start, when that isn't the folder. */
+  base?: string
 }
 
 const WorkspaceContext = createContext<Workspace | undefined>(undefined)
@@ -13,8 +15,11 @@ interface Props extends Workspace {
 }
 
 /** Tells what an agent writes which folder its paths belong to. */
-export function WorkspaceProvider({ chatId, folder, children }: Props) {
-  const workspace = useMemo(() => ({ chatId, folder }), [chatId, folder])
+export function WorkspaceProvider({ chatId, folder, base, children }: Props) {
+  const workspace = useMemo(
+    () => ({ chatId, folder, base }),
+    [chatId, folder, base]
+  )
   return <WorkspaceContext value={workspace}>{children}</WorkspaceContext>
 }
 

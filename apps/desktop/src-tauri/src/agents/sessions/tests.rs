@@ -35,7 +35,7 @@ fn ended(outcome: Outcome) -> Vec<Event> {
 
 /// Opens a thread with a message already waiting.
 fn codex() -> codex::Codex {
-    let mut codex = codex::Codex::new("/w".into(), None);
+    let mut codex = codex::Codex::new(vec!["/w".into(), "/x".into()], None);
     step(|out| codex.open(out));
     step(|out| codex.send_turn(turn("hi"), out));
     receive(&mut codex, json!({"id": 1, "result": {}}));
@@ -166,7 +166,7 @@ fn codex_names_what_a_command_reads() {
 
 #[test]
 fn codex_stops_a_turn_that_has_no_id_yet() {
-    let mut codex = codex::Codex::new("/w".into(), None);
+    let mut codex = codex::Codex::new(vec!["/w".into(), "/x".into()], None);
     step(|out| codex.open(out));
     receive(&mut codex, json!({"id": 1, "result": {}}));
     receive(
@@ -385,7 +385,7 @@ fn acp(flavor: Flavor, access: Access) -> acp::Acp {
     let mut acp = acp::Acp::new(
         ProviderId::Grok,
         flavor,
-        "/w".into(),
+        vec!["/w".into(), "/x".into()],
         settings.clone(),
         None,
     );
@@ -455,6 +455,11 @@ fn acp_only_answers_by_itself_what_the_access_allows() {
         receive(&mut edits, permission("edit", "/w/a.txt")).0[0]["result"]["outcome"]["optionId"],
         "yes"
     );
+    // The project's other folder counts as well.
+    assert_eq!(
+        receive(&mut edits, permission("edit", "/x/a.txt")).0[0]["result"]["outcome"]["optionId"],
+        "yes"
+    );
     let (_, events) = receive(&mut edits, permission("delete", "/w/a.txt"));
     assert!(matches!(
         &events[0],
@@ -506,7 +511,7 @@ fn acp_says_when_the_cli_is_signed_out() {
     let mut acp = acp::Acp::new(
         ProviderId::Grok,
         Flavor::LegacyGrok,
-        "/w".into(),
+        vec!["/w".into(), "/x".into()],
         Settings::default(),
         None,
     );
@@ -590,9 +595,11 @@ fn live(provider: ProviderId, model: Option<&str>) {
         ..Settings::default()
     };
     let (sender, events) = mpsc::channel();
-    let cwd = root.clone();
+    let folders = [root.clone()];
     let session = host::start(
-        Box::new(move |settings, resume| prepare(provider, &cwd, &cwd, settings, resume, &env)),
+        Box::new(move |settings, resume| {
+            prepare(provider, &folders, &folders[0], settings, resume, &env)
+        }),
         settings.clone(),
         None,
         None,
@@ -665,13 +672,16 @@ fn chat_grok() {
 
 /// Has a real CLI edit and create a file, then takes both back.
 fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
-    let root = std::env::temp_dir().join(format!(
+    let base = std::env::temp_dir().join(format!(
         "rcode-undo-{provider:?}-{uses_shell}-{}",
         std::process::id()
     ));
+    // A project of two folders, with the file to edit in the other one.
+    let (root, other) = (base.join("app"), base.join("api"));
     std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
     let before = "one\ntwo\nthree\nfour\n\tfive\nsix\nseven\neight\n";
-    std::fs::write(root.join("notes.txt"), before).unwrap();
+    std::fs::write(other.join("notes.txt"), before).unwrap();
     let env = environment::get(false);
     let settings = Settings {
         model: model.map(str::to_owned),
@@ -683,12 +693,16 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
         ..Settings::default()
     };
     let (sender, events) = mpsc::channel();
-    let cwd = root.clone();
+    let folders = [root.clone(), other.clone()];
+    let snapshots = Snapshots::new(&folders);
+    let undo_in = folders.clone();
     let session = host::start(
-        Box::new(move |settings, resume| prepare(provider, &cwd, &cwd, settings, resume, &env)),
+        Box::new(move |settings, resume| {
+            prepare(provider, &folders, &folders[0], settings, resume, &env)
+        }),
         settings.clone(),
         None,
-        Some(Snapshots::new(root.clone())),
+        Some(snapshots),
         Box::new(move |batch| {
             let _ = sender.send(batch);
         }),
@@ -697,14 +711,15 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
         .send(Input::Turn(Turn {
             settings,
             ..turn(&format!(
-                "Use only {}. In notes.txt, replace the \
-                 line `four` with `FOUR`. Then create new.txt with the two lines `a` and `b`. \
+                "Use only {}. In {}, replace the \
+                 line `four` with `FOUR`. Then create new.txt in your working directory with the two lines `a` and `b`. \
                  Reply with only: done",
                 if uses_shell {
                     "shell commands, never your file editing tools"
                 } else {
                     "your file editing tools, never the shell"
                 },
+                other.join("notes.txt").display(),
             ))
         }))
         .unwrap();
@@ -727,14 +742,14 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
     }
     let _ = session.send(Input::Stop);
     println!("{provider:?} {diffs:#?}");
-    let changed = std::fs::read_to_string(root.join("notes.txt")).unwrap();
+    let changed = std::fs::read_to_string(other.join("notes.txt")).unwrap();
     assert!(changed.contains("FOUR"));
     assert!(root.join("new.txt").exists());
-    undo::undo(&root, &diffs).unwrap();
-    let after = std::fs::read_to_string(root.join("notes.txt")).unwrap();
+    undo::undo(&undo_in, &diffs).unwrap();
+    let after = std::fs::read_to_string(other.join("notes.txt")).unwrap();
     assert_eq!(after, before);
     assert!(!root.join("new.txt").exists());
-    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_dir_all(base).unwrap();
 }
 
 #[test]
@@ -780,9 +795,63 @@ fn only_files_in_the_chats_folder_are_shown() {
     std::fs::write(root.join("chat/a"), "").unwrap();
     std::fs::write(root.join("secret"), "").unwrap();
     let chat = root.join("chat");
-    assert!(inside(&chat, "a").is_ok());
-    assert!(inside(&chat, chat.join("a").to_str().unwrap()).is_ok());
-    assert!(inside(&chat, "../secret").unwrap_err().contains("outside"));
-    assert!(inside(&chat, "b").unwrap_err().contains("anymore"));
+    std::fs::create_dir_all(root.join("other")).unwrap();
+    std::fs::write(root.join("other/a"), "").unwrap();
+    let folders = [chat.clone(), root.join("other")];
+    let other = root.join("other/a");
+    assert!(inside(&folders, other.to_str().unwrap()).is_ok());
+    assert!(inside(&folders, "a").is_ok());
+    assert!(inside(&folders, chat.join("a").to_str().unwrap()).is_ok());
+    assert!(
+        inside(&folders, "../secret")
+            .unwrap_err()
+            .contains("outside")
+    );
+    assert!(inside(&folders, "b").unwrap_err().contains("anymore"));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn only_finds_files_saved_for_the_chat() {
+    let uploads = std::env::temp_dir().join(format!("rcode-saved-{}", std::process::id()));
+    fs::create_dir_all(uploads.join("inner")).unwrap();
+    let name = save_new(&uploads, "a.txt", b"a").unwrap();
+    assert!(saved_file(&uploads, &name).is_ok());
+    for name in ["", "..", "/etc/hosts", "../a.txt", "inner", "missing.txt"] {
+        assert!(saved_file(&uploads, name).is_err(), "{name}");
+    }
+    fs::remove_dir_all(uploads).unwrap();
+}
+
+#[test]
+fn a_conversation_id_is_never_an_option() {
+    assert!(is_session_id("0199b7c2-aa10-7f43"));
+    for id in ["", "--dangerously-skip-permissions", "a b", "a\n"] {
+        assert!(!is_session_id(id), "{id}");
+    }
+}
+
+#[test]
+fn codex_may_write_in_every_folder_only_when_it_may_edit() {
+    let mut codex = codex();
+    let mut policy = |access| {
+        let done = json!({"method": "turn/completed", "params": {
+            "threadId": "t", "turn": {"id": "u", "status": "completed"},
+        }});
+        receive(&mut codex, done);
+        let settings = Settings {
+            access,
+            ..Settings::default()
+        };
+        let next = Turn {
+            settings,
+            ..turn("hi")
+        };
+        step(|out| codex.send_turn(next, out)).0[0]["params"]["sandboxPolicy"].clone()
+    };
+    assert_eq!(
+        policy(Access::Edits),
+        json!({"type": "workspaceWrite", "writableRoots": ["/x"]})
+    );
+    assert_eq!(policy(Access::Ask), json!({"type": "readOnly"}));
 }

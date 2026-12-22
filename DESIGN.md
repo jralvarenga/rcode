@@ -40,6 +40,8 @@ All colors are semantic tokens defined as `oklch` CSS variables in `globals.css`
 | `usage`                                               | `oklch(0.55 0.16 250)`                                  | `oklch(0.72 0.15 245)`                                               | Usage ring in the composer                 |
 | `warning`                                             | `oklch(0.55 0.13 65)`                                   | `oklch(0.78 0.15 70)`                                                | Running out: usage from 75%                |
 | `success`                                             | `oklch(0.52 0.13 155)`                                  | `oklch(0.76 0.15 155)`                                               | Added lines, finished steps                |
+| `working`                                             | `oklch(0.68 0.15 85)`                                   | `oklch(0.86 0.17 92)`                                                | A chat whose agent works                   |
+| `question`                                            | `oklch(0.53 0.2 278)`                                   | `oklch(0.62 0.17 278)`                                               | A chat that waits for an answer            |
 | `context-1`…`context-4`                               | blue, orange, green, amber                              | lighter versions of the same                                         | Parts of the context bar                   |
 | `sidebar` (browser fallback)                          | `oklch(0.965 0 0)`                                      | `oklch(0.205 0 0)`                                                   | Window surface behind the sidebar          |
 | `sidebar` (macOS Tauri, `[data-tauri]`)               | `oklch(1 0 0 / 18%)`                                    | `oklch(0.145 0 0 / 25%)`                                             | Tint over the native vibrancy              |
@@ -47,16 +49,17 @@ All colors are semantic tokens defined as `oklch` CSS variables in `globals.css`
 | `sidebar-border`                                      | `oklch(0.145 0 0 / 10%)`                                | `oklch(1 0 0 / 10%)`                                                 | Sidebar/workspace divider                  |
 | other `sidebar-*`                                     | sidebar variants of the above                           | `sidebar-primary` is blue `oklch(0.488 0.243 264.376)`               | Project sidebar                            |
 | `nav-new-chat`, `nav-projects`, `nav-docs`, `nav-prs` | warm amber, azure, emerald, violet (`oklch` ~0.54–0.62) | lighter warm amber, sky, mint-emerald, lavender (`oklch` ~0.72–0.76) | Primary sidebar nav icons                  |
+| `project-gray`…`project-red`                          | nine hues, `oklch` ~0.50–0.65                           | the same hues, ~0.69–0.79                                            | Project icons                              |
 
 Rules:
 
-- `destructive` is the danger token and `warning` marks something running out, waiting for the person, or full access.
+- `destructive` is the danger token and `warning` marks something running out, or full access. A chat that waits for the person uses `question`.
 - `success` is for added lines and finished steps. Other success states use `primary`.
 - Never use color alone for status: pair it with an icon, a label or the mascot's state, so agent status (running, waiting for approval, failed, done) reads in grayscale.
 - Borders stay hairline (`border`); no heavy borders unless a design needs them.
 - Sidebar accent and border tokens are translucent so the same values read over native vibrancy, whatever the wallpaper, and over the opaque browser fallback.
 - No gradient-heavy palettes.
-- Agent and code host brand marks are the only artwork allowed to keep their own colors. Monochrome marks render through a CSS mask in `currentColor`.
+- Agent and code host brand marks, and images a project takes from its files, are the only artwork allowed to keep their own colors. Monochrome marks render through a CSS mask in `currentColor`.
 
 ## Typography
 
@@ -94,6 +97,8 @@ Installed today:
 - **Sidebar** ([sidebar.tsx](packages/ui/src/components/sidebar.tsx)) with its dependencies **Sheet**, **Separator**, **Input**, **Skeleton** and the `use-mobile` hook ([packages/ui/src/hooks](packages/ui/src/hooks)). It owns the collapsed state and the `⌘B` shortcut. Deliberate edits from upstream: `scroll-fade` on `SidebarContent`, redundant hook dependencies removed and a `biome-ignore` on its cookie write (for Biome), plus `300ms` GPU-composited `translate`/`opacity` (and a subtle floating-card scale) with `motion-reduce:transition-none` replacing the default `200ms ease-linear` `left` slide. The gap's `width` and the container's slide both use `ease-panel` so the workspace edge and the sidebar move in lockstep.
 - **Collapsible** ([collapsible.tsx](packages/ui/src/components/collapsible.tsx)), unedited. The trigger carries `data-open` / `data-closed`; the panel exposes `--collapsible-panel-height` and `data-starting-style` / `data-ending-style` for height transitions.
 - **DropdownMenu** ([dropdown-menu.tsx](packages/ui/src/components/dropdown-menu.tsx)). Deliberate edits from upstream: removed `animate-none!`, kept the translucent `bg-popover/70` `backdrop-blur-xl` surface, used `rounded-xl` / `rounded-lg` concentric corners matching the `rounded-lg` sidebar rows, proper `data-highlighted` hover styles, an inner `scroll-fade` scroller that owns the `p-1.5` padding, and `200ms ease-in-out` `data-starting-style` / `data-ending-style` transitions (`opacity`, `scale`, `translate`) with `motion-reduce:transition-none`.
+- **ContextMenu** ([context-menu.tsx](packages/ui/src/components/context-menu.tsx)). Deliberate edit from upstream: it's DropdownMenu's code opened by a right-click, so both look the same. Change them together. Icons of submenu rows are muted too.
+- **AlertDialog** ([alert-dialog.tsx](packages/ui/src/components/alert-dialog.tsx)) unedited. Use it before anything that can't be undone, and say what will be lost.
 - **Input** ([input.tsx](packages/ui/src/components/input.tsx)) uses a focus-visible border and ring. **Textarea** ([textarea.tsx](packages/ui/src/components/textarea.tsx)) uses the caret as its focus cue. Invalid state still uses the destructive ring.
 - **Popover** ([popover.tsx](packages/ui/src/components/popover.tsx)). Deliberate edits from upstream: translucent `bg-popover/70` `backdrop-blur-xl`, `max-h-(--available-height)` with an inner `scroll-fade` scroller, and the same `200ms` starting/ending style transitions as DropdownMenu.
 - **HoverCard** ([hover-card.tsx](packages/ui/src/components/hover-card.tsx)) unedited, and **Progress** ([progress.tsx](packages/ui/src/components/progress.tsx)). Progress, **Spinner** and **Trace** only add `motion-reduce` classes to the upstream version. `delay` and `closeDelay` go on `HoverCard`, not on its trigger as in shadcn's docs.
@@ -126,7 +131,25 @@ Installed today:
 - **Requests** ([tray](apps/desktop/src/components/chat/tray)): permissions, questions and queued follow-ups rise above the composer, where they are always in view. A follow-up waits its turn, or **Steer** stops the agent and sends it now; one for another model shows which. A permission shows the exact command or diff.
 - **Failure:** the reason in plain text with **Try again**, and a way to Settings when it's about the CLI.
 - **Code and tables** have one hairline frame. Diffs use `success` and `destructive` tints with `+` and `−` signs.
-- **Sidebar:** a dot replaces a chat's time while its agent works (`usage`) or needs an answer (`warning`), with a spoken label.
+- **Sidebar:** the work in a chat shows left of its title, and its pull request and unread dot on the right (see [Sidebar](#sidebar)).
+
+## Project dialog
+
+[project-dialog.tsx](apps/desktop/src/components/projects/project-dialog.tsx) creates and edits projects, at most 544px wide. The project itself is the center: a 72px tile with its icon on a tint of its own color, and its name in a borderless 24px field under it. The rest stays quiet.
+
+- **Choosing a folder is enough.** The name comes from the folder and the icon from its favicon, both as real values to change. Without a favicon, the folder's name picks a color.
+- **Workspace** switches between folders on this computer, a new folder and a Git repository. Its panel opens and closes over `250ms ease-panel`. A repository link pasted as the name switches to it.
+- **Icon picker** ([icon-picker.tsx](apps/desktop/src/components/projects/icon-picker.tsx)): search, nine colors, then the images found in the project, symbols and brands in nine columns. Every choice shows on the tile at once, and the picker stays open. Arrow keys move between icons.
+- **Cloning** shows git's own progress in the footer, with Cancel. Escape doesn't close the dialog meanwhile.
+
+## Project description
+
+The first section of a project's page ([components/projects/description](apps/desktop/src/components/projects/description)) is a sheet of paper: a `rounded-2xl` card with the file's name in mono along the top.
+
+- **Empty:** one row, with Generate, Write and the model. Files the project already has are offered under it. No explanations.
+- **Being written:** the last five things the agent did, then the text as it arrives, in the same sheet. It follows the text until the person scrolls up.
+- **Written:** the Markdown of chats, folded at 340px with a fade and "Read all of it". Updating it shows the new version with Discard and Replace.
+- **Editor:** a dialog of up to 960×896px with a toolbar, a 736px page and a footer with the file's path and Save (`⌘S`). Page and Markdown switch between the two views. Its text is styled in [markdown-editor.css](apps/desktop/src/components/projects/description/markdown-editor.css), because MDXEditor's own styles aren't in a layer. The controls of tables and code blocks show on hover and focus. Closing with changes asks first.
 
 ## Sidebar
 
@@ -137,11 +160,19 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 - **Order:** primary navigation with no header (New chat, Projects, Docs, Pull requests), then the **Projects** and **Chats** sections, then **Settings** pinned to the bottom, which opens the Settings dialog (no divider above the footer).
 - **Rows:** 32px (`h-8`) `SidebarMenuButton`s, `rounded-lg`, `text-sm`, 16px Lucide icons. Primary nav icons are painted with semantic `nav-*` tokens (`nav-new-chat` amber, `nav-projects` blue, `nav-docs` emerald, `nav-prs` violet) at 85% opacity, rising to 100% on hover/active; secondary rows keep monochrome icons (`sidebar-foreground` at 60%, or 55% for quiet action rows like "New project"). Hover shows a softer frosted pill (`bg-sidebar-accent/60`); the active row gets the full `bg-sidebar-accent` pill, `font-medium` and `aria-current="page"`.
 - **Legibility:** quiet text (section headers, "New project", "No chats yet") is `sidebar-foreground` at 70% and chat timestamps at 65%. Contrast over real vibrancy is untuned; see Open questions.
-- **Sections:** each is a `Collapsible` rendered as a `SidebarGroup`, open by default. The header is the trigger: muted `text-sm`, brightening on hover. Its chevron is hidden while the section is open and shows on hover, on keyboard focus, and whenever the section is closed; it turns 90° when open. The panel animates its height and opacity, and the chevron its `rotate`, over `250ms ease-panel`; `motion-reduce` makes both instant.
+- **Sections:** each is a `Collapsible` rendered as a `SidebarGroup`, open until someone closes it. The header is the trigger: muted `text-sm`, brightening on hover. Its chevron is always there, and turns 90° when open. The panel animates its height and opacity, and the chevron its `rotate`, over `250ms ease-panel`; `motion-reduce` makes both instant.
+- **Chats:** one with a folder goes under its project, the rest under Chats, the latest first. "Draft" replaces the time of a chat with unsent text, except in the open one. A message for when chats can't be saved shows above Settings. Pinned ones go first, with a small pin beside the time.
+- **Chat actions:** hover or focus shows pin and archive beside the time, and the title gives them room. A draft shows delete instead. After half a second, a card on the right shows the whole title, the project and its folder. A right-click opens every action: pin, rename (in the row itself), copy, archive, archive all below, and delete, which asks first. The menu only lists what works. "Archive all below" skips drafts and chats whose agent is working.
+- **Filter:** the Projects and Chats headers each end in a filter menu ([chat-filter.tsx](apps/desktop/src/components/sidebar/chat-filter.tsx)) that switches the section between Active and Archived. While it shows the archive, the header says so and the button stays filled. Archived rows offer Restore and Delete instead of pin and archive. Every launch starts on Active.
+- **Right-click:** the webview's own menu is off, except in text fields, on links in the workspace and on selected text ([use-block-page-menu.ts](apps/desktop/src/hooks/use-block-page-menu.ts)). Give anything else its own `ContextMenu`.
+- **Projects:** each row starts with the project's icon in its color. Hover shows a menu button and New chat, and a right-click opens the same menu. The section header ends in a plus that opens the [project dialog](#project-dialog).
+- **Row motion:** a new row opens its own space and fades in, one that leaves closes it, and a reorder slides, over `250ms ease-panel` ([sidebar-row.tsx](apps/desktop/src/components/sidebar/sidebar-row.tsx)). Empty states trade places with the first row the same way. Rows that are there at launch don't animate, and reduced motion makes it instant. Put the space between rows inside them, not in the list's `gap`, or they jump.
 - **Overflow:** `SidebarContent` scrolls without a scrollbar and uses `scroll-fade` (see [Scrolling](#scrolling)).
 - **Projects** (FR-PR-1, Berd-style): a project row (`Box` icon and name) with its recent chats nested below. When there are no projects, a quiet "New project" row takes their place.
 - **Chats:** standalone chats. When there are none, a quiet "No chats yet" line takes their place.
-- **Chat rows:** no icon, indented (`pl-8`) so the title lines up with icon-row labels. The title truncates and uses `font-medium` when active. The relative timestamp (`12h`, `3d`) sits on the right in muted `font-mono text-xs tabular-nums` and refreshes while idle. While its agent works or waits for you, a pulsing dot replaces the time.
+- **Chat status** goes left of the title, in the icon column ([chat-activity.tsx](apps/desktop/src/components/sidebar/chat-activity.tsx)): a turning dotted ring in `working` while its agent works, a question mark on `question` when it waits for an answer, a check on `success` when it finished, a cross on `destructive` when it failed, and a dash on gray when it was stopped. Only the ring moves, and reduced motion stops it.
+- **Chat results** go on the right ([chat-status.tsx](apps/desktop/src/components/sidebar/chat-status.tsx)): the pull request (open `success`, merged `nav-prs`, draft gray, closed `destructive`, each with its own icon) and a `usage` dot for a reply nobody has seen. Without either, the relative time (`12h`, `3d`) in muted `font-mono text-xs tabular-nums`. The hover card always has the time and the pull request's title.
+- **Nesting:** a project's name is `font-medium`, and its chats are indented under it along a hairline that comes down from its icon. A chevron at the end of the row hides them. A closed project shows what its chats need: a status icon and the unread dot. What is closed is remembered.
 - **Navigation:** every row is a router link, so the active pill and the topbar's back (`⌘[`) and forward (`⌘]`) stay in step.
 
 ## Settings
@@ -149,6 +180,7 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 [SettingsDialog](apps/desktop/src/components/settings/settings-dialog.tsx) opens over the current page (`⌘,` or the sidebar row), at most 960×672, with a 32px margin at the minimum window size. A 208px nav with a search box sits on the left, the section scrolls on the right.
 
 - **Nav:** app-wide sections first with no header, then the **Agents** group. Rows match the project sidebar (32px, `rounded-lg`, `sidebar-accent` pill). Search matches titles and hidden keywords, so "openai" finds Providers.
+- **Archived chats:** every archived chat, the last one archived first, with Restore and Delete.
 - **Sections:** a `text-xl` title, one or two sentences, then the section's content. Sections that don't exist yet show a dashed "Nothing to set here yet." box.
 - **Accounts and Providers** share one layout, built from [components/settings/connection](apps/desktop/src/components/settings/connection): a row of tiles (shadcn `Tabs`), then one open panel for the selected tile, with no card around it. Five tiles wrap to two rows at the minimum window size.
 - **Tiles:** a 32px brand mark, the name, and the connection in a word or two. A mark is gray until it's connected, then takes its own colors; the words always say the same.

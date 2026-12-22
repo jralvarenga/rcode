@@ -91,5 +91,5 @@ function describeDiffs(
 
 function nameFiles(files: readonly ChatAttachment[]): string {
   if (!files.length) return ""
-  return `\n[Attached: ${files.map(({ file }) => file.name).join(", ")}]`
+  return `\n[Attached: ${files.map(({ name }) => name).join(", ")}]`
 }

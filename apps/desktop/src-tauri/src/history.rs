@@ -1,0 +1,605 @@
+//! Keeps every project, chat and draft in a database on this computer (FR-CH-1).
+//!
+//! The webview owns what a chat looks like, so messages are stored as the JSON
+//! it sends. Only what lists and finds chats has columns of its own.
+use crate::agents::sessions::{SessionState, delete_chat_files};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use serde::{Deserialize, Serialize};
+use std::{fs, path::Path, sync::Mutex, time::Duration};
+use tauri::{AppHandle, Manager, State};
+
+/// Goes up with every change to the tables, along with a step in `migrate`.
+const VERSION: i64 = 4;
+
+/// Opened by the first command, so a failure reaches the window.
+#[derive(Default)]
+pub struct HistoryState(Mutex<Option<Connection>>);
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSummary {
+    id: String,
+    /// `None` for a chat without a project.
+    folder: Option<String>,
+    title: String,
+    updated_at: i64,
+    is_pinned: bool,
+    /// `None` while it's listed.
+    archived_at: Option<i64>,
+    /// How its last reply ended, or `running`.
+    status: Option<String>,
+    /// Whether it has a reply nobody has seen.
+    is_unread: bool,
+    /// The git branch its agent was last on.
+    branch: Option<String>,
+    /// A link to the pull request its agent opened.
+    pull_request: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Draft {
+    chat_id: String,
+    data: String,
+}
+
+/// A project as the window describes it: its name, icon and folders.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedProject {
+    id: String,
+    data: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct History {
+    projects: Vec<SavedProject>,
+    chats: Vec<ChatSummary>,
+    drafts: Vec<Draft>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedChat {
+    #[serde(flatten)]
+    summary: ChatSummary,
+    /// Everything about the chat besides its messages.
+    data: String,
+    turns: Vec<String>,
+}
+
+/// What changed in a chat since it was last saved.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatChange {
+    #[serde(flatten)]
+    summary: ChatSummary,
+    data: String,
+    turns: Vec<ChangedTurn>,
+    /// How many messages it has now. The ones after that were dropped.
+    turn_count: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChangedTurn {
+    position: i64,
+    data: String,
+}
+
+/// Lists every project, every chat without its messages, and what was written but not sent.
+#[tauri::command]
+pub async fn load_history(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+) -> Result<History, String> {
+    with(&app, &state, |db| list(db))
+}
+
+#[tauri::command]
+pub async fn load_chat(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    chat_id: String,
+) -> Result<Option<SavedChat>, String> {
+    with(&app, &state, |db| read_chat(db, &chat_id))
+}
+
+#[tauri::command]
+pub async fn save_chat(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    chat: ChatChange,
+) -> Result<(), String> {
+    with(&app, &state, |db| write_chat(db, &chat))
+}
+
+/// Renames, pins, archives, restores or marks a chat as read without reading its messages.
+#[tauri::command]
+pub async fn update_chat(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    chat: ChatSummary,
+) -> Result<(), String> {
+    with(&app, &state, |db| update_summary(db, &chat))
+}
+
+/// Deletes a chat for good, with its files. Without a project, that includes
+/// what its agent made in the chat's own folder. A project is never touched.
+#[tauri::command]
+pub async fn delete_chat(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    sessions: State<'_, SessionState>,
+    chat_id: String,
+) -> Result<(), String> {
+    sessions.stop(&chat_id);
+    // While the chat is there, deleting it can be tried again.
+    delete_chat_files(&app, &chat_id)?;
+    with(&app, &state, |db| erase_chat(db, &chat_id))
+}
+
+#[tauri::command]
+pub async fn save_draft(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    draft: Draft,
+) -> Result<(), String> {
+    with(&app, &state, |db| write_draft(db, &draft))
+}
+
+#[tauri::command]
+pub async fn delete_draft(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    chat_id: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        db.execute("DELETE FROM drafts WHERE chat_id = ?1", [&chat_id])
+            .map(drop)
+    })
+}
+
+#[tauri::command]
+pub async fn save_project(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    project: SavedProject,
+) -> Result<(), String> {
+    with(&app, &state, |db| write_project(db, &project))
+}
+
+/// Forgets a project. Its folders and chats stay as they are.
+#[tauri::command]
+pub async fn delete_project(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        db.execute("DELETE FROM projects WHERE id = ?1", [&id])
+            .map(drop)
+    })
+}
+
+fn with<T>(
+    app: &AppHandle,
+    state: &HistoryState,
+    work: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    let mut slot = state
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let db = match &mut *slot {
+        Some(db) => db,
+        empty => {
+            let folder = app
+                .path()
+                .app_data_dir()
+                .map_err(|error| error.to_string())?;
+            fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+            empty.insert(open(&folder.join("rcode.db"))?)
+        }
+    };
+    work(db).map_err(|error| error.to_string())
+}
+
+fn open(path: &Path) -> Result<Connection, String> {
+    let mut db = Connection::open(path).map_err(|error| error.to_string())?;
+    // Chats hold whatever agents read, so only this user may open them. The
+    // files SQLite adds next to it get the same permissions.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+            .map_err(|error| error.to_string())?;
+    }
+    migrate(&mut db)?;
+    Ok(db)
+}
+
+fn migrate(db: &mut Connection) -> Result<(), String> {
+    let setup = |db: &mut Connection| -> rusqlite::Result<i64> {
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.pragma_update(None, "journal_mode", "WAL")?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        let step = db.transaction()?;
+        let version = step.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version < 1 {
+            step.execute_batch(
+                "CREATE TABLE chats (
+                    id TEXT PRIMARY KEY,
+                    folder TEXT,
+                    title TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    data TEXT NOT NULL
+                );
+                CREATE TABLE turns (
+                    chat_id TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL,
+                    data TEXT NOT NULL,
+                    PRIMARY KEY (chat_id, position)
+                );
+                CREATE TABLE drafts (
+                    chat_id TEXT PRIMARY KEY,
+                    data TEXT NOT NULL
+                );",
+            )?;
+        }
+        if version < 2 {
+            step.execute_batch(
+                "ALTER TABLE chats ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE chats ADD COLUMN archived_at INTEGER;",
+            )?;
+        }
+        if version < 3 {
+            step.execute_batch("CREATE TABLE projects (id TEXT PRIMARY KEY, data TEXT NOT NULL);")?;
+        }
+        if version < 4 {
+            step.execute_batch(
+                "ALTER TABLE chats ADD COLUMN status TEXT;
+                ALTER TABLE chats ADD COLUMN is_unread INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE chats ADD COLUMN branch TEXT;
+                ALTER TABLE chats ADD COLUMN pull_request TEXT;
+                UPDATE chats SET status = (
+                    SELECT CASE WHEN json_valid(data) THEN json_extract(data, '$.status') END
+                    FROM turns WHERE chat_id = chats.id ORDER BY position DESC LIMIT 1
+                );",
+            )?;
+        }
+        if version < VERSION {
+            step.pragma_update(None, "user_version", VERSION)?;
+        }
+        step.commit()?;
+        Ok(version)
+    };
+    match setup(db) {
+        Ok(version) if version > VERSION => {
+            Err("These chats were saved by a newer version of rcode. Update rcode.".into())
+        }
+        Ok(_) => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn list(db: &Connection) -> rusqlite::Result<History> {
+    let chats = db
+        .prepare(
+            "SELECT id, folder, title, updated_at, is_pinned, archived_at,
+                status, is_unread, branch, pull_request
+            FROM chats ORDER BY updated_at DESC",
+        )?
+        .query_map([], read_summary)?
+        .collect::<Result<_, _>>()?;
+    let drafts = db
+        .prepare("SELECT chat_id, data FROM drafts")?
+        .query_map([], |row| {
+            Ok(Draft {
+                chat_id: row.get(0)?,
+                data: row.get(1)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let projects = db
+        .prepare("SELECT id, data FROM projects ORDER BY rowid")?
+        .query_map([], |row| {
+            Ok(SavedProject {
+                id: row.get(0)?,
+                data: row.get(1)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(History {
+        projects,
+        chats,
+        drafts,
+    })
+}
+
+/// Reads the columns every list and chat starts with.
+fn read_summary(row: &Row) -> rusqlite::Result<ChatSummary> {
+    Ok(ChatSummary {
+        id: row.get(0)?,
+        folder: row.get(1)?,
+        title: row.get(2)?,
+        updated_at: row.get(3)?,
+        is_pinned: row.get(4)?,
+        archived_at: row.get(5)?,
+        status: row.get(6)?,
+        is_unread: row.get(7)?,
+        branch: row.get(8)?,
+        pull_request: row.get(9)?,
+    })
+}
+
+fn read_chat(db: &Connection, id: &str) -> rusqlite::Result<Option<SavedChat>> {
+    let chat = db
+        .query_row(
+            "SELECT id, folder, title, updated_at, is_pinned, archived_at,
+                status, is_unread, branch, pull_request, data
+            FROM chats WHERE id = ?1",
+            [id],
+            |row| {
+                Ok(SavedChat {
+                    summary: read_summary(row)?,
+                    data: row.get(10)?,
+                    turns: Vec::new(),
+                })
+            },
+        )
+        .optional()?;
+    let Some(mut chat) = chat else {
+        return Ok(None);
+    };
+    chat.turns = db
+        .prepare("SELECT data FROM turns WHERE chat_id = ?1 ORDER BY position")?
+        .query_map([id], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(Some(chat))
+}
+
+/// Saves a change whole or not at all, so a crash can't leave half of it.
+fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
+    let step = db.transaction()?;
+    let summary = &chat.summary;
+    step.execute(
+        "INSERT INTO chats (id, folder, title, updated_at, is_pinned, archived_at, data,
+            status, is_unread, branch, pull_request)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+        ON CONFLICT (id) DO UPDATE SET
+            folder = excluded.folder,
+            title = excluded.title,
+            updated_at = excluded.updated_at,
+            is_pinned = excluded.is_pinned,
+            archived_at = excluded.archived_at,
+            data = excluded.data,
+            status = excluded.status,
+            is_unread = excluded.is_unread,
+            branch = excluded.branch,
+            pull_request = excluded.pull_request",
+        params![
+            summary.id,
+            summary.folder,
+            summary.title,
+            summary.updated_at,
+            summary.is_pinned,
+            summary.archived_at,
+            chat.data,
+            summary.status,
+            summary.is_unread,
+            summary.branch,
+            summary.pull_request
+        ],
+    )?;
+    write_turns(&step, chat)?;
+    step.commit()
+}
+
+fn write_turns(step: &Transaction, chat: &ChatChange) -> rusqlite::Result<()> {
+    let id = &chat.summary.id;
+    let mut insert = step.prepare_cached(
+        "INSERT INTO turns (chat_id, position, data) VALUES (?1, ?2, ?3)
+        ON CONFLICT (chat_id, position) DO UPDATE SET data = excluded.data",
+    )?;
+    for turn in &chat.turns {
+        insert.execute(params![id, turn.position, turn.data])?;
+    }
+    step.execute(
+        "DELETE FROM turns WHERE chat_id = ?1 AND position >= ?2",
+        params![id, chat.turn_count],
+    )?;
+    Ok(())
+}
+
+fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6
+        WHERE id = ?1",
+        params![
+            chat.id,
+            chat.title,
+            chat.is_pinned,
+            chat.archived_at,
+            chat.is_unread,
+            chat.branch
+        ],
+    )
+    .map(drop)
+}
+
+fn erase_chat(db: &mut Connection, id: &str) -> rusqlite::Result<()> {
+    let step = db.transaction()?;
+    // Its messages go with it.
+    step.execute("DELETE FROM chats WHERE id = ?1", [id])?;
+    step.execute("DELETE FROM drafts WHERE chat_id = ?1", [id])?;
+    step.commit()
+}
+
+fn write_project(db: &Connection, project: &SavedProject) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO projects (id, data) VALUES (?1, ?2)
+        ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+        params![project.id, project.data],
+    )
+    .map(drop)
+}
+
+fn write_draft(db: &Connection, draft: &Draft) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO drafts (chat_id, data) VALUES (?1, ?2)
+        ON CONFLICT (chat_id) DO UPDATE SET data = excluded.data",
+        params![draft.chat_id, draft.data],
+    )
+    .map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn memory() -> Connection {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db).unwrap();
+        db
+    }
+
+    fn change(turns: &[(i64, &str)], turn_count: i64) -> ChatChange {
+        ChatChange {
+            summary: ChatSummary {
+                id: "a".into(),
+                folder: Some("/work/app".into()),
+                title: "Fix it".into(),
+                updated_at: turn_count,
+                is_pinned: false,
+                archived_at: None,
+                status: Some("completed".into()),
+                is_unread: true,
+                branch: Some("feat/a".into()),
+                pull_request: None,
+            },
+            data: "{}".into(),
+            turns: turns
+                .iter()
+                .map(|(position, data)| ChangedTurn {
+                    position: *position,
+                    data: (*data).into(),
+                })
+                .collect(),
+            turn_count,
+        }
+    }
+
+    fn turns(db: &Connection) -> Vec<String> {
+        read_chat(db, "a").unwrap().unwrap().turns
+    }
+
+    #[test]
+    fn saves_only_what_changed_and_drops_what_was_taken_back() {
+        let mut db = memory();
+        write_chat(&mut db, &change(&[(0, "one"), (1, "two")], 2)).unwrap();
+        write_chat(&mut db, &change(&[(1, "two!"), (2, "three")], 3)).unwrap();
+        assert_eq!(turns(&db), ["one", "two!", "three"]);
+
+        write_chat(&mut db, &change(&[], 1)).unwrap();
+        assert_eq!(turns(&db), ["one"]);
+        assert!(read_chat(&db, "b").unwrap().is_none());
+    }
+
+    #[test]
+    fn keeps_projects_in_the_order_they_were_added() {
+        let db = memory();
+        let project = |id: &str, data: &str| SavedProject {
+            id: id.into(),
+            data: data.into(),
+        };
+        for (id, data) in [("b", "1"), ("a", "2"), ("b", "3")] {
+            write_project(&db, &project(id, data)).unwrap();
+        }
+        let saved = list(&db).unwrap().projects;
+        assert_eq!(saved, [project("b", "3"), project("a", "2")]);
+    }
+
+    #[test]
+    fn archives_without_the_messages_and_deletes_with_them() {
+        let mut db = memory();
+        write_chat(&mut db, &change(&[(0, "one")], 1)).unwrap();
+        let archived = ChatSummary {
+            title: "Named".into(),
+            is_pinned: true,
+            archived_at: Some(5),
+            is_unread: false,
+            ..change(&[], 1).summary
+        };
+        update_summary(&db, &archived).unwrap();
+        assert_eq!(list(&db).unwrap().chats, [archived]);
+        assert_eq!(turns(&db), ["one"]);
+
+        erase_chat(&mut db, "a").unwrap();
+        assert!(list(&db).unwrap().chats.is_empty());
+        let left: i64 = db
+            .query_row("SELECT count(*) FROM turns", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn updates_the_first_version_without_losing_chats() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE chats (id TEXT PRIMARY KEY, folder TEXT, title TEXT NOT NULL,
+                updated_at INTEGER NOT NULL, data TEXT NOT NULL);
+            CREATE TABLE turns (chat_id TEXT, position INTEGER, data TEXT);
+            CREATE TABLE drafts (chat_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+            INSERT INTO chats VALUES ('a', '/work/app', 'Fix it', 0, '{}');
+            INSERT INTO turns VALUES ('a', 0, '{\"status\":\"failed\"}'), ('a', 1, '{\"status\":\"completed\"}');
+            PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        migrate(&mut db).unwrap();
+        let expected = ChatSummary {
+            is_unread: false,
+            branch: None,
+            ..change(&[], 0).summary
+        };
+        assert_eq!(list(&db).unwrap().chats, [expected]);
+        migrate(&mut db).unwrap();
+    }
+
+    #[test]
+    fn keeps_chats_and_drafts_after_closing() {
+        let folder = std::env::temp_dir().join(format!("rcode-history-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("rcode.db");
+        let mut db = open(&path).unwrap();
+        write_chat(&mut db, &change(&[(0, "one")], 1)).unwrap();
+        for text in ["h", "hello"] {
+            let draft = Draft {
+                chat_id: "b".into(),
+                data: text.into(),
+            };
+            write_draft(&db, &draft).unwrap();
+        }
+        drop(db);
+
+        let db = open(&path).unwrap();
+        let history = list(&db).unwrap();
+        assert_eq!(history.chats, [change(&[], 1).summary]);
+        assert_eq!(history.drafts.len(), 1);
+        assert_eq!(history.drafts[0].data, "hello");
+        assert_eq!(turns(&db), ["one"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = path.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        drop(db);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn leaves_the_chats_of_a_newer_version_alone() {
+        let mut db = memory();
+        db.pragma_update(None, "user_version", VERSION + 1).unwrap();
+        assert!(migrate(&mut db).unwrap_err().contains("newer version"));
+    }
+}

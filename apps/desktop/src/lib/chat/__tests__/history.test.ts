@@ -1,0 +1,367 @@
+import { afterAll, beforeEach, expect, test } from "bun:test"
+
+import type { SessionEvent } from "@/models/agents/session"
+import type { ChatModel, Prompt } from "@/models/chat"
+
+type SavedChat = {
+  id: string
+  title: string
+  folder: string | null
+  isPinned: boolean
+  archivedAt: number | null
+  updatedAt: number
+  data: string
+  turns: string[]
+}
+type SentChat = Omit<SavedChat, "turns"> & {
+  turns: { position: number; data: string }[]
+  turnCount: number
+}
+
+/** Stands in for the database, which has tests of its own in Rust. */
+const chats = new Map<string, SavedChat>()
+const drafts = new Map<string, string>()
+const saves: SentChat[] = []
+const projects = new Map<string, string>()
+const opened: Record<string, unknown>[] = []
+const sent: string[] = []
+const closed: string[] = []
+const callbacks: ((message: unknown) => void)[] = []
+/** What rcode does when its window closes. */
+const closing: (() => void)[] = []
+let isFailing = false
+
+function run(command: string, args: Record<string, unknown>): unknown {
+  switch (command) {
+    case "load_history":
+      return {
+        projects: [...projects].map(([id, data]) => ({ id, data })),
+        chats: [...chats.values()],
+        drafts: [...drafts].map(([chatId, data]) => ({ chatId, data })),
+      }
+    case "save_project": {
+      const { id, data } = args.project as { id: string; data: string }
+      projects.set(id, data)
+      return null
+    }
+    case "delete_project":
+      projects.delete(args.id as string)
+      return null
+    case "load_chat":
+      return chats.get(args.chatId as string) ?? null
+    case "save_chat": {
+      if (isFailing) throw "The disk is full."
+      const { turns, turnCount, ...chat } = args.chat as SentChat
+      saves.push(args.chat as SentChat)
+      const kept = chats.get(chat.id)?.turns ?? []
+      for (const { position, data } of turns) kept[position] = data
+      chats.set(chat.id, { ...chat, turns: kept.slice(0, turnCount) })
+      return null
+    }
+    case "update_chat": {
+      const summary = args.chat as SavedChat
+      const chat = chats.get(summary.id)
+      if (chat) chats.set(summary.id, { ...chat, ...summary })
+      return null
+    }
+    case "delete_chat":
+      chats.delete(args.chatId as string)
+      drafts.delete(args.chatId as string)
+      return null
+    case "close_session":
+      closed.push(args.chatId as string)
+      return null
+    case "save_draft": {
+      const { chatId, data } = args.draft as { chatId: string; data: string }
+      drafts.set(chatId, data)
+      return null
+    }
+    case "delete_draft":
+      drafts.delete(args.chatId as string)
+      return null
+    case "save_attachment":
+      return "2-notes.txt"
+    case "read_attachment":
+      return new TextEncoder().encode("hello").buffer
+    case "open_session":
+      opened.push(args)
+      return null
+    case "send_turn":
+      sent.push(args.text as string)
+      return null
+    default:
+      return null
+  }
+}
+
+const stubs = {
+  isTauri: true,
+  window: globalThis,
+  addEventListener: (_name: string, run: () => void) => closing.push(run),
+  requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
+  cancelAnimationFrame: clearTimeout,
+  __TAURI_INTERNALS__: {
+    transformCallback: (callback: (message: unknown) => void) =>
+      callbacks.push(callback) - 1,
+    unregisterCallback: () => undefined,
+    invoke: async (command: string, args: Record<string, unknown>) =>
+      run(command, args),
+  },
+}
+const originals = Object.keys(stubs).map(
+  (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const
+)
+Object.assign(globalThis, stubs)
+afterAll(async () => {
+  // Nothing may go on once the stand-ins are gone.
+  isFailing = false
+  for (const close of closing) close()
+  await wait()
+  for (const [name, original] of originals) {
+    if (original) Object.defineProperty(globalThis, name, original)
+    else Reflect.deleteProperty(globalThis, name)
+  }
+})
+
+type App = Awaited<ReturnType<typeof launch>>
+
+/** Loads rcode anew, the way a restart does: only what was saved is left. */
+async function launch() {
+  for (const path of Object.keys(require.cache)) {
+    if (path.includes("/src/lib/")) delete require.cache[path]
+  }
+  const app = {
+    ...(await import("@/lib/chat/store")),
+    ...(await import("@/lib/chat/drafts")),
+    ...(await import("@/lib/chat/history")),
+    ...(await import("@/lib/chat/attachments")),
+    ...(await import("@/lib/chat/organize")),
+    ...(await import("@/lib/projects/store")),
+  }
+  await app.startHistory()
+  return app
+}
+
+const model: ChatModel = {
+  id: "claude:m",
+  agent: "claude",
+  cliId: "m",
+  name: "Opus",
+  note: null,
+  isDefault: true,
+  efforts: [],
+  defaultEffort: null,
+}
+
+function prompt(id: string, access: Prompt["access"] = "ask"): Prompt {
+  return { id, text: id, attachments: [], model, access }
+}
+
+const wait = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Waits for something to be saved, instead of for how long that takes. */
+async function until(isDone: () => boolean): Promise<void> {
+  for (let tries = 0; !isDone() && tries < 300; tries++) await wait(10)
+  if (!isDone()) throw new Error("It never happened")
+}
+
+const received = new Map<number, number>()
+
+async function report(...events: SessionEvent[]): Promise<void> {
+  const channel = opened.at(-1)?.events as { id: number } | undefined
+  if (!channel) throw new Error("No session is open")
+  const { id } = channel
+  const index = received.get(id) ?? 0
+  received.set(id, index + 1)
+  callbacks[id]?.({ message: events, index })
+  await wait()
+}
+
+const end: SessionEvent = {
+  type: "turnEnded",
+  outcome: "completed",
+  message: null,
+}
+
+const getChat = (app: App) => app.useChatStore.getState().chats.a
+
+beforeEach(() => {
+  for (const list of [saves, opened, sent, closed]) list.length = 0
+  chats.clear()
+  drafts.clear()
+  isFailing = false
+})
+
+test("a chat comes back whole and its agent goes on with it", async () => {
+  let app = await launch()
+  app.sendPrompt("a", "/work/app", prompt("Fix it", "full"))
+  await wait()
+  await report(
+    { type: "ready", nativeId: "native" },
+    { type: "text", id: "t", delta: "Done" },
+    end
+  )
+  const before = getChat(app)
+
+  app = await launch()
+  expect(app.useChatStore.getState().chats).toEqual({})
+  expect(app.useChatStore.getState().saved.a).toMatchObject({
+    title: "Fix it",
+    folder: "/work/app",
+  })
+  await app.openChat("a")
+  const after = getChat(app)
+  expect(after?.turns[0]?.parts).toEqual(before?.turns[0]?.parts ?? [])
+  expect(after?.updatedAt).toEqual(before?.updatedAt as Date)
+  // Full access doesn't outlive the app.
+  expect(after?.turns[0]?.prompt?.access).toBe("ask")
+
+  app.sendPrompt("a", "/work/app", prompt("More"))
+  await wait()
+  expect(opened.at(-1)?.resume).toBe("native")
+  // It remembers, so it isn't told again.
+  expect(sent.at(-1)).toBe("More")
+})
+
+test("only saves the messages that changed", async () => {
+  const app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  await wait()
+  await report(end)
+  saves.length = 0
+  app.sendPrompt("a", undefined, prompt("two"))
+  await wait()
+  await report(end)
+  expect(
+    saves.flatMap(({ turns }) => turns.map(({ position }) => position))
+  ).not.toContain(0)
+  expect(chats.get("a")?.turns).toHaveLength(2)
+})
+
+test("a reply that was cut off comes back as far as it got", async () => {
+  let app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  await wait()
+  await report({ type: "text", id: "t", delta: "Half" })
+  await until(() => Boolean(chats.get("a")?.turns[0]?.includes("Half")))
+
+  app = await launch()
+  await app.openChat("a")
+  const turn = getChat(app)?.turns[0]
+  expect(turn?.status).toBe("interrupted")
+  expect(turn?.parts[0]).toMatchObject({ text: "Half" })
+})
+
+test("a draft and its files come back until they are sent", async () => {
+  let app = await launch()
+  app.changeDraft("a", { text: "Not yet", folder: "/work/app" })
+  app.addDraftFiles("a", [new File(["hello"], "notes.txt")])
+  await until(() => Boolean(drafts.get("a")?.includes("2-notes.txt")))
+
+  app = await launch()
+  const draft = app.useChatStore.getState().drafts.a
+  expect(draft).toMatchObject({ text: "Not yet", folder: "/work/app" })
+  const file = draft?.attachments[0]
+  expect(file).toMatchObject({ name: "notes.txt", saved: "2-notes.txt" })
+  expect(file?.file).toBeUndefined()
+  if (file) expect(await (await app.readFile(file)).text()).toBe("hello")
+
+  app.sendPrompt("a", "/work/app", {
+    ...prompt("Now"),
+    attachments: app.takeDraft("a"),
+  })
+  await wait()
+  expect(drafts.size).toBe(0)
+  expect(chats.get("a")?.turns[0]).toContain("2-notes.txt")
+})
+
+test("New chat leaves what was written as a draft", async () => {
+  const app = await launch()
+  const { draftId } = app.useChatStore.getState()
+  app.startNewChat()
+  expect(app.useChatStore.getState().draftId).toBe(draftId)
+  app.changeDraft(draftId, { text: "Later" })
+  app.startNewChat()
+  const state = app.useChatStore.getState()
+  expect(state.draftId).not.toBe(draftId)
+  expect(state.drafts[draftId]?.text).toBe("Later")
+})
+
+test("archiving stops the agent, keeps the chat and survives a restart", async () => {
+  let app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  await wait()
+  app.sendPrompt("a", undefined, prompt("queued"))
+  app.archiveChats(["a"])
+  await wait()
+  expect(closed).toEqual(["a"])
+  // Nothing that waited goes out after it.
+  expect(sent).toEqual(["one"])
+  expect(getChat(app)?.turns[0]?.status).toBe("interrupted")
+
+  // Without opening it first.
+  app = await launch()
+  expect(app.useChatStore.getState().saved.a?.archivedAt).toBeInstanceOf(Date)
+  app.unarchiveChat("a")
+  app.renameChat("a", " Named ")
+  await wait()
+  app = await launch()
+  expect(app.useChatStore.getState().saved.a).toMatchObject({ title: "Named" })
+  expect(app.useChatStore.getState().saved.a?.archivedAt).toBeUndefined()
+  await app.openChat("a")
+  expect(getChat(app)?.queue).toHaveLength(1)
+})
+
+test("a deleted chat is gone, even in the middle of a reply", async () => {
+  let app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  await wait()
+  app.changeDraft("a", { text: "Unsent" })
+  await report({ type: "text", id: "t", delta: "Half" })
+  app.deleteChat("a")
+  await wait(1100)
+  expect(chats.has("a") || drafts.has("a")).toBe(false)
+  app = await launch()
+  await app.openChat("a")
+  expect(getChat(app)).toBeUndefined()
+})
+
+test("projects come back after a restart, and removed ones don't", async () => {
+  const project = {
+    id: "p",
+    name: "Shop",
+    icon: { kind: "symbol", name: "rocket", color: "blue" },
+    folders: ["/w/web", "/w/api"],
+    createdAt: 1,
+  } as const
+  let app = await launch()
+  await app.saveProject({ ...project, folders: [...project.folders] })
+  await app.saveProject({ ...project, name: "Store", folders: ["/w/web"] })
+  projects.set("broken", "{}")
+  projects.set("cut", "{")
+
+  app = await launch()
+  expect(app.useProjectStore.getState().projects).toEqual([
+    { ...project, name: "Store", folders: ["/w/web"] },
+  ])
+  await app.forgetProject("p")
+  app = await launch()
+  expect(app.useProjectStore.getState().projects).toEqual([])
+  projects.clear()
+})
+
+test("says when saving fails", async () => {
+  const app = await launch()
+  isFailing = true
+  app.sendPrompt("a", undefined, prompt("one"))
+  await wait()
+  expect(app.useChatStore.getState().historyError).toBe("The disk is full.")
+
+  // What couldn't be saved gets another try when the window closes.
+  expect(chats.has("a")).toBe(false)
+  isFailing = false
+  closing.at(-1)?.()
+  await wait()
+  expect(chats.has("a")).toBe(true)
+  expect(app.useChatStore.getState().historyError).toBeUndefined()
+})

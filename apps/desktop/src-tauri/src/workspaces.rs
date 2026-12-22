@@ -13,6 +13,8 @@ const SWITCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub struct Branches {
     /// `None` when it isn't on a branch.
     current: Option<String>,
+    /// The main one, when its remote says which.
+    main: Option<String>,
     /// The ones with the latest commits first.
     names: Vec<String>,
 }
@@ -28,6 +30,13 @@ pub async fn workspace_branches(folder: String) -> Result<Option<Branches>, Stri
 #[tauri::command]
 pub async fn switch_branch(folder: String, name: String, create: bool) -> Result<(), String> {
     blocking(move || switch(&folder, &name, create)).await
+}
+
+/// The branch a folder was on at some moment (in milliseconds), from what git
+/// remembers of switching between them.
+#[tauri::command]
+pub async fn workspace_branch_at(folder: String, at: i64) -> Result<Option<String>, String> {
+    blocking(move || branch_at(&folder, at / 1000)).await
 }
 
 async fn blocking<T: Send + 'static>(
@@ -84,7 +93,57 @@ fn branches(folder: &str) -> Result<Option<Branches>, String> {
     if let Some(current) = current.as_ref().filter(|name| !names.contains(name)) {
         names.insert(0, current.clone());
     }
-    Ok(Some(Branches { current, names }))
+    let head = git(
+        folder,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    )?;
+    let main = head
+        .text()
+        .trim()
+        .strip_prefix("refs/remotes/origin/")
+        .map(str::to_owned);
+    Ok(Some(Branches {
+        current,
+        main,
+        names,
+    }))
+}
+
+fn branch_at(folder: &str, at: i64) -> Result<Option<String>, String> {
+    let log = git(
+        folder,
+        &[
+            "reflog",
+            "show",
+            "--date=unix",
+            "--format=%gd%x09%gs",
+            "HEAD",
+        ],
+    )?;
+    if log.success()
+        && let Some(name) = left_after(&log.text(), at)
+    {
+        // Without a branch, git notes the commit it was on.
+        let is_commit = name.len() >= 40 && name.chars().all(|ch| ch.is_ascii_hexdigit());
+        return Ok((!is_commit).then_some(name));
+    }
+    Ok(branches(folder)?.and_then(|branches| branches.current))
+}
+
+/// The branch that the first switch after a moment left. The latest are first.
+fn left_after(log: &str, at: i64) -> Option<String> {
+    log.lines().rev().find_map(|line| {
+        let (entry, action) = line.split_once('\t')?;
+        let time: i64 = entry
+            .strip_prefix("HEAD@{")?
+            .strip_suffix('}')?
+            .parse()
+            .ok()?;
+        let (from, _) = action
+            .strip_prefix("checkout: moving from ")?
+            .split_once(" to ")?;
+        (time > at).then(|| from.to_owned())
+    })
 }
 
 fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
@@ -119,6 +178,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn knows_the_branch_of_a_moment() {
+        let log = "HEAD@{30}\tcheckout: moving from b to c\nHEAD@{25}\tcommit: x\nHEAD@{20}\tcheckout: moving from a to b\n";
+        assert_eq!(left_after(log, 10).as_deref(), Some("a"));
+        assert_eq!(left_after(log, 20).as_deref(), Some("b"));
+        assert_eq!(left_after(log, 30), None);
+    }
+
+    #[test]
     fn lists_creates_and_switches_branches() {
         let root = std::env::temp_dir().join(format!("rcode-branches-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
@@ -150,6 +217,10 @@ mod tests {
         // A tag with the same name must not change what the branch is called.
         assert!(git(folder, &["tag", "feat/a"]).unwrap().success());
         switch(folder, "main", false).unwrap();
+        assert_eq!(
+            branch_at(folder, i64::MAX).unwrap().as_deref(),
+            Some("main")
+        );
         assert!(
             branches(folder)
                 .unwrap()

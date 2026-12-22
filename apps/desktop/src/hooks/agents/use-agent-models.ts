@@ -66,10 +66,18 @@ export function useAgentModels(): AgentModels[] {
 }
 
 /**
- * The model to start with: the default of the first provider that has one.
- * Waits for the providers before it, so the choice doesn't jump around.
+ * The model to start with: the last one used while its provider still has it,
+ * or else the default of the first provider that has one. Waits for the
+ * providers before it, so the choice doesn't jump around.
  */
-export function pickDefaultModel(agents: AgentModels[]): ChatModel | undefined {
+export function pickDefaultModel(
+  agents: AgentModels[],
+  last?: ChatModel
+): ChatModel | undefined {
+  const provider = agents.find(({ id }) => id === last?.agent)
+  if (provider?.state === "loading") return last
+  const known = provider?.models.find(({ id }) => id === last?.id)
+  if (known) return known
   for (const { state, models } of agents) {
     if (state === "loading") return undefined
     const model = models.find(({ isDefault }) => isDefault) ?? models[0]

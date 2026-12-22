@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import type { Access } from "@/models/chat"
 
-const diffSchema = z.object({
+export const diffSchema = z.object({
   path: z.string(),
   /** What happened to the file as a whole. */
   change: z.enum(["created", "edited", "deleted"]),
@@ -29,7 +29,7 @@ const toolKindSchema = z.enum([
   "other",
 ])
 
-const toolSchema = z.object({
+export const toolSchema = z.object({
   id: z.string(),
   kind: toolKindSchema,
   subject: z.string(),
@@ -39,7 +39,7 @@ const toolSchema = z.object({
   parentId: z.string().nullable(),
 })
 
-const planStepSchema = z.object({
+export const planStepSchema = z.object({
   text: z.string(),
   status: z.enum(["pending", "running", "done"]),
 })

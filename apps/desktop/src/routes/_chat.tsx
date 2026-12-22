@@ -6,7 +6,8 @@ import { ChatPage } from "@/pages/chat-page"
 
 /**
  * Renders both `/` and `/chats/$chatId`. A new chat already has its id, so
- * its first message changes the address without remounting the page.
+ * its first message changes the address without remounting the page. A draft
+ * has an address too, and keeps it when all of its text is deleted.
  */
 export const Route = createFileRoute("/_chat")({ component: ChatRoute })
 
@@ -14,7 +15,8 @@ function ChatRoute() {
   const { chatId } = useParams({ strict: false })
   const draftId = useChatStore((state) => state.draftId)
   const exists = useChatStore(
-    ({ chats }) => !chatId || Object.hasOwn(chats, chatId)
+    ({ chats, drafts }) =>
+      !chatId || Object.hasOwn(chats, chatId) || Object.hasOwn(drafts, chatId)
   )
 
   if (!exists) return <ChatMissing />

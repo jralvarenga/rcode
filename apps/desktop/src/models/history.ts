@@ -1,0 +1,148 @@
+import { z } from "zod"
+
+import { diffSchema, planStepSchema, toolSchema } from "@/models/agents/session"
+import type {
+  AgentThread,
+  ChatAttachment,
+  ChatModel,
+  ChatTurn,
+  Draft,
+  Prompt,
+  ReplyPart,
+} from "@/models/chat"
+
+/** What the desktop side returns. The `data` in it is JSON of its own. */
+export const historySchema = z.object({
+  chats: z.array(
+    z.object({
+      id: z.string(),
+      folder: z.string().nullable(),
+      title: z.string(),
+      updatedAt: z.number(),
+      isPinned: z.boolean(),
+      archivedAt: z.number().nullable(),
+      // One still running when rcode closed was cut off.
+      status: z
+        .enum(["running", "completed", "interrupted", "failed"])
+        .transform((status) => (status === "running" ? "interrupted" : status))
+        .nullable()
+        .catch(null),
+      isUnread: z.boolean(),
+      branch: z.string().nullable(),
+      pullRequest: z.string().nullable(),
+    })
+  ),
+  projects: z.array(z.object({ id: z.string(), data: z.string() })),
+  drafts: z.array(z.object({ chatId: z.string(), data: z.string() })),
+})
+
+export const savedChatSchema = historySchema.shape.chats.element
+  .extend({ data: z.string(), turns: z.array(z.string()) })
+  .nullable()
+
+// What isn't in the schemas below is lost with a restart, so anything new in a
+// chat goes here too.
+
+const agentSchema = z.enum([
+  "claude",
+  "openai",
+  "grok",
+  "gemini",
+  "antigravity",
+])
+
+const modelSchema = z.object({
+  id: z.string(),
+  agent: agentSchema,
+  cliId: z.string(),
+  name: z.string(),
+  note: z.string().nullable(),
+  isDefault: z.boolean(),
+  efforts: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      modelId: z.string().nullable(),
+    })
+  ),
+  defaultEffort: z.string().nullable(),
+}) satisfies z.ZodType<ChatModel>
+
+const attachmentSchema = z.object({
+  id: z.string(),
+  chatId: z.string(),
+  name: z.string(),
+  size: z.number(),
+  type: z.string(),
+  kind: z.enum(["image", "text", "pdf", "file"]),
+  saved: z.string().optional(),
+}) satisfies z.ZodType<ChatAttachment>
+
+const promptSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  attachments: z.array(attachmentSchema),
+  model: modelSchema,
+  effort: z.string().optional(),
+  // Full access is never remembered, so nothing gets it back by itself.
+  access: z
+    .enum(["ask", "edits", "full"])
+    .transform((access) => (access === "full" ? "ask" : access)),
+}) satisfies z.ZodType<Prompt>
+
+const timed = {
+  id: z.string(),
+  startedAt: z.number(),
+  endedAt: z.number().optional(),
+}
+
+const partSchema = z.discriminatedUnion("type", [
+  z.object({ ...timed, type: z.literal("text"), text: z.string() }),
+  z.object({ ...timed, type: z.literal("thinking"), text: z.string() }),
+  z.object({ ...timed, type: z.literal("tool"), tool: toolSchema }),
+  z.object({
+    ...timed,
+    type: z.literal("plan"),
+    steps: z.array(planStepSchema),
+  }),
+  z.object({ ...timed, type: z.literal("notice"), text: z.string() }),
+]) satisfies z.ZodType<ReplyPart>
+
+export const turnSchema = z.object({
+  ...timed,
+  prompt: promptSchema.optional(),
+  model: modelSchema,
+  parts: z.array(partSchema),
+  status: z.enum(["running", "completed", "interrupted", "failed"]),
+  error: z.string().optional(),
+  changes: z.array(diffSchema).optional(),
+  isUndone: z.boolean().optional(),
+}) satisfies z.ZodType<ChatTurn>
+
+/** Everything about a chat besides its messages and what the list shows. */
+export const chatDataSchema = z.object({
+  queue: z.array(promptSchema),
+  context: z
+    .object({
+      usedTokens: z.number(),
+      maxTokens: z.number(),
+      segments: z.array(z.object({ label: z.string(), tokens: z.number() })),
+    })
+    .optional(),
+  thread: z
+    .object({
+      agent: agentSchema,
+      id: z.string(),
+      hasUndone: z.boolean().optional(),
+    })
+    .optional() satisfies z.ZodType<AgentThread | undefined>,
+})
+
+export const draftSchema = z.object({
+  text: z.string(),
+  attachments: z.array(attachmentSchema),
+  folder: z.string().optional(),
+  model: modelSchema.optional(),
+  effort: z.string().optional(),
+  updatedAt: z.number(),
+}) satisfies z.ZodType<Draft>

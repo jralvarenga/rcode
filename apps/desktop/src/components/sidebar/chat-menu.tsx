@@ -1,0 +1,110 @@
+import {
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+} from "@repo/ui/components/context-menu"
+import {
+  Archive,
+  ArchiveRestore,
+  Copy,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from "lucide-react"
+
+import { pinChat, unarchiveChat } from "@/lib/chat/organize"
+import type { ListedChat } from "@/models/chat"
+
+interface Props {
+  chat: ListedChat
+  /** The chats under it in its list. */
+  below: readonly ListedChat[]
+  onRename: () => void
+  onArchive: (ids: readonly string[]) => void
+  onDelete: () => void
+}
+
+function copy(text: string): void {
+  navigator.clipboard.writeText(text).catch(() => undefined)
+}
+
+/** What a right-click on a chat offers. A draft can only be copied or deleted. */
+export function ChatMenu({
+  chat,
+  below,
+  onRename,
+  onArchive,
+  onDelete,
+}: Props) {
+  const { id, title, folder, isPinned, isUnsent, archivedAt } = chat
+  // Archiving many at once never stops an agent, and drafts have no archive.
+  const quiet = below.filter((other) => !other.activity && !other.isUnsent)
+
+  return (
+    <ContextMenuContent className="min-w-52" finalFocus="none">
+      {!isUnsent && (
+        <>
+          {!archivedAt && (
+            <ContextMenuItem onSelect={() => pinChat(id, !isPinned)}>
+              {isPinned ? <PinOff /> : <Pin />}
+              {isPinned ? "Unpin" : "Pin"}
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem onSelect={onRename}>
+            <Pencil />
+            Rename
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      )}
+      <ContextMenuSub>
+        <ContextMenuSubTrigger>
+          <Copy />
+          Copy
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent>
+          <ContextMenuItem onSelect={() => copy(title)}>Title</ContextMenuItem>
+          {folder && (
+            <ContextMenuItem onSelect={() => copy(folder)}>
+              Folder path
+            </ContextMenuItem>
+          )}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+      <ContextMenuSeparator />
+      {archivedAt && (
+        <>
+          <ContextMenuItem onSelect={() => unarchiveChat(id)}>
+            <ArchiveRestore />
+            Restore
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      )}
+      {!isUnsent && !archivedAt && (
+        <>
+          <ContextMenuItem onSelect={() => onArchive([id])}>
+            <Archive />
+            {chat.activity ? "Stop and archive" : "Archive"}
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!quiet.length}
+            onSelect={() => onArchive(quiet.map((other) => other.id))}
+          >
+            <Archive />
+            Archive all below
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      )}
+      <ContextMenuItem onSelect={onDelete} variant="destructive">
+        <Trash2 />
+        Delete…
+      </ContextMenuItem>
+    </ContextMenuContent>
+  )
+}

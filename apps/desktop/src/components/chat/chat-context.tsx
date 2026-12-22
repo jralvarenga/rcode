@@ -11,6 +11,8 @@ function describe(error: unknown): string {
 }
 
 interface Props {
+  folder: string | undefined
+  onFolderChange: (folder: string | undefined) => void
   triggerClassName: string
   /** Fades out in place, below a composer that has left for the bottom. */
   hidden: boolean
@@ -18,8 +20,14 @@ interface Props {
 }
 
 /** Chooses where a new chat works: its folder, and that folder's branch. */
-export function ChatContext({ triggerClassName, hidden, onError }: Props) {
-  const { folder, folders, chooseFolder } = usePreferences()
+export function ChatContext({
+  folder,
+  onFolderChange,
+  triggerClassName,
+  hidden,
+  onError,
+}: Props) {
+  const folders = usePreferences(({ folders }) => folders)
   const { branches, change } = useBranches(folder, !hidden)
 
   const pendingName =
@@ -52,7 +60,7 @@ export function ChatContext({ triggerClassName, hidden, onError }: Props) {
         folders={folders}
         onChange={(next) => {
           onError("")
-          chooseFolder(next)
+          onFolderChange(next)
         }}
         triggerClassName={triggerClassName}
         value={folder}

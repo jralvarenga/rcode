@@ -9,14 +9,15 @@ use super::{
 };
 use crate::cli::{environment, process};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Command,
     sync::{
         Arc, LazyLock, Mutex, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -48,7 +49,13 @@ struct Before {
     shared: Arc<AtomicBool>,
 }
 
-pub struct Snapshots {
+/// Follows every folder an agent may work in, each on its own. One that can't
+/// be followed only leaves its files to what the agent reports.
+pub struct Snapshots(Vec<Followed>);
+
+struct Followed {
+    /// The folder as the chat names it, for the paths outside the first one.
+    named: PathBuf,
     folder: PathBuf,
     store: Option<Store>,
     before: Option<Before>,
@@ -57,17 +64,118 @@ pub struct Snapshots {
 }
 
 impl Snapshots {
-    pub fn new(folder: PathBuf) -> Self {
-        Self {
-            folder: folder.canonicalize().unwrap_or(folder),
-            store: None,
-            before: None,
-            off: false,
+    /// The agent starts in the first folder, and its paths are shown without it.
+    pub fn new(folders: &[PathBuf]) -> Self {
+        let mut followed: Vec<Followed> = Vec::new();
+        for named in folders {
+            let folder = named.canonicalize().unwrap_or_else(|_| named.clone());
+            // Twice, it would look like two agents at work in it.
+            if followed.iter().all(|other| other.folder != folder) {
+                // An undo refuses paths that go up a folder.
+                let goes_up = named.components().any(|part| part == Component::ParentDir);
+                followed.push(Followed {
+                    named: if goes_up {
+                        folder.clone()
+                    } else {
+                        named.clone()
+                    },
+                    folder,
+                    store: None,
+                    before: None,
+                    off: false,
+                });
+            }
+        }
+        Self(followed)
+    }
+
+    /// Remembers how the folders look now. Does nothing during a turn.
+    pub fn begin(&mut self) {
+        self.each(Followed::begin);
+    }
+
+    /// Lists what changed since `begin`, along with the edits the agent
+    /// reported that git leaves out. `None` when that can't be told. When nothing
+    /// else could change files, only the reported ones are the agent's.
+    pub fn end(&mut self, reported: &[FileDiff], only_reported: bool) -> Option<Vec<FileDiff>> {
+        let found = self.each(Followed::end);
+        if found.iter().all(Option::is_none) {
+            return None;
+        }
+        let first = &self.0.first()?.folder;
+        let reported: Vec<_> = reported
+            .iter()
+            .map(|edit| (edit, real_path(&first.join(&edit.path))))
+            .collect();
+        let mut seen = HashSet::new();
+        let mut changes = Vec::new();
+        for (index, (followed, diffs)) in self.0.iter().zip(&found).enumerate() {
+            for diff in diffs.iter().flatten() {
+                let path = followed.folder.join(&diff.path);
+                let is_reported = || {
+                    reported
+                        .iter()
+                        .any(|(_, edit)| edit.as_ref() == Some(&path))
+                };
+                // A folder can be inside another one, so both list its files.
+                if (only_reported && !is_reported()) || !seen.insert(path) {
+                    continue;
+                }
+                let mut diff = diff.clone();
+                if index > 0 {
+                    diff.path = followed.named.join(&diff.path).to_string_lossy().into();
+                }
+                changes.push(diff);
+            }
+        }
+        let until = Instant::now() + AFTER;
+        for (edit, path) in reported {
+            let owner = path.as_ref().and_then(|path| {
+                let folders = self.0.iter().zip(&found);
+                folders
+                    .filter(|(followed, _)| path.starts_with(&followed.folder))
+                    .max_by_key(|(followed, _)| followed.folder.components().count())
+                    .map(|(followed, diffs)| (path, followed, diffs.is_some()))
+            });
+            let is_left_out = match owner {
+                Some((path, ..)) if seen.contains(path) => false,
+                Some((path, followed, true)) => followed.leaves_out(edit, path, until),
+                // Nobody else can tell about the rest.
+                _ => true,
+            };
+            if is_left_out {
+                changes.push(edit.clone());
+            }
+        }
+        Some(changes)
+    }
+
+    /// Forgets the turn, for one that touched no files.
+    pub fn skip(&mut self) {
+        for followed in &mut self.0 {
+            followed.before = None;
         }
     }
 
-    /// Remembers how the folder looks now. Does nothing during a turn.
-    pub fn begin(&mut self) {
+    /// Does the same in every folder at once, so more of them don't take longer.
+    fn each<T: Send>(&mut self, run: impl Fn(&mut Followed) -> T + Sync) -> Vec<T> {
+        let run = &run;
+        thread::scope(|scope| {
+            let threads: Vec<_> = self
+                .0
+                .iter_mut()
+                .map(|followed| scope.spawn(move || run(followed)))
+                .collect();
+            threads
+                .into_iter()
+                .map(|thread| thread.join().expect("following a folder doesn't panic"))
+                .collect()
+        })
+    }
+}
+
+impl Followed {
+    fn begin(&mut self) {
         if self.off || self.before.is_some() {
             return;
         }
@@ -84,10 +192,7 @@ impl Snapshots {
         self.before = tree.map(|tree| Before { tree, shared });
     }
 
-    /// Lists what changed since `begin`, along with the edits the agent
-    /// reported that git leaves out. `None` when that can't be told. When nothing
-    /// else could change files, only the reported ones are the agent's.
-    pub fn end(&mut self, reported: &[FileDiff], only_reported: bool) -> Option<Vec<FileDiff>> {
+    fn end(&mut self) -> Option<Vec<FileDiff>> {
         let before = self.before.take()?;
         let store = self.store.as_ref()?;
         let until = Instant::now() + AFTER;
@@ -95,52 +200,18 @@ impl Snapshots {
         if before.shared.load(Ordering::SeqCst) {
             return None;
         }
-        let mut changes = store.diff(&self.folder, &before.tree, &after, until)?;
-        if only_reported {
-            let paths: Vec<_> = reported
-                .iter()
-                .filter_map(|edit| self.inside(edit))
-                .collect();
-            changes.retain(|change| paths.iter().any(|path| path == Path::new(&change.path)));
-        }
-        for edit in reported {
-            if self.is_left_out(store, edit, &changes, until) {
-                changes.push(edit.clone());
-            }
-        }
-        Some(changes)
+        store.diff(&self.folder, &before.tree, &after, until)
     }
 
-    /// Forgets the turn, for one that touched no files.
-    pub fn skip(&mut self) {
-        self.before = None;
-    }
-
-    /// The path of an edit in the folder, or `None` when it's elsewhere.
-    fn inside(&self, edit: &FileDiff) -> Option<PathBuf> {
-        let path = real_path(&self.folder.join(&edit.path))?;
-        path.strip_prefix(&self.folder).map(Path::to_owned).ok()
-    }
-
-    fn is_left_out(
-        &self,
-        store: &Store,
-        edit: &FileDiff,
-        changes: &[FileDiff],
-        until: Instant,
-    ) -> bool {
-        let Some(inside) = self.inside(edit) else {
-            return true;
-        };
-        let path = self.folder.join(&inside);
+    /// Whether git says nothing about an edit here because it ignores the file.
+    fn leaves_out(&self, edit: &FileDiff, path: &Path, until: Instant) -> bool {
         // One that was made and removed again left nothing behind.
-        if changes
-            .iter()
-            .any(|change| Path::new(&change.path) == inside)
-            || !(path.exists() || edit.change == Change::Deleted)
-        {
+        if !(path.exists() || edit.change == Change::Deleted) {
             return false;
         }
+        let (Some(store), Ok(inside)) = (&self.store, path.strip_prefix(&self.folder)) else {
+            return true;
+        };
         let name = inside.to_string_lossy().into_owned();
         let args = ["--literal-pathspecs", "ls-files", "-z", "--", &name];
         // Git follows it, so it ended up the way it was.
@@ -368,7 +439,7 @@ mod tests {
         let root = folder("plain");
         fs::write(root.join("a ñ\".txt"), "one\ntwo\n").unwrap();
         fs::write(root.join("gone"), "x\n").unwrap();
-        let mut snapshots = Snapshots::new(root.clone());
+        let mut snapshots = Snapshots::new(std::slice::from_ref(&root));
         snapshots.begin();
         fs::write(root.join("a ñ\".txt"), "one\n2\n").unwrap();
         fs::write(root.join("index.html"), "diff --git a b\n").unwrap();
@@ -395,13 +466,13 @@ mod tests {
         fs::write(root.join("index.html"), "new\n").unwrap();
         fs::write(root.join("b"), "b\n").unwrap();
         let changes = snapshots.end(&[], false).unwrap();
-        undo(&root, &changes).unwrap();
+        undo(std::slice::from_ref(&root), &changes).unwrap();
         assert_eq!(
             fs::read_to_string(root.join("index.html")).unwrap(),
             "diff --git a b\n"
         );
         assert!(!root.join("b").exists());
-        let temp = snapshots.store.as_ref().unwrap().temp.clone();
+        let temp = snapshots.0[0].store.as_ref().unwrap().temp.clone();
         drop(snapshots);
         assert!(!temp.exists());
         fs::remove_dir_all(root).unwrap();
@@ -419,7 +490,7 @@ mod tests {
         git(&root, &["commit", "-qm", "a"]);
         // What was already changed isn't the agent's.
         fs::write(root.join("app/mine"), "mine\n").unwrap();
-        let mut snapshots = Snapshots::new(root.join("app"));
+        let mut snapshots = Snapshots::new(&[root.join("app")]);
         snapshots.begin();
         fs::write(root.join("app/a"), "2\n").unwrap();
         fs::write(root.join("app/ignored"), "x\n").unwrap();
@@ -447,8 +518,8 @@ mod tests {
     #[test]
     fn two_agents_in_one_folder_cant_be_told_apart() {
         let root = folder("shared");
-        let mut first = Snapshots::new(root.clone());
-        let mut second = Snapshots::new(root.clone());
+        let mut first = Snapshots::new(std::slice::from_ref(&root));
+        let mut second = Snapshots::new(std::slice::from_ref(&root));
         first.begin();
         second.begin();
         fs::write(root.join("a"), "a\n").unwrap();
@@ -467,6 +538,68 @@ mod tests {
         let reported = [FileDiff::between("b", "b\n", "B\n")];
         let changes = first.end(&reported, true).unwrap();
         assert_eq!(names(&changes), [("b", Change::Edited)]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn follows_every_folder_of_a_project() {
+        let root = folder("many");
+        let [app, api, inner] = ["app", "api", "app/inner"].map(|name| root.join(name));
+        fs::create_dir_all(&inner).unwrap();
+        fs::create_dir(&api).unwrap();
+        // The parent of a repository says nothing about the files in it.
+        git(&inner, &["init", "-q"]);
+        git(&inner, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        fs::write(api.join("a"), "1\n").unwrap();
+        fs::write(api.join(".env"), "1\n").unwrap();
+        // However it's written, its files can be undone.
+        let up = app.join("..").join("api");
+        let folders = [app.clone(), up, inner.clone(), app.clone()];
+        let mut snapshots = Snapshots::new(&folders);
+        snapshots.begin();
+        fs::write(app.join("a"), "app\n").unwrap();
+        fs::write(api.join("a"), "2\n").unwrap();
+        fs::write(inner.join("b"), "b\n").unwrap();
+        fs::write(api.join(".env"), "3\n").unwrap();
+        // Git ignores it, so both of its edits are only known from the agent.
+        let path = |path: PathBuf| path.to_string_lossy().into_owned();
+        let reported = [
+            FileDiff::between(&path(api.join(".env")), "1\n", "2\n"),
+            FileDiff::between(&path(api.join(".env")), "2\n", "3\n"),
+        ];
+        let changes = snapshots.end(&reported, false).unwrap();
+        let [env, a, b] = [api.join(".env"), api.join("a"), inner.join("b")].map(path);
+        assert_eq!(
+            names(&changes),
+            [
+                (env.as_str(), Change::Edited),
+                (env.as_str(), Change::Edited),
+                (a.as_str(), Change::Edited),
+                (b.as_str(), Change::Created),
+                ("a", Change::Created),
+            ]
+        );
+        // Only the folders a chat still has can be written to.
+        let error = undo(&folders[..1], &changes).unwrap_err();
+        assert!(error.contains("outside"), "{error}");
+        assert!(app.join("a").exists());
+        undo(&folders, &changes).unwrap();
+        assert_eq!(fs::read_to_string(api.join("a")).unwrap(), "1\n");
+        assert_eq!(fs::read_to_string(api.join(".env")).unwrap(), "1\n");
+        assert!(!app.join("a").exists() && !inner.join("b").exists());
+
+        // Another agent in one folder doesn't hide what changed in the rest.
+        let mut other = Snapshots::new(std::slice::from_ref(&api));
+        snapshots.begin();
+        other.begin();
+        fs::write(app.join("a"), "app\n").unwrap();
+        fs::write(api.join("a"), "2\n").unwrap();
+        let reported = [FileDiff::between(&a, "1\n", "2\n")];
+        let changes = snapshots.end(&reported, false).unwrap();
+        assert_eq!(
+            names(&changes),
+            [(a.as_str(), Change::Edited), ("a", Change::Created)]
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

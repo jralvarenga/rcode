@@ -1,0 +1,62 @@
+import { queryOptions } from "@tanstack/react-query"
+import { z } from "zod"
+
+import { callDesktop } from "@/lib/desktop"
+import { queryClient } from "@/lib/query-client"
+
+const pullRequestSchema = z.object({
+  wanted: z.string(),
+  number: z.number(),
+  title: z.string(),
+  url: z.string(),
+  state: z.enum(["open", "draft", "merged", "closed"]),
+})
+
+export type PullRequest = z.infer<typeof pullRequestSchema>
+export type PullRequestState = PullRequest["state"]
+
+const FRESH_FOR_MS = 60_000
+const REFRESH_MS = 5 * 60_000
+
+/** What is asked for in the same moment, by folder, goes in one request. */
+const waiting = new Map<
+  string,
+  { wanted: Set<string>; found: Promise<PullRequest[]> }
+>()
+
+function fetchPullRequest(
+  folder: string,
+  wanted: string
+): Promise<PullRequest | null> {
+  let batch = waiting.get(folder)
+  if (!batch) {
+    const all = new Set<string>()
+    const found = new Promise((resolve) => setTimeout(resolve, 20)).then(() => {
+      waiting.delete(folder)
+      const args = { folder, wanted: [...all] }
+      return callDesktop("pull_requests", args, z.array(pullRequestSchema))
+    })
+    batch = { wanted: all, found }
+    waiting.set(folder, batch)
+  }
+  batch.wanted.add(wanted)
+  return batch.found.then(
+    (found) =>
+      found.find((pullRequest) => pullRequest.wanted === wanted) ?? null
+  )
+}
+
+/** The pull request of a branch, or of a link to one, with how it stands. */
+export function pullRequestOptions(folder: string, wanted: string) {
+  return queryOptions({
+    queryKey: ["pull-request", folder, wanted],
+    queryFn: () => fetchPullRequest(folder, wanted),
+    staleTime: FRESH_FOR_MS,
+    refetchInterval: REFRESH_MS,
+  })
+}
+
+/** Asks again, after an agent did something that can change them. */
+export function refreshPullRequests(folder: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["pull-request", folder] })
+}

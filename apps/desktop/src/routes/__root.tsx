@@ -5,11 +5,13 @@ import { z } from "zod"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppTopbar } from "@/components/app-topbar"
+import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { SettingsDialog } from "@/components/settings/settings-dialog"
 import { TopbarNav } from "@/components/topbar-nav"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
+import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
 import { settingsSectionIds } from "@/lib/settings/sections"
 
 export const Route = createRootRoute({
@@ -25,6 +27,7 @@ function RootLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
   useBlockFileDrops()
+  useBlockPageMenu()
 
   return (
     <SidebarProvider
@@ -38,6 +41,7 @@ function RootLayout() {
         <Outlet />
       </SidebarInset>
       <SettingsDialog />
+      <ProjectDialogs />
     </SidebarProvider>
   )
 }

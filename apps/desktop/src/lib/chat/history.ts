@@ -1,0 +1,353 @@
+import { isTauri } from "@tauri-apps/api/core"
+import { z } from "zod"
+import { isWritten } from "@/lib/chat/drafts"
+import { endTurn } from "@/lib/chat/events"
+import { findMissingBranches } from "@/lib/chat/organize"
+import { useChatStore } from "@/lib/chat/store"
+import { callDesktop } from "@/lib/desktop"
+import { useProjectStore } from "@/lib/projects/store"
+import type {
+  ChatAttachment,
+  ChatSummary,
+  Conversation,
+  Draft,
+} from "@/models/chat"
+import {
+  chatDataSchema,
+  draftSchema,
+  historySchema,
+  savedChatSchema,
+  turnSchema,
+} from "@/models/history"
+import { projectSchema } from "@/models/project"
+
+/** How long a reply that is being written may go without being saved. */
+const STREAM_DELAY_MS = 1000
+const DRAFT_DELAY_MS = 300
+const RETRY_DELAY_MS = 5000
+
+/** Each chat as it was last saved, to only write what changed since. */
+const written = new Map<string, Conversation>()
+const writtenDrafts = new Set<string>()
+const opening = new Map<string, Promise<void>>()
+let listing: Promise<void> | undefined
+
+/** Lists what was saved, and saves every chat and draft from then on. */
+export function startHistory(): Promise<void> {
+  listing ??= start().catch((error: unknown) => {
+    listing = undefined
+    useChatStore.setState({ isListed: true, historyError: describe(error) })
+    throw error
+  })
+  return listing
+}
+
+async function start(): Promise<void> {
+  if (!isTauri()) {
+    useChatStore.setState({ isListed: true })
+    return
+  }
+  watch()
+  const history = await callDesktop("load_history", {}, historySchema)
+  const saved: Record<string, ChatSummary> = {}
+  for (const chat of history.chats) saved[chat.id] = readSummary(chat)
+  const drafts: Record<string, Draft> = {}
+  for (const { chatId, data } of history.drafts) {
+    const draft = draftSchema.safeParse(parseRow(data))
+    // One that can't be read stays in the database, not in the way.
+    if (!draft.success) continue
+    drafts[chatId] = draft.data
+    writtenDrafts.add(chatId)
+  }
+  // Before the list shows, so nothing in the sidebar moves.
+  const projects = history.projects.flatMap(({ data }) => {
+    const project = projectSchema.safeParse(parseRow(data))
+    return project.success ? [project.data] : []
+  })
+  useProjectStore.setState((state) => {
+    // What was saved while this loaded is newer.
+    const added = new Set(state.projects.map(({ id }) => id))
+    const others = projects.filter(({ id }) => !added.has(id))
+    return { projects: [...others, ...state.projects] }
+  })
+  useChatStore.setState((state) => ({
+    saved,
+    // What was written while this loaded is newer.
+    drafts: { ...drafts, ...state.drafts },
+    isListed: true,
+    historyError: undefined,
+  }))
+  void findMissingBranches()
+}
+
+function readSummary(
+  chat: z.infer<typeof historySchema>["chats"][number]
+): ChatSummary {
+  const { id, title, folder, updatedAt, isPinned, archivedAt } = chat
+  return {
+    id,
+    title,
+    status: chat.status ?? undefined,
+    isUnread: chat.isUnread,
+    branch: chat.branch ?? undefined,
+    pullRequest: chat.pullRequest ?? undefined,
+    folder: folder ?? undefined,
+    updatedAt: new Date(updatedAt),
+    isPinned,
+    archivedAt: archivedAt === null ? undefined : new Date(archivedAt),
+  }
+}
+
+function writeSummary(chat: ChatSummary): Record<string, unknown> {
+  const { id, title, folder, updatedAt, isPinned, archivedAt } = chat
+  return {
+    id,
+    title,
+    folder: folder ?? null,
+    updatedAt: updatedAt.getTime(),
+    isPinned: isPinned ?? false,
+    archivedAt: archivedAt?.getTime() ?? null,
+    status: chat.status ?? null,
+    isUnread: chat.isUnread ?? false,
+    branch: chat.branch ?? null,
+    pullRequest: chat.pullRequest ?? null,
+  }
+}
+
+/**
+ * Reads the messages of a saved chat, unless they are there already. One that
+ * doesn't exist is left for the page to report.
+ */
+export function openChat(chatId: string): Promise<void> | undefined {
+  if (useChatStore.getState().chats[chatId]) return undefined
+  const known = opening.get(chatId)
+  if (known) return known
+  const reading = read(chatId).finally(() => opening.delete(chatId))
+  opening.set(chatId, reading)
+  return reading
+}
+
+async function read(chatId: string): Promise<void> {
+  await startHistory()
+  if (!useChatStore.getState().saved[chatId]) return
+  const saved = await callDesktop("load_chat", { chatId }, savedChatSchema)
+  // It can be renamed, archived or deleted in the meantime.
+  const summary = useChatStore.getState().saved[chatId]
+  if (!saved || !summary) return
+  const chat: Conversation = {
+    ...chatDataSchema.parse(parse(saved.data)),
+    ...summary,
+    // Leaving one out would move the others, and saving would lose it.
+    turns: saved.turns.map((turn) => turnSchema.parse(parse(turn))),
+    requests: [],
+  }
+  written.set(chatId, chat)
+  useChatStore.setState(({ chats }) => ({
+    chats: { ...chats, [chatId]: closeOpenTurn(chat) },
+  }))
+}
+
+/** Ends a reply that rcode was closed in the middle of, where it got to. */
+function closeOpenTurn(chat: Conversation): Conversation {
+  const turn = chat.turns.at(-1)
+  if (turn?.status !== "running") return chat
+  const lastSeen = Math.max(
+    turn.startedAt,
+    ...turn.parts.map(({ startedAt, endedAt }) => endedAt ?? startedAt)
+  )
+  const { updatedAt } = chat
+  return { ...endTurn(chat, "interrupted", undefined, lastSeen), updatedAt }
+}
+
+/** What each saver couldn't save yet. */
+const failures: Set<string>[] = []
+
+const chatSaver = createSaver(async (chatId) => {
+  const { chats, saved } = useChatStore.getState()
+  const chat = chats[chatId]
+  const summary = saved[chatId]
+  if (!chat) {
+    if (summary) {
+      const change = { chat: writeSummary(summary) }
+      await callDesktop("update_chat", change, z.null())
+    } else {
+      await callDesktop("delete_chat", { chatId }, z.null())
+      written.delete(chatId)
+    }
+    return
+  }
+  const before = written.get(chatId)
+  if (chat === before) return
+  const { queue, context, thread } = chat
+  await callDesktop(
+    "save_chat",
+    {
+      chat: {
+        ...writeSummary(chat),
+        status: chat.turns.at(-1)?.status ?? null,
+        data: stringify({ queue, context, thread }),
+        turns: chat.turns.flatMap((turn, position) =>
+          turn === before?.turns[position]
+            ? []
+            : [{ position, data: stringify(turn) }]
+        ),
+        turnCount: chat.turns.length,
+      },
+    },
+    z.null()
+  )
+  written.set(chatId, chat)
+})
+
+const draftSaver = createSaver(async (chatId) => {
+  const written = useChatStore.getState().drafts[chatId]
+  // A file that isn't copied yet would come back empty. Its copy saves again.
+  const draft = written && {
+    ...written,
+    attachments: written.attachments.filter(({ saved }) => saved),
+  }
+  if (isWritten(draft)) {
+    const data = stringify(draft)
+    await callDesktop("save_draft", { draft: { chatId, data } }, z.null())
+    writtenDrafts.add(chatId)
+  } else if (writtenDrafts.has(chatId)) {
+    await callDesktop("delete_draft", { chatId }, z.null())
+    writtenDrafts.delete(chatId)
+  }
+})
+
+let isWatching = false
+
+function watch(): void {
+  if (isWatching) return
+  isWatching = true
+  useChatStore.subscribe((state, before) => {
+    if (state.chats !== before.chats) {
+      for (const [id, chat] of Object.entries(state.chats)) {
+        const last = before.chats[id]
+        if (chat === last || chat === written.get(id)) continue
+        const isStreaming =
+          chat.turns.at(-1)?.status === "running" &&
+          last?.turns.at(-1)?.id === chat.turns.at(-1)?.id
+        chatSaver.schedule(id, isStreaming ? STREAM_DELAY_MS : 0)
+      }
+    }
+    if (state.saved !== before.saved) {
+      for (const [id, chat] of Object.entries(before.saved)) {
+        if (chat !== state.saved[id]) chatSaver.schedule(id, 0)
+      }
+    }
+    if (state.chats !== before.chats) {
+      for (const id of Object.keys(before.chats)) {
+        if (!state.chats[id]) chatSaver.schedule(id, 0)
+      }
+    }
+    if (state.drafts !== before.drafts) {
+      for (const id of Object.keys(before.drafts)) {
+        if (state.drafts[id]) continue
+        draftSaver.schedule(id, 0)
+        // Its files go too, unless it was the draft of a chat that stays.
+        chatSaver.schedule(id, 0)
+      }
+      for (const [id, draft] of Object.entries(state.drafts)) {
+        if (draft === before.drafts[id]) continue
+        // Sending empties it, and it shouldn't come back after a crash.
+        draftSaver.schedule(id, isWritten(draft) ? DRAFT_DELAY_MS : 0)
+      }
+    }
+  })
+  window.addEventListener("pagehide", () => {
+    chatSaver.flush()
+    draftSaver.flush()
+  })
+}
+
+/**
+ * Runs `save` for a chat after a delay. Changes until then go along with it,
+ * and only one runs at a time, so an older one can't finish last.
+ */
+function createSaver(save: (chatId: string) => Promise<void>) {
+  const due = new Map<string, { at: number; timer: number }>()
+  const running = new Set<string>()
+  const waiting = new Set<string>()
+  const failing = new Set<string>()
+  failures.push(failing)
+
+  function schedule(chatId: string, delay: number): void {
+    const at = Date.now() + delay
+    const planned = due.get(chatId)
+    if (planned && planned.at <= at) return
+    window.clearTimeout(planned?.timer)
+    const timer = window.setTimeout(() => void run(chatId), delay)
+    due.set(chatId, { at, timer })
+  }
+
+  async function run(chatId: string): Promise<void> {
+    window.clearTimeout(due.get(chatId)?.timer)
+    due.delete(chatId)
+    if (running.has(chatId)) {
+      waiting.add(chatId)
+      return
+    }
+    running.add(chatId)
+    try {
+      await save(chatId)
+      failing.delete(chatId)
+      if (
+        useChatStore.getState().historyError &&
+        failures.every(({ size }) => size === 0)
+      ) {
+        useChatStore.setState({ historyError: undefined })
+      }
+    } catch (error) {
+      failing.add(chatId)
+      useChatStore.setState({ historyError: describe(error) })
+      schedule(chatId, RETRY_DELAY_MS)
+    }
+    running.delete(chatId)
+    if (waiting.delete(chatId)) schedule(chatId, 0)
+  }
+
+  return {
+    schedule,
+    flush: () => {
+      for (const chatId of [...due.keys()]) void run(chatId)
+    },
+  }
+}
+
+/** Writes JSON without the parts of a file that only this page can use. */
+function stringify(value: unknown): string {
+  return JSON.stringify(value, (key, item: unknown) =>
+    key === "attachments" && Array.isArray(item)
+      ? item.map(
+          ({ id, chatId, name, size, type, kind, saved }: ChatAttachment) => ({
+            id,
+            chatId,
+            name,
+            size,
+            type,
+            kind,
+            saved,
+          })
+        )
+      : item
+  )
+}
+
+function parse(json: string): unknown {
+  return JSON.parse(json)
+}
+
+/** Reads a row of a list, where a broken one mustn't hide the others. */
+function parseRow(json: string): unknown {
+  try {
+    return parse(json)
+  } catch {
+    return undefined
+  }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

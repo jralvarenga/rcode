@@ -10,7 +10,7 @@ pub mod snapshot;
 mod text;
 mod undo;
 
-use super::{ProviderId, environment, locate::locate};
+use super::{ProviderId, environment, locate::locate, probe::run};
 use crate::cli::environment::Environment;
 use base64::Engine;
 use event::{Answer, Attachment, Event, Settings, Turn};
@@ -41,7 +41,7 @@ impl SessionState {
             .ok_or_else(|| "This chat isn't connected to its agent.".to_owned())
     }
 
-    fn stop(&self, chat: &str) {
+    pub fn stop(&self, chat: &str) {
         if let Some(session) = self.0.lock().unwrap().remove(chat) {
             let _ = session.send(Input::Stop);
         }
@@ -63,23 +63,33 @@ impl SessionState {
 
 /// Connects a chat to an agent, replacing the agent it had. The process starts
 /// in the background, and any failure is reported with the first message.
+/// `resume` is the conversation the agent already has about this chat, from
+/// before rcode was closed, and `other_folders` the rest of the project's, which
+/// the agent may work in too (FR-PR-2). `follow_changes` lists the files each turn
+/// changed, which one that only reads doesn't need.
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "each is part of the command")]
 pub async fn open_session(
     app: AppHandle,
     state: State<'_, SessionState>,
     chat_id: String,
     provider: ProviderId,
     folder: Option<String>,
+    other_folders: Vec<String>,
     settings: Settings,
+    resume: Option<String>,
+    follow_changes: bool,
     events: ipc::Channel<Vec<Event>>,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
-    let cwd = work_folder(&app, folder, &chat_id)?;
-    let snapshots = Snapshots::new(cwd.clone());
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    let snapshots = follow_changes.then(|| Snapshots::new(&folders));
+    // It becomes an argument of the CLI, so it can't look like an option.
+    let resume = resume.filter(|id| is_session_id(id));
     let launch: Launch = Box::new(move |settings, resume| {
         prepare(
             provider,
-            &cwd,
+            &folders,
             &uploads,
             settings,
             resume,
@@ -90,9 +100,17 @@ pub async fn open_session(
         let _ = events.send(batch);
     });
     state.stop(&chat_id);
-    let session = host::start(launch, settings, None, Some(snapshots), sink);
+    let session = host::start(launch, settings, resume, snapshots, sink);
     state.insert(chat_id, session);
     Ok(())
+}
+
+fn is_session_id(id: &str) -> bool {
+    !id.starts_with('-')
+        && !id.is_empty()
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':'))
 }
 
 #[tauri::command]
@@ -165,6 +183,30 @@ pub async fn save_attachment(app: AppHandle, request: ipc::Request<'_>) -> Resul
     save_new(&folder, &name, bytes).map_err(|error| format!("The file couldn't be saved. {error}"))
 }
 
+/// Reads back a file that was saved for a chat, to show it again.
+#[tauri::command]
+pub async fn read_attachment(
+    app: AppHandle,
+    chat_id: String,
+    name: String,
+) -> Result<ipc::Response, String> {
+    let path = saved_file(&chat_dir(&app, "attachments", &chat_id)?, &name)?;
+    fs::read(path)
+        .map(ipc::Response::new)
+        .map_err(|error| format!("{name} couldn't be read. {error}"))
+}
+
+/// Deletes rcode's copy of a file that was taken out of a chat.
+#[tauri::command]
+pub async fn delete_attachment(
+    app: AppHandle,
+    chat_id: String,
+    name: String,
+) -> Result<(), String> {
+    let path = saved_file(&chat_path(&app, "attachments", &chat_id)?, &name)?;
+    fs::remove_file(path).map_err(|error| format!("{name} couldn't be deleted. {error}"))
+}
+
 fn percent_decode(value: &str) -> Option<String> {
     let mut bytes = Vec::new();
     let mut rest = value.bytes();
@@ -212,12 +254,23 @@ fn save_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<String> {
     }
 }
 
-fn attachment(uploads: &Path, name: &str) -> Result<Attachment, String> {
+/// Finds a file saved for a chat. It is never a path from the webview.
+fn saved_file(uploads: &Path, name: &str) -> Result<PathBuf, String> {
+    let mut parts = Path::new(name).components();
+    let is_name = matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    );
     let path = uploads.join(name);
-    // Only files saved for this chat, never a path from the webview.
-    if Path::new(name).components().count() != 1 || !path.is_file() {
-        return Err(format!("{name} is no longer available."));
+    if is_name && path.is_file() {
+        Ok(path)
+    } else {
+        Err(format!("{name} is no longer available."))
     }
+}
+
+fn attachment(uploads: &Path, name: &str) -> Result<Attachment, String> {
+    let path = saved_file(uploads, name)?;
     let extension = path
         .extension()
         .map(|ext| ext.to_string_lossy().to_lowercase());
@@ -248,10 +301,11 @@ pub async fn undo_changes(
     app: AppHandle,
     chat_id: String,
     folder: Option<String>,
+    other_folders: Vec<String>,
     diffs: Vec<diff::FileDiff>,
 ) -> Result<(), String> {
-    let folder = work_folder(&app, folder, &chat_id)?;
-    tauri::async_runtime::spawn_blocking(move || undo::undo(&folder, &diffs))
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    tauri::async_runtime::spawn_blocking(move || undo::undo(&folders, &diffs))
         .await
         .map_err(|_| "The changes couldn't be undone. Try again.".to_owned())?
 }
@@ -263,52 +317,88 @@ pub async fn show_file(
     app: AppHandle,
     chat_id: String,
     folder: Option<String>,
+    other_folders: Vec<String>,
     path: String,
 ) -> Result<(), String> {
-    let path = inside(&work_folder(&app, folder, &chat_id)?, &path)?;
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    let path = inside(&folders, &path)?;
     tauri_plugin_opener::reveal_item_in_dir(path)
         .map_err(|error| format!("The file couldn't be shown. {error}"))
 }
 
-fn inside(folder: &Path, path: &str) -> Result<PathBuf, String> {
+fn inside(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
     let name = Path::new(path)
         .file_name()
         .map_or(path.into(), std::ffi::OsStr::to_string_lossy);
-    let found = folder
+    let found = folders[0]
         .join(path)
         .canonicalize()
         .map_err(|_| format!("{name} isn't there anymore."))?;
-    let folder = folder.canonicalize().map_err(|error| error.to_string())?;
-    if found.starts_with(folder) {
+    let is_inside = folders
+        .iter()
+        .filter_map(|folder| folder.canonicalize().ok())
+        .any(|folder| found.starts_with(folder));
+    if is_inside {
         Ok(found)
     } else {
-        Err(format!("{name} is outside the chat's folder."))
+        Err(format!("{name} is outside the chat's folders."))
     }
 }
 
-/// Where a chat's agent works. One without a project still needs somewhere
-/// (FR-CH-1).
-fn work_folder(app: &AppHandle, folder: Option<String>, chat: &str) -> Result<PathBuf, String> {
-    match folder {
-        Some(folder) => existing_folder(&folder),
-        None => chat_dir(app, "chats", chat),
+/// Where a chat's agent works, with the folder it starts in first. A chat
+/// without a project still needs one (FR-CH-1).
+fn work_folders(
+    app: &AppHandle,
+    folder: Option<String>,
+    others: &[String],
+    chat: &str,
+) -> Result<Vec<PathBuf>, String> {
+    let Some(folder) = folder else {
+        return Ok(vec![chat_dir(app, "chats", chat)?]);
+    };
+    let mut folders = vec![existing_folder(&folder)?];
+    // One that is gone, such as on a disk that isn't connected, can wait.
+    folders.extend(
+        others
+            .iter()
+            .filter_map(|other| existing_folder(other).ok()),
+    );
+    Ok(folders)
+}
+
+/// Deletes what a chat keeps in the app's data: its attachments, and the
+/// folder its agent worked in when it had no project.
+pub fn delete_chat_files(app: &AppHandle, chat: &str) -> Result<(), String> {
+    for kind in ["attachments", "chats"] {
+        match fs::remove_dir_all(chat_path(app, kind, chat)?) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(format!("The chat's files couldn't be deleted. {error}"));
+            }
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 fn chat_dir(app: &AppHandle, kind: &str, chat: &str) -> Result<PathBuf, String> {
+    let folder = chat_path(app, kind, chat)?;
+    fs::create_dir_all(&folder)
+        .map_err(|error| format!("The chat's folder couldn't be created. {error}"))?;
+    Ok(folder)
+}
+
+/// A chat's id is checked here, so it can't lead to another folder.
+fn chat_path(app: &AppHandle, kind: &str, chat: &str) -> Result<PathBuf, String> {
     let valid = |ch: char| ch.is_ascii_alphanumeric() || ch == '-';
     if chat.is_empty() || !chat.chars().all(valid) {
         return Err("This chat can't be opened.".into());
     }
-    let folder = app
+    Ok(app
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?
         .join(kind)
-        .join(chat);
-    fs::create_dir_all(&folder)
-        .map_err(|error| format!("The chat's folder couldn't be created. {error}"))?;
-    Ok(folder)
+        .join(chat))
 }
 
 fn existing_folder(folder: &str) -> Result<PathBuf, String> {
@@ -322,7 +412,7 @@ fn existing_folder(folder: &str) -> Result<PathBuf, String> {
 
 fn prepare(
     provider: ProviderId,
-    cwd: &Path,
+    folders: &[PathBuf],
     uploads: &Path,
     settings: &Settings,
     resume: Option<String>,
@@ -330,30 +420,45 @@ fn prepare(
 ) -> Result<(Command, Box<dyn adapter::Adapter>), String> {
     let cli = locate(provider, env, &AtomicBool::new(false))
         .ok_or("Its CLI isn't installed. Install it from Settings, then try again.")?;
-    let folder = cwd.to_string_lossy().into_owned();
+    let (cwd, others) = folders.split_first().ok_or("This chat has no folder.")?;
+    let names = || {
+        let name = |folder: &PathBuf| folder.to_string_lossy().into_owned();
+        folders.iter().map(name).collect()
+    };
     let mut command = env.command(&cli.path);
     command.current_dir(cwd);
     let adapter: Box<dyn adapter::Adapter> = match provider {
         ProviderId::Openai => {
             command.args(cli.handshake(provider));
-            Box::new(codex::Codex::new(folder, resume))
+            Box::new(codex::Codex::new(names(), resume))
         }
         ProviderId::Claude => {
             command.args(claude::arguments(settings, resume.as_deref()));
             // Lets it open what was attached without asking.
-            command.arg("--add-dir").arg(uploads);
+            command.arg("--add-dir").arg(uploads).args(others);
             Box::new(claude::Claude::new(settings.clone(), resume))
         }
         ProviderId::Grok | ProviderId::Antigravity | ProviderId::Gemini => {
-            command.args(acp::arguments(
-                cli.flavor,
-                cli.handshake(provider),
-                settings,
-            ));
+            let flag = acp::folder_flag(provider);
+            // An older version that doesn't know the flag wouldn't start.
+            let is_known = !others.is_empty()
+                && run(env, &cli.path, flag.help, &AtomicBool::new(false))
+                    .is_some_and(|output| output.combined().contains(flag.name));
+            let handshake = acp::arguments(cli.flavor, cli.handshake(provider), settings);
+            let (first, last) = if flag.goes_first {
+                (&[][..], &handshake[..])
+            } else {
+                (&handshake[..], &[][..])
+            };
+            command.args(first);
+            for folder in others.iter().filter(|_| is_known) {
+                command.arg(flag.name).arg(folder);
+            }
+            command.args(last);
             Box::new(acp::Acp::new(
                 provider,
                 cli.flavor,
-                folder,
+                names(),
                 settings.clone(),
                 resume,
             ))

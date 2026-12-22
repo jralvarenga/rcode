@@ -15,6 +15,10 @@
     "test": "bun test src"
   },
   "dependencies": {
+    "@codemirror/language": "6.13.1",
+    "@lexical/rich-text": "0.48.0",
+    "@lezer/highlight": "1.2.5",
+    "@mdxeditor/editor": "4.6.5",
     "@repo/ui": "*",
     "@tanstack/react-query": "5.108.9",
     "@tanstack/react-router": "1.171.0",
@@ -22,7 +26,9 @@
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "katex": "0.19.1",
+    "lexical": "0.48.0",
     "lucide-react": "1.94.0",
+    "motion": "15.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remark-math": "6.0.0",

@@ -93,11 +93,12 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Create a project from a local folder, an existing git repo, a cloned remote, or an empty template.
 - Each project has: repos (one or more), chats, an orchestrator, a docs vault, project memory, settings and knowledge.
 - A sidebar lists projects with their recent chats, Berd-style.
+- A project has a description: a plain Markdown file in its first folder (`PROJECT.md`), or one it already has, such as a README or a spec. An agent can read all of the folders and write it, and later bring it up to date. The person reviews a new version before it replaces the old one, and can edit the file in the app. New chats are pointed to it.
 
 ### FR-PR-2 Connect any repo
 
 - GitHub, Origin, GitLab and Bitbucket sign-in through each host's own CLI (`gh`, `origin`, `glab`, `bkt`). Any git URL and any local path also work.
-- A project can contain several repos (monorepo or multi-repo).
+- A project can contain several repos (monorepo or multi-repo). A chat starts in one of its folders, and its agent can work in all of them.
 - Each agent task gets its own **git worktree and branch** so parallel agents never edit the same checkout.
 - Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees.
 
@@ -114,6 +115,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Streaming output, tool-call cards, inline diffs, and permission prompts.
 - Attach files and images, and @-mention files, docs, memory and other chats.
 - All chats are kept, searchable, and tagged by project.
+- The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed.
 
 ### FR-CH-2 Switching agents
 

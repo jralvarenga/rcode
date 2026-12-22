@@ -1,6 +1,7 @@
 import { FileIcon } from "lucide-react"
 import { useState } from "react"
 
+import { useAttachmentSource } from "@/hooks/chat/use-attachment-source"
 import { useTextPreview } from "@/hooks/chat/use-text-preview"
 import { describeFile, maxPreviewBytes } from "@/lib/chat/attachments"
 import type { ChatAttachment } from "@/models/chat"
@@ -11,14 +12,18 @@ interface Props {
 
 /** Renders a bounded browser preview or a file details card. */
 export function AttachmentPreview({ attachment }: Props) {
-  const { file, kind, url } = attachment
+  const { kind, name, size } = attachment
+  const { file, url, isMissing } = useAttachmentSource(
+    attachment,
+    kind !== "file"
+  )
   const preview = useTextPreview(kind === "text" ? file : undefined)
   const [unavailable, setUnavailable] = useState(false)
 
   if (!unavailable && kind === "image" && url) {
     return (
       <img
-        alt={file.name}
+        alt={name}
         className="mx-auto max-h-[60svh] max-w-full rounded-lg object-contain"
         onError={() => setUnavailable(true)}
         src={url}
@@ -31,11 +36,15 @@ export function AttachmentPreview({ attachment }: Props) {
         className="h-[60svh] w-full rounded-lg border"
         onError={() => setUnavailable(true)}
         src={url}
-        title={`${file.name} PDF preview`}
+        title={`${name} PDF preview`}
       />
     )
   }
-  if (kind === "text" && !preview) {
+  if (
+    kind !== "file" &&
+    !isMissing &&
+    (!file || (kind === "text" && !preview))
+  ) {
     return (
       <p role="status" className="text-muted-foreground">
         Reading file…
@@ -50,7 +59,7 @@ export function AttachmentPreview({ attachment }: Props) {
             {preview.text || "This file is empty."}
           </pre>
         </div>
-        {file.size > maxPreviewBytes && (
+        {size > maxPreviewBytes && (
           <p className="text-xs text-muted-foreground">
             Showing the first 200 KB.
           </p>
@@ -65,9 +74,9 @@ export function AttachmentPreview({ attachment }: Props) {
         className="size-5 shrink-0 text-muted-foreground"
       />
       <div className="min-w-0">
-        <p className="font-medium wrap-anywhere">{file.name}</p>
+        <p className="font-medium wrap-anywhere">{name}</p>
         <p className="text-muted-foreground">
-          {describeFile(file)} · Preview unavailable
+          {describeFile(attachment)} · Preview unavailable
         </p>
       </div>
     </div>
