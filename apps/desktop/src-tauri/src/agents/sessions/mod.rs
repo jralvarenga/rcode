@@ -6,12 +6,14 @@ mod codex;
 mod diff;
 mod event;
 mod host;
+mod risk;
+mod shell;
 pub mod snapshot;
 mod text;
 mod undo;
 
 use super::{ProviderId, environment, locate::locate, probe::run};
-use crate::cli::environment::Environment;
+use crate::{cli::environment::Environment, workspaces};
 use base64::Engine;
 use event::{Answer, Attachment, Event, Settings, Turn};
 use host::{Input, Launch};
@@ -321,9 +323,60 @@ pub async fn show_file(
     path: String,
 ) -> Result<(), String> {
     let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
-    let path = inside(&folders, &path)?;
-    tauri_plugin_opener::reveal_item_in_dir(path)
-        .map_err(|error| format!("The file couldn't be shown. {error}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = find(&folders, &path).map_or_else(|| inside(&folders, &path), Ok)?;
+        tauri_plugin_opener::reveal_item_in_dir(path)
+            .map_err(|error| format!("The file couldn't be shown. {error}"))
+    })
+    .await
+    .map_err(|_| "The file couldn't be shown. Try again.".to_owned())?
+}
+
+/// Finds the file an agent names, or `None` when the chat's folders don't have
+/// it or several files could be the one.
+#[tauri::command]
+pub async fn find_file(
+    app: AppHandle,
+    chat_id: String,
+    folder: Option<String>,
+    other_folders: Vec<String>,
+    path: String,
+) -> Result<Option<PathBuf>, String> {
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    tauri::async_runtime::spawn_blocking(move || find(&folders, &path))
+        .await
+        .map_err(|_| "The file couldn't be looked up. Try again.".to_owned())
+}
+
+/// Agents often shorten a path to its end, such as only the file's name.
+fn find(folders: &[PathBuf], path: &str) -> Option<PathBuf> {
+    let canonical_file = |full: PathBuf| {
+        inside(folders, &full.to_string_lossy())
+            .ok()
+            .filter(|found| found.is_file())
+    };
+    let exact = folders
+        .iter()
+        .map(|folder| folder.join(path))
+        .find_map(canonical_file);
+    if exact.is_some() {
+        return exact;
+    }
+    let end = path.strip_prefix("./").unwrap_or(path);
+    if end.is_empty() || Path::new(end).is_absolute() || end.split('/').any(|part| part == "..") {
+        return None;
+    }
+    let mut found = folders
+        .iter()
+        .flat_map(|folder| {
+            workspaces::files_ending_with(&folder.to_string_lossy(), end)
+                .into_iter()
+                .map(|name| folder.join(name))
+        })
+        .filter_map(canonical_file);
+    let only = found.next()?;
+    // A project's folders can overlap, and then list the same file twice.
+    found.all(|other| other == only).then_some(only)
 }
 
 fn inside(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
@@ -436,7 +489,7 @@ fn prepare(
             command.args(claude::arguments(settings, resume.as_deref()));
             // Lets it open what was attached without asking.
             command.arg("--add-dir").arg(uploads).args(others);
-            Box::new(claude::Claude::new(settings.clone(), resume))
+            Box::new(claude::Claude::new(names(), settings.clone(), resume))
         }
         ProviderId::Grok | ProviderId::Antigravity | ProviderId::Gemini => {
             let flag = acp::folder_flag(provider);

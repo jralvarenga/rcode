@@ -1,4 +1,3 @@
-import { Button } from "@repo/ui/components/button"
 import {
   HoverCard,
   HoverCardContent,
@@ -9,27 +8,17 @@ import type { ComponentProps, MouseEvent } from "react"
 import type { ExtraProps } from "streamdown"
 
 import { FileLink } from "@/components/chat/reply/file-link"
-import { isCitation, parseFileLink, siteName } from "@/lib/chat/sources"
+import { WebLinkIcon } from "@/components/chat/reply/web-link-icon"
+import { WithoutWorkspace } from "@/contexts/chat/workspace-context"
+import { type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
+import { parseFileLink } from "@/lib/chat/sources"
+import { describeWebLink } from "@/lib/chat/web-links"
 import { openExternal } from "@/lib/external"
 
-type Node = { type: string; value?: string; children?: Node[] }
+interface Props extends ComponentProps<"a">, ExtraProps {}
 
-/** Reads what a link says, however its words are wrapped to animate. */
-function textOf(node: Node | undefined): string {
-  return node?.value ?? node?.children?.map(textOf).join("") ?? ""
-}
-
-/**
- * Opens web links in the browser, since the window can't leave the app, and
- * turns links to files into references. One
- * that only points at a source, such as `[1]`, turns into the site's name.
- * Hovering any web link shows where it leads.
- */
-export function MarkdownLink({
-  node,
-  href,
-  children,
-}: ComponentProps<"a"> & ExtraProps) {
+/** Opens web links in the browser and turns links to files into references. */
+export function MarkdownLink({ node, href, children }: Props) {
   const opening = useMutation({ mutationFn: openExternal })
 
   const file = href && parseFileLink(href)
@@ -37,45 +26,37 @@ export function MarkdownLink({
   if (!href || !/^(?:https?|mailto):/i.test(href)) {
     return <span className="font-medium">{children}</span>
   }
-  const link = {
-    href,
-    onClick: (event: MouseEvent) => {
-      event.preventDefault()
-      opening.mutate(href)
-    },
-  }
-  const site = siteName(href)
-  const text = textOf(node as Node | undefined).trim()
-  const isMark = isCitation(text, href)
-  const words = (
+  const text = (
+    textOf(node as MarkdownNode | undefined) ||
+    (typeof children === "string" ? children : "")
+  ).trim()
+  const web = describeWebLink(href, text)
+  const label = web?.label
+  const anchor = (
     <a
-      className="rounded-xs font-medium underline decoration-foreground/30 underline-offset-4 transition-colors outline-none hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50 **:data-sd-animate:[text-decoration:inherit]"
-      {...link}
+      className="rounded-xs text-link underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 **:data-sd-animate:[text-decoration:inherit]"
+      href={href}
+      onClick={(event: MouseEvent) => {
+        event.preventDefault()
+        opening.mutate(href)
+      }}
     >
-      {children}
+      <WebLinkIcon
+        className="inline-block size-[0.95em] align-[-0.125em]"
+        favicon={web?.favicon}
+        host={web?.host}
+        mail={/^mailto:/i.test(href)}
+      />
+      {"\u00a0"}
+      {label ?? <WithoutWorkspace>{children}</WithoutWorkspace>}
     </a>
   )
 
   return (
     <>
-      {site ? (
-        <HoverCard closeDelay={100} delay={isMark ? 10 : 400}>
-          {isMark ? (
-            <HoverCardTrigger
-              render={
-                <Button
-                  className="mx-0.5 h-5 max-w-48 px-1.5 align-[0.1em] font-normal no-underline"
-                  render={<a {...link} />}
-                  size="xs"
-                  variant="secondary"
-                />
-              }
-            >
-              <span className="truncate">{site}</span>
-            </HoverCardTrigger>
-          ) : (
-            <HoverCardTrigger render={words} />
-          )}
+      {web ? (
+        <HoverCard closeDelay={100} delay={400}>
+          <HoverCardTrigger render={anchor} />
           <HoverCardContent
             align="start"
             // A paragraph can't hold it.
@@ -83,14 +64,16 @@ export function MarkdownLink({
             className="flex w-72 flex-col gap-1"
             side="top"
           >
-            <span className="font-medium">{isMark ? site : text || site}</span>
-            <span className="line-clamp-3 text-xs wrap-anywhere text-muted-foreground">
+            <span className="font-medium wrap-anywhere">
+              {label ?? (text || web.site)}
+            </span>
+            <span className="text-xs wrap-anywhere text-muted-foreground">
               {href}
             </span>
           </HoverCardContent>
         </HoverCard>
       ) : (
-        words
+        anchor
       )}
       {opening.error && opening.variables === href && (
         <span className="text-sm text-destructive" role="alert">

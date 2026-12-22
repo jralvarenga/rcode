@@ -1,17 +1,19 @@
 import { SidebarInset, SidebarProvider } from "@repo/ui/components/sidebar"
 import { createRootRoute, Outlet } from "@tanstack/react-router"
-import type { CSSProperties } from "react"
+import { type CSSProperties, useRef } from "react"
 import { z } from "zod"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppTopbar } from "@/components/app-topbar"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { SettingsDialog } from "@/components/settings/settings-dialog"
+import { ResizeHandle } from "@/components/sidebar/resize-handle"
 import { TopbarNav } from "@/components/topbar-nav"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
+import { useSidebarResize } from "@/hooks/use-sidebar-resize"
 import { settingsSectionIds } from "@/lib/settings/sections"
 
 export const Route = createRootRoute({
@@ -28,11 +30,15 @@ function RootLayout() {
   useAccountTaskEvents()
   useBlockFileDrops()
   useBlockPageMenu()
+  const layoutRef = useRef<HTMLDivElement>(null)
+  const { width, handlers } = useSidebarResize(layoutRef)
 
   return (
     <SidebarProvider
-      className="h-svh overflow-hidden"
-      style={{ "--sidebar-width": "15rem" } as CSSProperties}
+      ref={layoutRef}
+      // While resizing, the panes follow the pointer without easing.
+      className="h-svh overflow-hidden data-resizing:cursor-col-resize data-resizing:select-none data-resizing:**:cursor-col-resize! data-resizing:**:data-[slot=sidebar-container]:transition-none data-resizing:**:data-[slot=sidebar-gap]:transition-none"
+      style={{ "--sidebar-width": `${width}px` } as CSSProperties}
     >
       <TopbarNav />
       <AppSidebar />
@@ -40,6 +46,7 @@ function RootLayout() {
         <AppTopbar />
         <Outlet />
       </SidebarInset>
+      <ResizeHandle width={width} handlers={handlers} />
       <SettingsDialog />
       <ProjectDialogs />
     </SidebarProvider>

@@ -18,7 +18,7 @@ export function ChatCard({ chat }: Props) {
   const { title, folder } = chat
   const projects = useProjectStore((state) => state.projects)
   const project = findProject(projects, folder)
-  const pullRequest = usePullRequest(chat)
+  const { data: pullRequest } = usePullRequest(chat)
   const Icon = folder ? Box : MessageCircle
   return (
     <HoverCardContent

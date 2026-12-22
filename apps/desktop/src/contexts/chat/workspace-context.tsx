@@ -23,6 +23,11 @@ export function WorkspaceProvider({ chatId, folder, base, children }: Props) {
   return <WorkspaceContext value={workspace}>{children}</WorkspaceContext>
 }
 
+/** Keeps code inside a web link from becoming a second thing to click. */
+export function WithoutWorkspace({ children }: { children: ReactNode }) {
+  return <WorkspaceContext value={undefined}>{children}</WorkspaceContext>
+}
+
 export function useWorkspace(): Workspace | undefined {
   return useContext(WorkspaceContext)
 }

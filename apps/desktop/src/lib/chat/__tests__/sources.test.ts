@@ -5,6 +5,7 @@ import {
   isCitation,
   listSources,
   parseFileLink,
+  parseFileMention,
 } from "@/lib/chat/sources"
 import type { ReplyPart } from "@/models/chat"
 
@@ -71,5 +72,26 @@ test("reads links to files, with their line", () => {
   expect(parseFileLink("C:/w/a.ts:3")).toEqual({ path: "C:/w/a.ts", line: 3 })
   for (const other of ["https://a.com/x", "mailto:a@b.c", "#top", "//a.com"]) {
     expect(parseFileLink(other)).toBeUndefined()
+  }
+})
+
+test("tells code that could name a file from other code", () => {
+  expect(parseFileMention("DESIGN.md")).toEqual({ path: "DESIGN.md" })
+  expect(parseFileMention("src/$id.tsx:12")).toEqual({
+    path: "src/$id.tsx",
+    line: 12,
+  })
+  for (const file of [".gitignore", "Dockerfile", "bin/run"]) {
+    expect(parseFileMention(file)?.path).toBe(file)
+  }
+  for (const other of [
+    "main",
+    "bun run a.ts",
+    "src/*.ts",
+    "src/",
+    "...",
+    "https://a.com/x.ts",
+  ]) {
+    expect(parseFileMention(other)).toBeUndefined()
   }
 })

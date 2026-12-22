@@ -166,6 +166,22 @@ export async function undoChanges(
   )
 }
 
+/** Finds the file an agent names, when exactly one of the chat's fits. */
+export async function findFile(
+  chatId: string,
+  folder: string | undefined,
+  otherFolders: string[],
+  path: string
+): Promise<string | null> {
+  const found = await invoke("find_file", {
+    chatId,
+    folder,
+    otherFolders,
+    path,
+  })
+  return z.string().nullable().parse(found)
+}
+
 /** Shows a file of the chat's folders in the system's file manager. */
 export async function showFile(
   chatId: string,

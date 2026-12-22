@@ -23,22 +23,25 @@ import {
   Pencil,
   SquarePen,
 } from "lucide-react"
-import { AnimatePresence } from "motion/react"
 import type { MouseEvent } from "react"
 
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
-import { ChatRow } from "@/components/sidebar/chat-row"
+import { ChatRows } from "@/components/sidebar/chat-rows"
 import { UnreadDot } from "@/components/sidebar/chat-status"
 import { NavButton } from "@/components/sidebar/nav-item"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
 import { useCollapsed } from "@/hooks/use-collapsed"
+import { findBusy } from "@/lib/chat/list"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import type { ListedProject } from "@/models/project"
 
 const actionClass =
   "size-6 rounded-md text-sidebar-foreground/65 hover:bg-transparent hover:text-sidebar-accent-foreground dark:hover:bg-transparent"
+
+/** How many chats show before "Show more". */
+const LIMIT = 3
 
 interface Props {
   project: ListedProject
@@ -56,9 +59,7 @@ export function ProjectItem({ project }: Props) {
   const collapsed = useCollapsed(project.id)
   const hasChats = recentChats.length > 0
   // What a closed project would hide.
-  const busy =
-    recentChats.find(({ activity }) => activity === "waiting") ??
-    recentChats.find(({ activity }) => activity === "running")
+  const busy = findBusy(recentChats)
   const isUnread = recentChats.some((chat) => chat.isUnread)
 
   return (
@@ -162,15 +163,7 @@ export function ProjectItem({ project }: Props) {
             aria-label={`${project.name} chats`}
             className="ml-4 w-auto gap-0 border-l border-sidebar-foreground/15 pl-1.5"
           >
-            <AnimatePresence initial={false}>
-              {project.recentChats.map((chat, index) => (
-                <ChatRow
-                  key={chat.id}
-                  below={project.recentChats.slice(index + 1)}
-                  chat={chat}
-                />
-              ))}
-            </AnimatePresence>
+            <ChatRows chats={recentChats} limit={LIMIT} />
           </SidebarMenu>
         </CollapsibleContent>
       </Collapsible>
