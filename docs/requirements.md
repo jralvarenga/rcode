@@ -74,7 +74,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 ### FR-AG-4 Session controls
 
 - Pick the model and reasoning effort per session, where the CLI supports it.
-- Permission modes: ask every time, auto-approve edits, or full auto (sandboxed where the CLI supports it).
+- Permission modes: ask every time, auto-approve edits, or full access. Full access still asks before anything that could put a database, a project, personal data or the computer at risk, and allows everything else.
 - Interrupt, resume and fork a session.
 - Show token and usage numbers when the CLI reports them.
 

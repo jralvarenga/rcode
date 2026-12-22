@@ -6,6 +6,8 @@ mod codex;
 mod diff;
 mod event;
 mod host;
+mod risk;
+mod shell;
 pub mod snapshot;
 mod text;
 mod undo;
@@ -436,7 +438,7 @@ fn prepare(
             command.args(claude::arguments(settings, resume.as_deref()));
             // Lets it open what was attached without asking.
             command.arg("--add-dir").arg(uploads).args(others);
-            Box::new(claude::Claude::new(settings.clone(), resume))
+            Box::new(claude::Claude::new(names(), settings.clone(), resume))
         }
         ProviderId::Grok | ProviderId::Antigravity | ProviderId::Gemini => {
             let flag = acp::folder_flag(provider);

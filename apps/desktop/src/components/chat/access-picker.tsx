@@ -28,7 +28,7 @@ const levels = {
   full: {
     icon: ShieldOff,
     label: "Full access",
-    note: "Never asks, anywhere on this Mac.",
+    note: "Only asks before putting a database, a project, your data or this Mac at risk.",
   },
 } satisfies Record<Access, unknown>
 const order = ["ask", "edits", "full"] as const
