@@ -17,6 +17,7 @@ import {
 } from "@/hooks/agents/use-agent-models"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
+import { takeEntry } from "@/lib/chat/composer-entry"
 import {
   addDraftFiles,
   changeDraft,
@@ -24,7 +25,7 @@ import {
   removeDraftFile,
   takeDraft,
 } from "@/lib/chat/drafts"
-import { prefersReducedMotion, slideIn } from "@/lib/chat/motion"
+import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
 import {
@@ -57,8 +58,10 @@ export function ChatPage({ chatId }: Props) {
 
   const text = draft?.text ?? ""
   const [error, setError] = useState("")
+  /** Where Home's composer was, when this chat was started there. */
+  const [entry] = useState(() => (chat ? undefined : takeEntry(chatId)))
   /** Whether something was written here, instead of a while ago. */
-  const [isWriting, setWriting] = useState(false)
+  const [isWriting, setWriting] = useState(Boolean(entry))
   const agents = useAgentModels()
   const choice = draft?.model
     ? draft
@@ -73,7 +76,9 @@ export function ChatPage({ chatId }: Props) {
   useMarkRead(chatId)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const pageRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
+  const setupRef = useRef<HTMLDivElement>(null)
   const dockFrom = useRef<number>(undefined)
   const originRef = useRef<number>(undefined)
   const { isDragging, ...dropEvents } = useFileDrop(addFiles)
@@ -154,6 +159,56 @@ export function ChatPage({ chatId }: Props) {
     slideIn(dock, from - dock.getBoundingClientRect().bottom)
   }, [docked])
 
+  // Started on Home: the composer travels from where its pill was and grows
+  // into this one, while the greeting and the setup controls come in.
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (!entry || !input) return
+    const end = input.value.length
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(end, end)
+    const page = pageRef.current
+    const dock = dockRef.current
+    const box = input
+      .closest("[data-slot=input-group]")
+      ?.getBoundingClientRect()
+    if (!page || !dock || !box || prefersReducedMotion()) return
+
+    // The composer passes below the fold on its way, which mustn't scroll.
+    page.style.overflow = "clip"
+    const travel = dock.animate(
+      [
+        {
+          transform: `translate(${entry.left - box.left}px, ${entry.top - box.top}px)`,
+        },
+        { transform: "none" },
+      ],
+      sendTiming
+    )
+    const comeIn = (element: Element | null | undefined, delay: number) =>
+      element?.animate(
+        [
+          { opacity: 0, transform: "translateY(6px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { ...sendTiming, delay, fill: "backwards" }
+      )
+    const running = [
+      travel,
+      comeIn(dock.querySelector("h1"), 120),
+      comeIn(setupRef.current, 200),
+    ]
+    const restore = () => {
+      page.style.overflow = ""
+    }
+    travel.addEventListener("finish", restore)
+    travel.addEventListener("cancel", restore)
+    // Setting up again measures the page at rest, not halfway.
+    return () => {
+      for (const animation of running) animation?.cancel()
+    }
+  }, [entry])
+
   /** Keeps the choice for new chats too. */
   function changeAccess(next: Access): void {
     setAccess(next)
@@ -167,6 +222,7 @@ export function ChatPage({ chatId }: Props) {
         // Docked, only the thread scrolls.
         docked ? "overflow-clip" : "scroll-fade overflow-y-auto"
       )}
+      ref={pageRef}
       {...dropEvents}
     >
       {chat ? (
@@ -200,6 +256,7 @@ export function ChatPage({ chatId }: Props) {
         )}
         <PromptComposer
           agents={agents}
+          enterFrom={entry?.metrics}
           attachments={draft?.attachments ?? []}
           docked={docked}
           effort={effort}
@@ -228,7 +285,10 @@ export function ChatPage({ chatId }: Props) {
           }}
           text={text}
         />
-        <div className="flex items-center justify-between gap-2 pt-1.5">
+        <div
+          className="flex items-center justify-between gap-2 pt-1.5"
+          ref={setupRef}
+        >
           <ChatContext
             folder={folder}
             hidden={docked}

@@ -6,7 +6,7 @@ import {
   SidebarGroupContent,
   SidebarMenu,
 } from "@repo/ui/components/sidebar"
-import { BookOpen, Folders, GitPullRequest, Plus } from "lucide-react"
+import { BookOpen, Folders, GitPullRequest, House } from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
@@ -15,17 +15,11 @@ import { UsageButton } from "@/components/sidebar/footer/usage-button"
 import { NavItem } from "@/components/sidebar/nav-item"
 import { ProjectsSection } from "@/components/sidebar/projects-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
-import { startNewChat } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
 import { routes } from "@/lib/routes"
 
 const primaryNav = [
-  {
-    route: routes.newChat,
-    icon: Plus,
-    iconClassName: "text-nav-new-chat",
-    onClick: startNewChat,
-  },
+  { route: routes.home, icon: House, iconClassName: "text-nav-new-chat" },
   { route: routes.projects, icon: Folders, iconClassName: "text-nav-projects" },
   { route: routes.docs, icon: BookOpen, iconClassName: "text-nav-docs" },
   {
@@ -55,14 +49,13 @@ export function AppSidebar() {
         <SidebarGroup className="pb-1">
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
-              {primaryNav.map(({ route, icon, iconClassName, onClick }) => (
+              {primaryNav.map(({ route, icon, iconClassName }) => (
                 <NavItem
                   key={route.path}
                   link={{ to: route.path }}
                   label={route.title}
                   icon={icon}
                   iconClassName={iconClassName}
-                  onClick={onClick}
                 />
               ))}
             </SidebarMenu>

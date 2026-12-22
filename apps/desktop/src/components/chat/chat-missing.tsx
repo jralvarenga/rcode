@@ -22,7 +22,7 @@ export function ChatMissing() {
       </EmptyHeader>
       <EmptyContent>
         <Button
-          render={<Link onClick={startNewChat} to="/" />}
+          render={<Link onClick={startNewChat} to="/new" />}
           size="sm"
           variant="outline"
         >

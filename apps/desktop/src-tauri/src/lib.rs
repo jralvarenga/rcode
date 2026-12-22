@@ -4,6 +4,7 @@ mod cli;
 mod descriptions;
 mod history;
 mod projects;
+mod github_activity;
 mod pull_requests;
 mod usage;
 mod workspaces;
@@ -67,6 +68,7 @@ pub fn run() {
             descriptions::save_project_description,
             projects::project_icons,
             pull_requests::pull_requests,
+            github_activity::github_activity,
             projects::create_project_folder,
             projects::clone_repository,
             projects::cancel_clone,
