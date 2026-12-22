@@ -35,6 +35,7 @@ import type {
   AgentId,
   ChatAttachment,
   ChatSummary,
+  ChatTurn,
   Conversation,
   Draft,
   Prompt,
@@ -306,7 +307,33 @@ export function sendPrompt(
   start(chatId, prompt)
 }
 
-function start(chatId: string, prompt: Prompt): void {
+/** Continues a stopped turn with the choices currently in the composer. */
+export function resumeWork(chatId: string, choice: SessionChoice): void {
+  const chat = getChat(chatId)
+  if (chat?.turns.at(-1)?.status !== "interrupted") return
+
+  // A CLI may have dropped the stopped prompt, even in the same session.
+  const lastFinished = chat.turns.findLastIndex(
+    ({ status }) => status !== "interrupted"
+  )
+  const interrupted = chat.turns.slice(lastFinished + 1)
+  start(
+    chatId,
+    {
+      ...choice,
+      id: crypto.randomUUID(),
+      text: "Resume work from where you left off.",
+      attachments: [],
+    },
+    interrupted
+  )
+}
+
+function start(
+  chatId: string,
+  prompt: Prompt,
+  interrupted?: readonly ChatTurn[]
+): void {
   const now = Date.now()
   undelivered.add(prompt.id)
   update(chatId, (chat) => ({
@@ -321,7 +348,7 @@ function start(chatId: string, prompt: Prompt): void {
     updatedAt: new Date(now),
     turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
   }))
-  deliver(chatId, prompt)
+  deliver(chatId, prompt, interrupted)
     .catch((error: unknown) => {
       // The next try starts from a new session.
       forgetAgent(chatId)
@@ -365,11 +392,16 @@ export async function keepFile(attachment: ChatAttachment): Promise<string> {
   return name
 }
 
-async function deliver(chatId: string, prompt: Prompt): Promise<void> {
+async function deliver(
+  chatId: string,
+  prompt: Prompt,
+  interrupted: readonly ChatTurn[] = []
+): Promise<void> {
   const chat = getChat(chatId)
   if (!chat) return
   const connection = connect(chatId, chat.folder, prompt)
-  const earlier = connection.informed ? [] : chat.turns.slice(0, -1)
+  const informed = connection.informed
+  const earlier = informed ? interrupted : chat.turns.slice(0, -1)
   const { text, attachments } = withHandoff(prompt.text, earlier, chat.folder)
   const project = chat.folder
     ? (findProject(useProjectStore.getState().projects, chat.folder) ??
@@ -400,7 +432,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     )
   }
   // A new agent reads it in the handoff.
-  if (connection.hasUndone && !earlier.length) {
+  if (connection.hasUndone && (informed || !earlier.length)) {
     notes.push(
       "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]"
     )

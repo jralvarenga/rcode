@@ -38,9 +38,9 @@ afterAll(() => {
     else Reflect.deleteProperty(globalThis, name)
   }
 })
-const { restore, sendPrompt, steer, undoTurn, useChatStore } = await import(
-  "@/lib/chat/store"
-)
+const { restore, resumeWork, sendPrompt, steer, stop, undoTurn, useChatStore } =
+  await import("@/lib/chat/store")
+const { changeDraft } = await import("@/lib/chat/drafts")
 const { markChatRead } = await import("@/lib/chat/organize")
 const { useProjectStore } = await import("@/lib/projects/store")
 
@@ -96,6 +96,64 @@ beforeEach(() => {
   calls.length = 0
   chat = crypto.randomUUID()
   useChatStore.setState({ chats: {} })
+})
+
+test("resuming a stopped turn uses the selected model and keeps the draft", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  stop(chat)
+  await report(
+    { type: "text", id: "a", delta: "Half done" },
+    end("interrupted")
+  )
+  const model: ChatModel = {
+    ...codex,
+    cliId: "g",
+    efforts: [{ id: "high", label: "High", modelId: null }],
+  }
+  changeDraft(chat, { text: "A separate follow-up", model, effort: "high" })
+
+  resumeWork(chat, { model, effort: "high", access: "edits" })
+  await settle()
+
+  const resumed = calls.findLast(({ command }) => command === "send_turn")
+  expect(resumed?.args.settings).toEqual({
+    model: "g",
+    effort: "high",
+    access: "edits",
+  })
+  expect(resumed?.args.text).toContain("User: build it")
+  expect(resumed?.args.text).toContain("Half done")
+  expect(resumed?.args.text).toEndWith("Resume work from where you left off.")
+  expect(resumed?.args.attachments).toEqual([])
+  expect(getChat()?.turns.map(({ status }) => status)).toEqual([
+    "interrupted",
+    "running",
+  ])
+  expect(useChatStore.getState().drafts[chat]?.text).toBe(
+    "A separate follow-up"
+  )
+})
+
+test("resuming keeps the current session and restores a prompt stopped before delivery", async () => {
+  const choice = prompt("Earlier message")
+  sendPrompt(chat, undefined, choice)
+  await settle()
+  await report(end("completed"))
+  sendPrompt(chat, undefined, prompt("Finish the feature"))
+  stop(chat)
+
+  resumeWork(chat, choice)
+  resumeWork(chat, choice)
+  await settle()
+
+  expect(sent()).toHaveLength(2)
+  expect(sent().at(-1)).toContain("User: Finish the feature")
+  expect(sent().at(-1)).not.toContain("Earlier message")
+  expect(
+    calls.filter(({ command }) => command === "open_session")
+  ).toHaveLength(1)
+  expect(getChat()?.queue).toEqual([])
 })
 
 test("steering to another agent stops the first and hands over its work", async () => {
