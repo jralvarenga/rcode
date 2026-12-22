@@ -9,9 +9,11 @@ import {
 import { BookOpen, Folders, GitPullRequest, Plus } from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
+import { SettingsButton } from "@/components/sidebar/footer/settings-button"
+import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
+import { UsageButton } from "@/components/sidebar/footer/usage-button"
 import { NavItem } from "@/components/sidebar/nav-item"
 import { ProjectsSection } from "@/components/sidebar/projects-section"
-import { SettingsItem } from "@/components/sidebar/settings-item"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { startNewChat } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
@@ -35,7 +37,7 @@ const primaryNav = [
 
 /**
  * Full-height project sidebar (FR-PR-1): primary navigation, projects with
- * their recent chats, standalone chats, and settings pinned to the bottom.
+ * their recent chats, standalone chats, and Settings, usage and updates pinned to the bottom.
  * It has no surface of its own; the window's vibrancy (or the body's
  * `bg-sidebar` in a browser) shows through, and the opaque workspace beside
  * it draws the divider.
@@ -85,9 +87,13 @@ export function AppSidebar() {
             Your chats aren’t being saved. {historyError}
           </p>
         )}
-        <SidebarMenu>
-          <SettingsItem />
-        </SidebarMenu>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1">
+            <SettingsButton />
+            <UsageButton />
+          </div>
+          <UpdatesButton />
+        </div>
       </SidebarFooter>
     </Sidebar>
   )

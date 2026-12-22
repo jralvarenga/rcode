@@ -5,6 +5,7 @@ mod descriptions;
 mod history;
 mod projects;
 mod pull_requests;
+mod usage;
 mod workspaces;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -23,6 +24,7 @@ pub fn run() {
         .manage(accounts::TaskState::default())
         .manage(history::HistoryState::default())
         .manage(projects::CloneState::default())
+        .manage(usage::UsageState::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             accounts::account_status,
@@ -34,6 +36,7 @@ pub fn run() {
             agents::agent_status,
             agents::agent_models,
             agents::agent_usage,
+            usage::token_usage,
             agents::tasks::agent_tasks,
             agents::tasks::start_agent_task,
             agents::tasks::cancel_agent_task,

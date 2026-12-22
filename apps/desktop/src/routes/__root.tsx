@@ -9,6 +9,7 @@ import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { SettingsDialog } from "@/components/settings/settings-dialog"
 import { ResizeHandle } from "@/components/sidebar/resize-handle"
 import { TopbarNav } from "@/components/topbar-nav"
+import { UsageDialog } from "@/components/usage/usage-dialog"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
@@ -17,14 +18,19 @@ import { useSidebarResize } from "@/hooks/use-sidebar-resize"
 import { settingsSectionIds } from "@/lib/settings/sections"
 
 export const Route = createRootRoute({
-  // `?settings=<section>` shows Settings over any page.
+  // Settings and Usage open over the current page.
   validateSearch: z.object({
     settings: z.enum(settingsSectionIds).optional().catch(undefined),
+    usage: z
+      .union([z.literal(true), z.literal("")])
+      .transform(() => true as const)
+      .optional()
+      .catch(undefined),
   }),
   component: RootLayout,
 })
 
-/** The window: sidebar, topbar, the current page and Settings over them. */
+/** The window: sidebar, topbar, the current page and its dialogs. */
 function RootLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
@@ -48,6 +54,7 @@ function RootLayout() {
       </SidebarInset>
       <ResizeHandle width={width} handlers={handlers} />
       <SettingsDialog />
+      <UsageDialog />
       <ProjectDialogs />
     </SidebarProvider>
   )

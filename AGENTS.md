@@ -94,6 +94,13 @@ A project is a name, an icon and one or more folders (FR-PR-1), shaped by [model
 - **Models** (`agent_models`, [models.rs](apps/desktop/src-tauri/src/agents/models.rs)) are read from the CLI, never hard-coded: Codex `model/list`, Claude's `initialize`, Grok's ACP model state, `cursor-agent models`, `agy models`, and Gemini's ACP `session/new`. CLIs that list one id per effort (`gpt-5.5-high`) are joined into one model, and each effort keeps the id to pass.
 - **Plan limits** (`agent_usage`, [usage.rs](apps/desktop/src-tauri/src/agents/usage.rs)) also come from the CLI and send no prompt: Codex `account/rateLimits/read` and Claude's `get_usage` control request. The other CLIs don't report them, so they return `None`, never zero. Context use needs an open session, so nothing reports it yet: `UsageControl` takes it as its `context` prop.
 
+### Usage dialog
+
+The sidebar Usage button opens the [Usage dialog](apps/desktop/src/components/usage/usage-dialog.tsx) over the current page through the root search param (FR-AG-3, FR-AG-4). The period, metric and provider filter are stored in `localStorage`. Limits use `agent_usage` for signed-in providers.
+
+- **Transcripts:** [token_usage](apps/desktop/src-tauri/src/usage/mod.rs) scans Codex's `sessions/**/*.jsonl`, Claude Code's `projects/**/*.jsonl`, and Grok Build's `sessions/**/updates.jsonl` under their CLI data directories. The scan runs off the main thread and caches parsed usage by file path, size and modification time. It extracts counters and their attribution fields, and returns local-time buckets with per-model and per-provider totals. Real session IDs stay in Rust. Gemini and Antigravity transcript usage is outside the scan.
+- **Pricing:** [pricing.rs](apps/desktop/src-tauri/src/usage/pricing.rs) checks LiteLLM's public rates at most daily and keeps the last valid copy in the app data directory. API estimates use recorded cost where present, then model rates. Records without either are marked unpriced. Pricing and transcript totals never go into the knowledge repo.
+
 ### Agent sessions
 
 [src-tauri/src/agents/sessions](apps/desktop/src-tauri/src/agents/sessions) runs the conversations (FR-AG-2, FR-AG-4). Each CLI is an `Adapter` that turns its protocol into the events in [event.rs](apps/desktop/src-tauri/src/agents/sessions/event.rs): Codex `app-server`, Claude stream-json, and ACP for the rest. The UI only knows those events ([session.ts](apps/desktop/src/models/agents/session.ts)), so change both files together.
