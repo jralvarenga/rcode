@@ -34,6 +34,7 @@
     "remark-math": "6.0.0",
     "shiki": "4.7.0",
     "streamdown": "2.8.3",
+    "tldts-icann": "7.6.10",
     "zod": "4.6.7",
     "zustand": "5.1.0"
   },

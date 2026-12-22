@@ -9,11 +9,13 @@ import {
   TraceTitle,
 } from "@repo/ui/components/trace"
 import { useMutation } from "@tanstack/react-query"
-import { ArrowUpRight, Globe } from "lucide-react"
+import { Globe } from "lucide-react"
 import { useMemo } from "react"
 
 import { PieceIn } from "@/components/chat/piece-in"
-import { describeSource, listSources, siteName } from "@/lib/chat/sources"
+import { WebLinkIcon } from "@/components/chat/reply/web-link-icon"
+import { describeSource, listSources } from "@/lib/chat/sources"
+import { describeWebLink } from "@/lib/chat/web-links"
 import { openExternal } from "@/lib/external"
 import type { ChatTurn } from "@/models/chat"
 
@@ -42,27 +44,32 @@ export function ReplySources({ turn }: Props) {
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
           <Trace>
-            {sources.map((source) => (
-              <a
-                href={source.url}
-                key={source.url}
-                onClick={(event) => {
-                  event.preventDefault()
-                  opening.mutate(source.url)
-                }}
-                title={source.url}
-              >
-                <TraceLine>
-                  <TraceTitle>{describeSource(source)}</TraceTitle>
-                  {source.title && (
-                    <TraceDescription>{siteName(source.url)}</TraceDescription>
-                  )}
-                  <TraceIcon>
-                    <ArrowUpRight />
-                  </TraceIcon>
-                </TraceLine>
-              </a>
-            ))}
+            {sources.map((source) => {
+              const web = describeWebLink(source.url)
+              return (
+                <a
+                  href={source.url}
+                  key={source.url}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    opening.mutate(source.url)
+                  }}
+                  title={source.url}
+                >
+                  <TraceLine className="text-link">
+                    <TraceIcon>
+                      <WebLinkIcon favicon={web?.favicon} host={web?.host} />
+                    </TraceIcon>
+                    <TraceTitle className="in-[a:hover]:underline">
+                      {describeSource(source)}
+                    </TraceTitle>
+                    {source.title && (
+                      <TraceDescription>{web?.site}</TraceDescription>
+                    )}
+                  </TraceLine>
+                </a>
+              )
+            })}
           </Trace>
           {opening.error && (
             <p className="mt-2 text-sm text-destructive" role="alert">

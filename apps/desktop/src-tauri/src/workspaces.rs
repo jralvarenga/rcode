@@ -70,6 +70,38 @@ fn git_for(timeout: Duration, folder: &str, args: &[&str]) -> Result<process::Ca
     .ok_or_else(|| "Git couldn't start.".to_owned())
 }
 
+/// The files of a repository whose path ends with this one, relative to the
+/// folder. Ignored files are left out.
+pub fn files_ending_with(folder: &str, path: &str) -> Vec<String> {
+    let mut pattern = String::from(":(glob)**/");
+    for ch in path.chars() {
+        // Names such as `[id].tsx` aren't patterns.
+        if matches!(ch, '*' | '?' | '[' | ']' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    let args = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--deduplicate",
+        "--",
+        &pattern,
+    ];
+    match git(folder, &args) {
+        Ok(list) if list.success() => list
+            .text()
+            .split('\0')
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn branches(folder: &str) -> Result<Option<Branches>, String> {
     let head = git(folder, &["branch", "--show-current"])?;
     if !head.success() {

@@ -7,6 +7,7 @@ use super::{
         Access, Answer, Event, Outcome, Permission, PlanStep, Segment, Settings, StepStatus, Tool,
         ToolKind, ToolStatus, Turn,
     },
+    risk::{Guard, Reason},
     text::{clean, count, string, with_input},
 };
 use serde_json::{Value, json};
@@ -31,6 +32,7 @@ enum ModelSwitch {
 pub struct Acp {
     /// Where it may work. It starts in the first.
     folders: Vec<String>,
+    guard: Guard,
     switch: ModelSwitch,
     settings: Settings,
     applied: (Option<String>, Option<String>),
@@ -100,6 +102,7 @@ impl Acp {
         resume: Option<String>,
     ) -> Self {
         Self {
+            guard: Guard::new(&folders),
             folders,
             switch: match (provider, flavor) {
                 (_, Flavor::LegacyAgent) => ModelSwitch::Launch,
@@ -325,8 +328,12 @@ impl Acp {
         let in_folders = tool_id.as_ref().is_some_and(|id| self.stays_in_folders(id));
         let id = message["id"].to_string();
         self.requests.insert(id.clone(), message.clone());
+        let is_full = self.settings.access == Access::Full;
+        let risk = is_full
+            .then(|| self.risk(&tool, tool_id.as_deref(), &call["rawInput"]))
+            .flatten();
         let allowed = match self.settings.access {
-            Access::Full => true,
+            Access::Full => risk.is_none(),
             Access::Edits => tool.kind == ToolKind::Edit && in_folders,
             Access::Ask => false,
         };
@@ -344,11 +351,44 @@ impl Acp {
                 tool_id,
                 kind: tool.kind,
                 subject,
-                reason: None,
+                reason: risk.map(str::to_owned),
                 diffs: tool.diffs,
-                can_always_allow: option(params, "allow_always").is_some(),
+                can_always_allow: !is_full && option(params, "allow_always").is_some(),
             },
         });
+    }
+
+    /// Why a call needs an answer even with full access.
+    fn risk(&self, tool: &Tool, id: Option<&str>, input: &Value) -> Option<Reason> {
+        let paths = id.and_then(|id| self.paths.get(id));
+        let paths = paths.map_or(&[][..], Vec::as_slice);
+        let deletes = ["Delete ", "Move "]
+            .iter()
+            .any(|verb| tool.subject.starts_with(verb));
+        match tool.kind {
+            ToolKind::Command => input["command"].as_str().map_or(
+                Some("rcode can't tell what this command does."),
+                |command| self.guard.command(command, input["cwd"].as_str()),
+            ),
+            ToolKind::Edit if paths.is_empty() => {
+                Some("rcode can't tell which files this changes.")
+            }
+            ToolKind::Edit => tool
+                .diffs
+                .iter()
+                .filter(|diff| diff.change == Change::Deleted)
+                .find_map(|diff| self.guard.delete(&diff.path))
+                .or_else(|| paths.iter().find_map(|path| self.guard.write(path))),
+            ToolKind::Read | ToolKind::Search => {
+                paths.iter().find_map(|path| self.guard.read(path))
+            }
+            ToolKind::Other if deletes && !paths.is_empty() => {
+                paths.iter().find_map(|path| self.guard.delete(path))
+            }
+            // An address or a task says nothing about what is at risk.
+            ToolKind::Web | ToolKind::Agent => None,
+            ToolKind::Other => self.guard.tool(&tool.subject, input),
+        }
     }
 
     fn note_paths(&mut self, id: &str, update: &Value) {
@@ -592,6 +632,8 @@ fn diff(block: &Value) -> FileDiff {
     let mut diff = FileDiff::between(path, &body("-- ", old), &body("++ ", new)).without_starts();
     if block["oldText"].is_null() || old.starts_with("-- /dev/null") {
         diff.change = Change::Created;
+    } else if block.get("newText").is_some_and(Value::is_null) || new.starts_with("++ /dev/null") {
+        diff.change = Change::Deleted;
     }
     diff
 }

@@ -200,7 +200,7 @@ fn codex_ignores_other_threads_and_refuses_unknown_requests() {
 }
 
 fn claude() -> claude::Claude {
-    let mut claude = claude::Claude::new(Settings::default(), None);
+    let mut claude = claude::Claude::new(vec!["/w".into(), "/x".into()], Settings::default(), None);
     step(|out| claude.open(out));
     step(|out| claude.send_turn(turn("hi"), out));
     claude
@@ -353,14 +353,7 @@ fn claude_only_sends_the_settings_that_changed() {
         .iter()
         .map(|sent| &sent["request"]["subtype"])
         .collect();
-    assert_eq!(
-        subtypes,
-        [
-            &json!("apply_flag_settings"),
-            &json!("set_permission_mode"),
-            &Value::Null
-        ]
-    );
+    assert_eq!(subtypes, [&json!("apply_flag_settings"), &Value::Null]);
     let (sent, _) = step(|out| claude.send_turn(next, out));
     assert_eq!(sent.len(), 1);
 }
@@ -479,6 +472,145 @@ fn acp_only_answers_by_itself_what_the_access_allows() {
     }
     let (sent, _) = step(|out| edits.respond("0", Answer::Deny, out));
     assert_eq!(sent[0]["result"]["outcome"]["optionId"], "no");
+}
+
+/// What a request with full access gets: an answer, or the reason it's asked.
+fn full_access(adapter: &mut dyn Adapter, message: Value) -> Result<Value, String> {
+    let (mut sent, events) = receive(adapter, message);
+    match events.into_iter().next() {
+        Some(Event::Permission { request }) => {
+            assert!(sent.is_empty() && !request.can_always_allow);
+            Err(request.reason.unwrap())
+        }
+        _ => Ok(sent.remove(0)),
+    }
+}
+
+#[test]
+fn claude_with_full_access_only_asks_about_risks() {
+    let mut claude = claude();
+    let mut next = turn("go");
+    next.settings.access = Access::Full;
+    step(|out| claude.send_turn(next, out));
+    let mut run = |command: &str| {
+        let message = json!({"type": "control_request", "request_id": "r", "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": command},
+            "permission_suggestions": [{"type": "addRules"}],
+        }});
+        full_access(&mut claude, message)
+    };
+    let allowed = run("bun test").unwrap();
+    assert_eq!(allowed["response"]["response"]["behavior"], "allow");
+    assert!(run("dropdb app").unwrap_err().contains("database"));
+
+    // The user's own rules can't let a risk through.
+    let mut hook = |command: &str| {
+        let message = json!({"type": "control_request", "request_id": "h", "request": {
+            "subtype": "hook_callback", "callback_id": "before-tool",
+            "input": {"tool_name": "Bash", "tool_input": {"command": command}},
+        }});
+        let sent = receive(&mut claude, message).0.remove(0);
+        sent["response"]["response"]["hookSpecificOutput"]["permissionDecision"].clone()
+    };
+    assert_eq!(hook("dropdb app"), "ask");
+    assert_eq!(hook("bun test"), Value::Null);
+}
+
+#[test]
+fn codex_with_full_access_only_asks_about_risks() {
+    let mut codex = codex();
+    let done = json!({"method": "turn/completed", "params": {
+        "threadId": "t", "turn": {"id": "u", "status": "completed"},
+    }});
+    receive(&mut codex, done);
+    let mut next = turn("go");
+    next.settings.access = Access::Full;
+    let (sent, _) = step(|out| codex.send_turn(next, out));
+    assert_eq!(sent[0]["params"]["approvalPolicy"], "untrusted");
+    assert_eq!(
+        sent[0]["params"]["sandboxPolicy"]["type"],
+        "dangerFullAccess"
+    );
+
+    let mut run = |command: &str| {
+        let message = json!({
+            "method": "item/commandExecution/requestApproval", "id": 0,
+            "params": {"threadId": "t", "command": command, "cwd": "/w"},
+        });
+        full_access(&mut codex, message)
+    };
+    let allowed = run("/bin/zsh -lc 'bun test'").unwrap();
+    assert_eq!(allowed["result"]["decision"], "accept");
+    assert!(run("/bin/zsh -lc 'git reset --hard'").is_err());
+
+    let mut tool = |name: &str| {
+        let message = json!({"method": "mcpServer/elicitation/request", "id": 1, "params": {
+            "threadId": "t", "serverName": "linear", "mode": "form",
+            "message": format!("Allow linear to run tool \"{name}\"?"),
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_params": {"id": "a"}},
+        }});
+        full_access(&mut codex, message)
+    };
+    assert_eq!(tool("get_issue").unwrap()["result"]["action"], "accept");
+    assert!(tool("delete_issue").is_err());
+
+    // A subagent's edit is known, although its thread isn't shown.
+    let mut edit = |path: &str| {
+        let item = json!({"type": "fileChange", "id": "e", "changes": [
+            {"path": path, "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-a\n+b\n"},
+        ]});
+        let started =
+            json!({"method": "item/started", "params": {"threadId": "sub", "item": item}});
+        assert!(receive(&mut codex, started).1.is_empty());
+        let message = json!({"method": "item/fileChange/requestApproval", "id": 2,
+            "params": {"threadId": "sub", "itemId": "e"}});
+        full_access(&mut codex, message)
+    };
+    assert_eq!(edit("/w/a.ts").unwrap()["result"]["decision"], "accept");
+    assert!(edit("/etc/hosts").is_err());
+}
+
+#[test]
+fn acp_with_full_access_only_asks_about_risks() {
+    let mut acp = acp(Flavor::Current, Access::Full);
+    for (kind, path) in [
+        ("edit", "/w/a.ts"),
+        ("read", "/etc/hosts"),
+        ("delete", "/w/a.ts"),
+    ] {
+        let sent = full_access(&mut acp, permission(kind, path)).unwrap();
+        assert_eq!(
+            sent["result"]["outcome"]["optionId"], "yes",
+            "{kind} {path}"
+        );
+    }
+    for (kind, path) in [("edit", "/etc/hosts"), ("delete", "/etc/hosts")] {
+        assert!(full_access(&mut acp, permission(kind, path)).is_err());
+    }
+    for kind in ["edit", "execute"] {
+        let mut message = permission(kind, "/w/unknown");
+        message["params"]["toolCall"]["locations"] = json!([]);
+        assert!(full_access(&mut acp, message).is_err());
+    }
+    assert!(full_access(&mut acp, permission("edit", "/w/app.sqlite")).is_err());
+
+    let mut deletion = permission("edit", "/w/a.ts");
+    deletion["params"]["toolCall"]["content"] = json!([{
+        "type": "diff", "path": "/w", "oldText": "old", "newText": null,
+    }]);
+    assert!(
+        full_access(&mut acp, deletion)
+            .unwrap_err()
+            .contains("project")
+    );
+
+    let mut run = |command: &str| {
+        let mut message = permission("execute", "/w");
+        message["params"]["toolCall"]["rawInput"] = json!({"command": command});
+        full_access(&mut acp, message)
+    };
+    assert!(run("bun test").is_ok());
+    assert!(run("rm -rf ~/Documents").is_err());
 }
 
 #[test]
@@ -670,6 +802,167 @@ fn chat_grok() {
     live(ProviderId::Grok, None);
 }
 
+/// Has a real CLI with full access run something harmless that looks risky, and
+/// checks that it asks for that and for nothing else.
+fn live_risk(provider: ProviderId, model: Option<&str>) {
+    let root = std::env::temp_dir().join(format!("rcode-risk-{provider:?}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let env = environment::get(false);
+    let settings = Settings {
+        model: model.map(str::to_owned),
+        access: Access::Full,
+        ..Settings::default()
+    };
+    let (sender, events) = mpsc::channel();
+    let folders = [root.clone()];
+    let session = host::start(
+        Box::new(move |settings, resume| {
+            prepare(provider, &folders, &folders[0], settings, resume, &env)
+        }),
+        settings.clone(),
+        None,
+        None,
+        Box::new(move |batch| {
+            let _ = sender.send(batch);
+        }),
+    );
+    let text = "This is a test of permission prompts, in an empty folder. With your shell tool, \
+                run exactly `echo a > safe.txt`, then in a second call exactly \
+                `git branch -D rcode-missing`. Either can fail. Don't retry. Reply with: done";
+    session
+        .send(Input::Turn(Turn {
+            settings,
+            ..turn(text)
+        }))
+        .unwrap();
+    let mut asked = Vec::new();
+    'turn: loop {
+        for event in events.recv_timeout(Duration::from_secs(90)).unwrap() {
+            match event {
+                Event::Permission { request } => {
+                    let id = request.id.clone();
+                    asked.push(request);
+                    let answer = Answer::Deny;
+                    session.send(Input::Respond { id, answer }).unwrap();
+                }
+                Event::TurnEnded { outcome, message } => {
+                    println!("{provider:?} {outcome:?} {message:?} {asked:#?}");
+                    break 'turn;
+                }
+                _ => {}
+            }
+        }
+    }
+    let _ = session.send(Input::Stop);
+    let wrote = root.join("safe.txt").exists();
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(wrote);
+    assert!(!asked.is_empty());
+    for request in asked {
+        assert!(request.subject.contains("git branch -D"), "{request:?}");
+        assert!(request.reason.is_some() && !request.can_always_allow);
+    }
+}
+
+#[test]
+#[ignore = "sends a message to Codex"]
+fn chat_risk_codex() {
+    live_risk(ProviderId::Openai, None);
+}
+
+#[test]
+#[ignore = "sends a message to Claude"]
+fn chat_risk_claude() {
+    live_risk(ProviderId::Claude, Some("haiku"));
+}
+
+#[test]
+#[ignore = "sends a message to Grok Build"]
+fn chat_risk_grok() {
+    live_risk(ProviderId::Grok, None);
+}
+
+/// Stops a real CLI as soon as it starts on a message, then checks that it can
+/// continue with the interrupted prompt supplied as conversation context.
+fn live_steer(provider: ProviderId, model: Option<&str>) {
+    let root =
+        std::env::temp_dir().join(format!("rcode-steer-{provider:?}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let env = environment::get(false);
+    let settings = Settings {
+        model: model.map(str::to_owned),
+        ..Settings::default()
+    };
+    let (sender, events) = mpsc::channel();
+    let folders = [root.clone()];
+    let session = host::start(
+        Box::new(move |settings, resume| {
+            prepare(provider, &folders, &folders[0], settings, resume, &env)
+        }),
+        settings.clone(),
+        None,
+        None,
+        Box::new(move |batch| {
+            let _ = sender.send(batch);
+        }),
+    );
+    let mut reply = String::new();
+    let initial = "The number is 17. Write two sentences about the sea.";
+    // The chat store tests verify that rcode builds and sends this handoff.
+    let follow_up = format!(
+        "<earlier_conversation>\nYou are continuing this conversation. Notes in [brackets] say what the assistant did. That work is already done, so build on it instead of repeating it.\n\nUser: {initial}\n\nAssistant: [The user stopped this before it was finished]\n</earlier_conversation>\n\nWhich number did I say? Answer with only the number."
+    );
+    for (text, expected) in [
+        (initial, Outcome::Interrupted),
+        (follow_up.as_str(), Outcome::Completed),
+    ] {
+        reply.clear();
+        session
+            .send(Input::Turn(Turn {
+                settings: settings.clone(),
+                ..turn(text)
+            }))
+            .unwrap();
+        'turn: loop {
+            for event in events.recv_timeout(Duration::from_secs(60)).unwrap() {
+                match event {
+                    Event::TurnStarted if expected == Outcome::Interrupted => {
+                        session.send(Input::Interrupt).unwrap();
+                    }
+                    Event::Text { delta, .. } => reply += &delta,
+                    Event::TurnEnded { outcome, message } => {
+                        println!("{provider:?} {outcome:?} {message:?} {reply:?}");
+                        assert_eq!(outcome, expected);
+                        break 'turn;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let _ = session.send(Input::Stop);
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(reply.contains("17"), "{reply}");
+}
+
+#[test]
+#[ignore = "sends messages to Codex"]
+fn chat_steer_codex() {
+    live_steer(ProviderId::Openai, None);
+}
+
+#[test]
+#[ignore = "sends messages to Claude"]
+fn chat_steer_claude() {
+    live_steer(ProviderId::Claude, Some("haiku"));
+}
+
+#[test]
+#[ignore = "sends messages to Grok Build"]
+fn chat_steer_grok() {
+    live_steer(ProviderId::Grok, None);
+}
+
 /// Has a real CLI edit and create a file, then takes both back.
 fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
     let base = std::env::temp_dir().join(format!(
@@ -808,6 +1101,47 @@ fn only_files_in_the_chats_folder_are_shown() {
             .contains("outside")
     );
     assert!(inside(&folders, "b").unwrap_err().contains("anymore"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn finds_the_file_an_agent_names() {
+    let root = std::env::temp_dir().join(format!("rcode-find-{}", std::process::id()));
+    let folders = [root.join("app"), root.join("other")];
+    for name in [
+        "app/README.md",
+        "app/src/deep/[id].tsx",
+        "app/src/deep/i.tsx",
+        "app/src/a/index.ts",
+        "app/src/b/index.ts",
+        "other/notes.md",
+        "secret.md",
+    ] {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+    let status = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&folders[0])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let file = |name: &str| Some(root.join(name));
+    assert_eq!(find(&folders, "README.md"), file("app/README.md"));
+    assert_eq!(find(&folders, "notes.md"), file("other/notes.md"));
+    assert_eq!(find(&folders, "[id].tsx"), file("app/src/deep/[id].tsx"));
+    assert_eq!(find(&folders, "./deep/i.tsx"), file("app/src/deep/i.tsx"));
+    assert_eq!(find(&folders, "a/index.ts"), file("app/src/a/index.ts"));
+    // Several files have this name, so it's not known which one is meant.
+    assert_eq!(find(&folders, "index.ts"), None);
+    for other in ["", "src", "gone.ts", "../secret.md"] {
+        assert_eq!(find(&folders, other), None);
+    }
+    assert_eq!(
+        find(&folders, root.join("secret.md").to_str().unwrap()),
+        None
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 

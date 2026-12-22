@@ -7,6 +7,7 @@ import {
 } from "@/hooks/agents/use-agent-status"
 import { fetchAgentModels } from "@/lib/agents/connection"
 import { agentProviders } from "@/lib/agents/providers"
+import { resolveEffort } from "@/lib/chat/options"
 import type { AgentStatus } from "@/models/agents/connection"
 import type { AgentId, ChatModel } from "@/models/chat"
 
@@ -74,9 +75,7 @@ export function pickDefaultModel(
   agents: AgentModels[],
   last?: ChatModel
 ): ChatModel | undefined {
-  const provider = agents.find(({ id }) => id === last?.agent)
-  if (provider?.state === "loading") return last
-  const known = provider?.models.find(({ id }) => id === last?.id)
+  const known = last && findAvailableModel(agents, last)
   if (known) return known
   for (const { state, models } of agents) {
     if (state === "loading") return undefined
@@ -84,4 +83,35 @@ export function pickDefaultModel(
     if (model) return model
   }
   return undefined
+}
+
+/** Finds the current model, using the saved model while its catalog loads. */
+export function findAvailableModel(
+  agents: AgentModels[],
+  model: ChatModel
+): ChatModel | undefined {
+  const provider = agents.find(({ id }) => id === model.agent)
+  if (provider?.state === "loading") return model
+  return provider?.models.find(({ id }) => id === model.id)
+}
+
+type ModelChoice = { model?: ChatModel; effort?: string }
+
+/** Applies the configured default before the last-used or provider default. */
+export function newChatModelChoice(
+  agents: AgentModels[],
+  configured: ModelChoice | undefined,
+  lastUsed: ModelChoice
+): ModelChoice {
+  const preferred =
+    configured?.model && findAvailableModel(agents, configured.model)
+  if (preferred) {
+    return {
+      model: preferred,
+      effort: resolveEffort(preferred, configured?.effort),
+    }
+  }
+  const model = pickDefaultModel(agents, lastUsed.model)
+  const effort = model?.id === lastUsed.model?.id ? lastUsed.effort : undefined
+  return { model, effort: model && resolveEffort(model, effort) }
 }

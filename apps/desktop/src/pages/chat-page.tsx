@@ -10,7 +10,7 @@ import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
 import { UsageControl } from "@/components/chat/usage-control"
 import {
-  pickDefaultModel,
+  newChatModelChoice,
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
@@ -51,14 +51,12 @@ export function ChatPage({ chatId }: Props) {
   /** Whether something was written here, instead of a while ago. */
   const [isWriting, setWriting] = useState(false)
   const agents = useAgentModels()
-  const model =
-    draft?.model ??
-    lastPrompt?.model ??
-    pickDefaultModel(agents, preferences.model)
-  // Keeps the chosen effort for as long as the model supports it.
-  const effort =
-    model &&
-    resolveEffort(model, draft?.effort ?? (lastPrompt ?? preferences).effort)
+  const choice = draft?.model
+    ? draft
+    : (lastPrompt ??
+      newChatModelChoice(agents, preferences.newChatDefault, preferences))
+  const model = choice.model
+  const effort = model && resolveEffort(model, draft?.effort ?? choice.effort)
   const [access, setAccess] = useState<Access>(
     lastPrompt?.access ?? preferences.access
   )
@@ -170,8 +168,13 @@ export function ChatPage({ chatId }: Props) {
           model={model}
           notice={error}
           onAdd={addFiles}
-          onEffortChange={(effort) => changeDraft(chatId, { effort })}
-          onModelChange={(model) => changeDraft(chatId, { model })}
+          onEffortChange={(effort) => changeDraft(chatId, { model, effort })}
+          onModelChange={(next) =>
+            changeDraft(chatId, {
+              model: next,
+              effort: next.id === model?.id ? effort : undefined,
+            })
+          }
           onRemove={(id) => {
             setError("")
             removeDraftFile(chatId, id)
