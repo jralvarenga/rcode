@@ -32,6 +32,8 @@ export function useBranches(
     refetchOnWindowFocus: "always",
   })
   const change = useMutation({
+    // Git can't run two switches at once, so the last pick waits its turn.
+    scope: { id: "branches" },
     mutationFn: ({ folder, name, create }: BranchChange) =>
       switchBranch(folder, name, create),
     onSettled: (_data, _error, { folder }) =>

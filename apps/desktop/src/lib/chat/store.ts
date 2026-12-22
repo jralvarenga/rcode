@@ -364,7 +364,12 @@ export function restore(chatId: string, turnId: string): void {
     for (const { prompt } of chat.turns.slice(index)) {
       prompt?.attachments.forEach(revokeAttachment)
     }
-    return { ...chat, turns: chat.turns.slice(0, index), context: undefined }
+    return {
+      ...chat,
+      turns: chat.turns.slice(0, index),
+      context: undefined,
+      updatedAt: new Date(),
+    }
   })
 }
 

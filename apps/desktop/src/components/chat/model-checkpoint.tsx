@@ -19,7 +19,9 @@ interface Props {
  * moment, which can't be undone, so it asks first.
  */
 export function ModelCheckpoint({ model, isBusy, onRestore }: Props) {
-  const [isAsking, setIsAsking] = useState(false)
+  // False after a cancel, when the button that asked takes the focus back.
+  const [isAsking, setIsAsking] = useState<boolean>()
+  if (isBusy && isAsking !== undefined) setIsAsking(undefined)
 
   return (
     <PieceIn>
@@ -28,7 +30,7 @@ export function ModelCheckpoint({ model, isBusy, onRestore }: Props) {
           <AgentIcon agent={model.agent} />
         </MarkerIcon>
         <MarkerContent className="inline-flex items-center gap-2">
-          {isAsking && !isBusy ? (
+          {isAsking ? (
             <>
               <span role="status">
                 Remove everything below? Changed files stay.
@@ -41,7 +43,12 @@ export function ModelCheckpoint({ model, isBusy, onRestore }: Props) {
               >
                 Cancel
               </Button>
-              <Button onClick={onRestore} size="xs" variant="outline">
+              <Button
+                key="remove"
+                onClick={onRestore}
+                size="xs"
+                variant="destructive"
+              >
                 Remove
               </Button>
             </>
@@ -49,8 +56,10 @@ export function ModelCheckpoint({ model, isBusy, onRestore }: Props) {
             <>
               Switched to {model.name}
               <Button
+                autoFocus={isAsking === false}
                 aria-label={`Restore the chat to before ${model.name}`}
                 disabled={isBusy}
+                key="restore"
                 onClick={() => setIsAsking(true)}
                 size="xs"
                 variant="outline"

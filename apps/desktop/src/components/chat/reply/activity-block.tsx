@@ -13,6 +13,7 @@ import { LineCount } from "@/components/chat/reply/line-count"
 import { ThinkingRow } from "@/components/chat/reply/thinking-row"
 import { ThinkingText } from "@/components/chat/reply/thinking-text"
 import { ToolRow } from "@/components/chat/reply/tool-row"
+import { ArrivalProvider, useIsNew } from "@/contexts/chat/arrival-context"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
 import {
   type ActivityPart,
@@ -56,6 +57,7 @@ export function ActivityBlock({
     isLatest ||
     parts.some((part) => part.type === "tool" && part.tool.status === "running")
   const [open, setOpen] = useState<boolean>()
+  const isNew = useIsNew()
   // The calls a subagent made, under the one that started it.
   const nested = useMemo(() => {
     const calls = new Map<string, ToolPart[]>()
@@ -105,30 +107,33 @@ export function ActivityBlock({
     <TraceCollapsible onOpenChange={setOpen} open={open ?? isActive}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
-        {isThinking ? (
-          <div className="flex flex-col gap-3">
-            {thoughts.map((part) => (
-              <ThinkingText key={part.id} part={part} />
-            ))}
-          </div>
-        ) : (
-          <Trace>
-            {parts.map((part) => (
-              <PieceIn key={`${part.type}-${part.id}`}>
-                {part.type === "tool" ? (
-                  <ToolRow
-                    folder={folder}
-                    isLatest={isActive && part === parts.at(-1)}
-                    nested={nested.get(part.id) ?? NONE}
-                    part={part}
-                  />
-                ) : (
-                  <ThinkingRow part={part} />
-                )}
-              </PieceIn>
-            ))}
-          </Trace>
-        )}
+        {/* What is reopened has already come in. */}
+        <ArrivalProvider startsNew={isNew && open === undefined}>
+          {isThinking ? (
+            <div className="flex flex-col gap-3">
+              {thoughts.map((part) => (
+                <ThinkingText key={part.id} part={part} />
+              ))}
+            </div>
+          ) : (
+            <Trace>
+              {parts.map((part) => (
+                <PieceIn key={`${part.type}-${part.id}`}>
+                  {part.type === "tool" ? (
+                    <ToolRow
+                      folder={folder}
+                      isLatest={isActive && part === parts.at(-1)}
+                      nested={nested.get(part.id) ?? NONE}
+                      part={part}
+                    />
+                  ) : (
+                    <ThinkingRow part={part} />
+                  )}
+                </PieceIn>
+              ))}
+            </Trace>
+          )}
+        </ArrivalProvider>
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )

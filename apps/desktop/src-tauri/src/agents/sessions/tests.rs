@@ -531,6 +531,7 @@ fn attachments_stay_in_the_chat_folder() {
     assert_eq!(save_new(&root, "../../a.png", b"x").unwrap(), "-..-a.png");
     assert_eq!(save_new(&root, "a.png", b"x").unwrap(), "a.png");
     assert_eq!(save_new(&root, "a.png", b"y").unwrap(), "2-a.png");
+    assert_eq!(save_new(&root, "x|y?.txt", b"y").unwrap(), "x-y-.txt");
     assert_eq!(
         attachment(&root, "a.png").unwrap().image,
         Some(("image/png".into(), "eA==".into()))

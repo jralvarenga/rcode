@@ -65,9 +65,9 @@ fn parse_claude(value: &Value) -> Option<Vec<UsageLimit>> {
         return Some(Vec::new());
     }
     let limits = response["rate_limits"]["limits"].as_array()?;
-    let limits = limits
+    limits
         .iter()
-        .filter_map(|limit| {
+        .map(|limit| {
             let scope = &limit["scope"];
             Some(UsageLimit {
                 scope: scope["model"]["display_name"]
@@ -86,8 +86,8 @@ fn parse_claude(value: &Value) -> Option<Vec<UsageLimit>> {
                     .map(|date| ResetsAt::Iso(date.to_owned())),
             })
         })
-        .collect();
-    Some(limits)
+        // One that doesn't fit would go missing without a word.
+        .collect()
 }
 
 type Parse = fn(&Value) -> Option<Vec<UsageLimit>>;
@@ -162,6 +162,8 @@ mod tests {
         let api_key = json!({"response":{"rate_limits_available":false,"rate_limits":null}});
         assert_eq!(parse_claude(&api_key), Some(vec![]));
         assert_eq!(parse_claude(&json!({"response":{}})), None);
+        let odd = json!({"response":{"rate_limits":{"limits":[{"group":"session"}]}}});
+        assert_eq!(parse_claude(&odd), None);
     }
 
     #[test]

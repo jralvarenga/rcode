@@ -220,7 +220,8 @@
 }
 
 /*
- * How text and everything an agent shows appears: Magic UI's "blur in up".
+ * How the text an agent writes appears: Magic UI's "blur in up". Everything
+ * else uses `animate-appear`.
  * It ends at whatever the element looks like by itself. The `sd-` prefix is
  * how Streamdown finds it for streamed words.
  */

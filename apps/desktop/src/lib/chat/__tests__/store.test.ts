@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test"
+import { afterAll, beforeEach, expect, test } from "bun:test"
 
 import type { SessionEvent } from "@/models/agents/session"
 import type { ChatModel, Prompt } from "@/models/chat"
@@ -8,7 +8,7 @@ type Call = { command: string; args: Record<string, unknown> }
 /** Stands in for the Rust side, the only part that isn't ours to run here. */
 const calls: Call[] = []
 const callbacks: ((message: unknown) => void)[] = []
-Object.assign(globalThis, {
+const stubs = {
   isTauri: true,
   window: globalThis,
   requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
@@ -21,6 +21,16 @@ Object.assign(globalThis, {
       calls.push({ command, args })
     },
   },
+}
+const originals = Object.keys(stubs).map(
+  (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const
+)
+Object.assign(globalThis, stubs)
+afterAll(() => {
+  for (const [name, original] of originals) {
+    if (original) Object.defineProperty(globalThis, name, original)
+    else Reflect.deleteProperty(globalThis, name)
+  }
 })
 const { restore, sendPrompt, steer, undoTurn, useChatStore } = await import(
   "@/lib/chat/store"

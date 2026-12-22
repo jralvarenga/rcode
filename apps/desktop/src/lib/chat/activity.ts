@@ -23,11 +23,15 @@ import type {
 export type ActivityPart = ThinkingPart | ToolPart
 
 /** A stretch of a reply: something to read, or work done between texts. */
-export type ReplyBlock =
-  | TextPart
-  | PlanPart
-  | NoticePart
-  | { type: "activity"; id: string; startedAt: number; parts: ActivityPart[] }
+export type ReplyBlock = TextPart | PlanPart | NoticePart | ActivityBlock
+
+type ActivityBlock = {
+  type: "activity"
+  /** Names the gap between texts it fills, so it stays when parts drop out. */
+  id: string
+  startedAt: number
+  parts: ActivityPart[]
+}
 
 /** Thoughts this short with nothing to read are only noise once over. */
 const MIN_THOUGHT_MS = 1000
@@ -35,9 +39,12 @@ const MIN_THOUGHT_MS = 1000
 /** Joins the thoughts and tool calls between two texts into one block. */
 export function toBlocks(parts: readonly ReplyPart[]): ReplyBlock[] {
   const blocks: ReplyBlock[] = []
-  for (const part of parts) {
+  let gap = 0
+  for (const [index, part] of parts.entries()) {
     if (part.type !== "thinking" && part.type !== "tool") {
-      if (part.type !== "text" || part.text.trim()) blocks.push(part)
+      if (part.type === "text" && !part.text.trim()) continue
+      blocks.push(part)
+      gap = index + 1
       continue
     }
     if (part.type === "tool" && part.tool.parentId) continue
@@ -54,13 +61,23 @@ export function toBlocks(parts: readonly ReplyPart[]): ReplyBlock[] {
     else {
       blocks.push({
         type: "activity",
-        id: `activity-${part.id}`,
+        id: `gap-${gap}`,
         startedAt: part.startedAt,
         parts: [part],
       })
     }
   }
   return blocks
+}
+
+/** Stands for work that hasn't begun, and turns into it when it does. */
+export function waitBlock(
+  parts: readonly ReplyPart[],
+  blocks: readonly ReplyBlock[],
+  startedAt: number
+): ReplyBlock {
+  const gap = parts.indexOf(blocks.at(-1) as ReplyPart) + 1
+  return { type: "activity", id: `gap-${gap}`, startedAt, parts: [] }
 }
 
 type ToolStyle = {

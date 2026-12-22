@@ -19,6 +19,7 @@ import { memo, useLayoutEffect, useRef, useState } from "react"
 import { PieceIn } from "@/components/chat/piece-in"
 import { DiffView } from "@/components/chat/reply/diff-view"
 import { LineCount } from "@/components/chat/reply/line-count"
+import { ArrivalProvider, useIsNew } from "@/contexts/chat/arrival-context"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
 import {
   countLines,
@@ -30,6 +31,8 @@ import type { ToolPart } from "@/models/chat"
 
 /** Quicker commands never open, so their output doesn't flash by. */
 const OPEN_AFTER_MS = 1000
+/** Shared, so a row without calls under it keeps its props. */
+const NONE: ToolPart[] = []
 
 interface Props {
   part: ToolPart
@@ -52,6 +55,7 @@ export const ToolRow = memo(function ToolRow({
 }: Props) {
   const { tool, startedAt, endedAt } = part
   const [open, setOpen] = useState<boolean>()
+  const isNew = useIsNew()
   const outputRef = useRef<HTMLPreElement>(null)
   const elapsed = useElapsed(startedAt, endedAt)
   const { icon: Icon } = toolStyles[tool.kind]
@@ -101,49 +105,52 @@ export const ToolRow = memo(function ToolRow({
     <TraceCollapsible onOpenChange={setOpen} open={isOpen}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="flex flex-col gap-2">
-        {nested.length > 0 && (
-          <Trace>
-            {nested.map((child) => (
-              <PieceIn key={child.id}>
-                <ToolRow
-                  folder={folder}
-                  isLatest={false}
-                  nested={[]}
-                  part={child}
-                />
-              </PieceIn>
-            ))}
-          </Trace>
-        )}
-        {tool.diffs.map((diff) => (
-          <PieceIn key={diff.path}>
-            <DiffView diff={diff} folder={folder} />
-          </PieceIn>
-        ))}
-        {(output || isWholeCommand) && (
-          <PieceIn>
-            <CodeBlock size="sm">
-              {output && (
-                <CodeBlockActions>
-                  <CodeBlockCopyButton value={output} />
-                </CodeBlockActions>
-              )}
-              <CodeBlockContent
-                className={cn(
-                  "scroll-fade",
-                  // Small while it streams, so little moves when it closes.
-                  open === undefined ? "max-h-32" : "max-h-60"
+        {/* What is reopened has already come in. */}
+        <ArrivalProvider startsNew={isNew && open === undefined}>
+          {nested.length > 0 && (
+            <Trace>
+              {nested.map((child) => (
+                <PieceIn key={child.id}>
+                  <ToolRow
+                    folder={folder}
+                    isLatest={false}
+                    nested={NONE}
+                    part={child}
+                  />
+                </PieceIn>
+              ))}
+            </Trace>
+          )}
+          {tool.diffs.map((diff) => (
+            <PieceIn key={diff.path}>
+              <DiffView diff={diff} folder={folder} />
+            </PieceIn>
+          ))}
+          {(output || isWholeCommand) && (
+            <PieceIn>
+              <CodeBlock size="sm">
+                {output && (
+                  <CodeBlockActions>
+                    <CodeBlockCopyButton value={output} />
+                  </CodeBlockActions>
                 )}
-                ref={outputRef}
-                wrap
-              >
-                {[isWholeCommand && `$ ${tool.subject}`, output]
-                  .filter(Boolean)
-                  .join("\n\n")}
-              </CodeBlockContent>
-            </CodeBlock>
-          </PieceIn>
-        )}
+                <CodeBlockContent
+                  className={cn(
+                    "scroll-fade",
+                    // Small while it streams, so little moves when it closes.
+                    open === undefined ? "max-h-32" : "max-h-60"
+                  )}
+                  ref={outputRef}
+                  wrap
+                >
+                  {[isWholeCommand && `$ ${tool.subject}`, output]
+                    .filter(Boolean)
+                    .join("\n\n")}
+                </CodeBlockContent>
+              </CodeBlock>
+            </PieceIn>
+          )}
+        </ArrivalProvider>
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )

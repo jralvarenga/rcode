@@ -27,7 +27,9 @@ interface Props {
  */
 export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
   const [showsAll, setShowsAll] = useState(false)
-  const [isAsking, setIsAsking] = useState(false)
+  // False after an answer, when the button that asked takes the focus back.
+  const [isAsking, setIsAsking] = useState<boolean>()
+  if (isBusy && isAsking !== undefined) setIsAsking(undefined)
   const undo = useMutation({
     mutationFn: () => onUndo(turn.id),
     onSettled: () => setIsAsking(false),
@@ -68,16 +70,17 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
                   Cancel
                 </Button>
                 <Button
-                  disabled={isBusy || undo.isPending}
+                  disabled={undo.isPending}
                   onClick={() => undo.mutate()}
                   size="xs"
-                  variant="outline"
+                  variant="destructive"
                 >
                   Undo changes
                 </Button>
               </>
             ) : (
               <Button
+                autoFocus={isAsking === false}
                 disabled={isBusy}
                 onClick={() => {
                   undo.reset()

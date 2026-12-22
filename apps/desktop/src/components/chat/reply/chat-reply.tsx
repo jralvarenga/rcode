@@ -10,7 +10,7 @@ import { ReplyChanges } from "@/components/chat/reply/reply-changes"
 import { ReplySources } from "@/components/chat/reply/reply-sources"
 import { ReplyText } from "@/components/chat/reply/reply-text"
 import { TurnOutcome } from "@/components/chat/reply/turn-outcome"
-import { type ReplyBlock, toBlocks } from "@/lib/chat/activity"
+import { type ReplyBlock, toBlocks, waitBlock } from "@/lib/chat/activity"
 import type { ChatTurn } from "@/models/chat"
 
 /** Lets the sent message leave the composer first. */
@@ -48,9 +48,7 @@ export const ChatReply = memo(function ChatReply({
     // Before the first sign of life, and after a plan or a notice.
     const isWaiting = isRunning && type !== "activity" && type !== "text"
     if (!isWaiting) return blocks
-    const { startedAt } = turn
-    const wait = { type: "activity" as const, id: "wait", startedAt, parts: [] }
-    return [...blocks, wait]
+    return [...blocks, waitBlock(turn.parts, blocks, turn.startedAt)]
   }, [turn, isRunning])
   const last = blocks.at(-1)
 
@@ -105,9 +103,7 @@ export const ChatReply = memo(function ChatReply({
         ) : (
           <PieceIn
             className={cn("min-w-0", index === 0 && afterSending)}
-            // By position, so waiting turns into the work that follows it.
-            // biome-ignore lint/suspicious/noArrayIndexKey: blocks keep their place
-            key={`${block.type}-${index}`}
+            key={`${block.type}-${block.id}`}
           >
             {renderBlock(block)}
           </PieceIn>

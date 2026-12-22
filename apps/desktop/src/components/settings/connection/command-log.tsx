@@ -7,13 +7,14 @@ interface Props {
 
 /** A command as typed in a terminal, following what it prints. */
 export function CommandLog({ command, output }: Props) {
+  const text = output.join("\n")
   const logRef = useRef<HTMLPreElement>(null)
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs for new output
   useLayoutEffect(() => {
     const log = logRef.current
     if (log) log.scrollTop = log.scrollHeight
-  }, [output])
+  }, [text])
 
   return (
     <div className="overflow-hidden rounded-lg bg-muted">
@@ -22,7 +23,7 @@ export function CommandLog({ command, output }: Props) {
         className="max-h-40 scroll-fade overflow-y-auto px-3 py-2.5 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-muted-foreground select-text"
       >
         <span className="text-foreground">$ {command}</span>
-        {output.length > 0 ? `\n${output.join("\n")}` : null}
+        {text ? `\n${text}` : null}
       </pre>
     </div>
   )

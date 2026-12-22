@@ -88,7 +88,7 @@ export function MarkdownLink({
       ) : (
         words
       )}
-      {opening.error && (
+      {opening.error && opening.variables === href && (
         <span className="text-sm text-destructive" role="alert">
           {" "}
           (couldn’t open the browser)
