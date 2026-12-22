@@ -92,3 +92,20 @@ test("drops code blocks and list marks from plain text", () => {
     "one two end"
   )
 })
+
+test("keeps underscores inside words, and drops them around emphasis", () => {
+  expect(plainText("call foo_bar_baz with _care_ and __force__")).toBe(
+    "call foo_bar_baz with care and force"
+  )
+})
+
+test("previews a failed reply's error as short plain text", () => {
+  const failed: ChatTurn = {
+    ...turn("a", { prompt: { text: "go" } }),
+    status: "failed",
+    error: `**Crashed:** ${"x".repeat(400)}`,
+  }
+  const [entry] = outlineTurns([failed])
+  expect(entry?.preview.startsWith("Crashed: x")).toBe(true)
+  expect(entry?.preview).toHaveLength(240)
+})

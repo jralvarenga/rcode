@@ -36,26 +36,30 @@ interface Props {
 /**
  * The agent's own task list, as a card that checks itself off while it works.
  * Once every task is done it folds into one line that opens it again: right
- * away when it was already finished, after a moment when it just was.
+ * away when it was already finished, after a moment when it just was. One
+ * left unfinished by a stopped reply stays open, and its line can fold it.
  */
 export function PlanBlock({ steps, explanation, isActive }: Props) {
   const isReduced = useReducedMotion() ?? false
-  const [isExpanded, setExpanded] = useState(false)
   const done = steps.filter(({ status }) => status === "done").length
   const isFinished = steps.length > 0 && done === steps.length
+  const [isExpanded, setExpanded] = useState(!isFinished)
   const isHeld = useHeld(isFinished, isReduced ? 0 : FOLD_DELAY)
+  // Finishing folds it, and a task added afterwards opens it again.
+  useEffect(() => setExpanded(!isFinished), [isFinished])
   if (!steps.length) return null
 
+  const isLive = isActive && !isFinished
+  const hasLine = !isLive && !isHeld
   return (
-    <TraceCollapsible
-      onOpenChange={setExpanded}
-      open={!isFinished || isHeld || isExpanded}
-    >
-      {isFinished && !isHeld && (
+    <TraceCollapsible onOpenChange={setExpanded} open={isExpanded || isHeld}>
+      {hasLine && (
         <TraceCollapsibleTrigger>
           <TraceLine>
             <TraceTitle>
-              Finished {steps.length === 1 ? "a task" : `${steps.length} tasks`}
+              {isFinished
+                ? `Finished ${steps.length === 1 ? "a task" : `${steps.length} tasks`}`
+                : `Tasks, ${done} of ${steps.length} done`}
             </TraceTitle>
           </TraceLine>
         </TraceCollapsibleTrigger>
@@ -65,7 +69,7 @@ export function PlanBlock({ steps, explanation, isActive }: Props) {
           aria-label="Tasks"
           className={cn(
             "flex flex-col gap-3 rounded-xl border px-4 py-3.5",
-            isFinished && !isHeld && "mt-2"
+            hasLine && "mt-2"
           )}
         >
           {explanation && <p className="leading-relaxed">{explanation}</p>}
@@ -86,7 +90,7 @@ export function PlanBlock({ steps, explanation, isActive }: Props) {
                   // biome-ignore lint/suspicious/noArrayIndexKey: two tasks can say the same, and a task keeps its place when renamed
                   key={index}
                   transition={
-                    isReduced ? { duration: 0 } : { duration: 0.24, ease }
+                    isReduced ? { duration: 0 } : { duration: 0.25, ease }
                   }
                 >
                   <StepIcon
@@ -96,7 +100,7 @@ export function PlanBlock({ steps, explanation, isActive }: Props) {
                   />
                   <span
                     className={cn(
-                      "min-w-0 leading-relaxed wrap-break-word transition-colors duration-300 ease-panel motion-reduce:transition-none",
+                      "min-w-0 leading-relaxed wrap-break-word transition-colors duration-250 ease-panel motion-reduce:transition-none",
                       status === "running"
                         ? "text-foreground"
                         : "text-muted-foreground"
@@ -115,7 +119,7 @@ export function PlanBlock({ steps, explanation, isActive }: Props) {
   )
 }
 
-/** Whether a list finished just now, while it was in view, for `delay` ms. */
+/** Whether a list finished just now, rather than at mount, for `delay` ms. */
 function useHeld(isFinished: boolean, delay: number): boolean {
   const wasFinished = useRef(isFinished)
   const [isHeld, setHeld] = useState(false)
@@ -123,7 +127,8 @@ function useHeld(isFinished: boolean, delay: number): boolean {
     const isNew = isFinished && !wasFinished.current
     wasFinished.current = isFinished
     if (!isNew || delay === 0) {
-      if (!isFinished) setHeld(false)
+      // Reduced motion turned on midway folds it at once.
+      if (!isFinished || delay === 0) setHeld(false)
       return
     }
     setHeld(true)

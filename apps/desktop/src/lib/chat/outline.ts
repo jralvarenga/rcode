@@ -55,19 +55,25 @@ function previewOf(turn: ChatTurn): string {
   const plain = plainText(text)
   if (plain) return plain.slice(0, PREVIEW_LENGTH)
   if (turn.status === "running") return "Working…"
-  if (turn.status === "failed") return turn.error ?? "Failed"
+  if (turn.status === "failed") {
+    return plainText(turn.error ?? "Failed").slice(0, PREVIEW_LENGTH)
+  }
   if (turn.status === "interrupted") return "Stopped"
   return ""
 }
 
 /** Markdown read as plain text, on one line. */
 export function plainText(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
-    .replace(/(\*\*|__|\*|_|~~)(\S(?:.*?\S)?)\1/g, "$2")
-    .replace(/\s+/g, " ")
-    .trim()
+  return (
+    markdown
+      .replace(/```[\s\S]*?(```|$)/g, " ")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/`([^`]*)`/g, "$1")
+      .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+      .replace(/(\*\*|\*|~~)(\S(?:.*?\S)?)\1/g, "$2")
+      // Underscores only mark emphasis between words, not inside one.
+      .replace(/(^|[^\w])(__|_)(\S(?:.*?\S)?)\2(?![\w])/g, "$1$3")
+      .replace(/\s+/g, " ")
+      .trim()
+  )
 }

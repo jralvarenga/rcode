@@ -37,6 +37,11 @@ export function ChatOutline({ turns }: Props) {
     [scrollToMessage]
   )
 
+  // Only the first message in view is where the reader is.
+  const current = entries.findIndex((entry) =>
+    entry.items.some((item) => visible.has(item))
+  )
+
   if (entries.length < 2) return null
   return (
     <nav
@@ -54,6 +59,7 @@ export function ChatOutline({ turns }: Props) {
               distance={Math.min(distance, GROWTH.length)}
               entry={entry}
               index={index}
+              isCurrent={index === current}
               isInView={entry.items.some((item) => visible.has(item))}
               key={entry.id}
               onPoint={setPointed}
@@ -71,6 +77,8 @@ interface TickProps {
   distance: number
   entry: OutlineEntry
   index: number
+  /** Whether it's the first message in view, where the reader is. */
+  isCurrent: boolean
   isInView: boolean
   onPoint: (index: number | null) => void
   onSelect: (target: string) => void
@@ -80,6 +88,7 @@ const OutlineTick = memo(function OutlineTick({
   distance,
   entry,
   index,
+  isCurrent,
   isInView,
   onPoint,
   onSelect,
@@ -90,7 +99,7 @@ const OutlineTick = memo(function OutlineTick({
       <HoverCardTrigger
         render={
           <button
-            aria-current={isInView ? "location" : undefined}
+            aria-current={isCurrent ? "location" : undefined}
             aria-label={entry.title}
             onClick={() => onSelect(entry.target)}
             onBlur={() => onPoint(null)}
