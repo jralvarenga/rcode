@@ -213,8 +213,7 @@ test("a chat comes back whole and its agent goes on with it", async () => {
   const after = getChat(app)
   expect(after?.turns[0]?.parts).toEqual(before?.turns[0]?.parts ?? [])
   expect(after?.updatedAt).toEqual(before?.updatedAt as Date)
-  // Full access doesn't outlive the app.
-  expect(after?.turns[0]?.prompt?.access).toBe("ask")
+  expect(after?.turns[0]?.prompt?.access).toBe("full")
 
   app.sendPrompt("a", "/work/app", prompt("More"))
   await wait()

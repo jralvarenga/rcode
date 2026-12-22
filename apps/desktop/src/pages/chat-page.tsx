@@ -154,10 +154,10 @@ export function ChatPage({ chatId }: Props) {
     slideIn(dock, from - dock.getBoundingClientRect().bottom)
   }, [docked])
 
-  /** Keeps the choice for new chats, except the one that turns off asking. */
+  /** Keeps the choice for new chats too. */
   function changeAccess(next: Access): void {
     setAccess(next)
-    if (next !== "full") preferences.setAccess(next)
+    preferences.setAccess(next)
   }
 
   return (

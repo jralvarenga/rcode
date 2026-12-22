@@ -1,7 +1,7 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
-import type { ChatModel } from "@/models/chat"
+import type { Access, ChatModel } from "@/models/chat"
 
 const MAX_FOLDERS = 20
 
@@ -17,13 +17,19 @@ type Preferences = {
   folders: string[]
   /** Where a new chat starts. */
   folder: string | undefined
-  /** Whether new chats let agents edit. Full access is never remembered. */
-  access: "ask" | "edits"
+  /** What new chats let agents do. */
+  access: Access
   /** What a message does while the agent works: stop it, or wait for it. */
   followUps: FollowUps
   /** The configured starting model and effort for new chats. */
   newChatDefault?: { model: ChatModel; effort?: string }
   setNewChatDefault: (choice: Preferences["newChatDefault"]) => void
+  /**
+   * Starred models, in the order they were starred. Whole models, so they
+   * stay listed while their provider loads or is signed out.
+   */
+  favoriteModels: ChatModel[]
+  toggleFavoriteModel: (model: ChatModel) => void
   /** The model and effort of the last message sent. */
   model?: ChatModel
   effort?: string
@@ -48,6 +54,13 @@ export const usePreferences = create<Preferences>()(
       access: "ask",
       followUps: "steer",
       collapsed: [],
+      favoriteModels: [],
+      toggleFavoriteModel: (model) =>
+        set(({ favoriteModels }) => ({
+          favoriteModels: favoriteModels.some(({ id }) => id === model.id)
+            ? favoriteModels.filter(({ id }) => id !== model.id)
+            : [...favoriteModels, model],
+        })),
       setCollapsed: (id, isCollapsed) =>
         set(({ collapsed }) => {
           const others = collapsed.filter((other) => other !== id)
@@ -69,6 +82,15 @@ export const usePreferences = create<Preferences>()(
       setAccess: (access) => set({ access }),
       setFollowUps: (followUps) => set({ followUps }),
     }),
-    { name: "rcode-preferences", version: 1 }
+    {
+      name: "rcode-preferences",
+      version: 2,
+      migrate: (persisted, version) => {
+        const state = (persisted ?? {}) as Partial<Preferences>
+        // Version 1 starred model ids, which can't show a model on their own.
+        if (version < 2) return { ...state, favoriteModels: [] }
+        return state
+      },
+    }
   )
 )

@@ -14,7 +14,9 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { AgentIcon } from "@/components/agent-icon"
 import { ModelPickerEmpty } from "@/components/chat/model-picker-empty"
 import type { AgentModels } from "@/hooks/agents/use-agent-models"
+import { matchesModel } from "@/lib/chat/model-search"
 import { agentNames } from "@/lib/chat/options"
+import { usePreferences } from "@/lib/chat/preferences"
 import type { AgentId, ChatModel } from "@/models/chat"
 
 type Filter = "all" | "favorites" | AgentId
@@ -25,14 +27,6 @@ interface Props {
   effort: string | undefined
   onModelChange: (model: ChatModel) => void
   onEffortChange: (effort: string) => void
-}
-
-/** Splits text into search words, so "gpt 6.2 fast" finds "GPT-6.2 Sol Fast". */
-function toWords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[\s-]+/)
-    .filter(Boolean)
 }
 
 /** Picks one of the models the connected CLIs offer, and its reasoning effort. */
@@ -46,7 +40,12 @@ export function ModelPicker({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<Filter>("all")
-  const [favorites, setFavorites] = useState<string[]>([])
+  const favoriteModels = usePreferences((state) => state.favoriteModels)
+  const favorites = useMemo(
+    () => favoriteModels.map(({ id }) => id),
+    [favoriteModels]
+  )
+  const toggleFavorite = usePreferences((state) => state.toggleFavoriteModel)
   const searchRef = useRef<HTMLInputElement>(null)
 
   const covered = useMemo(
@@ -56,16 +55,17 @@ export function ModelPicker({
         : agents.filter(({ id }) => id === filter),
     [agents, filter]
   )
-  const visible = useMemo(() => {
-    const words = toWords(query)
-    return covered
-      .flatMap(({ models }) => models)
-      .filter((item) => {
-        if (filter === "favorites" && !favorites.includes(item.id)) return false
-        const text = toWords(`${item.name} ${agentNames[item.agent]}`).join(" ")
-        return words.every((word) => text.includes(word))
-      })
-  }, [covered, favorites, filter, query])
+  const visible = useMemo(
+    () =>
+      covered
+        .flatMap(({ models }) => models)
+        .filter(
+          (item) =>
+            (filter !== "favorites" || favorites.includes(item.id)) &&
+            matchesModel(item, query)
+        ),
+    [covered, favorites, filter, query]
+  )
   const emptyLabel = agents.some(({ state }) => state === "loading")
     ? "Loading models"
     : "Choose a model"
@@ -92,15 +92,6 @@ export function ModelPicker({
     if (!next) return
     setQuery("")
     setFilter("all")
-  }
-
-  /** Toggles a model in the local favorites list. */
-  function toggleFavorite(id: string): void {
-    setFavorites((current) =>
-      current.includes(id)
-        ? current.filter((item) => item !== id)
-        : [...current, id]
-    )
   }
 
   return (
@@ -237,7 +228,7 @@ export function ModelPicker({
                         }
                         aria-pressed={favorite}
                         className="size-7 text-muted-foreground"
-                        onClick={() => toggleFavorite(item.id)}
+                        onClick={() => toggleFavorite(item)}
                         size="icon-xs"
                         variant="ghost"
                       >

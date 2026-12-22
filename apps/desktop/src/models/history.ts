@@ -84,10 +84,7 @@ const promptSchema = z.object({
   attachments: z.array(attachmentSchema),
   model: modelSchema,
   effort: z.string().optional(),
-  // Full access is never remembered, so nothing gets it back by itself.
-  access: z
-    .enum(["ask", "edits", "full"])
-    .transform((access) => (access === "full" ? "ask" : access)),
+  access: z.enum(["ask", "edits", "full"]),
 }) satisfies z.ZodType<Prompt>
 
 const timed = {

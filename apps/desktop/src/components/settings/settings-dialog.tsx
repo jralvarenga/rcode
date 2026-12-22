@@ -25,7 +25,7 @@ import {
  */
 export function SettingsDialog() {
   const { section: openSection, close } = useSettings()
-  const [sectionId, setSectionId] = useState<SettingsSectionId>("providers")
+  const [sectionId, setSectionId] = useState<SettingsSectionId>("general")
   // Keeps the last section on screen while the dialog animates out.
   if (openSection && openSection !== sectionId) setSectionId(openSection)
   const section = settingsSection(sectionId)
