@@ -26,7 +26,7 @@ import {
 } from "@/lib/chat/drafts"
 import { prefersReducedMotion, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
-import { usePreferences } from "@/lib/chat/preferences"
+import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
 import {
   resumeWork,
   sendPrompt,
@@ -100,8 +100,11 @@ export function ChatPage({ chatId }: Props) {
     if (draft) changeDraft(chatId, { folder: next })
   }
 
-  /** Sends the draft, reusing the URLs of its files. */
-  function send(): void {
+  /**
+   * Sends the draft, reusing the URLs of its files. The alternate send does
+   * the other follow-up behavior than the one in Settings.
+   */
+  function send(isAlternate = false): void {
     const body = text.trim()
     const input = inputRef.current
     if (!input || !isWritten(draft)) return
@@ -115,14 +118,19 @@ export function ChatPage({ chatId }: Props) {
     dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
     setError("")
     preferences.rememberModel(model, effort)
-    sendPrompt(chatId, folder, {
-      id: crypto.randomUUID(),
-      text: body,
-      attachments: takeDraft(chatId),
-      model,
-      effort,
-      access,
-    })
+    sendPrompt(
+      chatId,
+      folder,
+      {
+        id: crypto.randomUUID(),
+        text: body,
+        attachments: takeDraft(chatId),
+        model,
+        effort,
+        access,
+      },
+      isAlternate ? otherFollowUp(preferences.followUps) : preferences.followUps
+    )
     input.focus({ preventScroll: true })
     if (!docked) {
       void navigate({ to: "/chats/$chatId", params: { chatId } })

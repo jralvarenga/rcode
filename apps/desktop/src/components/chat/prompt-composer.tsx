@@ -46,7 +46,12 @@ interface Props {
   onEffortChange: (effort: string) => void
   onAdd: (files: File[]) => void
   onRemove: (id: string) => void
-  onSend: () => void
+  /**
+   * Sends the message. `isAlternate` (⌘↵, or Ctrl+Enter) asks for the other
+   * follow-up behavior than the one in Settings: queue instead of steer, or
+   * the reverse.
+   */
+  onSend: (isAlternate: boolean) => void
   onStop: () => void
 }
 
@@ -322,12 +327,13 @@ export function PromptComposer({
   /** Submits the form from the keyboard or the send button. */
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (canSend) onSend()
+    if (canSend) onSend(false)
   }
 
   /**
-   * Sends with Enter and stops the agent with Escape. Preserves Shift+Enter
-   * line breaks and IME candidate confirmation.
+   * Sends with Enter, or with ⌘↵ (Ctrl+Enter) for the other follow-up
+   * behavior, and stops the agent with Escape. Preserves Shift+Enter line
+   * breaks and IME candidate confirmation.
    */
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (event.key === "Escape" && isBusy && !event.nativeEvent.isComposing) {
@@ -343,6 +349,10 @@ export function PromptComposer({
     )
       return
     event.preventDefault()
+    if (event.metaKey || event.ctrlKey) {
+      if (canSend) onSend(true)
+      return
+    }
     formRef.current?.requestSubmit()
   }
 

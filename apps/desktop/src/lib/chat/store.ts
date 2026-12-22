@@ -94,6 +94,8 @@ const unread = new Set<string>()
 const steering = new Set<string>()
 /** The reply each chat's last steering stopped, so none is stopped twice. */
 const steered = new Map<string, string>()
+/** Follow-ups being edited, which wait until the edit ends. */
+const editing = new Set<string>()
 const pending = new Map<string, SessionEvent[]>()
 let frame: { cancel: () => void } | undefined
 
@@ -295,17 +297,18 @@ export function warmUp(
 
 /**
  * Sends a message. While the agent works, it stops the agent first or waits
- * for it to finish, whichever is chosen in Settings.
+ * for it to finish: whichever is chosen in Settings, unless `followUp` says.
  */
 export function sendPrompt(
   chatId: string,
   folder: string | undefined,
-  prompt: Prompt
+  prompt: Prompt,
+  followUp = usePreferences.getState().followUps
 ): void {
   const chat = getChat(chatId)
   if (isRunning(chat)) {
     update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
-    if (usePreferences.getState().followUps === "steer") {
+    if (followUp === "steer") {
       steering.add(prompt.id)
       steerNext(chatId)
     }
@@ -481,7 +484,7 @@ function sendNext(chatId: string): void {
   const chat = getChat(chatId)
   if (!chat || isRunning(chat) || chat.turns.at(-1)?.status === "failed") return
   const next = chat.queue[0]
-  if (next) sendQueued(chatId, next.id)
+  if (next && !editing.has(next.id)) sendQueued(chatId, next.id)
 }
 
 export function sendQueued(chatId: string, promptId: string): void {
@@ -496,8 +499,36 @@ export function sendQueued(chatId: string, promptId: string): void {
   start(chatId, prompt)
 }
 
+/** Holds a follow-up while it's edited, so it isn't sent half changed. */
+export function editQueued(promptId: string): void {
+  editing.add(promptId)
+}
+
+/**
+ * Ends the edit of a follow-up, with its new text unless it was canceled, and
+ * sends it if its turn came meanwhile.
+ */
+export function finishQueued(
+  chatId: string,
+  promptId: string,
+  text?: string
+): void {
+  editing.delete(promptId)
+  if (text !== undefined) {
+    update(chatId, (chat) => ({
+      ...chat,
+      queue: chat.queue.map((prompt) =>
+        prompt.id === promptId ? { ...prompt, text } : prompt
+      ),
+    }))
+  }
+  if (steering.has(promptId)) steerNext(chatId)
+  sendNext(chatId)
+}
+
 export function removeQueued(chatId: string, promptId: string): void {
   steering.delete(promptId)
+  editing.delete(promptId)
   update(chatId, (chat) => {
     const removed = chat.queue.find(({ id }) => id === promptId)
     removed?.attachments.forEach(discardAttachment)
@@ -598,7 +629,9 @@ function steerNext(chatId: string): void {
   const turn = chat?.turns.at(-1)
   if (turn?.status !== "running" || unread.has(turn.id)) return
   if (steered.get(chatId) === turn.id) return
-  const next = chat?.queue.find(({ id }) => steering.has(id))
+  const next = chat?.queue.find(
+    ({ id }) => steering.has(id) && !editing.has(id)
+  )
   if (!next) return
   steered.set(chatId, turn.id)
   update(chatId, (chat) => ({

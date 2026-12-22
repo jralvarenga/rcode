@@ -2,7 +2,13 @@ import { PermissionCard } from "@/components/chat/tray/permission-card"
 import { QuestionCard } from "@/components/chat/tray/question-card"
 import { QueuedPrompt } from "@/components/chat/tray/queued-prompt"
 import { TrayItem } from "@/components/chat/tray/tray-item"
-import { answer, removeQueued, steer } from "@/lib/chat/store"
+import {
+  answer,
+  editQueued,
+  finishQueued,
+  removeQueued,
+  steer,
+} from "@/lib/chat/store"
 import type { SessionAnswer } from "@/models/agents/session"
 import type { Conversation } from "@/models/chat"
 
@@ -29,8 +35,10 @@ export function ChatTray({ chat }: Props) {
       {queue.map((prompt) => (
         <TrayItem key={prompt.id}>
           <QueuedPrompt
-            onRemove={() => removeQueued(chatId, prompt.id)}
             isRunning={isRunning}
+            onEdit={() => editQueued(prompt.id)}
+            onFinish={(text) => finishQueued(chatId, prompt.id, text)}
+            onRemove={() => removeQueued(chatId, prompt.id)}
             onSend={() => steer(chatId, prompt.id)}
             prompt={prompt}
             switchesModel={prompt.model.id !== last?.model.id}

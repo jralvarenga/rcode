@@ -131,7 +131,7 @@ Installed today:
 - **Appearing:** everything else an agent shows, such as tool rows, plans, cards, code, tables, formulas and checkpoints, fades in once as one piece, 6px up over 240ms without blur (`animate-appear`, [piece-in.tsx](apps/desktop/src/components/chat/piece-in.tsx)). Wrap the whole row, not its parts. A label that changes later just changes.
 - **Math** keeps KaTeX's own typeface, in the text's color. A formula comes in as one piece, a wide one scrolls sideways, and one that can't be read shows its LaTeX as inline code.
 - What was there when a chat opened doesn't animate ([arrival-context.tsx](apps/desktop/src/contexts/chat/arrival-context.tsx)). Reduced motion shows everything at once.
-- **Requests** ([tray](apps/desktop/src/components/chat/tray)): permissions, questions and queued follow-ups rise above the composer, where they are always in view. By default a follow-up steers: it shows here only until the agent has stopped. With Queue chosen in Settings → General it waits its turn, and **Steer** stops the agent and sends it now; one for another model shows which. A permission shows the exact command or diff.
+- **Requests** ([tray](apps/desktop/src/components/chat/tray)): permissions, questions and queued follow-ups rise above the composer, where they are always in view. By default a follow-up steers: it shows here only until the agent has stopped. With Queue chosen in Settings → General it waits its turn, and **Steer** stops the agent and sends it now; one for another model shows which. `⌘↵` (Ctrl+Enter) sends with the other behavior for one message. Clicking a waiting message, or its pencil, edits it in place: Enter saves, Escape cancels, and it waits while it's edited. A permission shows the exact command or diff.
 - **Failure:** the reason in plain text with **Try again**, and a way to Settings when it's about the CLI.
 - **Stopped:** a **Resume work** pill with a play icon sits above the composer. It sends a continuation using the selected model, reasoning effort, and access settings, and keeps the unsent draft in place.
 - **Code and tables** have one hairline frame. Diffs use `success` and `destructive` tints with `+` and `−` signs.
@@ -190,7 +190,7 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 [SettingsDialog](apps/desktop/src/components/settings/settings-dialog.tsx) opens over the current page (`⌘,` or the sidebar row), at most 960×672, with a 32px margin at the minimum window size. A 208px nav with a search box sits on the left, the section scrolls on the right.
 
 - **Nav:** app-wide sections first with no header, then the **Agents** group. Rows match the project sidebar (32px, `rounded-lg`, `sidebar-accent` pill). Search matches titles and hidden keywords, so "openai" finds Providers.
-- **General:** what a message does while an agent works, Steer (the default) or Queue, as a shadcn `RadioGroup` with a line of detail per option.
+- **General:** what a message does while an agent works, Steer (the default) or Queue, as a shadcn `RadioGroup` with a line of detail per option, and a line under it naming the `⌘↵` shortcut for the other one.
 - **Models:** set the starting model and reasoning for new chats with the composer’s model picker. **Use last model** restores the last-used behavior.
 - **Archived chats:** every archived chat, the last one archived first, with Restore and Delete.
 - **Sections:** a `text-xl` title, one or two sentences, then the section's content. Sections that don't exist yet show a dashed "Nothing to set here yet." box.
