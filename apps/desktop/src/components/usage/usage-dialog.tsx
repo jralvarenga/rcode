@@ -5,6 +5,13 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@repo/ui/components/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/components/select"
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group"
 import {
   Tooltip,
@@ -33,6 +40,11 @@ import {
   selectPeriod,
 } from "@/lib/usage/preferences"
 
+const periodItems = Object.entries(periods).map(([value, label]) => ({
+  value,
+  label,
+}))
+
 /** Opens local usage over the current workspace. */
 export function UsageDialog() {
   const { isOpen, close } = useUsageDialog()
@@ -42,6 +54,11 @@ export function UsageDialog() {
   const { period, metric, hidden } = preferences
   const limits = metric === "limits"
   const tokenUsage = useTokenUsage(period, isOpen && !limits)
+  // Another period's results are only a stand-in while this one loads, never after it fails.
+  const report =
+    tokenUsage.isError && tokenUsage.isPlaceholderData
+      ? undefined
+      : tokenUsage.data
   const client = useQueryClient()
   const limitFetching = useIsFetching({ queryKey: agentUsageKey() })
   const statusFetching = useIsFetching({ queryKey: agentStatusKey() })
@@ -85,26 +102,27 @@ export function UsageDialog() {
               }
             />
             {!limits && (
-              <ToggleGroup
-                aria-label="Usage period"
-                deselectable={false}
-                onValueChange={([value]) =>
+              <Select
+                items={periodItems}
+                onValueChange={(value) =>
                   setPreferences({
                     ...preferences,
                     period: selectPeriod(value, period),
                   })
                 }
-                size="sm"
-                spacing={0}
-                value={[period]}
-                variant="outline"
+                value={period}
               >
-                {Object.entries(periods).map(([value, label]) => (
-                  <ToggleGroupItem key={value} value={value}>
-                    {label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+                <SelectTrigger aria-label="Usage period" size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end" alignItemWithTrigger={false}>
+                  {periodItems.map(({ value, label }) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
             <ToggleGroup
               aria-label="Usage metric"
@@ -153,20 +171,29 @@ export function UsageDialog() {
             <>
               {tokenUsage.isError && (
                 <p className="mb-4 text-sm text-muted-foreground" role="status">
-                  {tokenUsage.data
+                  {report
                     ? "Couldn’t refresh usage. Showing the last results."
                     : "Couldn’t read local usage. Use Refresh usage to try again."}
                 </p>
               )}
-              {tokenUsage.data && (
-                <UsageOverview
-                  hidden={hidden}
-                  hourly={period === "24h"}
-                  metric={metric}
-                  report={tokenUsage.data}
-                />
+              {report ? (
+                // The last results stay while the next period loads, dimmed only if it takes a moment.
+                <div
+                  aria-busy={tokenUsage.isPlaceholderData}
+                  className={cn(
+                    "transition-opacity duration-200 motion-reduce:transition-none",
+                    tokenUsage.isPlaceholderData && "opacity-40 delay-150"
+                  )}
+                >
+                  <UsageOverview
+                    hidden={hidden}
+                    metric={metric}
+                    report={report}
+                  />
+                </div>
+              ) : (
+                tokenUsage.isPending && <UsageSkeleton />
               )}
-              {tokenUsage.isPending && <UsageSkeleton />}
             </>
           )}
         </div>

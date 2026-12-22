@@ -1,4 +1,8 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query"
+import {
+  queryOptions,
+  type UseQueryResult,
+  useQuery,
+} from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 
 import { fetchAgentUsage } from "@/lib/agents/connection"
@@ -11,6 +15,17 @@ const REFRESH_EVERY_MS = 5 * 60_000
 /** Cache key of a provider's plan limits. */
 export function agentUsageKey(id?: AgentId): readonly string[] {
   return id ? ["agent-usage", id] : ["agent-usage"]
+}
+
+/** How to read a provider's plan limits, for hooks that share its cache. */
+export function agentUsageOptions(id: AgentId) {
+  return queryOptions<UsageLimit[] | null>({
+    queryKey: agentUsageKey(id),
+    queryFn: () => fetchAgentUsage(id),
+    enabled: isTauri(),
+    staleTime: FRESH_FOR_MS,
+    refetchInterval: REFRESH_EVERY_MS,
+  })
 }
 
 /**

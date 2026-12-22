@@ -8,10 +8,14 @@ const count = new Intl.NumberFormat()
 const money = new Intl.NumberFormat(undefined, {
   style: "currency",
   currency: "USD",
+  // "$", never the "US$" some locales use.
+  currencyDisplay: "narrowSymbol",
 })
 const smallMoney = new Intl.NumberFormat(undefined, {
   style: "currency",
   currency: "USD",
+  // "$", never the "US$" some locales use.
+  currencyDisplay: "narrowSymbol",
   maximumFractionDigits: 4,
 })
 const percent = new Intl.NumberFormat(undefined, {

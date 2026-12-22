@@ -25,7 +25,7 @@ Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell
 
 - **Monorepo:** Bun 1.2.23 workspaces + Turborepo 2.11 (`apps/*`, `packages/*`).
 - **Desktop:** Tauri 2 (Rust 2024 edition), crate `rcode` in [apps/desktop/src-tauri](apps/desktop/src-tauri). Identifier `com.jralvarenga.rcode`.
-- **Frontend:** React 19.3, Vite 8, TypeScript 7, Tailwind CSS v4, shadcn/ui on `@ui-sdk/react` primitives, lucide icons, TanStack Router (file-based) and TanStack Query. MDXEditor edits project descriptions. Motion animates the sidebar's rows.
+- **Frontend:** React 19.3, Vite 8, TypeScript 7, Tailwind CSS v4, shadcn/ui on `@ui-sdk/react` primitives, lucide icons, TanStack Router (file-based) and TanStack Query. MDXEditor edits project descriptions. Motion animates the sidebar's rows, and torph morphs the Usage dialog's text.
 - **Lint and format:** Biome 2.6, configured in [biome.json](biome.json). ESLint and Prettier are not used.
 - **Storage:** SQLite through `rusqlite` (bundled), in the app's data folder.
 - **Planned (spec §3):** a Bun-compiled TypeScript sidecar as the agent host, Agent Client Protocol (ACP) for agents, FTS5 and sqlite-vec, CodeMirror 6, xterm.js + portable-pty.
@@ -92,7 +92,7 @@ A project is a name, an icon and one or more folders (FR-PR-1), shaped by [model
 - **Processes** ([process.rs](apps/desktop/src-tauri/src/cli/process.rs)) each get their own session, a timeout and a group kill, so a hanging grandchild can't block the app. Spawn every CLI through it.
 - **Grok Build** is one provider with three possible executables ([locate.rs](apps/desktop/src-tauri/src/agents/locate.rs)): the unified 2.x CLI, or one of the two it replaced, `cursor-agent` and Grok 1.x. It prefers them in that order, and Update runs the legacy CLI's own switch to 2.x. Never resolve plain `agent` or `cursor`: the first can belong to either CLI and the second is the IDE.
 - **Models** (`agent_models`, [models.rs](apps/desktop/src-tauri/src/agents/models.rs)) are read from the CLI, never hard-coded: Codex `model/list`, Claude's `initialize`, Grok's ACP model state, `cursor-agent models`, `agy models`, and Gemini's ACP `session/new`. CLIs that list one id per effort (`gpt-5.5-high`) are joined into one model, and each effort keeps the id to pass.
-- **Plan limits** (`agent_usage`, [usage.rs](apps/desktop/src-tauri/src/agents/usage.rs)) also come from the CLI and send no prompt: Codex `account/rateLimits/read` and Claude's `get_usage` control request. The other CLIs don't report them, so they return `None`, never zero. Context use needs an open session, so nothing reports it yet: `UsageControl` takes it as its `context` prop.
+- **Plan limits** (`agent_usage`, [usage.rs](apps/desktop/src-tauri/src/agents/usage.rs)) send no prompt: Codex `account/rateLimits/read` and Claude's `get_usage` control request. Grok Build (`cursor-agent` or 2.x) has no command for them, so rcode reads its access token from the login keychain (`cursor-access-token`) and asks Cursor's dashboard (`GetCurrentPeriodUsage`), the one exception to FR-AG-3: the token is used for that request only, and never kept, logged or sent elsewhere. Its plan is one weekly billing window. Grok's own 1.x, Antigravity and Gemini don't report them, so they return `None`, never zero. Context use needs an open session, so nothing reports it yet: `UsageControl` takes it as its `context` prop.
 
 ### Usage dialog
 
@@ -189,7 +189,7 @@ Not set up. Targets from NFR-5: signed and notarized macOS builds, auto-update t
 - Always put shadcn's `scroll-fade` (or `scroll-fade-x`) on every element that scrolls, in new and existing UI. Backgrounds and borders go on a wrapper, because the fade masks them too. See [DESIGN.md → Scrolling](DESIGN.md#scrolling).
 - Never hardcode colors or fonts in components: use the theme tokens described in DESIGN.md.
 - Keep the desktop frontend a static SPA: no SSR, server functions or Node APIs in the webview. Anything privileged goes through a Tauri command or the sidecar.
-- Never read, store or proxy the agent CLIs' credentials. rcode relies on each CLI's own login (FR-AG-3).
+- Never read, store or proxy the agent CLIs' credentials. rcode relies on each CLI's own login (FR-AG-3). The one exception is Grok Build's plan limits, below: never widen it, and never keep, log or send that token anywhere else.
 - Never write secrets (keys, tokens, `.env` values) to memory, docs, transcripts or the knowledge repo (FR-ME-4, FR-KN-3).
 - Never modify a vault's `.obsidian/` folder, or write Markdown that Obsidian can't open (FR-DO-2).
 - Keep the Turborepo block at the top of this file intact; turbo rewrites it.

@@ -1,5 +1,6 @@
 import { Info } from "lucide-react"
-
+import { motion, useReducedMotion } from "motion/react"
+import { TextMorph } from "torph/react"
 import { AgentIcon } from "@/components/agent-icon"
 import { UsageBreakdown } from "@/components/usage/usage-breakdown"
 import { UsageChart } from "@/components/usage/usage-chart"
@@ -11,18 +12,21 @@ import {
   providerPresentation,
 } from "@/lib/usage/aggregate"
 import { formatSessions, formatShare, formatUsage } from "@/lib/usage/format"
+import { usageEase } from "@/lib/usage/motion"
 import type { UsageMetric } from "@/lib/usage/preferences"
 import type { UsageReport } from "@/models/usage/report"
 
 interface Props {
   report: UsageReport
   metric: UsageMetric
-  hourly: boolean
   hidden: readonly string[]
 }
 
 /** Shows usage totals, provider shares, a timeline, and breakdowns. */
-export function UsageOverview({ report, metric, hourly, hidden }: Props) {
+export function UsageOverview({ report, metric, hidden }: Props) {
+  // Read from the report, which can still be the previous period's while the next one loads.
+  const hourly = report.buckets.some((bucket) => bucket.length > 10)
+  const isReduced = useReducedMotion()
   const { totals, providers, models, times, chart } = aggregateUsage(
     report,
     hidden,
@@ -38,18 +42,20 @@ export function UsageOverview({ report, metric, hourly, hidden }: Props) {
 
   const { tokens, cost } = totals
   const total = metricValue(totals, metric)
-  const figures = [
+  const figures: Array<{
+    label: string
+    value: number | null
+    unit: UsageMetric
+  }> = [
     {
       label: "Processed tokens",
-      value: formatUsage(processedTokens(tokens), "tokens"),
+      value: processedTokens(tokens),
+      unit: "tokens",
     },
-    { label: "Cached input", value: formatUsage(tokens.cached, "tokens") },
-    { label: "Uncached input", value: formatUsage(tokens.input, "tokens") },
-    { label: "Output", value: formatUsage(tokens.output, "tokens") },
-    {
-      label: "Cache savings",
-      value: formatUsage(totals.cacheSavingsUsd, "cost"),
-    },
+    { label: "Cached input", value: tokens.cached, unit: "tokens" },
+    { label: "Uncached input", value: tokens.input, unit: "tokens" },
+    { label: "Output", value: tokens.output, unit: "tokens" },
+    { label: "Cache savings", value: totals.cacheSavingsUsd, unit: "cost" },
   ]
   const mix = metric === "cost" ? cost : tokens
   const segments = [
@@ -81,12 +87,16 @@ export function UsageOverview({ report, metric, hourly, hidden }: Props) {
           aria-label="Provider totals"
         >
           <div>
-            <p className="text-4xl font-medium tabular-nums">
+            <TextMorph className="text-4xl font-medium tabular-nums">
               {formatUsage(total, metric)}
-            </p>
+            </TextMorph>
+            {/* The count goes last, so a new one never pushes the label. */}
             <p className="mt-1 text-xs text-muted-foreground">
-              {formatSessions(totals.sessions.size)}
-              {metric === "cost" && " · API estimate"}
+              <TextMorph>
+                {metric === "cost"
+                  ? `API estimate · ${formatSessions(totals.sessions.size)}`
+                  : formatSessions(totals.sessions.size)}
+              </TextMorph>
             </p>
             {metric === "cost" && totals.unpriced && (
               <p className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
@@ -99,7 +109,13 @@ export function UsageOverview({ report, metric, hourly, hidden }: Props) {
             const { label, color } = providerPresentation[provider]
             const value = metricValue(entry, metric)
             return (
-              <div className="flex flex-col gap-1" key={provider}>
+              // Rows slide when the ranking changes instead of trading places.
+              <motion.div
+                className="flex flex-col gap-1"
+                key={provider}
+                layout={isReduced ? false : "position"}
+                transition={{ duration: 0.4, ease: usageEase }}
+              >
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span
@@ -110,17 +126,20 @@ export function UsageOverview({ report, metric, hourly, hidden }: Props) {
                     <AgentIcon agent={provider} className="size-4 shrink-0" />
                     <span className="truncate">{label}</span>
                   </span>
-                  <span className="shrink-0 font-mono tabular-nums">
+                  <TextMorph className="shrink-0 font-mono tabular-nums">
                     {formatUsage(value, metric)}
-                  </span>
+                  </TextMorph>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {formatSessions(entry.sessions.size)} ·{" "}
-                  {value === null
-                    ? "Unpriced"
-                    : `${formatShare(value, total ?? 0)} of ${metric}`}
-                </p>
-              </div>
+                {/* Sessions hold the left edge and the share the right, so neither pushes the other. */}
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <TextMorph>{formatSessions(entry.sessions.size)}</TextMorph>
+                  <TextMorph className="tabular-nums">
+                    {value === null
+                      ? "Unpriced"
+                      : `${formatShare(value, total ?? 0)} of ${metric}`}
+                  </TextMorph>
+                </div>
+              </motion.div>
             )
           })}
         </section>
@@ -134,13 +153,15 @@ export function UsageOverview({ report, metric, hourly, hidden }: Props) {
       <section>
         <h2 className="mb-2 text-sm font-medium">Totals</h2>
         <dl className="grid grid-cols-5 gap-2">
-          {figures.map(({ label, value }) => (
+          {figures.map(({ label, value, unit }) => (
             <div
               className="flex flex-col gap-1 rounded-lg bg-muted/45 px-3 py-2"
               key={label}
             >
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="font-mono text-sm tabular-nums">{value}</dd>
+              <dd className="font-mono text-sm tabular-nums">
+                <TextMorph>{formatUsage(value, unit)}</TextMorph>
+              </dd>
             </div>
           ))}
         </dl>

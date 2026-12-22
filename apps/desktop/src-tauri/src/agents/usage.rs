@@ -1,8 +1,13 @@
 //! Reads how much of its plan's limits an account has used, from the CLI.
-use super::{ProviderId, environment, locate::locate, probe};
+use super::{
+    ProviderId, environment,
+    locate::{Flavor, locate},
+    probe,
+};
+use crate::cli::process;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{sync::atomic::AtomicBool, time::Duration};
+use std::{process::Command, sync::atomic::AtomicBool, time::Duration};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const SESSION_MINUTES: i64 = 5 * 60;
@@ -90,6 +95,94 @@ fn parse_claude(value: &Value) -> Option<Vec<UsageLimit>> {
         .collect()
 }
 
+/// Cursor's dashboard answers in milliseconds, as a number or a string.
+fn millis(value: &Value) -> Option<i64> {
+    value
+        .as_i64()
+        .or_else(|| value.as_str()?.parse().ok())
+        .filter(|millis| *millis > 0)
+}
+
+/// Grok Build's plan is one billing window (a week, for now) with an overall
+/// share, and separate shares for Auto and API models when they differ from it.
+fn parse_cursor(value: &Value) -> Option<Vec<UsageLimit>> {
+    let plan = value.get("planUsage")?;
+    let start = millis(&value["billingCycleStart"]);
+    let end = millis(&value["billingCycleEnd"]);
+    let window_minutes = start
+        .zip(end)
+        .map(|(start, end)| (end - start) / 60_000)
+        .filter(|minutes| *minutes > 0);
+    let total = plan["totalPercentUsed"].as_f64();
+    let limit = |used_percent, scope: Option<&str>| UsageLimit {
+        scope: scope.map(str::to_owned),
+        window_minutes,
+        used_percent,
+        resets_at: end.map(ResetsAt::Millis),
+    };
+    let mut limits: Vec<_> = total.map(|used| limit(used, None)).into_iter().collect();
+    for (key, scope) in [("autoPercentUsed", "Auto"), ("apiPercentUsed", "API")] {
+        if let Some(used) = plan[key].as_f64()
+            && total.is_none_or(|total| (total - used).abs() >= 0.5)
+        {
+            limits.push(limit(used, Some(scope)));
+        }
+    }
+    Some(limits)
+}
+
+/// Cursor's dashboard, the only place `cursor-agent` and Grok Build 2.x read
+/// their plan's usage from: neither has a command or protocol method for it.
+const CURSOR_USAGE_URL: &str =
+    "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
+
+/// The CLI's own sign-in from the login keychain. The one exception to never
+/// touching a CLI's credentials (FR-AG-3): read for this request, never kept,
+/// logged or sent anywhere else.
+fn cursor_token(cancel: &AtomicBool) -> Option<String> {
+    let mut command = Command::new("/usr/bin/security");
+    command.args([
+        "find-generic-password",
+        "-s",
+        "cursor-access-token",
+        "-a",
+        "cursor-user",
+        "-w",
+    ]);
+    let capture = process::run(command, Duration::from_secs(10), cancel, None, |_, _, _| {
+        false
+    })?;
+    if !capture.success() {
+        return None;
+    }
+    let token = String::from_utf8(capture.stdout).ok()?.trim().to_owned();
+    (!token.is_empty()).then_some(token)
+}
+
+/// `None` when this Grok Build has no Cursor sign-in to read it with.
+fn read_cursor(cancel: &AtomicBool) -> Result<Option<Vec<UsageLimit>>, String> {
+    let Some(token) = cursor_token(cancel) else {
+        return Ok(None);
+    };
+    let unread = || "Grok Build didn't report its limits. Check its sign-in.".to_owned();
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("rcode")
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|_| unread())?;
+    let value: Value = client
+        .post(CURSOR_USAGE_URL)
+        .bearer_auth(token)
+        .header("connect-protocol-version", "1")
+        .header("x-cursor-client-type", "cli")
+        .json(&json!({}))
+        .send()
+        .and_then(|response| response.error_for_status())
+        .and_then(|response| response.json())
+        .map_err(|_| unread())?;
+    parse_cursor(&value).map(Some).ok_or_else(unread)
+}
+
 type Parse = fn(&Value) -> Option<Vec<UsageLimit>>;
 
 /// Returns the account's limits, or `None` for a CLI that doesn't report them.
@@ -104,7 +197,17 @@ pub(super) fn read(id: ProviderId) -> Result<Option<Vec<UsageLimit>>, String> {
             parse_codex,
         ),
         ProviderId::Claude => (("get_usage", json!({})), parse_claude),
-        ProviderId::Grok | ProviderId::Antigravity | ProviderId::Gemini => return Ok(None),
+        ProviderId::Grok => {
+            let env = environment::get(false);
+            let cancel = AtomicBool::new(false);
+            let cli = locate(id, &env, &cancel).ok_or("The CLI isn't installed.")?;
+            // Grok's own 1.x signs in to x.ai, not Cursor, and can't report it outside its TUI.
+            if cli.flavor == Flavor::LegacyGrok {
+                return Ok(None);
+            }
+            return read_cursor(&cancel);
+        }
+        ProviderId::Antigravity | ProviderId::Gemini => return Ok(None),
     };
     let env = environment::get(false);
     let cancel = AtomicBool::new(false);
@@ -118,6 +221,46 @@ pub(super) fn read(id: ProviderId) -> Result<Option<Vec<UsageLimit>>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_grok_build_weekly_limit() {
+        let limits = parse_cursor(&json!({
+            "billingCycleStart": "1797365874796",
+            "billingCycleEnd": "1797970674796",
+            "planUsage": {"autoPercentUsed": 22.38, "totalPercentUsed": 22.38}
+        }))
+        .unwrap();
+        // Auto matches the total, so it isn't listed twice.
+        assert_eq!(
+            limits,
+            vec![UsageLimit {
+                scope: None,
+                window_minutes: Some(WEEK_MINUTES),
+                used_percent: 22.38,
+                resets_at: Some(ResetsAt::Millis(1_797_970_674_796)),
+            }]
+        );
+    }
+
+    #[test]
+    fn lists_grok_build_model_shares_that_differ() {
+        let limits = parse_cursor(&json!({
+            "billingCycleStart": 1_797_365_874_796_i64,
+            "billingCycleEnd": 1_797_970_674_796_i64,
+            "planUsage": {"totalPercentUsed": 40, "autoPercentUsed": 10, "apiPercentUsed": 60}
+        }))
+        .unwrap();
+        let scopes: Vec<_> = limits.iter().map(|limit| limit.scope.as_deref()).collect();
+        assert_eq!(scopes, [None, Some("Auto"), Some("API")]);
+    }
+
+    #[test]
+    fn grok_build_without_plan_usage_is_unread() {
+        assert_eq!(parse_cursor(&json!({"enabled": false})), None);
+        let limits = parse_cursor(&json!({"planUsage": {"totalPercentUsed": 5}})).unwrap();
+        assert_eq!(limits[0].window_minutes, None);
+        assert_eq!(limits[0].resets_at, None);
+    }
 
     #[test]
     fn reads_codex_limits() {

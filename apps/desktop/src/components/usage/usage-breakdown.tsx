@@ -8,7 +8,7 @@ import {
 } from "@repo/ui/components/table"
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group"
 import { useState } from "react"
-
+import { TextMorph } from "torph/react"
 import { AgentIcon } from "@/components/agent-icon"
 import {
   processedTokens,
@@ -94,13 +94,17 @@ export function UsageBreakdown({ models, times, hourly }: Props) {
                     </div>
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {totals.sessions.size.toLocaleString()}
+                    <TextMorph>
+                      {totals.sessions.size.toLocaleString()}
+                    </TextMorph>
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {formatUsage(processedTokens(totals.tokens), "tokens")}
+                    <TextMorph>
+                      {formatUsage(processedTokens(totals.tokens), "tokens")}
+                    </TextMorph>
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {formatUsage(totals.costUsd, "cost")}
+                    <TextMorph>{formatUsage(totals.costUsd, "cost")}</TextMorph>
                   </TableCell>
                 </TableRow>
               )

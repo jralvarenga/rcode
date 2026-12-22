@@ -2,7 +2,10 @@ T3 Code
 
 The Usage dialog follows the layout of the T3 Code Usage page. The Rust usage
 transcript readers and pricing rules adapt the T3 Code Codex, Claude, and Grok
-usage readers and LiteLLM pricing code.
+usage readers and LiteLLM pricing code. The plan-limit pace rule in
+apps/desktop/src/lib/usage/limits.ts adapts the T3 Code usage-limit pace, and
+Grok Build's limit in apps/desktop/src-tauri/src/agents/usage.rs follows the
+T3 Code Cursor usage-limit reader.
 
 MIT License
 

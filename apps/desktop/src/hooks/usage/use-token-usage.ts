@@ -1,4 +1,8 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  type UseQueryResult,
+  useQuery,
+} from "@tanstack/react-query"
 import { invoke, isTauri } from "@tauri-apps/api/core"
 
 import { usageWindow } from "@/lib/usage/aggregate"
@@ -21,6 +25,8 @@ export function useTokenUsage(
       )
     },
     enabled,
+    // Keeps the last period on screen until the next one arrives.
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: false,
   })
