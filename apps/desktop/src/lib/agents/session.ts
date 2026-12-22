@@ -1,4 +1,4 @@
-import { Channel, invoke, isTauri } from "@tauri-apps/api/core"
+import { Channel, convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import {
@@ -180,6 +180,25 @@ export async function findFile(
     path,
   })
   return z.string().nullable().parse(found)
+}
+
+/**
+ * Finds a video a reply shows and lets the window stream it. Returns its
+ * address, or throws why it can't be shown.
+ */
+export async function videoFile(
+  chatId: string,
+  folder: string | undefined,
+  otherFolders: string[],
+  path: string
+): Promise<string> {
+  const found = await invoke("video_file", {
+    chatId,
+    folder,
+    otherFolders,
+    path,
+  }).catch(rethrow)
+  return convertFileSrc(z.string().parse(found))
 }
 
 /** Shows a file of the chat's folders in the system's file manager. */

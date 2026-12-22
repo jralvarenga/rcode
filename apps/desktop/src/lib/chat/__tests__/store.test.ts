@@ -41,8 +41,16 @@ afterAll(() => {
     else Reflect.deleteProperty(globalThis, name)
   }
 })
-const { restore, resumeWork, sendPrompt, steer, stop, undoTurn, useChatStore } =
-  await import("@/lib/chat/store")
+const {
+  restore,
+  resumeWork,
+  sendPrompt,
+  steer,
+  stop,
+  undoTurn,
+  useChatStore,
+  videoNote,
+} = await import("@/lib/chat/store")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
 const { markChatRead } = await import("@/lib/chat/organize")
@@ -69,10 +77,11 @@ function prompt(id: string, model = claude): Prompt {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+/** What was sent, without the note every new agent gets about videos. */
 const sent = () =>
   calls
     .filter(({ command }) => command === "send_turn")
-    .map(({ args }) => String(args.text))
+    .map(({ args }) => String(args.text).replace(`${videoNote}\n\n`, ""))
 const getChat = () => useChatStore.getState().chats[chat]
 
 /** Its own for each test, since connections outlive the store. */
@@ -369,6 +378,20 @@ test("an agent can work in all of its project's folders", async () => {
   expect(sent().at(-1)).toMatch(/: \/api, \/docs\]\n\nthree$/)
   await report(end("completed"))
   useProjectStore.setState({ projects: [] })
+})
+
+test("a new agent is told once how to show a video", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report(end("completed"))
+  sendPrompt(chat, undefined, prompt("two"))
+  await settle()
+  await report(end("completed"))
+  const texts = calls
+    .filter(({ command }) => command === "send_turn")
+    .map(({ args }) => String(args.text))
+  expect(texts.filter((text) => text.includes(videoNote))).toHaveLength(1)
+  expect(texts.at(-1)).toBe("two")
 })
 
 test("an agent is pointed to its project's description once", async () => {

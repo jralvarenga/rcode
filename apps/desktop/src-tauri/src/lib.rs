@@ -53,6 +53,7 @@ pub fn run() {
             agents::sessions::undo_changes,
             agents::sessions::show_file,
             agents::sessions::find_file,
+            agents::sessions::video_file,
             history::load_history,
             history::load_chat,
             history::save_chat,

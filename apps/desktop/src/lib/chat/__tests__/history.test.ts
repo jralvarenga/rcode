@@ -296,7 +296,7 @@ test("archiving stops the agent, keeps the chat and survives a restart", async (
   await wait()
   expect(closed).toEqual(["a"])
   // Nothing that waited goes out after it.
-  expect(sent).toEqual(["one"])
+  expect(sent).toEqual([`${app.videoNote}\n\none`])
   expect(getChat(app)?.turns[0]?.status).toBe("interrupted")
 
   // Without opening it first.

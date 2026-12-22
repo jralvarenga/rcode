@@ -454,6 +454,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]"
     )
   }
+  // An agent that goes on with its own conversation was told already.
+  if (!informed) notes.push(videoNote)
   if (description && !connection.knowsProject) {
     notes.push(
       `[This project is described in ${description}. Read it for context before you start.]`
@@ -469,6 +471,10 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     toSettings(prompt)
   )
 }
+
+/** Tells a new agent how a video it made shows in the chat. */
+export const videoNote =
+  "[To show me a video, put it in your reply as a Markdown image with its absolute path, such as ![Demo](/path/to/demo.mp4). It plays in the chat.]"
 
 /** Sends the next held message, unless the last one went wrong. */
 function sendNext(chatId: string): void {
