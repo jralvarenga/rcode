@@ -35,6 +35,9 @@ pub enum Event {
     },
     Plan {
         steps: Vec<PlanStep>,
+        /// Why the agent made this plan, when it says.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        explanation: Option<String>,
     },
     Permission {
         request: Permission,

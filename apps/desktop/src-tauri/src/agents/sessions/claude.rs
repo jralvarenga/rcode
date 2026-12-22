@@ -176,6 +176,7 @@ impl Claude {
                             status: StepStatus::parse(todo["status"].as_str()),
                         })
                         .collect(),
+                    explanation: None,
                 });
             }
             return;
@@ -279,6 +280,7 @@ impl Claude {
         }
         out.emit(Event::Plan {
             steps: self.tasks.iter().map(|(_, step)| step.clone()).collect(),
+            explanation: None,
         });
     }
 

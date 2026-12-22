@@ -87,11 +87,21 @@ function applyEvent(
         const index = parts.findIndex(({ type }) => type === "plan")
         const part = parts[index]
         if (part?.type === "plan") {
-          return replace(parts, index, { ...part, steps: event.steps })
+          return replace(parts, index, {
+            ...part,
+            steps: event.steps,
+            explanation: event.explanation ?? part.explanation,
+          })
         }
         return [
           ...settle(parts, now),
-          { type: "plan", id: "plan", steps: event.steps, startedAt: now },
+          {
+            type: "plan",
+            id: "plan",
+            steps: event.steps,
+            explanation: event.explanation,
+            startedAt: now,
+          },
         ]
       })
     case "notice":
