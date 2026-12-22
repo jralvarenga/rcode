@@ -1,3 +1,5 @@
+// Grok Build's limit adapted from T3 Code, Copyright (c) 2026 T3 Tools Inc.
+// SPDX-License-Identifier: MIT. See THIRD_PARTY_NOTICES.
 //! Reads how much of its plan's limits an account has used, from the CLI.
 use super::{
     ProviderId, environment,
@@ -128,7 +130,9 @@ fn parse_cursor(value: &Value) -> Option<Vec<UsageLimit>> {
             limits.push(limit(used, Some(scope)));
         }
     }
-    Some(limits)
+    // Without a percent we know, the reply isn't one we can read, which isn't
+    // the same as a plan without limits.
+    (!limits.is_empty()).then_some(limits)
 }
 
 /// Cursor's dashboard, the only place `cursor-agent` and Grok Build 2.x read
@@ -168,6 +172,8 @@ fn read_cursor(cancel: &AtomicBool) -> Result<Option<Vec<UsageLimit>>, String> {
     let client = reqwest::blocking::Client::builder()
         .user_agent("rcode")
         .timeout(Duration::from_secs(10))
+        // The token goes to this one URL and nowhere else, not even a redirect.
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| unread())?;
     let value: Value = client
@@ -257,6 +263,7 @@ mod tests {
     #[test]
     fn grok_build_without_plan_usage_is_unread() {
         assert_eq!(parse_cursor(&json!({"enabled": false})), None);
+        assert_eq!(parse_cursor(&json!({"planUsage": {}})), None);
         let limits = parse_cursor(&json!({"planUsage": {"totalPercentUsed": 5}})).unwrap();
         assert_eq!(limits[0].window_minutes, None);
         assert_eq!(limits[0].resets_at, None);

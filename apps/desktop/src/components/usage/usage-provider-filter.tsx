@@ -33,7 +33,7 @@ export function UsageProviderFilter({ limits, hidden, onChange }: Props) {
         <ListFilter />
         {visible === providers.length
           ? "All providers"
-          : `${visible} providers`}
+          : `${visible} ${visible === 1 ? "provider" : "providers"}`}
         <ChevronDown className="text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">

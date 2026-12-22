@@ -21,9 +21,9 @@ export function UpdatesButton() {
     (_, index) => statuses[index]?.data?.updateAvailable
   )
   const label =
-    outdated.length === 0
-      ? "Every agent is up to date"
-      : `Update ${outdated.map(({ cli }) => cli).join(", ")}`
+    outdated.length > 0
+      ? `Update ${outdated.map(({ cli }) => cli).join(", ")}`
+      : "No updates found"
 
   return (
     <Tooltip>

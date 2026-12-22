@@ -342,7 +342,11 @@ fn parse_file(provider: Provider, path: &Path, modified: SystemTime, size: u64) 
     let records = File::open(path)
         .ok()
         .map(|file| {
-            let lines = BufReader::new(file).lines().map_while(Result::ok);
+            // A line that isn't UTF-8 is read lossily, so it can't end the file early.
+            let lines = BufReader::new(file)
+                .split(b'\n')
+                .map_while(Result::ok)
+                .map(|line| String::from_utf8_lossy(&line).into_owned());
             let mut records = transcripts::read(provider, lines);
             for record in &mut records {
                 if record.session.as_deref().is_none_or(str::is_empty) {
@@ -374,7 +378,7 @@ pub async fn token_usage(
         .map_err(|error| error.to_string())?
         .join("usage");
     tauri::async_runtime::spawn_blocking(move || {
-        let mut scanner = state.lock().map_err(|_| "Usage scan is unavailable.")?;
+        let mut scanner = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(scanner.scan(&window, &directory))
     })
     .await

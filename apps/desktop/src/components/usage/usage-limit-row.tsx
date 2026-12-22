@@ -107,9 +107,12 @@ export function UsageLimitRow({ limit, now }: Props) {
               render={
                 <span
                   className={cn(
-                    "flex shrink-0 cursor-default items-center gap-1",
+                    "flex shrink-0 cursor-default items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                     paceInfo.className
                   )}
+                  // Focusable, so the explanation reaches the keyboard too.
+                  // biome-ignore lint/a11y/noNoninteractiveTabindex: it opens a tooltip
+                  tabIndex={0}
                 />
               }
             >

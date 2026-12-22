@@ -150,6 +150,7 @@ export function UsageDialog() {
                   <Button
                     aria-label="Refresh usage"
                     disabled={fetching}
+                    focusableWhenDisabled
                     onClick={refresh}
                     size="icon-sm"
                     variant="outline"

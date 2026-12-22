@@ -11,6 +11,8 @@ const RAW_URL: &str =
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const API_URL: &str = "https://api.github.com/repos/BerriAI/litellm/contents/model_prices_and_context_window.json?ref=main";
 const DAY: Duration = Duration::from_secs(86_400);
+/// How soon a failed download is tried again while no rates are known.
+const RETRY: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy)]
 struct Rates {
@@ -306,8 +308,13 @@ pub struct PriceCache {
 
 impl PriceCache {
     /// Reuses disk rates across launches, including after a failed refresh.
+    /// Without any rates, a failed download is retried after a few minutes
+    /// rather than a day, so one offline launch doesn't leave costs unpriced.
     pub fn get(&mut self, directory: &Path) -> &PriceTable {
-        if self.checked_at.is_some_and(|time| time.elapsed() < DAY) {
+        if self
+            .checked_at
+            .is_some_and(|time| time.elapsed() < self.wait())
+        {
             return &self.table;
         }
         self.checked_at = Some(std::time::Instant::now());
@@ -319,12 +326,14 @@ impl PriceCache {
                 .and_then(|bytes| PriceTable::parse(&bytes))
                 .unwrap_or_default();
         }
-        let recent = [&attempt, &cache].into_iter().any(|file| {
+        let younger = |file: &Path, wait: Duration| {
             fs::metadata(file)
                 .and_then(|meta| meta.modified())
                 .ok()
-                .is_some_and(|modified| modified.elapsed().is_ok_and(|age| age < DAY))
-        });
+                .is_some_and(|modified| modified.elapsed().is_ok_and(|age| age < wait))
+        };
+        let recent = younger(&attempt, self.wait())
+            || (!self.table.rates.is_empty() && younger(&cache, DAY));
         if !recent {
             let _ = fs::create_dir_all(directory);
             let _ = fs::write(attempt, []);
@@ -337,6 +346,14 @@ impl PriceCache {
             }
         }
         &self.table
+    }
+
+    fn wait(&self) -> Duration {
+        if self.table.rates.is_empty() {
+            RETRY
+        } else {
+            DAY
+        }
     }
 }
 
