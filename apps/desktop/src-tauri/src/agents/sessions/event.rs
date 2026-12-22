@@ -55,6 +55,11 @@ pub enum Event {
     Notice {
         message: String,
     },
+    /// Every file the turn changed, however it did. It comes before the end,
+    /// and only when it says more than the tools did.
+    Changes {
+        diffs: Vec<super::diff::FileDiff>,
+    },
     TurnEnded {
         outcome: Outcome,
         message: Option<String>,

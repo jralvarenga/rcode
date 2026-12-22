@@ -13,6 +13,7 @@ import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
 import { UserMessage } from "@/components/chat/user-message"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
+import { WorkspaceProvider } from "@/contexts/chat/workspace-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
 import { restore, retry, undoTurn } from "@/lib/chat/store"
 import type { Conversation } from "@/models/chat"
@@ -47,78 +48,80 @@ export function ChatThread({ chat, originRef }: Props) {
   )
 
   return (
-    <ArrivalProvider startsNew={isNew}>
-      <MessageScrollerProvider
-        autoScroll
-        defaultScrollPosition="last-anchor"
-        scrollPreviousItemPeek={24}
-      >
-        <MessageScroller className="min-h-0 flex-1">
-          <MessageScrollerViewport
-            aria-label="Conversation"
-            className="[scrollbar-gutter:auto]"
-            onScroll={onScroll}
-          >
-            <MessageScrollerContent
-              className="mx-auto w-full max-w-[688px] gap-6 px-6 pt-6 pb-8"
-              ref={contentRef}
+    <WorkspaceProvider chatId={chatId} folder={folder}>
+      <ArrivalProvider startsNew={isNew}>
+        <MessageScrollerProvider
+          autoScroll
+          defaultScrollPosition="last-anchor"
+          scrollPreviousItemPeek={24}
+        >
+          <MessageScroller className="min-h-0 flex-1">
+            <MessageScrollerViewport
+              aria-label="Conversation"
+              className="[scrollbar-gutter:auto]"
+              onScroll={onScroll}
             >
-              {turns.map((turn, index) => {
-                const isLast = turn === last
-                const before = turns[index - 1]
-                const isSwitch =
-                  turn.prompt && before && before.model.id !== turn.model.id
-                // Moving messages would be cut off at the edges of their row.
-                const row = cn(
-                  index >= turns.length - 2 && "[content-visibility:visible]"
-                )
-                return (
-                  <Fragment key={turn.id}>
-                    {isSwitch && (
+              <MessageScrollerContent
+                className="mx-auto w-full max-w-[688px] gap-6 px-6 pt-6 pb-8"
+                ref={contentRef}
+              >
+                {turns.map((turn, index) => {
+                  const isLast = turn === last
+                  const before = turns[index - 1]
+                  const isSwitch =
+                    turn.prompt && before && before.model.id !== turn.model.id
+                  // Moving messages would be cut off at the edges of their row.
+                  const row = cn(
+                    index >= turns.length - 2 && "[content-visibility:visible]"
+                  )
+                  return (
+                    <Fragment key={turn.id}>
+                      {isSwitch && (
+                        <MessageScrollerItem
+                          className={row}
+                          messageId={`${turn.id}-checkpoint`}
+                          scrollAnchor
+                        >
+                          <ModelCheckpoint
+                            isBusy={isBusy}
+                            model={turn.model}
+                            onRestore={() => restore(chatId, turn.id)}
+                          />
+                        </MessageScrollerItem>
+                      )}
+                      {turn.prompt && (
+                        <MessageScrollerItem
+                          className={row}
+                          messageId={turn.id}
+                          scrollAnchor={!isSwitch}
+                        >
+                          <UserMessage prompt={turn.prompt} />
+                        </MessageScrollerItem>
+                      )}
                       <MessageScrollerItem
                         className={row}
-                        messageId={`${turn.id}-checkpoint`}
-                        scrollAnchor
+                        messageId={`${turn.id}-reply`}
                       >
-                        <ModelCheckpoint
+                        <ChatReply
+                          folder={folder}
+                          isBlocked={isLast && chat.requests.length > 0}
                           isBusy={isBusy}
-                          model={turn.model}
-                          onRestore={() => restore(chatId, turn.id)}
+                          isLast={isLast}
+                          onRetry={handleRetry}
+                          onUndo={handleUndo}
+                          showsModel={index === 0}
+                          turn={turn}
                         />
                       </MessageScrollerItem>
-                    )}
-                    {turn.prompt && (
-                      <MessageScrollerItem
-                        className={row}
-                        messageId={turn.id}
-                        scrollAnchor={!isSwitch}
-                      >
-                        <UserMessage prompt={turn.prompt} />
-                      </MessageScrollerItem>
-                    )}
-                    <MessageScrollerItem
-                      className={row}
-                      messageId={`${turn.id}-reply`}
-                    >
-                      <ChatReply
-                        folder={folder}
-                        isBlocked={isLast && chat.requests.length > 0}
-                        isBusy={isBusy}
-                        isLast={isLast}
-                        onRetry={handleRetry}
-                        onUndo={handleUndo}
-                        showsModel={index === 0}
-                        turn={turn}
-                      />
-                    </MessageScrollerItem>
-                  </Fragment>
-                )
-              })}
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-          <MessageScrollerButton className="rounded-full shadow-sm" />
-        </MessageScroller>
-      </MessageScrollerProvider>
-    </ArrivalProvider>
+                    </Fragment>
+                  )
+                })}
+              </MessageScrollerContent>
+            </MessageScrollerViewport>
+            <MessageScrollerButton className="rounded-full shadow-sm" />
+          </MessageScroller>
+        </MessageScrollerProvider>
+      </ArrivalProvider>
+    </WorkspaceProvider>
   )
 }

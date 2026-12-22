@@ -120,6 +120,12 @@ function applyEvent(
       const { usedTokens, maxTokens, segments } = event
       return { ...chat, context: { usedTokens, maxTokens, segments } }
     }
+    case "changes": {
+      const turn = chat.turns.at(-1)
+      if (turn?.status !== "running") return chat
+      const changed = { ...turn, changes: event.diffs }
+      return { ...chat, turns: [...chat.turns.slice(0, -1), changed] }
+    }
     case "turnEnded":
       return endTurn(chat, event.outcome, event.message ?? undefined, now)
   }

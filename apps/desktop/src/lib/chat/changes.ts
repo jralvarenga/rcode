@@ -1,9 +1,16 @@
 import { relativePath } from "@/lib/chat/workspaces"
 import type { FileDiff } from "@/models/agents/session"
-import type { ReplyPart } from "@/models/chat"
+import type { ChatTurn } from "@/models/chat"
 
-/** Lists the edits a reply made, in order. */
-export function listEdits(parts: readonly ReplyPart[]): FileDiff[] {
+/**
+ * Lists the edits a reply made. The ones its tools report, in order, unless
+ * something it ran could have changed more.
+ */
+export function listEdits({
+  parts,
+  changes,
+}: Pick<ChatTurn, "parts" | "changes">): FileDiff[] {
+  if (changes) return changes
   return parts.flatMap((part) =>
     part.type === "tool" && part.tool.status === "done" ? part.tool.diffs : []
   )
@@ -35,6 +42,7 @@ export function joinEdits(
       lines: [...before.lines, "@@", ...edit.lines],
       added: before.added + edit.added,
       removed: before.removed + edit.removed,
+      isBinary: before.isBinary || edit.isBinary,
     })
   }
   return [...files.values()]
@@ -48,6 +56,11 @@ function joinChanges(
     return last === "deleted" ? "deleted" : "created"
   }
   return "edited"
+}
+
+/** Whether all of an edit is known, so it can be taken back. */
+export function isWhole(diff: FileDiff): boolean {
+  return !diff.isBinary && !countHidden(diff)
 }
 
 /** Counts the changed lines of a huge edit that weren't kept. */

@@ -151,6 +151,7 @@ test("undoing puts the files back and tells the agent once", async () => {
     lines: ["-a", "+b"],
     added: 1,
     removed: 1,
+    isBinary: false,
   }
   const tool = {
     id: "t",

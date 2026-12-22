@@ -27,6 +27,8 @@ pub struct FileDiff {
     pub lines: Vec<String>,
     pub added: usize,
     pub removed: usize,
+    /// Whether it isn't text, so it has no lines.
+    pub is_binary: bool,
 }
 
 impl FileDiff {
@@ -37,6 +39,7 @@ impl FileDiff {
             lines: Vec::new(),
             added: 0,
             removed: 0,
+            is_binary: false,
         };
         // A huge file is counted, but only its start is kept.
         for line in lines {

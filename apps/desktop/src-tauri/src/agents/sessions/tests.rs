@@ -595,6 +595,7 @@ fn live(provider: ProviderId, model: Option<&str>) {
         Box::new(move |settings, resume| prepare(provider, &cwd, &cwd, settings, resume, &env)),
         settings.clone(),
         None,
+        None,
         Box::new(move |batch| {
             let _ = sender.send((Instant::now(), batch));
         }),
@@ -663,15 +664,22 @@ fn chat_grok() {
 }
 
 /// Has a real CLI edit and create a file, then takes both back.
-fn live_undo(provider: ProviderId, model: Option<&str>) {
-    let root = std::env::temp_dir().join(format!("rcode-undo-{provider:?}-{}", std::process::id()));
+fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
+    let root = std::env::temp_dir().join(format!(
+        "rcode-undo-{provider:?}-{uses_shell}-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&root).unwrap();
     let before = "one\ntwo\nthree\nfour\n\tfive\nsix\nseven\neight\n";
     std::fs::write(root.join("notes.txt"), before).unwrap();
     let env = environment::get(false);
     let settings = Settings {
         model: model.map(str::to_owned),
-        access: event::Access::Edits,
+        access: if uses_shell {
+            Access::Full
+        } else {
+            Access::Edits
+        },
         ..Settings::default()
     };
     let (sender, events) = mpsc::channel();
@@ -680,6 +688,7 @@ fn live_undo(provider: ProviderId, model: Option<&str>) {
         Box::new(move |settings, resume| prepare(provider, &cwd, &cwd, settings, resume, &env)),
         settings.clone(),
         None,
+        Some(Snapshots::new(root.clone())),
         Box::new(move |batch| {
             let _ = sender.send(batch);
         }),
@@ -687,11 +696,16 @@ fn live_undo(provider: ProviderId, model: Option<&str>) {
     session
         .send(Input::Turn(Turn {
             settings,
-            ..turn(
-                "Use only your file editing tools, never the shell. In notes.txt, replace the \
+            ..turn(&format!(
+                "Use only {}. In notes.txt, replace the \
                  line `four` with `FOUR`. Then create new.txt with the two lines `a` and `b`. \
                  Reply with only: done",
-            )
+                if uses_shell {
+                    "shell commands, never your file editing tools"
+                } else {
+                    "your file editing tools, never the shell"
+                },
+            ))
         }))
         .unwrap();
     let mut diffs = Vec::new();
@@ -701,6 +715,7 @@ fn live_undo(provider: ProviderId, model: Option<&str>) {
                 Event::Tool { tool } if tool.status == ToolStatus::Done => {
                     diffs.extend(tool.diffs);
                 }
+                Event::Changes { diffs: all } => diffs = all,
                 Event::Permission { request } => panic!("asked for {request:?}"),
                 Event::TurnEnded { outcome, message } => {
                     assert_eq!(outcome, Outcome::Completed, "{message:?}");
@@ -725,17 +740,49 @@ fn live_undo(provider: ProviderId, model: Option<&str>) {
 #[test]
 #[ignore = "sends a message to Codex"]
 fn chat_undo_codex() {
-    live_undo(ProviderId::Openai, None);
+    live_undo(ProviderId::Openai, None, false);
 }
 
 #[test]
 #[ignore = "sends a message to Claude"]
 fn chat_undo_claude() {
-    live_undo(ProviderId::Claude, Some("haiku"));
+    live_undo(ProviderId::Claude, Some("haiku"), false);
 }
 
 #[test]
 #[ignore = "sends a message to Grok Build"]
 fn chat_undo_grok() {
-    live_undo(ProviderId::Grok, None);
+    live_undo(ProviderId::Grok, None, false);
+}
+
+#[test]
+#[ignore = "sends a message to Codex"]
+fn chat_undo_codex_shell() {
+    live_undo(ProviderId::Openai, None, true);
+}
+
+#[test]
+#[ignore = "sends a message to Claude"]
+fn chat_undo_claude_shell() {
+    live_undo(ProviderId::Claude, Some("haiku"), true);
+}
+
+#[test]
+#[ignore = "sends a message to Grok Build"]
+fn chat_undo_grok_shell() {
+    live_undo(ProviderId::Grok, None, true);
+}
+
+#[test]
+fn only_files_in_the_chats_folder_are_shown() {
+    let root = std::env::temp_dir().join(format!("rcode-inside-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("chat")).unwrap();
+    std::fs::write(root.join("chat/a"), "").unwrap();
+    std::fs::write(root.join("secret"), "").unwrap();
+    let chat = root.join("chat");
+    assert!(inside(&chat, "a").is_ok());
+    assert!(inside(&chat, chat.join("a").to_str().unwrap()).is_ok());
+    assert!(inside(&chat, "../secret").unwrap_err().contains("outside"));
+    assert!(inside(&chat, "b").unwrap_err().contains("anymore"));
+    std::fs::remove_dir_all(root).unwrap();
 }

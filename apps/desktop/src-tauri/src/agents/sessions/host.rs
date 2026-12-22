@@ -2,7 +2,9 @@
 //! and passes on what happens in small batches.
 use super::{
     adapter::{Adapter, Output},
-    event::{Answer, Event, Outcome, Settings, Turn},
+    diff::FileDiff,
+    event::{Answer, Event, Outcome, Settings, ToolKind, ToolStatus, Turn},
+    snapshot::Snapshots,
 };
 use crate::cli::{process, stream::strip_ansi};
 use serde_json::Value;
@@ -56,6 +58,11 @@ struct Host {
     pending: Vec<Event>,
     flushed: Instant,
     stop_at: Option<Instant>,
+    snapshots: Option<Snapshots>,
+    /// The edits the agent reported in this turn, by the id of their call.
+    edits: Vec<(String, Vec<FileDiff>)>,
+    /// Whether something ran that could have changed files on its own.
+    has_run: bool,
 }
 
 /// Starts a session and its process, so it is warm by the first message.
@@ -63,6 +70,7 @@ pub fn start(
     launch: Launch,
     settings: Settings,
     resume: Option<String>,
+    snapshots: Option<Snapshots>,
     sink: Sink,
 ) -> mpsc::Sender<Input> {
     let (sender, receiver) = mpsc::channel();
@@ -78,6 +86,9 @@ pub fn start(
         pending: Vec::new(),
         flushed: Instant::now() - BATCH,
         stop_at: None,
+        snapshots,
+        edits: Vec::new(),
+        has_run: false,
     };
     thread::spawn(move || {
         // A failure is reported with the first message, which tries again.
@@ -160,6 +171,8 @@ impl Host {
         }
         self.used = true;
         self.adapt(|adapter, out| adapter.send_turn(turn, out));
+        // The message is on its way, and no model answers sooner than this.
+        self.watch();
     }
 
     fn spawn(&mut self, settings: &Settings) -> Result<(), String> {
@@ -241,7 +254,50 @@ impl Host {
         }
     }
 
+    fn watch(&mut self) {
+        if let Some(snapshots) = &mut self.snapshots {
+            snapshots.begin();
+        }
+    }
+
+    /// Reports what a turn changed, when its tools can't have said it all.
+    fn report_changes(&mut self) {
+        let edits: Vec<_> = self.edits.drain(..).flat_map(|(_, diffs)| diffs).collect();
+        let has_run = std::mem::take(&mut self.has_run);
+        let Some(snapshots) = &mut self.snapshots else {
+            return;
+        };
+        if !has_run {
+            snapshots.skip();
+            return;
+        }
+        // Comparing takes a moment, so what was said so far goes first.
+        if !self.pending.is_empty() {
+            (self.sink)(std::mem::take(&mut self.pending));
+            self.flushed = Instant::now();
+        }
+        if let Some(diffs) = snapshots.end(&edits) {
+            self.pending.push(Event::Changes { diffs });
+        }
+    }
+
     fn push(&mut self, event: Event) {
+        match &event {
+            // An agent can also go on by itself, after a task in the background.
+            Event::TurnStarted => self.watch(),
+            Event::TurnEnded { .. } => self.report_changes(),
+            Event::Tool { tool } => {
+                self.has_run |= matches!(
+                    tool.kind,
+                    ToolKind::Command | ToolKind::Agent | ToolKind::Other
+                );
+                self.edits.retain(|(id, _)| *id != tool.id);
+                if matches!(tool.status, ToolStatus::Done | ToolStatus::Running) {
+                    self.edits.push((tool.id.clone(), tool.diffs.clone()));
+                }
+            }
+            _ => {}
+        }
         match &event {
             Event::Text { .. } | Event::Thinking { .. } | Event::Tool { .. } => {
                 self.resuming = false;
@@ -334,7 +390,7 @@ mod tests {
         let sink = Box::new(move |batch| {
             let _ = sender.send(batch);
         });
-        (start(launch, Settings::default(), None, sink), events)
+        (start(launch, Settings::default(), None, None, sink), events)
     }
 
     fn turn() -> Input {

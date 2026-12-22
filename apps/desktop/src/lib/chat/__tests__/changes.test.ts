@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { countHidden, joinEdits } from "@/lib/chat/changes"
+import { isWhole, joinEdits, listEdits } from "@/lib/chat/changes"
 import type { FileDiff } from "@/models/agents/session"
 
 function edit(
@@ -8,7 +8,7 @@ function edit(
   change: FileDiff["change"] = "edited",
   lines = ["-a", "+b"]
 ): FileDiff {
-  return { path, change, lines, added: 1, removed: 1 }
+  return { path, change, lines, added: 1, removed: 1, isBinary: false }
 }
 
 test("joins the edits of a file, however its path is written", () => {
@@ -42,7 +42,24 @@ test("says what became of each file in the end", () => {
   ])
 })
 
-test("counts the lines that weren't kept", () => {
-  expect(countHidden({ ...edit("a"), added: 700 })).toBe(699)
-  expect(countHidden(edit("a"))).toBe(0)
+test("only edits known in full can be taken back", () => {
+  expect(isWhole(edit("a"))).toBe(true)
+  expect(isWhole({ ...edit("a"), added: 700 })).toBe(false)
+  expect(isWhole({ ...edit("a"), isBinary: true })).toBe(false)
+})
+
+test("what a command changed counts over what the tools say", () => {
+  const tool = {
+    id: "t",
+    kind: "edit" as const,
+    subject: "a",
+    status: "done" as const,
+    output: null,
+    diffs: [edit("a")],
+    parentId: null,
+  }
+  const parts = [{ type: "tool" as const, id: "t", tool, startedAt: 0 }]
+  expect(listEdits({ parts })).toEqual([edit("a")])
+  expect(listEdits({ parts, changes: [edit("b")] })).toEqual([edit("b")])
+  expect(listEdits({ parts, changes: [] })).toEqual([])
 })

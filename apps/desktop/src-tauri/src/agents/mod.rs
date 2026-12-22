@@ -190,4 +190,5 @@ pub async fn agent_usage(id: ProviderId) -> Result<Option<Vec<usage::UsageLimit>
 
 pub fn shutdown() {
     process::shutdown();
+    sessions::snapshot::clean_up();
 }

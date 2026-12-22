@@ -8,7 +8,8 @@ import { useMutation } from "@tanstack/react-query"
 import type { ComponentProps, MouseEvent } from "react"
 import type { ExtraProps } from "streamdown"
 
-import { isCitation, siteName } from "@/lib/chat/sources"
+import { FileLink } from "@/components/chat/reply/file-link"
+import { isCitation, parseFileLink, siteName } from "@/lib/chat/sources"
 import { openExternal } from "@/lib/external"
 
 type Node = { type: string; value?: string; children?: Node[] }
@@ -19,7 +20,8 @@ function textOf(node: Node | undefined): string {
 }
 
 /**
- * Opens web links in the browser, since the window can't leave the app. One
+ * Opens web links in the browser, since the window can't leave the app, and
+ * turns links to files into references. One
  * that only points at a source, such as `[1]`, turns into the site's name.
  * Hovering any web link shows where it leads.
  */
@@ -30,6 +32,8 @@ export function MarkdownLink({
 }: ComponentProps<"a"> & ExtraProps) {
   const opening = useMutation({ mutationFn: openExternal })
 
+  const file = href && parseFileLink(href)
+  if (file) return <FileLink line={file.line} path={file.path} />
   if (!href || !/^(?:https?|mailto):/i.test(href)) {
     return <span className="font-medium">{children}</span>
   }

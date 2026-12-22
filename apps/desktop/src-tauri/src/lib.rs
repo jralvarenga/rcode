@@ -40,6 +40,7 @@ pub fn run() {
             agents::sessions::close_all_sessions,
             agents::sessions::save_attachment,
             agents::sessions::undo_changes,
+            agents::sessions::show_file,
             workspaces::workspace_branches,
             workspaces::switch_branch
         ])

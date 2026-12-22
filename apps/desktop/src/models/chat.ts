@@ -2,6 +2,7 @@ import type {
   AgentPermission,
   AgentQuestion,
   AgentTool,
+  FileDiff,
   PlanStep,
 } from "@/models/agents/session"
 import type { ContextUsage } from "@/models/agents/usage"
@@ -73,6 +74,8 @@ export type ChatTurn = Timed & {
   parts: ReplyPart[]
   status: TurnStatus
   error?: string
+  /** Every file it changed, when its tools don't tell. */
+  changes?: FileDiff[]
   /** Whether its file changes were taken back. */
   isUndone?: boolean
 }

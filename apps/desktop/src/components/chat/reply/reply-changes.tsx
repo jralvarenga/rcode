@@ -7,7 +7,7 @@ import { useMemo, useState } from "react"
 import { PieceIn } from "@/components/chat/piece-in"
 import { ChangedFile } from "@/components/chat/reply/changed-file"
 import { LineCount } from "@/components/chat/reply/line-count"
-import { countHidden, joinEdits, listEdits } from "@/lib/chat/changes"
+import { isWhole, joinEdits, listEdits } from "@/lib/chat/changes"
 import type { ChatTurn } from "@/models/chat"
 
 /** More than this fold away, so a big change doesn't push the reply out. */
@@ -34,13 +34,13 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
     mutationFn: () => onUndo(turn.id),
     onSettled: () => setIsAsking(false),
   })
-  const edits = useMemo(() => listEdits(turn.parts), [turn.parts])
+  const edits = useMemo(() => listEdits(turn), [turn])
   const files = useMemo(() => joinEdits(edits, folder), [edits, folder])
   if (turn.status === "running" || !files.length) return null
 
   const shown = showsAll ? files : files.slice(0, MAX_FILES)
   const hidden = files.length - shown.length
-  const canUndo = !turn.isUndone && !edits.some(countHidden)
+  const canUndo = !turn.isUndone && edits.every(isWhole)
 
   return (
     <PieceIn className="overflow-hidden rounded-lg border text-sm">

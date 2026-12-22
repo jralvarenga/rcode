@@ -54,6 +54,9 @@ export function ChangedFile({ diff }: Props) {
           </span>
         </ItemContent>
         <ItemActions className="shrink-0">
+          {diff.isBinary && (
+            <span className="text-xs text-muted-foreground">Not text</span>
+          )}
           {label && (
             <span className="text-xs text-muted-foreground">{label}</span>
           )}

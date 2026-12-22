@@ -89,8 +89,8 @@ fn reverse(content: Option<&str>, diff: &FileDiff) -> Option<Content> {
         let lines = diff.lines.iter();
         lines.filter(|line| line.starts_with(sign)).count()
     };
-    // Only the start of a huge edit is kept.
-    if (count('+'), count('-')) != (diff.added, diff.removed) {
+    // Only the start of a huge edit is kept, and nothing of what isn't text.
+    if diff.is_binary || (count('+'), count('-')) != (diff.added, diff.removed) {
         return None;
     }
     match (diff.change, content) {

@@ -46,7 +46,8 @@ export const Markdown = memo(function Markdown({
   quiet = false,
 }: Props) {
   const markdown = useMemo(
-    () => prepareMath(text, isStreaming),
+    // The parser blocks `file://` links, but not the plain paths they hold.
+    () => prepareMath(text.replaceAll("](file:///", "](/"), isStreaming),
     [text, isStreaming]
   )
   return (

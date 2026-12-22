@@ -10,6 +10,8 @@ const diffSchema = z.object({
   lines: z.array(z.string()),
   added: z.number(),
   removed: z.number(),
+  /** Whether it isn't text, so it has no lines. */
+  isBinary: z.boolean(),
 })
 
 const toolKindSchema = z.enum([
@@ -83,6 +85,7 @@ export const sessionEventSchema = z.discriminatedUnion("type", [
     segments: z.array(z.object({ label: z.string(), tokens: z.number() })),
   }),
   z.object({ type: z.literal("notice"), message: z.string() }),
+  z.object({ type: z.literal("changes"), diffs: z.array(diffSchema) }),
   z.object({
     type: z.literal("turnEnded"),
     outcome: z.enum(["completed", "interrupted", "failed"]),

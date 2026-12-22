@@ -6,6 +6,7 @@ mod codex;
 mod diff;
 mod event;
 mod host;
+pub mod snapshot;
 mod text;
 mod undo;
 
@@ -14,6 +15,7 @@ use crate::cli::environment::Environment;
 use base64::Engine;
 use event::{Answer, Attachment, Event, Settings, Turn};
 use host::{Input, Launch};
+use snapshot::Snapshots;
 use std::{
     collections::HashMap,
     fs,
@@ -72,11 +74,8 @@ pub async fn open_session(
     events: ipc::Channel<Vec<Event>>,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
-    let cwd = match folder {
-        Some(folder) => existing_folder(&folder)?,
-        // A chat without a project still needs somewhere to work (FR-CH-1).
-        None => chat_dir(&app, "chats", &chat_id)?,
-    };
+    let cwd = work_folder(&app, folder, &chat_id)?;
+    let snapshots = Snapshots::new(cwd.clone());
     let launch: Launch = Box::new(move |settings, resume| {
         prepare(
             provider,
@@ -91,7 +90,7 @@ pub async fn open_session(
         let _ = events.send(batch);
     });
     state.stop(&chat_id);
-    let session = host::start(launch, settings, None, sink);
+    let session = host::start(launch, settings, None, Some(snapshots), sink);
     state.insert(chat_id, session);
     Ok(())
 }
@@ -251,13 +250,49 @@ pub async fn undo_changes(
     folder: Option<String>,
     diffs: Vec<diff::FileDiff>,
 ) -> Result<(), String> {
-    let folder = match folder {
-        Some(folder) => existing_folder(&folder)?,
-        None => chat_dir(&app, "chats", &chat_id)?,
-    };
+    let folder = work_folder(&app, folder, &chat_id)?;
     tauri::async_runtime::spawn_blocking(move || undo::undo(&folder, &diffs))
         .await
         .map_err(|_| "The changes couldn't be undone. Try again.".to_owned())?
+}
+
+/// Shows a file an agent mentions in the system's file manager. It isn't
+/// opened, since opening a script would run it.
+#[tauri::command]
+pub async fn show_file(
+    app: AppHandle,
+    chat_id: String,
+    folder: Option<String>,
+    path: String,
+) -> Result<(), String> {
+    let path = inside(&work_folder(&app, folder, &chat_id)?, &path)?;
+    tauri_plugin_opener::reveal_item_in_dir(path)
+        .map_err(|error| format!("The file couldn't be shown. {error}"))
+}
+
+fn inside(folder: &Path, path: &str) -> Result<PathBuf, String> {
+    let name = Path::new(path)
+        .file_name()
+        .map_or(path.into(), std::ffi::OsStr::to_string_lossy);
+    let found = folder
+        .join(path)
+        .canonicalize()
+        .map_err(|_| format!("{name} isn't there anymore."))?;
+    let folder = folder.canonicalize().map_err(|error| error.to_string())?;
+    if found.starts_with(folder) {
+        Ok(found)
+    } else {
+        Err(format!("{name} is outside the chat's folder."))
+    }
+}
+
+/// Where a chat's agent works. One without a project still needs somewhere
+/// (FR-CH-1).
+fn work_folder(app: &AppHandle, folder: Option<String>, chat: &str) -> Result<PathBuf, String> {
+    match folder {
+        Some(folder) => existing_folder(&folder),
+        None => chat_dir(app, "chats", chat),
+    }
 }
 
 fn chat_dir(app: &AppHandle, kind: &str, chat: &str) -> Result<PathBuf, String> {

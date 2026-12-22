@@ -128,3 +128,16 @@ export async function undoChanges(
     }
   )
 }
+
+/** Shows a file of the chat's folder in the system's file manager. */
+export async function showFile(
+  chatId: string,
+  folder: string | undefined,
+  path: string
+): Promise<void> {
+  await invoke("show_file", { chatId, folder, path }).catch(
+    (error: unknown) => {
+      throw error instanceof Error ? error : new Error(String(error))
+    }
+  )
+}

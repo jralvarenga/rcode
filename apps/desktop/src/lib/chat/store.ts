@@ -341,7 +341,7 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   const chat = getChat(chatId)
   const turn = chat?.turns.find(({ id }) => id === turnId)
   if (!chat || !turn || turn.isUndone || isRunning(chat)) return
-  await undoChanges(chatId, chat.folder, listEdits(turn.parts))
+  await undoChanges(chatId, chat.folder, listEdits(turn))
   const connection = connections.get(chatId)
   if (connection) connection.hasUndone = true
   update(chatId, (chat) => ({

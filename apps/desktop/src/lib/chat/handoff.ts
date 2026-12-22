@@ -1,6 +1,7 @@
 import { toolSubject, toolVerb } from "@/lib/chat/activity"
 import { agentNames } from "@/lib/chat/options"
 import { relativePath } from "@/lib/chat/workspaces"
+import type { FileDiff } from "@/models/agents/session"
 import type { ChatAttachment, ChatTurn, ReplyPart } from "@/models/chat"
 
 const MAX_CHARS = 24_000
@@ -39,10 +40,13 @@ export function withHandoff(
 }
 
 function describeTurn(turn: ChatTurn, folder: string | undefined): string {
-  const { prompt, model, parts, status, error, isUndone } = turn
+  const { prompt, model, parts, changes, status, error, isUndone } = turn
   const lines = parts.flatMap((part) => describePart(part, folder) ?? [])
   if (status === "interrupted") {
     lines.push("[The user stopped this before it was finished]")
+  }
+  if (changes?.length) {
+    lines.push(`[Files changed: ${describeDiffs(changes, folder)}]`)
   }
   if (isUndone) lines.push("[The user undid these file changes]")
   if (status === "failed") lines.push(`[This failed: ${error ?? "no reason"}]`)
@@ -67,14 +71,22 @@ function describePart(
   // What a subagent did is in the answer of the call that started it.
   if (part.type !== "tool" || part.tool.parentId) return undefined
   const { tool } = part
-  const files = tool.diffs.map(
-    ({ path, added, removed }) =>
-      `${relativePath(path, folder)} (+${added} -${removed})`
-  )
-  const subject = files.join(", ") || toolSubject(tool, folder)
+  const subject = describeDiffs(tool.diffs, folder) || toolSubject(tool, folder)
   const output =
     tool.status === "failed" && tool.output?.trim().slice(-MAX_FAILURE_CHARS)
   return `[${toolVerb(tool)} ${subject.slice(0, MAX_SUBJECT_CHARS)}${output ? `:\n${output}` : ""}]`
+}
+
+function describeDiffs(
+  diffs: readonly FileDiff[],
+  folder: string | undefined
+): string {
+  return diffs
+    .map(
+      ({ path, added, removed }) =>
+        `${relativePath(path, folder)} (+${added} -${removed})`
+    )
+    .join(", ")
 }
 
 function nameFiles(files: readonly ChatAttachment[]): string {

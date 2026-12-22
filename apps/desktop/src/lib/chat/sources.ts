@@ -76,3 +76,26 @@ export function describeSource({ url, title }: Source): string {
   const path = URL.parse(url)?.pathname.replace(/\/$/, "") ?? ""
   return `${siteName(url) ?? url}${path}`
 }
+
+/**
+ * Reads the path and the line of a link to a file, such as `src/a.ts:12` or
+ * `/w/a.ts#L12`. Returns nothing for any other link.
+ */
+export function parseFileLink(
+  href: string
+): { path: string; line?: number } | undefined {
+  let link = href
+  try {
+    link = decodeURIComponent(href)
+  } catch {
+    // A name can have a percent sign of its own.
+  }
+  link = link.replace(/^file:\/\//i, "")
+  // A drive letter looks like a scheme too, but those are longer.
+  if (/^(?:[a-z][a-z\d+.-]+:(?!\d)|\/\/|[#?])/i.test(link)) return undefined
+  const [, path, colon, anchor] =
+    /^(.+?)(?::(\d+)(?:[:-]\d+)*|#L(\d+).*)?$/.exec(link) ?? []
+  if (!path) return undefined
+  const line = colon ?? anchor
+  return { path, line: line ? Number(line) : undefined }
+}

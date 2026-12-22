@@ -64,6 +64,7 @@ test("says what was done and where it stopped", () => {
       lines: [],
       added: 3,
       removed: 1,
+      isBinary: false,
     },
   ]
   const parts = [

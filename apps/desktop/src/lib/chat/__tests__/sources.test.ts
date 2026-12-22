@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 
-import { describeSource, isCitation, listSources } from "@/lib/chat/sources"
+import {
+  describeSource,
+  isCitation,
+  listSources,
+  parseFileLink,
+} from "@/lib/chat/sources"
 import type { ReplyPart } from "@/models/chat"
 
 const text = (text: string): ReplyPart => ({
@@ -50,4 +55,21 @@ test("lists each page once, with its title when there is one", () => {
 
 test("a reply that didn't use the web has no list", () => {
   expect(listSources([text("[Docs](https://a.com)")])).toEqual([])
+})
+
+test("reads links to files, with their line", () => {
+  expect(parseFileLink("/w/my%20app/index.html")).toEqual({
+    path: "/w/my app/index.html",
+    line: undefined,
+  })
+  expect(parseFileLink("src/a.ts:12:3")).toEqual({ path: "src/a.ts", line: 12 })
+  expect(parseFileLink("a.ts:7")).toEqual({ path: "a.ts", line: 7 })
+  expect(parseFileLink("file:///w/a.ts#L5-L9")).toEqual({
+    path: "/w/a.ts",
+    line: 5,
+  })
+  expect(parseFileLink("C:/w/a.ts:3")).toEqual({ path: "C:/w/a.ts", line: 3 })
+  for (const other of ["https://a.com/x", "mailto:a@b.c", "#top", "//a.com"]) {
+    expect(parseFileLink(other)).toBeUndefined()
+  }
 })
