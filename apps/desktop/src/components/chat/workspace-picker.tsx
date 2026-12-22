@@ -59,9 +59,9 @@ export function WorkspacePicker({
           <Button className={triggerClassName} size="sm" variant="ghost" />
         }
       >
-        <FolderMark className="size-3.5 shrink-0" folder={value} />
+        <FolderMark className="size-3 shrink-0" folder={value} />
         <span className="truncate">{name}</span>
-        <ChevronDown className="size-3 shrink-0" />
+        <ChevronDown className="size-2.5 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"

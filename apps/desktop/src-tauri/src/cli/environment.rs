@@ -147,6 +147,19 @@ impl Environment {
         }
     }
 
+    /// Locates a CLI data directory using its login-shell override, if set.
+    pub fn data_home(&self, variable: &str, default: &str) -> PathBuf {
+        let Some(value) = self
+            .vars
+            .get(OsStr::new(variable))
+            .filter(|value| !value.is_empty())
+        else {
+            return self.home.join(default);
+        };
+        let path = Path::new(value);
+        self.home.join(path.strip_prefix("~").unwrap_or(path))
+    }
+
     pub fn resolve(&self, name: &str) -> Option<PathBuf> {
         self.resolve_all(name).next()
     }

@@ -19,13 +19,13 @@ Read [DESIGN.md](DESIGN.md) before any UI work.
 
 ## Status
 
-Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell has an overlay titlebar, a full-height translucent sidebar over native macOS vibrancy, a topbar, chats with the real agent CLIs, a Settings dialog, and placeholder pages for the other routes. Settings → Accounts connects GitHub, Origin, GitLab and Bitbucket through their CLIs. Settings → Agents → Providers detects, signs in, installs and tests the real agent CLIs, and updates the ones with an update command. The New chat model picker lists the models those CLIs report. Chats stream from those CLIs, with permissions, questions, follow-ups and stop. Every chat and draft is saved on this computer and comes back after a restart. Projects are created from folders, a new folder or a clone, and saved too. The Docs and Pull requests pages have no data. Antigravity and Gemini sessions are only tested against fixtures. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
+Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell has an overlay titlebar, a full-height translucent sidebar over native macOS vibrancy, a topbar, chats with the real agent CLIs, a Settings dialog, a Usage dialog for token use, API cost and plan limits, and placeholder pages for the other routes. Settings → Accounts connects GitHub, Origin, GitLab and Bitbucket through their CLIs. Settings → Agents → Providers detects, signs in, installs and tests the real agent CLIs, and updates the ones with an update command. The New chat model picker lists the models those CLIs report. Chats stream from those CLIs, with permissions, questions, follow-ups and stop. Every chat and draft is saved on this computer and comes back after a restart. Projects are created from folders, a new folder or a clone, and saved too. The Docs and Pull requests pages have no data. Antigravity and Gemini sessions are only tested against fixtures. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
 
 ## Stack
 
 - **Monorepo:** Bun 1.2.23 workspaces + Turborepo 2.11 (`apps/*`, `packages/*`).
 - **Desktop:** Tauri 2 (Rust 2024 edition), crate `rcode` in [apps/desktop/src-tauri](apps/desktop/src-tauri). Identifier `com.jralvarenga.rcode`.
-- **Frontend:** React 19.3, Vite 8, TypeScript 7, Tailwind CSS v4, shadcn/ui on `@ui-sdk/react` primitives, lucide icons, TanStack Router (file-based) and TanStack Query. MDXEditor edits project descriptions. Motion animates the sidebar's rows.
+- **Frontend:** React 19.3, Vite 8, TypeScript 7, Tailwind CSS v4, shadcn/ui on `@ui-sdk/react` primitives, lucide icons, TanStack Router (file-based) and TanStack Query. MDXEditor edits project descriptions. Motion animates the sidebar's rows, torph morphs the Usage dialog's text, and recharts (through shadcn's `chart`) draws its chart.
 - **Lint and format:** Biome 2.6, configured in [biome.json](biome.json). ESLint and Prettier are not used.
 - **Storage:** SQLite through `rusqlite` (bundled), in the app's data folder.
 - **Planned (spec §3):** a Bun-compiled TypeScript sidecar as the agent host, Agent Client Protocol (ACP) for agents, FTS5 and sqlite-vec, CodeMirror 6, xterm.js + portable-pty.
@@ -92,7 +92,14 @@ A project is a name, an icon and one or more folders (FR-PR-1), shaped by [model
 - **Processes** ([process.rs](apps/desktop/src-tauri/src/cli/process.rs)) each get their own session, a timeout and a group kill, so a hanging grandchild can't block the app. Spawn every CLI through it.
 - **Grok Build** is one provider with three possible executables ([locate.rs](apps/desktop/src-tauri/src/agents/locate.rs)): the unified 2.x CLI, or one of the two it replaced, `cursor-agent` and Grok 1.x. It prefers them in that order, and Update runs the legacy CLI's own switch to 2.x. Never resolve plain `agent` or `cursor`: the first can belong to either CLI and the second is the IDE.
 - **Models** (`agent_models`, [models.rs](apps/desktop/src-tauri/src/agents/models.rs)) are read from the CLI, never hard-coded: Codex `model/list`, Claude's `initialize`, Grok's ACP model state, `cursor-agent models`, `agy models`, and Gemini's ACP `session/new`. CLIs that list one id per effort (`gpt-5.5-high`) are joined into one model, and each effort keeps the id to pass.
-- **Plan limits** (`agent_usage`, [usage.rs](apps/desktop/src-tauri/src/agents/usage.rs)) also come from the CLI and send no prompt: Codex `account/rateLimits/read` and Claude's `get_usage` control request. The other CLIs don't report them, so they return `None`, never zero. Context use needs an open session, so nothing reports it yet: `UsageControl` takes it as its `context` prop.
+- **Plan limits** (`agent_usage`, [usage.rs](apps/desktop/src-tauri/src/agents/usage.rs)) send no prompt: Codex `account/rateLimits/read` and Claude's `get_usage` control request. Grok Build (`cursor-agent` or 2.x) has no command for them, so rcode reads its access token from the login keychain (`cursor-access-token`) and asks Cursor's dashboard (`GetCurrentPeriodUsage`), the one exception to FR-AG-3: the token is used for that request only, and never kept, logged or sent elsewhere. Its plan is one weekly billing window. Grok's own 1.x, Antigravity and Gemini don't report them, so they return `None`, never zero. Context use needs an open session, so nothing reports it yet: `UsageControl` takes it as its `context` prop.
+
+### Usage dialog
+
+The sidebar Usage button opens the [Usage dialog](apps/desktop/src/components/usage/usage-dialog.tsx) over the current page through the root search param (FR-AG-3, FR-AG-4). The period, metric and provider filter are stored in `localStorage`. Limits use `agent_usage` for signed-in providers.
+
+- **Transcripts:** [token_usage](apps/desktop/src-tauri/src/usage/mod.rs) scans Codex's `sessions/**/*.jsonl`, Claude Code's `projects/**/*.jsonl`, and Grok Build's `sessions/**/updates.jsonl` under their CLI data directories. The scan runs off the main thread and caches parsed usage by file path, size and modification time. It extracts counters and their attribution fields, and returns local-time buckets with per-model and per-provider totals. Real session IDs stay in Rust. Gemini and Antigravity transcript usage is outside the scan.
+- **Pricing:** [pricing.rs](apps/desktop/src-tauri/src/usage/pricing.rs) checks LiteLLM's public rates at most daily and keeps the last valid copy in the app data directory. API estimates use recorded cost where present, then model rates. Records without either are marked unpriced. Pricing and transcript totals never go into the knowledge repo.
 
 ### Agent sessions
 
@@ -182,7 +189,7 @@ Not set up. Targets from NFR-5: signed and notarized macOS builds, auto-update t
 - Always put shadcn's `scroll-fade` (or `scroll-fade-x`) on every element that scrolls, in new and existing UI. Backgrounds and borders go on a wrapper, because the fade masks them too. See [DESIGN.md → Scrolling](DESIGN.md#scrolling).
 - Never hardcode colors or fonts in components: use the theme tokens described in DESIGN.md.
 - Keep the desktop frontend a static SPA: no SSR, server functions or Node APIs in the webview. Anything privileged goes through a Tauri command or the sidecar.
-- Never read, store or proxy the agent CLIs' credentials. rcode relies on each CLI's own login (FR-AG-3).
+- Never read, store or proxy the agent CLIs' credentials. rcode relies on each CLI's own login (FR-AG-3). The one exception is Grok Build's plan limits, described under [Agent connections](#agent-connections): never widen it, and never keep, log or send that token anywhere else.
 - Never write secrets (keys, tokens, `.env` values) to memory, docs, transcripts or the knowledge repo (FR-ME-4, FR-KN-3).
 - Never modify a vault's `.obsidian/` folder, or write Markdown that Obsidian can't open (FR-DO-2).
 - Keep the Turborepo block at the top of this file intact; turbo rewrites it.

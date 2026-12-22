@@ -69,7 +69,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - On launch, find which CLIs are installed, their versions and whether they're logged in.
 - Read the user's **login shell environment**. macOS apps launched from the Dock don't inherit the shell PATH, so the CLIs otherwise aren't found.
 - Show the status of each agent: installed, signed in, out of date, or missing. Offer a one-click install or update with the official command.
-- Never handle the CLIs' credentials. rcode uses each CLI's own login.
+- Never handle the CLIs' credentials. rcode uses each CLI's own login. One exception: Grok Build reports its plan's usage only from Cursor's dashboard, so rcode reads that CLI's access token from the login keychain for that one read-only request, and never keeps, logs or sends it anywhere else.
 
 ### FR-AG-4 Session controls
 

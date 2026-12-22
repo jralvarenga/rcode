@@ -57,6 +57,9 @@
   --color-success: var(--success);
   --color-working: var(--working);
   --color-question: var(--question);
+  --color-usage-codex: var(--usage-codex);
+  --color-usage-claude: var(--usage-claude);
+  --color-usage-grok: var(--usage-grok);
   --color-context-1: var(--context-1);
   --color-context-2: var(--context-2);
   --color-context-3: var(--context-3);
@@ -143,6 +146,9 @@
   --success: oklch(0.52 0.13 155);
   --working: oklch(0.68 0.15 85);
   --question: oklch(0.53 0.2 278);
+  --usage-codex: oklch(0.54 0.14 157);
+  --usage-claude: oklch(0.58 0.16 45);
+  --usage-grok: oklch(0.54 0.16 269);
   --context-1: oklch(0.55 0.16 250);
   --context-2: oklch(0.63 0.19 40);
   --context-3: oklch(0.6 0.14 160);
@@ -200,6 +206,9 @@
   --success: oklch(0.76 0.15 155);
   --working: oklch(0.86 0.17 92);
   --question: oklch(0.62 0.17 278);
+  --usage-codex: oklch(0.75 0.14 157);
+  --usage-claude: oklch(0.74 0.15 53);
+  --usage-grok: oklch(0.74 0.14 269);
   --context-1: oklch(0.63 0.18 255);
   --context-2: oklch(0.68 0.18 40);
   --context-3: oklch(0.7 0.14 160);

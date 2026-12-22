@@ -207,9 +207,9 @@ export function BranchPicker({
           <Button className={triggerClassName} size="sm" variant="ghost" />
         }
       >
-        <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
+        <GitBranch aria-hidden="true" className="size-3 shrink-0" />
         <span className="truncate font-mono">{value}</span>
-        <ChevronDown className="size-3 shrink-0" />
+        <ChevronDown className="size-2.5 shrink-0" />
       </PopoverTrigger>
       <PopoverContent
         align="start"
