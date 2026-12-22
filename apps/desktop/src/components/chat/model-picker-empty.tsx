@@ -1,0 +1,55 @@
+import { Button } from "@repo/ui/components/button"
+import { Skeleton } from "@repo/ui/components/skeleton"
+
+import type { AgentModels } from "@/hooks/agents/use-agent-models"
+import { useSettings } from "@/hooks/use-settings"
+import { agentNames } from "@/lib/chat/options"
+
+interface Props {
+  /** The providers the current filter covers. */
+  agents: AgentModels[]
+  /** Whether the search or favorites hid models that do exist. */
+  isFiltered: boolean
+}
+
+/** Says why the model list is empty, and links to the fix when there is one. */
+export function ModelPickerEmpty({ agents, isFiltered }: Props) {
+  const { open } = useSettings()
+
+  if (!isFiltered && agents.some(({ state }) => state === "loading")) {
+    return (
+      <div role="status" className="flex flex-col gap-1.5 p-1.5">
+        <span className="sr-only">Loading models</span>
+        <Skeleton className="h-5 w-2/3" />
+        <Skeleton className="h-5 w-1/2" />
+        <Skeleton className="h-5 w-3/5" />
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-3 px-4 py-6 text-center text-sm text-muted-foreground">
+      <p>{isFiltered ? "No models match." : describeEmpty(agents)}</p>
+      {isFiltered ? null : (
+        <Button size="sm" variant="outline" onClick={() => open("providers")}>
+          Open provider settings
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function describeEmpty(agents: AgentModels[]): string {
+  const [agent, ...others] = agents
+  if (!agent || others.length > 0) {
+    return "Connect a provider to choose from its models."
+  }
+  const name = agentNames[agent.id]
+  if (agent.state === "notInstalled") {
+    return `Install ${name} to choose from its models.`
+  }
+  if (agent.state === "signedOut") {
+    return `Sign in to ${name} to choose from its models.`
+  }
+  return `rcode couldn’t read the models of ${name}.`
+}

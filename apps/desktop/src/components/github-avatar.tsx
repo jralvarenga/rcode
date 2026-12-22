@@ -16,10 +16,8 @@ import {
   ArrowUpRight,
   CircleAlert,
   LoaderCircle,
-  UserPlus,
   UserRound,
 } from "lucide-react"
-
 import { useState } from "react"
 
 import { AccountAvatar } from "@/components/account-menu/account-avatar"
@@ -27,25 +25,22 @@ import { AccountHeader } from "@/components/account-menu/account-header"
 import { AccountList } from "@/components/account-menu/account-list"
 import { SignedOutSection } from "@/components/account-menu/signed-out-section"
 import { ThemeOptions } from "@/components/account-menu/theme-options"
-import { useGithubUser } from "@/hooks/use-github-user"
-import { openGithubProfile } from "@/lib/github"
+import {
+  useHostStatus,
+  useSwitchAccount,
+} from "@/hooks/accounts/use-host-status"
+import { openExternal } from "@/lib/external"
 
 /**
- * The topbar account menu: the `gh` account (profile, switching, adding one,
- * or signing in) and the light, dark or system appearance.
+ * The topbar account menu: the `gh` account in use, switching to another one,
+ * and the appearance. Accounts are added and removed in Settings.
  */
 export function GithubAvatar() {
   const [menuOpen, setMenuOpen] = useState(false)
-  const {
-    state,
-    isRefreshing,
-    switchingTo,
-    error,
-    refresh,
-    switchAccount,
-    signIn,
-  } = useGithubUser()
-  const activeUser = state?.activeUser ?? null
+  const { data, isPending } = useHostStatus("github")
+  const switching = useSwitchAccount("github")
+  const accounts = data?.accounts ?? []
+  const activeUser = accounts.find(({ active }) => active) ?? null
   const label = activeUser
     ? `@${activeUser.login}`
     : "GitHub account and appearance"
@@ -66,10 +61,10 @@ export function GithubAvatar() {
             />
           }
         >
-          {state ? (
-            <AccountAvatar account={activeUser} />
-          ) : (
+          {isPending ? (
             <Skeleton className="size-6 rounded-full" />
+          ) : (
+            <AccountAvatar account={activeUser} />
           )}
         </TooltipTrigger>
         <TooltipContent side="bottom" align="end">
@@ -77,7 +72,7 @@ export function GithubAvatar() {
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" sideOffset={8} className="w-60">
-        {state === null ? (
+        {isPending ? (
           <div className="flex items-center gap-2 px-2 py-2 text-sm text-muted-foreground">
             <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
             Checking gh…
@@ -87,55 +82,38 @@ export function GithubAvatar() {
             <AccountHeader account={activeUser} />
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onSelect={() => {
-                void openGithubProfile(activeUser.login)
-              }}
+              onSelect={() =>
+                void openExternal(`https://github.com/${activeUser.login}`)
+              }
             >
               <UserRound />
               View account
               <ArrowUpRight className="ml-auto text-muted-foreground" />
             </DropdownMenuItem>
-            {state.accounts.length > 1 ? (
+            {accounts.length > 1 ? (
               <>
                 <DropdownMenuSeparator />
                 <AccountList
-                  accounts={state.accounts}
-                  activeLogin={activeUser.login}
-                  switchingTo={switchingTo}
-                  onSwitch={(login) => {
-                    void switchAccount(login)
-                  }}
+                  accounts={accounts}
+                  activeKey={activeUser.key}
+                  switchingTo={
+                    switching.isPending ? (switching.variables ?? null) : null
+                  }
+                  onSwitch={switching.mutate}
                 />
               </>
             ) : null}
-            <DropdownMenuItem
-              onSelect={() => {
-                void signIn()
-              }}
-            >
-              <UserPlus />
-              Add account
-            </DropdownMenuItem>
           </>
         ) : (
-          <SignedOutSection
-            ghInstalled={state.ghInstalled}
-            isRefreshing={isRefreshing}
-            onSignIn={() => {
-              void signIn()
-            }}
-            onRefresh={() => {
-              void refresh()
-            }}
-          />
+          <SignedOutSection />
         )}
-        {error ? (
+        {switching.error ? (
           <p
             role="alert"
             className="flex items-start gap-2 px-2 py-1.5 text-xs text-muted-foreground"
           >
             <CircleAlert className="mt-px size-3.5 shrink-0 text-destructive" />
-            {error}
+            {switching.error.message}
           </p>
         ) : null}
         <DropdownMenuSeparator />

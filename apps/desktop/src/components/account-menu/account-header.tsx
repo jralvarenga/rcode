@@ -1,8 +1,8 @@
 import { AccountAvatar } from "@/components/account-menu/account-avatar"
-import type { GithubAccount } from "@/lib/github"
+import type { HostAccount } from "@/models/accounts/connection"
 
 interface Props {
-  account: GithubAccount
+  account: HostAccount
 }
 
 /**

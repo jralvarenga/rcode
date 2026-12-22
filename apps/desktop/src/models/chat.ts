@@ -1,13 +1,23 @@
-export type AgentId =
-  "claude" | "openai" | "cursor" | "grok" | "gemini" | "antigravity"
+export type AgentId = "claude" | "openai" | "grok" | "gemini" | "antigravity"
 
-export type Effort = "Low" | "Medium" | "High" | "Extra high" | "Max"
+export type Effort = {
+  id: string
+  label: string
+  /** The model id to pass for this effort, when the CLI has one per effort. */
+  modelId: string | null
+}
 
 export type ChatModel = {
+  /** Unique across providers, which can offer the same model. */
   id: string
   agent: AgentId
+  /** The id the provider's CLI knows it by. */
+  cliId: string
   name: string
+  note: string | null
+  isDefault: boolean
   efforts: readonly Effort[]
+  defaultEffort: string | null
 }
 
 export type ChatAttachment = {
@@ -21,7 +31,8 @@ export type ChatMessage = {
   id: string
   text: string
   attachments: ChatAttachment[]
-  model: ChatModel
+  /** Missing when no provider was connected yet. */
+  model: ChatModel | undefined
 }
 
 export type Chat = {

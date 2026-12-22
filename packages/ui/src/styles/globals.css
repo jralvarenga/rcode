@@ -24,6 +24,12 @@
   --color-nav-docs: var(--nav-docs);
   --color-nav-projects: var(--nav-projects);
   --color-nav-new-chat: var(--nav-new-chat);
+  --color-usage: var(--usage);
+  --color-warning: var(--warning);
+  --color-context-1: var(--context-1);
+  --color-context-2: var(--context-2);
+  --color-context-3: var(--context-3);
+  --color-context-4: var(--context-4);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -91,6 +97,12 @@
   --sidebar-accent-foreground: oklch(0.145 0 0);
   --sidebar-border: oklch(0.145 0 0 / 10%);
   --sidebar-ring: oklch(0.708 0 0);
+  --usage: oklch(0.55 0.16 250);
+  --warning: oklch(0.55 0.13 65);
+  --context-1: oklch(0.55 0.16 250);
+  --context-2: oklch(0.63 0.19 40);
+  --context-3: oklch(0.6 0.14 160);
+  --context-4: oklch(0.7 0.15 70);
   --nav-new-chat: oklch(0.62 0.16 55);
   --nav-projects: oklch(0.55 0.16 250);
   --nav-docs: oklch(0.56 0.14 160);
@@ -129,6 +141,12 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  --usage: oklch(0.72 0.15 245);
+  --warning: oklch(0.78 0.15 70);
+  --context-1: oklch(0.63 0.18 255);
+  --context-2: oklch(0.68 0.18 40);
+  --context-3: oklch(0.7 0.14 160);
+  --context-4: oklch(0.78 0.15 70);
   --nav-new-chat: oklch(0.76 0.15 65);
   --nav-projects: oklch(0.72 0.15 245);
   --nav-docs: oklch(0.74 0.14 162);
@@ -157,34 +175,5 @@
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
-  }
-}
-
-/* The first send moves the same composer between its two resting positions. */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-}
-
-::view-transition-group(chat-composer) {
-  animation-duration: 380ms;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-::view-transition-group(chat-context),
-::view-transition-group(chat-suggestions) {
-  animation-duration: 140ms;
-}
-
-::view-transition-group(chat-thread) {
-  animation-duration: 220ms;
-  animation-delay: 80ms;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none;
   }
 }

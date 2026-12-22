@@ -3,7 +3,6 @@ import { Box } from "lucide-react"
 
 import { ChatRow } from "@/components/sidebar/chat-row"
 import { NavItem } from "@/components/sidebar/nav-item"
-import { projectPath } from "@/lib/routes"
 import type { Project } from "@/models/project"
 
 interface Props {
@@ -16,7 +15,11 @@ interface Props {
 export function ProjectItem({ project }: Props) {
   return (
     <>
-      <NavItem path={projectPath(project.id)} label={project.name} icon={Box} />
+      <NavItem
+        link={{ to: "/projects/$projectId", params: { projectId: project.id } }}
+        label={project.name}
+        icon={Box}
+      />
       {project.recentChats.length > 0 ? (
         <li>
           <SidebarMenu aria-label={`${project.name} chats`} className="gap-0.5">

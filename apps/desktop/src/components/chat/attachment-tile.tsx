@@ -53,12 +53,16 @@ export function AttachmentTile({ attachment, onRemove }: Props) {
             <AttachmentTrigger className="rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" />
           }
         />
-        <DialogContent className="z-50 max-h-[90svh] min-w-0 gap-4 overflow-auto motion-reduce:animate-none! sm:max-w-2xl">
+        <DialogContent className="z-50 flex max-h-[90svh] min-w-0 flex-col gap-4 overflow-hidden motion-reduce:animate-none! sm:max-w-2xl">
           <DialogHeader className="min-w-0 pr-8">
             <DialogTitle className="wrap-anywhere">{file.name}</DialogTitle>
             <DialogDescription>{describeFile(file)}</DialogDescription>
           </DialogHeader>
-          {open && <AttachmentPreview attachment={attachment} />}
+          {open && (
+            <div className="min-h-0 scroll-fade overflow-auto">
+              <AttachmentPreview attachment={attachment} />
+            </div>
+          )}
         </DialogContent>
       </Dialog>
       {thumbnail ? (

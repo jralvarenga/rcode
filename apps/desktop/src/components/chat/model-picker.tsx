@@ -12,22 +12,32 @@ import { Check, ChevronDown, Search, Star } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { AgentIcon } from "@/components/agent-icon"
-import { agentNames, models } from "@/lib/chat/options"
-import type { AgentId, ChatModel, Effort } from "@/models/chat"
+import { ModelPickerEmpty } from "@/components/chat/model-picker-empty"
+import type { AgentModels } from "@/hooks/agents/use-agent-models"
+import { agentNames } from "@/lib/chat/options"
+import type { AgentId, ChatModel } from "@/models/chat"
 
 type Filter = "all" | "favorites" | AgentId
 
 interface Props {
-  model: ChatModel
-  effort: Effort | undefined
+  agents: AgentModels[]
+  model: ChatModel | undefined
+  effort: string | undefined
   onModelChange: (model: ChatModel) => void
-  onEffortChange: (effort: Effort) => void
+  onEffortChange: (effort: string) => void
 }
 
-const agents = Object.keys(agentNames) as AgentId[]
+/** Splits text into search words, so "gpt 6.2 fast" finds "GPT-6.2 Sol Fast". */
+function toWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[\s-]+/)
+    .filter(Boolean)
+}
 
-/** Lets the user pick a placeholder agent model and supported reasoning effort. */
+/** Picks one of the models the connected CLIs offer, and its reasoning effort. */
 export function ModelPicker({
+  agents,
   model,
   effort,
   onModelChange,
@@ -39,19 +49,24 @@ export function ModelPicker({
   const [favorites, setFavorites] = useState<string[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
 
+  const covered = useMemo(
+    () =>
+      filter === "all" || filter === "favorites"
+        ? agents
+        : agents.filter(({ id }) => id === filter),
+    [agents, filter]
+  )
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    return models.filter((item) => {
-      if (filter === "favorites" && !favorites.includes(item.id)) return false
-      if (filter !== "all" && filter !== "favorites" && item.agent !== filter)
-        return false
-      if (!needle) return true
-      return (
-        item.name.toLowerCase().includes(needle) ||
-        agentNames[item.agent].toLowerCase().includes(needle)
-      )
-    })
-  }, [favorites, filter, query])
+    const words = toWords(query)
+    return covered
+      .flatMap(({ models }) => models)
+      .filter((item) => {
+        if (filter === "favorites" && !favorites.includes(item.id)) return false
+        const text = toWords(`${item.name} ${agentNames[item.agent]}`).join(" ")
+        return words.every((word) => text.includes(word))
+      })
+  }, [covered, favorites, filter, query])
+  const effortLabel = model?.efforts.find(({ id }) => id === effort)?.label
 
   useEffect(() => {
     if (!open) return
@@ -88,7 +103,11 @@ export function ModelPicker({
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger
-        aria-label={`Model: ${agentNames[model.agent]}, ${model.name}${effort ? `, ${effort}` : ""}`}
+        aria-label={
+          model
+            ? `Model: ${agentNames[model.agent]}, ${model.name}${effortLabel ? `, ${effortLabel}` : ""}`
+            : "Choose a model"
+        }
         render={
           <Button
             className="min-w-0 gap-1.5 px-2 font-normal text-muted-foreground"
@@ -97,22 +116,25 @@ export function ModelPicker({
           />
         }
       >
-        <AgentIcon agent={model.agent} />
+        {model ? <AgentIcon agent={model.agent} /> : null}
         <span className="truncate">
-          {model.name}
-          {effort ? ` ${effort}` : ""}
+          {model
+            ? `${model.name}${effortLabel ? ` ${effortLabel}` : ""}`
+            : agents.some(({ state }) => state === "loading")
+              ? "Loading models"
+              : "Choose a model"}
         </span>
         <ChevronDown className="size-3" />
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-[min(36rem,calc(100vw-1.5rem))] gap-0 overflow-hidden p-0"
+        className="h-72 w-[min(36rem,calc(100vw-1.5rem))] gap-0 overflow-hidden p-0 scheme-light dark:scheme-dark"
         initialFocus={() => searchRef.current}
         side="top"
         sideOffset={8}
       >
-        <div className="flex max-h-[min(18rem,var(--available-height))] min-h-0">
-          <div className="flex w-11 shrink-0 flex-col items-center gap-1 py-2">
+        <div className="flex min-h-0 flex-1">
+          <div className="no-scrollbar flex w-11 shrink-0 scroll-fade flex-col items-center gap-1 overflow-y-auto py-2">
             <Button
               aria-label="Favorite models"
               aria-pressed={filter === "favorites"}
@@ -131,7 +153,7 @@ export function ModelPicker({
               <Star className={cn(filter === "favorites" && "fill-current")} />
             </Button>
             <Separator className="my-1 w-5" />
-            {agents.map((agent) => (
+            {agents.map(({ id: agent }) => (
               <Button
                 aria-label={agentNames[agent]}
                 aria-pressed={filter === agent}
@@ -167,14 +189,15 @@ export function ModelPicker({
               />
             </div>
             <Separator className="mt-2" />
-            <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
+            <div className="flex min-h-0 flex-1 scroll-fade flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
               {visible.length === 0 ? (
-                <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-                  No models match.
-                </p>
+                <ModelPickerEmpty
+                  agents={covered}
+                  isFiltered={covered.some(({ models }) => models.length > 0)}
+                />
               ) : (
                 visible.map((item, index) => {
-                  const selected = item.id === model.id
+                  const selected = item.id === model?.id
                   const favorite = favorites.includes(item.id)
                   return (
                     <div
@@ -190,7 +213,14 @@ export function ModelPicker({
                         type="button"
                       >
                         <AgentIcon agent={item.agent} />
-                        <span className="truncate">{item.name}</span>
+                        <span className="truncate" title={item.name}>
+                          {item.name}
+                        </span>
+                        {item.note ? (
+                          <span className="truncate text-xs text-muted-foreground">
+                            {item.note}
+                          </span>
+                        ) : null}
                         {selected && <Check className="size-3.5 shrink-0" />}
                       </button>
                       <Button
@@ -224,31 +254,31 @@ export function ModelPicker({
             </div>
           </div>
           <Separator orientation="vertical" />
-          <div className="flex w-40 shrink-0 flex-col overflow-y-auto p-2">
+          <div className="flex w-40 shrink-0 scroll-fade flex-col overflow-y-auto p-2">
             <div className="px-2 py-1.5">
               <p className="text-sm text-muted-foreground">Reasoning</p>
               <p className="truncate text-xs text-muted-foreground">
-                {model.name}
+                {model?.name ?? "No model chosen"}
               </p>
             </div>
-            {model.efforts.length === 0 ? (
+            {!model?.efforts.length ? (
               <p className="px-2 py-3 text-sm text-muted-foreground">
                 No effort setting.
               </p>
             ) : (
-              model.efforts.map((value) => {
-                const selected = effort === value
+              model.efforts.map(({ id, label }) => {
+                const selected = effort === id
                 return (
                   <button
                     className={cn(
                       "flex items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground",
                       selected && "bg-accent text-accent-foreground"
                     )}
-                    key={value}
-                    onClick={() => onEffortChange(value)}
+                    key={id}
+                    onClick={() => onEffortChange(id)}
                     type="button"
                   >
-                    {value}
+                    {label}
                     {selected && <Check className="size-3.5" />}
                   </button>
                 )

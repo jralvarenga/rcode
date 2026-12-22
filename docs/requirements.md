@@ -12,7 +12,7 @@ domain: code.jralvarenga.com
 
 ## 1. Summary
 
-rcode is a desktop workspace for running all of my coding agents in one place. I can chat, write code, manage projects and coordinate several agents from a single app. It runs the CLIs I already pay for (Codex, Claude Code, Cursor, Grok Build and Gemini) instead of building its own agent loop. Each project has an orchestrator that plans the work and sends it to the right agent. Projects also get an Obsidian-style docs vault and memory that updates on its own. My rstack skills are installed and preloaded automatically.
+rcode is a desktop workspace for running all of my coding agents in one place. I can chat, write code, manage projects and coordinate several agents from a single app. It runs the CLIs I already pay for (Codex, Claude Code, Grok Build, Antigravity and Gemini) instead of building its own agent loop. Each project has an orchestrator that plans the work and sends it to the right agent. Projects also get an Obsidian-style docs vault and memory that updates on its own. My rstack skills are installed and preloaded automatically.
 
 Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over ACP) and **T3 Code** (pingdotgg, MIT; Node WebSocket server wrapping agent CLIs). Code can be borrowed from both, with attribution.
 
@@ -56,8 +56,8 @@ Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over AC
 | ----------- | ------------------------------------------------------------ |
 | Claude Code | ACP adapter (or the Claude Agent SDK as a fallback)          |
 | Codex       | ACP adapter, or `codex app-server` (JSON-RPC over stdio)     |
-| Cursor      | Cursor Agent CLI, over ACP when available                    |
-| Grok Build  | xAI CLI, over ACP when available, otherwise a native adapter |
+| Grok Build  | Unified Grok and Cursor CLI, over ACP                       |
+| Antigravity | Antigravity CLI (`agy acp`, ACP)                             |
 | Gemini      | Gemini CLI (built-in ACP mode)                               |
 
 ### FR-AG-2 Provider adapter interface
@@ -88,7 +88,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 ### FR-PR-2 Connect any repo
 
-- GitHub and GitLab sign-in through OAuth or the `gh` CLI. Any git URL and any local path also work.
+- GitHub, Origin, GitLab and Bitbucket sign-in through each host's own CLI (`gh`, `origin`, `glab`, `bkt`). Any git URL and any local path also work.
 - A project can contain several repos (monorepo or multi-repo).
 - Each agent task gets its own **git worktree and branch** so parallel agents never edit the same checkout.
 - Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees.

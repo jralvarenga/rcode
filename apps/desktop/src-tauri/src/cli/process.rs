@@ -1,0 +1,263 @@
+//! Bounded subprocess execution, including descendants that inherit pipes.
+use std::{
+    collections::HashSet,
+    io::{Read, Write},
+    process::{Child, ChildStdin, Command, ExitStatus, Stdio},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+static GROUPS: OnceLock<Mutex<HashSet<u32>>> = OnceLock::new();
+static EXITING: AtomicBool = AtomicBool::new(false);
+
+fn groups() -> &'static Mutex<HashSet<u32>> {
+    GROUPS.get_or_init(Default::default)
+}
+
+#[cfg(unix)]
+fn kill_group(pid: u32) {
+    // SAFETY: a negative pid targets the process group created at spawn.
+    unsafe {
+        libc::kill(-(pid as i32), libc::SIGKILL);
+    }
+}
+
+pub fn shutdown() {
+    let active = groups().lock().unwrap();
+    EXITING.store(true, Ordering::SeqCst);
+    #[cfg(unix)]
+    for &pid in active.iter() {
+        kill_group(pid);
+    }
+    drop(active);
+}
+
+fn kill(child: &mut Child) {
+    #[cfg(unix)]
+    kill_group(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+pub struct Capture {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub status: Option<ExitStatus>,
+    pub matched: bool,
+}
+
+impl Capture {
+    pub fn success(&self) -> bool {
+        self.status.is_some_and(|status| status.success())
+    }
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+    pub fn combined(&self) -> String {
+        format!("{}\n{}", self.text(), String::from_utf8_lossy(&self.stderr))
+    }
+}
+
+/// Each reader sends chunks independently. Dropping the receiver bounds waiting
+/// even when an escaped descendant keeps a pipe open.
+fn drain(
+    mut reader: impl Read + Send + 'static,
+    stdout: bool,
+    sender: mpsc::SyncSender<(bool, Vec<u8>)>,
+) {
+    thread::spawn(move || {
+        let mut buf = [0; 8192];
+        while let Ok(size) = reader.read(&mut buf) {
+            if size == 0 || sender.send((stdout, buf[..size].to_vec())).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+/// The callback can finish an interactive exchange early. All other commands
+/// have closed stdin. Captures are bounded independently of streaming output.
+pub fn run(
+    mut command: Command,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    input: Option<&str>,
+    mut on_chunk: impl FnMut(bool, &[u8], &mut Option<ChildStdin>) -> bool,
+) -> Option<Capture> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // A new session, not only a new group: without a controlling terminal,
+        // an interactive shell or an installer can't be stopped by job control
+        // or prompt on /dev/tty when rcode itself was started from a terminal.
+        // SAFETY: setsid is async-signal-safe and touches no Rust state.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    command
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut active = groups().lock().unwrap();
+    if EXITING.load(Ordering::SeqCst) || cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    let mut child = command.spawn().ok()?;
+    let pid = child.id();
+    active.insert(pid);
+    drop(active);
+    let started = Instant::now();
+    let (sender, receiver) = mpsc::sync_channel(32);
+    drain(child.stdout.take().unwrap(), true, sender.clone());
+    drain(child.stderr.take().unwrap(), false, sender);
+    let mut stdin = child.stdin.take();
+    if let Some(input) = input {
+        let _ = stdin.as_mut().unwrap().write_all(input.as_bytes());
+    }
+    let mut capture = Capture {
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        status: None,
+        matched: false,
+    };
+    let mut consume = |stdout, data: Vec<u8>, capture: &mut Capture| {
+        let buffer = if stdout {
+            &mut capture.stdout
+        } else {
+            &mut capture.stderr
+        };
+        if buffer.len() < 8 * 1024 * 1024 {
+            buffer.extend_from_slice(&data);
+        }
+        capture.matched |= on_chunk(stdout, &data, &mut stdin);
+    };
+    loop {
+        if cancel.load(Ordering::SeqCst)
+            || EXITING.load(Ordering::SeqCst)
+            || started.elapsed() >= timeout
+            || capture.matched
+        {
+            break;
+        }
+        match receiver.recv_timeout(Duration::from_millis(20)) {
+            Ok((stdout, data)) => consume(stdout, data, &mut capture),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                thread::sleep(Duration::from_millis(20));
+                consume(true, Vec::new(), &mut capture);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => consume(true, Vec::new(), &mut capture),
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                capture.status = Some(status);
+                break;
+            }
+            Ok(None) => {}
+            Err(_) => break,
+        }
+    }
+    kill(&mut child);
+    groups().lock().unwrap().remove(&pid);
+    let deadline = Instant::now() + Duration::from_millis(250);
+    while Instant::now() < deadline {
+        match receiver.recv_timeout(Duration::from_millis(10)) {
+            Ok((stdout, data)) => consume(stdout, data, &mut capture),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    Some(capture)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn children_have_no_controlling_terminal() {
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "exec 2>/dev/null; if : </dev/tty; then echo tty; else echo none; fi",
+        ]);
+        let result = run(
+            command,
+            Duration::from_secs(5),
+            &AtomicBool::new(false),
+            None,
+            |_, _, _| false,
+        )
+        .unwrap();
+        assert_eq!(result.text().trim(), "none");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_kills_grandchild_holding_stdout() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 60 & wait"]);
+        let start = Instant::now();
+        let result = run(
+            command,
+            Duration::from_millis(100),
+            &AtomicBool::new(false),
+            None,
+            |_, _, _| false,
+        )
+        .unwrap();
+        assert!(!result.success());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exited_parent_with_inherited_pipe_does_not_hang() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 60 & exit 0"]);
+        let start = Instant::now();
+        let result = run(
+            command,
+            Duration::from_secs(5),
+            &AtomicBool::new(false),
+            None,
+            |_, _, _| false,
+        )
+        .unwrap();
+        assert!(result.success());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drains_big_output() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "yes x | head -c 1000000; yes y | head -c 1000000 >&2"]);
+        let result = run(
+            command,
+            Duration::from_secs(5),
+            &AtomicBool::new(false),
+            None,
+            |_, _, _| false,
+        )
+        .unwrap();
+        assert!(result.success());
+        assert_eq!(result.stdout.len(), 1000000);
+        assert_eq!(result.stderr.len(), 1000000);
+    }
+}

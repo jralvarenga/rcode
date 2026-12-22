@@ -1,0 +1,108 @@
+import {
+  type UseMutationResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+import { isTauri } from "@tauri-apps/api/core"
+import { useEffect } from "react"
+
+import { hostStatusOptions } from "@/hooks/accounts/use-host-status"
+import {
+  cancelAccountTask,
+  fetchAccountTasks,
+  onAccountTask,
+  startAccountTask,
+} from "@/lib/accounts/connection"
+import type {
+  AccountTask,
+  AccountTaskKind,
+  HostId,
+} from "@/models/accounts/connection"
+
+type AccountTasks = Partial<Record<HostId, AccountTask>>
+
+const TASKS_KEY = ["account-tasks"]
+
+/**
+ * Keeps the task cache in step with the commands running in the background.
+ * Mount it once at the app root, so a sign-in that ends while Settings is
+ * closed still updates the account menu.
+ */
+export function useAccountTaskEvents(): void {
+  const client = useQueryClient()
+
+  useEffect(() => {
+    if (!isTauri()) return undefined
+
+    /** Publishes a task to its host. */
+    function show(task: AccountTask): void {
+      client.setQueryData<AccountTasks>(TASKS_KEY, (tasks) => ({
+        ...tasks,
+        [task.id]: task,
+      }))
+    }
+
+    /** Shows a finished task together with the accounts it led to. */
+    async function finish(task: AccountTask): Promise<void> {
+      const options = hostStatusOptions(task.id)
+      await client.cancelQueries({ queryKey: options.queryKey })
+      await client.prefetchQuery({ ...options, staleTime: 0 })
+      show(task)
+    }
+
+    const { ready, stop } = onAccountTask((task) => {
+      if (task.status === "running") show(task)
+      else void finish(task)
+    })
+    // Tasks that started before this listener. Events are newer, so they win.
+    ready
+      .then(fetchAccountTasks)
+      .then((earlier) => {
+        client.setQueryData<AccountTasks>(TASKS_KEY, (tasks) => ({
+          ...Object.fromEntries(earlier.map((task) => [task.id, task])),
+          ...tasks,
+        }))
+      })
+      .catch(() => undefined)
+
+    return stop
+  }, [client])
+}
+
+/** The latest install or sign-in of a host. */
+export function useAccountTask(id: HostId): AccountTask | undefined {
+  const { data } = useQuery<AccountTasks>({
+    queryKey: TASKS_KEY,
+    queryFn: () => ({}),
+    enabled: false,
+    gcTime: Number.POSITIVE_INFINITY,
+  })
+  return data?.[id]
+}
+
+/** Returns a function that hides the host's finished task. */
+export function useDismissAccountTask(id: HostId): () => void {
+  const client = useQueryClient()
+  return () =>
+    client.setQueryData<AccountTasks>(TASKS_KEY, (tasks) => ({
+      ...tasks,
+      [id]: undefined,
+    }))
+}
+
+/** Starts one of the host's own commands. */
+export function useStartAccountTask(
+  id: HostId
+): UseMutationResult<void, Error, AccountTaskKind> {
+  return useMutation({
+    mutationFn: (kind: AccountTaskKind) => startAccountTask(id, kind),
+  })
+}
+
+/** Cancels the host's running command. */
+export function useCancelAccountTask(
+  id: HostId
+): UseMutationResult<void, Error, void> {
+  return useMutation({ mutationFn: () => cancelAccountTask(id) })
+}

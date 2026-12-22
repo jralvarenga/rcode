@@ -1,0 +1,97 @@
+import {
+  queryOptions,
+  type UseMutationResult,
+  type UseQueryResult,
+  useIsFetching,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+import { useCallback } from "react"
+
+import {
+  fetchHostStatus,
+  signOutAccount,
+  switchAccount,
+} from "@/lib/accounts/connection"
+import { codeHosts } from "@/lib/accounts/hosts"
+import type { HostId, HostStatus } from "@/models/accounts/connection"
+
+const STATUS_KEY = "host-status"
+const FRESH_FOR_MS = 15_000
+
+/** How to read a host's status, for hooks that share its cache. */
+export function hostStatusOptions(id: HostId) {
+  return queryOptions<HostStatus>({
+    queryKey: [STATUS_KEY, id],
+    queryFn: () => fetchHostStatus(id),
+    staleTime: FRESH_FOR_MS,
+  })
+}
+
+/** Reads one host. It reloads when the window regains focus. */
+export function useHostStatus(id: HostId): UseQueryResult<HostStatus> {
+  return useQuery(hostStatusOptions(id))
+}
+
+/** Reads every host, each on its own so a slow CLI doesn't hold back others. */
+export function useHostStatuses(): UseQueryResult<HostStatus>[] {
+  return useQueries({
+    queries: codeHosts.map(({ id }) => hostStatusOptions(id)),
+  })
+}
+
+/** Re-reads the login shell and every host from scratch. */
+export function useRefreshHosts(): {
+  isRefreshing: boolean
+  refresh: () => Promise<void>
+} {
+  const client = useQueryClient()
+  const isRefreshing = useIsFetching({ queryKey: [STATUS_KEY] }) > 0
+  const refresh = useCallback(async () => {
+    await client.cancelQueries({ queryKey: [STATUS_KEY] })
+    await Promise.all(
+      codeHosts.map(({ id }) =>
+        client.prefetchQuery({
+          ...hostStatusOptions(id),
+          queryFn: () => fetchHostStatus(id, true),
+          staleTime: 0,
+        })
+      )
+    )
+  }, [client])
+
+  return { isRefreshing, refresh }
+}
+
+/** Switches the account a host's CLI uses, by its key. */
+export function useSwitchAccount(
+  id: HostId
+): UseMutationResult<HostStatus, Error, string> {
+  return useAccountChange(id, switchAccount)
+}
+
+/** Signs a host's CLI out of an account, by its key. */
+export function useSignOutAccount(
+  id: HostId
+): UseMutationResult<HostStatus, Error, string> {
+  return useAccountChange(id, signOutAccount)
+}
+
+function useAccountChange(
+  id: HostId,
+  change: (id: HostId, key: string) => Promise<HostStatus>
+): UseMutationResult<HostStatus, Error, string> {
+  const client = useQueryClient()
+  const { queryKey } = hostStatusOptions(id)
+
+  return useMutation({
+    mutationFn: (key: string) => change(id, key),
+    onSuccess: async (status) => {
+      // A read that began before the change would bring the old accounts back.
+      await client.cancelQueries({ queryKey })
+      client.setQueryData(queryKey, status)
+    },
+  })
+}

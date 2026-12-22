@@ -1,0 +1,61 @@
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@repo/ui/components/dialog"
+import { useState } from "react"
+
+import { AccountsPage } from "@/components/settings/accounts/accounts-page"
+import { ProvidersPage } from "@/components/settings/providers/providers-page"
+import { SectionPlaceholder } from "@/components/settings/section-placeholder"
+import { SettingsNav } from "@/components/settings/settings-nav"
+import { useSettings } from "@/hooks/use-settings"
+import {
+  type SettingsSectionId,
+  settingsSection,
+} from "@/lib/settings/sections"
+
+/**
+ * Settings, over whatever is open so a draft or a running chat stays put:
+ * searchable sections on the left, the current one on the right.
+ */
+export function SettingsDialog() {
+  const { section: openSection, close } = useSettings()
+  const [sectionId, setSectionId] = useState<SettingsSectionId>("providers")
+  // Keeps the last section on screen while the dialog animates out.
+  if (openSection && openSection !== sectionId) setSectionId(openSection)
+  const section = settingsSection(sectionId)
+
+  return (
+    <Dialog
+      open={openSection !== undefined}
+      onOpenChange={(next) => {
+        if (!next) close()
+      }}
+    >
+      <DialogContent
+        initialFocus="content"
+        className="flex h-[min(42rem,calc(100svh-4rem))] max-w-[min(60rem,calc(100vw-4rem))] gap-0 overflow-hidden rounded-2xl bg-background p-0 text-base sm:max-w-[min(60rem,calc(100vw-4rem))]"
+      >
+        <SettingsNav />
+        <div
+          key={sectionId}
+          className="min-w-0 flex-1 scroll-fade overflow-y-auto overscroll-contain px-8 pt-12 pb-10 scheme-light dark:scheme-dark"
+        >
+          <header className="mb-6 flex max-w-xl flex-col gap-2">
+            <DialogTitle className="text-xl">{section.title}</DialogTitle>
+            <DialogDescription>{section.description}</DialogDescription>
+          </header>
+          {sectionId === "providers" ? (
+            <ProvidersPage />
+          ) : sectionId === "accounts" ? (
+            <AccountsPage />
+          ) : (
+            <SectionPlaceholder />
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

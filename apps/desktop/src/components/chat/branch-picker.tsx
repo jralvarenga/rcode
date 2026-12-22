@@ -28,12 +28,9 @@ import {
   useState,
 } from "react"
 
+import { MatchHighlight } from "@/components/chat/match-highlight"
 import { useVirtualList } from "@/hooks/chat/use-virtual-list"
-import {
-  filterBranches,
-  normalizeBranchName,
-  splitBranchMatch,
-} from "@/lib/chat/branches"
+import { filterBranches, normalizeBranchName } from "@/lib/chat/branches"
 
 interface Props {
   branches: readonly string[]
@@ -216,12 +213,12 @@ export function BranchPicker({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[min(20rem,calc(100vw-1.5rem))] gap-0 overflow-hidden p-0"
+        className="h-80 w-[min(20rem,calc(100vw-1.5rem))] gap-0 overflow-hidden p-0"
         initialFocus={() => searchRef.current}
         side="bottom"
         sideOffset={6}
       >
-        <div className="flex max-h-[min(22rem,var(--available-height))] min-h-0 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex shrink-0 items-center gap-2 px-3 py-2">
             <Search
               aria-hidden="true"
@@ -279,7 +276,7 @@ export function BranchPicker({
           <Separator />
           <div
             aria-label="Branches"
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
+            className="min-h-0 flex-1 scroll-fade overflow-y-auto overscroll-contain p-1.5 scheme-light dark:scheme-dark"
             id={listId}
             onScroll={onScroll}
             ref={containerRef}
@@ -303,7 +300,6 @@ export function BranchPicker({
                     const active = index === clampedActive
                     const selected = name === value
                     const copied = copiedBranch === name
-                    const segments = splitBranchMatch(name, deferredQuery)
 
                     return (
                       <div
@@ -330,20 +326,7 @@ export function BranchPicker({
                               isSearching && "text-muted-foreground"
                             )}
                           >
-                            {segments.map((segment) =>
-                              segment.matched ? (
-                                <mark
-                                  className="bg-transparent font-medium text-foreground"
-                                  key={`${name}-${segment.start}`}
-                                >
-                                  {segment.text}
-                                </mark>
-                              ) : (
-                                <span key={`${name}-${segment.start}`}>
-                                  {segment.text}
-                                </span>
-                              )
-                            )}
+                            <MatchHighlight query={deferredQuery} text={name} />
                           </span>
                           {selected && (
                             <Check
