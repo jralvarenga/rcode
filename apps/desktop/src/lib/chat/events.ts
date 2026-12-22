@@ -25,6 +25,7 @@ function applyEvent(
 ): Conversation {
   switch (event.type) {
     case "ready":
+    case "forgotten":
       return chat
     case "turnStarted": {
       const last = chat.turns.at(-1)

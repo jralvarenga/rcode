@@ -13,6 +13,9 @@ pub enum Event {
     Ready {
         native_id: String,
     },
+    /// The CLI couldn't resume its conversation. The next message needs a new
+    /// session, told what was said before.
+    Forgotten,
     TurnStarted,
     Text {
         id: String,

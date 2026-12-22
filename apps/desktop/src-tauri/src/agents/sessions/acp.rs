@@ -7,10 +7,13 @@ use super::{
         Access, Answer, Event, Outcome, Permission, PlanStep, Segment, Settings, StepStatus, Tool,
         ToolKind, ToolStatus, Turn,
     },
-    text::{clean, count, string},
+    text::{clean, count, string, with_input},
 };
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    path::{Component, Path},
+};
 
 const INITIALIZE: u64 = 1;
 const OPEN_SESSION: u64 = 2;
@@ -41,6 +44,8 @@ pub struct Acp {
     /// Text has no id here, so a change of kind starts a new part.
     part: (char, u64),
     tools: HashMap<String, Tool>,
+    /// Every file each call named.
+    paths: HashMap<String, Vec<String>>,
     requests: HashMap<String, Value>,
 }
 
@@ -83,6 +88,7 @@ impl Acp {
             next_id: OPEN_SESSION,
             part: (' ', 0),
             tools: HashMap::new(),
+            paths: HashMap::new(),
             requests: HashMap::new(),
         }
     }
@@ -137,6 +143,7 @@ impl Acp {
         self.queued = None;
         self.requests.clear();
         self.tools.clear();
+        self.paths.clear();
         self.part = (' ', self.part.1);
         out.emit(Event::TurnEnded { outcome, message });
     }
@@ -229,6 +236,7 @@ impl Acp {
                 let Some(id) = string(update, "toolCallId") else {
                     return;
                 };
+                self.note_paths(&id, update);
                 let tool = self.tools.entry(id.clone()).or_insert_with(|| Tool {
                     id,
                     ..Tool::default()
@@ -281,28 +289,57 @@ impl Acp {
             .and_then(|id| self.tools.get(id).cloned())
             .unwrap_or_default();
         merge(&mut tool, call);
+        if let Some(id) = &tool_id {
+            self.note_paths(id, call);
+        }
+        let in_folder = tool_id.as_ref().is_some_and(|id| self.stays_in_folder(id));
         let id = message["id"].to_string();
         self.requests.insert(id.clone(), message.clone());
         let allowed = match self.settings.access {
             Access::Full => true,
-            Access::Edits => tool.kind == ToolKind::Edit,
+            Access::Edits => tool.kind == ToolKind::Edit && in_folder,
             Access::Ask => false,
         };
         if allowed {
             self.answer(&id, &["allow_once", "allow_always"], out);
             return;
         }
+        let subject = match tool.kind {
+            ToolKind::Other => with_input(tool.subject, &call["rawInput"]),
+            _ => tool.subject,
+        };
         out.emit(Event::Permission {
             request: Permission {
                 id,
                 tool_id,
                 kind: tool.kind,
-                subject: tool.subject,
+                subject,
                 reason: None,
                 diffs: tool.diffs,
                 can_always_allow: option(params, "allow_always").is_some(),
             },
         });
+    }
+
+    fn note_paths(&mut self, id: &str, update: &Value) {
+        let list = |key: &str| update[key].as_array().map_or(&[][..], Vec::as_slice);
+        let paths = list("locations")
+            .iter()
+            .chain(list("content"))
+            .chain([&update["rawInput"]])
+            .filter_map(|value| string(value, "path"));
+        self.paths.entry(id.to_owned()).or_default().extend(paths);
+    }
+
+    /// Whether a call names its files, and all of them are in the folder.
+    fn stays_in_folder(&self, id: &str) -> bool {
+        self.paths.get(id).is_some_and(|paths| {
+            !paths.is_empty()
+                && paths.iter().map(Path::new).all(|path| {
+                    (path.is_relative() || path.starts_with(&self.cwd))
+                        && !path.components().any(|part| part == Component::ParentDir)
+                })
+        })
     }
 
     /// Picks the first of these kinds of option the CLI offers.
@@ -404,7 +441,8 @@ fn merge(tool: &mut Tool, update: &Value) {
     if let Some(kind) = update["kind"].as_str() {
         tool.kind = match kind {
             "execute" => ToolKind::Command,
-            "edit" | "delete" | "move" => ToolKind::Edit,
+            // Deleting and moving aren't editing: they ask even when edits don't.
+            "edit" => ToolKind::Edit,
             "read" => ToolKind::Read,
             "search" => ToolKind::Search,
             "fetch" => ToolKind::Web,
@@ -423,7 +461,32 @@ fn merge(tool: &mut Tool, update: &Value) {
         .iter()
         .find_map(|key| string(input, key))
         .or_else(|| string(&update["locations"][0], "path"));
-    if let Some(subject) = subject {
+    let verb = match update["kind"].as_str() {
+        Some("delete") => Some("Delete"),
+        Some("move") => Some("Move"),
+        _ => None,
+    };
+    let is_named = tool.kind == ToolKind::Other
+        && ["Delete ", "Move "]
+            .iter()
+            .any(|verb| tool.subject.starts_with(verb));
+    if let Some(verb) = verb {
+        // The path alone wouldn't say what happens to it.
+        let title = string(update, "title").map(|title| title.replace('`', ""));
+        let target = if verb == "Move" {
+            title.or(subject)
+        } else {
+            subject.or(title)
+        };
+        let target = target.unwrap_or_else(|| "a file".into());
+        tool.subject = if target.starts_with(verb) {
+            target
+        } else {
+            format!("{verb} {target}")
+        };
+    } else if let Some(subject) = subject
+        && !is_named
+    {
         tool.subject = subject;
     } else if tool.subject.is_empty()
         && let Some(title) = string(update, "title")

@@ -51,6 +51,8 @@ struct Host {
     /// Set once a message was sent. Before that there is nothing to resume.
     resume: Option<String>,
     used: bool,
+    /// Whether this process resumed a conversation and hasn't answered yet.
+    resuming: bool,
     pending: Vec<Event>,
     flushed: Instant,
     stop_at: Option<Instant>,
@@ -72,6 +74,7 @@ pub fn start(
         process_id: 0,
         used: resume.is_some(),
         resume,
+        resuming: false,
         pending: Vec::new(),
         flushed: Instant::now() - BATCH,
         stop_at: None,
@@ -126,7 +129,8 @@ impl Host {
                     .as_ref()
                     .is_some_and(|running| running.adapter.is_busy())
                 {
-                    self.stop_at = Some(Instant::now() + STOP_GRACE);
+                    self.stop_at
+                        .get_or_insert_with(|| Instant::now() + STOP_GRACE);
                 }
             }
             Input::Respond { id, answer } => {
@@ -160,6 +164,7 @@ impl Host {
 
     fn spawn(&mut self, settings: &Settings) -> Result<(), String> {
         let resume = self.resume.clone().filter(|_| self.used);
+        self.resuming = resume.is_some();
         let (command, adapter) = (self.launch)(settings, resume)?;
         let mut process =
             process::spawn(command).map_err(|error| format!("The CLI couldn't start. {error}"))?;
@@ -232,8 +237,18 @@ impl Host {
     }
 
     fn push(&mut self, event: Event) {
-        if matches!(event, Event::TurnEnded { .. }) {
-            self.stop_at = None;
+        match &event {
+            Event::Text { .. } | Event::Thinking { .. } | Event::Tool { .. } => {
+                self.resuming = false;
+            }
+            Event::TurnEnded { outcome, .. } => {
+                self.stop_at = None;
+                // Resuming it again would only fail again.
+                if std::mem::take(&mut self.resuming) && *outcome == Outcome::Failed {
+                    self.pending.push(Event::Forgotten);
+                }
+            }
+            _ => {}
         }
         match (self.pending.last_mut(), &event) {
             (
@@ -273,6 +288,11 @@ impl Host {
             return;
         };
         if running.adapter.is_busy() {
+            // Some CLIs stop by closing, which is what was asked for.
+            if self.stop_at.is_some() {
+                self.fail(Outcome::Interrupted, None);
+                return;
+            }
             let error = running.errors.lock().unwrap().trim().to_owned();
             let message = if error.is_empty() {
                 "The CLI closed before it finished.".to_owned()
@@ -368,7 +388,24 @@ mod tests {
         };
         assert_eq!(until_end(&events).last(), Some(&ended("it broke")));
         session.send(turn()).unwrap();
-        assert_eq!(until_end(&events).last(), Some(&ended("resumed s1")));
+        let all = until_end(&events);
+        assert_eq!(all.last(), Some(&ended("resumed s1")));
+        // It failed before it said anything, so it isn't resumed once more.
+        assert!(all.contains(&Event::Forgotten));
+    }
+
+    #[test]
+    fn an_agent_that_closes_when_stopped_was_stopped() {
+        let (session, events) = session("read a; read b; read c; exit 1");
+        session.send(turn()).unwrap();
+        session.send(Input::Interrupt).unwrap();
+        assert_eq!(
+            until_end(&events).last(),
+            Some(&Event::TurnEnded {
+                outcome: Outcome::Interrupted,
+                message: None
+            })
+        );
     }
 
     #[test]

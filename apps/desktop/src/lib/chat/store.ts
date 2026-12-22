@@ -76,6 +76,10 @@ function flush(): void {
   pending.clear()
   const now = Date.now()
   for (const [chatId, events] of batches) {
+    // A new session is told what was said, which the old one can't recall.
+    if (events.some(({ type }) => type === "forgotten")) {
+      connections.delete(chatId)
+    }
     update(chatId, (chat) => applyEvents(chat, events, now))
     if (events.some(({ type }) => type === "turnEnded")) sendNext(chatId)
   }
@@ -118,11 +122,13 @@ function connect(
   const { agent } = choice.model
   const current = connections.get(chatId)
   if (current?.agent === agent && current.folder === folder) return current
+  // One at a time, or the agent that opens last could be the one left behind.
+  const before = current ? current.opened.catch(() => undefined) : ready
   const connection: Connection = {
     agent,
     folder,
     informed: false,
-    opened: ready.then(() =>
+    opened: before.then(() =>
       openSession({
         chatId,
         provider: agent,

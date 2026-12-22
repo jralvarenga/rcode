@@ -44,12 +44,13 @@ export function PlanBlock({ steps, isActive }: Props) {
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
         <Trace>
-          {steps.map(({ text, status }) => {
+          {steps.map(({ text, status }, index) => {
             const Icon = icons[status]
             return (
               <TraceLine
                 className="items-start"
-                key={text}
+                // biome-ignore lint/suspicious/noArrayIndexKey: two steps can say the same
+                key={`${index} ${text}`}
                 status={
                   isActive && status === "running" ? "running" : undefined
                 }

@@ -74,7 +74,9 @@ export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
           : subject && (
               <CodeBlock size="sm">
                 <CodeBlockContent className="max-h-40 scroll-fade" wrap>
-                  {kind === "command" ? subject : toolSubject(request, folder)}
+                  {kind === "edit" || kind === "read"
+                    ? toolSubject(request, folder)
+                    : subject}
                 </CodeBlockContent>
               </CodeBlock>
             )}

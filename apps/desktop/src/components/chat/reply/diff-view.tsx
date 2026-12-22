@@ -21,7 +21,8 @@ interface Props {
 
 /** The lines an agent changed in one file. */
 export function DiffView({ diff, folder, className }: Props) {
-  const hidden = diff.added + diff.removed - diff.lines.length
+  const shown = diff.lines.filter((line) => /^[+-]/.test(line)).length
+  const hidden = diff.added + diff.removed - shown
   return (
     <CodeBlock size="sm">
       <CodeBlockHeader>
@@ -66,7 +67,7 @@ export function DiffView({ diff, folder, className }: Props) {
         })}
         {hidden > 0 && (
           <CodeBlockLine className="text-muted-foreground">
-            {hidden} more lines
+            {hidden} more changed {hidden === 1 ? "line" : "lines"}
           </CodeBlockLine>
         )}
       </CodeBlockContent>

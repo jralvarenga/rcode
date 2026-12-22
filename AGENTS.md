@@ -75,7 +75,9 @@ Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, 
 
 - **Commands:** `open_session`, `send_turn`, `interrupt_turn`, `answer_request`, `close_session`, `close_all_sessions` and `save_attachment`. Events arrive in batches through a Tauri `Channel`.
 - **Host** ([host.rs](apps/desktop/src-tauri/src/agents/sessions/host.rs)): one thread per session. An idle session closes after 15 minutes and resumes with the next message, and a crashed one restarts.
-- **Access** maps to each CLI's own modes. `cursor-agent` edits files without asking even in `ask`, and the picker says so.
+- **Access** maps to each CLI's own modes. For ACP, rcode answers itself: "Allow edits" only covers edits whose files are all named and inside the chat's folder, never deletes or moves. `cursor-agent` edits files without asking even in `ask`, and the picker says so.
+- **Permissions** show what will really run or be passed on, never the CLI's own summary of it.
+- **Resuming:** when a CLI can't resume its conversation, the session reports `forgotten`, and the next message opens a new one with the earlier messages.
 - **Folders:** [workspaces.rs](apps/desktop/src-tauri/src/workspaces.rs) lists and switches git branches (`workspace_branches`, `switch_branch`). A chat without a project gets a folder in the app's data.
 - Sessions run in Rust for now, not in the sidecar the spec plans, because the process runner and login-shell environment are already there.
 

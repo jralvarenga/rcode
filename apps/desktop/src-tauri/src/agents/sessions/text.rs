@@ -12,6 +12,15 @@ pub fn string(value: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Names a tool along with what it is given. One that rcode doesn't know can do
+/// anything, so its name isn't enough to approve it.
+pub fn with_input(subject: String, input: &Value) -> String {
+    match input.as_object() {
+        Some(fields) if !fields.is_empty() => format!("{subject}\n{input:#}"),
+        _ => subject,
+    }
+}
+
 pub fn count(value: &Value) -> u64 {
     value.as_u64().unwrap_or_default()
 }

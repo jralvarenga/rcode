@@ -9,7 +9,7 @@ import {
 } from "@/models/agents/session"
 import type { AgentId } from "@/models/chat"
 
-const batchSchema = z.array(sessionEventSchema)
+const batchSchema = z.array(z.unknown())
 
 interface OpenOptions {
   chatId: string
@@ -18,6 +18,18 @@ interface OpenOptions {
   folder: string | undefined
   settings: SessionSettings
   onEvents: (events: SessionEvent[]) => void
+}
+
+/**
+ * Reads a batch of events. One that isn't understood is left out by itself, so
+ * it can't take the end of a turn with it.
+ */
+export function parseEvents(batch: unknown): SessionEvent[] {
+  const events = batchSchema.safeParse(batch)
+  return (events.data ?? []).flatMap((event) => {
+    const parsed = sessionEventSchema.safeParse(event)
+    return parsed.success ? [parsed.data] : []
+  })
 }
 
 /** Starts the agent of a chat, replacing the one it had. */
@@ -29,8 +41,8 @@ export async function openSession({
   onEvents,
 }: OpenOptions): Promise<void> {
   const events = new Channel<unknown>((batch) => {
-    const parsed = batchSchema.safeParse(batch)
-    if (parsed.success) onEvents(parsed.data)
+    const known = parseEvents(batch)
+    if (known.length) onEvents(known)
   })
   await call("open_session", {
     chatId,

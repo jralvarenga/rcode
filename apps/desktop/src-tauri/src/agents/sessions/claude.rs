@@ -6,7 +6,7 @@ use super::{
         Access, Answer, Event, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
         Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
-    text::{clean, count, string},
+    text::{clean, count, string, with_input},
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -310,7 +310,10 @@ impl Claude {
             out.emit(Event::Question { id, questions });
             return;
         }
-        let (kind, subject) = describe(name, input);
+        let (kind, mut subject) = describe(name, input);
+        if kind == ToolKind::Other {
+            subject = with_input(subject, input);
+        }
         out.emit(Event::Permission {
             request: Permission {
                 id,

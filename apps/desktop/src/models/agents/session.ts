@@ -54,6 +54,7 @@ const questionSchema = z.object({
 /** What an agent session reports, the same for every provider (FR-AG-2). */
 export const sessionEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), nativeId: z.string() }),
+  z.object({ type: z.literal("forgotten") }),
   z.object({ type: z.literal("turnStarted") }),
   z.object({ type: z.literal("text"), id: z.string(), delta: z.string() }),
   z.object({ type: z.literal("thinking"), id: z.string(), delta: z.string() }),

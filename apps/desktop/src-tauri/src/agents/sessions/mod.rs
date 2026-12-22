@@ -16,6 +16,7 @@ use host::{Input, Launch};
 use std::{
     collections::HashMap,
     fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
     sync::{Mutex, atomic::AtomicBool, mpsc},
@@ -39,6 +40,19 @@ impl SessionState {
 
     fn stop(&self, chat: &str) {
         if let Some(session) = self.0.lock().unwrap().remove(chat) {
+            let _ = session.send(Input::Stop);
+        }
+    }
+
+    /// A session holds its own sender, so dropping ours wouldn't end it.
+    fn insert(&self, chat: String, session: mpsc::Sender<Input>) {
+        if let Some(replaced) = self.0.lock().unwrap().insert(chat, session) {
+            let _ = replaced.send(Input::Stop);
+        }
+    }
+
+    fn stop_all(&self) {
+        for (_, session) in self.0.lock().unwrap().drain() {
             let _ = session.send(Input::Stop);
         }
     }
@@ -77,7 +91,7 @@ pub async fn open_session(
     });
     state.stop(&chat_id);
     let session = host::start(launch, settings, None, sink);
-    state.0.lock().unwrap().insert(chat_id, session);
+    state.insert(chat_id, session);
     Ok(())
 }
 
@@ -130,7 +144,7 @@ pub fn close_session(state: State<'_, SessionState>, chat_id: String) {
 /// Ends the sessions of a page that is gone, such as after a reload.
 #[tauri::command]
 pub fn close_all_sessions(state: State<'_, SessionState>) {
-    state.0.lock().unwrap().clear();
+    state.stop_all();
 }
 
 /// Saves a file sent with a message and returns the name to send it by. The
@@ -148,10 +162,7 @@ pub async fn save_attachment(app: AppHandle, request: ipc::Request<'_>) -> Resul
         return Err("The file couldn't be read.".into());
     };
     let folder = chat_dir(&app, "attachments", &chat)?;
-    let name = free_name(&folder, &name);
-    fs::write(folder.join(&name), bytes)
-        .map_err(|error| format!("The file couldn't be saved. {error}"))?;
-    Ok(name)
+    save_new(&folder, &name, bytes).map_err(|error| format!("The file couldn't be saved. {error}"))
 }
 
 fn percent_decode(value: &str) -> Option<String> {
@@ -168,8 +179,10 @@ fn percent_decode(value: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// A name no other file of the chat has, without any folder in it.
-fn free_name(folder: &Path, name: &str) -> String {
+/// Saves a file under a name no other file of the chat has, without any folder
+/// in it. The files of a message are saved at the same time and pasted images
+/// share one name, so the name is claimed by creating it.
+fn save_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<String> {
     let name: String = name
         .chars()
         .map(|ch| {
@@ -182,13 +195,19 @@ fn free_name(folder: &Path, name: &str) -> String {
         .collect();
     let name = name.trim_start_matches('.');
     let name = if name.is_empty() { "file" } else { name };
-    if !folder.join(name).exists() {
-        return name.to_owned();
+    let mut index = 1;
+    loop {
+        let name = if index == 1 {
+            name.to_owned()
+        } else {
+            format!("{index}-{name}")
+        };
+        match fs::File::create_new(folder.join(&name)) {
+            Ok(mut file) => return file.write_all(bytes).map(|()| name),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => index += 1,
+            Err(error) => return Err(error),
+        }
     }
-    (2..)
-        .map(|index| format!("{index}-{name}"))
-        .find(|name| !folder.join(name).exists())
-        .unwrap()
 }
 
 fn attachment(uploads: &Path, name: &str) -> Result<Attachment, String> {

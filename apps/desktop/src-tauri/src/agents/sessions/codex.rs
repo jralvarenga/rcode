@@ -174,7 +174,16 @@ impl Codex {
         let request = match method {
             "item/commandExecution/requestApproval" => {
                 permission.kind = ToolKind::Command;
-                permission.subject = command_text(params);
+                // The parsed actions are a best effort. What is approved has to
+                // be what runs.
+                permission.subject = string(params, "command")
+                    .map(|command| without_shell(&command).to_owned())
+                    .unwrap_or_default();
+                if let Some(host) = string(&params["networkApprovalContext"], "host") {
+                    permission.kind = ToolKind::Web;
+                    permission.subject =
+                        [host, permission.subject].join("\n").trim_end().to_owned();
+                }
                 permission.can_always_allow =
                     params["availableDecisions"]
                         .as_array()
@@ -195,7 +204,11 @@ impl Codex {
                 Request::Approval
             }
             "item/permissions/requestApproval" => {
-                permission.subject = "more access than its sandbox allows".into();
+                let wanted = serde_json::to_string_pretty(&params["permissions"]);
+                permission.subject = format!(
+                    "More access than its sandbox allows\n{}",
+                    wanted.unwrap_or_default()
+                );
                 Request::Permissions(params["permissions"].clone())
             }
             "item/tool/requestUserInput" => {
@@ -423,6 +436,18 @@ impl Adapter for Codex {
     fn native_id(&self) -> Option<&str> {
         self.thread.as_deref()
     }
+}
+
+/// Takes away the `zsh -lc '…'` around a command, only when what is inside
+/// reads the same without it.
+fn without_shell(command: &str) -> &str {
+    let inner = command.split_once(" -lc ").and_then(|(shell, script)| {
+        let name = shell.rsplit('/').next()?;
+        let script = script.strip_prefix('\'')?.strip_suffix('\'')?;
+        (matches!(name, "zsh" | "bash" | "sh") && !shell.contains(' ') && !script.contains('\''))
+            .then_some(script)
+    });
+    inner.unwrap_or(command)
 }
 
 /// The command as the agent wrote it, without the shell Codex wraps it in.

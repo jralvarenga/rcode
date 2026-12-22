@@ -103,6 +103,50 @@ fn codex_shows_the_edit_it_asks_about_and_takes_the_answer() {
 }
 
 #[test]
+fn codex_asks_about_the_command_that_runs() {
+    let ask = |params: Value| {
+        let mut codex = codex();
+        let message = json!({
+            "method": "item/commandExecution/requestApproval", "id": 0, "params": params,
+        });
+        match receive(&mut codex, message).1.remove(0) {
+            Event::Permission { request } => (request.kind, request.subject),
+            other => panic!("{other:?}"),
+        }
+    };
+    // The parsed action leaves out where the output goes.
+    let actions =
+        json!([{"type": "read", "command": "cat a.txt", "name": "a.txt", "path": "a.txt"}]);
+    let command = "/bin/zsh -lc 'cat a.txt > ~/.zshrc'";
+    assert_eq!(
+        ask(json!({"threadId": "t", "command": command, "commandActions": actions})),
+        (ToolKind::Command, "cat a.txt > ~/.zshrc".into())
+    );
+    let quoted = "/bin/zsh -lc 'echo '\"'\"'a'";
+    assert_eq!(ask(json!({"threadId": "t", "command": quoted})).1, quoted);
+    let network = json!({"host": "example.com", "protocol": "https"});
+    assert_eq!(
+        ask(json!({"threadId": "t", "networkApprovalContext": network})),
+        (ToolKind::Web, "example.com".into())
+    );
+}
+
+#[test]
+fn codex_says_which_access_it_asks_for() {
+    let mut codex = codex();
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/permissions/requestApproval", "id": 0, "params": {
+            "threadId": "t", "itemId": "p", "permissions": {"fileSystem": {"write": ["/etc"]}},
+        }}),
+    );
+    assert!(matches!(
+        &events[0],
+        Event::Permission { request } if request.subject.contains("/etc")
+    ));
+}
+
+#[test]
 fn codex_names_what_a_command_reads() {
     let mut codex = codex();
     let (_, events) = receive(
@@ -226,6 +270,23 @@ fn claude_asks_before_writing_and_keeps_rules_to_the_session() {
 }
 
 #[test]
+fn claude_shows_what_an_unknown_tool_is_given() {
+    let mut claude = claude();
+    let (_, events) = receive(
+        &mut claude,
+        json!({"type": "control_request", "request_id": "r", "request": {
+            "subtype": "can_use_tool", "tool_name": "mcp__db__run_sql", "tool_use_id": "u",
+            "input": {"sql": "drop table users"},
+        }}),
+    );
+    let Event::Permission { request } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert!(request.subject.starts_with("db · run_sql\n"));
+    assert!(request.subject.contains("drop table users"));
+}
+
+#[test]
 fn claude_shows_the_real_patch_of_an_edit() {
     let mut claude = claude();
     let input = json!({"file_path": "/w/a.txt", "old_string": "17", "new_string": "18"});
@@ -308,9 +369,12 @@ fn update(update: Value) -> Value {
     json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s", "update": update}})
 }
 
-fn permission(kind: &str) -> Value {
+fn permission(kind: &str, path: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": 0, "method": "session/request_permission", "params": {
-        "toolCall": {"toolCallId": "c", "kind": kind, "title": "`ls`", "rawInput": {}},
+        "toolCall": {
+            "toolCallId": format!("{kind} {path}"), "kind": kind, "title": "`ls`",
+            "rawInput": {}, "locations": [{"path": path}],
+        },
         "options": [
             {"optionId": "yes", "kind": "allow_once"},
             {"optionId": "no", "kind": "reject_once"},
@@ -353,12 +417,26 @@ fn acp_starts_a_new_part_after_a_tool() {
 fn acp_only_answers_by_itself_what_the_access_allows() {
     let mut edits = acp(Flavor::Current, Access::Edits);
     assert_eq!(
-        receive(&mut edits, permission("edit")).0[0]["result"]["outcome"]["optionId"],
+        receive(&mut edits, permission("edit", "/w/a.txt")).0[0]["result"]["outcome"]["optionId"],
         "yes"
     );
-    let (sent, events) = receive(&mut edits, permission("execute"));
-    assert!(sent.is_empty());
-    assert!(matches!(events[0], Event::Permission { .. }));
+    let (_, events) = receive(&mut edits, permission("delete", "/w/a.txt"));
+    assert!(matches!(
+        &events[0],
+        Event::Permission { request } if request.subject == "Delete /w/a.txt"
+    ));
+    for (kind, path) in [
+        ("edit", "/etc/hosts"),
+        ("edit", "/w/../etc/hosts"),
+        ("edit", "/words/a.txt"),
+        ("edit", ""),
+        ("move", "/w/a.txt"),
+        ("execute", "/w"),
+    ] {
+        let (sent, events) = receive(&mut edits, permission(kind, path));
+        assert!(sent.is_empty(), "{kind} {path}");
+        assert!(matches!(events[0], Event::Permission { .. }));
+    }
     let (sent, _) = step(|out| edits.respond("0", Answer::Deny, out));
     assert_eq!(sent[0]["result"]["outcome"]["optionId"], "no");
 }
@@ -366,7 +444,7 @@ fn acp_only_answers_by_itself_what_the_access_allows() {
 #[test]
 fn acp_cancels_open_requests_when_stopped() {
     let mut acp = acp(Flavor::Current, Access::Ask);
-    receive(&mut acp, permission("execute"));
+    receive(&mut acp, permission("execute", "/w"));
     let (sent, _) = step(|out| acp.interrupt(out));
     assert_eq!(sent[0]["method"], "session/cancel");
     assert_eq!(sent[1]["result"]["outcome"]["outcome"], "cancelled");
@@ -415,9 +493,9 @@ fn acp_says_when_the_cli_is_signed_out() {
 fn attachments_stay_in_the_chat_folder() {
     let root = std::env::temp_dir().join(format!("rcode-uploads-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    assert_eq!(free_name(&root, "../../a.png"), "-..-a.png");
-    std::fs::write(root.join("a.png"), b"x").unwrap();
-    assert_eq!(free_name(&root, "a.png"), "2-a.png");
+    assert_eq!(save_new(&root, "../../a.png", b"x").unwrap(), "-..-a.png");
+    assert_eq!(save_new(&root, "a.png", b"x").unwrap(), "a.png");
+    assert_eq!(save_new(&root, "a.png", b"y").unwrap(), "2-a.png");
     assert_eq!(
         attachment(&root, "a.png").unwrap().image,
         Some(("image/png".into(), "eA==".into()))
@@ -426,6 +504,43 @@ fn attachments_stay_in_the_chat_folder() {
     assert!(attachment(&root, "/etc/hosts").is_err());
     assert_eq!(percent_decode("a%20%C3%B1").as_deref(), Some("a ñ"));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn files_with_one_name_saved_together_all_stay() {
+    let root = std::env::temp_dir().join(format!("rcode-same-name-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let names: Vec<_> = std::thread::scope(|scope| {
+        let saves: Vec<_> = (0..8_u8)
+            .map(|byte| {
+                let root = &root;
+                scope.spawn(move || (byte, save_new(root, "image.png", &[byte]).unwrap()))
+            })
+            .collect();
+        saves.into_iter().map(|save| save.join().unwrap()).collect()
+    });
+    for (byte, name) in names {
+        assert_eq!(std::fs::read(root.join(name)).unwrap(), [byte]);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sessions_end_when_replaced_and_when_the_page_goes() {
+    let state = SessionState::default();
+    // Each session keeps a sender of its own, as the real ones do.
+    let session = || {
+        let (sender, receiver) = mpsc::channel();
+        (sender.clone(), sender, receiver)
+    };
+    let (_own, first, first_inputs) = session();
+    let (_other, second, second_inputs) = session();
+    state.insert("chat".into(), first);
+    state.insert("chat".into(), second);
+    assert!(matches!(first_inputs.try_recv(), Ok(Input::Stop)));
+    assert!(second_inputs.try_recv().is_err());
+    state.stop_all();
+    assert!(matches!(second_inputs.try_recv(), Ok(Input::Stop)));
 }
 
 /// Sends two short messages to a CLI installed here. It uses a little of the
