@@ -9,6 +9,7 @@ import {
 import { cn } from "@repo/ui/lib/utils"
 import { Fragment, type RefObject, useCallback, useState } from "react"
 
+import { ChatOutline } from "@/components/chat/chat-outline"
 import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
 import { UserMessage } from "@/components/chat/user-message"
@@ -118,6 +119,7 @@ export function ChatThread({ chat, originRef }: Props) {
                 })}
               </MessageScrollerContent>
             </MessageScrollerViewport>
+            <ChatOutline turns={turns} />
             <MessageScrollerButton className="rounded-full shadow-sm" />
           </MessageScroller>
         </MessageScrollerProvider>

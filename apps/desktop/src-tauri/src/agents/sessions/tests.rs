@@ -190,6 +190,34 @@ fn codex_stops_a_turn_that_has_no_id_yet() {
 }
 
 #[test]
+fn codex_plan_keeps_its_explanation() {
+    let mut codex = codex();
+    let plan = json!({"method": "turn/plan/updated", "params": {
+        "threadId": "t",
+        "turnId": "u",
+        "explanation": "I'll check the branch first.",
+        "plan": [
+            {"step": "Look at the changes", "status": "completed"},
+            {"step": "Run the tests", "status": "inProgress"},
+            {"step": "Check the types", "status": "pending"},
+        ],
+    }});
+    let (_, events) = receive(&mut codex, plan);
+    let [Event::Plan { steps, explanation }] = events.as_slice() else {
+        panic!("expected one plan, got {events:?}");
+    };
+    assert_eq!(explanation.as_deref(), Some("I'll check the branch first."));
+    let statuses: Vec<_> = steps.iter().map(|step| step.status).collect();
+    assert_eq!(statuses, [StepStatus::Done, StepStatus::Running, StepStatus::Pending]);
+
+    let quiet = json!({"method": "turn/plan/updated", "params": {
+        "threadId": "t", "explanation": "  ", "plan": [],
+    }});
+    let (_, events) = receive(&mut codex, quiet);
+    assert!(matches!(&events[..], [Event::Plan { explanation: None, .. }]));
+}
+
+#[test]
 fn codex_ignores_other_threads_and_refuses_unknown_requests() {
     let mut codex = codex();
     let other = json!({"method": "turn/completed", "params": {"threadId": "sub", "turn": {"status": "completed"}}});

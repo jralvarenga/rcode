@@ -104,6 +104,7 @@ const partSchema = z.discriminatedUnion("type", [
     ...timed,
     type: z.literal("plan"),
     steps: z.array(planStepSchema),
+    explanation: z.string().optional(),
   }),
   z.object({ ...timed, type: z.literal("notice"), text: z.string() }),
 ]) satisfies z.ZodType<ReplyPart>

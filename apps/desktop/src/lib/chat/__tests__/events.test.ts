@@ -43,6 +43,43 @@ describe("parseEvents", () => {
 })
 
 describe("applyEvents", () => {
+  test("keeps one plan and its explanation while its tasks change", () => {
+    const chat = applyEvents(
+      running(),
+      parseEvents([
+        {
+          type: "plan",
+          explanation: "I'll check the branch.",
+          steps: [
+            { text: "Look at the changes", status: "running" },
+            { text: "Run the tests", status: "pending" },
+          ],
+        },
+        {
+          type: "plan",
+          steps: [
+            { text: "Look at the changes", status: "done" },
+            { text: "Run the tests", status: "running" },
+          ],
+        },
+      ]),
+      3
+    )
+    const plans = chat.turns[0]?.parts.filter(({ type }) => type === "plan")
+    expect(plans).toEqual([
+      {
+        type: "plan",
+        id: "plan",
+        explanation: "I'll check the branch.",
+        steps: [
+          { text: "Look at the changes", status: "done" },
+          { text: "Run the tests", status: "running" },
+        ],
+        startedAt: 3,
+      },
+    ])
+  })
+
   test("joins the pieces of a text and closes it at the end", () => {
     const chat = applyEvents(
       running(),

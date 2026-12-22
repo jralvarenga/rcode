@@ -293,6 +293,7 @@ impl Acp {
                             status: StepStatus::parse(entry["status"].as_str()),
                         })
                         .collect(),
+                    explanation: None,
                 });
             }
             Some("usage_update") => {

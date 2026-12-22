@@ -28,30 +28,6 @@
   );
 }
 
-@utility shimmer {
-  @media (prefers-reduced-motion: no-preference) {
-    background: linear-gradient(
-      110deg,
-      currentColor 35%,
-      var(--muted-foreground) 50%,
-      currentColor 65%
-    );
-    background-clip: text;
-    background-size: 250% 100%;
-    -webkit-text-fill-color: transparent;
-    animation: attachment-shimmer 1.8s linear infinite;
-  }
-}
-
-@keyframes attachment-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
-}
-
 @theme inline {
   --color-project-gray: var(--project-gray);
   --color-project-green: var(--project-green);

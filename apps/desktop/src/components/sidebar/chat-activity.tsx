@@ -6,6 +6,7 @@ import {
   type Variants,
 } from "motion/react"
 
+import { WorkingRing } from "@/components/working-ring"
 import type { Chat } from "@/models/chat"
 
 interface Props {
@@ -92,23 +93,7 @@ export function ChatActivity({ chat: { activity, status } }: Props) {
             initial={{ opacity: 0 }}
             transition={move(0.25)}
           >
-            <svg
-              aria-hidden="true"
-              className="size-4 animate-spin text-working [animation-duration:2.5s] motion-reduce:animate-none"
-              fill="none"
-              viewBox="0 0 16 16"
-            >
-              <circle
-                cx="8"
-                cy="8"
-                pathLength={11}
-                r="6"
-                stroke="currentColor"
-                strokeDasharray="0 1"
-                strokeLinecap="round"
-                strokeWidth="1.7"
-              />
-            </svg>
+            <WorkingRing />
           </motion.span>
         )}
         {badge && (

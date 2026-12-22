@@ -69,7 +69,13 @@ export const ChatReply = memo(function ChatReply({
           />
         )
       case "plan":
-        return <PlanBlock isActive={isRunning} steps={block.steps} />
+        return (
+          <PlanBlock
+            explanation={block.explanation}
+            isActive={isRunning}
+            steps={block.steps}
+          />
+        )
       case "notice":
         return (
           <Marker>
