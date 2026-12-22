@@ -23,7 +23,11 @@ export function useSettings(): Settings {
     (settings: SettingsSectionId | undefined) => {
       void navigate({
         to: ".",
-        search: (current) => ({ ...current, settings }),
+        search: (current) => ({
+          ...current,
+          settings,
+          usage: settings === undefined ? current.usage : undefined,
+        }),
         replace: true,
       })
     },

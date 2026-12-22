@@ -3,7 +3,7 @@ import { cn } from "@repo/ui/lib/utils"
 import antigravity from "@/assets/agents/antigravity.svg"
 import claude from "@/assets/agents/claude.png"
 import gemini from "@/assets/agents/gemini.png"
-import grok from "@/assets/agents/grok.png"
+import grok from "@/assets/agents/grok.svg"
 import openai from "@/assets/agents/openai.png"
 import type { AgentId } from "@/models/chat"
 

@@ -55,7 +55,7 @@ export function UsageControl({ model, context }: Props) {
         aria-label={`Context and usage limits: ${Math.round(highest)}% used`}
         render={
           <Button
-            className="size-7 shrink-0 cursor-default rounded-full"
+            className="size-6 shrink-0 cursor-default rounded-full"
             size="icon-sm"
             variant="ghost"
           />

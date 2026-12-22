@@ -18,7 +18,7 @@ export function UsageRing({ percent }: Props) {
   return (
     <svg
       aria-hidden="true"
-      className="size-4 -rotate-90"
+      className="size-3.5 -rotate-90"
       fill="none"
       strokeWidth="2.5"
       viewBox="0 0 16 16"
