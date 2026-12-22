@@ -554,14 +554,16 @@ impl Adapter for Claude {
         };
         let mut input = request["input"].clone();
         let response = match answer {
-            Answer::Allow => json!({"behavior": "allow", "updatedInput": input}),
-            Answer::AlwaysAllow => {
+            Answer::AlwaysAllow if self.settings.access != Access::Full => {
                 // For this session only, never written to the user's settings.
                 let mut rules = request["permission_suggestions"].clone();
                 for rule in rules.as_array_mut().into_iter().flatten() {
                     rule["destination"] = json!("session");
                 }
                 json!({"behavior": "allow", "updatedInput": input, "updatedPermissions": rules})
+            }
+            Answer::Allow | Answer::AlwaysAllow => {
+                json!({"behavior": "allow", "updatedInput": input})
             }
             Answer::Answers { answers } => {
                 let answers: HashMap<_, _> = answers

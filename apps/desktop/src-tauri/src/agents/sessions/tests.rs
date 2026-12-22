@@ -502,6 +502,10 @@ fn claude_with_full_access_only_asks_about_risks() {
     let allowed = run("bun test").unwrap();
     assert_eq!(allowed["response"]["response"]["behavior"], "allow");
     assert!(run("dropdb app").unwrap_err().contains("database"));
+    let (sent, _) = step(|out| claude.respond("r", Answer::AlwaysAllow, out));
+    let approval = &sent[0]["response"]["response"];
+    assert_eq!(approval["behavior"], "allow");
+    assert!(approval["updatedPermissions"].is_null());
 
     // The user's own rules can't let a risk through.
     let mut hook = |command: &str| {
@@ -542,6 +546,8 @@ fn codex_with_full_access_only_asks_about_risks() {
     let allowed = run("/bin/zsh -lc 'bun test'").unwrap();
     assert_eq!(allowed["result"]["decision"], "accept");
     assert!(run("/bin/zsh -lc 'git reset --hard'").is_err());
+    let (sent, _) = step(|out| codex.respond("0", Answer::AlwaysAllow, out));
+    assert_eq!(sent[0]["result"]["decision"], "accept");
 
     let mut tool = |name: &str| {
         let message = json!({"method": "mcpServer/elicitation/request", "id": 1, "params": {
@@ -611,6 +617,36 @@ fn acp_with_full_access_only_asks_about_risks() {
     };
     assert!(run("bun test").is_ok());
     assert!(run("rm -rf ~/Documents").is_err());
+}
+
+#[test]
+fn acp_uses_the_command_from_the_matching_tool_update() {
+    let mut acp = acp(Flavor::Current, Access::Full);
+    for (id, command, risky) in [
+        ("test", "bun test", false),
+        ("discard", "git reset --hard", true),
+    ] {
+        receive(
+            &mut acp,
+            update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": id,
+                "kind": "execute",
+                "rawInput": {"command": command},
+            })),
+        );
+        let mut request = permission("execute", "/w");
+        request["params"]["toolCall"] = json!({"toolCallId": id, "kind": "execute"});
+        request["params"]["options"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "optionId": "always", "kind": "allow_always",
+            }));
+        assert_eq!(full_access(&mut acp, request).is_err(), risky);
+    }
+    let (sent, _) = step(|out| acp.respond("0", Answer::AlwaysAllow, out));
+    assert_eq!(sent[0]["result"]["outcome"]["optionId"], "yes");
 }
 
 #[test]

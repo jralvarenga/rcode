@@ -199,9 +199,16 @@ impl Codex {
                     permission.subject =
                         [host, permission.subject].join("\n").trim_end().to_owned();
                 }
-                if let Some(command) = params["command"].as_str() {
-                    risk = self.guard.command(command, params["cwd"].as_str());
-                }
+                risk = params["command"]
+                    .as_str()
+                    .filter(|command| !command.trim().is_empty())
+                    .map_or_else(
+                        || {
+                            (permission.kind == ToolKind::Command)
+                                .then_some("rcode can't tell what this command does.")
+                        },
+                        |command| self.guard.command(command, params["cwd"].as_str()),
+                    );
                 permission.can_always_allow =
                     params["availableDecisions"]
                         .as_array()
@@ -295,8 +302,12 @@ impl Codex {
             return false;
         };
         let result = match (request, answer) {
-            (Request::Approval, Answer::Allow) => json!({"decision": "accept"}),
-            (Request::Approval, Answer::AlwaysAllow) => json!({"decision": "acceptForSession"}),
+            (Request::Approval, Answer::AlwaysAllow) if self.access != Access::Full => {
+                json!({"decision": "acceptForSession"})
+            }
+            (Request::Approval, Answer::Allow | Answer::AlwaysAllow) => {
+                json!({"decision": "accept"})
+            }
             (Request::Approval, _) => json!({"decision": "decline"}),
             (Request::Permissions(permissions), Answer::Allow | Answer::AlwaysAllow) => {
                 json!({"permissions": permissions, "scope": "turn"})
