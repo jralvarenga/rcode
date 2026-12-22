@@ -16,7 +16,12 @@ import type {
   SessionEvent,
   SessionSettings,
 } from "@/models/agents/session"
-import type { AgentId, Conversation, Prompt } from "@/models/chat"
+import type {
+  AgentId,
+  ChatAttachment,
+  Conversation,
+  Prompt,
+} from "@/models/chat"
 
 type ChatStore = {
   chats: Record<string, Conversation>
@@ -42,6 +47,8 @@ type Connection = {
 const connections = new Map<string, Connection>()
 /** Messages that haven't reached their agent, so stopping them is local. */
 const undelivered = new Set<string>()
+/** The name each file got in its chat's folder. */
+const uploads = new WeakMap<ChatAttachment, Promise<string>>()
 const pending = new Map<string, SessionEvent[]>()
 let frame: { cancel: () => void } | undefined
 
@@ -202,21 +209,33 @@ function start(chatId: string, prompt: Prompt): void {
     .finally(() => undelivered.delete(prompt.id))
 }
 
+/** Copies a file to the chat once, however often it is sent. */
+function upload(chatId: string, attachment: ChatAttachment): Promise<string> {
+  const known = uploads.get(attachment)
+  if (known) return known
+  const saving = saveAttachment(chatId, attachment.file)
+  uploads.set(attachment, saving)
+  saving.catch(() => uploads.delete(attachment))
+  return saving
+}
+
 async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   const chat = getChat(chatId)
   if (!chat) return
   const connection = connect(chatId, chat.folder, prompt)
+  const earlier = connection.informed ? [] : chat.turns.slice(0, -1)
+  const { text, attachments } = withHandoff(prompt.text, earlier)
   const [names] = await Promise.all([
     Promise.all(
-      prompt.attachments.map(({ file }) => saveAttachment(chatId, file))
+      [...attachments, ...prompt.attachments].map((attachment) =>
+        upload(chatId, attachment)
+      )
     ),
     connection.opened,
   ])
   // It was stopped on the way.
   if (!undelivered.delete(prompt.id)) return
-  const earlier = connection.informed ? [] : chat.turns.slice(0, -1)
   connection.informed = true
-  const text = withHandoff(prompt.text, earlier)
   await sendTurn(chatId, text, names, toSettings(prompt))
 }
 

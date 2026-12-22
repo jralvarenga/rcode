@@ -215,9 +215,11 @@ impl Turn {
         if files.is_empty() {
             return self.text.clone();
         }
-        format!("{}\n\nAttached files:\n{}", self.text, files.join("\n"))
-            .trim()
-            .to_owned()
+        let files = format!("Attached files:\n{}", files.join("\n"));
+        if self.text.trim().is_empty() {
+            return files;
+        }
+        format!("{}\n\n{files}", self.text)
     }
 }
 

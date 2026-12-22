@@ -84,7 +84,7 @@ fn read_github(env: &Environment, path: &Path) -> Option<Vec<Account>> {
     });
     let mut accounts = match github::parse_json(&output?.text()) {
         Some(accounts) => accounts,
-        None => github::parse_text(&run(env, path, &hostname)?.combined()),
+        None => github::parse_text(&run(env, path, &hostname)?.combined())?,
     };
     if let Some(profile) = profile {
         github::add_profile(&mut accounts, profile);

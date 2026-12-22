@@ -14,17 +14,21 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches
 }
 
-/** Moves an element from `offset` pixels below its place back to it. */
+/**
+ * Moves an element from `offset` pixels below its place back to it. One that
+ * is still moving continues from where it is.
+ */
 export function slideIn(element: HTMLElement, offset: number): void {
-  if (Math.abs(offset) < 1) return
+  const from = offset + currentOffset(element)
+  if (Math.abs(from) < 1) return
   element.animate(
-    [{ transform: `translateY(${offset}px)` }, { transform: "none" }],
+    [{ transform: `translateY(${from}px)` }, { transform: "none" }],
     sendTiming
   )
 }
 
 /** Returns how far a running animation currently moves an element down. */
-export function currentOffset(element: HTMLElement): number {
+function currentOffset(element: HTMLElement): number {
   const { transform } = getComputedStyle(element)
   return transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42
 }

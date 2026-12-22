@@ -96,7 +96,7 @@ function applyEvent(
       })
     case "notice":
       return updateParts(chat, (parts) => [
-        ...parts,
+        ...settle(parts, now),
         {
           type: "notice",
           id: `notice-${parts.length}`,

@@ -47,7 +47,8 @@ pub fn parse_json(json: &str) -> Option<Vec<Account>> {
 
 /// Parses the text of `gh auth status`: `account <login>` (gh 2.40 and up) or
 /// `as <login>` (older, with one account and no `Active account:` line).
-pub fn parse_text(text: &str) -> Vec<Account> {
+/// `None` means it says neither who is signed in nor that nobody is.
+pub fn parse_text(text: &str) -> Option<Vec<Account>> {
     let mut accounts: Vec<Account> = Vec::new();
     for line in text.lines() {
         let failed = line.contains("log in to github.com");
@@ -72,7 +73,7 @@ pub fn parse_text(text: &str) -> Vec<Account> {
     if accounts.len() == 1 && !text.contains("Active account:") {
         accounts[0].active = true;
     }
-    accounts
+    (!accounts.is_empty() || text.contains("not logged in")).then_some(accounts)
 }
 
 /// Adds the name and avatar to the account they belong to.
@@ -156,7 +157,7 @@ mod tests {
     fn text_lists_every_account() {
         let text = "github.com\n  X Failed to log in to github.com account stale (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n\n  ✓ Logged in to github.com account other (keyring)\n  - Active account: false\n";
         assert_eq!(
-            summary(&parse_text(text)),
+            summary(&parse_text(text).unwrap()),
             [("stale", true, true), ("other", false, false)]
         );
     }
@@ -164,8 +165,13 @@ mod tests {
     #[test]
     fn text_of_old_versions_has_one_active_account() {
         let text = "github.com\n  ✓ Logged in to github.com as octocat (oauth_token)\n";
-        assert_eq!(summary(&parse_text(text)), [("octocat", true, false)]);
-        assert!(parse_text("You are not logged into any GitHub hosts.").is_empty());
+        assert_eq!(
+            summary(&parse_text(text).unwrap()),
+            [("octocat", true, false)]
+        );
+        let out = "You are not logged into any GitHub hosts.";
+        assert_eq!(parse_text(out).unwrap(), []);
+        assert!(parse_text("error connecting to api.github.com").is_none());
     }
 
     #[test]

@@ -13,7 +13,9 @@ interface Props {
 export function ChatGreeting({ hidden }: Props) {
   const [greeting] = useState(pickGreeting)
 
-  useEffect(() => rememberGreeting(greeting), [greeting])
+  useEffect(() => {
+    if (!hidden) rememberGreeting(greeting)
+  }, [greeting, hidden])
 
   return (
     <h1

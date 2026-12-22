@@ -3,6 +3,7 @@ import {
   type UseMutationResult,
   type UseQueryResult,
   useIsFetching,
+  useIsMutating,
   useMutation,
   useQueries,
   useQuery,
@@ -79,6 +80,15 @@ export function useSignOutAccount(
   return useAccountChange(id, signOutAccount)
 }
 
+function accountChangeKey(id: HostId): readonly string[] {
+  return ["account-change", id]
+}
+
+/** Whether an account of this host is being switched or signed out. */
+export function useIsChangingAccount(id: HostId): boolean {
+  return useIsMutating({ mutationKey: accountChangeKey(id) }) > 0
+}
+
 function useAccountChange(
   id: HostId,
   change: (id: HostId, key: string) => Promise<HostStatus>
@@ -87,6 +97,7 @@ function useAccountChange(
   const { queryKey } = hostStatusOptions(id)
 
   return useMutation({
+    mutationKey: accountChangeKey(id),
     mutationFn: (key: string) => change(id, key),
     onSuccess: async (status) => {
       // A read that began before the change would bring the old accounts back.

@@ -3,6 +3,11 @@ use crate::cli::{environment, process};
 use serde::Serialize;
 use std::{path::PathBuf, sync::atomic::AtomicBool, time::Duration};
 
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Checking out a large repository takes a while, and stopping it halfway
+/// leaves the folder half changed.
+const SWITCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Branches {
@@ -34,6 +39,10 @@ async fn blocking<T: Send + 'static>(
 }
 
 fn git(folder: &str, args: &[&str]) -> Result<process::Capture, String> {
+    git_for(READ_TIMEOUT, folder, args)
+}
+
+fn git_for(timeout: Duration, folder: &str, args: &[&str]) -> Result<process::Capture, String> {
     let path = PathBuf::from(folder);
     if !path.is_absolute() || !path.is_dir() {
         return Err(format!("{folder} doesn't exist anymore."));
@@ -44,7 +53,7 @@ fn git(folder: &str, args: &[&str]) -> Result<process::Capture, String> {
     command.args(args).current_dir(path);
     process::run(
         command,
-        Duration::from_secs(30),
+        timeout,
         &AtomicBool::new(false),
         None,
         |_, _, _| false,
@@ -62,7 +71,7 @@ fn branches(folder: &str) -> Result<Option<Branches>, String> {
         &[
             "for-each-ref",
             "--sort=-committerdate",
-            "--format=%(refname:short)",
+            "--format=%(refname:lstrip=2)",
             "refs/heads",
         ],
     )?;
@@ -84,9 +93,14 @@ fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
     } else {
         &["switch", "--no-guess", name]
     };
-    let result = git(folder, args)?;
+    let result = git_for(SWITCH_TIMEOUT, folder, args)?;
     if result.success() {
         return Ok(());
+    }
+    if result.status.is_none() {
+        return Err(
+            "Git took too long, so rcode stopped it. Check the folder in a terminal.".into(),
+        );
     }
     let error = String::from_utf8_lossy(&result.stderr);
     let error = error.trim();
@@ -130,7 +144,16 @@ mod tests {
             branches(folder).unwrap().unwrap().current.as_deref(),
             Some("feat/a")
         );
+        // A tag with the same name must not change what the branch is called.
+        assert!(git(folder, &["tag", "feat/a"]).unwrap().success());
         switch(folder, "main", false).unwrap();
+        assert!(
+            branches(folder)
+                .unwrap()
+                .unwrap()
+                .names
+                .contains(&"feat/a".into())
+        );
         assert_eq!(branches(folder).unwrap().unwrap().names.len(), 2);
         assert!(switch(folder, "missing", false).is_err());
         assert!(switch(folder, "--detach", false).is_err());

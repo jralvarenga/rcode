@@ -2,12 +2,14 @@ import { useEffect } from "react"
 
 import { AccountRow } from "@/components/settings/accounts/account-row"
 import { AddAccount } from "@/components/settings/accounts/add-account"
-import { ConnectSteps } from "@/components/settings/accounts/connect-steps"
+import { HostTask } from "@/components/settings/accounts/host-task"
+import { ConnectSteps } from "@/components/settings/connection/connect-steps"
 import { Panel } from "@/components/settings/connection/panel"
 import {
   useAccountTask,
   useStartAccountTask,
 } from "@/hooks/accounts/use-account-tasks"
+import { useIsChangingAccount } from "@/hooks/accounts/use-host-status"
 import {
   describeHost,
   describeTask,
@@ -27,7 +29,8 @@ export function HostPanel({ host, status }: Props) {
   const start = useStartAccountTask(host.id)
   const { accounts } = status
   const isConnected = accounts.length > 0
-  const isBusy = start.isPending || task?.status === "running"
+  const isChanging = useIsChangingAccount(host.id)
+  const isBusy = start.isPending || isChanging || task?.status === "running"
   const { reset } = start
 
   // An error about the last attempt says nothing about a newer status.
@@ -74,10 +77,14 @@ export function HostPanel({ host, status }: Props) {
         </div>
       ) : (
         <ConnectSteps
-          host={host}
-          status={status}
-          task={task}
+          name={host.name}
+          cli={host.cli}
+          isInstalled={status.installed}
+          installCommand={status.installCommand}
+          signInHint={host.signInHint}
           isBusy={isBusy}
+          taskKind={task?.kind}
+          task={task ? <HostTask host={host} task={task} /> : null}
           onStart={start.mutate}
         />
       )}

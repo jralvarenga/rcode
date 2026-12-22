@@ -12,7 +12,7 @@ import { agentProviders } from "@/lib/agents/providers"
 import type { AgentStatus } from "@/models/agents/connection"
 import type { AgentId } from "@/models/chat"
 
-const FRESH_FOR_MS = 15_000
+export const STATUS_FRESH_FOR_MS = 15_000
 
 /** Cache key of a provider's status, or of all of them without an id. */
 export function agentStatusKey(id?: AgentId): readonly string[] {
@@ -24,7 +24,7 @@ export function agentStatusOptions(id: AgentId) {
   return queryOptions<AgentStatus>({
     queryKey: agentStatusKey(id),
     queryFn: () => fetchAgentStatus(id),
-    staleTime: FRESH_FOR_MS,
+    staleTime: STATUS_FRESH_FOR_MS,
   })
 }
 

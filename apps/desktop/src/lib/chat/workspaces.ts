@@ -13,12 +13,17 @@ export function folderName(folder: string): string {
   return folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder
 }
 
+/** Writes a Windows path with `/`. Elsewhere, `\\` can be part of a name. */
+function withSlashes(path: string): string {
+  return /^[a-z]:\\/i.test(path) ? path.replaceAll("\\", "/") : path
+}
+
 /** Shortens a path to what is inside the folder the agent works in. */
 export function relativePath(path: string, folder: string | undefined): string {
-  if (folder && path.startsWith(`${folder}/`)) {
-    return path.slice(folder.length + 1)
-  }
-  return path.replace(/^\/(?:Users|home)\/[^/]+\//, "~/")
+  const full = withSlashes(path)
+  const root = folder && withSlashes(folder)
+  if (root && full.startsWith(`${root}/`)) return full.slice(root.length + 1)
+  return full.replace(/^(?:[a-z]:)?\/(?:Users|home)\/[^/]+\//i, "~/")
 }
 
 /** Asks for a folder with the system's own dialog. */

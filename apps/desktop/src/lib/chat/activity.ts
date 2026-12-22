@@ -151,8 +151,9 @@ export function toolSubject(
 export function summarize(parts: readonly ActivityPart[]): string {
   const counts = new Map<ToolKind, number>()
   for (const part of parts) {
-    if (part.type !== "tool" || part.tool.status === "declined") continue
-    const { kind, diffs } = part.tool
+    if (part.type !== "tool") continue
+    const { kind, diffs, status } = part.tool
+    if (status === "declined" || status === "failed") continue
     const count = kind === "edit" ? Math.max(1, diffs.length) : 1
     counts.set(kind, (counts.get(kind) ?? 0) + count)
   }

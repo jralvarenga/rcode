@@ -119,17 +119,18 @@ export function settingsSection(id: SettingsSectionId): SettingsSection {
   throw new Error(`Unknown settings section: ${id}`)
 }
 
-/** Keeps the groups and sections whose title or keywords match the search. */
+/** Keeps the groups and sections whose title or keywords have every word. */
 export function searchSettings(query: string): SettingsGroup[] {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return [...settingsGroups]
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return [...settingsGroups]
 
   return settingsGroups
     .map((group) => ({
       ...group,
-      sections: group.sections.filter(({ title, keywords }) =>
-        `${title} ${keywords}`.toLowerCase().includes(needle)
-      ),
+      sections: group.sections.filter(({ title, keywords }) => {
+        const text = `${title} ${keywords}`.toLowerCase()
+        return words.every((word) => text.includes(word))
+      }),
     }))
     .filter((group) => group.sections.length > 0)
 }

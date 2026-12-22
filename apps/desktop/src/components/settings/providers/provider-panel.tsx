@@ -1,9 +1,10 @@
 import { useEffect } from "react"
 
+import { ConnectSteps } from "@/components/settings/connection/connect-steps"
 import { Panel } from "@/components/settings/connection/panel"
-import { ConnectSteps } from "@/components/settings/providers/connect-steps"
 import { ConnectionTest } from "@/components/settings/providers/connection-test"
 import { ProviderAccount } from "@/components/settings/providers/provider-account"
+import { ProviderTask } from "@/components/settings/providers/provider-task"
 import { ProviderVersion } from "@/components/settings/providers/provider-version"
 import { useAgentTask, useStartAgentTask } from "@/hooks/agents/use-agent-tasks"
 import {
@@ -48,10 +49,18 @@ export function ProviderPanel({ provider, status }: Props) {
     >
       {isConnected ? null : (
         <ConnectSteps
-          provider={provider}
-          status={status}
-          task={task}
+          name={provider.name}
+          cli={provider.cli}
+          isInstalled={status.installed}
+          installCommand={status.installCommand}
+          signInHint={
+            <code className="font-mono text-xs wrap-anywhere select-text">
+              {status.signInCommand}
+            </code>
+          }
           isBusy={isBusy}
+          taskKind={task?.kind}
+          task={task ? <ProviderTask provider={provider} task={task} /> : null}
           onStart={start.mutate}
         />
       )}

@@ -31,7 +31,7 @@ export function SignOutConfirm({
         ref={cancelRef}
         size="sm"
         variant="ghost"
-        disabled={isDisabled}
+        disabled={isPending}
         onClick={onCancel}
       >
         Cancel

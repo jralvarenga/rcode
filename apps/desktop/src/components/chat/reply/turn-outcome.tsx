@@ -6,6 +6,10 @@ import { TextIn } from "@/components/chat/text-in"
 import { useSettings } from "@/hooks/use-settings"
 import type { ChatTurn } from "@/models/chat"
 
+/** Words of an error that the provider settings can fix. */
+const setupPattern =
+  /\binstall|\bsign(?:ed)?[ -]?in\b|\blog(?:ged)?[ -]?in\b|\bauth(?:enticat|oriz|\b)|\bunauth/i
+
 interface Props {
   turn: ChatTurn
   /** Only the last message can be sent again. */
@@ -23,7 +27,7 @@ export function TurnOutcome({ turn, onRetry }: Props) {
     )
   }
   if (turn.status !== "failed") return null
-  const isSetup = /install|sign(?:ed)? in|log ?in|auth/i.test(turn.error ?? "")
+  const isSetup = setupPattern.test(turn.error ?? "")
 
   return (
     <div className="flex items-start gap-2.5 text-sm" role="alert">

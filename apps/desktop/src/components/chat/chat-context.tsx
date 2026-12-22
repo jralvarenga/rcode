@@ -5,6 +5,11 @@ import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { usePreferences } from "@/lib/chat/preferences"
 
+/** Tauri rejects with plain text. */
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 interface Props {
   triggerClassName: string
   /** Fades out in place, below a composer that has left for the bottom. */
@@ -24,8 +29,7 @@ export function ChatContext({ triggerClassName, hidden, onError }: Props) {
     change.mutate(
       { name, create },
       {
-        onError: (error) =>
-          onError(error instanceof Error ? error.message : String(error)),
+        onError: (error) => onError(describe(error)),
       }
     )
   }
@@ -57,6 +61,15 @@ export function ChatContext({ triggerClassName, hidden, onError }: Props) {
           triggerClassName={triggerClassName}
           value={pendingName ?? branches.data.current ?? "No branch"}
         />
+      )}
+      {folder && branches.error && !branches.data && (
+        <p
+          className="min-w-0 truncate px-2 text-sm text-muted-foreground"
+          role="status"
+          title={describe(branches.error)}
+        >
+          {describe(branches.error)}
+        </p>
       )}
     </div>
   )

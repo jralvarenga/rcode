@@ -4,7 +4,7 @@ use std::{
     io::{Read, Write},
     process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
     sync::{
-        Mutex, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -120,21 +120,54 @@ pub fn spawn(mut command: Command) -> std::io::Result<Live> {
     })
 }
 
-/// Each reader sends chunks independently. Dropping the receiver bounds waiting
-/// even when an escaped descendant keeps a pipe open.
+#[cfg(unix)]
+trait Pipe: Read + Send + std::os::fd::AsRawFd + 'static {}
+#[cfg(unix)]
+impl<T: Read + Send + std::os::fd::AsRawFd + 'static> Pipe for T {}
+#[cfg(not(unix))]
+trait Pipe: Read + Send + 'static {}
+#[cfg(not(unix))]
+impl<T: Read + Send + 'static> Pipe for T {}
+
+/// Waits until there is something to read, or returns `false` once `done`.
+#[cfg(unix)]
+fn wait_readable(reader: &impl Pipe, done: &AtomicBool) -> bool {
+    let mut poll = libc::pollfd {
+        fd: reader.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    while !done.load(Ordering::SeqCst) {
+        // SAFETY: `poll` is one valid pollfd whose descriptor `reader` owns.
+        if unsafe { libc::poll(&mut poll, 1, 250) } > 0 {
+            return true;
+        }
+    }
+    false
+}
+#[cfg(not(unix))]
+fn wait_readable(_: &impl Pipe, _: &AtomicBool) -> bool {
+    true
+}
+
+/// Each reader sends chunks independently. It ends with the pipe, or when `done`
+/// if an escaped descendant keeps the pipe open.
 fn drain(
-    mut reader: impl Read + Send + 'static,
+    mut reader: impl Pipe,
     stdout: bool,
     sender: mpsc::SyncSender<(bool, Vec<u8>)>,
-) {
+    done: Arc<AtomicBool>,
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut buf = [0; 8192];
-        while let Ok(size) = reader.read(&mut buf) {
+        while wait_readable(&reader, &done)
+            && let Ok(size) = reader.read(&mut buf)
+        {
             if size == 0 || sender.send((stdout, buf[..size].to_vec())).is_err() {
                 break;
             }
         }
-    });
+    })
 }
 
 /// The callback can finish an interactive exchange early. All other commands
@@ -165,8 +198,11 @@ pub fn run(
     drop(active);
     let started = Instant::now();
     let (sender, receiver) = mpsc::sync_channel(32);
-    drain(child.stdout.take().unwrap(), true, sender.clone());
-    drain(child.stderr.take().unwrap(), false, sender);
+    let done = Arc::new(AtomicBool::new(false));
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    drain(stdout, true, sender.clone(), done.clone());
+    drain(stderr, false, sender, done.clone());
     let mut stdin = child.stdin.take();
     if let Some(input) = input {
         let _ = stdin.as_mut().unwrap().write_all(input.as_bytes());
@@ -223,6 +259,7 @@ pub fn run(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
+    done.store(true, Ordering::SeqCst);
     Some(capture)
 }
 
@@ -283,6 +320,17 @@ mod tests {
         .unwrap();
         assert!(result.success());
         assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reader_ends_even_if_its_pipe_stays_open() {
+        let (reader, _held_open) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let done = Arc::new(AtomicBool::new(false));
+        let thread = drain(reader, true, sender, done.clone());
+        done.store(true, Ordering::SeqCst);
+        thread.join().unwrap();
     }
 
     #[cfg(unix)]

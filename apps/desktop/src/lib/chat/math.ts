@@ -5,7 +5,7 @@
  * follows, which leaves prices and shell variables alone.
  */
 const TOKENS =
-  /(?<fence>^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?<ticks>`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t>]*\k<ticks>[`~]*[ \t]*(?=\n|(?![\s\S]))|(?![\s\S])))|(?<code>(?<quote>`+)(?!`)[\s\S]*?[^`]\k<quote>(?!`)|`+[^`\n]*$)|(?<escaped>\\[\\$`])|\\\[(?<display>[\s\S]+?)\\\]|\\\((?<inline>(?:(?!\n[ \t]*\n)[\s\S])+?)\\\)|\$\$(?<dollars>[\s\S]+?)\$\$|(?<![\w$])\$(?![\s$])(?<dollar>(?:\\.|[^$\n\\`])+?)(?<!\s)\$(?![\w$])|(?<open>\\\[|\\\(|\$\$)|(?<maybe>(?<![\w$])\$(?![\s\d$])[^\n$`]{0,80}$|[\\$]$)/gm
+  /(?<fence>^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?<ticks>`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t>]*\k<ticks>[`~]*[ \t]*(?=\n|(?![\s\S]))|(?![\s\S])))|(?<code>(?<quote>`+)(?!`)[\s\S]*?[^`]\k<quote>(?!`))|(?<unclosed>`+[^`\n]*(?![\s\S]))|(?<escaped>\\[\\$`])|\\\[(?<display>[\s\S]+?)\\\]|\\\((?<inline>(?:(?!\n[ \t]*\n)[\s\S])+?)\\\)|\$\$(?<dollars>[\s\S]+?)\$\$|(?<![\w$])\$(?![\s$])(?<dollar>(?:\\.|[^$\n\\`])+?)(?<!\s)\$(?![\w$])|(?<open>\\\[|\\\(|\$\$)|(?<maybe>(?<![\w$])\$(?![\s\d$])[^\n$`]{0,80}$|[\\$]$)/gm
 
 /** What a line starts with inside a quote or a list. */
 const CONTAINER = /^(?:[ \t]|>)*(?:(?:[-*+]|\d+[.)])[ \t]+)?/
@@ -18,9 +18,19 @@ const CONTAINER = /^(?:[ \t]|>)*(?:(?:[-*+]|\d+[.)])[ \t]+)?/
 export function prepareMath(markdown: string, isStreaming: boolean): string {
   let result = ""
   let position = 0
-  for (const match of markdown.matchAll(TOKENS)) {
+  const pattern = new RegExp(TOKENS)
+  for (
+    let match = pattern.exec(markdown);
+    match;
+    match = pattern.exec(markdown)
+  ) {
     const { index } = match
     const [token] = match
+    // Code that is still being written. In a finished text it's a stray mark.
+    if (match.groups?.unclosed && !isStreaming) {
+      pattern.lastIndex = index + token.lastIndexOf("`") + 1
+      continue
+    }
     // Part of a formula that was moved to its own lines.
     if (index < position) continue
     const { display, inline, dollars, dollar, open, maybe } = match.groups ?? {}
@@ -48,9 +58,12 @@ export function prepareMath(markdown: string, isStreaming: boolean): string {
         continue
       }
       const prefix = container.replace(/[^>\s]/g, " ")
+      // Only the marks of the quotes it's in: a formula can start with a `>`.
+      const depth = container.split(">").length - 1
+      const marks = new RegExp(`^(?:[ \\t]*>){0,${depth}}`)
       const lines = (display ?? dollars ?? "")
         .split("\n")
-        .map((line) => line.replace(/^[ \t>]+/, "").trimEnd())
+        .map((line, row) => (row ? line.replace(marks, "") : line).trim())
         .filter(Boolean)
       if (!startsLine) result = `${result.trimEnd()}\n${prefix}\n${prefix}`
       result += ["$$", ...lines, "$$"].join(`\n${prefix}`)

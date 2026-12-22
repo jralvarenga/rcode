@@ -45,10 +45,14 @@ export function ActivityBlock({
   parts,
   allParts,
   startedAt,
-  isActive,
+  isActive: isLatest,
   isBlocked,
   folder,
 }: Props) {
+  // A tool can go on in the background while the agent writes.
+  const isActive =
+    isLatest ||
+    parts.some((part) => part.type === "tool" && part.tool.status === "running")
   const [open, setOpen] = useState<boolean>()
   const lastEnd = Math.max(...parts.map(({ endedAt }) => endedAt ?? 0))
   const endedAt = isActive ? undefined : lastEnd || startedAt

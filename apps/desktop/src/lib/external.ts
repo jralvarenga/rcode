@@ -7,7 +7,10 @@ import { openUrl } from "@tauri-apps/plugin-opener"
  */
 export async function openExternal(url: string): Promise<void> {
   if (isTauri()) {
-    await openUrl(url)
+    await openUrl(url).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error(`Couldn’t open the browser. ${reason}`.trim())
+    })
     return
   }
 

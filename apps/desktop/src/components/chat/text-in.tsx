@@ -30,6 +30,8 @@ export function TextIn({ children: text }: Props) {
     .filter(Boolean)
     .map((word) => (byLetter ? Array.from(word) : [word]))
   const count = words.reduce((sum, word) => sum + word.length, 0)
+  const tail = words.at(-1)
+  const lastLetter = count - 1 - (tail?.[0]?.trim() ? 0 : (tail?.length ?? 0))
   let index = 0
 
   return (
@@ -55,7 +57,7 @@ export function TextIn({ children: text }: Props) {
                     )}
                     key={position}
                     onAnimationEnd={
-                      position === count - 1
+                      position === lastLetter
                         ? () => setSettled(text)
                         : undefined
                     }

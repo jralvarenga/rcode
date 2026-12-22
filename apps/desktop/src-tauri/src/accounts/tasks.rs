@@ -178,10 +178,9 @@ fn execute(
         publish(app, &task);
     });
     show(&mut task, &transcript);
-    let result = outcome(&task, capture.as_ref(), env);
     if cancel.load(Ordering::SeqCst) {
         task.status = Status::Cancelled;
-    } else if let Err(message) = result {
+    } else if let Err(message) = outcome(&task, capture.as_ref(), env) {
         task.status = Status::Failed;
         task.message = Some(message);
     } else {
@@ -231,9 +230,15 @@ fn outcome(task: &AccountTask, capture: Option<&Capture>, env: &Environment) -> 
         return Err("The command failed. Check its output, then try again.".into());
     }
     match task.kind {
-        Kind::SignIn if status::read(task.id, env).auth == Auth::SignedOut => Err(format!(
-            "Sign-in ended, but {binary} still says you're signed out. Try again."
-        )),
+        Kind::SignIn => match status::read(task.id, env).auth {
+            Auth::SignedIn => Ok(()),
+            Auth::SignedOut => Err(format!(
+                "Sign-in ended, but {binary} still says you're signed out. Try again."
+            )),
+            Auth::Unknown => Err(format!(
+                "Sign-in ended, but {binary} didn't say who is signed in. Check again in a moment."
+            )),
+        },
         Kind::Install if environment::get(true).resolve(binary).is_none() => Err(format!(
             "The installer finished, but rcode can't find {binary}. Check it in a new terminal, then refresh."
         )),

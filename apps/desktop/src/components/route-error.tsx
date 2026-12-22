@@ -1,7 +1,7 @@
 import { Button } from "@repo/ui/components/button"
 import type { ErrorComponentProps } from "@tanstack/react-router"
 
-/** Shown when a page crashes; the rest of the window keeps working. */
+/** Shown in place of a page that crashes, or of the window if its layout does. */
 export function RouteError({ reset }: ErrorComponentProps) {
   return (
     <div
@@ -10,7 +10,7 @@ export function RouteError({ reset }: ErrorComponentProps) {
     >
       <h1 className="text-xl font-medium">This page stopped working</h1>
       <p className="text-muted-foreground">
-        Try it again, or go somewhere else from the sidebar.
+        Try it again. If that doesn’t help, restart rcode.
       </p>
       <Button className="mt-4" onClick={reset} size="sm" variant="outline">
         Try again

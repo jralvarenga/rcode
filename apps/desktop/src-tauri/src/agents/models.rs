@@ -7,7 +7,11 @@ use super::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
+use std::{
+    path::Path,
+    sync::atomic::AtomicBool,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -263,6 +267,8 @@ fn without_effort(label: &str, id: &str) -> Option<String> {
         "medium" => &["(Medium)", "Medium"],
         "high" => &["(High)", "High"],
         "max" => &["(Max)", "Max"],
+        "ultra" => &["(Ultra)", "Ultra"],
+        "persistent" => &["(Persistent)", "Persistent"],
         _ => &[],
     };
     let padded = format!(" {label} ");
@@ -381,14 +387,26 @@ fn read(id: ProviderId, env: &Environment, cli: &Cli) -> Vec<Model> {
             }
         }
         ProviderId::Antigravity => listed(env, &cli.path),
-        // Gemini CLI only names its models once a session is open. The empty
-        // temporary folder keeps it from scanning the user's files.
-        ProviderId::Gemini => ask(Some((
-            "session/new",
-            json!({"cwd": std::env::temp_dir(), "mcpServers": []}),
-        )))
-        .map(|value| parse_acp(&value["models"]))
-        .unwrap_or_default(),
+        // Gemini CLI only names its models once a session is open. An empty
+        // folder keeps it from scanning any files.
+        ProviderId::Gemini => {
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let folder = std::env::temp_dir().join(format!("rcode-models-{nonce}"));
+            if std::fs::create_dir(&folder).is_err() {
+                return Vec::new();
+            }
+            let models = ask(Some((
+                "session/new",
+                json!({"cwd": folder, "mcpServers": []}),
+            )))
+            .map(|value| parse_acp(&value["models"]))
+            .unwrap_or_default();
+            let _ = std::fs::remove_dir_all(folder);
+            models
+        }
     }
 }
 
@@ -483,6 +501,15 @@ mod tests {
         );
         assert_eq!(grok.len(), 2);
         assert!(grok[0].is_default && !grok[1].is_default);
+    }
+
+    #[test]
+    fn keeps_every_effort_out_of_the_name() {
+        let models = parse_list(
+            "gpt-9-low - GPT 9 Low\ngpt-9-ultra - GPT 9 Ultra\ngpt-9-persistent - GPT 9 Persistent\n",
+        );
+        assert_eq!(models[0].name, "GPT 9");
+        assert_eq!(models[0].default_effort, None);
     }
 
     #[test]

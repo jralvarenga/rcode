@@ -45,6 +45,8 @@ export function useSmoothText({ text, isLive, fromStart }: Options): {
     return () => clearTimeout(timer)
   }, [isActive])
 
+  // Runs until everything is on screen: text can still arrive before the last
+  // step is drawn.
   useEffect(() => {
     if (!isBehind) return
     if (prefersReducedMotion()) {
@@ -65,7 +67,6 @@ export function useSmoothText({ text, isLive, fromStart }: Options): {
         position.current += Math.min(rest, Math.max(3, rest * share))
         const end = wordEnd(target.current, Math.floor(position.current))
         setShown((current) => Math.max(current, end))
-        if (end >= length) return
       }
       frame = requestAnimationFrame(step)
     }

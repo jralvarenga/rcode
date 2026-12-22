@@ -1,9 +1,13 @@
 import { useQueries } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 
-import { agentStatusOptions } from "@/hooks/agents/use-agent-status"
+import {
+  agentStatusOptions,
+  STATUS_FRESH_FOR_MS,
+} from "@/hooks/agents/use-agent-status"
 import { fetchAgentModels } from "@/lib/agents/connection"
 import { agentProviders } from "@/lib/agents/providers"
+import type { AgentStatus } from "@/models/agents/connection"
 import type { AgentId, ChatModel } from "@/models/chat"
 
 const FRESH_FOR_MS = 10 * 60_000
@@ -29,8 +33,10 @@ export function useAgentModels(): AgentModels[] {
     queries: agentProviders.map(({ id }) => ({
       ...agentStatusOptions(id),
       enabled,
-      // Settings keeps the status live. Here it only decides what to list.
-      staleTime: FRESH_FOR_MS,
+      // A connected provider rarely changes. The others are read again soon,
+      // to notice a sign-in or an install finished in a terminal.
+      staleTime: ({ state }: { state: { data?: AgentStatus } }) =>
+        state.data?.auth === "signedIn" ? FRESH_FOR_MS : STATUS_FRESH_FOR_MS,
     })),
   })
   const results = useQueries({

@@ -39,11 +39,12 @@ export function GithubAvatar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [tooltipOpen, setTooltipOpen] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
-  const { data, isPending } = useHostStatus("github")
+  const { data, isPending, error: statusError } = useHostStatus("github")
   const switching = useSwitchAccount("github")
   const accounts = data?.accounts ?? []
   const activeUser = accounts.find(({ active }) => active) ?? null
-  const error = linkError ?? switching.error?.message
+  const error =
+    linkError ?? switching.error?.message ?? statusError?.message ?? null
   const label = activeUser
     ? `@${activeUser.login}`
     : "GitHub account and appearance"
@@ -56,6 +57,7 @@ export function GithubAvatar() {
         if (open) {
           setTooltipOpen(false)
           setLinkError(null)
+          if (switching.isError) switching.reset()
         }
       }}
     >
@@ -125,7 +127,7 @@ export function GithubAvatar() {
               </>
             ) : null}
           </>
-        ) : (
+        ) : statusError ? null : (
           <SignedOutSection />
         )}
         {error ? (

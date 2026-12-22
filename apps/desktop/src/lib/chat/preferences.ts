@@ -24,10 +24,12 @@ export const usePreferences = create<Preferences>()(
       chooseFolder: (folder) =>
         set(({ folders }) => ({
           folder,
-          folders:
-            folder && !folders.includes(folder)
-              ? [folder, ...folders].slice(0, MAX_FOLDERS)
-              : folders,
+          folders: folder
+            ? [folder, ...folders.filter((other) => other !== folder)].slice(
+                0,
+                MAX_FOLDERS
+              )
+            : folders,
         })),
       setAccess: (access) => set({ access }),
     }),

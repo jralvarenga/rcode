@@ -94,4 +94,14 @@ describe("prepareMath", () => {
   test("shows everything once the text is complete", () => {
     expect(done("Then \\[ x")).toBe("Then \\[ x")
   })
+
+  test("reads math after a stray backtick once the text is complete", () => {
+    expect(done("literal ` then $x$")).toBe("literal ` then $$x$$")
+    expect(streaming("literal `a $x$")).toBe("literal `a $x$")
+  })
+
+  test("keeps a greater-than sign that starts a line", () => {
+    expect(done("\\[x\n> 0\\]")).toBe("$$\nx\n> 0\n$$")
+    expect(done("> \\[x\n> > 0\\]")).toBe("> $$\n> x\n> > 0\n> $$")
+  })
 })

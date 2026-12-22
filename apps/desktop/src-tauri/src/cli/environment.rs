@@ -27,19 +27,34 @@ pub struct Environment {
 /// How long a failed shell read is reused before trying again.
 const RETRY_FAILED_SHELL: Duration = Duration::from_secs(60);
 
+/// Refreshes asked for this close together share one read.
+const SAME_REFRESH: Duration = Duration::from_millis(100);
+
+/// The last read, with the moment it started.
 static CACHE: OnceLock<Mutex<Option<(Instant, Environment)>>> = OnceLock::new();
+static CAPTURING: Mutex<()> = Mutex::new(());
 
 pub fn get(refresh: bool) -> Environment {
     let requested = Instant::now();
-    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap();
-    if let Some((captured, env)) = &*cache
-        && (!refresh || *captured >= requested)
-        && (!env.shell_failed || captured.elapsed() < RETRY_FAILED_SHELL)
-    {
-        return env.clone();
+    let cache = CACHE.get_or_init(Default::default);
+    let cached = || {
+        let cache = cache.lock().unwrap();
+        let (started, env) = cache.as_ref()?;
+        let is_fresh = !refresh || *started + SAME_REFRESH >= requested;
+        let is_usable = !env.shell_failed || started.elapsed() < RETRY_FAILED_SHELL;
+        (is_fresh && is_usable).then(|| env.clone())
+    };
+    if let Some(env) = cached() {
+        return env;
     }
+    // Only those who need a new read wait for it. The rest use the last one.
+    let _capturing = CAPTURING.lock().unwrap();
+    if let Some(env) = cached() {
+        return env;
+    }
+    let started = Instant::now();
     let env = Environment::capture();
-    *cache = Some((Instant::now(), env.clone()));
+    *cache.lock().unwrap() = Some((started, env.clone()));
     env
 }
 

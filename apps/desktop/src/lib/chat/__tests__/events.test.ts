@@ -83,4 +83,16 @@ describe("applyEvents", () => {
     expect(chat.requests).toEqual([])
     expect(part?.type === "tool" && part.tool.status).toBe("failed")
   })
+
+  test("a notice ends the thought before it", () => {
+    const chat = applyEvents(
+      running(),
+      [
+        { type: "thinking", id: "a", delta: "Hm" },
+        { type: "notice", message: "Compacted" },
+      ],
+      5
+    )
+    expect(chat.turns[0]?.parts[0]?.endedAt).toBe(5)
+  })
 })

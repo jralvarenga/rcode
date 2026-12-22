@@ -17,7 +17,7 @@ interface Props {
   account: HostAccount
   /** Whether there are other accounts the CLI could use instead. */
   canSwitch: boolean
-  /** Whether the host is signing in, which would collide with a change. */
+  /** Whether the host is signing in or changing another account. */
   isBusy: boolean
   onSignIn: () => void
 }

@@ -170,6 +170,8 @@ impl Host {
             process::spawn(command).map_err(|error| format!("The CLI couldn't start. {error}"))?;
         self.process_id += 1;
         let errors = Arc::new(Mutex::new(String::new()));
+        // Closes when the last error was read.
+        let (reading_errors, errors_read) = mpsc::channel::<()>();
         if let Some(stdout) = process.stdout.take() {
             let (sender, process) = (self.sender.clone(), self.process_id);
             thread::spawn(move || {
@@ -184,12 +186,15 @@ impl Host {
                     }
                     line.clear();
                 }
+                // Its last words say why. A descendant can hold them back.
+                let _ = errors_read.recv_timeout(Duration::from_millis(500));
                 let _ = sender.send(Input::Exited { process });
             });
         }
         if let Some(stderr) = process.stderr.take() {
             let errors = errors.clone();
             thread::spawn(move || {
+                let _reading_errors = reading_errors;
                 let mut reader = BufReader::new(stderr);
                 let mut line = Vec::new();
                 while matches!(reader.read_until(b'\n', &mut line), Ok(size) if size > 0) {
@@ -377,7 +382,7 @@ mod tests {
             r#"read a; read b
             if [ "$1" = new ]; then
               echo '{"type":"system","subtype":"init","session_id":"s1"}'
-              echo 'it broke' >&2; sleep 0.1; exit 1
+              exec >&-; sleep 0.1; echo 'it broke' >&2; exit 1
             fi
             echo "{\"type\":\"result\",\"is_error\":true,\"result\":\"resumed $1\"}"; read c"#,
         );

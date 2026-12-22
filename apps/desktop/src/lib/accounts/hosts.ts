@@ -63,5 +63,5 @@ export const codeHosts: readonly CodeHost[] = [
 
 /** An account's main label: its name, else its login, else where it lives. */
 export function accountTitle({ name, login, hostname }: HostAccount): string {
-  return name ?? login ?? hostname
+  return name || login || hostname
 }

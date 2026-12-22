@@ -17,7 +17,7 @@ export function useKeepFocus(
     const element = ref.current
     const focused = document.activeElement
     if (element && focused !== element && focused?.contains(element)) {
-      element.focus()
+      element.focus({ preventScroll: true })
     }
   }, [ref, step])
 }

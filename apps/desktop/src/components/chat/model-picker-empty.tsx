@@ -39,8 +39,15 @@ export function ModelPickerEmpty({ agents, isFiltered }: Props) {
   )
 }
 
+const listFormat = new Intl.ListFormat("en")
+
 function describeEmpty(agents: AgentModels[]): string {
   const [agent, ...others] = agents
+  const failed = agents.filter(({ state }) => state === "failed")
+  if (others.length > 0 && failed.length > 0) {
+    const names = failed.map(({ id }) => agentNames[id])
+    return `rcode couldn’t read the models of ${listFormat.format(names)}.`
+  }
   if (!agent || others.length > 0) {
     return "Connect a provider to choose from its models."
   }

@@ -74,6 +74,10 @@ export const ToolRow = memo(function ToolRow({
 
   const line = (
     <TraceLine
+      className={cn(
+        !hasDetails &&
+          "in-[a,button]:cursor-default in-[a:hover,button:hover]:text-muted-foreground"
+      )}
       status={
         isRunning ? "running" : tool.status === "failed" ? "error" : undefined
       }
@@ -99,14 +103,21 @@ export const ToolRow = memo(function ToolRow({
       <LineCount {...countLines([tool])} />
     </TraceLine>
   )
-  if (!hasDetails) return line
-
   return (
     <TraceCollapsible
       onOpenChange={setOpen}
-      open={open ?? (isLongCommand && Boolean(output))}
+      open={hasDetails && (open ?? (isLongCommand && Boolean(output)))}
     >
-      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+      {/* The same elements with and without details, or the line would come in
+          again when its first output arrives. */}
+      <TraceCollapsibleTrigger
+        className={cn(
+          !hasDetails && "cursor-default *:data-[slot=trace-icon]:hidden"
+        )}
+        disabled={!hasDetails}
+      >
+        {line}
+      </TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="flex flex-col gap-2">
         {nested.length > 0 && (
           <Trace>
