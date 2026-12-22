@@ -330,6 +330,19 @@ export function sendPrompt(
   start(chatId, prompt)
 }
 
+/** Continues a stopped turn with the choices currently in the composer. */
+export function resumeWork(chatId: string, choice: SessionChoice): void {
+  const chat = getChat(chatId)
+  if (chat?.turns.at(-1)?.status !== "interrupted") return
+
+  sendPrompt(chatId, chat.folder, {
+    ...choice,
+    id: crypto.randomUUID(),
+    text: "Resume work from where you left off.",
+    attachments: [],
+  })
+}
+
 function start(chatId: string, prompt: Prompt): void {
   const now = Date.now()
   undelivered.add(prompt.id)
@@ -348,9 +361,10 @@ function start(chatId: string, prompt: Prompt): void {
   }))
   deliver(chatId, prompt)
     .catch((error: unknown) => {
+      const last = getChat(chatId)?.turns.at(-1)
+      if (last?.id !== prompt.id || last.status !== "running") return
       // The next try starts from a new session.
       forgetAgent(chatId)
-      if (getChat(chatId)?.turns.at(-1)?.id !== prompt.id) return
       const message = error instanceof Error ? error.message : String(error)
       update(chatId, (chat) => endTurn(chat, "failed", message, Date.now()))
       markUnread(chatId)

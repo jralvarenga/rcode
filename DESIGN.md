@@ -131,6 +131,7 @@ Installed today:
 - What was there when a chat opened doesn't animate ([arrival-context.tsx](apps/desktop/src/contexts/chat/arrival-context.tsx)). Reduced motion shows everything at once.
 - **Requests** ([tray](apps/desktop/src/components/chat/tray)): permissions, questions and queued follow-ups rise above the composer, where they are always in view. By default a follow-up steers: it shows here only until the agent has stopped. With Queue chosen in Settings → General it waits its turn, and **Steer** stops the agent and sends it now; one for another model shows which. A permission shows the exact command or diff.
 - **Failure:** the reason in plain text with **Try again**, and a way to Settings when it's about the CLI.
+- **Stopped:** a **Resume work** pill with a play icon sits above the composer. It sends a continuation using the selected model, reasoning effort, and access settings, and keeps the unsent draft in place.
 - **Code and tables** have one hairline frame. Diffs use `success` and `destructive` tints with `+` and `−` signs.
 - **Sidebar:** the work in a chat shows left of its title, and its pull request and unread dot on the right (see [Sidebar](#sidebar)).
 

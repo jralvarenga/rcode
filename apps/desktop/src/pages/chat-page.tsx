@@ -1,5 +1,7 @@
+import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
 import { useNavigate } from "@tanstack/react-router"
+import { Play } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { AccessPicker } from "@/components/chat/access-picker"
@@ -25,7 +27,13 @@ import {
 import { prefersReducedMotion, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
-import { sendPrompt, stop, useChatStore, warmUp } from "@/lib/chat/store"
+import {
+  resumeWork,
+  sendPrompt,
+  stop,
+  useChatStore,
+  warmUp,
+} from "@/lib/chat/store"
 import type { Access } from "@/models/chat"
 
 const triggerClass = "h-7 min-w-0 gap-1 px-2 font-normal text-muted-foreground"
@@ -69,7 +77,8 @@ export function ChatPage({ chatId }: Props) {
   const originRef = useRef<number>(undefined)
   const { isDragging, ...dropEvents } = useFileDrop(addFiles)
   const docked = Boolean(chat)
-  const isBusy = chat?.turns.at(-1)?.status === "running"
+  const status = chat?.turns.at(-1)?.status
+  const isBusy = status === "running"
   const hasDraft = isWriting && isWritten(draft)
 
   // Starting the agent takes about as long as writing a message, so by the
@@ -119,6 +128,14 @@ export function ChatPage({ chatId }: Props) {
     }
   }
 
+  /** Sends a continuation while leaving the draft in the composer. */
+  function resume(): void {
+    if (!model) return
+    preferences.rememberModel(model, effort)
+    resumeWork(chatId, { model, effort, access })
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
   // The first send moves the composer to the bottom. It is the same element,
   // so it can start from where it was and stay usable on the way.
   useLayoutEffect(() => {
@@ -157,6 +174,21 @@ export function ChatPage({ chatId }: Props) {
       >
         <ChatGreeting hidden={docked} />
         {chat && <ChatTray chat={chat} />}
+        {status === "interrupted" && (
+          <div className="pb-2">
+            <Button
+              className="rounded-full"
+              disabled={!model}
+              onClick={resume}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <Play aria-hidden="true" />
+              Resume work
+            </Button>
+          </div>
+        )}
         <PromptComposer
           agents={agents}
           attachments={draft?.attachments ?? []}
