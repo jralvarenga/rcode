@@ -67,9 +67,9 @@ export function AccessPicker({ value, agent, className, onChange }: Props) {
           />
         }
       >
-        <Icon aria-hidden="true" className="size-3.5" />
+        <Icon aria-hidden="true" className="size-3" />
         {label}
-        <ChevronDown className="size-3" />
+        <ChevronDown className="size-2.5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72" side="top">
         <DropdownMenuRadioGroup

@@ -36,7 +36,8 @@ import {
 } from "@/lib/chat/store"
 import type { Access } from "@/models/chat"
 
-const triggerClass = "h-7 min-w-0 gap-1 px-2 font-normal text-muted-foreground"
+const triggerClass =
+  "h-6 min-w-0 gap-1 px-2 text-xs font-normal text-muted-foreground"
 
 interface Props {
   chatId: string
