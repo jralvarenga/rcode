@@ -46,9 +46,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "general",
         title: "General",
-        description: "Startup, notifications and updates.",
+        description: "How rcode behaves in every chat.",
         icon: Settings2,
-        keywords: "startup notifications updates",
+        keywords:
+          "steer steering queue follow-up followup message wait interrupt chat",
       },
       {
         id: "accounts",
@@ -98,9 +99,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "models",
         title: "Models",
-        description: "Default model and reasoning effort for each agent.",
+        description:
+          "Choose the model and reasoning effort for every new chat.",
         icon: Cpu,
-        keywords: "default reasoning effort",
+        keywords: "default reasoning effort new chat",
       },
       {
         id: "skills",

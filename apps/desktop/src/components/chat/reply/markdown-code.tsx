@@ -17,23 +17,23 @@ import {
 import { type ExtraProps, useIsCodeFenceIncomplete } from "streamdown"
 
 import { PieceIn } from "@/components/chat/piece-in"
+import { FileLink } from "@/components/chat/reply/file-link"
+import { useMentionedFile } from "@/hooks/chat/use-mentioned-file"
 import { useHighlightedCode } from "@/hooks/use-highlighted-code"
+import { type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
 
 /** Renders inline code, and fenced code as a block with its language. */
 export function MarkdownCode({
-  node: _node,
+  node,
   className,
   children,
   ...props
 }: ComponentProps<"code"> & ExtraProps) {
   if (!("data-block" in props)) {
     return (
-      <code
-        {...animationOf(children)}
-        className="inline-block max-w-full rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.875em] wrap-anywhere **:data-sd-animate:animate-none!"
-      >
+      <InlineCode text={textOf(node as MarkdownNode | undefined)}>
         {children}
-      </code>
+      </InlineCode>
     )
   }
   return (
@@ -41,6 +41,25 @@ export function MarkdownCode({
       code={typeof children === "string" ? children : ""}
       language={/language-(\S+)/.exec(className ?? "")?.[1] ?? ""}
     />
+  )
+}
+
+interface InlineCodeProps {
+  text: string
+  children: ReactNode
+}
+
+/** Agents name files as code more often than they link to them. */
+function InlineCode({ text, children }: InlineCodeProps) {
+  const file = useMentionedFile(text)
+  if (file) return <FileLink line={file.line} path={file.path} />
+  return (
+    <code
+      {...animationOf(children)}
+      className="inline-block max-w-full rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.875em] wrap-anywhere **:data-sd-animate:animate-none!"
+    >
+      {children}
+    </code>
   )
 }
 

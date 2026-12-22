@@ -76,6 +76,7 @@
   --color-nav-projects: var(--nav-projects);
   --color-nav-new-chat: var(--nav-new-chat);
   --color-usage: var(--usage);
+  --color-link: var(--link);
   --color-warning: var(--warning);
   --color-success: var(--success);
   --color-working: var(--working);
@@ -161,6 +162,7 @@
   --sidebar-border: oklch(0.145 0 0 / 10%);
   --sidebar-ring: oklch(0.708 0 0);
   --usage: oklch(0.55 0.16 250);
+  --link: oklch(0.5 0.17 250);
   --warning: oklch(0.55 0.13 65);
   --success: oklch(0.52 0.13 155);
   --working: oklch(0.68 0.15 85);
@@ -217,6 +219,7 @@
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
   --usage: oklch(0.72 0.15 245);
+  --link: oklch(0.74 0.16 245);
   --warning: oklch(0.78 0.15 70);
   --success: oklch(0.76 0.15 155);
   --working: oklch(0.86 0.17 92);

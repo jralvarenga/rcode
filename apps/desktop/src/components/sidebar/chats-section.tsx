@@ -38,6 +38,7 @@ export function ChatsSection({ active, archived }: Props) {
               </p>
             </SidebarRow>
           }
+          key={view}
           limit={LIMIT}
         />
       </SidebarMenu>

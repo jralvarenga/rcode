@@ -68,7 +68,7 @@ export function ProjectsSection({ active, archived }: Props) {
             </SidebarRow>
           )}
           {projects.map((project) => (
-            <ProjectItem key={project.id} project={project} />
+            <ProjectItem key={`${view}:${project.id}`} project={project} />
           ))}
         </AnimatePresence>
       </SidebarMenu>

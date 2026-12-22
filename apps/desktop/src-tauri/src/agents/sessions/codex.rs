@@ -1,12 +1,13 @@
 //! Codex over its own `app-server` protocol.
 use super::{
     adapter::{Adapter, Output},
-    diff::FileDiff,
+    diff::{Change, FileDiff},
     event::{
         Access, Answer, Event, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
         Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
-    text::{clean, count, string},
+    risk::Guard,
+    text::{clean, count, string, with_input},
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -17,12 +18,17 @@ const OPEN_THREAD: u64 = 2;
 enum Request {
     Approval,
     Permissions(Value),
+    /// A tool of an MCP server.
+    Tool,
     Questions,
 }
 
 pub struct Codex {
     /// Where it may work. It starts in the first.
     folders: Vec<String>,
+    guard: Guard,
+    /// What the turn that is running may do.
+    access: Access,
     thread: Option<String>,
     resume: bool,
     open: bool,
@@ -43,6 +49,8 @@ pub struct Codex {
 impl Codex {
     pub fn new(folders: Vec<String>, resume: Option<String>) -> Self {
         Self {
+            guard: Guard::new(&folders),
+            access: Access::default(),
             folders,
             resume: resume.is_some(),
             thread: resume,
@@ -77,8 +85,10 @@ impl Codex {
         let (approval, sandbox) = match turn.settings.access {
             Access::Ask => ("on-request", "readOnly"),
             Access::Edits => ("on-request", "workspaceWrite"),
-            Access::Full => ("never", "dangerFullAccess"),
+            // It asks about everything, and rcode only passes on what is risky.
+            Access::Full => ("untrusted", "dangerFullAccess"),
         };
+        self.access = turn.settings.access;
         let mut params = json!({
             "threadId": self.thread,
             "input": input,
@@ -175,6 +185,7 @@ impl Codex {
             diffs: Vec::new(),
             can_always_allow: false,
         };
+        let mut risk = None;
         let request = match method {
             "item/commandExecution/requestApproval" => {
                 permission.kind = ToolKind::Command;
@@ -188,6 +199,16 @@ impl Codex {
                     permission.subject =
                         [host, permission.subject].join("\n").trim_end().to_owned();
                 }
+                risk = params["command"]
+                    .as_str()
+                    .filter(|command| !command.trim().is_empty())
+                    .map_or_else(
+                        || {
+                            (permission.kind == ToolKind::Command)
+                                .then_some("rcode can't tell what this command does.")
+                        },
+                        |command| self.guard.command(command, params["cwd"].as_str()),
+                    );
                 permission.can_always_allow =
                     params["availableDecisions"]
                         .as_array()
@@ -205,6 +226,13 @@ impl Codex {
                     .unwrap_or_default();
                 permission.subject = paths(&permission.diffs);
                 permission.can_always_allow = true;
+                risk = permission.diffs.iter().find_map(|diff| match diff.change {
+                    Change::Deleted => self.guard.delete(&diff.path),
+                    _ => self.guard.write(&diff.path),
+                });
+                if permission.diffs.is_empty() {
+                    risk = Some("rcode can't tell which files this changes.");
+                }
                 Request::Approval
             }
             "item/permissions/requestApproval" => {
@@ -214,6 +242,17 @@ impl Codex {
                     wanted.unwrap_or_default()
                 );
                 Request::Permissions(params["permissions"].clone())
+            }
+            "mcpServer/elicitation/request"
+                if params["_meta"]["codex_approval_kind"] == "mcp_tool_call" =>
+            {
+                let meta = &params["_meta"];
+                let name = string(params, "message")
+                    .or_else(|| string(params, "serverName"))
+                    .unwrap_or_default();
+                risk = self.guard.tool(&name, &meta["tool_params"]);
+                permission.subject = with_input(name, &meta["tool_params"]);
+                Request::Tool
             }
             "item/tool/requestUserInput" => {
                 let questions = params["questions"]
@@ -242,10 +281,53 @@ impl Codex {
                 return;
             }
         };
-        self.requests.insert(id, (message["id"].clone(), request));
+        self.requests
+            .insert(id.clone(), (message["id"].clone(), request));
+        if self.access == Access::Full {
+            let Some(risk) = risk else {
+                self.answer(&id, Answer::Allow, out);
+                return;
+            };
+            permission.reason = Some(risk.to_owned());
+            permission.can_always_allow = false;
+        }
         out.emit(Event::Permission {
             request: permission,
         });
+    }
+
+    /// Answers a request, if it's still open.
+    fn answer(&mut self, id: &str, answer: Answer, out: &mut Output) -> bool {
+        let Some((request_id, request)) = self.requests.remove(id) else {
+            return false;
+        };
+        let result = match (request, answer) {
+            (Request::Approval, Answer::AlwaysAllow) if self.access != Access::Full => {
+                json!({"decision": "acceptForSession"})
+            }
+            (Request::Approval, Answer::Allow | Answer::AlwaysAllow) => {
+                json!({"decision": "accept"})
+            }
+            (Request::Approval, _) => json!({"decision": "decline"}),
+            (Request::Permissions(permissions), Answer::Allow | Answer::AlwaysAllow) => {
+                json!({"permissions": permissions, "scope": "turn"})
+            }
+            (Request::Permissions(_), _) => json!({"permissions": {}, "scope": "turn"}),
+            (Request::Tool, Answer::Allow | Answer::AlwaysAllow) => {
+                json!({"action": "accept", "content": {}})
+            }
+            (Request::Tool, _) => json!({"action": "decline"}),
+            (Request::Questions, Answer::Answers { answers }) => {
+                let answers: HashMap<_, _> = answers
+                    .into_iter()
+                    .map(|(id, answers)| (id, json!({"answers": answers})))
+                    .collect();
+                json!({"answers": answers})
+            }
+            (Request::Questions, _) => json!({"answers": {}}),
+        };
+        out.send(json!({"id": request_id, "result": result}));
+        true
     }
 
     fn item(&mut self, item: &Value, finished: bool, out: &mut Output) {
@@ -287,6 +369,15 @@ impl Codex {
         if let Some(thread) = params["threadId"].as_str()
             && self.thread.as_deref() != Some(thread)
         {
+            // Their edits are asked about here all the same.
+            let item = &params["item"];
+            if method == "item/started"
+                && item["type"] == "fileChange"
+                && let Some(edit) =
+                    string(item, "id").and_then(|id| tool(id, "fileChange", item, false))
+            {
+                self.edits.insert(edit.id, edit.diffs);
+            }
             return;
         }
         let id = || string(params, "itemId").unwrap_or_default();
@@ -405,28 +496,9 @@ impl Adapter for Codex {
     }
 
     fn respond(&mut self, id: &str, answer: Answer, out: &mut Output) {
-        let Some((request_id, request)) = self.requests.remove(id) else {
-            return;
-        };
-        let result = match (request, answer) {
-            (Request::Approval, Answer::Allow) => json!({"decision": "accept"}),
-            (Request::Approval, Answer::AlwaysAllow) => json!({"decision": "acceptForSession"}),
-            (Request::Approval, _) => json!({"decision": "decline"}),
-            (Request::Permissions(permissions), Answer::Allow | Answer::AlwaysAllow) => {
-                json!({"permissions": permissions, "scope": "turn"})
-            }
-            (Request::Permissions(_), _) => json!({"permissions": {}, "scope": "turn"}),
-            (Request::Questions, Answer::Answers { answers }) => {
-                let answers: HashMap<_, _> = answers
-                    .into_iter()
-                    .map(|(id, answers)| (id, json!({"answers": answers})))
-                    .collect();
-                json!({"answers": answers})
-            }
-            (Request::Questions, _) => json!({"answers": {}}),
-        };
-        out.send(json!({"id": request_id, "result": result}));
-        out.emit(Event::RequestClosed { id: id.to_owned() });
+        if self.answer(id, answer, out) {
+            out.emit(Event::RequestClosed { id: id.to_owned() });
+        }
     }
 
     fn needs_restart(&self, _settings: &Settings) -> bool {
