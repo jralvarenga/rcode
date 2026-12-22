@@ -68,7 +68,12 @@ type Timed = {
 export type TextPart = Timed & { type: "text"; text: string }
 export type ThinkingPart = Timed & { type: "thinking"; text: string }
 export type ToolPart = Timed & { type: "tool"; tool: AgentTool }
-export type PlanPart = Timed & { type: "plan"; steps: PlanStep[] }
+export type PlanPart = Timed & {
+  type: "plan"
+  steps: PlanStep[]
+  /** Why the agent made the plan, when it says. */
+  explanation?: string
+}
 export type NoticePart = Timed & { type: "notice"; text: string }
 export type ReplyPart =
   TextPart | ThinkingPart | ToolPart | PlanPart | NoticePart

@@ -75,7 +75,11 @@ export const sessionEventSchema = z.discriminatedUnion("type", [
     id: z.string(),
     delta: z.string(),
   }),
-  z.object({ type: z.literal("plan"), steps: z.array(planStepSchema) }),
+  z.object({
+    type: z.literal("plan"),
+    steps: z.array(planStepSchema),
+    explanation: z.string().optional(),
+  }),
   z.object({ type: z.literal("permission"), request: permissionSchema }),
   z.object({
     type: z.literal("question"),
