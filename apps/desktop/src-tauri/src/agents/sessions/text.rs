@@ -15,10 +15,17 @@ pub fn string(value: &Value, key: &str) -> Option<String> {
 /// Names a tool along with what it is given. One that rcode doesn't know can do
 /// anything, so its name isn't enough to approve it.
 pub fn with_input(subject: String, input: &Value) -> String {
-    match input.as_object() {
-        Some(fields) if !fields.is_empty() => format!("{subject}\n{input:#}"),
-        _ => subject,
+    let is_empty = match input {
+        Value::Null => true,
+        Value::Object(fields) => fields.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::String(text) => text.is_empty(),
+        _ => false,
+    };
+    if is_empty {
+        return subject;
     }
+    format!("{subject}\n{input:#}")
 }
 
 pub fn count(value: &Value) -> u64 {
@@ -36,4 +43,19 @@ pub fn clean(output: &str) -> String {
         .map(strip_ansi)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn shows_any_kind_of_input() {
+        let name = |input| with_input("tool".into(), &input);
+        assert_eq!(name(json!("rm -rf x")), "tool\n\"rm -rf x\"");
+        assert_eq!(name(json!({"a": 1})), "tool\n{\n  \"a\": 1\n}");
+        assert_eq!(name(json!({})), "tool");
+        assert_eq!(name(Value::Null), "tool");
+    }
 }

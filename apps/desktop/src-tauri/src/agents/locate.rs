@@ -23,6 +23,8 @@ pub(super) enum Flavor {
 pub(super) struct Cli {
     pub path: PathBuf,
     pub flavor: Flavor,
+    /// Its version, when finding it already took reading that.
+    pub version: Option<String>,
 }
 
 pub(super) fn locate(id: ProviderId, env: &Environment, cancel: &AtomicBool) -> Option<Cli> {
@@ -31,30 +33,51 @@ pub(super) fn locate(id: ProviderId, env: &Environment, cancel: &AtomicBool) -> 
         return env.resolve(provider.binary).map(|path| Cli {
             path,
             flavor: Flavor::Current,
+            version: None,
         });
     }
 
     // Updating relinks some of these names, so any of them can be the new one.
     let mut seen = HashSet::new();
-    let current = ["grok", "cursor-agent"]
-        .into_iter()
-        .flat_map(|name| env.resolve_all(name))
-        .filter(|path| seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())))
-        .find(|path| is_current(env, path, cancel));
-    current
-        .map(|path| (path, Flavor::Current))
-        .or_else(|| {
-            env.resolve("cursor-agent")
-                .map(|path| (path, Flavor::LegacyAgent))
-        })
-        .or_else(|| env.resolve("grok").map(|path| (path, Flavor::LegacyGrok)))
-        .map(|(path, flavor)| Cli { path, flavor })
-}
-
-fn is_current(env: &Environment, path: &Path, cancel: &AtomicBool) -> bool {
-    run(env, path, &["--version"], cancel)
-        .and_then(|output| version(&output.combined()))
-        .is_some_and(|version| is_unified(&version))
+    let mut others = Vec::new();
+    for (name, legacy) in [
+        ("grok", Flavor::LegacyGrok),
+        ("cursor-agent", Flavor::LegacyAgent),
+    ] {
+        for path in env.resolve_all(name) {
+            let target = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if !seen.insert(target.clone()) {
+                continue;
+            }
+            let version = run(env, &path, &["--version"], cancel)
+                .and_then(|output| version(&output.combined()));
+            let is_grok = target
+                .file_name()
+                .is_some_and(|file| file.to_string_lossy().starts_with("grok"));
+            // One that doesn't say its version isn't proof of an old one.
+            let flavor = match &version {
+                Some(version) if is_unified(version) => Flavor::Current,
+                None if is_grok => Flavor::Current,
+                _ => legacy,
+            };
+            let is_sure = version.is_some();
+            let cli = Cli {
+                path,
+                flavor,
+                version,
+            };
+            if flavor == Flavor::Current && is_sure {
+                return Some(cli);
+            }
+            others.push(cli);
+        }
+    }
+    // The first of the best kind: `cursor-agent`, Grok 1.x, then the unsure.
+    others.into_iter().min_by_key(|cli| match cli.flavor {
+        Flavor::LegacyAgent => 0,
+        Flavor::LegacyGrok => 1,
+        Flavor::Current => 2,
+    })
 }
 
 /// Cursor's own versions are dates, such as `2026.11.22-e9042b2`.
@@ -189,6 +212,10 @@ mod tests {
             Some("grok update --channel unified")
         );
 
+        write("grok", "try again later");
+        assert_eq!(find().unwrap().flavor, Flavor::Current);
+
+        write("grok", "grok 1.0.116 (d45bc0d81417) [stable]");
         write("cursor-agent", "2026.11.22-e9042b2");
         let cli = find().unwrap();
         assert_eq!(cli.flavor, Flavor::LegacyAgent);

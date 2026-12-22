@@ -55,7 +55,7 @@ export function ChatPage({ chatId }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
   const dockFrom = useRef<number>(undefined)
-  const originRef = useRef(0)
+  const originRef = useRef<number>(undefined)
   const draft = useDraftAttachments()
   const { isDragging, ...dropEvents } = useFileDrop(draft.add)
   const docked = Boolean(chat)
@@ -78,7 +78,8 @@ export function ChatPage({ chatId }: Props) {
       return
     }
 
-    originRef.current = input.getBoundingClientRect().top
+    // A follow-up that waits doesn't leave the composer.
+    if (!isBusy) originRef.current = input.getBoundingClientRect().top
     dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
     setError("")
     setText("")
@@ -166,7 +167,14 @@ export function ChatPage({ chatId }: Props) {
               onChange={changeAccess}
               value={access}
             />
-            <UsageControl context={chat?.context} model={model} />
+            <UsageControl
+              context={
+                chat?.turns.at(-1)?.model.agent === model?.agent
+                  ? chat?.context
+                  : undefined
+              }
+              model={model}
+            />
           </div>
         </div>
       </div>

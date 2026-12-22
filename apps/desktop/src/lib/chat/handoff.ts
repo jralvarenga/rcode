@@ -1,29 +1,30 @@
-import type { ChatAttachment, ChatTurn } from "@/models/chat"
+import { toolSubject, toolVerb } from "@/lib/chat/activity"
+import { agentNames } from "@/lib/chat/options"
+import { relativePath } from "@/lib/chat/workspaces"
+import type { ChatAttachment, ChatTurn, ReplyPart } from "@/models/chat"
 
 const MAX_CHARS = 24_000
+const MAX_SUBJECT_CHARS = 300
+/** The end of a failed command, which says what went wrong. */
+const MAX_FAILURE_CHARS = 600
 
 /**
- * Tells an agent that joins a chat what was said before it (FR-CH-2). A long
- * chat keeps its latest messages, along with the files that came with them.
+ * Tells an agent that joins a chat everything that happened before it
+ * (FR-CH-2): what was said, what was done and where it stopped. A long chat
+ * keeps its latest messages, along with the files that came with them.
  */
 export function withHandoff(
   text: string,
-  earlier: readonly ChatTurn[]
+  earlier: readonly ChatTurn[],
+  folder?: string
 ): { text: string; attachments: ChatAttachment[] } {
   const said: string[] = []
   const attachments: ChatAttachment[] = []
   let length = 0
   for (const turn of earlier.toReversed()) {
-    const reply = turn.parts
-      .flatMap((part) => (part.type === "text" ? [part.text] : []))
-      .join("\n\n")
     const files = turn.prompt?.attachments ?? []
-    const entry = [
-      turn.prompt && `User: ${turn.prompt.text}${nameFiles(files)}`,
-      reply && `Assistant: ${reply}`,
-    ]
-      .filter(Boolean)
-      .join("\n\n")
+    const entry = describeTurn(turn, folder)
+    if (!entry) continue
     const isTooLong = length + entry.length > MAX_CHARS
     if (isTooLong && said.length) break
     // The end of a very long message is better than nothing.
@@ -33,8 +34,46 @@ export function withHandoff(
     length += entry.length
   }
   if (!said.length) return { text, attachments }
-  const context = `<earlier_conversation>\nYou are continuing this conversation, which another agent started.\n\n${said.join("\n\n")}\n</earlier_conversation>`
+  const context = `<earlier_conversation>\nYou are continuing this conversation. Notes in [brackets] say what the assistant did. That work is already done, so build on it instead of repeating it.\n\n${said.join("\n\n")}\n</earlier_conversation>`
   return { text: `${context}\n\n${text}`, attachments }
+}
+
+function describeTurn(turn: ChatTurn, folder: string | undefined): string {
+  const { prompt, model, parts, status, error } = turn
+  const lines = parts.flatMap((part) => describePart(part, folder) ?? [])
+  if (status === "interrupted") {
+    lines.push("[The user stopped this before it was finished]")
+  }
+  if (status === "failed") lines.push(`[This failed: ${error ?? "no reason"}]`)
+  return [
+    prompt && `User: ${prompt.text}${nameFiles(prompt.attachments)}`,
+    lines.length &&
+      `Assistant (${agentNames[model.agent]}, ${model.name}): ${lines.join("\n")}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+function describePart(
+  part: ReplyPart,
+  folder: string | undefined
+): string | undefined {
+  if (part.type === "text") return part.text.trim() || undefined
+  if (part.type === "plan") {
+    const steps = part.steps.map(({ text, status }) => `${status}: ${text}`)
+    return `[Plan: ${steps.join("; ")}]`
+  }
+  // What a subagent did is in the answer of the call that started it.
+  if (part.type !== "tool" || part.tool.parentId) return undefined
+  const { tool } = part
+  const files = tool.diffs.map(
+    ({ path, added, removed }) =>
+      `${relativePath(path, folder)} (+${added} -${removed})`
+  )
+  const subject = files.join(", ") || toolSubject(tool, folder)
+  const output =
+    tool.status === "failed" && tool.output?.trim().slice(-MAX_FAILURE_CHARS)
+  return `[${toolVerb(tool)} ${subject.slice(0, MAX_SUBJECT_CHARS)}${output ? `:\n${output}` : ""}]`
 }
 
 function nameFiles(files: readonly ChatAttachment[]): string {

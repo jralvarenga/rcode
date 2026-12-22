@@ -51,7 +51,7 @@ export function WorkspacePicker({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="max-h-80 w-72 scroll-fade overflow-y-auto"
+        className="max-h-[min(20rem,var(--available-height))] w-72"
       >
         <DropdownMenuRadioGroup
           onValueChange={(folder) => onChange(folder || undefined)}

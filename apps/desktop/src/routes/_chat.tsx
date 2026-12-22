@@ -13,7 +13,9 @@ export const Route = createFileRoute("/_chat")({ component: ChatRoute })
 function ChatRoute() {
   const { chatId } = useParams({ strict: false })
   const draftId = useChatStore((state) => state.draftId)
-  const exists = useChatStore(({ chats }) => !chatId || chatId in chats)
+  const exists = useChatStore(
+    ({ chats }) => !chatId || Object.hasOwn(chats, chatId)
+  )
 
   if (!exists) return <ChatMissing />
   return <ChatPage chatId={chatId ?? draftId} key={chatId ?? draftId} />

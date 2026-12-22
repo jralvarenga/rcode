@@ -10,13 +10,27 @@ interface Props {
   agents: AgentModels[]
   /** Whether the search or favorites hid models that do exist. */
   isFiltered: boolean
+  /** Whether it shows the favorites, and there are none. */
+  hasNoFavorites: boolean
 }
 
 /** Says why the model list is empty, and links to the fix when there is one. */
-export function ModelPickerEmpty({ agents, isFiltered }: Props) {
+export function ModelPickerEmpty({
+  agents,
+  isFiltered,
+  hasNoFavorites,
+}: Props) {
   const { open } = useSettings()
 
-  if (!isFiltered && agents.some(({ state }) => state === "loading")) {
+  if (hasNoFavorites) {
+    return (
+      <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+        Star a model to keep it here.
+      </p>
+    )
+  }
+
+  if (agents.some(({ state }) => state === "loading")) {
     return (
       <div role="status" className="flex flex-col gap-1.5 p-1.5">
         <span className="sr-only">Loading models</span>

@@ -12,7 +12,7 @@ use super::{
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
 };
 
 const INITIALIZE: u64 = 1;
@@ -333,13 +333,14 @@ impl Acp {
 
     /// Whether a call names its files, and all of them are in the folder.
     fn stays_in_folder(&self, id: &str) -> bool {
-        self.paths.get(id).is_some_and(|paths| {
-            !paths.is_empty()
-                && paths.iter().map(Path::new).all(|path| {
-                    (path.is_relative() || path.starts_with(&self.cwd))
-                        && !path.components().any(|part| part == Component::ParentDir)
-                })
-        })
+        let cwd = Path::new(&self.cwd);
+        let (Some(paths), Some(folder)) = (self.paths.get(id), real_path(cwd)) else {
+            return false;
+        };
+        !paths.is_empty()
+            && paths.iter().all(|path| {
+                real_path(&cwd.join(path)).is_some_and(|path| path.starts_with(&folder))
+            })
     }
 
     /// Picks the first of these kinds of option the CLI offers.
@@ -358,6 +359,22 @@ impl Acp {
             "jsonrpc": "2.0", "id": message["id"], "result": {"outcome": outcome},
         }));
     }
+}
+
+/// Where a path leads once its links are followed, even if its end doesn't
+/// exist yet. `None` when that can't be known.
+fn real_path(path: &Path) -> Option<PathBuf> {
+    if path.components().any(|part| part == Component::ParentDir) {
+        return None;
+    }
+    if let Ok(real) = path.canonicalize() {
+        return Some(real);
+    }
+    // Something is there, such as a link to a file that doesn't exist.
+    if path.symlink_metadata().is_ok() {
+        return None;
+    }
+    Some(real_path(path.parent()?)?.join(path.file_name()?))
 }
 
 fn option(params: &Value, kind: &str) -> Option<String> {
@@ -511,7 +528,7 @@ fn merge(tool: &mut Tool, update: &Value) {
         .iter()
         .filter_map(|key| string(raw, key))
         .collect();
-    if count(&raw["exitCode"]) > 0 {
+    if raw["exitCode"].as_i64().is_some_and(|code| code != 0) {
         tool.status = ToolStatus::Failed;
     }
     // A finished read repeats the whole file.
@@ -540,4 +557,29 @@ fn diff(block: &Value) -> FileDiff {
             .unwrap_or_else(|| value.to_owned())
     };
     FileDiff::between(path, &body("-- ", old), &body("++ ", new))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_real_path_follows_links() {
+        use std::{fs, os::unix::fs::symlink};
+        let root = std::env::temp_dir().join(format!("rcode-links-{}", std::process::id()));
+        let (folder, outside) = (root.join("folder"), root.join("outside"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, folder.join("away")).unwrap();
+        symlink(outside.join("missing"), folder.join("dangling")).unwrap();
+        let real = folder.canonicalize().unwrap();
+        let stays =
+            |name: &str| real_path(&folder.join(name)).is_some_and(|path| path.starts_with(&real));
+
+        assert!(stays("new/deep/a.txt"));
+        assert!(!stays("away/a.txt"));
+        assert!(!stays("dangling"));
+        assert!(!stays("../outside/a.txt"));
+        fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -71,7 +71,7 @@ export function SendControl({ canSend, isBusy, onStop }: Props) {
         ))}
       </TooltipTrigger>
       <TooltipContent>
-        {action === "stop" ? "Stop (Esc)" : "Voice mode isn’t available yet"}
+        {action === "stop" ? "Stop" : "Voice mode isn’t available yet"}
       </TooltipContent>
     </Tooltip>
   )

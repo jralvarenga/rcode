@@ -73,7 +73,10 @@ export function testAgentConnection(id: AgentId): Promise<ConnectionTest> {
   return callDesktop("test_agent_connection", { id }, connectionTestSchema)
 }
 
-/** Calls `onTask` on every task change until the returned cleanup runs. */
+/**
+ * Calls `onTask` on every task change until `stop` is called. It listens once
+ * `ready` resolves.
+ */
 export function onAgentTask(onTask: (task: AgentTask) => void): {
   ready: Promise<void>
   stop: () => void

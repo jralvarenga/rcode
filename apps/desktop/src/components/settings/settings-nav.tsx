@@ -32,6 +32,7 @@ export function SettingsNav() {
             className="text-sm md:text-sm"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
               const first = groups[0]?.sections[0]
               if (event.key === "Enter" && query.trim() && first) open(first.id)
             }}

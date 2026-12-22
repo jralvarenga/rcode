@@ -72,10 +72,11 @@ export function UsageControl({ model, context }: Props) {
         <ContextMeter context={context} />
         <Separator />
         {limits.length > 0 ? (
-          limits.map((limit) => (
+          limits.map((limit, index) => (
             <UsageMeter
               detail={limit.resetsAt ? resetText(limit.resetsAt) : undefined}
-              key={limitName(limit)}
+              // biome-ignore lint/suspicious/noArrayIndexKey: two limits can share a name
+              key={`${index}-${limitName(limit)}`}
               label={limitName(limit)}
               percent={clampPercent(limit.usedPercent)}
             />

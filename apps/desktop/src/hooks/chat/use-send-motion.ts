@@ -7,8 +7,11 @@ interface Options {
   lastId: string | undefined
   /** Whether that message was just sent, instead of being there already. */
   isNew: boolean
-  /** The top of the draft in the viewport when it was sent. */
-  originRef: RefObject<number>
+  /**
+   * The top of the draft in the viewport when it was sent. Missing for a
+   * message that wasn't just typed, such as a retry.
+   */
+  originRef: RefObject<number | undefined>
 }
 
 type SendMotion = {
@@ -21,7 +24,7 @@ type SendMotion = {
  * typed, while the ones above move up to make room.
  *
  * The scroller measures its rows to place them, so only what is inside each
- * row moves. Mark a message with `data-sent`.
+ * row moves. Mark a message with its id in `data-sent`.
  */
 export function useSendMotion({
   lastId,
@@ -30,7 +33,7 @@ export function useSendMotion({
 }: Options): SendMotion {
   const contentRef = useRef<HTMLDivElement>(null)
   const scrollTop = useRef(0)
-  const animated = useRef<string>(undefined)
+  const animated = useRef(new Set<string>())
 
   /** Remembers the position, which the scroller changes for a new message. */
   function onScroll(): void {
@@ -38,8 +41,10 @@ export function useSendMotion({
   }
 
   useLayoutEffect(() => {
-    if (!lastId || animated.current === lastId) return
-    animated.current = lastId
+    if (!lastId || animated.current.has(lastId)) return
+    animated.current.add(lastId)
+    const origin = originRef.current
+    originRef.current = undefined
     if (!isNew || prefersReducedMotion()) return
     const before = scrollTop.current
 
@@ -50,7 +55,7 @@ export function useSendMotion({
       if (!content || !viewport) return
       const rows = [...content.children] as HTMLElement[]
       const sentIndex = rows.findLastIndex((row) =>
-        row.querySelector("[data-sent]")
+        row.querySelector(`[data-sent="${lastId}"]`)
       )
       const sent = rows[sentIndex]?.firstElementChild
       if (!(sent instanceof HTMLElement)) return
@@ -68,10 +73,9 @@ export function useSendMotion({
         }
       }
 
-      slideIn(
-        sent,
-        Math.max(originRef.current - sent.getBoundingClientRect().top, 0)
-      )
+      if (origin !== undefined) {
+        slideIn(sent, Math.max(origin - sent.getBoundingClientRect().top, 0))
+      }
       sent.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: 160,
         easing: "ease-out",

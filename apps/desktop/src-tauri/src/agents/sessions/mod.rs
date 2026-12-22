@@ -186,7 +186,8 @@ fn save_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<String> {
     let name: String = name
         .chars()
         .map(|ch| {
-            if ch == '/' || ch == '\\' || ch.is_control() {
+            // A colon names a drive on Windows, and a folder in old Mac paths.
+            if matches!(ch, '/' | '\\' | ':') || ch.is_control() {
                 '-'
             } else {
                 ch

@@ -103,12 +103,11 @@ impl Claude {
             let model = settings.model.as_deref().unwrap_or("default");
             self.control(json!({"subtype": "set_model", "model": model}), out);
         }
-        if settings.effort != self.settings.effort
-            && let Some(effort) = &settings.effort
-        {
+        if settings.effort != self.settings.effort {
+            // Without one, `null` brings back the model's own.
             let request = json!({
                 "subtype": "apply_flag_settings",
-                "settings": {"effortLevel": effort},
+                "settings": {"effortLevel": settings.effort},
             });
             self.control(request, out);
         }

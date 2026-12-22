@@ -5,6 +5,7 @@ import {
   useQueries,
   useQueryClient,
 } from "@tanstack/react-query"
+import { isTauri } from "@tauri-apps/api/core"
 import { useCallback } from "react"
 
 import { fetchAgentStatus } from "@/lib/agents/connection"
@@ -35,7 +36,10 @@ export function agentStatusOptions(id: AgentId) {
  */
 export function useAgentStatuses(): UseQueryResult<AgentStatus>[] {
   return useQueries({
-    queries: agentProviders.map(({ id }) => agentStatusOptions(id)),
+    queries: agentProviders.map(({ id }) => ({
+      ...agentStatusOptions(id),
+      enabled: isTauri(),
+    })),
   })
 }
 

@@ -7,7 +7,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@repo/ui/components/trace"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { LineCount } from "@/components/chat/reply/line-count"
 import { ThinkingRow } from "@/components/chat/reply/thinking-row"
 import { ThinkingText } from "@/components/chat/reply/thinking-text"
@@ -24,6 +24,8 @@ import type { ReplyPart, ToolPart } from "@/models/chat"
 
 /** Below this, a running clock says nothing. */
 const SHOW_CLOCK_AFTER_MS = 3000
+/** Shared, so a row without calls under it keeps its props. */
+const NONE: ToolPart[] = []
 
 interface Props {
   parts: ActivityPart[]
@@ -54,6 +56,17 @@ export function ActivityBlock({
     isLatest ||
     parts.some((part) => part.type === "tool" && part.tool.status === "running")
   const [open, setOpen] = useState<boolean>()
+  // The calls a subagent made, under the one that started it.
+  const nested = useMemo(() => {
+    const calls = new Map<string, ToolPart[]>()
+    for (const part of allParts) {
+      if (part.type !== "tool" || !part.tool.parentId) continue
+      const siblings = calls.get(part.tool.parentId)
+      if (siblings) siblings.push(part)
+      else calls.set(part.tool.parentId, [part])
+    }
+    return calls
+  }, [allParts])
   const lastEnd = Math.max(...parts.map(({ endedAt }) => endedAt ?? 0))
   const endedAt = isActive ? undefined : lastEnd || startedAt
   const elapsed = useElapsed(startedAt, endedAt)
@@ -90,13 +103,6 @@ export function ActivityBlock({
   )
   if (!hasContent) return <div className="flex h-5 items-center">{line}</div>
 
-  /** Collects the calls a subagent made under the one that started it. */
-  function nestedIn(id: string): ToolPart[] {
-    return allParts.filter(
-      (part) => part.type === "tool" && part.tool.parentId === id
-    ) as ToolPart[]
-  }
-
   return (
     <TraceCollapsible onOpenChange={setOpen} open={open ?? isActive}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
@@ -115,7 +121,7 @@ export function ActivityBlock({
                   <ToolRow
                     folder={folder}
                     isLatest={isActive && part === parts.at(-1)}
-                    nested={nestedIn(part.id)}
+                    nested={nested.get(part.id) ?? NONE}
                     part={part}
                   />
                 ) : (

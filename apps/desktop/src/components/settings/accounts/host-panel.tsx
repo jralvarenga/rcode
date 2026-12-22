@@ -50,7 +50,7 @@ export function HostPanel({ host, status }: Props) {
       status={
         task ? describeTask(host, task) : describeHost(status, task).label
       }
-      step={`${status.installed} ${task?.status} ${accounts.length}`}
+      step={`${status.installed} ${task?.status} ${accounts.length} ${start.status}`}
       error={start.error?.message}
     >
       {isConnected ? (

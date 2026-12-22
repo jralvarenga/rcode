@@ -55,7 +55,10 @@ function ProgressIndicator({
 }: React.ComponentProps<typeof ProgressIndicatorPrimitive>) {
   return (
     <ProgressIndicatorPrimitive
-      className={cn("h-full bg-primary transition-all", className)}
+      className={cn(
+        "h-full bg-primary transition-all motion-reduce:transition-none",
+        className
+      )}
       {...props}
     />
   )

@@ -19,16 +19,21 @@ pub struct FileDiff {
 
 impl FileDiff {
     pub fn from_lines(path: &str, lines: impl IntoIterator<Item = String>) -> Self {
-        let mut lines: Vec<_> = lines.into_iter().collect();
-        let count = |sign| lines.iter().filter(|line| line.starts_with(sign)).count();
-        let (added, removed) = (count('+'), count('-'));
-        lines.truncate(MAX_LINES);
-        Self {
+        let mut diff = Self {
             path: path.to_owned(),
-            lines,
-            added,
-            removed,
+            lines: Vec::new(),
+            added: 0,
+            removed: 0,
+        };
+        // A huge file is counted, but only its start is kept.
+        for line in lines {
+            diff.added += usize::from(line.starts_with('+'));
+            diff.removed += usize::from(line.starts_with('-'));
+            if diff.lines.len() < MAX_LINES {
+                diff.lines.push(line);
+            }
         }
+        diff
     }
 
     pub fn created(path: &str, text: &str) -> Self {
@@ -55,7 +60,6 @@ impl FileDiff {
                 }
             })
         });
-        let lines: Vec<_> = lines.collect();
         Self::from_lines(path, trim_separators(lines))
     }
 
@@ -139,13 +143,11 @@ fn with_context(lines: &[(char, &str)]) -> Vec<String> {
     result
 }
 
-fn trim_separators(lines: Vec<String>) -> Vec<String> {
+fn trim_separators(lines: impl Iterator<Item = String>) -> impl Iterator<Item = String> {
     lines
-        .into_iter()
         .enumerate()
         .filter(|(index, line)| *index > 0 || line != "@@")
         .map(|(_, line)| line)
-        .collect()
 }
 
 #[cfg(test)]
@@ -174,6 +176,12 @@ mod tests {
         );
         assert_eq!(diff.lines, [" one", "-two", "+2"]);
         assert_eq!((diff.added, diff.removed), (1, 1));
+    }
+
+    #[test]
+    fn a_huge_file_is_counted_but_not_kept() {
+        let diff = FileDiff::created("f", &"a\n".repeat(5000));
+        assert_eq!((diff.added, diff.lines.len()), (5000, MAX_LINES));
     }
 
     #[test]

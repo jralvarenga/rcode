@@ -1,5 +1,6 @@
 import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
+import { useMutation } from "@tanstack/react-query"
 
 import { CommandLog } from "@/components/settings/connection/command-log"
 import {
@@ -21,6 +22,7 @@ interface Props {
 export function ProviderTask({ provider, task }: Props) {
   const cancel = useCancelAgentTask(provider.id)
   const dismiss = useDismissAgentTask(provider.id)
+  const signIn = useMutation({ mutationFn: openExternal })
   const taskRef = useScrollIntoView(`${task.status} ${task.url}`)
   const isRunning = task.status === "running"
   const signInUrl = isRunning && task.kind === "signIn" ? task.url : null
@@ -42,7 +44,11 @@ export function ProviderTask({ provider, task }: Props) {
       ) : null}
       <div className="flex gap-2">
         {signInUrl ? (
-          <Button size="sm" onClick={() => void openExternal(signInUrl)}>
+          <Button
+            size="sm"
+            disabled={signIn.isPending}
+            onClick={() => signIn.mutate(signInUrl)}
+          >
             Open sign-in page
           </Button>
         ) : null}
@@ -55,9 +61,9 @@ export function ProviderTask({ provider, task }: Props) {
           {isRunning ? "Cancel" : "Dismiss"}
         </Button>
       </div>
-      {cancel.error ? (
+      {cancel.error || signIn.error ? (
         <p role="alert" className="text-destructive">
-          {cancel.error.message}
+          {(cancel.error ?? signIn.error)?.message}
         </p>
       ) : null}
     </div>

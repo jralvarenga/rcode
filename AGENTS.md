@@ -39,8 +39,8 @@ Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, 
 
 - **Store:** [store.ts](apps/desktop/src/lib/chat/store.ts) (zustand) holds every chat outside React, so agents keep working while another page is open. [events.ts](apps/desktop/src/lib/chat/events.ts) is the pure reducer that turns session events into turns.
 - **Speed:** the agent starts on the first keystroke, not on send. Rust batches events for 16 ms and the store applies them once per frame. [use-smooth-text.ts](apps/desktop/src/hooks/chat/use-smooth-text.ts) reveals bursts at an even pace, never more than a moment behind.
-- **Follow-ups** sent while the agent works wait in a queue. They go out when it finishes or is stopped, and stay when it failed.
-- **Switching agents** mid-chat opens a new session and passes the latest messages and their files along with the first one (FR-CH-2, [handoff.ts](apps/desktop/src/lib/chat/handoff.ts)).
+- **Follow-ups** sent while the agent works wait in a queue. They go out when it finishes or is stopped, and stay when it failed. **Steer** stops the agent and sends one right away.
+- **Switching agents** mid-chat, also by steering, opens a new session and hands over the latest messages, their files, and what was done: commands, edits, the plan, and where it stopped (FR-CH-2, [handoff.ts](apps/desktop/src/lib/chat/handoff.ts)).
 - **Preferences:** recent folders and the access level are kept in `localStorage`. Full access is never remembered.
 - The Tauri window disables native drag handling so the webview receives HTML file drops. Attachments are copied to the app's data folder when they are sent.
 - **Math** is drawn with KaTeX ([markdown-math.tsx](apps/desktop/src/components/chat/reply/markdown-math.tsx)). [math.ts](apps/desktop/src/lib/chat/math.ts) first turns the marks agents use (`\( \)`, `\[ \]`, `$ $`) into the one the Markdown parser reads, skips code and prices, and holds back a formula until all of it has arrived.

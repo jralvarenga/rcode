@@ -14,15 +14,30 @@ export function relevantTask(
 
 /** Sums up a host's connection in a word or two, short enough for its tile. */
 export function describeHost(
-  { installed, auth, accounts }: HostStatus,
-  task: AccountTask | undefined
+  status: HostStatus,
+  latestTask: AccountTask | undefined
 ): ConnectionSummary {
+  const task = relevantTask(status, latestTask)
   if (task?.status === "running") {
     return {
       tone: "busy",
       label: task.kind === "install" ? "Installing" : "Signing in",
     }
   }
+  if (task && status.auth !== "signedIn") {
+    return {
+      tone: "error",
+      label: task.kind === "install" ? "Install failed" : "Sign-in failed",
+    }
+  }
+  return describeIdle(status)
+}
+
+function describeIdle({
+  installed,
+  auth,
+  accounts,
+}: HostStatus): ConnectionSummary {
   if (!installed) return { tone: "off", label: "Not installed" }
   if (auth === "signedOut") return { tone: "attention", label: "Signed out" }
   if (auth === "unknown") return { tone: "attention", label: "Not confirmed" }

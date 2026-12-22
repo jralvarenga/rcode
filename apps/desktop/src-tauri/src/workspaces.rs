@@ -13,7 +13,7 @@ const SWITCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub struct Branches {
     /// `None` when it isn't on a branch.
     current: Option<String>,
-    /// The most recently used first.
+    /// The ones with the latest commits first.
     names: Vec<String>,
 }
 
@@ -75,6 +75,9 @@ fn branches(folder: &str) -> Result<Option<Branches>, String> {
             "refs/heads",
         ],
     )?;
+    if !list.success() {
+        return Err("Git couldn't list the branches. Try again.".into());
+    }
     let current = Some(head.text().trim().to_owned()).filter(|name| !name.is_empty());
     let mut names: Vec<_> = list.text().lines().map(str::to_owned).collect();
     // A repository without commits has a branch that isn't listed yet.

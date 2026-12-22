@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import type { Access } from "@/models/chat"
+
 const diffSchema = z.object({
   path: z.string(),
   /** Lines prefixed with `+`, `-` or a space. `@@` separates distant parts. */
@@ -97,7 +99,7 @@ export type AgentQuestion = z.infer<typeof questionSchema>
 export type SessionSettings = {
   model: string
   effort: string | null
-  access: "ask" | "edits" | "full"
+  access: Access
 }
 
 export type SessionAnswer =

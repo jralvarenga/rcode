@@ -54,7 +54,7 @@ export function AccountRow({
     <li
       ref={rowRef}
       tabIndex={-1}
-      className="flex min-h-16 items-center gap-4 py-3 outline-none"
+      className="flex min-h-16 items-center gap-4 rounded-lg py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <AccountAvatar account={account} size="lg" />
       <div className="min-w-0 flex-1">
@@ -78,9 +78,10 @@ export function AccountRow({
           isPending={signingOut.isPending}
           isDisabled={isDisabled}
           onCancel={stopConfirming}
-          onConfirm={() =>
+          onConfirm={() => {
+            switching.reset()
             signingOut.mutate(account.key, { onError: stopConfirming })
-          }
+          }}
         />
       ) : (
         <div className="flex shrink-0 items-center gap-1">
@@ -99,11 +100,12 @@ export function AccountRow({
               variant="outline"
               aria-label={`Use ${title}`}
               disabled={isDisabled}
-              onClick={() =>
+              onClick={() => {
+                signingOut.reset()
                 switching.mutate(account.key, {
                   onSettled: () => rowRef.current?.focus(),
                 })
-              }
+              }}
             >
               {switching.isPending ? (
                 <LoaderCircle

@@ -61,6 +61,8 @@ pub struct AgentStatus {
     sign_in_command: String,
     update_command: Option<String>,
     source: Option<Source>,
+    /// Whether it edits files even when told to ask first.
+    edits_without_asking: bool,
     message: Option<String>,
 }
 
@@ -156,7 +158,10 @@ impl Provider {
 pub async fn agent_status(id: ProviderId, refresh_env: bool) -> AgentStatus {
     tauri::async_runtime::spawn_blocking(move || probe::status(id, &environment::get(refresh_env)))
         .await
-        .unwrap_or_else(|_| probe::empty_status(id))
+        .unwrap_or_else(|_| AgentStatus {
+            message: Some("rcode couldn't check this CLI. Refresh to try again.".into()),
+            ..probe::empty_status(id)
+        })
 }
 
 #[tauri::command]

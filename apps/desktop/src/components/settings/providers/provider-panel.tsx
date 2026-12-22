@@ -44,7 +44,7 @@ export function ProviderPanel({ provider, status }: Props) {
           ? describeTask(provider, task)
           : describeStatus(status, latestTask).label
       }
-      step={`${status.installed} ${status.auth} ${task?.status}`}
+      step={`${status.installed} ${status.auth} ${task?.status} ${start.status}`}
       error={start.error?.message}
     >
       {isConnected ? null : (

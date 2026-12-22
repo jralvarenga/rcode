@@ -38,7 +38,9 @@ const aliases: Record<string, keyof typeof languages> = {
 let highlighter: Promise<HighlighterCore> | undefined
 
 function getHighlighter() {
-  highlighter ??= createHighlighterCore({
+  if (highlighter) return highlighter
+
+  const created = createHighlighterCore({
     themes: [
       import("shiki/themes/github-light.mjs"),
       import("shiki/themes/github-dark.mjs"),
@@ -47,8 +49,13 @@ function getHighlighter() {
     // The JavaScript engine freezes the window on the first TypeScript block.
     engine: createOnigurumaEngine(import("shiki/wasm")),
   })
+  highlighter = created
+  // The next block tries again.
+  created.catch(() => {
+    highlighter = undefined
+  })
 
-  return highlighter
+  return created
 }
 
 function getLanguage(language: string) {

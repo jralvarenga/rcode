@@ -65,12 +65,14 @@ export const ToolRow = memo(function ToolRow({
     output || tool.diffs.length || nested.length || isWholeCommand
   )
 
+  const isOpen = hasDetails && (open ?? (isLongCommand && Boolean(output)))
+
   // Follows a running command, the way a terminal does.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs for new output
   useLayoutEffect(() => {
     const element = outputRef.current
     if (element && isRunning) element.scrollTop = element.scrollHeight
-  }, [output, isRunning])
+  }, [output, isRunning, isOpen])
 
   const line = (
     <TraceLine
@@ -104,10 +106,7 @@ export const ToolRow = memo(function ToolRow({
     </TraceLine>
   )
   return (
-    <TraceCollapsible
-      onOpenChange={setOpen}
-      open={hasDetails && (open ?? (isLongCommand && Boolean(output)))}
-    >
+    <TraceCollapsible onOpenChange={setOpen} open={isOpen}>
       {/* The same elements with and without details, or the line would come in
           again when its first output arrives. */}
       <TraceCollapsibleTrigger

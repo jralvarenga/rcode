@@ -20,21 +20,25 @@ interface Props {
 /** Chooses where a new chat works: its folder, and that folder's branch. */
 export function ChatContext({ triggerClassName, hidden, onError }: Props) {
   const { folder, folders, chooseFolder } = usePreferences()
-  const { branches, change } = useBranches(folder)
+  const { branches, change } = useBranches(folder, !hidden)
+
+  const pendingName =
+    change.isPending && change.variables.folder === folder
+      ? change.variables.name
+      : undefined
+  const shownName = pendingName ?? branches.data?.current
 
   /** Switches the real branch. Git's reason shows when it refuses. */
   function changeBranch(name: string, create: boolean): void {
-    if (!create && name === branches.data?.current) return
+    if (!folder || (!create && name === shownName)) return
     onError("")
     change.mutate(
-      { name, create },
+      { folder, name, create },
       {
         onError: (error) => onError(describe(error)),
       }
     )
   }
-
-  const pendingName = change.isPending ? change.variables.name : undefined
 
   return (
     <div
@@ -59,7 +63,7 @@ export function ChatContext({ triggerClassName, hidden, onError }: Props) {
           onChange={(name) => changeBranch(name, false)}
           onCreate={(name) => changeBranch(name, true)}
           triggerClassName={triggerClassName}
-          value={pendingName ?? branches.data.current ?? "No branch"}
+          value={shownName ?? "No branch"}
         />
       )}
       {folder && branches.error && !branches.data && (

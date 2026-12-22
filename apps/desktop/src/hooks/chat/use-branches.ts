@@ -13,26 +13,29 @@ import {
   switchBranch,
 } from "@/lib/chat/workspaces"
 
-type BranchChange = { name: string; create: boolean }
+type BranchChange = { folder: string; name: string; create: boolean }
 
-/** Reads a folder's branches and switches between them. */
-export function useBranches(folder: string | undefined): {
+/** Reads a folder's branches, while they are shown, and switches between them. */
+export function useBranches(
+  folder: string | undefined,
+  isShown: boolean
+): {
   branches: UseQueryResult<Branches | null>
   change: UseMutationResult<void, unknown, BranchChange>
 } {
   const client = useQueryClient()
-  const queryKey = ["branches", folder]
   const branches = useQuery({
-    queryKey,
+    queryKey: ["branches", folder],
     queryFn: () => fetchBranches(folder ?? ""),
-    enabled: Boolean(folder) && isTauri(),
+    enabled: isShown && Boolean(folder) && isTauri(),
     // Agents and terminals switch branches too.
     refetchOnWindowFocus: "always",
   })
   const change = useMutation({
-    mutationFn: ({ name, create }: BranchChange) =>
-      switchBranch(folder ?? "", name, create),
-    onSettled: () => client.invalidateQueries({ queryKey }),
+    mutationFn: ({ folder, name, create }: BranchChange) =>
+      switchBranch(folder, name, create),
+    onSettled: (_data, _error, { folder }) =>
+      client.invalidateQueries({ queryKey: ["branches", folder] }),
   })
   return { branches, change }
 }

@@ -28,7 +28,11 @@ export function parseEvents(batch: unknown): SessionEvent[] {
   const events = batchSchema.safeParse(batch)
   return (events.data ?? []).flatMap((event) => {
     const parsed = sessionEventSchema.safeParse(event)
-    return parsed.success ? [parsed.data] : []
+    if (parsed.success) return [parsed.data]
+    // Only where it doesn't fit, since an event can hold private text.
+    const places = parsed.error.issues.map(({ path }) => path.join("."))
+    console.warn("Left out an agent event with unexpected fields:", places)
+    return []
   })
 }
 

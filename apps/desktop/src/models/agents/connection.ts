@@ -25,6 +25,8 @@ export const agentStatusSchema = z.object({
   source: z
     .enum(["native", "homebrew", "npm", "bun", "pnpm", "app"])
     .nullable(),
+  /** Whether it edits files even when told to ask first. */
+  editsWithoutAsking: z.boolean(),
   message: z.string().nullable(),
 })
 

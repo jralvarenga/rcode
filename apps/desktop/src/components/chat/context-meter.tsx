@@ -45,9 +45,11 @@ export function ContextMeter({ context }: Props) {
       </div>
       <div
         aria-label={
-          segments
-            .map(({ label, tokens }) => `${label}: ${formatTokens(tokens)}`)
-            .join(", ") || "Context is empty"
+          context
+            ? segments
+                .map(({ label, tokens }) => `${label}: ${formatTokens(tokens)}`)
+                .join(", ") || "Context is empty"
+            : "Context use isn’t known yet"
         }
         className="flex h-1.5 gap-px overflow-hidden rounded-full bg-muted"
         role="img"

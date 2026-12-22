@@ -9,6 +9,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { isTauri } from "@tauri-apps/api/core"
 import { useCallback } from "react"
 
 import {
@@ -39,7 +40,10 @@ export function useHostStatus(id: HostId): UseQueryResult<HostStatus> {
 /** Reads every host, each on its own so a slow CLI doesn't hold back others. */
 export function useHostStatuses(): UseQueryResult<HostStatus>[] {
   return useQueries({
-    queries: codeHosts.map(({ id }) => hostStatusOptions(id)),
+    queries: codeHosts.map(({ id }) => ({
+      ...hostStatusOptions(id),
+      enabled: isTauri(),
+    })),
   })
 }
 
@@ -104,5 +108,7 @@ function useAccountChange(
       await client.cancelQueries({ queryKey })
       client.setQueryData(queryKey, status)
     },
+    // The list may be what's wrong, such as an account that is gone.
+    onError: () => void client.invalidateQueries({ queryKey }),
   })
 }

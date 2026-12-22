@@ -44,7 +44,11 @@ export function HostTask({ host, task }: Props) {
       )}
       <div className="flex gap-2">
         {isSigningIn && task.url ? (
-          <Button size="sm" onClick={() => signIn.mutate()}>
+          <Button
+            size="sm"
+            disabled={signIn.isPending}
+            onClick={() => signIn.mutate()}
+          >
             {code ? `Copy code and open ${host.name}` : "Open sign-in page"}
           </Button>
         ) : null}

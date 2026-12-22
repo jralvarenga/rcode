@@ -50,7 +50,10 @@ export async function cancelAccountTask(id: HostId): Promise<void> {
   await callDesktop("cancel_account_task", { id }, z.unknown())
 }
 
-/** Calls `onTask` on every task change until the returned cleanup runs. */
+/**
+ * Calls `onTask` on every task change until `stop` is called. It listens once
+ * `ready` resolves.
+ */
 export function onAccountTask(onTask: (task: AccountTask) => void): {
   ready: Promise<void>
   stop: () => void

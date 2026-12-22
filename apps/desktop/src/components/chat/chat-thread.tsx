@@ -9,17 +9,18 @@ import {
 import { cn } from "@repo/ui/lib/utils"
 import { Fragment, type RefObject, useCallback, useState } from "react"
 
+import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
 import { UserMessage } from "@/components/chat/user-message"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
-import { retry } from "@/lib/chat/store"
+import { restore, retry } from "@/lib/chat/store"
 import type { Conversation } from "@/models/chat"
 
 interface Props {
   chat: Conversation
   /** The top of the draft in the viewport when it was sent. */
-  originRef: RefObject<number>
+  originRef: RefObject<number | undefined>
 }
 
 /**
@@ -59,17 +60,33 @@ export function ChatThread({ chat, originRef }: Props) {
             >
               {turns.map((turn, index) => {
                 const isLast = turn === last
+                const before = turns[index - 1]
+                const isSwitch =
+                  turn.prompt && before && before.model.id !== turn.model.id
                 // Moving messages would be cut off at the edges of their row.
                 const row = cn(
                   index >= turns.length - 2 && "[content-visibility:visible]"
                 )
                 return (
                   <Fragment key={turn.id}>
+                    {isSwitch && (
+                      <MessageScrollerItem
+                        className={row}
+                        messageId={`${turn.id}-checkpoint`}
+                        scrollAnchor
+                      >
+                        <ModelCheckpoint
+                          isBusy={last?.status === "running"}
+                          model={turn.model}
+                          onRestore={() => restore(chatId, turn.id)}
+                        />
+                      </MessageScrollerItem>
+                    )}
                     {turn.prompt && (
                       <MessageScrollerItem
                         className={row}
                         messageId={turn.id}
-                        scrollAnchor
+                        scrollAnchor={!isSwitch}
                       >
                         <UserMessage prompt={turn.prompt} />
                       </MessageScrollerItem>
@@ -83,9 +100,7 @@ export function ChatThread({ chat, originRef }: Props) {
                         isBlocked={isLast && chat.requests.length > 0}
                         isLast={isLast}
                         onRetry={handleRetry}
-                        showsModel={
-                          turns[index - 1]?.model.id !== turn.model.id
-                        }
+                        showsModel={index === 0}
                         turn={turn}
                       />
                     </MessageScrollerItem>

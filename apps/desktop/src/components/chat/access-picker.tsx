@@ -49,7 +49,7 @@ export function AccessPicker({ value, agent, className, onChange }: Props) {
   })
   // It has no setting for edits, so promising to ask would be wrong.
   const editsAnyway =
-    agent === "grok" && status.data?.path?.endsWith("cursor-agent") === true
+    agent === "grok" && status.data?.editsWithoutAsking === true
   const { icon: Icon, label } = levels[value]
 
   return (

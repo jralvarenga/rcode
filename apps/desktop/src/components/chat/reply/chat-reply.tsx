@@ -18,7 +18,7 @@ const afterSending = "[--text-in-delay:180ms]"
 interface Props {
   turn: ChatTurn
   folder: string | undefined
-  /** Names the model, when it isn't the one that answered before. */
+  /** Names the model. A checkpoint names the ones that take over later. */
   showsModel: boolean
   isLast: boolean
   /** Whether the agent waits for an answer. */

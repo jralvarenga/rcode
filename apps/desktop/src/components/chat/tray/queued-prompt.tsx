@@ -1,17 +1,28 @@
 import { Button } from "@repo/ui/components/button"
 import { ArrowUp, CornerDownRight, X } from "lucide-react"
 
+import { AgentIcon } from "@/components/agent-icon"
 import type { Prompt } from "@/models/chat"
 
 interface Props {
   prompt: Prompt
-  /** Missing while the agent works, since it sends itself after that. */
-  onSend: (() => void) | undefined
+  /** Whether it goes to another model than the one that is answering. */
+  switchesModel: boolean
+  /** Whether the agent works. It sends itself after that. */
+  isRunning: boolean
+  /** Sends it now. While the agent works, that stops it first. */
+  onSend: () => void
   onRemove: () => void
 }
 
-/** A follow-up that waits for the agent to finish. */
-export function QueuedPrompt({ prompt, onSend, onRemove }: Props) {
+/** A follow-up that waits for the agent to finish, or steers it right away. */
+export function QueuedPrompt({
+  prompt,
+  switchesModel,
+  isRunning,
+  onSend,
+  onRemove,
+}: Props) {
   const files = prompt.attachments.length
   return (
     <div className="flex h-9 items-center gap-2 rounded-xl bg-muted/60 pr-1 pl-3 text-sm">
@@ -22,7 +33,22 @@ export function QueuedPrompt({ prompt, onSend, onRemove }: Props) {
       <span className="min-w-0 flex-1 truncate">
         {prompt.text || `${files} ${files === 1 ? "file" : "files"}`}
       </span>
-      {onSend ? (
+      {switchesModel ? (
+        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <AgentIcon agent={prompt.model.agent} />
+          {prompt.model.name}
+        </span>
+      ) : null}
+      {isRunning ? (
+        <Button
+          onClick={onSend}
+          size="xs"
+          title="Stop the agent and send this now"
+          variant="ghost"
+        >
+          Steer
+        </Button>
+      ) : (
         <Button
           aria-label="Send now"
           onClick={onSend}
@@ -31,8 +57,6 @@ export function QueuedPrompt({ prompt, onSend, onRemove }: Props) {
         >
           <ArrowUp />
         </Button>
-      ) : (
-        <span className="text-xs text-muted-foreground">Up next</span>
       )}
       <Button
         aria-label="Remove follow-up"

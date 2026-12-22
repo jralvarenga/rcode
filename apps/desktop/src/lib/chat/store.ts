@@ -42,6 +42,8 @@ type Connection = {
   opened: Promise<void>
   /** Whether the agent knows what was said before. */
   informed: boolean
+  /** Whether it must be replaced before the next message. */
+  isStale?: boolean
 }
 
 const connections = new Map<string, Connection>()
@@ -128,7 +130,13 @@ function connect(
 ): Connection {
   const { agent } = choice.model
   const current = connections.get(chatId)
-  if (current?.agent === agent && current.folder === folder) return current
+  if (
+    current?.agent === agent &&
+    current.folder === folder &&
+    !current.isStale
+  ) {
+    return current
+  }
   // One at a time, or the agent that opens last could be the one left behind.
   const before = current ? current.opened.catch(() => undefined) : ready
   const connection: Connection = {
@@ -195,6 +203,11 @@ function start(chatId: string, prompt: Prompt): void {
   undelivered.add(prompt.id)
   update(chatId, (chat) => ({
     ...chat,
+    // Another agent starts with a context of its own.
+    context:
+      chat.turns.at(-1)?.model.agent === prompt.model.agent
+        ? chat.context
+        : undefined,
     updatedAt: new Date(now),
     turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
   }))
@@ -224,7 +237,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   if (!chat) return
   const connection = connect(chatId, chat.folder, prompt)
   const earlier = connection.informed ? [] : chat.turns.slice(0, -1)
-  const { text, attachments } = withHandoff(prompt.text, earlier)
+  const { text, attachments } = withHandoff(prompt.text, earlier, chat.folder)
   const [names] = await Promise.all([
     Promise.all(
       [...attachments, ...prompt.attachments].map((attachment) =>
@@ -291,6 +304,41 @@ export function stop(chatId: string): void {
     update(chatId, (chat) =>
       endTurn(chat, "interrupted", undefined, Date.now())
     )
+    sendNext(chatId)
+  })
+}
+
+/**
+ * Sends a waiting follow-up right away. The agent stops first, and one that
+ * takes over learns what it had done until then.
+ */
+export function steer(chatId: string, promptId: string): void {
+  if (!isRunning(getChat(chatId))) {
+    sendQueued(chatId, promptId)
+    return
+  }
+  update(chatId, (chat) => ({
+    ...chat,
+    queue: chat.queue.toSorted(
+      (a, b) => Number(b.id === promptId) - Number(a.id === promptId)
+    ),
+  }))
+  stop(chatId)
+}
+
+/** Goes back to before a message, dropping it and everything after it. */
+export function restore(chatId: string, turnId: string): void {
+  const chat = getChat(chatId)
+  const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
+  if (index < 1 || isRunning(chat)) return
+  // The agent still remembers what was dropped, so a new one takes its place.
+  const connection = connections.get(chatId)
+  if (connection) connections.set(chatId, { ...connection, isStale: true })
+  update(chatId, (chat) => {
+    for (const { prompt } of chat.turns.slice(index)) {
+      prompt?.attachments.forEach(revokeAttachment)
+    }
+    return { ...chat, turns: chat.turns.slice(0, index), context: undefined }
   })
 }
 

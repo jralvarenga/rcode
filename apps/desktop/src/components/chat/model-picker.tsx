@@ -66,6 +66,9 @@ export function ModelPicker({
         return words.every((word) => text.includes(word))
       })
   }, [covered, favorites, filter, query])
+  const emptyLabel = agents.some(({ state }) => state === "loading")
+    ? "Loading models"
+    : "Choose a model"
   const effortLabel = model?.efforts.find(({ id }) => id === effort)?.label
 
   useEffect(() => {
@@ -106,7 +109,7 @@ export function ModelPicker({
         aria-label={
           model
             ? `Model: ${agentNames[model.agent]}, ${model.name}${effortLabel ? `, ${effortLabel}` : ""}`
-            : "Choose a model"
+            : emptyLabel
         }
         render={
           <Button
@@ -120,9 +123,7 @@ export function ModelPicker({
         <span className="truncate">
           {model
             ? `${model.name}${effortLabel ? ` ${effortLabel}` : ""}`
-            : agents.some(({ state }) => state === "loading")
-              ? "Loading models"
-              : "Choose a model"}
+            : emptyLabel}
         </span>
         <ChevronDown className="size-3" />
       </PopoverTrigger>
@@ -193,6 +194,9 @@ export function ModelPicker({
               {visible.length === 0 ? (
                 <ModelPickerEmpty
                   agents={covered}
+                  hasNoFavorites={
+                    filter === "favorites" && favorites.length === 0
+                  }
                   isFiltered={covered.some(({ models }) => models.length > 0)}
                 />
               ) : (

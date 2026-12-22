@@ -173,6 +173,7 @@ pub(super) fn empty_status(id: ProviderId) -> AgentStatus {
         sign_in_command: provider.sign_in_command(),
         update_command: None,
         source: None,
+        edits_without_asking: false,
         message: None,
     }
 }
@@ -199,9 +200,12 @@ pub(super) fn status_cancellable(
     result.source = Some(source(&path));
     result.sign_in_command = cli.sign_in_command(id);
     result.update_command = cli.update_command(id);
-    result.version = run(env, &path, &["--version"], cancel)
-        .filter(Capture::success)
-        .and_then(|output| version(&output.combined()));
+    result.edits_without_asking = cli.flavor == Flavor::LegacyAgent;
+    result.version = cli.version.clone().or_else(|| {
+        run(env, &path, &["--version"], cancel)
+            .filter(Capture::success)
+            .and_then(|output| version(&output.combined()))
+    });
     let mut update_check_failed = false;
     let (auth, account) = match id {
         ProviderId::Claude => parse_claude(&json_output(run(
@@ -403,7 +407,7 @@ impl ConnectionResult {
             protocol: id.definition().protocol,
             elapsed_ms,
             message: Some(
-                "The CLI didn't complete the handshake. Sign in or update it, then test again."
+                "The CLI didn't complete the handshake. Install it, sign in or update it, then test again."
                     .into(),
             ),
         }

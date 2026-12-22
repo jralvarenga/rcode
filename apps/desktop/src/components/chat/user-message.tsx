@@ -13,7 +13,7 @@ interface Props {
 export const UserMessage = memo(function UserMessage({ prompt }: Props) {
   const { attachments, text } = prompt
   return (
-    <Message align="end" data-sent="">
+    <Message align="end" data-sent={prompt.id}>
       <MessageContent className="items-end">
         {attachments.length > 0 && (
           <div className="flex max-w-full flex-wrap items-start justify-end gap-1.5">

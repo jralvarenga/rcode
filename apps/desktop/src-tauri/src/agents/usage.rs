@@ -44,8 +44,9 @@ fn codex_limits(snapshot: &Value, scope: Option<&str>) -> Vec<UsageLimit> {
 }
 
 /// The plan's own limits come first, then the ones with a separate quota.
-fn parse_codex(value: &Value) -> Vec<UsageLimit> {
-    let main = &value["rateLimits"];
+/// `None` when the reply isn't one we know, which isn't the same as no limits.
+fn parse_codex(value: &Value) -> Option<Vec<UsageLimit>> {
+    let main = value.get("rateLimits")?;
     let mut limits = codex_limits(main, None);
     if let Some(others) = value["rateLimitsByLimitId"].as_object() {
         for (id, snapshot) in others {
@@ -55,14 +56,16 @@ fn parse_codex(value: &Value) -> Vec<UsageLimit> {
             }
         }
     }
-    limits
+    Some(limits)
 }
 
-fn parse_claude(value: &Value) -> Vec<UsageLimit> {
-    let limits = value["response"]["rate_limits"]["limits"]
-        .as_array()
-        .map_or(&[][..], Vec::as_slice);
-    limits
+fn parse_claude(value: &Value) -> Option<Vec<UsageLimit>> {
+    let response = &value["response"];
+    if response["rate_limits_available"] == false || response.get("rate_limits")?.is_null() {
+        return Some(Vec::new());
+    }
+    let limits = response["rate_limits"]["limits"].as_array()?;
+    let limits = limits
         .iter()
         .filter_map(|limit| {
             let scope = &limit["scope"];
@@ -83,13 +86,16 @@ fn parse_claude(value: &Value) -> Vec<UsageLimit> {
                     .map(|date| ResetsAt::Iso(date.to_owned())),
             })
         })
-        .collect()
+        .collect();
+    Some(limits)
 }
+
+type Parse = fn(&Value) -> Option<Vec<UsageLimit>>;
 
 /// Returns the account's limits, or `None` for a CLI that doesn't report them.
 /// An account without limits, such as an API key, has an empty list.
 pub(super) fn read(id: ProviderId) -> Result<Option<Vec<UsageLimit>>, String> {
-    let (request, parse): (_, fn(&Value) -> Vec<UsageLimit>) = match id {
+    let (request, parse): (_, Parse) = match id {
         ProviderId::Openai => (
             (
                 "account/rateLimits/read",
@@ -104,7 +110,8 @@ pub(super) fn read(id: ProviderId) -> Result<Option<Vec<UsageLimit>>, String> {
     let cancel = AtomicBool::new(false);
     let cli = locate(id, &env, &cancel).ok_or("The CLI isn't installed.")?;
     probe::exchange(id, &env, &cli, Some(request), TIMEOUT, &cancel)
-        .map(|value| Some(parse(&value)))
+        .and_then(|value| parse(&value))
+        .map(Some)
         .ok_or_else(|| "The CLI didn't report its limits. Check its sign-in or update it.".into())
 }
 
@@ -124,7 +131,8 @@ mod tests {
                 "other": {"limitId":"other","limitName":"Spark",
                     "primary":{"usedPercent":5,"windowDurationMins":10080,"resetsAt":null}}
             }
-        }));
+        }))
+        .unwrap();
         assert_eq!(limits.len(), 2);
         assert_eq!(limits[0].scope, None);
         assert_eq!(limits[0].window_minutes, Some(300));
@@ -133,7 +141,8 @@ mod tests {
             Some(ResetsAt::Millis(1_797_905_743_000))
         );
         assert_eq!(limits[1].scope.as_deref(), Some("Spark"));
-        assert!(parse_codex(&Value::Null).is_empty());
+        assert_eq!(parse_codex(&json!({"rateLimits": null})), Some(vec![]));
+        assert_eq!(parse_codex(&json!({})), None);
     }
 
     #[test]
@@ -141,7 +150,8 @@ mod tests {
         let limits = parse_claude(&json!({"response":{"rate_limits":{"limits":[
             {"group":"session","percent":38,"resets_at":"2026-12-22T02:10:00+00:00","scope":null},
             {"group":"weekly","percent":15,"resets_at":null,"scope":{"model":{"display_name":"Opus"}}}
-        ]}}}));
+        ]}}}))
+        .unwrap();
         assert_eq!(limits[0].window_minutes, Some(SESSION_MINUTES));
         assert_eq!(
             limits[0].resets_at,
@@ -150,7 +160,8 @@ mod tests {
         assert_eq!(limits[1].window_minutes, Some(WEEK_MINUTES));
         assert_eq!(limits[1].scope.as_deref(), Some("Opus"));
         let api_key = json!({"response":{"rate_limits_available":false,"rate_limits":null}});
-        assert!(parse_claude(&api_key).is_empty());
+        assert_eq!(parse_claude(&api_key), Some(vec![]));
+        assert_eq!(parse_claude(&json!({"response":{}})), None);
     }
 
     #[test]

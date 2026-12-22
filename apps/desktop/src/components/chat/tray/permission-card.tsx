@@ -56,16 +56,17 @@ export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
           {agentNames[agent]} wants to {requests[kind]}
         </ItemTitle>
         {reason && (
-          <ItemDescription className="line-clamp-none">
+          <ItemDescription className="line-clamp-none max-h-24 scroll-fade overflow-y-auto">
             {reason}
           </ItemDescription>
         )}
       </ItemContent>
-      <div className="flex w-full min-w-0 flex-col gap-2">
+      {/* However much there is, the buttons below stay in view. */}
+      <div className="flex max-h-[36svh] w-full min-w-0 scroll-fade flex-col gap-2 overflow-y-auto">
         {diffs.length > 0
           ? diffs.map((diff) => (
               <DiffView
-                className="max-h-48"
+                className="max-h-48 shrink-0"
                 diff={diff}
                 folder={folder}
                 key={diff.path}
