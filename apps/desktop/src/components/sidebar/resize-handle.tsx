@@ -1,5 +1,6 @@
 import { useSidebar } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
+import { useLayoutEffect } from "react"
 
 import type { SidebarResizeHandlers } from "@/hooks/use-sidebar-resize"
 import { sidebarWidth } from "@/lib/sidebar-width"
@@ -13,8 +14,15 @@ interface Props {
  * The edge between the sidebar and the workspace, to drag. It stays mounted
  * while the sidebar is hidden, so hiding it mid-drag still ends the drag.
  */
-export function ResizeHandle({ width, handlers }: Props) {
+export function ResizeHandle({
+  width,
+  handlers: { endDrag, ...handlers },
+}: Props) {
   const { open } = useSidebar()
+
+  useLayoutEffect(() => {
+    if (!open) endDrag()
+  }, [open, endDrag])
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: an `hr` can't be a control

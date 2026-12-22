@@ -16,9 +16,10 @@ import {
 const KEY_STEP = 8
 
 export interface SidebarResizeHandlers {
+  endDrag: () => void
   onPointerDown: (event: PointerEvent<HTMLElement>) => void
   onPointerMove: (event: PointerEvent<HTMLElement>) => void
-  onLostPointerCapture: () => void
+  onLostPointerCapture: (event: PointerEvent<HTMLElement>) => void
   onDoubleClick: () => void
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void
 }
@@ -38,7 +39,12 @@ export function useSidebarResize(
 ): SidebarResize {
   const [width, setWidth] = useState(loadSidebarWidth)
   // `offset` is how far from the edge the handle was grabbed.
-  const drag = useRef<{ offset: number; width: number } | null>(null)
+  const drag = useRef<{
+    handle: HTMLElement
+    pointerId: number
+    offset: number
+    width: number
+  } | null>(null)
 
   function commit(next: number) {
     const clamped = clampSidebarWidth(next)
@@ -46,32 +52,49 @@ export function useSidebarResize(
     saveSidebarWidth(clamped)
   }
 
+  /** Saves the visible width and releases the active pointer, if any. */
+  function endDrag(): void {
+    const current = drag.current
+    if (!current) return
+    drag.current = null
+    layoutRef.current?.removeAttribute("data-resizing")
+    if (current.handle.hasPointerCapture(current.pointerId)) {
+      current.handle.releasePointerCapture(current.pointerId)
+    }
+    commit(current.width)
+  }
+
   return {
     width,
     handlers: {
+      endDrag,
       onPointerDown(event) {
-        if (event.button !== 0) return
+        if (event.button !== 0 || drag.current) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { offset: event.clientX - width, width }
+        drag.current = {
+          handle: event.currentTarget,
+          pointerId: event.pointerId,
+          offset: event.clientX - width,
+          width,
+        }
         layoutRef.current?.setAttribute("data-resizing", "")
       },
       onPointerMove(event) {
-        if (!drag.current) return
+        if (drag.current?.pointerId !== event.pointerId) return
         const next = clampSidebarWidth(event.clientX - drag.current.offset)
         drag.current.width = next
         layoutRef.current?.style.setProperty("--sidebar-width", `${next}px`)
+        event.currentTarget.setAttribute("aria-valuenow", String(next))
       },
       // Also runs when the system cancels the drag.
-      onLostPointerCapture() {
-        if (!drag.current) return
-        commit(drag.current.width)
-        drag.current = null
-        layoutRef.current?.removeAttribute("data-resizing")
+      onLostPointerCapture(event) {
+        if (drag.current?.pointerId === event.pointerId) endDrag()
       },
       onDoubleClick() {
         commit(sidebarWidth.default)
       },
       onKeyDown(event) {
+        if (drag.current) return
         const next = {
           ArrowLeft: width - KEY_STEP,
           ArrowRight: width + KEY_STEP,
