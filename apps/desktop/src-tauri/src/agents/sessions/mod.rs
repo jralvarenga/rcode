@@ -383,10 +383,18 @@ fn is_video(path: &Path) -> bool {
 /// A video by its absolute path, its `file://` address, or a path in the
 /// chat's folders. A link that leads to something else isn't one.
 fn find_video(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
+    // An address's query and fragment aren't part of the file. A path keeps
+    // them when the file's own name has `?` or `#` in it.
+    let without_suffix = |text: &str| text.split(['?', '#']).next().unwrap_or(text).to_owned();
     let path = match path.strip_prefix("file://") {
-        Some(rest) => percent_decode(rest.strip_prefix("localhost").unwrap_or(rest))
-            .ok_or_else(|| "The video's address can't be read.".to_owned())?,
-        None => path.to_owned(),
+        Some(rest) => {
+            let rest = without_suffix(rest.strip_prefix("localhost").unwrap_or(rest));
+            let decoded = percent_decode(&rest)
+                .ok_or_else(|| "The video's address can't be read.".to_owned())?;
+            windows_drive(decoded)
+        }
+        None if is_video(Path::new(path)) => path.to_owned(),
+        None => without_suffix(path),
     };
     let name = Path::new(&path)
         .file_name()
@@ -402,6 +410,17 @@ fn find_video(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
     found
         .filter(|found| is_video(found))
         .ok_or_else(|| format!("{name} isn't there anymore."))
+}
+
+/// `file:///C:/clip.mp4` names `C:/clip.mp4` on Windows, not `/C:/clip.mp4`.
+fn windows_drive(path: String) -> String {
+    let bytes = path.as_bytes();
+    let is_drive = cfg!(windows)
+        && bytes.len() > 2
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':';
+    if is_drive { path[1..].to_owned() } else { path }
 }
 
 /// Agents often shorten a path to its end, such as only the file's name.

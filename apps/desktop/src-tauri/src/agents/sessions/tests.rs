@@ -1273,7 +1273,9 @@ fn videos_are_found_by_path_or_address_and_nothing_else() {
     assert_eq!(find_video(&folders, "out/demo clip.mp4"), Ok(clip.clone()));
     assert_eq!(find_video(&folders, &clip.to_string_lossy()), Ok(clip.clone()));
     let address = format!("file://{}", clip.to_string_lossy().replace(' ', "%20"));
-    assert_eq!(find_video(&folders, &address), Ok(clip));
+    assert_eq!(find_video(&folders, &address), Ok(clip.clone()));
+    assert_eq!(find_video(&folders, &format!("{address}?t=3#start")), Ok(clip.clone()));
+    assert_eq!(find_video(&folders, "out/demo clip.mp4#t=0.5"), Ok(clip));
     // A video the agent saved elsewhere on this computer, such as a temporary folder.
     let outside = root.join("outside.MOV").canonicalize().unwrap();
     assert_eq!(find_video(&folders, &outside.to_string_lossy()), Ok(outside));

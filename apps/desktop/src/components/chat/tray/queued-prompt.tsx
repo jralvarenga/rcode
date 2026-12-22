@@ -38,14 +38,19 @@ export function QueuedPrompt({
   const files = prompt.attachments.length
   const canSave = Boolean(draft?.trim() || files)
 
-  // Leaving the chat mid-edit lets it go on as it was.
+  // Leaving the chat mid-edit lets it go on as it was. Save and Cancel end
+  // the edit themselves, so this only runs when the row goes away.
   const isEditing = draft !== undefined
+  const editingRef = useRef(isEditing)
+  editingRef.current = isEditing
   const finishRef = useRef(onFinish)
   finishRef.current = onFinish
-  useEffect(() => {
-    if (!isEditing) return
-    return () => finishRef.current()
-  }, [isEditing])
+  useEffect(
+    () => () => {
+      if (editingRef.current) finishRef.current()
+    },
+    []
+  )
 
   function edit(): void {
     onEdit()
@@ -54,13 +59,15 @@ export function QueuedPrompt({
 
   function save(): void {
     if (!canSave || draft === undefined) return
-    // Saved first: ending the edit releases it.
-    onFinish(draft.trim())
+    editingRef.current = false
     setDraft(undefined)
+    onFinish(draft.trim())
   }
 
   function cancel(): void {
+    editingRef.current = false
     setDraft(undefined)
+    onFinish()
   }
 
   /** Saves with Enter and cancels with Escape, like the composer. */

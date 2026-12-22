@@ -28,6 +28,7 @@ import {
   prefersReducedMotion,
   sendTiming,
 } from "@/lib/chat/motion"
+import { hasModifier } from "@/lib/platform"
 import type { ChatAttachment, ChatModel } from "@/models/chat"
 
 interface Props {
@@ -349,7 +350,7 @@ export function PromptComposer({
     )
       return
     event.preventDefault()
-    if (event.metaKey || event.ctrlKey) {
+    if (hasModifier(event)) {
       if (canSend) onSend(true)
       return
     }

@@ -7,6 +7,8 @@ test("a video is a local path or file address with a video extension", () => {
   expect(isLocalVideo("out/Recording.MOV")).toBe(true)
   expect(isLocalVideo("file:///tmp/clip.webm")).toBe(true)
   expect(isLocalVideo("/tmp/clip.m4v?t=3")).toBe(true)
+  expect(isLocalVideo("C:/Users/me/clip.mp4")).toBe(true)
+  expect(isLocalVideo("C:\\Users\\me\\clip.mp4")).toBe(true)
 })
 
 test("web addresses and other files are never videos", () => {
@@ -21,6 +23,7 @@ test("names a file by the end of its path", () => {
     "Screen Recording.mov"
   )
   expect(fileName("clip.mp4#t=2")).toBe("clip.mp4")
+  expect(fileName("out\\demo.mp4")).toBe("demo.mp4")
 })
 
 test("writes a length as a clock", () => {
