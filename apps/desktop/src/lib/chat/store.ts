@@ -7,8 +7,10 @@ import {
   openSession,
   saveAttachment,
   sendTurn,
+  undoChanges,
 } from "@/lib/agents/session"
 import { revokeAttachment } from "@/lib/chat/attachments"
+import { listEdits } from "@/lib/chat/changes"
 import { applyEvents, endTurn, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import type {
@@ -44,6 +46,8 @@ type Connection = {
   informed: boolean
   /** Whether it must be replaced before the next message. */
   isStale?: boolean
+  /** Whether its edits were taken back, which it hasn't been told. */
+  hasUndone?: boolean
 }
 
 const connections = new Map<string, Connection>()
@@ -249,7 +253,13 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   // It was stopped on the way.
   if (!undelivered.delete(prompt.id)) return
   connection.informed = true
-  await sendTurn(chatId, text, names, toSettings(prompt))
+  // A new agent reads it in the handoff.
+  const note =
+    connection.hasUndone && !earlier.length
+      ? "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]\n\n"
+      : ""
+  connection.hasUndone = false
+  await sendTurn(chatId, note + text, names, toSettings(prompt))
 }
 
 /** Sends the next held message, unless the last one went wrong. */
@@ -324,6 +334,22 @@ export function steer(chatId: string, promptId: string): void {
     ),
   }))
   stop(chatId)
+}
+
+/** Puts the files a reply changed back, and tells the agent next time. */
+export async function undoTurn(chatId: string, turnId: string): Promise<void> {
+  const chat = getChat(chatId)
+  const turn = chat?.turns.find(({ id }) => id === turnId)
+  if (!chat || !turn || turn.isUndone || isRunning(chat)) return
+  await undoChanges(chatId, chat.folder, listEdits(turn.parts))
+  const connection = connections.get(chatId)
+  if (connection) connection.hasUndone = true
+  update(chatId, (chat) => ({
+    ...chat,
+    turns: chat.turns.map((item) =>
+      item.id === turnId ? { ...item, isUndone: true } : item
+    ),
+  }))
 }
 
 /** Goes back to before a message, dropping it and everything after it. */

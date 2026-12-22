@@ -308,6 +308,41 @@ fn claude_shows_the_real_patch_of_an_edit() {
 }
 
 #[test]
+fn claude_edits_keep_their_tabs_and_say_what_was_created() {
+    let edit = |name: &str, details: Value| {
+        let mut claude = claude();
+        let input =
+            json!({"file_path": "/w/a", "content": "x", "old_string": "b", "new_string": "B"});
+        receive(
+            &mut claude,
+            json!({"type": "assistant", "message": {"id": "m", "content": [{"type": "tool_use", "id": "u", "name": name, "input": input}]}}),
+        );
+        let (_, events) = receive(
+            &mut claude,
+            json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "u", "content": "ok"}]}, "tool_use_result": details}),
+        );
+        let Event::Tool { tool } = &events[0] else {
+            panic!("{events:?}");
+        };
+        (tool.diffs[0].change, tool.diffs[0].lines.clone())
+    };
+    let patch = json!([{"lines": [" a", "-  b", "+  B"]}]);
+    let details = json!({"originalFile": "a\n\tb\n", "oldString": "b", "newString": "B", "structuredPatch": patch});
+    let (change, lines) = edit("Edit", details);
+    assert_eq!(change, diff::Change::Edited);
+    assert_eq!(lines, [" a", "-\tb", "+\tB"]);
+    let details = json!({"type": "update", "originalFile": "\ty\n", "content": "x", "structuredPatch": patch});
+    let (change, lines) = edit("Write", details);
+    assert_eq!(change, diff::Change::Edited);
+    assert_eq!(lines, ["-\ty", "+x"]);
+    let details =
+        json!({"type": "create", "originalFile": null, "content": "x", "structuredPatch": []});
+    let (change, lines) = edit("Write", details);
+    assert_eq!(change, diff::Change::Created);
+    assert_eq!(lines, ["+x"]);
+}
+
+#[test]
 fn claude_only_sends_the_settings_that_changed() {
     let mut claude = claude();
     let mut next = turn("again");
@@ -624,4 +659,82 @@ fn chat_claude() {
 #[ignore = "sends messages to Grok Build"]
 fn chat_grok() {
     live(ProviderId::Grok, None);
+}
+
+/// Has a real CLI edit and create a file, then takes both back.
+fn live_undo(provider: ProviderId, model: Option<&str>) {
+    let root = std::env::temp_dir().join(format!("rcode-undo-{provider:?}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let before = "one\ntwo\nthree\nfour\n\tfive\nsix\nseven\neight\n";
+    std::fs::write(root.join("notes.txt"), before).unwrap();
+    let env = environment::get(false);
+    let settings = Settings {
+        model: model.map(str::to_owned),
+        access: event::Access::Edits,
+        ..Settings::default()
+    };
+    let (sender, events) = mpsc::channel();
+    let cwd = root.clone();
+    let session = host::start(
+        Box::new(move |settings, resume| prepare(provider, &cwd, &cwd, settings, resume, &env)),
+        settings.clone(),
+        None,
+        Box::new(move |batch| {
+            let _ = sender.send(batch);
+        }),
+    );
+    session
+        .send(Input::Turn(Turn {
+            settings,
+            ..turn(
+                "Use only your file editing tools, never the shell. In notes.txt, replace the \
+                 line `four` with `FOUR`. Then create new.txt with the two lines `a` and `b`. \
+                 Reply with only: done",
+            )
+        }))
+        .unwrap();
+    let mut diffs = Vec::new();
+    'turn: loop {
+        for event in events.recv_timeout(Duration::from_secs(90)).unwrap() {
+            match event {
+                Event::Tool { tool } if tool.status == ToolStatus::Done => {
+                    diffs.extend(tool.diffs);
+                }
+                Event::Permission { request } => panic!("asked for {request:?}"),
+                Event::TurnEnded { outcome, message } => {
+                    assert_eq!(outcome, Outcome::Completed, "{message:?}");
+                    break 'turn;
+                }
+                _ => {}
+            }
+        }
+    }
+    let _ = session.send(Input::Stop);
+    println!("{provider:?} {diffs:#?}");
+    let changed = std::fs::read_to_string(root.join("notes.txt")).unwrap();
+    assert!(changed.contains("FOUR"));
+    assert!(root.join("new.txt").exists());
+    undo::undo(&root, &diffs).unwrap();
+    let after = std::fs::read_to_string(root.join("notes.txt")).unwrap();
+    assert_eq!(after, before);
+    assert!(!root.join("new.txt").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "sends a message to Codex"]
+fn chat_undo_codex() {
+    live_undo(ProviderId::Openai, None);
+}
+
+#[test]
+#[ignore = "sends a message to Claude"]
+fn chat_undo_claude() {
+    live_undo(ProviderId::Claude, Some("haiku"));
+}
+
+#[test]
+#[ignore = "sends a message to Grok Build"]
+fn chat_undo_grok() {
+    live_undo(ProviderId::Grok, None);
 }

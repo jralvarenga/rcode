@@ -14,7 +14,7 @@ import { ChatReply } from "@/components/chat/reply/chat-reply"
 import { UserMessage } from "@/components/chat/user-message"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
-import { restore, retry } from "@/lib/chat/store"
+import { restore, retry, undoTurn } from "@/lib/chat/store"
 import type { Conversation } from "@/models/chat"
 
 interface Props {
@@ -39,7 +39,12 @@ export function ChatThread({ chat, originRef }: Props) {
     isNew,
     originRef,
   })
+  const isBusy = last?.status === "running"
   const handleRetry = useCallback(() => retry(chatId), [chatId])
+  const handleUndo = useCallback(
+    (turnId: string) => undoTurn(chatId, turnId),
+    [chatId]
+  )
 
   return (
     <ArrivalProvider startsNew={isNew}>
@@ -76,7 +81,7 @@ export function ChatThread({ chat, originRef }: Props) {
                         scrollAnchor
                       >
                         <ModelCheckpoint
-                          isBusy={last?.status === "running"}
+                          isBusy={isBusy}
                           model={turn.model}
                           onRestore={() => restore(chatId, turn.id)}
                         />
@@ -98,8 +103,10 @@ export function ChatThread({ chat, originRef }: Props) {
                       <ChatReply
                         folder={folder}
                         isBlocked={isLast && chat.requests.length > 0}
+                        isBusy={isBusy}
                         isLast={isLast}
                         onRetry={handleRetry}
+                        onUndo={handleUndo}
                         showsModel={index === 0}
                         turn={turn}
                       />

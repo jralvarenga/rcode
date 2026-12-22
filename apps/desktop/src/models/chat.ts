@@ -73,6 +73,8 @@ export type ChatTurn = Timed & {
   parts: ReplyPart[]
   status: TurnStatus
   error?: string
+  /** Whether its file changes were taken back. */
+  isUndone?: boolean
 }
 
 /** Something the agent waits for. */

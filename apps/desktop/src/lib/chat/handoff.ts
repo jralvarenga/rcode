@@ -39,11 +39,12 @@ export function withHandoff(
 }
 
 function describeTurn(turn: ChatTurn, folder: string | undefined): string {
-  const { prompt, model, parts, status, error } = turn
+  const { prompt, model, parts, status, error, isUndone } = turn
   const lines = parts.flatMap((part) => describePart(part, folder) ?? [])
   if (status === "interrupted") {
     lines.push("[The user stopped this before it was finished]")
   }
+  if (isUndone) lines.push("[The user undid these file changes]")
   if (status === "failed") lines.push(`[This failed: ${error ?? "no reason"}]`)
   return [
     prompt && `User: ${prompt.text}${nameFiles(prompt.attachments)}`,

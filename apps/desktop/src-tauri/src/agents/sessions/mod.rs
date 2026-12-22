@@ -7,6 +7,7 @@ mod diff;
 mod event;
 mod host;
 mod text;
+mod undo;
 
 use super::{ProviderId, environment, locate::locate};
 use crate::cli::environment::Environment;
@@ -238,6 +239,24 @@ fn attachment(uploads: &Path, name: &str) -> Result<Attachment, String> {
         path: path.to_string_lossy().into_owned(),
         image,
     })
+}
+
+/// Takes back the edits of a reply, all or none. A file that has changed since
+/// stays as it is, and the reason is returned.
+#[tauri::command]
+pub async fn undo_changes(
+    app: AppHandle,
+    chat_id: String,
+    folder: Option<String>,
+    diffs: Vec<diff::FileDiff>,
+) -> Result<(), String> {
+    let folder = match folder {
+        Some(folder) => existing_folder(&folder)?,
+        None => chat_dir(&app, "chats", &chat_id)?,
+    };
+    tauri::async_runtime::spawn_blocking(move || undo::undo(&folder, &diffs))
+        .await
+        .map_err(|_| "The changes couldn't be undone. Try again.".to_owned())?
 }
 
 fn chat_dir(app: &AppHandle, kind: &str, chat: &str) -> Result<PathBuf, String> {

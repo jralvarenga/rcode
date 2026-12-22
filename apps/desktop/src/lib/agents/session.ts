@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import {
+  type FileDiff,
   type SessionAnswer,
   type SessionEvent,
   type SessionSettings,
@@ -113,4 +114,17 @@ function assertDesktop(): void {
 
 function rethrow(error: unknown): never {
   throw error instanceof Error ? error : new Error(String(error))
+}
+
+/** Takes back edits, all or none. It fails when a file has changed since. */
+export async function undoChanges(
+  chatId: string,
+  folder: string | undefined,
+  diffs: readonly FileDiff[]
+): Promise<void> {
+  await invoke("undo_changes", { chatId, folder, diffs }).catch(
+    (error: unknown) => {
+      throw error instanceof Error ? error : new Error(String(error))
+    }
+  )
 }

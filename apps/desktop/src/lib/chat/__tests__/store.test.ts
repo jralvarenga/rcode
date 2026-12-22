@@ -22,7 +22,7 @@ Object.assign(globalThis, {
     },
   },
 })
-const { restore, sendPrompt, steer, useChatStore } = await import(
+const { restore, sendPrompt, steer, undoTurn, useChatStore } = await import(
   "@/lib/chat/store"
 )
 
@@ -130,4 +130,44 @@ test("restoring drops what came after and starts over from what is left", async 
   await settle()
   expect(sent().at(-1)).toContain("User: first")
   expect(sent().at(-1)).not.toContain("second")
+})
+
+test("undoing puts the files back and tells the agent once", async () => {
+  sendPrompt(chat, "/w", prompt("edit it"))
+  await settle()
+  const diff = {
+    path: "/w/a",
+    change: "edited" as const,
+    lines: ["-a", "+b"],
+    added: 1,
+    removed: 1,
+  }
+  const tool = {
+    id: "t",
+    kind: "edit" as const,
+    subject: "/w/a",
+    status: "done" as const,
+    output: null,
+    diffs: [diff],
+    parentId: null,
+  }
+  await report({ type: "tool", tool })
+  await undoTurn(chat, "edit it")
+  expect(getChat()?.turns[0]?.isUndone).toBeUndefined()
+
+  await report(end("completed"))
+  await undoTurn(chat, "edit it")
+  expect(calls.at(-1)).toEqual({
+    command: "undo_changes",
+    args: { chatId: chat, folder: "/w", diffs: [diff] },
+  })
+  expect(getChat()?.turns[0]?.isUndone).toBe(true)
+
+  sendPrompt(chat, "/w", prompt("next"))
+  await settle()
+  expect(sent().at(-1)).toStartWith("[I undid file changes")
+  await report(end("completed"))
+  sendPrompt(chat, "/w", prompt("last"))
+  await settle()
+  expect(sent().at(-1)).toBe("last")
 })

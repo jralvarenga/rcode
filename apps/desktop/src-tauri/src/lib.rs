@@ -39,6 +39,7 @@ pub fn run() {
             agents::sessions::close_session,
             agents::sessions::close_all_sessions,
             agents::sessions::save_attachment,
+            agents::sessions::undo_changes,
             workspaces::workspace_branches,
             workspaces::switch_branch
         ])

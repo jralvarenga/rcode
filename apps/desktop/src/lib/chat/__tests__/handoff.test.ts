@@ -57,7 +57,15 @@ test("says what was done and where it stopped", () => {
     diffs: [],
     parentId: null,
   }
-  const diffs = [{ path: "/w/src/a.ts", lines: [], added: 3, removed: 1 }]
+  const diffs = [
+    {
+      path: "/w/src/a.ts",
+      change: "edited" as const,
+      lines: [],
+      added: 3,
+      removed: 1,
+    },
+  ]
   const parts = [
     { ...tool, id: "e", kind: "edit" as const, status: "done" as const, diffs },
     tool,

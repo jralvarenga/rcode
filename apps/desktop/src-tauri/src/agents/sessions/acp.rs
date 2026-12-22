@@ -2,7 +2,7 @@
 use super::{
     super::{ProviderId, locate::Flavor},
     adapter::{Adapter, Output},
-    diff::FileDiff,
+    diff::{Change, FileDiff},
     event::{
         Access, Answer, Event, Outcome, Permission, PlanStep, Segment, Settings, StepStatus, Tool,
         ToolKind, ToolStatus, Turn,
@@ -363,7 +363,7 @@ impl Acp {
 
 /// Where a path leads once its links are followed, even if its end doesn't
 /// exist yet. `None` when that can't be known.
-fn real_path(path: &Path) -> Option<PathBuf> {
+pub(super) fn real_path(path: &Path) -> Option<PathBuf> {
     if path.components().any(|part| part == Component::ParentDir) {
         return None;
     }
@@ -556,7 +556,11 @@ fn diff(block: &Value) -> FileDiff {
             })
             .unwrap_or_else(|| value.to_owned())
     };
-    FileDiff::between(path, &body("-- ", old), &body("++ ", new))
+    let mut diff = FileDiff::between(path, &body("-- ", old), &body("++ ", new));
+    if block["oldText"].is_null() || old.starts_with("-- /dev/null") {
+        diff.change = Change::Created;
+    }
+    diff
 }
 
 #[cfg(all(test, unix))]

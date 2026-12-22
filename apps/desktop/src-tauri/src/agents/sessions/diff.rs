@@ -1,16 +1,28 @@
 //! Line diffs of the edits an agent makes, for the ones that only report the
 //! text before and after.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const CONTEXT: usize = 3;
 /// Past this many line pairs, the middle is shown as one replaced block.
 const MAX_CELLS: usize = 250_000;
 const MAX_LINES: usize = 600;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// What happened to the file as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Change {
+    /// It surely wasn't there before.
+    Created,
+    #[default]
+    Edited,
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileDiff {
     pub path: String,
+    pub change: Change,
     /// Lines prefixed with `+`, `-` or a space. `@@` separates distant parts.
     pub lines: Vec<String>,
     pub added: usize,
@@ -21,6 +33,7 @@ impl FileDiff {
     pub fn from_lines(path: &str, lines: impl IntoIterator<Item = String>) -> Self {
         let mut diff = Self {
             path: path.to_owned(),
+            change: Change::Edited,
             lines: Vec::new(),
             added: 0,
             removed: 0,
@@ -37,11 +50,19 @@ impl FileDiff {
     }
 
     pub fn created(path: &str, text: &str) -> Self {
-        Self::from_lines(path, text.lines().map(|line| format!("+{line}")))
+        let lines = text.lines().map(|line| format!("+{line}"));
+        Self {
+            change: Change::Created,
+            ..Self::from_lines(path, lines)
+        }
     }
 
     pub fn deleted(path: &str, text: &str) -> Self {
-        Self::from_lines(path, text.lines().map(|line| format!("-{line}")))
+        let lines = text.lines().map(|line| format!("-{line}"));
+        Self {
+            change: Change::Deleted,
+            ..Self::from_lines(path, lines)
+        }
     }
 
     /// Reads the hunks of a unified diff, without its file headers.

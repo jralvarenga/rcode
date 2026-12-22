@@ -1,7 +1,7 @@
 //! Claude Code over its stream-json protocol.
 use super::{
     adapter::{Adapter, Output},
-    diff::FileDiff,
+    diff::{Change, FileDiff},
     event::{
         Access, Answer, Event, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
         Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
@@ -219,7 +219,9 @@ impl Claude {
             (_, true) => ToolStatus::Failed,
             _ => ToolStatus::Done,
         };
-        if let Some(hunks) = details["structuredPatch"]
+        if let Some(diff) = exact_diff(&tool.subject, details) {
+            tool.diffs = vec![diff];
+        } else if let Some(hunks) = details["structuredPatch"]
             .as_array()
             .filter(|hunks| !hunks.is_empty())
         {
@@ -231,6 +233,13 @@ impl Claude {
                     .chain(lines.iter().filter_map(Value::as_str).map(str::to_owned))
             });
             tool.diffs = vec![FileDiff::from_lines(&tool.subject, lines)];
+        }
+        // `Write` also replaces files, and only its result tells which it was.
+        for diff in &mut tool.diffs {
+            diff.change = match details["type"].as_str() {
+                Some("create") => Change::Created,
+                _ => Change::Edited,
+            };
         }
         // What it read or wrote is already named, and can be a whole file.
         let quiet = matches!(tool.kind, ToolKind::Read | ToolKind::Edit) && !failed;
@@ -562,6 +571,28 @@ fn diffs(name: &str, input: &Value) -> Vec<FileDiff> {
         )],
         _ => Vec::new(),
     }
+}
+
+/// The diff of a finished edit, from the whole file it reports. Its own patch
+/// turns tabs into spaces, so it wouldn't match the file.
+fn exact_diff(path: &str, details: &Value) -> Option<FileDiff> {
+    let old = details["originalFile"].as_str()?;
+    let new = if let Some(content) = details["content"].as_str() {
+        content.to_owned()
+    } else {
+        let from = details["oldString"].as_str()?;
+        let to = details["newString"].as_str()?;
+        if from.is_empty() || !old.contains(from) {
+            return None;
+        }
+        let count = if details["replaceAll"] == true {
+            usize::MAX
+        } else {
+            1
+        };
+        old.replacen(from, to, count)
+    };
+    Some(FileDiff::between(path, old, &new))
 }
 
 /// A tool's result is either text or a list of blocks.

@@ -6,6 +6,8 @@ import { PieceIn } from "@/components/chat/piece-in"
 import { ActivityBlock } from "@/components/chat/reply/activity-block"
 import { PlanBlock } from "@/components/chat/reply/plan-block"
 import { ReplyActions } from "@/components/chat/reply/reply-actions"
+import { ReplyChanges } from "@/components/chat/reply/reply-changes"
+import { ReplySources } from "@/components/chat/reply/reply-sources"
 import { ReplyText } from "@/components/chat/reply/reply-text"
 import { TurnOutcome } from "@/components/chat/reply/turn-outcome"
 import { type ReplyBlock, toBlocks } from "@/lib/chat/activity"
@@ -22,7 +24,10 @@ interface Props {
   isLast: boolean
   /** Whether the agent waits for an answer. */
   isBlocked: boolean
+  /** Whether the chat's agent is working, on this or on a later message. */
+  isBusy: boolean
   onRetry: () => void
+  onUndo: (turnId: string) => Promise<void>
 }
 
 /** Everything an agent did and said to answer one message, in order. */
@@ -32,7 +37,9 @@ export const ChatReply = memo(function ChatReply({
   showsModel,
   isLast,
   isBlocked,
+  isBusy,
   onRetry,
+  onUndo,
 }: Props) {
   const isRunning = turn.status === "running"
   const blocks = useMemo(() => {
@@ -107,6 +114,13 @@ export const ChatReply = memo(function ChatReply({
         )
       )}
       <TurnOutcome onRetry={isLast ? onRetry : undefined} turn={turn} />
+      <ReplySources turn={turn} />
+      <ReplyChanges
+        folder={folder}
+        isBusy={isBusy}
+        onUndo={onUndo}
+        turn={turn}
+      />
       <ReplyActions isLast={isLast} turn={turn} />
     </div>
   )

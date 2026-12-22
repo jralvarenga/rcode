@@ -4,6 +4,8 @@ import type { Access } from "@/models/chat"
 
 const diffSchema = z.object({
   path: z.string(),
+  /** What happened to the file as a whole. */
+  change: z.enum(["created", "edited", "deleted"]),
   /** Lines prefixed with `+`, `-` or a space. `@@` separates distant parts. */
   lines: z.array(z.string()),
   added: z.number(),
