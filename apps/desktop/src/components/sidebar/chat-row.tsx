@@ -1,56 +1,130 @@
-import { SidebarMenuButton, SidebarMenuItem } from "@repo/ui/components/sidebar"
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+} from "@repo/ui/components/context-menu"
+import { HoverCard, HoverCardTrigger } from "@repo/ui/components/hover-card"
+import { SidebarMenuButton } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
 import { Link, useMatchRoute } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { Pin } from "lucide-react"
+import { useState } from "react"
 
-import { formatRelativeTime } from "@/lib/utils"
-import type { Chat } from "@/models/chat"
+import { DeleteChatDialog } from "@/components/chat/delete-chat-dialog"
+import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { ChatCard } from "@/components/sidebar/chat-card"
+import { ChatMenu } from "@/components/sidebar/chat-menu"
+import { ChatQuickActions } from "@/components/sidebar/chat-quick-actions"
+import { ChatRename } from "@/components/sidebar/chat-rename"
+import { ChatStatus } from "@/components/sidebar/chat-status"
+import { SidebarRow } from "@/components/sidebar/sidebar-row"
+import { useChatActions } from "@/hooks/chat/use-chat-actions"
+import { renameChat } from "@/lib/chat/organize"
+import type { ListedChat } from "@/models/chat"
 
 interface Props {
-  chat: Chat
+  chat: ListedChat
+  /** The chats under it in its list. */
+  below: readonly ListedChat[]
 }
 
 /**
- * Chat row: truncated title and a muted relative timestamp, or a dot while
- * its agent works or waits for an answer. Indented so the title lines up with
- * the labels of icon rows above it.
+ * Chat row: truncated title and what its chat is up to. Hovering shows its
+ * quick actions and a card with the details, and a right-click every action.
+ * Its status sits where the rows above have their icon.
  */
-export function ChatRow({ chat }: Props) {
-  const link = { to: "/chats/$chatId", params: { chatId: chat.id } } as const
+export function ChatRow({ chat, below }: Props) {
+  const { id, title, isPinned } = chat
+  const link = { to: "/chats/$chatId", params: { chatId: id } } as const
   const isActive = Boolean(useMatchRoute()(link))
-  const [now, setNow] = useState(() => new Date())
+  const { archive, remove } = useChatActions()
+  const [isMenuOpen, setMenuOpen] = useState(false)
+  const [isCardOpen, setCardOpen] = useState(false)
+  const [isRenaming, setRenaming] = useState(false)
+  const [isDeleting, setDeleting] = useState(false)
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  if (isRenaming) {
+    return (
+      <SidebarRow>
+        <div className="pb-0.5">
+          <ChatRename
+            onDone={(next) => {
+              if (next) renameChat(id, next)
+              setRenaming(false)
+            }}
+            title={title}
+          />
+        </div>
+      </SidebarRow>
+    )
+  }
 
   return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        isActive={isActive}
-        render={<Link {...link} draggable={false} />}
-        className="gap-3 rounded-lg pl-8 text-sidebar-foreground/85 transition-colors duration-100 hover:bg-sidebar-accent/60 motion-reduce:transition-none data-active:bg-sidebar-accent data-active:hover:bg-sidebar-accent"
-      >
-        <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-        {chat.activity ? (
-          <span
-            aria-label={chat.activity === "waiting" ? "Needs you" : "Working"}
-            className={cn(
-              "size-1.5 shrink-0 animate-pulse rounded-full motion-reduce:animate-none",
-              chat.activity === "waiting" ? "bg-warning" : "bg-usage"
-            )}
-            role="img"
-          />
-        ) : (
-          <time
-            dateTime={chat.updatedAt.toISOString()}
-            className="shrink-0 font-mono text-xs text-sidebar-foreground/65 tabular-nums"
+    <SidebarRow>
+      <ContextMenu onOpenChange={setMenuOpen} open={isMenuOpen}>
+        <ContextMenuTrigger className="group/chat-row relative pb-0.5">
+          <HoverCard
+            closeDelay={0}
+            delay={500}
+            onOpenChange={setCardOpen}
+            open={isCardOpen && !isMenuOpen && !isDeleting}
           >
-            {formatRelativeTime(chat.updatedAt, now)}
-          </time>
-        )}
-      </SidebarMenuButton>
-    </SidebarMenuItem>
+            <HoverCardTrigger
+              render={
+                <SidebarMenuButton
+                  isActive={isActive}
+                  render={<Link {...link} draggable={false} />}
+                />
+              }
+              className={cn(
+                "relative gap-3 rounded-lg pr-12 pl-8 text-sidebar-foreground/85 transition-colors duration-100 group-focus-within/chat-row:pr-24 group-hover/chat-row:bg-sidebar-accent/60 group-hover/chat-row:pr-24 motion-reduce:transition-none data-active:bg-sidebar-accent data-active:group-hover/chat-row:bg-sidebar-accent",
+                isPinned && "pr-16",
+                isMenuOpen && "bg-sidebar-accent/60 pr-24"
+              )}
+            >
+              <span className="absolute left-2 flex size-4 items-center justify-center">
+                <ChatActivity chat={chat} />
+              </span>
+              <span className="min-w-0 flex-1 truncate">{title}</span>
+            </HoverCardTrigger>
+            <ChatCard chat={chat} />
+          </HoverCard>
+          {/* Beside the link, since a link can't hold buttons. */}
+          <div className="pointer-events-none absolute top-0 right-2 flex h-8 items-center gap-1.5">
+            {isPinned && (
+              <Pin
+                aria-label="Pinned"
+                className="size-3 text-sidebar-foreground/65 group-focus-within/chat-row:hidden group-hover/chat-row:hidden"
+              />
+            )}
+            <div
+              className={cn(
+                "pointer-events-auto hidden group-focus-within/chat-row:flex group-hover/chat-row:flex",
+                isMenuOpen && "flex"
+              )}
+            >
+              <ChatQuickActions
+                chat={chat}
+                onArchive={() => void archive([id])}
+                onDelete={() => setDeleting(true)}
+              />
+            </div>
+            <ChatStatus chat={chat} isActive={isActive} />
+          </div>
+        </ContextMenuTrigger>
+        <ChatMenu
+          below={below}
+          chat={chat}
+          onArchive={(ids) => void archive(ids)}
+          onDelete={() => setDeleting(true)}
+          onRename={() => setRenaming(true)}
+        />
+      </ContextMenu>
+      <DeleteChatDialog
+        chat={chat}
+        onConfirm={() => void remove(id)}
+        onOpenChange={setDeleting}
+        open={isDeleting}
+      />
+    </SidebarRow>
   )
 }

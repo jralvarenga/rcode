@@ -7,6 +7,7 @@ import {
 import { useState } from "react"
 
 import { AccountsPage } from "@/components/settings/accounts/accounts-page"
+import { ArchivedPage } from "@/components/settings/archived/archived-page"
 import { ProvidersPage } from "@/components/settings/providers/providers-page"
 import { SectionPlaceholder } from "@/components/settings/section-placeholder"
 import { SettingsNav } from "@/components/settings/settings-nav"
@@ -51,6 +52,8 @@ export function SettingsDialog() {
             <ProvidersPage />
           ) : sectionId === "accounts" ? (
             <AccountsPage />
+          ) : sectionId === "archived" ? (
+            <ArchivedPage />
           ) : (
             <SectionPlaceholder />
           )}

@@ -7,6 +7,9 @@ type Call = { command: string; args: Record<string, unknown> }
 
 /** Stands in for the Rust side, the only part that isn't ours to run here. */
 const calls: Call[] = []
+/** The file that describes the project, when there is one. */
+let described: unknown
+let current = "main"
 const callbacks: ((message: unknown) => void)[] = []
 const stubs = {
   isTauri: true,
@@ -19,6 +22,8 @@ const stubs = {
     unregisterCallback: () => undefined,
     invoke: async (command: string, args: Record<string, unknown>) => {
       calls.push({ command, args })
+      if (command === "project_description") return described
+      if (command === "workspace_branches") return { current, names: [] }
     },
   },
 }
@@ -35,6 +40,8 @@ afterAll(() => {
 const { restore, sendPrompt, steer, undoTurn, useChatStore } = await import(
   "@/lib/chat/store"
 )
+const { markChatRead } = await import("@/lib/chat/organize")
+const { useProjectStore } = await import("@/lib/projects/store")
 
 const claude = {
   id: "claude:m",
@@ -171,7 +178,7 @@ test("undoing puts the files back and tells the agent once", async () => {
   await undoTurn(chat, "edit it")
   expect(calls.at(-1)).toEqual({
     command: "undo_changes",
-    args: { chatId: chat, folder: "/w", diffs: [diff] },
+    args: { chatId: chat, folder: "/w", otherFolders: [], diffs: [diff] },
   })
   expect(getChat()?.turns[0]?.isUndone).toBe(true)
 
@@ -182,4 +189,82 @@ test("undoing puts the files back and tells the agent once", async () => {
   sendPrompt(chat, "/w", prompt("last"))
   await settle()
   expect(sent().at(-1)).toBe("last")
+})
+
+test("an agent can work in all of its project's folders", async () => {
+  const setFolders = (...folders: string[]) =>
+    useProjectStore.setState({
+      projects: [
+        {
+          id: "p",
+          name: "p",
+          icon: { kind: "symbol", name: "box", color: "gray" },
+          folders,
+          createdAt: 0,
+        },
+      ],
+    })
+  const opened = () =>
+    calls
+      .filter(({ command }) => command === "open_session")
+      .map(({ args }) => [args.otherFolders, args.resume])
+  setFolders("/api", "/w")
+  sendPrompt(chat, "/w", prompt("one"))
+  await settle()
+  expect(opened().at(-1)).toEqual([["/api"], null])
+  expect(sent().at(-1)).toMatch(
+    /^\[This project has more folders.*: \/api\]\n\none$/
+  )
+  await report({ type: "ready", nativeId: "n" }, end("completed"))
+
+  // It's told once.
+  const { length } = opened()
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  expect(sent().at(-1)).toBe("two")
+  expect(opened()).toHaveLength(length)
+  await report(end("completed"))
+
+  // Another folder needs a new process, which goes on with the conversation.
+  setFolders("/api", "/w", "/docs")
+  sendPrompt(chat, "/w", prompt("three"))
+  await settle()
+  expect(opened().at(-1)).toEqual([["/api", "/docs"], "n"])
+  expect(sent().at(-1)).toMatch(/: \/api, \/docs\]\n\nthree$/)
+  await report(end("completed"))
+  useProjectStore.setState({ projects: [] })
+})
+
+test("an agent is pointed to its project's description once", async () => {
+  const file = { path: "/w/PROJECT.md", modifiedAt: 1, candidates: [] }
+  described = { ...file, text: "# App" }
+  sendPrompt(chat, "/w", prompt("one"))
+  await settle()
+  expect(sent().at(-1)).toMatch(
+    /^\[This project is described in \/w\/PROJECT\.md\..*\]\n\none$/
+  )
+  await report(end("completed"))
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  expect(sent().at(-1)).toBe("two")
+  await report(end("completed"))
+  described = undefined
+})
+
+test("a reply is unread, and its chat keeps the branch it worked on", async () => {
+  sendPrompt(chat, "/w", prompt("one"))
+  await settle()
+  current = "feat/a"
+  await report(end("completed"))
+  await settle()
+  expect(getChat()).toMatchObject({ isUnread: true, branch: "feat/a" })
+
+  // Going back to main doesn't lose it, and stopping isn't news.
+  markChatRead(chat)
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  current = "main"
+  await report(end("interrupted"))
+  await settle()
+  expect(getChat()).toMatchObject({ isUnread: false, branch: "feat/a" })
 })

@@ -30,7 +30,10 @@ test("a chat without earlier messages is sent as it is", () => {
 test("passes on the messages and their files", () => {
   const file: ChatAttachment = {
     id: "f",
-    file: new File(["x"], "plan.png"),
+    chatId: "c",
+    name: "plan.png",
+    size: 1,
+    type: "image/png",
     kind: "image",
   }
   const { text, attachments } = withHandoff("Next", [turn("Look", [file])])

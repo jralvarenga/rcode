@@ -30,6 +30,13 @@ pub async fn switch_branch(folder: String, name: String, create: bool) -> Result
     blocking(move || switch(&folder, &name, create)).await
 }
 
+/// The branch a folder was on at some moment (in milliseconds), from what git
+/// remembers of switching between them.
+#[tauri::command]
+pub async fn workspace_branch_at(folder: String, at: i64) -> Result<Option<String>, String> {
+    blocking(move || branch_at(&folder, at / 1000)).await
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -87,6 +94,41 @@ fn branches(folder: &str) -> Result<Option<Branches>, String> {
     Ok(Some(Branches { current, names }))
 }
 
+fn branch_at(folder: &str, at: i64) -> Result<Option<String>, String> {
+    let log = git(
+        folder,
+        &[
+            "reflog",
+            "show",
+            "--date=unix",
+            "--format=%gd%x09%gs",
+            "HEAD",
+        ],
+    )?;
+    if log.success()
+        && let Some(name) = left_after(&log.text(), at)
+    {
+        return Ok(Some(name));
+    }
+    Ok(branches(folder)?.and_then(|branches| branches.current))
+}
+
+/// The branch that the first switch after a moment left. The latest are first.
+fn left_after(log: &str, at: i64) -> Option<String> {
+    log.lines().rev().find_map(|line| {
+        let (entry, action) = line.split_once('\t')?;
+        let time: i64 = entry
+            .strip_prefix("HEAD@{")?
+            .strip_suffix('}')?
+            .parse()
+            .ok()?;
+        let (from, _) = action
+            .strip_prefix("checkout: moving from ")?
+            .split_once(" to ")?;
+        (time > at).then(|| from.to_owned())
+    })
+}
+
 fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
     if name.is_empty() || name.starts_with('-') {
         return Err("That isn't a valid branch name.".into());
@@ -117,6 +159,14 @@ fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_branch_of_a_moment() {
+        let log = "HEAD@{30}\tcheckout: moving from b to c\nHEAD@{25}\tcommit: x\nHEAD@{20}\tcheckout: moving from a to b\n";
+        assert_eq!(left_after(log, 10).as_deref(), Some("a"));
+        assert_eq!(left_after(log, 20).as_deref(), Some("b"));
+        assert_eq!(left_after(log, 30), None);
+    }
 
     #[test]
     fn lists_creates_and_switches_branches() {
@@ -150,6 +200,10 @@ mod tests {
         // A tag with the same name must not change what the branch is called.
         assert!(git(folder, &["tag", "feat/a"]).unwrap().success());
         switch(folder, "main", false).unwrap();
+        assert_eq!(
+            branch_at(folder, i64::MAX).unwrap().as_deref(),
+            Some("main")
+        );
         assert!(
             branches(folder)
                 .unwrap()

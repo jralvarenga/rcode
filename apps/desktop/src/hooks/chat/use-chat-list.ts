@@ -1,62 +1,61 @@
-import { useMemo } from "react"
-import { useShallow } from "zustand/react/shallow"
+import { useMatchRoute } from "@tanstack/react-router"
+import { useMemo, useRef } from "react"
 
+import { groupChats, listDraft, listOpenChat } from "@/lib/chat/list"
 import { useChatStore } from "@/lib/chat/store"
-import { folderName } from "@/lib/chat/workspaces"
-import type { Chat } from "@/models/chat"
-import type { Project } from "@/models/project"
+import { useProjectStore } from "@/lib/projects/store"
+import type { ChatView, Conversation, Draft, ListedChat } from "@/models/chat"
+import type { ListedProject } from "@/models/project"
+
+type ChatList = { projects: ListedProject[]; chats: ListedChat[] }
 
 /**
- * Lists the chats for the sidebar, the latest first: those of each project
- * under it, and the rest on their own.
+ * Lists every chat for the sidebar, opened or not, along with the drafts. The
+ * one being written in New chat isn't listed until it's left.
  */
-export function useChatList(): { projects: Project[]; chats: Chat[] } {
-  // Only these change the list, not every word an agent writes.
-  const rows = useChatStore(
-    useShallow(({ chats }) =>
-      Object.values(chats).map((chat) =>
-        JSON.stringify([
-          chat.id,
-          chat.title,
-          chat.updatedAt.getTime(),
-          chat.folder ?? "",
-          chat.turns.at(-1)?.status === "running",
-          chat.requests.length > 0,
-        ])
-      )
+export function useChatList(): Record<ChatView, ChatList> {
+  const isNewChat = Boolean(useMatchRoute()({ to: "/" }))
+  const saved = useChatStore((state) => state.saved)
+  const projects = useProjectStore((state) => state.projects)
+  const pickOpen = useSameRows(({ chats }) =>
+    Object.values<Conversation>(chats).map(listOpenChat)
+  )
+  const pickDrafts = useSameRows(({ drafts, draftId }) =>
+    Object.entries<Draft>(drafts).flatMap(([id, draft]) =>
+      isNewChat && id === draftId ? [] : (listDraft(id, draft) ?? [])
     )
   )
+  const open = useChatStore(pickOpen)
+  const drafts = useChatStore(pickDrafts)
 
   return useMemo(() => {
-    const projects = new Map<string, Project>()
-    const alone: Chat[] = []
-    const parsed = rows
-      .map(
-        (row) =>
-          JSON.parse(row) as [string, string, number, string, boolean, boolean]
-      )
-      .sort((a, b) => b[2] - a[2])
-    for (const [id, title, updatedAt, folder, isRunning, isWaiting] of parsed) {
-      const chat: Chat = {
-        id,
-        title,
-        updatedAt: new Date(updatedAt),
-        activity: isWaiting ? "waiting" : isRunning ? "running" : undefined,
-      }
-      if (!folder) {
-        alone.push(chat)
-        continue
-      }
-      const project = projects.get(folder)
-      if (project) project.recentChats.push(chat)
-      else {
-        projects.set(folder, {
-          id: folder,
-          name: folderName(folder),
-          recentChats: [chat],
-        })
-      }
+    const opened = new Set(open.map(({ id }) => id))
+    const others = Object.values(saved).filter(({ id }) => !opened.has(id))
+    const chats = [...open, ...others]
+    return {
+      active: groupChats(chats, drafts, projects),
+      archived: groupChats(chats, drafts, projects, "archived"),
     }
-    return { projects: [...projects.values()], chats: alone }
-  }, [rows])
+  }, [saved, open, drafts, projects])
+}
+
+type State = ReturnType<typeof useChatStore.getState>
+
+/**
+ * Keeps the rows from before while they say the same. Only what they show
+ * changes the list, not every word an agent writes.
+ */
+function useSameRows(
+  pick: (state: State) => ListedChat[]
+): (state: State) => ListedChat[] {
+  const last = useRef<{ key: string; rows: ListedChat[] }>({
+    key: "[]",
+    rows: [],
+  })
+  return (state) => {
+    const rows = pick(state)
+    const key = JSON.stringify(rows)
+    if (key !== last.current.key) last.current = { key, rows }
+    return last.current.rows
+  }
 }

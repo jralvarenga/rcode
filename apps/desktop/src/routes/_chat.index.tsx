@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { renewDraft } from "@/lib/chat/store"
+import { renewDraft } from "@/lib/chat/drafts"
 
 export const Route = createFileRoute("/_chat/")({ beforeLoad: renewDraft })

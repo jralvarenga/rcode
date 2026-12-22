@@ -53,6 +53,15 @@
 }
 
 @theme inline {
+  --color-project-gray: var(--project-gray);
+  --color-project-green: var(--project-green);
+  --color-project-teal: var(--project-teal);
+  --color-project-blue: var(--project-blue);
+  --color-project-violet: var(--project-violet);
+  --color-project-pink: var(--project-pink);
+  --color-project-orange: var(--project-orange);
+  --color-project-amber: var(--project-amber);
+  --color-project-red: var(--project-red);
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -69,6 +78,8 @@
   --color-usage: var(--usage);
   --color-warning: var(--warning);
   --color-success: var(--success);
+  --color-working: var(--working);
+  --color-question: var(--question);
   --color-context-1: var(--context-1);
   --color-context-2: var(--context-2);
   --color-context-3: var(--context-3);
@@ -152,6 +163,8 @@
   --usage: oklch(0.55 0.16 250);
   --warning: oklch(0.55 0.13 65);
   --success: oklch(0.52 0.13 155);
+  --working: oklch(0.68 0.15 85);
+  --question: oklch(0.53 0.2 278);
   --context-1: oklch(0.55 0.16 250);
   --context-2: oklch(0.63 0.19 40);
   --context-3: oklch(0.6 0.14 160);
@@ -160,6 +173,15 @@
   --nav-projects: oklch(0.55 0.16 250);
   --nav-docs: oklch(0.56 0.14 160);
   --nav-prs: oklch(0.54 0.18 295);
+  --project-gray: oklch(0.5 0 0);
+  --project-green: oklch(0.58 0.15 150);
+  --project-teal: oklch(0.58 0.1 185);
+  --project-blue: oklch(0.55 0.18 255);
+  --project-violet: oklch(0.54 0.21 292);
+  --project-pink: oklch(0.58 0.2 350);
+  --project-orange: oklch(0.62 0.18 45);
+  --project-amber: oklch(0.65 0.14 72);
+  --project-red: oklch(0.57 0.21 25);
 }
 
 .dark {
@@ -197,6 +219,8 @@
   --usage: oklch(0.72 0.15 245);
   --warning: oklch(0.78 0.15 70);
   --success: oklch(0.76 0.15 155);
+  --working: oklch(0.86 0.17 92);
+  --question: oklch(0.62 0.17 278);
   --context-1: oklch(0.63 0.18 255);
   --context-2: oklch(0.68 0.18 40);
   --context-3: oklch(0.7 0.14 160);
@@ -205,6 +229,15 @@
   --nav-projects: oklch(0.72 0.15 245);
   --nav-docs: oklch(0.74 0.14 162);
   --nav-prs: oklch(0.73 0.16 295);
+  --project-gray: oklch(0.75 0 0);
+  --project-green: oklch(0.74 0.15 152);
+  --project-teal: oklch(0.74 0.1 185);
+  --project-blue: oklch(0.7 0.15 255);
+  --project-violet: oklch(0.7 0.17 295);
+  --project-pink: oklch(0.72 0.18 352);
+  --project-orange: oklch(0.73 0.16 48);
+  --project-amber: oklch(0.79 0.14 75);
+  --project-red: oklch(0.69 0.19 24);
 }
 
 /*

@@ -10,6 +10,8 @@ import { FileText } from "lucide-react"
 import { useWorkspace } from "@/contexts/chat/workspace-context"
 import { showFile } from "@/lib/agents/session"
 import { folderName, relativePath } from "@/lib/chat/workspaces"
+import { otherFolders } from "@/lib/projects/projects"
+import { useProjectStore } from "@/lib/projects/store"
 
 interface Props {
   path: string
@@ -21,7 +23,10 @@ export function FileLink({ path, line }: Props) {
   const workspace = useWorkspace()
   const showing = useMutation({
     mutationFn: async () => {
-      if (workspace) await showFile(workspace.chatId, workspace.folder, path)
+      if (!workspace) return
+      const { chatId, folder } = workspace
+      const { projects } = useProjectStore.getState()
+      await showFile(chatId, folder, otherFolders(projects, folder), path)
     },
   })
   const name = folderName(path)

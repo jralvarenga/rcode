@@ -1,0 +1,86 @@
+import { endSession, useChatStore } from "@/lib/chat/store"
+import { fetchBranchAt } from "@/lib/chat/workspaces"
+import type { ChatSummary } from "@/models/chat"
+
+/** Changes how chats are listed, whether they were opened or not. */
+function changeChats(
+  ids: readonly string[],
+  change: Partial<
+    Pick<
+      ChatSummary,
+      "title" | "isPinned" | "archivedAt" | "isUnread" | "branch"
+    >
+  >
+): void {
+  useChatStore.setState((state) => {
+    const chats = { ...state.chats }
+    const saved = { ...state.saved }
+    for (const id of ids) {
+      const opened = chats[id]
+      const listed = saved[id]
+      if (opened) chats[id] = { ...opened, ...change }
+      if (listed) saved[id] = { ...listed, ...change }
+    }
+    return { chats, saved }
+  })
+}
+
+export function renameChat(id: string, title: string): void {
+  const name = title.trim()
+  if (name) changeChats([id], { title: name })
+}
+
+export function pinChat(id: string, isPinned: boolean): void {
+  changeChats([id], { isPinned })
+}
+
+/** Notes that its latest reply was seen. */
+export function markChatRead(id: string): void {
+  changeChats([id], { isUnread: false })
+}
+
+/** Finds the branch of chats from before it was kept, for their pull requests. */
+export async function findMissingBranches(): Promise<void> {
+  for (const chat of Object.values(useChatStore.getState().saved)) {
+    if (!chat.folder || chat.branch) continue
+    const branch = await fetchBranchAt(chat.folder, chat.updatedAt).catch(
+      () => null
+    )
+    const { chats, saved } = useChatStore.getState()
+    // An agent can have worked in it in the meantime.
+    if (branch && !(chats[chat.id] ?? saved[chat.id])?.branch) {
+      changeChats([chat.id], { branch })
+    }
+  }
+}
+
+/** Takes chats off the list, and stops the agents that work in them. */
+export function archiveChats(ids: readonly string[]): void {
+  for (const id of ids) endSession(id)
+  changeChats(ids, { archivedAt: new Date(), isPinned: false })
+}
+
+export function unarchiveChat(id: string): void {
+  changeChats([id], { archivedAt: undefined })
+}
+
+/** Deletes a chat or a draft for good, along with its files. */
+export function deleteChat(id: string): void {
+  endSession(id)
+  const { chats, drafts } = useChatStore.getState()
+  const prompts = [
+    ...(chats[id]?.turns.map(({ prompt }) => prompt) ?? []),
+    ...(chats[id]?.queue ?? []),
+    drafts[id],
+  ]
+  for (const attachment of prompts.flatMap((from) => from?.attachments ?? [])) {
+    if (attachment.url) URL.revokeObjectURL(attachment.url)
+  }
+  useChatStore.setState((state) => {
+    const { [id]: _chat, ...chats } = state.chats
+    const { [id]: _summary, ...saved } = state.saved
+    const { [id]: _draft, ...drafts } = state.drafts
+    const draftId = state.draftId === id ? crypto.randomUUID() : state.draftId
+    return { chats, saved, drafts, draftId }
+  })
+}

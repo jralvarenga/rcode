@@ -1,8 +1,9 @@
 import { Button } from "@repo/ui/components/button"
-import type { ErrorComponentProps } from "@tanstack/react-router"
+import { useRouter } from "@tanstack/react-router"
 
 /** Shown in place of a page that crashes, or of the window if its layout does. */
-export function RouteError({ reset }: ErrorComponentProps) {
+export function RouteError() {
+  const router = useRouter()
   return (
     <div
       role="alert"
@@ -12,7 +13,12 @@ export function RouteError({ reset }: ErrorComponentProps) {
       <p className="text-muted-foreground">
         Try it again. If that doesn’t help, restart rcode.
       </p>
-      <Button className="mt-4" onClick={reset} size="sm" variant="outline">
+      <Button
+        className="mt-4"
+        onClick={() => void router.invalidate()}
+        size="sm"
+        variant="outline"
+      >
         Try again
       </Button>
     </div>

@@ -2,6 +2,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import { z } from "zod"
 
+import { callDesktop } from "@/lib/desktop"
+
 const branchesSchema = z
   .object({ current: z.string().nullable(), names: z.array(z.string()) })
   .nullable()
@@ -36,6 +38,15 @@ export async function pickFolder(): Promise<string | undefined> {
 /** Lists a folder's branches, or `null` when git doesn't track it. */
 export async function fetchBranches(folder: string): Promise<Branches | null> {
   return branchesSchema.parse(await invoke("workspace_branches", { folder }))
+}
+
+/** The branch a folder was on at some moment, or `null` without git. */
+export function fetchBranchAt(
+  folder: string,
+  at: Date
+): Promise<string | null> {
+  const args = { folder, at: at.getTime() }
+  return callDesktop("workspace_branch_at", args, z.string().nullable())
 }
 
 /** Switches branches like `git switch`, which refuses to lose changes. */

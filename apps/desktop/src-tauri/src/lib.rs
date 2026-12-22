@@ -1,6 +1,10 @@
 mod accounts;
 mod agents;
 mod cli;
+mod descriptions;
+mod history;
+mod projects;
+mod pull_requests;
 mod workspaces;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -17,6 +21,8 @@ pub fn run() {
         .manage(agents::TaskState::default())
         .manage(agents::sessions::SessionState::default())
         .manage(accounts::TaskState::default())
+        .manage(history::HistoryState::default())
+        .manage(projects::CloneState::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             accounts::account_status,
@@ -39,9 +45,28 @@ pub fn run() {
             agents::sessions::close_session,
             agents::sessions::close_all_sessions,
             agents::sessions::save_attachment,
+            agents::sessions::read_attachment,
+            agents::sessions::delete_attachment,
             agents::sessions::undo_changes,
             agents::sessions::show_file,
+            history::load_history,
+            history::load_chat,
+            history::save_chat,
+            history::update_chat,
+            history::delete_chat,
+            history::save_draft,
+            history::delete_draft,
+            history::save_project,
+            history::delete_project,
+            descriptions::project_description,
+            descriptions::save_project_description,
+            projects::project_icons,
+            pull_requests::pull_requests,
+            projects::create_project_folder,
+            projects::clone_repository,
+            projects::cancel_clone,
             workspaces::workspace_branches,
+            workspaces::workspace_branch_at,
             workspaces::switch_branch
         ])
         .build(tauri::generate_context!())

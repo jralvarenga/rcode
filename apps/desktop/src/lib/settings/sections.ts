@@ -1,4 +1,5 @@
 import {
+  Archive,
   Brain,
   CircleUser,
   Cpu,
@@ -15,6 +16,7 @@ export const settingsSectionIds = [
   "accounts",
   "appearance",
   "keyboard",
+  "archived",
   "providers",
   "models",
   "skills",
@@ -70,6 +72,14 @@ export const settingsGroups: readonly SettingsGroup[] = [
         description: "Shortcuts for every main action.",
         icon: Keyboard,
         keywords: "shortcuts keys bindings",
+      },
+      {
+        id: "archived",
+        title: "Archived chats",
+        description:
+          "Chats you took off the sidebar. Restore one to go on with it, or delete it for good.",
+        icon: Archive,
+        keywords: "archive restore delete history",
       },
     ],
   },

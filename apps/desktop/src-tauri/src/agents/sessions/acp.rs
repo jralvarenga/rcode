@@ -29,7 +29,8 @@ enum ModelSwitch {
 }
 
 pub struct Acp {
-    cwd: String,
+    /// Where it may work. It starts in the first.
+    folders: Vec<String>,
     switch: ModelSwitch,
     settings: Settings,
     applied: (Option<String>, Option<String>),
@@ -49,6 +50,35 @@ pub struct Acp {
     requests: HashMap<String, Value>,
 }
 
+/// How a CLI is given more folders than the one it starts in.
+pub struct FolderFlag {
+    pub name: &'static str,
+    /// What prints the flag, if this version has it.
+    pub help: &'static [&'static str],
+    /// Whether it goes before the other arguments.
+    pub goes_first: bool,
+}
+
+pub fn folder_flag(provider: ProviderId) -> FolderFlag {
+    match provider {
+        ProviderId::Antigravity => FolderFlag {
+            name: "--add-dir",
+            help: &["acp", "--help"],
+            goes_first: false,
+        },
+        ProviderId::Gemini => FolderFlag {
+            name: "--include-directories",
+            help: &["--help"],
+            goes_first: true,
+        },
+        _ => FolderFlag {
+            name: "--add-dir",
+            help: &["--help"],
+            goes_first: true,
+        },
+    }
+}
+
 /// The CLI's arguments, with the model for the one that needs it up front.
 pub fn arguments(flavor: Flavor, handshake: &[&str], settings: &Settings) -> Vec<String> {
     let mut args = Vec::new();
@@ -65,12 +95,12 @@ impl Acp {
     pub fn new(
         provider: ProviderId,
         flavor: Flavor,
-        cwd: String,
+        folders: Vec<String>,
         settings: Settings,
         resume: Option<String>,
     ) -> Self {
         Self {
-            cwd,
+            folders,
             switch: match (provider, flavor) {
                 (_, Flavor::LegacyAgent) => ModelSwitch::Launch,
                 (ProviderId::Antigravity, _) => ModelSwitch::ConfigOption,
@@ -160,7 +190,7 @@ impl Acp {
         let result = &message["result"];
         match id {
             INITIALIZE if error.is_none() => {
-                let mut params = json!({"cwd": self.cwd, "mcpServers": []});
+                let mut params = json!({"cwd": self.folders[0], "mcpServers": []});
                 let method = if self.resume {
                     params["sessionId"] = json!(self.session);
                     "session/load"
@@ -292,12 +322,12 @@ impl Acp {
         if let Some(id) = &tool_id {
             self.note_paths(id, call);
         }
-        let in_folder = tool_id.as_ref().is_some_and(|id| self.stays_in_folder(id));
+        let in_folders = tool_id.as_ref().is_some_and(|id| self.stays_in_folders(id));
         let id = message["id"].to_string();
         self.requests.insert(id.clone(), message.clone());
         let allowed = match self.settings.access {
             Access::Full => true,
-            Access::Edits => tool.kind == ToolKind::Edit && in_folder,
+            Access::Edits => tool.kind == ToolKind::Edit && in_folders,
             Access::Ask => false,
         };
         if allowed {
@@ -331,15 +361,18 @@ impl Acp {
         self.paths.entry(id.to_owned()).or_default().extend(paths);
     }
 
-    /// Whether a call names its files, and all of them are in the folder.
-    fn stays_in_folder(&self, id: &str) -> bool {
-        let cwd = Path::new(&self.cwd);
-        let (Some(paths), Some(folder)) = (self.paths.get(id), real_path(cwd)) else {
+    /// Whether a call names its files, and all of them are in its folders.
+    fn stays_in_folders(&self, id: &str) -> bool {
+        let Some(paths) = self.paths.get(id) else {
             return false;
         };
+        let cwd = Path::new(&self.folders[0]);
+        let folders = self.folders.iter().map(Path::new);
+        let folders: Vec<_> = folders.filter_map(real_path).collect();
         !paths.is_empty()
             && paths.iter().all(|path| {
-                real_path(&cwd.join(path)).is_some_and(|path| path.starts_with(&folder))
+                real_path(&cwd.join(path))
+                    .is_some_and(|path| folders.iter().any(|folder| path.starts_with(folder)))
             })
     }
 

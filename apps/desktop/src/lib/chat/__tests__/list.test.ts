@@ -1,0 +1,104 @@
+import { expect, test } from "bun:test"
+
+import { groupChats, listDraft } from "@/lib/chat/list"
+
+const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
+
+function draft(id: string, text: string, minute: number, folder?: string) {
+  const updatedAt = at(minute).getTime()
+  const row = listDraft(id, { text, attachments: [], folder, updatedAt })
+  if (!row) throw new Error("It isn't listed")
+  return row
+}
+
+test("puts chats and drafts under their project, or on their own", () => {
+  const { projects, chats } = groupChats(
+    [
+      { id: "a", title: "A", folder: "/work/app", updatedAt: at(1) },
+      { id: "b", title: "B", folder: undefined, updatedAt: at(2) },
+      { id: "c", title: "C", folder: "/work/api", updatedAt: at(3) },
+    ],
+    [draft("d", "\n Idea\nmore", 4, "/work/app"), draft("e", "Alone", 1)],
+    []
+  )
+  expect(projects.map(({ name }) => name)).toEqual(["app", "api"])
+  expect(projects[0]?.recentChats.map(({ title }) => title)).toEqual([
+    "Idea",
+    "A",
+  ])
+  expect(chats.map(({ id }) => id)).toEqual(["b", "e"])
+})
+
+test("pinned chats go first and archived ones have their own view", () => {
+  const chat = (id: string, minute: number, more = {}) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(minute),
+    ...more,
+  })
+  const chats = [
+    chat("a", 1, { isPinned: true }),
+    chat("b", 3),
+    chat("c", 2, { archivedAt: at(4) }),
+    chat("d", 1, { archivedAt: at(4), folder: "/work/app" }),
+  ]
+  // What was written in an archived chat doesn't bring it back.
+  const drafts = [draft("c", "Later", 5), draft("e", "Unsent", 6)]
+  const active = groupChats(chats, drafts, [])
+  expect(active.chats.map(({ id }) => id)).toEqual(["a", "e", "b"])
+  expect(active.projects).toEqual([])
+
+  const archived = groupChats(chats, drafts, [], "archived")
+  expect(archived.chats.map(({ id }) => id)).toEqual(["c"])
+  expect(archived.projects.map(({ name }) => name)).toEqual(["app"])
+})
+
+test("a sent chat keeps its title, place and folder while it has a draft", () => {
+  const { chats } = groupChats(
+    [{ id: "a", title: "A", folder: undefined, updatedAt: at(1) }],
+    [draft("a", "Follow-up", 9, "/work/app")],
+    []
+  )
+  expect(chats).toHaveLength(1)
+  expect(chats[0]).toMatchObject({ title: "A", hasDraft: true })
+  expect(chats[0]?.updatedAt).toEqual(at(1))
+})
+
+test("a draft without anything in it isn't listed", () => {
+  expect(
+    listDraft("a", { text: " \n", attachments: [], updatedAt: 0 })
+  ).toBeUndefined()
+})
+
+test("a project holds the chats of all its folders, and is listed without any", () => {
+  const project = (id: string, folders: string[], minute: number) => ({
+    id,
+    name: id,
+    icon: { kind: "symbol", name: "box", color: "gray" } as const,
+    folders,
+    createdAt: at(minute).getTime(),
+  })
+  const saved = [
+    project("Empty", ["/w/new"], 5),
+    project("Shop", ["/w/web", "/w/api"], 0),
+  ]
+  const chats = [
+    { id: "a", title: "A", folder: "/w/web", updatedAt: at(1) },
+    { id: "b", title: "B", folder: "/w/api", updatedAt: at(9) },
+    { id: "c", title: "C", folder: "/w/other", updatedAt: at(2) },
+  ]
+  const { projects } = groupChats(chats, [], saved)
+  expect(
+    projects.map(({ name, isSaved, recentChats }) => [
+      name,
+      isSaved,
+      recentChats.map(({ id }) => id).join(),
+    ])
+  ).toEqual([
+    ["Shop", true, "b,a"],
+    ["Empty", true, ""],
+    ["other", false, "c"],
+  ])
+  expect(groupChats(chats, [], saved, "archived").projects).toEqual([])
+})

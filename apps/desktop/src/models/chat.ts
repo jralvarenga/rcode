@@ -31,8 +31,17 @@ export type ChatModel = {
 
 export type ChatAttachment = {
   id: string
-  file: File
+  /** The chat it was added to, which keeps a copy of it. */
+  chatId: string
+  name: string
+  size: number
+  /** Its media type, or empty when it isn't known. */
+  type: string
   kind: "image" | "text" | "pdf" | "file"
+  /** The name of the chat's copy, once it was made. */
+  saved?: string
+  /** Its content. Missing after a restart, when only the copy is left. */
+  file?: File
   url?: string
 }
 
@@ -45,7 +54,7 @@ export type Prompt = {
   text: string
   attachments: ChatAttachment[]
   model: ChatModel
-  effort: string | undefined
+  effort?: string
   access: Access
 }
 
@@ -85,20 +94,78 @@ export type ChatRequest =
   | ({ type: "permission" } & AgentPermission)
   | { type: "question"; id: string; questions: AgentQuestion[] }
 
+/** What was written but not sent, with the choices made for it. */
+export type Draft = {
+  text: string
+  attachments: ChatAttachment[]
+  /** Where a new chat will work. A chat that exists keeps its own. */
+  folder?: string
+  /** Missing until one is chosen. */
+  model?: ChatModel
+  effort?: string
+  updatedAt: number
+}
+
 export type Chat = {
   id: string
   title: string
   updatedAt: Date
+  isPinned?: boolean
+  /** Whether something written in it wasn't sent. */
+  hasDraft?: boolean
+  /** Whether it was never sent, so its draft is all there is. */
+  isUnsent?: boolean
+  /** How its last reply ended. */
+  status?: Exclude<TurnStatus, "running">
+  /** Whether it has a reply nobody has seen. */
+  isUnread?: boolean
+  /** The git branch its agent was last on. */
+  branch?: string
+  /** A link to the pull request its agent opened. */
+  pullRequest?: string
   /** What its agent is doing, when it's doing something. */
   activity?: "running" | "waiting"
 }
 
-export type Conversation = Chat & {
+/** What the list needs to know about a chat. */
+export type ChatSummary = Pick<
+  Chat,
+  | "id"
+  | "title"
+  | "updatedAt"
+  | "isPinned"
+  | "status"
+  | "isUnread"
+  | "branch"
+  | "pullRequest"
+> & {
   /** Where the agent works. Missing for a chat without a project. */
   folder: string | undefined
+  /** Missing while it's listed. */
+  archivedAt?: Date
+}
+
+/** A chat as the sidebar lists it, with what decides where. */
+export type ListedChat = Chat & Pick<ChatSummary, "folder" | "archivedAt">
+
+/** Which chats a list shows. */
+export type ChatView = "active" | "archived"
+
+/** The conversation an agent has about a chat, to go on after a restart. */
+export type AgentThread = {
+  agent: AgentId
+  /** The id its CLI knows it by. */
+  id: string
+  /** Whether its edits were taken back, which it hasn't been told. */
+  hasUndone?: boolean
+}
+
+export type Conversation = ChatSummary & {
   turns: ChatTurn[]
   /** Follow-ups written while the agent works, in order. */
   queue: Prompt[]
   requests: ChatRequest[]
   context?: ContextUsage
+  /** Missing until its agent has read what was said. */
+  thread?: AgentThread
 }

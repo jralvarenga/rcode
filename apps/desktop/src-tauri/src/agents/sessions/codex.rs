@@ -21,7 +21,8 @@ enum Request {
 }
 
 pub struct Codex {
-    cwd: String,
+    /// Where it may work. It starts in the first.
+    folders: Vec<String>,
     thread: Option<String>,
     resume: bool,
     open: bool,
@@ -40,9 +41,9 @@ pub struct Codex {
 }
 
 impl Codex {
-    pub fn new(cwd: String, resume: Option<String>) -> Self {
+    pub fn new(folders: Vec<String>, resume: Option<String>) -> Self {
         Self {
-            cwd,
+            folders,
             resume: resume.is_some(),
             thread: resume,
             open: false,
@@ -85,6 +86,9 @@ impl Codex {
             "approvalPolicy": approval,
             "sandboxPolicy": {"type": sandbox},
         });
+        if turn.settings.access == Access::Edits && self.folders.len() > 1 {
+            params["sandboxPolicy"]["writableRoots"] = json!(self.folders[1..]);
+        }
         if let Some(model) = &turn.settings.model {
             params["model"] = json!(model);
         }
@@ -122,7 +126,7 @@ impl Codex {
                 } else {
                     "thread/start"
                 };
-                let mut params = json!({"cwd": self.cwd});
+                let mut params = json!({"cwd": self.folders[0]});
                 if self.resume {
                     params["threadId"] = json!(self.thread);
                     params["excludeTurns"] = json!(true);

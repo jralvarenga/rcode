@@ -13,13 +13,20 @@ import {
   pickDefaultModel,
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
-import { useDraftAttachments } from "@/hooks/chat/use-draft-attachments"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
+import { useMarkRead } from "@/hooks/chat/use-mark-read"
+import {
+  addDraftFiles,
+  changeDraft,
+  isWritten,
+  removeDraftFile,
+  takeDraft,
+} from "@/lib/chat/drafts"
 import { prefersReducedMotion, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
 import { sendPrompt, stop, useChatStore, warmUp } from "@/lib/chat/store"
-import type { Access, ChatModel } from "@/models/chat"
+import type { Access } from "@/models/chat"
 
 const triggerClass = "h-7 min-w-0 gap-1 px-2 font-normal text-muted-foreground"
 
@@ -36,31 +43,36 @@ export function ChatPage({ chatId }: Props) {
   const chat = useChatStore(({ chats }) => chats[chatId])
   const lastPrompt = chat?.turns.findLast(({ prompt }) => prompt)?.prompt
   const preferences = usePreferences()
-  const folder = chat ? chat.folder : preferences.folder
+  const draft = useChatStore(({ drafts }) => drafts[chatId])
+  const folder = chat ? chat.folder : (draft ?? preferences).folder
 
-  const [text, setText] = useState("")
+  const text = draft?.text ?? ""
   const [error, setError] = useState("")
+  /** Whether something was written here, instead of a while ago. */
+  const [isWriting, setWriting] = useState(false)
   const agents = useAgentModels()
-  const [chosenModel, setModel] = useState<ChatModel | undefined>(
-    lastPrompt?.model
-  )
-  const model = chosenModel ?? pickDefaultModel(agents)
-  const [chosenEffort, setEffort] = useState(lastPrompt?.effort)
+  const model =
+    draft?.model ??
+    lastPrompt?.model ??
+    pickDefaultModel(agents, preferences.model)
   // Keeps the chosen effort for as long as the model supports it.
-  const effort = model && resolveEffort(model, chosenEffort)
+  const effort =
+    model &&
+    resolveEffort(model, draft?.effort ?? (lastPrompt ?? preferences).effort)
   const [access, setAccess] = useState<Access>(
     lastPrompt?.access ?? preferences.access
   )
+
+  useMarkRead(chatId)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
   const dockFrom = useRef<number>(undefined)
   const originRef = useRef<number>(undefined)
-  const draft = useDraftAttachments()
-  const { isDragging, ...dropEvents } = useFileDrop(draft.add)
+  const { isDragging, ...dropEvents } = useFileDrop(addFiles)
   const docked = Boolean(chat)
   const isBusy = chat?.turns.at(-1)?.status === "running"
-  const hasDraft = Boolean(text.trim() || draft.attachments.length)
+  const hasDraft = isWriting && isWritten(draft)
 
   // Starting the agent takes about as long as writing a message, so by the
   // time it's sent there is nothing left to wait for.
@@ -68,11 +80,23 @@ export function ChatPage({ chatId }: Props) {
     if (hasDraft && model) warmUp(chatId, folder, { model, effort, access })
   }, [hasDraft, chatId, folder, model, effort, access])
 
+  /** Attaches files, or says why not. */
+  function addFiles(files: File[], hasFolder = false): void {
+    setWriting(true)
+    setError(addDraftFiles(chatId, files, hasFolder))
+  }
+
+  /** Where a new chat works, which the next one starts with too. */
+  function changeFolder(next: string | undefined): void {
+    preferences.chooseFolder(next)
+    if (draft) changeDraft(chatId, { folder: next })
+  }
+
   /** Sends the draft, reusing the URLs of its files. */
   function send(): void {
     const body = text.trim()
     const input = inputRef.current
-    if (!input || (!body && !draft.attachments.length)) return
+    if (!input || !isWritten(draft)) return
     if (!model) {
       setError("Connect a provider in Settings to choose a model.")
       return
@@ -82,11 +106,11 @@ export function ChatPage({ chatId }: Props) {
     if (!isBusy) originRef.current = input.getBoundingClientRect().top
     dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
     setError("")
-    setText("")
+    preferences.rememberModel(model, effort)
     sendPrompt(chatId, folder, {
       id: crypto.randomUUID(),
       text: body,
-      attachments: draft.take(),
+      attachments: takeDraft(chatId),
       model,
       effort,
       access,
@@ -137,26 +161,34 @@ export function ChatPage({ chatId }: Props) {
         {chat && <ChatTray chat={chat} />}
         <PromptComposer
           agents={agents}
-          attachments={draft.attachments}
+          attachments={draft?.attachments ?? []}
           docked={docked}
           effort={effort}
           inputRef={inputRef}
           isBusy={isBusy}
           isDragging={isDragging}
           model={model}
-          notice={error || draft.notice}
-          onAdd={draft.add}
-          onEffortChange={setEffort}
-          onModelChange={setModel}
-          onRemove={draft.remove}
+          notice={error}
+          onAdd={addFiles}
+          onEffortChange={(effort) => changeDraft(chatId, { effort })}
+          onModelChange={(model) => changeDraft(chatId, { model })}
+          onRemove={(id) => {
+            setError("")
+            removeDraftFile(chatId, id)
+          }}
           onSend={send}
           onStop={() => stop(chatId)}
-          onTextChange={setText}
+          onTextChange={(text) => {
+            setWriting(true)
+            changeDraft(chatId, { text })
+          }}
           text={text}
         />
         <div className="flex items-center justify-between gap-2 pt-1.5">
           <ChatContext
+            folder={folder}
             hidden={docked}
+            onFolderChange={changeFolder}
             onError={setError}
             triggerClassName={triggerClass}
           />

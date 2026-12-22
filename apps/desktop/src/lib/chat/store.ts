@@ -3,16 +3,29 @@ import { create } from "zustand"
 import {
   answerRequest,
   closeAllSessions,
+  closeSession,
   interruptTurn,
   openSession,
-  saveAttachment,
   sendTurn,
   undoChanges,
 } from "@/lib/agents/session"
-import { revokeAttachment } from "@/lib/chat/attachments"
+import { copyAttachment, discardAttachment } from "@/lib/chat/attachments"
 import { listEdits } from "@/lib/chat/changes"
 import { applyEvents, endTurn, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
+import {
+  findOpenedPullRequest,
+  isMainBranch,
+} from "@/lib/chat/opened-pull-request"
+import { refreshPullRequests } from "@/lib/chat/pull-requests"
+import { fetchBranches } from "@/lib/chat/workspaces"
+import { findDescription } from "@/lib/projects/description"
+import {
+  findProject,
+  folderProject,
+  otherFolders,
+} from "@/lib/projects/projects"
+import { useProjectStore } from "@/lib/projects/store"
 import type {
   SessionAnswer,
   SessionEvent,
@@ -21,27 +34,47 @@ import type {
 import type {
   AgentId,
   ChatAttachment,
+  ChatSummary,
   Conversation,
+  Draft,
   Prompt,
 } from "@/models/chat"
 
 type ChatStore = {
+  /** The chats opened since rcode started, with their messages. */
   chats: Record<string, Conversation>
+  /** Every chat saved before that. Opening one reads its messages. */
+  saved: Record<string, ChatSummary>
+  /** What was written but not sent, by chat. */
+  drafts: Record<string, Draft>
   /** The chat that `/` writes. It becomes a real one with its first message. */
   draftId: string
+  /** Whether what was saved is listed already. */
+  isListed: boolean
+  /** Why chats can't be read or saved right now. */
+  historyError?: string
 }
 
-/** Every chat of this session. They live outside the pages, so an agent keeps
- * working while another page is open. */
+/** Every chat. They live outside the pages, so an agent keeps working while
+ * another page is open. `history.ts` keeps them on this computer. */
 export const useChatStore = create<ChatStore>()(() => ({
   chats: {},
+  saved: {},
+  drafts: {},
   draftId: crypto.randomUUID(),
+  isListed: false,
 }))
 
 type Connection = {
   agent: AgentId
   folder: string | undefined
+  /** The rest of its project's folders, where it may work too. */
+  otherFolders: string[]
+  /** Whether it was told about its project. */
+  knowsProject?: boolean
   opened: Promise<void>
+  /** The id the agent's CLI gave the conversation. */
+  nativeId?: string
   /** Whether the agent knows what was said before. */
   informed: boolean
   /** Whether it must be replaced before the next message. */
@@ -53,12 +86,10 @@ type Connection = {
 const connections = new Map<string, Connection>()
 /** Messages that haven't reached their agent, so stopping them is local. */
 const undelivered = new Set<string>()
-/** The name each file got in its chat's folder. */
-const uploads = new WeakMap<ChatAttachment, Promise<string>>()
 const pending = new Map<string, SessionEvent[]>()
 let frame: { cancel: () => void } | undefined
 
-// A reload loses the chats, so their agents have nobody to answer to.
+// After a reload, the agents of the page before have nobody to answer to.
 const ready = closeAllSessions().catch(() => undefined)
 
 function update(
@@ -91,11 +122,59 @@ function flush(): void {
   for (const [chatId, events] of batches) {
     // A new session is told what was said, which the old one can't recall.
     if (events.some(({ type }) => type === "forgotten")) {
-      connections.delete(chatId)
+      forgetAgent(chatId)
     }
     update(chatId, (chat) => applyEvents(chat, events, now))
-    if (events.some(({ type }) => type === "turnEnded")) sendNext(chatId)
+    const end = events.findLast(({ type }) => type === "turnEnded")
+    if (end?.type !== "turnEnded") continue
+    // A person who stopped it knows how it ended.
+    if (end.outcome !== "interrupted") markUnread(chatId)
+    void noteWork(chatId)
+    sendNext(chatId)
   }
+}
+
+/** Shows that a reply came in. The page clears it when someone is looking. */
+function markUnread(chatId: string): void {
+  update(chatId, (chat) => ({ ...chat, isUnread: true }))
+}
+
+/** Keeps where the agent's work went, to find its pull request. */
+async function noteWork(chatId: string): Promise<void> {
+  const chat = getChat(chatId)
+  if (!chat?.folder) return
+  const opened = findOpenedPullRequest(chat.turns.at(-1)?.parts ?? [])
+  if (opened) update(chatId, (chat) => ({ ...chat, pullRequest: opened }))
+  const branches = await fetchBranches(chat.folder).catch(() => null)
+  const current = branches?.current
+  if (current) {
+    update(chatId, (chat) =>
+      // Going back to the main branch doesn't undo the work on another.
+      chat.branch === current || (chat.branch && isMainBranch(current))
+        ? chat
+        : { ...chat, branch: current }
+    )
+  }
+  refreshPullRequests(chat.folder)
+}
+
+/** Makes the next message start a new session, told what was said so far. */
+function forgetAgent(chatId: string): void {
+  connections.delete(chatId)
+  update(chatId, (chat) =>
+    chat.thread ? { ...chat, thread: undefined } : chat
+  )
+}
+
+/** Keeps which conversation to go on with after a restart. */
+function rememberAgent(chatId: string, connection: Connection): void {
+  const { agent, nativeId: id, informed, hasUndone } = connection
+  // One that hasn't read the chat has nothing to go on with.
+  if (!informed) return
+  update(chatId, (chat) => ({
+    ...chat,
+    thread: id ? { agent, id, hasUndone } : undefined,
+  }))
 }
 
 function receive(chatId: string, events: SessionEvent[]): void {
@@ -116,7 +195,12 @@ function receive(chatId: string, events: SessionEvent[]): void {
 
 type SessionChoice = Pick<Prompt, "model" | "effort" | "access">
 
-function toSettings({ model, effort, access }: SessionChoice): SessionSettings {
+/** What a CLI is told about a model and how to use it. */
+export function toSettings({
+  model,
+  effort,
+  access,
+}: SessionChoice): SessionSettings {
   const option = model.efforts.find(({ id }) => id === effort)
   return {
     // Some CLIs have a model id per effort instead of a setting.
@@ -134,27 +218,40 @@ function connect(
 ): Connection {
   const { agent } = choice.model
   const current = connections.get(chatId)
-  if (
-    current?.agent === agent &&
-    current.folder === folder &&
-    !current.isStale
-  ) {
+  const others = otherFolders(useProjectStore.getState().projects, folder)
+  const isSame =
+    current?.agent === agent && current.folder === folder && !current.isStale
+  if (isSame && current.otherFolders.join("\n") === others.join("\n")) {
     return current
   }
   // One at a time, or the agent that opens last could be the one left behind.
   const before = current ? current.opened.catch(() => undefined) : ready
+  // The same agent goes on when only its project's folders changed.
+  const thread = !current || isSame ? getChat(chatId)?.thread : undefined
+  const known = thread?.agent === agent ? thread : undefined
   const connection: Connection = {
     agent,
     folder,
-    informed: false,
+    otherFolders: others,
+    nativeId: known?.id,
+    informed: Boolean(known),
+    hasUndone: known?.hasUndone,
     opened: before.then(() =>
       openSession({
         chatId,
         provider: agent,
         folder,
+        otherFolders: others,
         settings: toSettings(choice),
+        resume: known?.id,
         onEvents: (events) => {
-          if (connections.get(chatId) === connection) receive(chatId, events)
+          if (connections.get(chatId) !== connection) return
+          const ready = events.findLast(({ type }) => type === "ready")
+          if (ready?.type === "ready") {
+            connection.nativeId = ready.nativeId
+            rememberAgent(chatId, connection)
+          }
+          receive(chatId, events)
         },
       })
     ),
@@ -207,6 +304,8 @@ function start(chatId: string, prompt: Prompt): void {
   undelivered.add(prompt.id)
   update(chatId, (chat) => ({
     ...chat,
+    // Writing in it brings it back to the list.
+    archivedAt: undefined,
     // Another agent starts with a context of its own.
     context:
       chat.turns.at(-1)?.model.agent === prompt.model.agent
@@ -218,22 +317,45 @@ function start(chatId: string, prompt: Prompt): void {
   deliver(chatId, prompt)
     .catch((error: unknown) => {
       // The next try starts from a new session.
-      connections.delete(chatId)
+      forgetAgent(chatId)
       if (getChat(chatId)?.turns.at(-1)?.id !== prompt.id) return
       const message = error instanceof Error ? error.message : String(error)
       update(chatId, (chat) => endTurn(chat, "failed", message, Date.now()))
+      markUnread(chatId)
     })
     .finally(() => undelivered.delete(prompt.id))
 }
 
-/** Copies a file to the chat once, however often it is sent. */
-function upload(chatId: string, attachment: ChatAttachment): Promise<string> {
-  const known = uploads.get(attachment)
-  if (known) return known
-  const saving = saveAttachment(chatId, attachment.file)
-  uploads.set(attachment, saving)
-  saving.catch(() => uploads.delete(attachment))
-  return saving
+/**
+ * Copies a file to its chat and notes the copy's name wherever the file is by
+ * then: still in the draft, waiting to be sent, or in a message.
+ */
+export async function keepFile(attachment: ChatAttachment): Promise<string> {
+  const { id, chatId, saved } = attachment
+  const name = await copyAttachment(attachment)
+  if (saved) return name
+  const note = <T extends { attachments: ChatAttachment[] }>(owner: T): T =>
+    owner.attachments.some((file) => file.id === id && !file.saved)
+      ? {
+          ...owner,
+          attachments: owner.attachments.map((file) =>
+            file.id === id ? { ...file, saved: name } : file
+          ),
+        }
+      : owner
+  useChatStore.setState(({ drafts }) => {
+    const draft = drafts[chatId]
+    return draft ? { drafts: { ...drafts, [chatId]: note(draft) } } : {}
+  })
+  update(chatId, (chat) => ({
+    ...chat,
+    queue: chat.queue.map(note),
+    turns: chat.turns.map((turn) => {
+      const prompt = turn.prompt && note(turn.prompt)
+      return prompt === turn.prompt ? turn : { ...turn, prompt }
+    }),
+  }))
+  return name
 }
 
 async function deliver(chatId: string, prompt: Prompt): Promise<void> {
@@ -242,24 +364,54 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   const connection = connect(chatId, chat.folder, prompt)
   const earlier = connection.informed ? [] : chat.turns.slice(0, -1)
   const { text, attachments } = withHandoff(prompt.text, earlier, chat.folder)
-  const [names] = await Promise.all([
+  const project = chat.folder
+    ? (findProject(useProjectStore.getState().projects, chat.folder) ??
+      folderProject(chat.folder))
+    : undefined
+  const [names, description] = await Promise.all([
     Promise.all(
-      [...attachments, ...prompt.attachments].map((attachment) =>
-        upload(chatId, attachment)
-      )
+      [
+        // An earlier file that was never copied is gone after a restart.
+        ...attachments.filter(({ file, saved }) => file || saved),
+        ...prompt.attachments,
+      ].map(keepFile)
     ),
+    // Without it the message still goes out.
+    project && !connection.knowsProject
+      ? findDescription(project).catch(() => undefined)
+      : undefined,
     connection.opened,
   ])
   // It was stopped on the way.
   if (!undelivered.delete(prompt.id)) return
   connection.informed = true
+  const notes: string[] = []
+  if (connection.otherFolders.length && !connection.knowsProject) {
+    // Not every CLI tells its model about them.
+    notes.push(
+      `[This project has more folders than your working directory, and you can work in them too: ${connection.otherFolders.join(", ")}]`
+    )
+  }
   // A new agent reads it in the handoff.
-  const note =
-    connection.hasUndone && !earlier.length
-      ? "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]\n\n"
-      : ""
+  if (connection.hasUndone && !earlier.length) {
+    notes.push(
+      "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]"
+    )
+  }
+  if (description && !connection.knowsProject) {
+    notes.push(
+      `[This project is described in ${description}. Read it for context before you start.]`
+    )
+  }
+  connection.knowsProject = true
   connection.hasUndone = false
-  await sendTurn(chatId, note + text, names, toSettings(prompt))
+  rememberAgent(chatId, connection)
+  await sendTurn(
+    chatId,
+    [...notes, text].join("\n\n"),
+    names,
+    toSettings(prompt)
+  )
 }
 
 /** Sends the next held message, unless the last one went wrong. */
@@ -284,7 +436,7 @@ export function sendQueued(chatId: string, promptId: string): void {
 export function removeQueued(chatId: string, promptId: string): void {
   update(chatId, (chat) => {
     const removed = chat.queue.find(({ id }) => id === promptId)
-    removed?.attachments.forEach(revokeAttachment)
+    removed?.attachments.forEach(discardAttachment)
     return { ...chat, queue: chat.queue.filter((item) => item !== removed) }
   })
 }
@@ -310,12 +462,26 @@ export function stop(chatId: string): void {
     return
   }
   interruptTurn(chatId).catch(() => {
-    connections.delete(chatId)
+    forgetAgent(chatId)
     update(chatId, (chat) =>
       endTurn(chat, "interrupted", undefined, Date.now())
     )
     sendNext(chatId)
   })
+}
+
+/**
+ * Closes a chat's agent at once, in the middle of a reply too. Unlike `stop`,
+ * nothing that waits is sent after it.
+ */
+export function endSession(chatId: string): void {
+  const last = getChat(chatId)?.turns.at(-1)
+  if (last) undelivered.delete(last.id)
+  pending.delete(chatId)
+  if (connections.delete(chatId)) {
+    closeSession(chatId).catch(() => undefined)
+  }
+  update(chatId, (chat) => endTurn(chat, "interrupted", undefined, Date.now()))
 }
 
 /**
@@ -341,11 +507,14 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   const chat = getChat(chatId)
   const turn = chat?.turns.find(({ id }) => id === turnId)
   if (!chat || !turn || turn.isUndone || isRunning(chat)) return
-  await undoChanges(chatId, chat.folder, listEdits(turn))
+  const { projects } = useProjectStore.getState()
+  const others = otherFolders(projects, chat.folder)
+  await undoChanges(chatId, chat.folder, others, listEdits(turn))
   const connection = connections.get(chatId)
   if (connection) connection.hasUndone = true
   update(chatId, (chat) => ({
     ...chat,
+    thread: chat.thread && { ...chat.thread, hasUndone: true },
     turns: chat.turns.map((item) =>
       item.id === turnId ? { ...item, isUndone: true } : item
     ),
@@ -362,12 +531,13 @@ export function restore(chatId: string, turnId: string): void {
   if (connection) connections.set(chatId, { ...connection, isStale: true })
   update(chatId, (chat) => {
     for (const { prompt } of chat.turns.slice(index)) {
-      prompt?.attachments.forEach(revokeAttachment)
+      prompt?.attachments.forEach(discardAttachment)
     }
     return {
       ...chat,
       turns: chat.turns.slice(0, index),
       context: undefined,
+      thread: undefined,
       updatedAt: new Date(),
     }
   })
@@ -384,20 +554,16 @@ export function answer(
   }))
   answerRequest(chatId, requestId, reply).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error)
-    connections.delete(chatId)
+    forgetAgent(chatId)
     update(chatId, (chat) => endTurn(chat, "failed", message, Date.now()))
   })
 }
 
-/** Gives `/` an empty chat again once its last one was sent. */
-export function renewDraft(): void {
-  const { chats, draftId } = useChatStore.getState()
-  if (chats[draftId]) {
-    useChatStore.setState({ draftId: crypto.randomUUID() })
-  }
-}
-
-function toTitle({ text, attachments }: Prompt): string {
+/** Names a chat after the first line of its first message. */
+export function toTitle({
+  text,
+  attachments,
+}: Pick<Prompt, "text" | "attachments">): string {
   const line = text.split("\n").find((part) => part.trim())
-  return line?.trim().slice(0, 80) || attachments[0]?.file.name || "New chat"
+  return line?.trim().slice(0, 80) || attachments[0]?.name || "New chat"
 }
