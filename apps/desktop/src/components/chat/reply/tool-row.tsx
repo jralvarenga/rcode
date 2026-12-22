@@ -19,7 +19,6 @@ import { memo, useLayoutEffect, useRef, useState } from "react"
 import { PieceIn } from "@/components/chat/piece-in"
 import { DiffView } from "@/components/chat/reply/diff-view"
 import { LineCount } from "@/components/chat/reply/line-count"
-import { TextIn } from "@/components/chat/text-in"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
 import {
   countLines,
@@ -76,60 +75,43 @@ export const ToolRow = memo(function ToolRow({
 
   const line = (
     <TraceLine
-      className={cn(
-        !hasDetails &&
-          "in-[a,button]:cursor-default in-[a:hover,button:hover]:text-muted-foreground"
-      )}
       status={
         isRunning ? "running" : tool.status === "failed" ? "error" : undefined
       }
     >
       <TraceIcon>
-        <PieceIn>
-          <Icon />
-        </PieceIn>
+        <Icon />
       </TraceIcon>
-      <TraceTitle
-        className="overflow-x-clip overflow-y-visible"
-        title={tool.subject}
-      >
-        <TextIn>{toolVerb(tool)}</TextIn>{" "}
+      <TraceTitle title={tool.subject}>
+        {toolVerb(tool)}{" "}
         <span
           className={
             tool.kind === "command" ? "font-mono text-[0.92em]" : undefined
           }
         >
-          <TextIn>{toolSubject(tool, folder)}</TextIn>
+          {toolSubject(tool, folder)}
         </span>
       </TraceTitle>
       <LineCount {...countLines([tool])} />
     </TraceLine>
   )
+  if (!hasDetails) return line
+
   return (
     <TraceCollapsible onOpenChange={setOpen} open={isOpen}>
-      {/* The same elements with and without details, or the line would come in
-          again when its first output arrives. */}
-      <TraceCollapsibleTrigger
-        className={cn(
-          !hasDetails && "cursor-default *:data-[slot=trace-icon]:hidden"
-        )}
-        disabled={!hasDetails}
-        // Then it's only text, not a button that never works.
-        role={hasDetails ? undefined : "presentation"}
-      >
-        {line}
-      </TraceCollapsibleTrigger>
+      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="flex flex-col gap-2">
         {nested.length > 0 && (
           <Trace>
             {nested.map((child) => (
-              <ToolRow
-                folder={folder}
-                isLatest={false}
-                key={child.id}
-                nested={[]}
-                part={child}
-              />
+              <PieceIn key={child.id}>
+                <ToolRow
+                  folder={folder}
+                  isLatest={false}
+                  nested={[]}
+                  part={child}
+                />
+              </PieceIn>
             ))}
           </Trace>
         )}

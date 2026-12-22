@@ -4,7 +4,6 @@ import { useState } from "react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { PieceIn } from "@/components/chat/piece-in"
-import { TextIn } from "@/components/chat/text-in"
 import type { ChatModel } from "@/models/chat"
 
 interface Props {
@@ -48,7 +47,7 @@ export function ModelCheckpoint({ model, isBusy, onRestore }: Props) {
             </>
           ) : (
             <>
-              <TextIn>{`Switched to ${model.name}`}</TextIn>
+              Switched to {model.name}
               <Button
                 aria-label={`Restore the chat to before ${model.name}`}
                 disabled={isBusy}

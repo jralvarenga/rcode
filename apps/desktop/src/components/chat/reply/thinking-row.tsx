@@ -9,9 +9,7 @@ import {
 import { Brain } from "lucide-react"
 import { memo } from "react"
 
-import { PieceIn } from "@/components/chat/piece-in"
 import { ThinkingText } from "@/components/chat/reply/thinking-text"
-import { TextIn } from "@/components/chat/text-in"
 import { formatDuration } from "@/lib/chat/activity"
 import type { ThinkingPart } from "@/models/chat"
 
@@ -24,16 +22,12 @@ export const ThinkingRow = memo(function ThinkingRow({ part }: Props) {
   const line = (
     <TraceLine status={part.endedAt ? undefined : "running"}>
       <TraceIcon>
-        <PieceIn>
-          <Brain />
-        </PieceIn>
+        <Brain />
       </TraceIcon>
-      <TraceTitle className="overflow-x-clip overflow-y-visible">
-        <TextIn>
-          {part.endedAt
-            ? `Thought for ${formatDuration(part.endedAt - part.startedAt)}`
-            : "Thinking"}
-        </TextIn>
+      <TraceTitle>
+        {part.endedAt
+          ? `Thought for ${formatDuration(part.endedAt - part.startedAt)}`
+          : "Thinking"}
       </TraceTitle>
     </TraceLine>
   )

@@ -8,11 +8,11 @@ import {
   TraceTitle,
 } from "@repo/ui/components/trace"
 import { useMemo, useState } from "react"
+import { PieceIn } from "@/components/chat/piece-in"
 import { LineCount } from "@/components/chat/reply/line-count"
 import { ThinkingRow } from "@/components/chat/reply/thinking-row"
 import { ThinkingText } from "@/components/chat/reply/thinking-text"
 import { ToolRow } from "@/components/chat/reply/tool-row"
-import { TextIn } from "@/components/chat/text-in"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
 import {
   type ActivityPart,
@@ -92,9 +92,7 @@ export function ActivityBlock({
 
   const line = (
     <TraceLine status={isActive && !isBlocked ? "running" : undefined}>
-      <TraceTitle className="overflow-x-clip overflow-y-visible">
-        <TextIn>{isActive ? activeTitle : doneTitle}</TextIn>
-      </TraceTitle>
+      <TraceTitle>{isActive ? activeTitle : doneTitle}</TraceTitle>
       <LineCount {...countLines(tools.map(({ tool }) => tool))} />
       {(showsClock || (!isActive && !isThinking)) && (
         <TraceDescription>{formatDuration(elapsed)}</TraceDescription>
@@ -116,7 +114,7 @@ export function ActivityBlock({
         ) : (
           <Trace>
             {parts.map((part) => (
-              <div key={`${part.type}-${part.id}`}>
+              <PieceIn key={`${part.type}-${part.id}`}>
                 {part.type === "tool" ? (
                   <ToolRow
                     folder={folder}
@@ -127,7 +125,7 @@ export function ActivityBlock({
                 ) : (
                   <ThinkingRow part={part} />
                 )}
-              </div>
+              </PieceIn>
             ))}
           </Trace>
         )}

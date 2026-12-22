@@ -8,12 +8,11 @@ import { PlanBlock } from "@/components/chat/reply/plan-block"
 import { ReplyActions } from "@/components/chat/reply/reply-actions"
 import { ReplyText } from "@/components/chat/reply/reply-text"
 import { TurnOutcome } from "@/components/chat/reply/turn-outcome"
-import { TextIn } from "@/components/chat/text-in"
 import { type ReplyBlock, toBlocks } from "@/lib/chat/activity"
 import type { ChatTurn } from "@/models/chat"
 
 /** Lets the sent message leave the composer first. */
-const afterSending = "[--text-in-delay:180ms]"
+const afterSending = "[--appear-delay:180ms]"
 
 interface Props {
   turn: ChatTurn
@@ -35,12 +34,18 @@ export const ChatReply = memo(function ChatReply({
   isBlocked,
   onRetry,
 }: Props) {
-  const blocks = useMemo(() => toBlocks(turn.parts), [turn.parts])
   const isRunning = turn.status === "running"
+  const blocks = useMemo(() => {
+    const blocks = toBlocks(turn.parts)
+    const type = blocks.at(-1)?.type
+    // Before the first sign of life, and after a plan or a notice.
+    const isWaiting = isRunning && type !== "activity" && type !== "text"
+    if (!isWaiting) return blocks
+    const { startedAt } = turn
+    const wait = { type: "activity" as const, id: "wait", startedAt, parts: [] }
+    return [...blocks, wait]
+  }, [turn, isRunning])
   const last = blocks.at(-1)
-  // Before the first sign of life, and after a plan or a notice.
-  const isWaiting =
-    isRunning && last?.type !== "activity" && last?.type !== "text"
 
   function renderBlock(block: ReplyBlock) {
     const isActive = isRunning && block === last
@@ -63,9 +68,7 @@ export const ChatReply = memo(function ChatReply({
       case "notice":
         return (
           <Marker>
-            <MarkerContent>
-              <TextIn>{block.text}</TextIn>
-            </MarkerContent>
+            <MarkerContent>{block.text}</MarkerContent>
           </Marker>
         )
     }
@@ -77,34 +80,31 @@ export const ChatReply = memo(function ChatReply({
       className="group/reply flex min-w-0 flex-col gap-4 px-1"
     >
       {showsModel && (
-        <div
+        <PieceIn
           className={cn(
             afterSending,
             "-mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground"
           )}
         >
-          <PieceIn className="flex">
-            <AgentIcon agent={turn.model.agent} />
-          </PieceIn>
-          <TextIn>{turn.model.name}</TextIn>
-        </div>
+          <AgentIcon agent={turn.model.agent} />
+          {turn.model.name}
+        </PieceIn>
       )}
-      {blocks.map((block) => (
-        <div className="min-w-0" key={`${block.type}-${block.id}`}>
-          {renderBlock(block)}
-        </div>
-      ))}
-      {isWaiting && (
-        <div className={afterSending}>
-          <ActivityBlock
-            allParts={turn.parts}
-            folder={folder}
-            isActive
-            isBlocked={isBlocked}
-            parts={[]}
-            startedAt={turn.startedAt}
-          />
-        </div>
+      {blocks.map((block, index) =>
+        block.type === "text" ? (
+          <div className="min-w-0" key={`text-${block.id}`}>
+            {renderBlock(block)}
+          </div>
+        ) : (
+          <PieceIn
+            className={cn("min-w-0", index === 0 && afterSending)}
+            // By position, so waiting turns into the work that follows it.
+            // biome-ignore lint/suspicious/noArrayIndexKey: blocks keep their place
+            key={`${block.type}-${index}`}
+          >
+            {renderBlock(block)}
+          </PieceIn>
+        )
       )}
       <TurnOutcome onRetry={isLast ? onRetry : undefined} turn={turn} />
       <ReplyActions isLast={isLast} turn={turn} />

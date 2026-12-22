@@ -12,8 +12,6 @@ import { cn } from "@repo/ui/lib/utils"
 import { Circle, CircleCheck, CircleDot } from "lucide-react"
 import { useState } from "react"
 
-import { PieceIn } from "@/components/chat/piece-in"
-import { TextIn } from "@/components/chat/text-in"
 import type { PlanStep } from "@/models/agents/session"
 
 const icons = { pending: Circle, running: CircleDot, done: CircleCheck }
@@ -34,9 +32,7 @@ export function PlanBlock({ steps, isActive }: Props) {
     <TraceCollapsible onOpenChange={setOpen} open={open ?? done < steps.length}>
       <TraceCollapsibleTrigger>
         <TraceLine>
-          <TraceTitle className="overflow-x-clip overflow-y-visible">
-            <TextIn>Plan</TextIn>
-          </TraceTitle>
+          <TraceTitle>Plan</TraceTitle>
           <TraceDescription>
             {done} of {steps.length}
           </TraceDescription>
@@ -56,14 +52,12 @@ export function PlanBlock({ steps, isActive }: Props) {
                 }
               >
                 <TraceIcon className="mt-0.5">
-                  <PieceIn>
-                    <Icon
-                      className={cn(
-                        "transition-colors duration-300",
-                        status === "done" && "text-success"
-                      )}
-                    />
-                  </PieceIn>
+                  <Icon
+                    className={cn(
+                      "transition-colors duration-300",
+                      status === "done" && "text-success"
+                    )}
+                  />
                 </TraceIcon>
                 <TraceTitle
                   className={cn(
@@ -72,7 +66,7 @@ export function PlanBlock({ steps, isActive }: Props) {
                   )}
                 >
                   <span className="sr-only">{labels[status]}: </span>
-                  <TextIn>{text}</TextIn>
+                  {text}
                 </TraceTitle>
               </TraceLine>
             )

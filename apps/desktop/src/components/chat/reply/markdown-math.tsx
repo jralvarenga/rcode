@@ -44,7 +44,7 @@ export function MarkdownMath({ children, display }: Props) {
         isBlock
           ? "block overflow-x-auto overflow-y-hidden scroll-fade-x py-1 [&_.katex-display]:my-0"
           : "inline-block",
-        isNew && "animate-text-in motion-reduce:animate-none"
+        isNew && "animate-appear motion-reduce:animate-none"
       )}
       // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX escapes its input
       dangerouslySetInnerHTML={{ __html: html }}
