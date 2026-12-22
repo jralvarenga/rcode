@@ -329,6 +329,8 @@ mod tests {
         let (sender, _receiver) = mpsc::sync_channel(1);
         let done = Arc::new(AtomicBool::new(false));
         let thread = drain(reader, true, sender, done.clone());
+        // Long enough for it to be waiting on the pipe already.
+        thread::sleep(Duration::from_millis(300));
         done.store(true, Ordering::SeqCst);
         thread.join().unwrap();
     }

@@ -69,7 +69,7 @@ export function ChatContext({ triggerClassName, hidden, onError }: Props) {
       {folder && branches.error && !branches.data && (
         <p
           className="min-w-0 truncate px-2 text-sm text-muted-foreground"
-          role="status"
+          role="alert"
           title={describe(branches.error)}
         >
           {describe(branches.error)}

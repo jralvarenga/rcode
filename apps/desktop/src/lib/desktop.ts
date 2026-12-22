@@ -19,7 +19,9 @@ export async function callDesktop<T>(
   )
   const parsed = schema.safeParse(result)
   if (!parsed.success) {
-    throw new Error("rcode got a response it didn't understand.")
+    throw new Error("rcode got a response it didn't understand.", {
+      cause: parsed.error,
+    })
   }
   return parsed.data
 }
@@ -34,7 +36,14 @@ export function onDesktopEvent<T>(
   let unlisten: (() => void) | undefined
   const ready = listen<unknown>(name, ({ payload }) => {
     const parsed = schema.safeParse(payload)
-    if (parsed.success && !stopped) onEvent(parsed.data)
+    if (stopped) return
+    if (parsed.success) {
+      onEvent(parsed.data)
+      return
+    }
+    // Only where it doesn't fit, since the payload can hold private text.
+    const places = parsed.error.issues.map(({ path }) => path.join("."))
+    console.warn(`Left out a ${name} event with unexpected fields:`, places)
   }).then((cleanup) => {
     if (stopped) cleanup()
     else unlisten = cleanup

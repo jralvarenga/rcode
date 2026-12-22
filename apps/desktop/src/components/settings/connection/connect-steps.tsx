@@ -14,7 +14,7 @@ interface Props {
   signInHint: ReactNode
   isBusy: boolean
   /** The step that is running or failed, and what to show under it. */
-  taskKind: string | undefined
+  taskKind: StepKind | "update" | undefined
   task: ReactNode
   onStart: (kind: StepKind) => void
 }

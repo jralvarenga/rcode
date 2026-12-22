@@ -43,6 +43,8 @@ test("keeps the end of a last message that is too long", () => {
   const { text } = withHandoff("Next", [turn("old"), turn("x".repeat(30_000))])
   expect(text).toContain(", Opus): Sure")
   expect(text).not.toContain("User: old")
+  expect(text).toContain("\n\n…x")
+  expect(text.length).toBeLessThan(24_500)
 })
 
 test("says what was done and where it stopped", () => {

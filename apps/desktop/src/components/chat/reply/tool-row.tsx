@@ -114,6 +114,8 @@ export const ToolRow = memo(function ToolRow({
           !hasDetails && "cursor-default *:data-[slot=trace-icon]:hidden"
         )}
         disabled={!hasDetails}
+        // Then it's only text, not a button that never works.
+        role={hasDetails ? undefined : "presentation"}
       >
         {line}
       </TraceCollapsibleTrigger>

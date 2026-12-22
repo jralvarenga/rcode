@@ -365,10 +365,10 @@ fn listed(env: &Environment, path: &Path) -> Vec<Model> {
         .unwrap_or_default()
 }
 
-fn read(id: ProviderId, env: &Environment, cli: &Cli) -> Vec<Model> {
+fn read(id: ProviderId, env: &Environment, cli: &Cli) -> Result<Vec<Model>, String> {
     let cancel = AtomicBool::new(false);
     let ask = |follow_up| probe::exchange(id, env, cli, follow_up, TIMEOUT, &cancel);
-    match id {
+    let models = match id {
         ProviderId::Openai => ask(Some(("model/list", json!({"limit": 100}))))
             .map(|value| parse_codex(&value))
             .unwrap_or_default(),
@@ -395,9 +395,8 @@ fn read(id: ProviderId, env: &Environment, cli: &Cli) -> Vec<Model> {
                 .unwrap_or_default()
                 .as_nanos();
             let folder = std::env::temp_dir().join(format!("rcode-models-{nonce}"));
-            if std::fs::create_dir(&folder).is_err() {
-                return Vec::new();
-            }
+            std::fs::create_dir(&folder)
+                .map_err(|error| format!("Could not create a temporary folder: {error}"))?;
             let models = ask(Some((
                 "session/new",
                 json!({"cwd": folder, "mcpServers": []}),
@@ -407,13 +406,14 @@ fn read(id: ProviderId, env: &Environment, cli: &Cli) -> Vec<Model> {
             let _ = std::fs::remove_dir_all(folder);
             models
         }
-    }
+    };
+    Ok(models)
 }
 
 pub(super) fn list(id: ProviderId) -> Result<Vec<Model>, String> {
     let env = environment::get(false);
     let cli = locate(id, &env, &AtomicBool::new(false)).ok_or("The CLI isn't installed.")?;
-    let models = read(id, &env, &cli);
+    let models = read(id, &env, &cli)?;
     if models.is_empty() {
         return Err("The CLI didn't list any models. Check its sign-in, then try again.".into());
     }
