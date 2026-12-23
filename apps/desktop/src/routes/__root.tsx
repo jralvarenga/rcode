@@ -12,6 +12,7 @@ import { TopbarNav } from "@/components/topbar-nav"
 import { UsageDialog } from "@/components/usage/usage-dialog"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
+import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
 import { useSidebarResize } from "@/hooks/use-sidebar-resize"
@@ -34,6 +35,7 @@ export const Route = createRootRoute({
 function RootLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
+  useChatTabs()
   useBlockFileDrops()
   useBlockPageMenu()
   const layoutRef = useRef<HTMLDivElement>(null)

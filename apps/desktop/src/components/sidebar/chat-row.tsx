@@ -18,6 +18,7 @@ import { ChatRename } from "@/components/sidebar/chat-rename"
 import { ChatStatus } from "@/components/sidebar/chat-status"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
 import { useChatActions } from "@/hooks/chat/use-chat-actions"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { renameChat } from "@/lib/chat/organize"
 import type { ListedChat } from "@/models/chat"
 
@@ -37,6 +38,7 @@ export function ChatRow({ chat, below }: Props) {
   const link = { to: "/chats/$chatId", params: { chatId: id } } as const
   const isActive = Boolean(useMatchRoute()(link))
   const { archive, remove } = useChatActions()
+  const { linkClick, openInBackground } = useTabActions()
   const [isMenuOpen, setMenuOpen] = useState(false)
   const [isCardOpen, setCardOpen] = useState(false)
   const [isRenaming, setRenaming] = useState(false)
@@ -72,7 +74,9 @@ export function ChatRow({ chat, below }: Props) {
               render={
                 <SidebarMenuButton
                   isActive={isActive}
-                  render={<Link {...link} draggable={false} />}
+                  render={
+                    <Link {...link} draggable={false} onClick={linkClick(id)} />
+                  }
                 />
               }
               className={cn(
@@ -116,6 +120,7 @@ export function ChatRow({ chat, below }: Props) {
           chat={chat}
           onArchive={(ids) => void archive(ids)}
           onDelete={() => setDeleting(true)}
+          onOpenInTab={() => openInBackground(id)}
           onRename={() => setRenaming(true)}
         />
       </ContextMenu>

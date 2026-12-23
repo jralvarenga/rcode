@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { HomeEmpty, HomeSection } from "@/components/home/home-section"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ActiveChat } from "@/hooks/home/use-active-chats"
 import { formatRelativeTime } from "@/lib/utils"
 
@@ -20,6 +21,7 @@ interface Props {
  * whose agent works. A click opens the chat.
  */
 export function HomeChatList({ working, waiting }: Props) {
+  const { linkClick } = useTabActions()
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000)
@@ -51,6 +53,7 @@ export function HomeChatList({ working, waiting }: Props) {
               <Link
                 className="-mx-2 flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors duration-100 outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
                 draggable={false}
+                onClick={linkClick(chat.id)}
                 params={{ chatId: chat.id }}
                 to="/chats/$chatId"
               >

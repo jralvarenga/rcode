@@ -1,6 +1,4 @@
-import { useNavigate, useParams } from "@tanstack/react-router"
-
-import { startNewChat } from "@/lib/chat/drafts"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { archiveChats, deleteChat } from "@/lib/chat/organize"
 
 type ChatActions = {
@@ -8,16 +6,16 @@ type ChatActions = {
   remove: (id: string) => Promise<void>
 }
 
-/** Takes chats away. When one of them is open, Home takes its place. */
+/**
+ * Takes chats away, and closes their tabs. When one of them is open, the
+ * next tab takes its place, or Home when it was the last.
+ */
 export function useChatActions(): ChatActions {
-  const navigate = useNavigate()
-  const { chatId } = useParams({ strict: false })
+  const { close } = useTabActions()
 
   /** Leaves first, so the page never shows a chat that is gone. */
-  async function leave(ids: readonly string[]): Promise<void> {
-    if (!chatId || !ids.includes(chatId)) return
-    startNewChat()
-    await navigate({ to: "/", search: (search) => search })
+  function leave(ids: readonly string[]): Promise<void> {
+    return close(ids)
   }
 
   return {
