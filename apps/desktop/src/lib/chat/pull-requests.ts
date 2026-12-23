@@ -20,12 +20,12 @@ const REFRESH_MS = 5 * 60_000
 
 /** What is asked for in the same moment, by folder, goes in one request. */
 const waiting = new Map<
-  string,
+  string | undefined,
   { wanted: Set<string>; found: Promise<PullRequest[]> }
 >()
 
 function fetchPullRequest(
-  folder: string,
+  folder: string | undefined,
   wanted: string
 ): Promise<PullRequest | null> {
   let batch = waiting.get(folder)
@@ -46,17 +46,23 @@ function fetchPullRequest(
   )
 }
 
-/** The pull request of a branch, or of a link to one, with how it stands. */
-export function pullRequestOptions(folder: string, wanted: string) {
+/**
+ * The pull request of a branch or a number (`#17`) in a folder's repository,
+ * or of a link, which needs no folder, with how it stands.
+ */
+export function pullRequestOptions(folder: string | undefined, wanted: string) {
   return queryOptions({
-    queryKey: ["pull-request", folder, wanted],
+    queryKey: ["pull-request", folder ?? "", wanted],
     queryFn: () => fetchPullRequest(folder, wanted),
     staleTime: FRESH_FOR_MS,
     refetchInterval: REFRESH_MS,
   })
 }
 
-/** Asks again, after an agent did something that can change them. */
-export function refreshPullRequests(folder: string): void {
-  void queryClient.invalidateQueries({ queryKey: ["pull-request", folder] })
+/** Asks again, after something was done that can change them. */
+export function refreshPullRequests(folder?: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["pull-request", ""] })
+  if (folder) {
+    void queryClient.invalidateQueries({ queryKey: ["pull-request", folder] })
+  }
 }

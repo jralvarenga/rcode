@@ -19,6 +19,7 @@
     "@lexical/rich-text": "0.48.0",
     "@lezer/highlight": "1.2.5",
     "@mdxeditor/editor": "4.6.5",
+    "@pierre/diffs": "1.7.3",
     "@repo/ui": "*",
     "@tanstack/react-query": "5.108.9",
     "@tanstack/react-router": "1.171.0",

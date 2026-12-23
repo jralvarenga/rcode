@@ -6,6 +6,7 @@ import { z } from "zod"
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppTopbar } from "@/components/app-topbar"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
+import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
 import { SettingsDialog } from "@/components/settings/settings-dialog"
 import { ResizeHandle } from "@/components/sidebar/resize-handle"
 import { TopbarNav } from "@/components/topbar-nav"
@@ -56,6 +57,7 @@ function RootLayout() {
       <SettingsDialog />
       <UsageDialog />
       <ProjectDialogs />
+      <LinkPullRequestDialog />
     </SidebarProvider>
   )
 }

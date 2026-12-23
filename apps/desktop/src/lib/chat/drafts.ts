@@ -5,12 +5,28 @@ import {
   maxAttachments,
 } from "@/lib/chat/attachments"
 import { usePreferences } from "@/lib/chat/preferences"
+import { isSamePullRequest } from "@/lib/chat/pull-request-links"
 import { keepFile, useChatStore } from "@/lib/chat/store"
 import type { ChatAttachment, Draft } from "@/models/chat"
 
 /** Returns whether a draft holds anything worth keeping. */
 export function isWritten(draft: Draft | undefined): draft is Draft {
   return Boolean(draft?.text.trim() || draft?.attachments.length)
+}
+
+/** The chat that was started about a pull request and not sent yet. */
+export function findPullRequestDraft(url: string): string | undefined {
+  const { chats, saved, drafts } = useChatStore.getState()
+  return Object.keys(drafts).find((id) => {
+    const draft = drafts[id]
+    return (
+      !chats[id] &&
+      !saved[id] &&
+      isWritten(draft) &&
+      draft.pullRequest !== undefined &&
+      isSamePullRequest(draft.pullRequest, url)
+    )
+  })
 }
 
 /** Changes what is written in a chat, or the choices made for it. */
@@ -88,7 +104,7 @@ export function removeDraftFile(chatId: string, id: string): void {
 /** Empties a draft, handing its files to the message that takes them. */
 export function takeDraft(chatId: string): ChatAttachment[] {
   const files = getFiles(chatId)
-  changeDraft(chatId, { text: "", attachments: [] })
+  changeDraft(chatId, { text: "", attachments: [], pullRequest: undefined })
   return files
 }
 

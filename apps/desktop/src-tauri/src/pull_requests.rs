@@ -3,7 +3,12 @@
 use crate::cli::{environment, process};
 use serde::Serialize;
 use serde_json::Value;
-use std::{fmt::Write, path::PathBuf, sync::atomic::AtomicBool, time::Duration};
+use std::{
+    fmt::Write,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+    time::Duration,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// What one request asks for at most.
@@ -22,23 +27,27 @@ pub struct PullRequest {
     state: &'static str,
 }
 
-/// Finds the pull request of each branch, or of each link to one. What has
-/// none is left out.
+/// Finds the pull request of each branch, of each link to one, and of each
+/// number (`#17`) in the folder's repository. What has none is left out. Only
+/// links can be asked for without a folder.
 #[tauri::command]
 pub async fn pull_requests(
-    folder: PathBuf,
+    folder: Option<PathBuf>,
     wanted: Vec<String>,
 ) -> Result<Vec<PullRequest>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut found = Vec::new();
-        // Links are found without a repository in the folder, and branches aren't.
-        let (links, branches): (Vec<_>, Vec<_>) =
+        // Links are found without a repository in the folder, and the rest isn't.
+        let (links, others): (Vec<_>, Vec<_>) =
             wanted.into_iter().partition(|value| is_link(value));
         for some in links.chunks(MAX_WANTED) {
-            found.extend(read(&folder, some)?);
+            found.extend(read(None, some)?);
         }
-        for some in branches.chunks(MAX_WANTED) {
-            match read(&folder, some) {
+        let Some(folder) = folder else {
+            return Ok(found);
+        };
+        for some in others.chunks(MAX_WANTED) {
+            match read(Some(&folder), some) {
                 Ok(more) => found.extend(more),
                 Err(error) if found.is_empty() => return Err(error),
                 Err(_) => break,
@@ -50,15 +59,17 @@ pub async fn pull_requests(
     .map_err(|_| "GitHub didn't answer.".to_owned())?
 }
 
-fn read(folder: &PathBuf, wanted: &[String]) -> Result<Vec<PullRequest>, String> {
-    if !folder.is_absolute() || !folder.is_dir() {
+fn read(folder: Option<&Path>, wanted: &[String]) -> Result<Vec<PullRequest>, String> {
+    if folder.is_some_and(|folder| !folder.is_absolute() || !folder.is_dir()) {
         return Err("The folder doesn't exist anymore.".into());
     }
     let env = environment::get(false);
     let gh = env.resolve("gh").ok_or("GitHub's CLI isn't installed.")?;
     let mut command = env.command(&gh);
+    if let Some(folder) = folder {
+        command.current_dir(folder);
+    }
     command
-        .current_dir(folder)
         .env("GH_PROMPT_DISABLED", "1")
         .args(["api", "graphql"])
         .arg("-f")
@@ -67,6 +78,10 @@ fn read(folder: &PathBuf, wanted: &[String]) -> Result<Vec<PullRequest>, String>
         command.args(["-F", "owner={owner}", "-F", "name={repo}"]);
     }
     for (index, value) in wanted.iter().enumerate() {
+        if let Some(number) = as_number(value) {
+            command.arg("-F").arg(format!("v{index}={number}"));
+            continue;
+        }
         // `-f` takes the value as it is, so a name can't mean anything else.
         command.arg("-f").arg(format!("v{index}={value}"));
     }
@@ -86,6 +101,12 @@ fn is_link(wanted: &str) -> bool {
     wanted.starts_with("https://")
 }
 
+/// The number in `#17`.
+fn as_number(wanted: &str) -> Option<i32> {
+    let number = wanted.strip_prefix('#')?;
+    number.parse().ok().filter(|number| *number > 0)
+}
+
 fn query(wanted: &[String]) -> String {
     let (mut names, mut branches, mut links) = (String::new(), String::new(), String::new());
     for (index, value) in wanted.iter().enumerate() {
@@ -94,6 +115,12 @@ fn query(wanted: &[String]) -> String {
             let _ = write!(
                 links,
                 " v{index}: resource(url: $v{index}) {{ ... on PullRequest {{ {FIELDS} }} }}"
+            );
+        } else if as_number(value).is_some() {
+            let _ = write!(names, ", $v{index}: Int!");
+            let _ = write!(
+                branches,
+                " v{index}: pullRequest(number: $v{index}) {{ {FIELDS} }}"
             );
         } else {
             let _ = write!(names, ", $v{index}: String!");
@@ -125,6 +152,9 @@ fn parse(json: &str, wanted: &[String]) -> Option<Vec<PullRequest>> {
         let key = format!("v{index}");
         if is_link(value) {
             return describe(value, &data[&key]);
+        }
+        if as_number(value).is_some() {
+            return describe(value, &repository[&key]);
         }
         // Pull requests that go out of the main branch aren't a chat's work.
         if repository["defaultBranchRef"]["name"] == value.as_str() {
@@ -179,7 +209,7 @@ mod tests {
     #[test]
     fn picks_the_pull_request_of_each_chat() {
         let link = "https://github.com/me/app/pull/7";
-        let wanted = ["feat/a", "main", "patch-1", "none", link, "draft"].map(str::to_owned);
+        let wanted = ["feat/a", "main", "patch-1", "none", link, "draft", "#8"].map(str::to_owned);
         let answer = json!({ "data": {
             "viewer": { "login": "me" },
             "repository": {
@@ -190,6 +220,7 @@ mod tests {
                 "v2": { "nodes": [node(6, "OPEN", "stranger"), node(5, "MERGED", "me")] },
                 "v3": { "nodes": [] },
                 "v5": { "nodes": [node(9, "OPEN", "org")] },
+                "v6": node(8, "OPEN", "stranger"),
             },
             "v4": node(7, "MERGED", "org"),
         }});
@@ -205,6 +236,7 @@ mod tests {
                 ("patch-1", 5, "merged"),
                 (link, 7, "merged"),
                 ("draft", 9, "draft"),
+                ("#8", 8, "open"),
             ]
         );
         assert!(parse("not signed in", &wanted).is_none());
@@ -219,6 +251,8 @@ mod tests {
         ]);
         assert!(!text.contains("evil") && !text.contains("github.com"));
         assert!(text.contains("$v0: String!") && text.contains("$v1: URI!"));
+        let number = query(&["#17".into()]);
+        assert!(number.contains("$v0: Int!") && !number.contains("17"));
         let links = query(&["https://github.com/a/b/pull/1".into()]);
         assert!(links.starts_with("query($v0: URI!)") && !links.contains("repository"));
     }
@@ -229,6 +263,6 @@ mod tests {
         let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let wanted = std::env::var("RCODE_WANTED").unwrap_or("feat/agent-providers".into());
         let wanted: Vec<_> = wanted.split(',').map(str::to_owned).collect();
-        println!("{:#?}", read(&folder, &wanted).unwrap());
+        println!("{:#?}", read(Some(&folder), &wanted).unwrap());
     }
 }

@@ -6,7 +6,7 @@ mod codex;
 mod diff;
 mod event;
 mod host;
-mod risk;
+pub(crate) mod risk;
 mod shell;
 pub mod snapshot;
 mod text;
@@ -403,7 +403,10 @@ fn find_video(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
         return Err(format!("{name} isn't a video."));
     }
     let found = if Path::new(&path).is_absolute() {
-        Path::new(&path).canonicalize().ok().filter(|found| found.is_file())
+        Path::new(&path)
+            .canonicalize()
+            .ok()
+            .filter(|found| found.is_file())
     } else {
         find(folders, &path)
     };

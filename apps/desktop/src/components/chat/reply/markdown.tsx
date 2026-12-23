@@ -1,4 +1,5 @@
 import "streamdown/styles.css"
+import "@/components/chat/reply/markdown-document.css"
 
 import { cn } from "@repo/ui/lib/utils"
 import { memo, useMemo } from "react"
@@ -29,21 +30,31 @@ const animation = {
   maxBacklogMs: 150,
 } as const
 const plugins = { math: mathPlugin }
+const looks = {
+  reply: "space-y-3 text-base leading-7",
+  quiet: "space-y-3 text-sm leading-6 text-muted-foreground",
+  document: "rcode-document",
+}
+const headings =
+  "[&_h1]:text-xl [&_h1]:font-medium [&_h2]:text-lg [&_h2]:font-medium [&_h3]:text-base [&_h3]:font-medium [&_h4]:font-medium"
 const linkSafety = { enabled: false }
 
 interface Props {
   text: string
   /** Animates new words in, and keeps unfinished Markdown readable. */
   isStreaming: boolean
-  /** Makes it smaller and dimmer, for thoughts. */
-  quiet?: boolean
+  /**
+   * `quiet` is smaller and dimmer, for thoughts. `document` is compact, for
+   * descriptions and comments from GitHub.
+   */
+  look?: keyof typeof looks
 }
 
-/** Renders what an agent writes. */
+/** Renders what an agent, or someone on GitHub, writes. */
 export const Markdown = memo(function Markdown({
   text,
   isStreaming,
-  quiet = false,
+  look = "reply",
 }: Props) {
   const markdown = useMemo(
     // The parser blocks `file://` links, but not the plain paths they hold.
@@ -54,10 +65,9 @@ export const Markdown = memo(function Markdown({
     <Streamdown
       animated={animation}
       className={cn(
-        "space-y-3 wrap-break-word [&_h1]:text-xl [&_h1]:font-medium [&_h2]:text-lg [&_h2]:font-medium [&_h3]:text-base [&_h3]:font-medium [&_h4]:font-medium",
-        quiet
-          ? "text-sm leading-6 text-muted-foreground"
-          : "text-base leading-7"
+        "wrap-break-word",
+        look !== "document" && headings,
+        looks[look]
       )}
       components={components}
       controls={false}

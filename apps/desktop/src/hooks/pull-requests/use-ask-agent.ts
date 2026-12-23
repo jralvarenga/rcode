@@ -1,0 +1,135 @@
+import { useNavigate } from "@tanstack/react-router"
+
+import { useChatList } from "@/hooks/chat/use-chat-list"
+import { useStartPrompt } from "@/hooks/chat/use-start-prompt"
+import { usePullRequestChat } from "@/hooks/pull-requests/use-pull-request-chats"
+import {
+  changeDraft,
+  findPullRequestDraft,
+  startNewChat,
+} from "@/lib/chat/drafts"
+import { openChat } from "@/lib/chat/history"
+import { linkPullRequest } from "@/lib/chat/organize"
+import { continueChat, useChatStore } from "@/lib/chat/store"
+import { addPrompt } from "@/lib/pull-requests/chats"
+import type { ListedChat } from "@/models/chat"
+import type { ListedProject } from "@/models/project"
+import type { PullRequestDetail } from "@/models/pull-request"
+
+export type AgentAsk =
+  "review" | "improve" | "fixChecks" | "fixComments" | "question"
+
+interface AskAgent {
+  /** The chat that gets what is asked, unless it's the first thing asked. */
+  chat: ListedChat | undefined
+  /** Writes a prompt and opens its chat: the person sends it. */
+  ask: (ask: AgentAsk) => void
+  /** Sends a request to explain it at once, since that only reads. */
+  explain: () => Promise<void>
+  /** Whether there is an agent to explain it. */
+  state: ReturnType<typeof useStartPrompt>["state"]
+}
+
+/**
+ * Asks an agent about a pull request. Everything goes to one chat: the one
+ * linked to it, or the one that the first thing asked starts, in a folder of
+ * that repository when one is known.
+ */
+export function useAskAgent(pr: PullRequestDetail): AskAgent {
+  const navigate = useNavigate()
+  const chat = usePullRequestChat(pr)
+  const { active } = useChatList()
+  const { start, state } = useStartPrompt()
+
+  function open(chatId: string): void {
+    const { chats, draftId } = useChatStore.getState()
+    // The one New chat is writing keeps its page, until it's sent.
+    if (chatId === draftId && !chats[chatId]) {
+      void navigate({ to: "/new" })
+    } else void navigate({ to: "/chats/$chatId", params: { chatId } })
+  }
+
+  function ask(kind: AgentAsk): void {
+    const text = prompts[kind](pr)
+    const chatId = chat?.id ?? findPullRequestDraft(pr.url)
+    if (chatId) {
+      const written = useChatStore.getState().drafts[chatId]?.text ?? ""
+      const ours = Object.values(prompts).map((prompt) => prompt(pr))
+      changeDraft(chatId, { text: addPrompt(written, text, ours) })
+      open(chatId)
+      return
+    }
+    startNewChat()
+    const { draftId } = useChatStore.getState()
+    // Said even when there is none, or the last folder used would be taken.
+    const folder = findFolder(pr, active.projects)
+    changeDraft(draftId, { text, folder, pullRequest: pr.url })
+    open(draftId)
+  }
+
+  async function explain(): Promise<void> {
+    const text = explainPrompt(pr)
+    if (chat) {
+      // Its messages are read first, or this one would replace them. When
+      // they can't be, the page says why.
+      await openChat(chat.id)?.catch(() => undefined)
+      const opened = useChatStore.getState().chats[chat.id]
+      if (opened && !continueChat(chat.id, text)) {
+        start({ text, folder: opened.folder, chatId: chat.id })
+      }
+      open(chat.id)
+      return
+    }
+    const draftId = findPullRequestDraft(pr.url)
+    const draft = draftId && useChatStore.getState().drafts[draftId]
+    const chatId = start({
+      text,
+      folder: draft ? draft.folder : findFolder(pr, active.projects),
+      chatId: draftId,
+    })
+    if (!chatId) return
+    linkPullRequest(chatId, pr.url)
+    void navigate({ to: "/chats/$chatId", params: { chatId } })
+  }
+
+  return { chat, ask, explain, state }
+}
+
+/** The folder of the project that has the repository, if one does. */
+export function findFolder(
+  pr: PullRequestDetail,
+  projects: ListedProject[]
+): string | undefined {
+  const repository = pr.repository.split("/").at(-1)?.toLowerCase()
+  return projects
+    .flatMap(({ folders }) => folders)
+    .find((path) => path.split("/").at(-1)?.toLowerCase() === repository)
+}
+
+/** Asks for a review, with what the person wrote so far. */
+export function reviewPrompt(pr: PullRequestDetail, notes: string): string {
+  const written = notes.trim()
+  return written
+    ? `${prompts.review(pr)}\n\nMy notes so far:\n\n${written}`
+    : prompts.review(pr)
+}
+
+/** Asks for a walk through the changes. */
+function explainPrompt(pr: PullRequestDetail): string {
+  return `Explain this pull request to me: ${pr.url}\n\n${read(pr)} Say what it does and why, then walk me through the diff in the order that makes it easiest to follow, and point out the parts to read closely. Don't change or push anything.`
+}
+
+const read = (pr: PullRequestDetail) =>
+  `Read it with \`gh pr view ${pr.number} --repo ${pr.repository}\` and \`gh pr diff ${pr.number} --repo ${pr.repository}\`.`
+
+const prompts: Record<AgentAsk, (pr: PullRequestDetail) => string> = {
+  review: (pr) =>
+    `Review this pull request: ${pr.url}\n\n${read(pr)} Tell me what could break, what's wrong or missing, and what you'd change before it merges. Don't push anything.`,
+  improve: (pr) =>
+    `Suggest concrete improvements to the code in this pull request: ${pr.url}\n\n${read(pr)} Point at the files and lines, and show the change you'd make. Don't push anything until I say so.`,
+  question: (pr) => `About this pull request: ${pr.url}\n\n`,
+  fixChecks: (pr) =>
+    `The checks on this pull request are failing: ${pr.url}\n\nFind out why with \`gh pr checks ${pr.number} --repo ${pr.repository}\` and the failing runs' logs, then fix them on the \`${pr.headRef}\` branch.`,
+  fixComments: (pr) =>
+    `This pull request has review comments that aren't resolved: ${pr.url}\n\n${read(pr)} Read the open review threads with \`gh api graphql\` (\`reviewThreads\`), check whether each one is right, and fix those that are on the \`${pr.headRef}\` branch. Tell me which ones you left and why. Don't push anything until I say so.`,
+}

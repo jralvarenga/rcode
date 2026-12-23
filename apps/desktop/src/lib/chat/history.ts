@@ -4,6 +4,7 @@ import { isWritten } from "@/lib/chat/drafts"
 import { endTurn } from "@/lib/chat/events"
 import { findMissingBranches } from "@/lib/chat/organize"
 import { useChatStore } from "@/lib/chat/store"
+import { isWatching as hasWatches } from "@/lib/chat/watches/state"
 import { callDesktop } from "@/lib/desktop"
 import { useProjectStore } from "@/lib/projects/store"
 import type {
@@ -16,6 +17,7 @@ import {
   chatDataSchema,
   draftSchema,
   historySchema,
+  pullRequestLinksSchema,
   savedChatSchema,
   turnSchema,
 } from "@/models/history"
@@ -78,6 +80,10 @@ async function start(): Promise<void> {
     historyError: undefined,
   }))
   void findMissingBranches()
+  // Their watches go on where they left off.
+  for (const chat of history.chats) {
+    if (chat.isWatching && chat.archivedAt === null) void openChat(chat.id)
+  }
 }
 
 function readSummary(
@@ -90,7 +96,11 @@ function readSummary(
     status: chat.status ?? undefined,
     isUnread: chat.isUnread,
     branch: chat.branch ?? undefined,
-    pullRequest: chat.pullRequest ?? undefined,
+    pullRequests: pullRequestLinksSchema
+      .optional()
+      .catch(undefined)
+      .parse(chat.pullRequests ? parseRow(chat.pullRequests) : undefined),
+    isWatching: chat.isWatching,
     folder: folder ?? undefined,
     updatedAt: new Date(updatedAt),
     isPinned,
@@ -110,7 +120,10 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
     status: chat.status ?? null,
     isUnread: chat.isUnread ?? false,
     branch: chat.branch ?? null,
-    pullRequest: chat.pullRequest ?? null,
+    pullRequests: chat.pullRequests?.length
+      ? JSON.stringify(chat.pullRequests)
+      : null,
+    isWatching: chat.isWatching ?? false,
   }
 }
 
@@ -178,14 +191,15 @@ const chatSaver = createSaver(async (chatId) => {
   }
   const before = written.get(chatId)
   if (chat === before) return
-  const { queue, context, thread } = chat
+  const { queue, context, thread, watches } = chat
   await callDesktop(
     "save_chat",
     {
       chat: {
         ...writeSummary(chat),
         status: chat.turns.at(-1)?.status ?? null,
-        data: stringify({ queue, context, thread }),
+        isWatching: hasWatches(chat),
+        data: stringify({ queue, context, thread, watches }),
         turns: chat.turns.flatMap((turn, position) =>
           turn === before?.turns[position]
             ? []

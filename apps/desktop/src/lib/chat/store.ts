@@ -17,7 +17,9 @@ import {
   findOpenedPullRequest,
   isMainBranch,
 } from "@/lib/chat/opened-pull-request"
+import { resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
+import { addLink } from "@/lib/chat/pull-request-links"
 import { refreshPullRequests } from "@/lib/chat/pull-requests"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { findDescription } from "@/lib/projects/description"
@@ -162,7 +164,12 @@ async function noteWork(chatId: string): Promise<void> {
   const chat = getChat(chatId)
   if (!chat?.folder) return
   const opened = findOpenedPullRequest(chat.turns.at(-1)?.parts ?? [])
-  if (opened) update(chatId, (chat) => ({ ...chat, pullRequest: opened }))
+  if (opened) {
+    update(chatId, (chat) => ({
+      ...chat,
+      pullRequests: addLink(chat.pullRequests, opened),
+    }))
+  }
   const branches = await fetchBranches(chat.folder).catch(() => null)
   const current = branches?.current
   if (current) {
@@ -346,6 +353,33 @@ export function resumeWork(chatId: string, choice: SessionChoice): void {
   })
 }
 
+/**
+ * Sends a message to an open chat with the choices it already has, after what
+ * its agent is doing. Returns whether there was a model to send it to.
+ */
+export function continueChat(chatId: string, text: string): boolean {
+  const chat = getChat(chatId)
+  const last = chat?.turns.findLast(({ prompt }) => prompt)?.prompt
+  if (!chat || !last) return false
+  const draft = useChatStore.getState().drafts[chatId]
+  const { model, effort } = draft?.model ? draft : last
+  if (!model) return false
+  sendPrompt(
+    chatId,
+    chat.folder,
+    {
+      id: crypto.randomUUID(),
+      text,
+      attachments: [],
+      model,
+      effort: resolveEffort(model, effort),
+      access: last.access,
+    },
+    "queue"
+  )
+  return true
+}
+
 function start(chatId: string, prompt: Prompt): void {
   const now = Date.now()
   undelivered.add(prompt.id)
@@ -458,7 +492,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     )
   }
   // An agent that goes on with its own conversation was told already.
-  if (!informed) notes.push(videoNote)
+  if (!informed) notes.push(newAgentNote)
   if (description && !connection.knowsProject) {
     notes.push(
       `[This project is described in ${description}. Read it for context before you start.]`
@@ -478,6 +512,20 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
 /** Tells a new agent how a video it made shows in the chat. */
 export const videoNote =
   "[To show me a video, put it in your reply as a Markdown image with its absolute path, such as ![Demo](/path/to/demo.mp4). It plays in the chat.]"
+
+/** Tells a new agent how to wait for something without polling. */
+export const watchNote = `[To wait for something, don't poll or sleep: end your reply with a fenced code block in the language rcode-watch holding one JSON object, and I wake you with a message when it changes. Kinds:
+- {"kind":"pullRequest","pr":17}: its checks finish, a review, a new or edited comment (inline ones too, from people or review bots), merged or closed. It keeps going until it's merged or closed. Works on GitHub, GitLab merge requests, Bitbucket Cloud and Origin; use the number or the link.
+- {"kind":"checks","ref":"main"}: the CI checks of a branch, tag or commit finish.
+- {"kind":"command","command":"…","until":"success","every":30}: a read-only command until it passes ("success"), fails ("failure") or its output changes ("change"); every is in seconds.
+- {"kind":"file","path":"/absolute/path.log","text":"ready"}: the text appears in the file, or without text, any change.
+- {"kind":"process","pid":1234}: the process exits.
+- {"kind":"url","url":"http://localhost:3000","status":200}: it answers, with any 2xx or 3xx without status.
+- {"kind":"timer","after":20}: minutes from now.
+I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket" or "origin") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
+
+/** What a new agent is told before its first message. */
+export const newAgentNote = `${videoNote}\n\n${watchNote}`
 
 /** Sends the next held message, unless the last one went wrong. */
 function sendNext(chatId: string): void {

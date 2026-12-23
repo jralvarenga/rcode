@@ -42,6 +42,7 @@ afterAll(() => {
   }
 })
 const {
+  continueChat,
   editQueued,
   finishQueued,
   restore,
@@ -51,6 +52,7 @@ const {
   stop,
   undoTurn,
   useChatStore,
+  newAgentNote,
   videoNote,
 } = await import("@/lib/chat/store")
 const { changeDraft } = await import("@/lib/chat/drafts")
@@ -83,7 +85,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 const sent = () =>
   calls
     .filter(({ command }) => command === "send_turn")
-    .map(({ args }) => String(args.text).replace(`${videoNote}\n\n`, ""))
+    .map(({ args }) => String(args.text).replace(`${newAgentNote}\n\n`, ""))
 const getChat = () => useChatStore.getState().chats[chat]
 
 /** Its own for each test, since connections outlive the store. */
@@ -113,6 +115,22 @@ beforeEach(() => {
   chat = crypto.randomUUID()
   useChatStore.setState({ chats: {} })
   usePreferences.setState({ followUps: "queue" })
+})
+
+test("going on with a chat keeps its model and waits for its agent", async () => {
+  usePreferences.setState({ followUps: "steer" })
+  expect(continueChat(chat, "Explain it")).toBe(false)
+  sendPrompt(chat, undefined, prompt("build it", codex))
+  await settle()
+
+  expect(continueChat(chat, "Explain it")).toBe(true)
+  expect(getChat()?.queue).toMatchObject([
+    { text: "Explain it", model: { agent: "openai" }, access: "ask" },
+  ])
+  expect(calls.some(({ command }) => command === "interrupt_turn")).toBe(false)
+
+  await report(end("completed"))
+  expect(sent().at(-1)).toBe("Explain it")
 })
 
 test("resuming a stopped turn uses the selected model and keeps the draft", async () => {

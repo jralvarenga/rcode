@@ -17,7 +17,9 @@ export function ThinkingText({ part }: Props) {
     isLive: !part.endedAt,
     fromStart: !part.endedAt,
   })
-  const markdown = <Markdown isStreaming={isRevealing} quiet text={text} />
+  const markdown = (
+    <Markdown isStreaming={isRevealing} look="quiet" text={text} />
+  )
   // An old thought that is opened comes in as one piece.
   return startsDone ? <PieceIn>{markdown}</PieceIn> : markdown
 }

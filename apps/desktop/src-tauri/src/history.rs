@@ -4,12 +4,12 @@
 //! it sends. Only what lists and finds chats has columns of its own.
 use crate::agents::sessions::{SessionState, delete_chat_files};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::Path, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 4;
+const VERSION: i64 = 6;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -32,8 +32,17 @@ pub struct ChatSummary {
     is_unread: bool,
     /// The git branch its agent was last on.
     branch: Option<String>,
-    /// A link to the pull request its agent opened.
-    pull_request: Option<String>,
+    /// JSON of the pull requests linked to it. It has to be sent, even when it
+    /// is `None`, so a window that doesn't know of them can't erase them.
+    #[serde(deserialize_with = "required")]
+    pull_requests: Option<String>,
+    /// Whether something waits to wake its agent, so it resumes after a restart.
+    #[serde(default)]
+    is_watching: bool,
+}
+
+fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    Option::deserialize(value)
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -266,6 +275,19 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                 );",
             )?;
         }
+        if version < 5 {
+            step.execute_batch(
+                "ALTER TABLE chats ADD COLUMN is_watching INTEGER NOT NULL DEFAULT 0;",
+            )?;
+        }
+        if version < 6 {
+            step.execute_batch(
+                "ALTER TABLE chats ADD COLUMN pull_requests TEXT;
+                UPDATE chats SET pull_requests = json_array(json_object('url', pull_request))
+                    WHERE pull_request IS NOT NULL;
+                ALTER TABLE chats DROP COLUMN pull_request;",
+            )?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -285,7 +307,7 @@ fn list(db: &Connection) -> rusqlite::Result<History> {
     let chats = db
         .prepare(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
-                status, is_unread, branch, pull_request
+                status, is_unread, branch, pull_requests, is_watching
             FROM chats ORDER BY updated_at DESC",
         )?
         .query_map([], read_summary)?
@@ -327,7 +349,8 @@ fn read_summary(row: &Row) -> rusqlite::Result<ChatSummary> {
         status: row.get(6)?,
         is_unread: row.get(7)?,
         branch: row.get(8)?,
-        pull_request: row.get(9)?,
+        pull_requests: row.get(9)?,
+        is_watching: row.get(10)?,
     })
 }
 
@@ -335,13 +358,13 @@ fn read_chat(db: &Connection, id: &str) -> rusqlite::Result<Option<SavedChat>> {
     let chat = db
         .query_row(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
-                status, is_unread, branch, pull_request, data
+                status, is_unread, branch, pull_requests, is_watching, data
             FROM chats WHERE id = ?1",
             [id],
             |row| {
                 Ok(SavedChat {
                     summary: read_summary(row)?,
-                    data: row.get(10)?,
+                    data: row.get(11)?,
                     turns: Vec::new(),
                 })
             },
@@ -363,8 +386,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
     let summary = &chat.summary;
     step.execute(
         "INSERT INTO chats (id, folder, title, updated_at, is_pinned, archived_at, data,
-            status, is_unread, branch, pull_request)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            status, is_unread, branch, pull_requests, is_watching)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
         ON CONFLICT (id) DO UPDATE SET
             folder = excluded.folder,
             title = excluded.title,
@@ -375,7 +398,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             status = excluded.status,
             is_unread = excluded.is_unread,
             branch = excluded.branch,
-            pull_request = excluded.pull_request",
+            pull_requests = excluded.pull_requests,
+            is_watching = excluded.is_watching",
         params![
             summary.id,
             summary.folder,
@@ -387,7 +411,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             summary.status,
             summary.is_unread,
             summary.branch,
-            summary.pull_request
+            summary.pull_requests,
+            summary.is_watching
         ],
     )?;
     write_turns(&step, chat)?;
@@ -412,7 +437,8 @@ fn write_turns(step: &Transaction, chat: &ChatChange) -> rusqlite::Result<()> {
 
 fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
     db.execute(
-        "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6
+        "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6,
+            is_watching = ?7
         WHERE id = ?1",
         params![
             chat.id,
@@ -420,7 +446,8 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             chat.is_pinned,
             chat.archived_at,
             chat.is_unread,
-            chat.branch
+            chat.branch,
+            chat.is_watching
         ],
     )
     .map(drop)
@@ -474,7 +501,8 @@ mod tests {
                 status: Some("completed".into()),
                 is_unread: true,
                 branch: Some("feat/a".into()),
-                pull_request: None,
+                pull_requests: Some(r#"[{"url":"https://github.com/me/app/pull/7"}]"#.into()),
+                is_watching: false,
             },
             data: "{}".into(),
             turns: turns
@@ -558,10 +586,34 @@ mod tests {
         let expected = ChatSummary {
             is_unread: false,
             branch: None,
+            pull_requests: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
         migrate(&mut db).unwrap();
+    }
+
+    #[test]
+    fn keeps_the_pull_request_a_chat_had_as_its_first_link() {
+        let mut db = memory();
+        write_chat(&mut db, &change(&[], 0)).unwrap();
+        db.execute_batch(
+            "ALTER TABLE chats DROP COLUMN pull_requests;
+            ALTER TABLE chats ADD COLUMN pull_request TEXT;
+            UPDATE chats SET pull_request = 'https://github.com/me/app/pull/7';
+            PRAGMA user_version = 5;",
+        )
+        .unwrap();
+        migrate(&mut db).unwrap();
+        assert_eq!(list(&db).unwrap().chats, [change(&[], 0).summary]);
+    }
+
+    #[test]
+    fn refuses_a_chat_that_says_nothing_about_its_links() {
+        let mut chat = serde_json::to_value(change(&[], 0).summary).unwrap();
+        assert!(serde_json::from_value::<ChatSummary>(chat.clone()).is_ok());
+        chat.as_object_mut().unwrap().remove("pullRequests");
+        assert!(serde_json::from_value::<ChatSummary>(chat).is_err());
     }
 
     #[test]

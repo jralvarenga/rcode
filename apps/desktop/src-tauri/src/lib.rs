@@ -2,11 +2,13 @@ mod accounts;
 mod agents;
 mod cli;
 mod descriptions;
+mod github_activity;
 mod history;
 mod projects;
-mod github_activity;
+mod pull_request_view;
 mod pull_requests;
 mod usage;
+mod watches;
 mod workspaces;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -68,13 +70,20 @@ pub fn run() {
             descriptions::save_project_description,
             projects::project_icons,
             pull_requests::pull_requests,
+            pull_request_view::pull_request_inbox,
+            pull_request_view::pull_request_detail,
+            pull_request_view::pull_request_diff,
+            pull_request_view::pull_request_choices,
+            pull_request_view::pull_request_edit,
             github_activity::github_activity,
             projects::create_project_folder,
             projects::clone_repository,
             projects::cancel_clone,
             workspaces::workspace_branches,
             workspaces::workspace_branch_at,
-            workspaces::switch_branch
+            workspaces::switch_branch,
+            watches::watch_snapshot,
+            watches::watch_command_risk
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

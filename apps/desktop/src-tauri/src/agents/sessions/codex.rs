@@ -425,7 +425,8 @@ impl Codex {
                             status: StepStatus::parse(step["status"].as_str()),
                         })
                         .collect(),
-                    explanation: string(params, "explanation").filter(|text| !text.trim().is_empty()),
+                    explanation: string(params, "explanation")
+                        .filter(|text| !text.trim().is_empty()),
                 });
             }
             "thread/tokenUsage/updated" => {

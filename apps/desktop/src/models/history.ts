@@ -8,8 +8,10 @@ import type {
   ChatTurn,
   Draft,
   Prompt,
+  PullRequestLink,
   ReplyPart,
 } from "@/models/chat"
+import { watchOriginSchema, watchSchema } from "@/models/watch"
 
 /** What the desktop side returns. The `data` in it is JSON of its own. */
 export const historySchema = z.object({
@@ -29,7 +31,9 @@ export const historySchema = z.object({
         .catch(null),
       isUnread: z.boolean(),
       branch: z.string().nullable(),
-      pullRequest: z.string().nullable(),
+      /** JSON of its links, since only the window reads them. */
+      pullRequests: z.string().nullable(),
+      isWatching: z.boolean().catch(false),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
@@ -85,6 +89,7 @@ const promptSchema = z.object({
   model: modelSchema,
   effort: z.string().optional(),
   access: z.enum(["ask", "edits", "full"]),
+  watch: watchOriginSchema.optional(),
 }) satisfies z.ZodType<Prompt>
 
 const timed = {
@@ -134,7 +139,21 @@ export const chatDataSchema = z.object({
       hasUndone: z.boolean().optional(),
     })
     .optional() satisfies z.ZodType<AgentThread | undefined>,
+  // One that can't be read is dropped, not the whole chat.
+  watches: z
+    .array(z.unknown())
+    .optional()
+    .transform((items) =>
+      items?.flatMap((item) => {
+        const watch = watchSchema.safeParse(item)
+        return watch.success ? [watch.data] : []
+      })
+    ),
 })
+
+export const pullRequestLinksSchema = z.array(
+  z.object({ url: z.string(), isHidden: z.boolean().optional() })
+) satisfies z.ZodType<PullRequestLink[]>
 
 export const draftSchema = z.object({
   text: z.string(),
@@ -142,5 +161,6 @@ export const draftSchema = z.object({
   folder: z.string().optional(),
   model: modelSchema.optional(),
   effort: z.string().optional(),
+  pullRequest: z.string().optional(),
   updatedAt: z.number(),
 }) satisfies z.ZodType<Draft>

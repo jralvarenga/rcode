@@ -57,6 +57,7 @@
   --color-success: var(--success);
   --color-working: var(--working);
   --color-question: var(--question);
+  --color-watching: var(--watching);
   --color-usage-codex: var(--usage-codex);
   --color-usage-claude: var(--usage-claude);
   --color-usage-grok: var(--usage-grok);
@@ -146,6 +147,7 @@
   --success: oklch(0.52 0.13 155);
   --working: oklch(0.68 0.15 85);
   --question: oklch(0.53 0.2 278);
+  --watching: oklch(0.56 0.1 200);
   --usage-codex: oklch(0.54 0.14 157);
   --usage-claude: oklch(0.58 0.16 45);
   --usage-grok: oklch(0.54 0.16 269);
@@ -206,6 +208,7 @@
   --success: oklch(0.76 0.15 155);
   --working: oklch(0.86 0.17 92);
   --question: oklch(0.62 0.17 278);
+  --watching: oklch(0.76 0.11 200);
   --usage-codex: oklch(0.75 0.14 157);
   --usage-claude: oklch(0.74 0.15 53);
   --usage-grok: oklch(0.74 0.14 269);
@@ -276,6 +279,29 @@ span[data-sd-animate] {
   }
   .dark body {
     color-scheme: dark;
+  }
+  /* A 4px thumb without a track, only while the pointer is over what scrolls.
+     macOS draws a thick bar when a mouse is connected. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+  }
+  :hover::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklab, var(--foreground) 20%, transparent);
+  }
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in oklab, var(--foreground) 40%, transparent);
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {

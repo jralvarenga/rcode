@@ -6,6 +6,7 @@ import type {
   PlanStep,
 } from "@/models/agents/session"
 import type { ContextUsage } from "@/models/agents/usage"
+import type { Watch, WatchOrigin } from "@/models/watch"
 
 export type AgentId = "claude" | "openai" | "grok" | "gemini" | "antigravity"
 
@@ -56,6 +57,8 @@ export type Prompt = {
   model: ChatModel
   effort?: string
   access: Access
+  /** The watch that sent it, when the person didn't. */
+  watch?: WatchOrigin
 }
 
 type Timed = {
@@ -108,7 +111,16 @@ export type Draft = {
   /** Missing until one is chosen. */
   model?: ChatModel
   effort?: string
+  /** The pull request it was started about, linked once it's sent. */
+  pullRequest?: string
   updatedAt: number
+}
+
+/** A pull request linked to a chat, by its agent or by the person. */
+export type PullRequestLink = {
+  url: string
+  /** Taken off by the person, so nothing links it again on its own. */
+  isHidden?: boolean
 }
 
 export type Chat = {
@@ -126,10 +138,12 @@ export type Chat = {
   isUnread?: boolean
   /** The git branch its agent was last on. */
   branch?: string
-  /** A link to the pull request its agent opened. */
-  pullRequest?: string
+  /** The pull requests it's about, the latest linked first. */
+  pullRequests?: PullRequestLink[]
   /** What its agent is doing, when it's doing something. */
-  activity?: "running" | "waiting"
+  activity?: "running" | "waiting" | "watching"
+  /** Whether a watch will wake its agent. */
+  isWatching?: boolean
 }
 
 /** What the list needs to know about a chat. */
@@ -142,7 +156,8 @@ export type ChatSummary = Pick<
   | "status"
   | "isUnread"
   | "branch"
-  | "pullRequest"
+  | "pullRequests"
+  | "isWatching"
 > & {
   /** Where the agent works. Missing for a chat without a project. */
   folder: string | undefined
@@ -173,4 +188,6 @@ export type Conversation = ChatSummary & {
   context?: ContextUsage
   /** Missing until its agent has read what was said. */
   thread?: AgentThread
+  /** What its agent asked rcode to wait for, over or not. */
+  watches?: Watch[]
 }

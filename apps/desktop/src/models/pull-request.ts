@@ -1,0 +1,201 @@
+import { z } from "zod"
+
+export const pullRequestStateSchema = z.enum([
+  "open",
+  "draft",
+  "merged",
+  "closed",
+])
+
+export const personSchema = z.object({
+  login: z.string(),
+  avatarUrl: z.string().nullable(),
+  isBot: z.boolean().optional(),
+})
+
+export const labelSchema = z.object({ name: z.string(), color: z.string() })
+
+/** Who can review or be assigned, and the repository's labels. */
+export const pullRequestChoicesSchema = z.object({
+  people: z.array(personSchema),
+  labels: z.array(labelSchema),
+})
+
+export const pullRequestSummarySchema = z.object({
+  number: z.number(),
+  title: z.string(),
+  url: z.string(),
+  state: pullRequestStateSchema,
+  repository: z.string(),
+  author: personSchema.nullable(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+  additions: z.number(),
+  deletions: z.number(),
+  headRef: z.string(),
+  reviewDecision: z.string().nullable(),
+  checks: z.enum(["passing", "failing", "pending"]).nullable(),
+})
+
+export const pullRequestInboxSchema = z.object({
+  login: z.string(),
+  review: z.array(pullRequestSummarySchema),
+  mine: z.array(pullRequestSummarySchema),
+  assigned: z.array(pullRequestSummarySchema),
+  watching: z.array(pullRequestSummarySchema),
+  closed: z.array(pullRequestSummarySchema),
+})
+
+export const checkStatusSchema = z.enum([
+  "queued",
+  "running",
+  "passed",
+  "failed",
+  "skipped",
+  "cancelled",
+])
+
+export const pullRequestCheckSchema = z.object({
+  name: z.string(),
+  workflow: z.string().nullable(),
+  status: checkStatusSchema,
+  url: z.string().nullable(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  /** Whether the base branch asks for it before a merge. */
+  isRequired: z.boolean(),
+})
+
+export const threadCommentSchema = z.object({
+  id: z.string(),
+  person: personSchema.nullable(),
+  body: z.string(),
+  at: z.string(),
+})
+
+export const reviewThreadSchema = z.object({
+  id: z.string(),
+  path: z.string(),
+  line: z.number().nullable(),
+  side: z.enum(["additions", "deletions"]),
+  resolved: z.boolean(),
+  outdated: z.boolean(),
+  comments: z.array(threadCommentSchema),
+})
+
+export const mergeMethodSchema = z.enum(["merge", "squash", "rebase"])
+
+export const pullRequestDetailSchema = z.object({
+  number: z.number(),
+  title: z.string(),
+  url: z.string(),
+  state: pullRequestStateSchema,
+  body: z.string(),
+  repository: z.string(),
+  author: personSchema.nullable(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+  mergedAt: z.coerce.date().nullable(),
+  closedAt: z.coerce.date().nullable(),
+  additions: z.number(),
+  deletions: z.number(),
+  changedFiles: z.number(),
+  baseRef: z.string(),
+  headRef: z.string(),
+  headSha: z.string(),
+  reviewDecision: z.string().nullable(),
+  mergeable: z.string().nullable(),
+  merging: z.object({
+    /** GitHub's merge state: `clean`, `unstable`, `blocked`, `dirty`… */
+    status: z.string(),
+    /** The ways the repository allows. */
+    methods: z.array(mergeMethodSchema),
+    defaultMethod: mergeMethodSchema.nullable(),
+    requiredApprovals: z.number(),
+    canMerge: z.boolean(),
+    /** Whether this account may merge past the branch's rules. */
+    canBypass: z.boolean(),
+  }),
+  commitCount: z.number(),
+  commits: z.array(
+    z.object({
+      sha: z.string(),
+      headline: z.string(),
+      at: z.coerce.date(),
+      author: personSchema,
+    })
+  ),
+  checks: z.array(pullRequestCheckSchema),
+  reviewers: z.array(
+    z.object({
+      person: personSchema,
+      state: z.string(),
+      /** Who is in it, when it's a team, and how many more it has. */
+      members: z.array(personSchema),
+      moreMembers: z.number(),
+    })
+  ),
+  timeline: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(["comment", "review"]),
+      person: personSchema.nullable(),
+      state: z.string().nullable(),
+      body: z.string(),
+      at: z.coerce.date(),
+    })
+  ),
+  threads: z.array(reviewThreadSchema),
+  files: z.array(
+    z.object({
+      path: z.string(),
+      additions: z.number(),
+      deletions: z.number(),
+      change: z.string(),
+    })
+  ),
+  labels: z.array(labelSchema),
+  assignees: z.array(personSchema),
+  trunk: z.string().nullable(),
+  stackedOn: z
+    .object({
+      number: z.number(),
+      title: z.string(),
+      url: z.string(),
+      state: pullRequestStateSchema,
+    })
+    .nullable(),
+  /** Whether this account may change the description. */
+  canEdit: z.boolean(),
+  /** Whether it may close it, or reopen it once it's closed. */
+  canClose: z.boolean(),
+  /** Whether it may change reviewers, labels and assignees. */
+  canManage: z.boolean(),
+  /** Whether this account opened it. GitHub only lets it comment then. */
+  isMine: z.boolean(),
+})
+
+/** What rcode can change on GitHub, one at a time and only when asked. */
+export type PullRequestChange =
+  | { kind: "body"; body: string; expected: string }
+  | { kind: "label"; name: string; add: boolean }
+  | { kind: "assignee"; login: string; add: boolean }
+  | { kind: "reviewer"; login: string; add: boolean }
+  | { kind: "askCubic" }
+  | { kind: "review"; verdict: Verdict; body: string; commit: string }
+  | { kind: "draft"; on: boolean }
+  | { kind: "close"; on: boolean }
+  | { kind: "merge"; method: MergeMethod; commit: string; bypass: boolean }
+
+export type MergeMethod = z.infer<typeof mergeMethodSchema>
+
+export type Verdict = "approve" | "comment" | "requestChanges"
+
+export type PullRequestChoices = z.infer<typeof pullRequestChoicesSchema>
+export type Person = z.infer<typeof personSchema>
+export type PullRequestSummary = z.infer<typeof pullRequestSummarySchema>
+export type PullRequestInbox = z.infer<typeof pullRequestInboxSchema>
+export type PullRequestCheck = z.infer<typeof pullRequestCheckSchema>
+export type ReviewThread = z.infer<typeof reviewThreadSchema>
+export type PullRequestDetail = z.infer<typeof pullRequestDetailSchema>
+export type ChangedFile = PullRequestDetail["files"][number]

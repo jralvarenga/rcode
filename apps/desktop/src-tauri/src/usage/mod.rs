@@ -379,7 +379,9 @@ pub async fn token_usage(
         .map_err(|error| error.to_string())?
         .join("usage");
     tauri::async_runtime::spawn_blocking(move || {
-        let mut scanner = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut scanner = state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(scanner.scan(&window, &directory))
     })
     .await

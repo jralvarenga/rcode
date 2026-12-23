@@ -2,7 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useEffect, useState } from "react"
 
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
-import { usePullRequest } from "@/hooks/chat/use-pull-request"
+import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { formatRelativeTime } from "@/lib/utils"
 import type { ListedChat } from "@/models/chat"
 
@@ -16,7 +16,7 @@ interface Props {
  * seen. Without either it says when it was last used, or that it has a draft.
  */
 export function ChatStatus({ chat, isActive }: Props) {
-  const { data: pullRequest, isLoading } = usePullRequest(chat)
+  const { main: pullRequest, isLoading } = useChatPullRequests(chat)
   const isReduced = useReducedMotion()
   const [now, setNow] = useState(() => new Date())
 

@@ -6,6 +6,7 @@ import {
   type Variants,
 } from "motion/react"
 
+import { WatchSignal } from "@/components/chat/watch/watch-glyph"
 import { WorkingRing } from "@/components/working-ring"
 import type { Chat } from "@/models/chat"
 
@@ -70,9 +71,10 @@ const dot: Variants = { hidden: { scale: 0 }, shown: { scale: 1 } }
 export function ChatActivity({ chat: { activity, status } }: Props) {
   const isReduced = useReducedMotion()
   const isRunning = activity === "running"
-  const id = isRunning ? undefined : (activity ?? status)
+  const isWatching = activity === "watching"
+  const id = isRunning || isWatching ? undefined : (activity ?? status)
   const badge = id && badges[id]
-  const label = isRunning ? "Working" : badge?.label
+  const label = isRunning ? "Working" : isWatching ? "Watching" : badge?.label
   const move = (duration: number, delay = 0) =>
     isReduced ? { duration: 0 } : { duration, delay, ease }
 
@@ -94,6 +96,18 @@ export function ChatActivity({ chat: { activity, status } }: Props) {
             transition={move(0.25)}
           >
             <WorkingRing />
+          </motion.span>
+        )}
+        {isWatching && (
+          <motion.span
+            key="watch"
+            animate={{ opacity: 1, scale: 1 }}
+            className="absolute inset-0 flex items-center justify-center"
+            exit={{ opacity: 0, scale: 0.6 }}
+            initial={{ opacity: 0, scale: 0.6 }}
+            transition={move(0.25)}
+          >
+            <WatchSignal className="size-2.5" />
           </motion.span>
         )}
         {badge && (

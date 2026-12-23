@@ -1,18 +1,53 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQueries } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 
-import { pullRequestOptions } from "@/lib/chat/pull-requests"
+import { isSamePullRequest, shownLinks } from "@/lib/chat/pull-request-links"
+import { type PullRequest, pullRequestOptions } from "@/lib/chat/pull-requests"
 import type { ListedChat } from "@/models/chat"
 
-/** The pull request a chat led to, if GitHub has one. */
-export function usePullRequest({
-  folder = "",
-  branch,
-  pullRequest,
-}: ListedChat) {
-  const wanted = pullRequest ?? branch ?? ""
-  return useQuery({
-    ...pullRequestOptions(folder, wanted),
-    enabled: isTauri() && Boolean(folder && wanted),
+/** A pull request of a chat. Only its link is known until GitHub answers. */
+export interface ChatPullRequest {
+  url: string
+  found: PullRequest | undefined
+}
+
+interface ChatPullRequests {
+  pullRequests: ChatPullRequest[]
+  /** The one that stands for the chat: the first still open, or the first. */
+  main: PullRequest | undefined
+  isLoading: boolean
+}
+
+type Source = Pick<ListedChat, "folder" | "branch" | "pullRequests">
+
+/** The pull requests linked to a chat, and the one of its branch. */
+export function useChatPullRequests(chat: Source): ChatPullRequests {
+  const { folder, branch, pullRequests: links = [] } = chat
+  const urls = shownLinks(chat)
+  const wanted = urls.map((url) => pullRequestOptions(undefined, url))
+  if (folder && branch) wanted.push(pullRequestOptions(folder, branch))
+  const answers = useQueries({
+    queries: wanted.map((options) => ({ ...options, enabled: isTauri() })),
   })
+
+  const pullRequests: ChatPullRequest[] = urls.map((url, index) => ({
+    url,
+    found: answers[index]?.data ?? undefined,
+  }))
+  const ofBranch = answers[urls.length]?.data
+  // One that was linked is there already, and one taken off stays off.
+  if (
+    ofBranch &&
+    !links.some(({ url }) => isSamePullRequest(url, ofBranch.url))
+  ) {
+    pullRequests.push({ url: ofBranch.url, found: ofBranch })
+  }
+  const known = pullRequests.flatMap(({ found }) => found ?? [])
+  return {
+    pullRequests,
+    main:
+      known.find(({ state }) => state === "open" || state === "draft") ??
+      known[0],
+    isLoading: answers.some(({ isLoading }) => isLoading),
+  }
 }

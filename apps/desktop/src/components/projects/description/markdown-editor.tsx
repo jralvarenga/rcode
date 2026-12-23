@@ -11,13 +11,22 @@ interface Props {
   onChange: (markdown: string) => void
   /** Called while someone types in a table, which reports it later. */
   onTableInput: () => void
+  /** Grows with its text in a page that scrolls, instead of filling a dialog. */
+  isInline?: boolean
+  placeholder?: string
 }
 
 /**
  * Edits Markdown as a page, or as its source. A file the page can't show, such
  * as one with unclosed tags, opens as its source.
  */
-export function MarkdownEditor({ value, onChange, onTableInput }: Props) {
+export function MarkdownEditor({
+  value,
+  onChange,
+  onTableInput,
+  isInline = false,
+  placeholder = "What is this project? Write here, or paste Markdown.",
+}: Props) {
   const [markdown, setMarkdown] = useState(value)
   const [mode, setMode] = useState<"page" | "source">("page")
   const [error, setError] = useState("")
@@ -72,13 +81,24 @@ export function MarkdownEditor({ value, onChange, onTableInput }: Props) {
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" ref={setPopups}>
+    <div
+      className={cn(
+        "flex flex-col",
+        isInline ? "rcode-editor-inline" : "min-h-0 flex-1"
+      )}
+      ref={setPopups}
+    >
       {mode === "source" ? (
         <>
-          <div className="flex h-13 shrink-0 items-center gap-3 border-b px-3">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-3 border-b px-3",
+              isInline ? "h-11" : "h-13"
+            )}
+          >
             {error && (
               <p className="min-w-0 truncate pl-2 text-warning" title={error}>
-                This file has something the page view can’t show.
+                This text has something the page view can’t show.
               </p>
             )}
             {switcher}
@@ -87,7 +107,12 @@ export function MarkdownEditor({ value, onChange, onTableInput }: Props) {
             aria-label="Markdown"
             // biome-ignore lint/a11y/noAutofocus: it takes the page's place
             autoFocus
-            className="min-h-0 w-full flex-1 scroll-fade resize-none bg-transparent px-[max(2.5rem,calc(50%-20.5rem))] py-8 font-mono text-[0.8125rem] leading-6 outline-none"
+            className={cn(
+              "w-full resize-none bg-transparent font-mono text-[0.8125rem] leading-6 outline-none",
+              isInline
+                ? "field-sizing-content min-h-40 px-3 py-3"
+                : "min-h-0 flex-1 scroll-fade px-[max(2.5rem,calc(50%-20.5rem))] py-8"
+            )}
             onChange={(event) => change(event.currentTarget.value)}
             spellCheck={false}
             value={markdown}
@@ -101,6 +126,7 @@ export function MarkdownEditor({ value, onChange, onTableInput }: Props) {
               setError(message)
               setMode("source")
             }}
+            placeholder={placeholder}
             popups={popups}
             value={body}
           >
