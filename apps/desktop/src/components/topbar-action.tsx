@@ -15,16 +15,20 @@ interface Props
   > {
   label: string
   shortcut?: string
+  /** Shows the label beside the icon, for the action used most. */
+  isLabeled?: boolean
   children: ReactNode
 }
 
 /**
  * Quiet icon button for the topbar, with a tooltip that names the action
- * and shows its keyboard shortcut.
+ * and shows its keyboard shortcut. A labeled one says its name beside the
+ * icon, so its tooltip only has the shortcut.
  */
 export function TopbarAction({
   label,
   shortcut,
+  isLabeled = false,
   className,
   children,
   ...props
@@ -35,8 +39,8 @@ export function TopbarAction({
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
-            aria-label={label}
+            size={isLabeled ? "sm" : "icon-sm"}
+            aria-label={isLabeled ? undefined : label}
             className={cn(
               "text-muted-foreground hover:text-foreground",
               className
@@ -46,9 +50,10 @@ export function TopbarAction({
         }
       >
         {children}
+        {isLabeled && label}
       </TooltipTrigger>
       <TooltipContent side="bottom">
-        {label}
+        {isLabeled ? null : label}
         {shortcut ? <Kbd>{shortcut}</Kbd> : null}
       </TooltipContent>
     </Tooltip>

@@ -29,11 +29,13 @@ export function AppTopbar() {
     >
       <ChatTabs />
       <TopbarAction
+        className="mr-0.5"
+        isLabeled
         label="New chat"
         onClick={newChat}
         shortcut={`${modifierKey}N`}
       >
-        <SquarePen />
+        <SquarePen data-icon="inline-start" />
       </TopbarAction>
       <TopbarAction label="Search (coming soon)" disabled>
         <Search />
