@@ -4,8 +4,10 @@ import { cn } from "@repo/ui/lib/utils"
 import { isTauri } from "@tauri-apps/api/core"
 import {
   type CSSProperties,
+  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  useId,
   useLayoutEffect,
   useMemo,
   useState,
@@ -49,13 +51,23 @@ function describeDay({ count, date }: ContributionDay): string {
   return `${amount} on ${dayFormat.format(parseDay(date))}`
 }
 
+/** How each key moves through the grid, in weeks and days. */
+const moves: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+}
+
 /**
  * The GitHub account's past year, one square per day in GitHub's own
  * quartiles. Pointing at a day names it below the grid, so 371 squares don't
- * need 371 tooltips. A narrow window shows the latest weeks that fit, so a
- * square never shrinks below 10px.
+ * need 371 tooltips. The grid is one tab stop, and the arrow keys move from
+ * day to day and name each one the same way. A narrow window shows the
+ * latest weeks that fit, so a square never shrinks below 10px.
  */
 export function ContributionHeatmap() {
+  const id = useId()
   const { data, error, isPending, refetch } = useGithubActivity()
   const days = data?.days
   const allWeeks = useMemo(() => toWeeks(days ?? []), [days])
@@ -81,7 +93,45 @@ export function ContributionHeatmap() {
   const months = useMemo(() => monthLabels(weeks), [weeks])
   const streak = useMemo(() => streaks(days ?? []), [days])
   const [pointed, setPointed] = useState<ContributionDay | null>(null)
+  /** The day the keyboard is on, by its place in the grid. */
+  const [focused, setFocused] = useState<[number, number] | null>(null)
   const today = days?.at(-1)?.date
+
+  /** Moves the keyboard to a day, skipping the empty squares of the year's ends. */
+  function focusDay(week: number, weekday: number): void {
+    const day = weeks[week]?.[weekday]
+    if (!day) return
+    setFocused([week, weekday])
+    setPointed(day)
+  }
+
+  /** Starts on today, the last day of the grid. */
+  function focusGrid(): void {
+    if (focused) return
+    const week = weeks.length - 1
+    const weekday = weeks[week]?.findLastIndex((day) => day !== null) ?? -1
+    if (weekday >= 0) focusDay(week, weekday)
+  }
+
+  function moveFocus(event: KeyboardEvent<HTMLDivElement>): void {
+    if (!focused) return
+    const [week, weekday] = focused
+    const move = moves[event.key]
+    if (move) {
+      event.preventDefault()
+      focusDay(week + move[0], weekday + move[1])
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault()
+      const row =
+        event.key === "Home" ? weeks.keys() : [...weeks.keys()].reverse()
+      for (const index of row) {
+        if (weeks[index]?.[weekday]) {
+          focusDay(index, weekday)
+          return
+        }
+      }
+    }
+  }
 
   /** Finds the day under the pointer from its square's index. */
   function point(event: PointerEvent<HTMLDivElement>): void {
@@ -162,11 +212,22 @@ export function ContributionHeatmap() {
               ))}
             </div>
             <div
-              aria-label={`${numberFormat.format(data.total)} contributions in the last year`}
-              className="grid grid-flow-col grid-rows-7"
-              onPointerLeave={() => setPointed(null)}
+              aria-describedby={`${id}-day`}
+              aria-label={`${numberFormat.format(data.total)} contributions in the last year. Use the arrow keys to read each day.`}
+              className="grid grid-flow-col grid-rows-7 rounded-[2px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              onBlur={() => {
+                setFocused(null)
+                setPointed(null)
+              }}
+              onFocus={focusGrid}
+              onKeyDown={moveFocus}
+              onPointerLeave={() => {
+                if (!focused) setPointed(null)
+              }}
               onPointerOver={point}
               role="img"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: the arrow keys read its days
+              tabIndex={0}
               style={{
                 gap: GAP,
                 gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`,
@@ -182,7 +243,10 @@ export function ContributionHeatmap() {
                             levelClass[day.level as 0 | 1 | 2 | 3 | 4],
                             "animate-appear hover:outline hover:outline-1 hover:outline-foreground/60 motion-reduce:animate-none",
                             day.date === today &&
-                              "outline outline-1 outline-offset-1 outline-foreground/40"
+                              "outline outline-1 outline-offset-1 outline-foreground/40",
+                            focused?.[0] === weekIndex &&
+                              focused[1] === weekday &&
+                              "outline outline-2 outline-offset-1 outline-foreground"
                           )
                         : "invisible"
                     )}
@@ -203,7 +267,11 @@ export function ContributionHeatmap() {
           </div>
 
           <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
-            <span aria-live="polite" className="truncate tabular-nums">
+            <span
+              aria-live="polite"
+              className="truncate tabular-nums"
+              id={`${id}-day`}
+            >
               {pointed ? describeDay(pointed) : "\u00a0"}
             </span>
             <span

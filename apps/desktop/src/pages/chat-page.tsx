@@ -62,6 +62,8 @@ export function ChatPage({ chatId }: Props) {
   const [entry] = useState(() => (chat ? undefined : takeEntry(chatId)))
   /** Whether something was written here, instead of a while ago. */
   const [isWriting, setWriting] = useState(Boolean(entry))
+  /** Whether Home's composer was sent on its way here, still to be sent. */
+  const sendsOnArrival = useRef(entry?.send ?? false)
   const agents = useAgentModels()
   const choice = draft?.model
     ? draft
@@ -109,6 +111,10 @@ export function ChatPage({ chatId }: Props) {
    * Sends the draft, reusing the URLs of its files. The alternate send does
    * the other follow-up behavior than the one in Settings.
    */
+  // The latest send, for what runs after an animation.
+  const sendRef = useRef(send)
+  sendRef.current = send
+
   function send(isAlternate = false): void {
     const body = text.trim()
     const input = inputRef.current
@@ -164,6 +170,12 @@ export function ChatPage({ chatId }: Props) {
   useLayoutEffect(() => {
     const input = inputRef.current
     if (!entry || !input) return
+    // Sent on the way: it goes once, when the composer has arrived.
+    const sendOnArrival = () => {
+      if (!sendsOnArrival.current) return
+      sendsOnArrival.current = false
+      sendRef.current(false)
+    }
     const end = input.value.length
     input.focus({ preventScroll: true })
     input.setSelectionRange(end, end)
@@ -172,7 +184,10 @@ export function ChatPage({ chatId }: Props) {
     const box = input
       .closest("[data-slot=input-group]")
       ?.getBoundingClientRect()
-    if (!page || !dock || !box || prefersReducedMotion()) return
+    if (!page || !dock || !box || prefersReducedMotion()) {
+      window.setTimeout(sendOnArrival, 0)
+      return
+    }
 
     // The composer passes below the fold on its way, which mustn't scroll.
     page.style.overflow = "clip"
@@ -203,6 +218,7 @@ export function ChatPage({ chatId }: Props) {
     }
     travel.addEventListener("finish", restore)
     travel.addEventListener("cancel", restore)
+    travel.addEventListener("finish", sendOnArrival)
     // Setting up again measures the page at rest, not halfway.
     return () => {
       for (const animation of running) animation?.cancel()

@@ -63,7 +63,7 @@ Current: the Tauri shell loads the Vite-built SPA from `apps/desktop/dist` and, 
 
 - **Sections** ([components/home](apps/desktop/src/components/home)): Agents, the chats waiting for an answer and those in progress ([use-active-chats.ts](apps/desktop/src/hooks/home/use-active-chats.ts), from the sidebar's list); Plan left, from `agent_usage`; GitHub contributions; and the account's latest pull requests.
 - **GitHub** ([github_activity.rs](apps/desktop/src-tauri/src/github_activity.rs)): `github_activity` makes one read-only `gh api graphql` call for the contribution calendar and the six latest authored pull requests. Only GitHub's own CLI holds the token.
-- **Composer handoff:** Home's pill is the docked `PromptComposer` writing the `/new` draft. The first character (or file) fades Home for 160ms, then [composer-entry.ts](apps/desktop/src/lib/chat/composer-entry.ts) hands its place and shape to New chat, whose composer travels from there and grows out of the pill (`enterFrom`). It's the same draft, so nothing typed on the way is lost. The entry goes stale after a second.
+- **Composer handoff:** Home's pill is the docked `PromptComposer` writing the `/new` draft. The first character (or file) fades Home for 160ms, then [composer-entry.ts](apps/desktop/src/lib/chat/composer-entry.ts) hands its place and shape to New chat, whose composer travels from there and grows out of the pill (`enterFrom`). It's the same draft, so nothing typed on the way is lost, and Enter pressed on the way sends it once New chat's composer has arrived. New chat takes the entry once, and it goes stale after a second.
 
 ### Projects
 

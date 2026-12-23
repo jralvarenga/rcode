@@ -360,6 +360,25 @@ export function PromptComposer({
     if (prefersReducedMotion() || typeof group.animate !== "function") return
     const to = readMetrics(group, attach, textarea)
     const running = morph(group, textarea, from, to, sendTiming)
+    if (from.attachHeight !== to.attachHeight) {
+      running.push(
+        attach.animate(
+          [
+            {
+              height: `${from.attachHeight}px`,
+              opacity: from.attachHeight > 0 ? 1 : 0,
+              overflow: "hidden",
+            },
+            {
+              height: `${to.attachHeight}px`,
+              opacity: to.attachHeight > 0 ? 1 : 0,
+              overflow: "hidden",
+            },
+          ],
+          sendTiming
+        )
+      )
+    }
     animationsRef.current = running
     running[0]?.addEventListener("finish", () => {
       if (animationsRef.current === running) animationsRef.current = []

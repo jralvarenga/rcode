@@ -45,6 +45,8 @@ export function HomeComposer({ onLeave }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const isLeaving = useRef(false)
+  /** Whether Enter was pressed on the way, so New chat sends on arrival. */
+  const wantsSend = useRef(false)
   const { isDragging, ...dropEvents } = useFileDrop(addFiles)
 
   /** Fades Home, then opens New chat where the pill was. */
@@ -59,7 +61,13 @@ export function HomeComposer({ onLeave }: Props) {
         ?.getBoundingClientRect()
       const metrics = captureComposer(form)
       if (box && metrics) {
-        handOver({ chatId, top: box.top, left: box.left, metrics })
+        handOver({
+          chatId,
+          top: box.top,
+          left: box.left,
+          metrics,
+          send: wantsSend.current,
+        })
       }
       void navigate({ to: "/new", search: (search) => search })
     }
@@ -98,7 +106,10 @@ export function HomeComposer({ onLeave }: Props) {
           })
         }
         onRemove={(id) => removeDraftFile(chatId, id)}
-        onSend={leave}
+        onSend={() => {
+          wantsSend.current = true
+          leave()
+        }}
         onStop={() => undefined}
         onTextChange={(text) => {
           changeDraft(chatId, { text })

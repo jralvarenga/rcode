@@ -68,7 +68,37 @@ fn read() -> Result<GithubActivity, String> {
         |_, _, _| false,
     )
     .ok_or("GitHub's CLI couldn't start.")?;
-    parse(&result.text()).ok_or_else(|| "Sign in to GitHub in Settings → Accounts.".into())
+    if result.success()
+        && let Some(activity) = parse(&result.text())
+    {
+        return Ok(activity);
+    }
+    Err(failure(result.status.is_none(), &result.combined()))
+}
+
+/**
+ * Says why the read failed. Only a missing or expired login asks to sign in,
+ * so a network error, a rate limit or a timeout doesn't send a signed-in
+ * person to Settings.
+ */
+fn failure(timed_out: bool, output: &str) -> String {
+    if timed_out {
+        return "GitHub took too long to answer.".into();
+    }
+    let output = output.to_lowercase();
+    let signed_out = [
+        "gh auth login",
+        "not logged in",
+        "http 401",
+        "bad credentials",
+    ]
+    .iter()
+    .any(|sign| output.contains(sign));
+    if signed_out {
+        "Sign in to GitHub in Settings → Accounts.".into()
+    } else {
+        "Couldn't read GitHub. Try again in a moment.".into()
+    }
 }
 
 fn query() -> String {
@@ -83,7 +113,10 @@ fn query() -> String {
 
 fn parse(json: &str) -> Option<GithubActivity> {
     let answer: Value = serde_json::from_str(json).ok()?;
-    let viewer = answer.get("data")?.get("viewer").filter(|v| v.is_object())?;
+    let viewer = answer
+        .get("data")?
+        .get("viewer")
+        .filter(|v| v.is_object())?;
     let calendar = &viewer["contributionsCollection"]["contributionCalendar"];
     let days = calendar["weeks"]
         .as_array()?
@@ -118,7 +151,9 @@ fn parse(json: &str) -> Option<GithubActivity> {
 }
 
 fn describe(node: &Value) -> Option<AuthoredPullRequest> {
-    let url = node["url"].as_str().filter(|url| url.starts_with("https://"))?;
+    let url = node["url"]
+        .as_str()
+        .filter(|url| url.starts_with("https://"))?;
     Some(AuthoredPullRequest {
         number: node["number"].as_i64()?,
         title: node["title"].as_str()?.to_owned(),
@@ -138,6 +173,18 @@ fn describe(node: &Value) -> Option<AuthoredPullRequest> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn asks_to_sign_in_only_when_signed_out() {
+        let signed_out = "To get started with GitHub CLI, please run:  gh auth login";
+        assert!(failure(false, signed_out).starts_with("Sign in"));
+        assert!(failure(false, "HTTP 401: Bad credentials").starts_with("Sign in"));
+        assert!(failure(false, "HTTP 403: API rate limit exceeded").starts_with("Couldn't"));
+        assert!(
+            failure(false, "dial tcp: lookup api.github.com: no such host").starts_with("Couldn't")
+        );
+        assert!(failure(true, "").contains("too long"));
+    }
 
     #[test]
     fn reads_the_calendar_and_pull_requests() {
@@ -165,7 +212,11 @@ mod tests {
         assert_eq!(activity.login, "me");
         assert_eq!(activity.total, 7);
         assert_eq!(
-            activity.days.iter().map(|d| (d.count, d.level)).collect::<Vec<_>>(),
+            activity
+                .days
+                .iter()
+                .map(|d| (d.count, d.level))
+                .collect::<Vec<_>>(),
             [(0, 0), (7, 4)]
         );
         assert_eq!(activity.pull_requests.len(), 1);
@@ -178,6 +229,9 @@ mod tests {
     #[ignore = "asks GitHub with the account signed in here"]
     fn live_github_activity() {
         let activity = read().unwrap();
-        println!("{} contributions, {:#?}", activity.total, activity.pull_requests);
+        println!(
+            "{} contributions, {:#?}",
+            activity.total, activity.pull_requests
+        );
     }
 }

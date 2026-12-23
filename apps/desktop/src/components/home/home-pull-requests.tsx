@@ -13,6 +13,7 @@ import { formatRelativeTime } from "@/lib/utils"
 /** The pull requests the GitHub account opened last, in any repository. */
 export function HomePullRequests() {
   const { data, error, isPending, refetch } = useGithubActivity()
+  const [openError, setOpenError] = useState("")
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000)
@@ -48,7 +49,14 @@ export function HomePullRequests() {
             <li key={pullRequest.url}>
               <button
                 className="group/row -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2.5 text-left transition-colors duration-100 outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
-                onClick={() => void openExternal(pullRequest.url)}
+                onClick={() => {
+                  setOpenError("")
+                  openExternal(pullRequest.url).catch((reason: unknown) =>
+                    setOpenError(
+                      reason instanceof Error ? reason.message : String(reason)
+                    )
+                  )
+                }}
                 title={pullRequest.url}
                 type="button"
               >
@@ -75,6 +83,11 @@ export function HomePullRequests() {
           ))}
         </ul>
       )}
+      {openError ? (
+        <p className="pt-2 text-xs text-destructive" role="alert">
+          {openError}
+        </p>
+      ) : null}
     </HomeSection>
   )
 }

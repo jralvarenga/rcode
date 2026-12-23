@@ -20,6 +20,8 @@ export type ComposerEntry = {
   top: number
   left: number
   metrics: ComposerMetrics
+  /** Whether it was sent on the way, so New chat sends it on arrival. */
+  send?: boolean
 }
 
 /** Long enough for the page to change, short enough to never go stale. */
@@ -33,10 +35,16 @@ export function handOver(entry: ComposerEntry): void {
 }
 
 /**
- * Picks up what Home handed over to this chat. It's left in place, since
- * React may set a page up twice, and goes stale on its own.
+ * Picks up what Home handed over to this chat. React may set a page up twice
+ * in a row, so it's dropped only after this task, and a later visit to New
+ * chat doesn't replay it.
  */
 export function takeEntry(chatId: string): ComposerEntry | undefined {
-  if (!pending || pending.chatId !== chatId) return undefined
-  return Date.now() - pending.at < FRESH_FOR_MS ? pending : undefined
+  const entry = pending
+  if (!entry || entry.chatId !== chatId) return undefined
+  if (Date.now() - entry.at >= FRESH_FOR_MS) return undefined
+  window.setTimeout(() => {
+    if (pending === entry) pending = undefined
+  }, 0)
+  return entry
 }

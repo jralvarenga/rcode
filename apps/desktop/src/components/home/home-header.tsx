@@ -6,6 +6,13 @@ const dateFormat = new Intl.DateTimeFormat("en", {
   day: "numeric",
 })
 
+/** The local calendar date, as `YYYY-MM-DD`, to match what the label says. */
+function localDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
 interface Props {
   working: number
   waiting: number
@@ -24,10 +31,7 @@ export function HomeHeader({ working, waiting }: Props) {
 
   return (
     <header className="flex flex-col gap-2">
-      <time
-        className="text-sm text-muted-foreground"
-        dateTime={now.toISOString().slice(0, 10)}
-      >
+      <time className="text-sm text-muted-foreground" dateTime={localDate(now)}>
         {dateFormat.format(now)}
       </time>
       <h1 className="max-w-[34ch] font-heading text-3xl leading-tight font-medium tracking-tight text-balance text-muted-foreground">

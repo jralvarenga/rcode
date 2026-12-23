@@ -85,6 +85,8 @@ export function HomeUsage() {
         <HomeEmpty>Plan limits are available in the desktop app.</HomeEmpty>
       ) : isChecking && reporting.length === 0 ? (
         <UsageSkeleton />
+      ) : reporting.length === 0 && signedIn.length > 0 ? (
+        <HomeEmpty>Your signed-in agents don’t report plan limits.</HomeEmpty>
       ) : reporting.length === 0 ? (
         <NoProvider />
       ) : (
