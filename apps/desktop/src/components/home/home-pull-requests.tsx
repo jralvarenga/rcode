@@ -1,20 +1,42 @@
 import { Button } from "@repo/ui/components/button"
-import { Skeleton } from "@repo/ui/components/skeleton"
+import { cn } from "@repo/ui/lib/utils"
 import { Link } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
 
+import {
+  arrivalClass,
+  HomeBar,
+  useArrivesLate,
+} from "@/components/home/home-motion"
 import { HomeEmpty, HomeSection } from "@/components/home/home-section"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useGithubActivity } from "@/hooks/home/use-github-activity"
+import { keepShape, readShape } from "@/lib/home/placeholder"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 import { formatRelativeTime } from "@/lib/utils"
 
-/** The pull requests the GitHub account opened last, in any repository. */
+const SHAPE = "pullRequests"
+/** How many rows GitHub sends, and so the guess before the first answer. */
+const MOST = 6
+
+function isCount(value: unknown): value is number {
+  return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= MOST
+}
+
+/**
+ * The pull requests the GitHub account opened last, in any repository. While
+ * they load, as many placeholder rows as last time hold their room.
+ */
 export function HomePullRequests() {
   const { data, error, isPending, refetch } = useGithubActivity()
   const { linkClick } = useTabActions()
+  const arrivesLate = useArrivesLate(isPending)
+  const count = data?.pullRequests.length
+  useEffect(() => {
+    if (count !== undefined) keepShape(SHAPE, count)
+  }, [count])
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000)
@@ -33,19 +55,18 @@ export function HomePullRequests() {
           </Button>
         </div>
       ) : isPending ? (
-        <div
-          aria-label="Reading pull requests"
-          className="flex flex-col gap-3 py-3"
-          role="status"
-        >
-          {[0, 1, 2].map((row) => (
-            <Skeleton className="h-4 w-full" key={row} />
-          ))}
-        </div>
+        <PullRequestsPlaceholder />
       ) : data.pullRequests.length === 0 ? (
-        <HomeEmpty>No pull requests yet.</HomeEmpty>
+        <div className={cn(arrivesLate && arrivalClass)}>
+          <HomeEmpty>No pull requests yet.</HomeEmpty>
+        </div>
       ) : (
-        <ul className="flex flex-col divide-y divide-border/60">
+        <ul
+          className={cn(
+            "flex flex-col divide-y divide-border/60",
+            arrivesLate && arrivalClass
+          )}
+        >
           {data.pullRequests.map((pullRequest) => (
             <li key={pullRequest.url}>
               <Link
@@ -73,5 +94,48 @@ export function HomePullRequests() {
         </ul>
       )}
     </HomeSection>
+  )
+}
+
+/** How wide each placeholder title is, so they read as different titles. */
+const titleWidths = ["w-3/5", "w-2/5", "w-1/2", "w-2/3", "w-1/3", "w-[45%]"]
+
+/** Rows the shape of the real ones: icon, title, repository and time. */
+function PullRequestsPlaceholder() {
+  const rows = readShape(SHAPE, isCount) ?? MOST
+  if (rows === 0) {
+    return (
+      <div
+        aria-busy="true"
+        aria-label="Reading pull requests"
+        className="flex h-[3.25rem] items-center"
+        role="status"
+      >
+        <HomeBar className="w-36" />
+      </div>
+    )
+  }
+  return (
+    <ul
+      aria-busy="true"
+      aria-label="Reading pull requests"
+      className="flex flex-col divide-y divide-border/60"
+      role="status"
+    >
+      {titleWidths.slice(0, rows).map((width) => (
+        <li className="flex h-10 items-center gap-3" key={width}>
+          <span className="flex size-4 items-center justify-center">
+            <HomeBar className="size-3.5 rounded-full" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <HomeBar className={width} />
+          </span>
+          <HomeBar className="hidden w-24 @[560px]:block" />
+          <span className="flex w-8 justify-end">
+            <HomeBar className="w-6" />
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }
