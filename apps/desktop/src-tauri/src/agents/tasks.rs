@@ -3,7 +3,7 @@ use super::{
     Auth, ProviderId, Source,
     environment::{self, Environment, executable},
     locate::{Cli, Flavor, locate, source},
-    probe, process,
+    probe, process, sessions,
 };
 use crate::cli::stream::{self, Transcript};
 use serde::{Deserialize, Serialize};
@@ -183,6 +183,9 @@ fn task_command(task: &AgentTask, env: &Environment, cli: Option<&Cli>) -> Optio
 }
 
 fn publish(app: &AppHandle, task: &AgentTask) {
+    if task.kind == Kind::Update && task.status != Status::Running {
+        sessions::clear_known_flags();
+    }
     let state = app.state::<TaskState>();
     let mut entries = state.0.lock().unwrap();
     if let Some(entry) = entries.get_mut(&task.id) {

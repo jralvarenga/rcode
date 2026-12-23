@@ -225,6 +225,7 @@ pub struct Turn {
     pub text: String,
     pub attachments: Vec<Attachment>,
     pub settings: Settings,
+    pub suggest: bool,
 }
 
 impl Turn {

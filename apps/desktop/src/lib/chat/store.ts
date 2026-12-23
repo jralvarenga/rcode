@@ -535,7 +535,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     chatId,
     [...notes, text].join("\n\n"),
     names,
-    toSettings(prompt)
+    toSettings(prompt),
+    !prompt.watch
   )
   if (connections.get(chatId) === connection) {
     connection.watchInstructions = true

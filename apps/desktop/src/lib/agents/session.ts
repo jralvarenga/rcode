@@ -79,9 +79,10 @@ export async function sendTurn(
   chatId: string,
   text: string,
   attachments: string[],
-  settings: SessionSettings
+  settings: SessionSettings,
+  suggest = false
 ): Promise<void> {
-  await call("send_turn", { chatId, text, attachments, settings })
+  await call("send_turn", { chatId, text, attachments, settings, suggest })
 }
 
 export async function interruptTurn(chatId: string): Promise<void> {

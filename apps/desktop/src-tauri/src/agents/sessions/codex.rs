@@ -50,6 +50,7 @@ pub struct Codex {
     subagent_texts: HashMap<String, String>,
     /// Whether it offers what the person may write next.
     suggests: bool,
+    suggest_after_turn: bool,
     /// The request predicting the next message, while it runs.
     sample: Option<u64>,
 }
@@ -75,6 +76,7 @@ impl Codex {
             agents: HashMap::new(),
             subagent_texts: HashMap::new(),
             suggests: false,
+            suggest_after_turn: false,
             sample: None,
         }
     }
@@ -140,7 +142,14 @@ impl Codex {
         }
         self.interrupting = false;
         // A prediction about the turn before would come too late.
-        self.sample = None;
+        if let Some(request_id) = self.sample.take() {
+            self.request(
+                "thread/sample/cancel",
+                json!({"requestId": request_id}),
+                out,
+            );
+        }
+        self.suggest_after_turn = self.suggests && turn.suggest;
         self.turn_request = Some(self.request("turn/start", params, out));
     }
 
@@ -155,6 +164,7 @@ impl Codex {
         self.turn = None;
         self.turn_request = None;
         self.queued = None;
+        self.suggest_after_turn = false;
         self.interrupting = false;
         self.requests.clear();
         self.edits.clear();
@@ -578,8 +588,9 @@ impl Codex {
                     Some("failed") => Outcome::Failed,
                     _ => Outcome::Completed,
                 };
+                let suggest = self.suggest_after_turn;
                 self.end(outcome, string(&turn["error"], "message"), out);
-                if self.suggests
+                if suggest
                     && outcome == Outcome::Completed
                     && let Some(id) = string(turn, "id")
                 {

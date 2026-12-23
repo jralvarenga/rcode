@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 fn turn(text: &str) -> Turn {
     Turn {
         text: text.into(),
+        suggest: true,
         attachments: Vec::new(),
         settings: Settings::default(),
     }
@@ -1588,8 +1589,7 @@ fn codex_samples_the_next_message_after_a_completed_turn() {
         &mut codex,
         json!({"id": 3, "result": {"turn": {"id": "u"}}}),
     );
-    let completed = |status: &str| json!({"method": "turn/completed", "params": {"threadId": "t", "turn": {"id": "u", "status": status}}});
-    let (sent, _) = receive(&mut codex, completed("completed"));
+    let (sent, _) = finish_codex_turn(&mut codex, "u", "completed");
     assert_eq!(sent[0]["method"], "thread/sample");
     assert_eq!(sent[0]["params"]["expectedTurnId"], "u");
     let (_, events) = receive(
@@ -1603,14 +1603,81 @@ fn codex_samples_the_next_message_after_a_completed_turn() {
         }]
     );
 
-    // A stopped turn gets none, and a sample overtaken by a message is dropped.
     step(|out| codex.send_turn(turn("again"), out));
-    let (sent, _) = receive(&mut codex, completed("interrupted"));
+    let (sent, _) = finish_codex_turn(&mut codex, "v", "interrupted");
     assert!(sent.is_empty());
-    receive(&mut codex, completed("completed"));
+}
+
+fn finish_codex_turn(codex: &mut codex::Codex, id: &str, status: &str) -> (Vec<Value>, Vec<Event>) {
+    receive(
+        codex,
+        json!({"method": "turn/completed", "params": {"threadId": "t", "turn": {"id": id, "status": status}}}),
+    )
+}
+
+#[test]
+fn codex_does_not_sample_after_a_watch_turn() {
+    let mut codex = codex::Codex::new(vec!["/w".into()], None).suggesting();
+    receive(
+        &mut codex,
+        json!({"id": 2, "result": {"thread": {"id": "t"}}}),
+    );
+    let watch = Turn {
+        suggest: false,
+        ..turn("[Watch update: All checks passed]")
+    };
+    step(|out| codex.send_turn(watch, out));
+
+    let (sent, _) = finish_codex_turn(&mut codex, "u", "completed");
+    assert!(sent.is_empty());
+}
+
+#[test]
+fn codex_cancels_an_outstanding_sample_before_starting_a_turn() {
+    let mut codex = codex::Codex::new(vec!["/w".into()], None).suggesting();
+    receive(
+        &mut codex,
+        json!({"id": 2, "result": {"thread": {"id": "t"}}}),
+    );
+    step(|out| codex.send_turn(turn("hi"), out));
+    let (sample, _) = finish_codex_turn(&mut codex, "u", "completed");
+    let request_id = &sample[0]["id"];
+
     let (sent, _) = step(|out| codex.send_turn(turn("more"), out));
-    let late = json!({"id": sent[0]["id"].as_u64().unwrap() - 1, "result": {"text": "Late"}});
+    assert_eq!(sent[0]["method"], "thread/sample/cancel");
+    assert_eq!(sent[0]["params"]["requestId"], *request_id);
+    assert_eq!(sent[1]["method"], "turn/start");
+    let late = json!({"id": request_id, "result": {"text": "Late"}});
     assert!(receive(&mut codex, late).1.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn help_flag_probe_retries_failures_and_refreshes_after_invalidation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!("rcode-help-fixture-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let cli = root.join("fake-cli");
+    let flag = "--prompt-suggestions";
+    let env = Environment::fixture(&root);
+
+    fs::write(&cli, "#!/bin/sh\necho 'Help unavailable' >&2\nexit 1\n").unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(!knows_flag(&env, &cli, flag));
+
+    fs::write(
+        &cli,
+        "#!/bin/sh\necho 'Usage: fake-cli --prompt-suggestions'\n",
+    )
+    .unwrap();
+    assert!(knows_flag(&env, &cli, flag));
+
+    fs::write(&cli, "#!/bin/sh\necho 'Usage: fake-cli'\n").unwrap();
+    assert!(knows_flag(&env, &cli, flag));
+    clear_known_flags();
+    assert!(!knows_flag(&env, &cli, flag));
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

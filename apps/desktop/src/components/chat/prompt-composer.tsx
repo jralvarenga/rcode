@@ -14,6 +14,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type Ref,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -236,6 +237,7 @@ export function PromptComposer({
   const compact = docked && attachments.length === 0 && fitsSingleLine
   const prevCompactRef = useRef(compact)
   const offered = text ? undefined : suggestion
+  const suggestionId = useId()
   const enterFromRef = useRef(enterFrom)
 
   useLayoutEffect(() => {
@@ -514,22 +516,20 @@ export function PromptComposer({
         </div>
         <div className="relative w-full">
           <InputGroupTextarea
+            aria-describedby={offered ? suggestionId : undefined}
             aria-label="Message"
             className={cn(
               "relative z-0 max-h-[28svh] w-full overflow-y-auto text-base leading-6 scroll-fade-4 md:text-base",
               compact
                 ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5 scroll-fade-none"
                 : "mb-0 min-h-16 pt-2.5 pb-1",
-              // Screen readers still read it as the hint.
               offered && "placeholder:text-transparent"
             )}
             onChange={(event) => onTextChange(event.target.value)}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder={
-              offered ??
-              placeholder ??
-              (docked ? "Send follow-up" : "Ask anything")
+              placeholder ?? (docked ? "Send follow-up" : "Ask anything")
             }
             ref={setTextarea}
             rows={1}
@@ -541,27 +541,22 @@ export function PromptComposer({
           />
           {offered && (
             <div
-              className={cn(
-                "pointer-events-none absolute inset-x-0 top-0 z-10 pt-2.5 text-base leading-6 text-muted-foreground",
-                compact
-                  ? "flex items-center gap-2 overflow-hidden whitespace-nowrap"
-                  : "line-clamp-3"
-              )}
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 pt-2.5 text-base leading-6 text-muted-foreground"
               data-composer-suggestion
               style={{
                 paddingLeft: compact ? compactStartInset : expandedPaddingX,
                 paddingRight: compact ? endInset : expandedPaddingX,
               }}
             >
-              <span aria-hidden="true" className={cn(compact && "truncate")}>
+              <span
+                className={cn("min-w-0", compact ? "truncate" : "line-clamp-2")}
+                id={suggestionId}
+              >
                 {offered}
               </span>
               <button
                 aria-label="Use suggested message"
-                className={cn(
-                  "pointer-events-auto relative -top-px inline-flex shrink-0 cursor-pointer rounded-sm [&:hover_kbd]:text-foreground",
-                  !compact && "ms-2"
-                )}
+                className="pointer-events-auto inline-flex h-6 shrink-0 cursor-pointer items-center rounded-sm [&:hover_kbd]:text-foreground"
                 onClick={acceptSuggestion}
                 onPointerDown={(event) => event.preventDefault()}
                 tabIndex={-1}

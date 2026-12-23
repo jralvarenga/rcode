@@ -24,7 +24,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
-    sync::{Mutex, atomic::AtomicBool, mpsc},
+    sync::{LazyLock, Mutex, atomic::AtomicBool, mpsc},
 };
 use tauri::{AppHandle, Manager, State, ipc};
 
@@ -127,6 +127,7 @@ pub async fn send_turn(
     text: String,
     attachments: Vec<String>,
     settings: Settings,
+    suggest: bool,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
     let attachments = attachments
@@ -137,6 +138,7 @@ pub async fn send_turn(
         text,
         attachments,
         settings,
+        suggest,
     };
     state.send(&chat_id, Input::Turn(turn))
 }
@@ -605,21 +607,44 @@ fn prepare(
     Ok((command, adapter))
 }
 
-/// Whether a CLI's `--help` lists a flag, read once per executable while rcode
-/// runs, since every session would otherwise wait for it.
+#[derive(Default)]
+struct FlagCache {
+    generation: u64,
+    flags: HashMap<(PathBuf, String), bool>,
+}
+
+static KNOWN_FLAGS: LazyLock<Mutex<FlagCache>> = LazyLock::new(Mutex::default);
+
+/// Clears help results once an updater may have changed an executable.
+pub(super) fn clear_known_flags() {
+    let mut cache = KNOWN_FLAGS.lock().unwrap();
+    cache.generation += 1;
+    cache.flags.clear();
+}
+
+/// Whether a CLI's `--help` lists a flag. Only cache a successful probe
+/// with help text, so a transient failure is retried by the next session.
 fn knows_flag(env: &Environment, cli: &Path, flag: &str) -> bool {
-    static KNOWN: Mutex<Option<HashMap<(PathBuf, String), bool>>> = Mutex::new(None);
     let key = (cli.to_path_buf(), flag.to_owned());
-    if let Some(known) = KNOWN.lock().unwrap().get_or_insert_default().get(&key) {
-        return *known;
+    let generation = {
+        let cache = KNOWN_FLAGS.lock().unwrap();
+        if let Some(known) = cache.flags.get(&key) {
+            return *known;
+        }
+        cache.generation
+    };
+    let Some(output) =
+        run(env, cli, &["--help"], &AtomicBool::new(false)).filter(|output| output.success())
+    else {
+        return false;
+    };
+    let help = output.combined();
+    let known = help.contains(flag);
+    let mut cache = KNOWN_FLAGS.lock().unwrap();
+    // An update can finish while the probe is still reading the old CLI.
+    if cache.generation == generation && !help.trim().is_empty() {
+        cache.flags.insert(key, known);
     }
-    let known = run(env, cli, &["--help"], &AtomicBool::new(false))
-        .is_some_and(|output| output.combined().contains(flag));
-    KNOWN
-        .lock()
-        .unwrap()
-        .get_or_insert_default()
-        .insert(key, known);
     known
 }
 
