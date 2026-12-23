@@ -1,6 +1,7 @@
 import { useSidebar } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
 import { Search, SquarePen } from "lucide-react"
+import type { ReactNode } from "react"
 
 import { ChatTabs } from "@/components/chat-tabs"
 import { GithubAvatar } from "@/components/github-avatar"
@@ -14,7 +15,7 @@ import { modifierKey } from "@/lib/platform"
  * double-click zooms it. The left cluster lives in `TopbarNav` so it stays put
  * when the sidebar collapses under it, and the tabs make room for it then.
  */
-export function AppTopbar() {
+export function AppTopbar({ workspace }: { workspace?: ReactNode }) {
   const newChat = useNewChat()
   const { state, isMobile } = useSidebar()
 
@@ -40,6 +41,7 @@ export function AppTopbar() {
       <TopbarAction label="Search (coming soon)" disabled>
         <Search />
       </TopbarAction>
+      {workspace}
       <GithubAvatar />
     </header>
   )

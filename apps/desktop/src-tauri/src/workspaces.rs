@@ -47,11 +47,20 @@ async fn blocking<T: Send + 'static>(
         .map_err(|_| "Git didn't answer. Try again.".to_owned())?
 }
 
-fn git(folder: &str, args: &[&str]) -> Result<process::Capture, String> {
+pub(crate) fn git(folder: &str, args: &[&str]) -> Result<process::Capture, String> {
     git_for(READ_TIMEOUT, folder, args)
 }
 
 fn git_for(timeout: Duration, folder: &str, args: &[&str]) -> Result<process::Capture, String> {
+    run_git(timeout, folder, args, None)
+}
+
+pub(crate) fn run_git(
+    timeout: Duration,
+    folder: &str,
+    args: &[&str],
+    index: Option<&std::path::Path>,
+) -> Result<process::Capture, String> {
     let path = PathBuf::from(folder);
     if !path.is_absolute() || !path.is_dir() {
         return Err(format!("{folder} doesn't exist anymore."));
@@ -59,6 +68,10 @@ fn git_for(timeout: Duration, folder: &str, args: &[&str]) -> Result<process::Ca
     let env = environment::get(false);
     let git = env.resolve("git").ok_or("Git isn't installed.")?;
     let mut command = env.command(&git);
+    if let Some(index) = index {
+        command.args(["-c", "core.splitIndex=false"]);
+        command.env("GIT_INDEX_FILE", index);
+    }
     command.args(args).current_dir(path);
     process::run(
         command,
@@ -187,8 +200,21 @@ fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
     } else {
         &["switch", "--no-guess", name]
     };
+    let parent = if create {
+        let result = git(folder, &["symbolic-ref", "--quiet", "HEAD"])?;
+        result.success().then(|| result.text().trim().to_owned())
+    } else {
+        None
+    };
     let result = git_for(SWITCH_TIMEOUT, folder, args)?;
     if result.success() {
+        if let Some(parent) = parent {
+            // The checkout succeeded even if the repository config is read-only.
+            let _ = git(
+                folder,
+                &["config", &format!("branch.{name}.rcode-base"), &parent],
+            );
+        }
         return Ok(());
     }
     if result.status.is_none() {

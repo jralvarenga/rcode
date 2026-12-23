@@ -17,6 +17,7 @@ interface ChatPullRequests {
   /** The one that stands for the chat: the first still open, or the first. */
   main: PullRequest | undefined
   isLoading: boolean
+  branchPullRequest: PullRequest | undefined
 }
 
 type Source = Pick<ListedChat, "folder" | "branch" | "pullRequests">
@@ -50,6 +51,7 @@ export function useChatPullRequests(chat: Source): ChatPullRequests {
   const known = pullRequests.flatMap(({ found }) => found ?? [])
   return {
     pullRequests,
+    branchPullRequest: ofBranch ?? undefined,
     main:
       known.find(({ state }) => state === "open" || state === "draft") ??
       known[0],

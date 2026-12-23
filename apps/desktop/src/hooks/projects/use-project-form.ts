@@ -147,6 +147,7 @@ export function useProjectForm(
         )
           ? project?.description
           : undefined,
+        scripts: project?.scripts,
         createdAt: project?.isSaved ? project.createdAt : Date.now(),
       }
       await saveProject(saved)

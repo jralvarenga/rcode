@@ -9,6 +9,7 @@ const pullRequestSchema = z.object({
   number: z.number(),
   title: z.string(),
   url: z.string(),
+  baseRef: z.string().nullish(),
   state: z.enum(["open", "draft", "merged", "closed"]),
 })
 
