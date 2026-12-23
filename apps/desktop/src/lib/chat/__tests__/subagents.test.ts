@@ -11,6 +11,7 @@ import {
   tabsOf,
 } from "@/lib/chat/subagents"
 import type { ChatModel, Conversation } from "@/models/chat"
+import { turnSchema } from "@/models/history"
 
 const model: ChatModel = {
   id: "claude:m",
@@ -159,8 +160,32 @@ describe("subagents", () => {
     })
   })
 
-  test("saved chats from before subagents still load", () => {
-    const events = parseEvents([tool("old")])
-    expect(events).toHaveLength(1)
+  test("saved replies from before subagents still load", () => {
+    const old = {
+      id: "t",
+      startedAt: 0,
+      endedAt: 1,
+      model,
+      status: "completed",
+      parts: [{ ...tool("old"), id: "old", startedAt: 0 }],
+    }
+    const turn = turnSchema.parse(old)
+    expect(turn.parts[0]).toMatchObject({ tool: { id: "old" } })
+    expect(turn.parts[0]?.type === "tool" && turn.parts[0].tool.prompt).toBe(
+      undefined
+    )
+  })
+
+  test("a subagent's messages are saved", () => {
+    const chat = applyEvents(
+      running(),
+      parseEvents([
+        agent("a"),
+        { type: "subagentText", id: "s", parentId: "a", text: "Found it" },
+      ]),
+      1
+    )
+    const saved = JSON.parse(JSON.stringify(chat.turns[0]))
+    expect(turnSchema.parse(saved).parts).toEqual(chat.turns[0]?.parts ?? [])
   })
 })

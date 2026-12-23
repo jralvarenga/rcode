@@ -91,7 +91,7 @@ function applyEvent(
         }
       )
     case "toolOutput":
-      return updateParts(chat, (parts) => {
+      return updateHolding(chat, [event.id], (parts) => {
         const index = findPart(parts, "tool", event.id)
         const part = parts[index]
         if (part?.type !== "tool") return parts

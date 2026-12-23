@@ -625,6 +625,48 @@ fn acp_follows_a_subagent_in_its_own_session() {
 }
 
 #[test]
+fn acp_follows_a_subagent_by_its_standard_update() {
+    let mut acp = acp(Flavor::Current, Access::Ask);
+    receive(
+        &mut acp,
+        update(json!({"sessionUpdate": "tool_call", "toolCallId": "a", "title": "Delegate", "kind": "other",
+            "status": "in_progress", "content": [{"type": "session", "sessionId": "child"}]})),
+    );
+    let (_, events) = receive(
+        &mut acp,
+        update(json!({"sessionUpdate": "subagent_update", "sessionId": "child", "title": "Find the bug",
+            "description": "Look in src", "state": {"state": "running"}})),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.id.as_str(), tool.kind), ("a", ToolKind::Agent));
+    assert_eq!(tool.prompt.as_deref(), Some("Look in src"));
+    assert!(acp.has_subagents_working());
+    // Its calls are its own, even with an id the agent's calls use too.
+    let child = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child",
+        "update": {"sessionUpdate": "tool_call", "toolCallId": "a", "kind": "read", "status": "pending"}}});
+    let (_, events) = receive(&mut acp, child);
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.id.as_str(), tool.parent_id.as_deref()), ("child/a", Some("a")));
+    // The call ending doesn't end the subagent.
+    let (_, events) = receive(
+        &mut acp,
+        update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "a", "status": "completed"})),
+    );
+    assert!(matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Running), "{events:?}");
+    let (_, events) = receive(
+        &mut acp,
+        update(json!({"sessionUpdate": "subagent_update", "sessionId": "child",
+            "state": {"state": "idle", "stopReason": "end_turn"}})),
+    );
+    assert!(matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Done), "{events:?}");
+    assert!(!acp.has_subagents_working());
+}
+
+#[test]
 fn acp_only_answers_by_itself_what_the_access_allows() {
     let mut edits = acp(Flavor::Current, Access::Edits);
     assert_eq!(

@@ -22,7 +22,7 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder
-        .menu(|app| menu::build(app))
+        .menu(menu::build)
         .on_menu_event(menu::handle);
     builder
         .plugin(tauri_plugin_opener::init())

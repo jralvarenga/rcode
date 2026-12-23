@@ -186,7 +186,9 @@ export function useChatTabs(): void {
   // A chat deleted, archived elsewhere, or a draft that was emptied.
   useEffect(() => {
     const prune = () => {
-      if (useChatStore.getState().isListed) pruneTabs(chatExists)
+      // Chats that couldn't be listed may still be there.
+      const { isListed, historyError } = useChatStore.getState()
+      if (isListed && !historyError) pruneTabs(chatExists)
     }
     prune()
     return useChatStore.subscribe(prune)

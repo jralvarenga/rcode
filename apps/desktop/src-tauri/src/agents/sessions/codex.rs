@@ -448,6 +448,11 @@ impl Codex {
                     out.emit(Event::Tool { tool });
                 }
             }
+            "item/commandExecution/outputDelta" => {
+                let Some(id) = string(params, "itemId") else { return };
+                let delta = clean(&string(params, "delta").unwrap_or_default());
+                out.emit(Event::ToolOutput { id, delta });
+            }
             _ => {}
         }
     }

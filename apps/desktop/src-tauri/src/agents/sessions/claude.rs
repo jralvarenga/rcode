@@ -283,7 +283,8 @@ impl Claude {
             return;
         };
         tool.status = match message["status"].as_str() {
-            Some("failed") => ToolStatus::Failed,
+            // One that was stopped didn't finish its work.
+            Some("failed" | "stopped" | "killed") => ToolStatus::Failed,
             _ => ToolStatus::Done,
         };
         tool.output = string(message, "summary").or(tool.output);

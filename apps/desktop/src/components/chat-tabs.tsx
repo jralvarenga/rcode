@@ -259,17 +259,15 @@ function useSubagentTab(
   id: string
 ): { title: string; isRunning: boolean } | undefined {
   const { chatId, agentId } = parseTab(id)
-  const title = useChatStore(({ chats }) => {
+  // The call's part only changes when the call does.
+  const part = useChatStore(({ chats }) => {
     const chat = chats[chatId]
     if (agentId === undefined || !chat) return undefined
-    const call = findSubagentCall(chat, agentId)
-    return call ? subagentTitle(call.part) : undefined
-  })
-  const isRunning = useChatStore(({ chats }) => {
-    const chat = chats[chatId]
-    if (agentId === undefined || !chat) return false
-    return findSubagentCall(chat, agentId)?.part.tool.status === "running"
+    return findSubagentCall(chat, agentId)?.part
   })
   if (agentId === undefined) return undefined
-  return { title: title ?? "Subagent", isRunning }
+  return {
+    title: part ? subagentTitle(part) : "Subagent",
+    isRunning: part?.tool.status === "running",
+  }
 }

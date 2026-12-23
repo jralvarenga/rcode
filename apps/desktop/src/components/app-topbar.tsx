@@ -16,14 +16,15 @@ import { modifierKey } from "@/lib/platform"
  */
 export function AppTopbar() {
   const newChat = useNewChat()
-  const { state } = useSidebar()
+  const { state, isMobile } = useSidebar()
 
   return (
     <header
       data-tauri-drag-region
       className={cn(
         "flex h-10 shrink-0 items-center gap-0.5 pr-2 pl-2 transition-[padding] duration-300 ease-panel select-none motion-reduce:transition-none",
-        state === "collapsed" && "pl-[calc(var(--topbar-nav-width,0px)+0.5rem)]"
+        (state === "collapsed" || isMobile) &&
+          "pl-[calc(var(--topbar-nav-width,0px)+0.5rem)]"
       )}
     >
       <ChatTabs />

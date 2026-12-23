@@ -35,7 +35,10 @@ function copy(text: string): void {
   navigator.clipboard.writeText(text).catch(() => undefined)
 }
 
-/** What a right-click on a chat offers. A draft can only be copied or deleted. */
+/**
+ * What a right-click on a chat offers. A draft can only be opened in a new
+ * tab, copied or deleted.
+ */
 export function ChatMenu({
   chat,
   below,
