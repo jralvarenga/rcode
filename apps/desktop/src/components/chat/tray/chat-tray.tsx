@@ -1,8 +1,11 @@
+import { useMemo } from "react"
 import { PermissionCard } from "@/components/chat/tray/permission-card"
 import { QuestionCard } from "@/components/chat/tray/question-card"
 import { QueuedPrompt } from "@/components/chat/tray/queued-prompt"
+import { SubagentsWorking } from "@/components/chat/tray/subagents-working"
 import { TrayItem } from "@/components/chat/tray/tray-item"
 import { WatchTray } from "@/components/chat/tray/watch-tray"
+
 import {
   answer,
   editQueued,
@@ -10,6 +13,7 @@ import {
   removeQueued,
   steer,
 } from "@/lib/chat/store"
+import { runningSubagents } from "@/lib/chat/subagents"
 import { allowWatch, checkNow, stopWatch } from "@/lib/chat/watches/runner"
 import { activeWatches } from "@/lib/chat/watches/state"
 import type { SessionAnswer } from "@/models/agents/session"
@@ -20,15 +24,16 @@ interface Props {
 }
 
 /**
- * What waits above the composer: what the agent watches, follow-ups, and
- * whatever the agent needs an answer to. It shows one request at a time, and
- * is always in view.
+ * What waits above the composer: what the agent watches, subagents at work,
+ * follow-ups, and whatever the agent needs an answer to. It shows one request
+ * at a time, and is always in view.
  */
 export function ChatTray({ chat }: Props) {
   const { id: chatId, folder, queue, requests, turns } = chat
   const request = requests[0]
   const last = turns.at(-1)
   const isRunning = last?.status === "running"
+  const subagents = useMemo(() => runningSubagents(chat), [chat])
 
   const watches = activeWatches(chat)
 
@@ -46,6 +51,11 @@ export function ChatTray({ chat }: Props) {
             onStop={(watchId) => stopWatch(chatId, watchId)}
             watches={watches}
           />
+        </TrayItem>
+      )}
+      {subagents.length > 0 && (
+        <TrayItem key="subagents">
+          <SubagentsWorking chatId={chatId} parts={subagents} />
         </TrayItem>
       )}
       {queue.map((prompt) => (

@@ -2,6 +2,7 @@ import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useStartPrompt } from "@/hooks/chat/use-start-prompt"
 import { findFolder, reviewPrompt } from "@/hooks/pull-requests/use-ask-agent"
 import { linkPullRequest } from "@/lib/chat/organize"
+import { openTab } from "@/lib/chat/tabs"
 import {
   keepAgentReview,
   useAgentReviews,
@@ -12,7 +13,7 @@ import type { PullRequestDetail } from "@/models/pull-request"
 interface AgentReview {
   /** The chat of the last review, while it exists. */
   chat: ListedChat | undefined
-  /** Starts a review in the background. `notes` go along with the prompt. */
+  /** Starts a review in a tab of its own, without showing it. `notes` go along with the prompt. */
   start: (notes: string) => void
   state: ReturnType<typeof useStartPrompt>["state"]
 }
@@ -45,6 +46,7 @@ export function useAgentReview(pr: PullRequestDetail): AgentReview {
       if (!started) return
       keepAgentReview(pr.url, started)
       linkPullRequest(started, pr.url)
+      openTab(started)
     },
     state,
   }

@@ -9,6 +9,7 @@ import {
   Wrench,
 } from "lucide-react"
 
+import { isSubagentCall } from "@/lib/chat/subagents"
 import { relativePath } from "@/lib/chat/workspaces"
 import type { AgentTool, ToolKind } from "@/models/agents/session"
 import type {
@@ -23,7 +24,15 @@ import type {
 export type ActivityPart = ThinkingPart | ToolPart
 
 /** A stretch of a reply: something to read, or work done between texts. */
-export type ReplyBlock = TextPart | PlanPart | NoticePart | ActivityBlock
+export type ReplyBlock =
+  TextPart | PlanPart | NoticePart | ActivityBlock | SubagentsBlock
+
+/** Subagents the agent started one after another, where it started them. */
+type SubagentsBlock = {
+  type: "subagents"
+  id: string
+  parts: ToolPart[]
+}
 
 type ActivityBlock = {
   type: "activity"
@@ -41,6 +50,15 @@ export function toBlocks(parts: readonly ReplyPart[]): ReplyBlock[] {
   const blocks: ReplyBlock[] = []
   let gap = 0
   for (const [index, part] of parts.entries()) {
+    // A subagent's own messages show in its tab.
+    if (part.type === "subagentText") continue
+    if (part.type === "tool" && isSubagentCall(part)) {
+      const last = blocks.at(-1)
+      if (last?.type === "subagents") last.parts.push(part)
+      else blocks.push({ type: "subagents", id: part.id, parts: [part] })
+      gap = index + 1
+      continue
+    }
     if (part.type !== "thinking" && part.type !== "tool") {
       if (part.type === "text" && !part.text.trim()) continue
       blocks.push(part)
@@ -76,7 +94,10 @@ export function waitBlock(
   blocks: readonly ReplyBlock[],
   startedAt: number
 ): ReplyBlock {
-  const gap = parts.indexOf(blocks.at(-1) as ReplyPart) + 1
+  const last = blocks.at(-1)
+  // A group of parts, like a branch of subagents, ends with its last one.
+  const lastPart = last && "parts" in last ? last.parts.at(-1) : last
+  const gap = parts.indexOf(lastPart as ReplyPart) + 1
   return { type: "activity", id: `gap-${gap}`, startedAt, parts: [] }
 }
 

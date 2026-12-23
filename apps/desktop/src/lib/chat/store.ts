@@ -11,7 +11,12 @@ import {
 } from "@/lib/agents/session"
 import { copyAttachment, discardAttachment } from "@/lib/chat/attachments"
 import { listEdits } from "@/lib/chat/changes"
-import { applyEvents, endTurn, startTurn } from "@/lib/chat/events"
+import {
+  applyEvents,
+  endTurn,
+  settleSubagents,
+  startTurn,
+} from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import {
   findOpenedPullRequest,
@@ -646,7 +651,10 @@ export function endSession(chatId: string): void {
       )
     }
   }
-  update(chatId, (chat) => endTurn(chat, "interrupted", undefined, Date.now()))
+  const now = Date.now()
+  update(chatId, (chat) =>
+    settleSubagents(endTurn(chat, "interrupted", undefined, now), now)
+  )
 }
 
 /**

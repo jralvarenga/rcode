@@ -113,7 +113,10 @@ impl Host {
                     if self
                         .running
                         .as_ref()
-                        .is_some_and(|running| !running.adapter.is_busy())
+                        .is_some_and(|running| {
+                            !running.adapter.is_busy()
+                                && !running.adapter.has_subagents_working()
+                        })
                     {
                         self.close();
                     }
@@ -299,7 +302,10 @@ impl Host {
             _ => {}
         }
         match &event {
-            Event::Text { .. } | Event::Thinking { .. } | Event::Tool { .. } => {
+            Event::Text { .. }
+            | Event::Thinking { .. }
+            | Event::SubagentText { .. }
+            | Event::Tool { .. } => {
                 self.resuming = false;
             }
             Event::TurnEnded { outcome, .. } => {

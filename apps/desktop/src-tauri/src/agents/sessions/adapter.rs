@@ -33,6 +33,11 @@ pub trait Adapter: Send {
     }
     /// Whether the agent is working or about to.
     fn is_busy(&self) -> bool;
+    /// Whether subagents still work after the turn that started them ended,
+    /// so the session mustn't close for being idle.
+    fn has_subagents_working(&self) -> bool {
+        false
+    }
     /// The id that resumes this conversation in a new process.
     fn native_id(&self) -> Option<&str>;
 }

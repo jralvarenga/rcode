@@ -104,6 +104,12 @@ const partSchema = z.discriminatedUnion("type", [
   z.object({ ...timed, type: z.literal("tool"), tool: toolSchema }),
   z.object({
     ...timed,
+    type: z.literal("subagentText"),
+    parentId: z.string(),
+    text: z.string(),
+  }),
+  z.object({
+    ...timed,
     type: z.literal("plan"),
     steps: z.array(planStepSchema),
     explanation: z.string().optional(),

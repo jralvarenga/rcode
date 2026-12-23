@@ -4,6 +4,8 @@ mod cli;
 mod descriptions;
 mod github_activity;
 mod history;
+#[cfg(target_os = "macos")]
+mod menu;
 mod projects;
 mod pull_request_view;
 mod pull_requests;
@@ -19,7 +21,12 @@ fn greet(name: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(menu::build)
+        .on_menu_event(menu::handle);
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(agents::TaskState::default())

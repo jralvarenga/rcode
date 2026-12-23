@@ -10,6 +10,7 @@ import {
   Archive,
   ArchiveRestore,
   Copy,
+  ExternalLink,
   GitPullRequest,
   Pencil,
   Pin,
@@ -26,6 +27,8 @@ interface Props {
   /** The chats under it in its list. */
   below: readonly ListedChat[]
   onRename: () => void
+  /** Opens it in a new tab, without leaving the current one. */
+  onOpenInTab: () => void
   onArchive: (ids: readonly string[]) => void
   onDelete: () => void
 }
@@ -34,11 +37,15 @@ function copy(text: string): void {
   navigator.clipboard.writeText(text).catch(() => undefined)
 }
 
-/** What a right-click on a chat offers. A draft can only be copied or deleted. */
+/**
+ * What a right-click on a chat offers. A draft can only be opened in a new
+ * tab, copied or deleted.
+ */
 export function ChatMenu({
   chat,
   below,
   onRename,
+  onOpenInTab,
   onArchive,
   onDelete,
 }: Props) {
@@ -48,6 +55,11 @@ export function ChatMenu({
 
   return (
     <ContextMenuContent className="min-w-52" finalFocus="none">
+      <ContextMenuItem onSelect={onOpenInTab}>
+        <ExternalLink />
+        Open in new tab
+      </ContextMenuItem>
+      <ContextMenuSeparator />
       {!isUnsent && (
         <>
           {!archivedAt && (

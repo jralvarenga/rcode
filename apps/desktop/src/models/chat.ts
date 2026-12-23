@@ -71,6 +71,12 @@ type Timed = {
 export type TextPart = Timed & { type: "text"; text: string }
 export type ThinkingPart = Timed & { type: "thinking"; text: string }
 export type ToolPart = Timed & { type: "tool"; tool: AgentTool }
+/** A message a subagent wrote, inside the `agent` tool call `parentId`. */
+export type SubagentTextPart = Timed & {
+  type: "subagentText"
+  parentId: string
+  text: string
+}
 export type PlanPart = Timed & {
   type: "plan"
   steps: PlanStep[]
@@ -79,7 +85,7 @@ export type PlanPart = Timed & {
 }
 export type NoticePart = Timed & { type: "notice"; text: string }
 export type ReplyPart =
-  TextPart | ThinkingPart | ToolPart | PlanPart | NoticePart
+  TextPart | ThinkingPart | ToolPart | SubagentTextPart | PlanPart | NoticePart
 
 export type TurnStatus = "running" | "completed" | "interrupted" | "failed"
 
