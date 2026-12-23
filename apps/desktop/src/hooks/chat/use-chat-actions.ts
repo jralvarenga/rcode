@@ -8,7 +8,7 @@ type ChatActions = {
   remove: (id: string) => Promise<void>
 }
 
-/** Takes chats away. When one of them is open, New chat takes its place. */
+/** Takes chats away. When one of them is open, Home takes its place. */
 export function useChatActions(): ChatActions {
   const navigate = useNavigate()
   const { chatId } = useParams({ strict: false })

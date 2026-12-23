@@ -10,6 +10,6 @@ export function useStartChat(): (folder: string | undefined) => Promise<void> {
   return (folder) => {
     chooseFolder(folder)
     startNewChat()
-    return navigate({ to: "/", search: (search) => search })
+    return navigate({ to: "/new", search: (search) => search })
   }
 }

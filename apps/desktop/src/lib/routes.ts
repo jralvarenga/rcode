@@ -1,12 +1,17 @@
 export type RouteInfo = {
-  path: "/" | "/projects" | "/docs" | "/pull-requests"
+  path: "/" | "/new" | "/projects" | "/docs" | "/pull-requests"
   title: string
   description: string
 }
 
 export const routes = {
-  newChat: {
+  home: {
     path: "/",
+    title: "Home",
+    description: "Your agents, limits and pull requests at a glance.",
+  },
+  newChat: {
+    path: "/new",
     title: "New chat",
     description: "Start a chat with any of your agents.",
   },

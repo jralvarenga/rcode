@@ -9,14 +9,20 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as PullRequestsRouteImport } from './routes/pull-requests'
-import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as ChatChatsChatIdRouteImport } from './routes/_chat.chats.$chatId'
 
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatRoute = ChatRouteImport.update({
   id: '/_chat',
   getParentRoute: () => rootRouteImport,
@@ -31,9 +37,9 @@ const PullRequestsRoute = PullRequestsRouteImport.update({
   path: '/pull-requests',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ChatIndexRoute = ChatIndexRouteImport.update({
-  id: '/',
-  path: '/',
+const ChatNewRoute = ChatNewRouteImport.update({
+  id: '/new',
+  path: '/new',
   getParentRoute: () => ChatRoute,
 } as any)
 const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
@@ -53,28 +59,31 @@ const ChatChatsChatIdRoute = ChatChatsChatIdRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof ChatIndexRoute
+  '/': typeof IndexRoute
   '/docs': typeof DocsRoute
   '/pull-requests': typeof PullRequestsRoute
+  '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/': typeof ProjectsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof IndexRoute
   '/docs': typeof DocsRoute
   '/pull-requests': typeof PullRequestsRoute
+  '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
-  '/': typeof ChatIndexRoute
   '/projects': typeof ProjectsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
   '/_chat': typeof ChatRouteWithChildren
   '/docs': typeof DocsRoute
   '/pull-requests': typeof PullRequestsRoute
+  '/_chat/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
-  '/_chat/': typeof ChatIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/_chat/chats/$chatId': typeof ChatChatsChatIdRoute
 }
@@ -84,29 +93,33 @@ export interface FileRouteTypes {
     | '/'
     | '/docs'
     | '/pull-requests'
+    | '/new'
     | '/projects/$projectId'
     | '/projects/'
     | '/chats/$chatId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/'
     | '/docs'
     | '/pull-requests'
+    | '/new'
     | '/projects/$projectId'
-    | '/'
     | '/projects'
     | '/chats/$chatId'
   id:
     | '__root__'
+    | '/'
     | '/_chat'
     | '/docs'
     | '/pull-requests'
+    | '/_chat/new'
     | '/projects/$projectId'
-    | '/_chat/'
     | '/projects/'
     | '/_chat/chats/$chatId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  IndexRoute: typeof IndexRoute
   ChatRoute: typeof ChatRouteWithChildren
   DocsRoute: typeof DocsRoute
   PullRequestsRoute: typeof PullRequestsRoute
@@ -116,6 +129,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat': {
       id: '/_chat'
       path: ''
@@ -137,11 +157,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PullRequestsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_chat/': {
-      id: '/_chat/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof ChatIndexRouteImport
+    '/_chat/new': {
+      id: '/_chat/new'
+      path: '/new'
+      fullPath: '/new'
+      preLoaderRoute: typeof ChatNewRouteImport
       parentRoute: typeof ChatRoute
     }
     '/projects/': {
@@ -169,18 +189,19 @@ declare module '@tanstack/react-router' {
 }
 
 interface ChatRouteChildren {
-  ChatIndexRoute: typeof ChatIndexRoute
+  ChatNewRoute: typeof ChatNewRoute
   ChatChatsChatIdRoute: typeof ChatChatsChatIdRoute
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
-  ChatIndexRoute: ChatIndexRoute,
+  ChatNewRoute: ChatNewRoute,
   ChatChatsChatIdRoute: ChatChatsChatIdRoute,
 }
 
 const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
+  IndexRoute: IndexRoute,
   ChatRoute: ChatRouteWithChildren,
   DocsRoute: DocsRoute,
   PullRequestsRoute: PullRequestsRoute,

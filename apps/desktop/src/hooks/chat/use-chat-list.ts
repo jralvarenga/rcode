@@ -14,7 +14,11 @@ type ChatList = { projects: ListedProject[]; chats: ListedChat[] }
  * one being written in New chat isn't listed until it's left.
  */
 export function useChatList(): Record<ChatView, ChatList> {
-  const isNewChat = Boolean(useMatchRoute()({ to: "/" }))
+  const matchRoute = useMatchRoute()
+  // Home writes the next new chat too, until it hands it to New chat.
+  const isNewChat = Boolean(
+    matchRoute({ to: "/new" }) || matchRoute({ to: "/" })
+  )
   const saved = useChatStore((state) => state.saved)
   const projects = useProjectStore((state) => state.projects)
   const pickOpen = useSameRows(({ chats }) =>

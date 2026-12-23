@@ -23,6 +23,7 @@ import { DictationControl } from "@/components/chat/dictation-control"
 import { ModelPicker } from "@/components/chat/model-picker"
 import { SendControl } from "@/components/chat/send-control"
 import type { AgentModels } from "@/hooks/agents/use-agent-models"
+import type { ComposerMetrics } from "@/lib/chat/composer-entry"
 import {
   morphTiming,
   prefersReducedMotion,
@@ -54,21 +55,18 @@ interface Props {
    */
   onSend: (isAlternate: boolean) => void
   onStop: () => void
+  /** Overrides the empty field's hint. */
+  placeholder?: string
+  /**
+   * The shape of the composer this one takes over from, such as Home's pill.
+   * It grows out of that shape once, when it appears.
+   */
+  enterFrom?: ComposerMetrics
 }
 
 const compactStartInset = 44
 const compactEndGap = 16
 const expandedPaddingX = 12
-interface ComposerMetrics {
-  groupHeight: number
-  radius: string
-  attachHeight: number
-  textareaHeight: number
-  marginBottom: string
-  paddingLeft: string
-  paddingRight: string
-  paddingBottom: string
-}
 
 let measureContext: CanvasRenderingContext2D | null | undefined
 
@@ -112,6 +110,68 @@ function readMetrics(
   }
 }
 
+/** Animates the composer's box and its textarea from one shape to another. */
+function morph(
+  group: HTMLElement,
+  textarea: HTMLTextAreaElement,
+  from: ComposerMetrics,
+  to: ComposerMetrics,
+  timing: KeyframeAnimationOptions
+): Animation[] {
+  return [
+    group.animate(
+      [
+        {
+          height: `${from.groupHeight}px`,
+          borderRadius: from.radius,
+          overflow: "hidden",
+        },
+        {
+          height: `${to.groupHeight}px`,
+          borderRadius: to.radius,
+          overflow: "hidden",
+        },
+      ],
+      timing
+    ),
+    textarea.animate(
+      [
+        {
+          height: `${from.textareaHeight}px`,
+          minHeight: "0px",
+          marginBottom: from.marginBottom,
+          paddingLeft: from.paddingLeft,
+          paddingRight: from.paddingRight,
+          paddingBottom: from.paddingBottom,
+          overflowY: "hidden",
+        },
+        {
+          height: `${to.textareaHeight}px`,
+          minHeight: "0px",
+          marginBottom: to.marginBottom,
+          paddingLeft: to.paddingLeft,
+          paddingRight: to.paddingRight,
+          paddingBottom: to.paddingBottom,
+          overflowY: "hidden",
+        },
+      ],
+      timing
+    ),
+  ]
+}
+
+/** Reads a composer's shape, for another one to take over from. */
+export function captureComposer(
+  form: HTMLFormElement | null
+): ComposerMetrics | null {
+  const group = form?.querySelector<HTMLElement>("[data-slot=input-group]")
+  const attach = form?.querySelector<HTMLElement>("[data-composer-attach]")
+  const textarea = form?.querySelector("textarea")
+  return group && attach && textarea
+    ? readMetrics(group, attach, textarea)
+    : null
+}
+
 /** Assigns a textarea node to a callback or object ref. */
 function assignRef(
   ref: Ref<HTMLTextAreaElement> | undefined,
@@ -141,6 +201,8 @@ export function PromptComposer({
   onRemove,
   onSend,
   onStop,
+  placeholder,
+  enterFrom,
 }: Props) {
   const formRef = useRef<HTMLFormElement>(null)
   const pickerRef = useRef<HTMLInputElement>(null)
@@ -164,6 +226,7 @@ export function PromptComposer({
         fitsCompactLine(text, availableCompactWidth, font)))
   const compact = docked && attachments.length === 0 && fitsSingleLine
   const prevCompactRef = useRef(compact)
+  const enterFromRef = useRef(enterFrom)
 
   useLayoutEffect(() => {
     const group = groupRef.current
@@ -250,46 +313,7 @@ export function PromptComposer({
       return
     }
 
-    const running: Animation[] = [
-      group.animate(
-        [
-          {
-            height: `${from.groupHeight}px`,
-            borderRadius: from.radius,
-            overflow: "hidden",
-          },
-          {
-            height: `${to.groupHeight}px`,
-            borderRadius: to.radius,
-            overflow: "hidden",
-          },
-        ],
-        timing
-      ),
-      textarea.animate(
-        [
-          {
-            height: `${from.textareaHeight}px`,
-            minHeight: "0px",
-            marginBottom: from.marginBottom,
-            paddingLeft: from.paddingLeft,
-            paddingRight: from.paddingRight,
-            paddingBottom: from.paddingBottom,
-            overflowY: "hidden",
-          },
-          {
-            height: `${to.textareaHeight}px`,
-            minHeight: "0px",
-            marginBottom: to.marginBottom,
-            paddingLeft: to.paddingLeft,
-            paddingRight: to.paddingRight,
-            paddingBottom: to.paddingBottom,
-            overflowY: "hidden",
-          },
-        ],
-        timing
-      ),
-    ]
+    const running = morph(group, textarea, from, to, timing)
 
     if (from.attachHeight !== to.attachHeight) {
       running.push(
@@ -324,6 +348,47 @@ export function PromptComposer({
       }
     })
   }, [compact, docked])
+
+  // Grows out of the composer it takes over from, in the same movement as
+  // the page carrying it to its place.
+  useLayoutEffect(() => {
+    const from = enterFromRef.current
+    const group = groupRef.current
+    const attach = attachRef.current
+    const textarea = textareaRef.current
+    if (!from || !group || !attach || !textarea) return
+    if (prefersReducedMotion() || typeof group.animate !== "function") return
+    const to = readMetrics(group, attach, textarea)
+    const running = morph(group, textarea, from, to, sendTiming)
+    if (from.attachHeight !== to.attachHeight) {
+      running.push(
+        attach.animate(
+          [
+            {
+              height: `${from.attachHeight}px`,
+              opacity: from.attachHeight > 0 ? 1 : 0,
+              overflow: "hidden",
+            },
+            {
+              height: `${to.attachHeight}px`,
+              opacity: to.attachHeight > 0 ? 1 : 0,
+              overflow: "hidden",
+            },
+          ],
+          sendTiming
+        )
+      )
+    }
+    animationsRef.current = running
+    running[0]?.addEventListener("finish", () => {
+      if (animationsRef.current === running) animationsRef.current = []
+    })
+    // Setting up again measures the composer at rest, not halfway.
+    return () => {
+      for (const animation of running) animation.cancel()
+      if (animationsRef.current === running) animationsRef.current = []
+    }
+  }, [])
 
   /** Submits the form from the keyboard or the send button. */
   function submit(event: FormEvent<HTMLFormElement>): void {
@@ -399,7 +464,7 @@ export function PromptComposer({
         )}
         ref={groupRef}
       >
-        <div className="w-full" ref={attachRef}>
+        <div className="w-full" data-composer-attach ref={attachRef}>
           {attachments.length > 0 && (
             <InputGroupAddon
               align="block-start"
@@ -428,7 +493,9 @@ export function PromptComposer({
           onChange={(event) => onTextChange(event.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder={docked ? "Send follow-up" : "Ask anything"}
+          placeholder={
+            placeholder ?? (docked ? "Send follow-up" : "Ask anything")
+          }
           ref={setTextarea}
           rows={1}
           style={{
