@@ -29,6 +29,16 @@
 }
 
 @theme inline {
+  --color-graph-1: var(--graph-1);
+  --color-graph-2: var(--graph-2);
+  --color-graph-3: var(--graph-3);
+  --color-graph-4: var(--graph-4);
+  --color-graph-5: var(--graph-5);
+  --color-graph-6: var(--graph-6);
+  --color-graph-7: var(--graph-7);
+  --color-graph-8: var(--graph-8);
+  --color-graph-9: var(--graph-9);
+  --color-graph-10: var(--graph-10);
   --color-project-gray: var(--project-gray);
   --color-project-green: var(--project-green);
   --color-project-teal: var(--project-teal);
@@ -168,6 +178,16 @@
   --project-orange: oklch(0.62 0.18 45);
   --project-amber: oklch(0.65 0.14 72);
   --project-red: oklch(0.57 0.21 25);
+  --graph-1: oklch(0.62 0.1 250);
+  --graph-2: oklch(0.62 0.1 160);
+  --graph-3: oklch(0.62 0.1 45);
+  --graph-4: oklch(0.62 0.1 300);
+  --graph-5: oklch(0.62 0.1 80);
+  --graph-6: oklch(0.62 0.1 350);
+  --graph-7: oklch(0.62 0.1 200);
+  --graph-8: oklch(0.62 0.1 130);
+  --graph-9: oklch(0.62 0.1 25);
+  --graph-10: oklch(0.62 0.1 275);
 }
 
 .dark {
@@ -229,6 +249,16 @@
   --project-orange: oklch(0.73 0.16 48);
   --project-amber: oklch(0.79 0.14 75);
   --project-red: oklch(0.69 0.19 24);
+  --graph-1: oklch(0.76 0.09 250);
+  --graph-2: oklch(0.76 0.09 160);
+  --graph-3: oklch(0.76 0.09 45);
+  --graph-4: oklch(0.76 0.09 300);
+  --graph-5: oklch(0.76 0.09 80);
+  --graph-6: oklch(0.76 0.09 350);
+  --graph-7: oklch(0.76 0.09 200);
+  --graph-8: oklch(0.76 0.09 130);
+  --graph-9: oklch(0.76 0.09 25);
+  --graph-10: oklch(0.76 0.09 275);
 }
 
 /*

@@ -6,6 +6,7 @@ import type {
   PlanStep,
 } from "@/models/agents/session"
 import type { ContextUsage } from "@/models/agents/usage"
+import type { ChangeRecord } from "@/models/change-record"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
 export type AgentId = "claude" | "openai" | "grok" | "gemini" | "antigravity"
@@ -91,6 +92,7 @@ export type TurnStatus = "running" | "completed" | "interrupted" | "failed"
 
 /** One message and everything the agent did to answer it. */
 export type ChatTurn = Timed & {
+  record?: ChangeRecord
   /** Missing when the agent went on by itself, after a background task. */
   prompt?: Prompt
   model: ChatModel

@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { diffSchema, planStepSchema, toolSchema } from "@/models/agents/session"
+import { changeRecordSchema } from "@/models/change-record"
 import type {
   AgentThread,
   ChatAttachment,
@@ -126,6 +127,7 @@ export const turnSchema = z.object({
   error: z.string().optional(),
   changes: z.array(diffSchema).optional(),
   isUndone: z.boolean().optional(),
+  record: changeRecordSchema.optional().catch(undefined),
 }) satisfies z.ZodType<ChatTurn>
 
 /** Everything about a chat besides its messages and what the list shows. */

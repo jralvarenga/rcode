@@ -1,10 +1,8 @@
-import { z } from "zod"
 import { create } from "zustand"
-
-import { answerRequest, openSession, sendTurn } from "@/lib/agents/session"
+import { denyRequests, removeBackgroundSession } from "@/lib/agents/read-only"
+import { openSession, sendTurn } from "@/lib/agents/session"
 import { applyEvents, endTurn, startTurn } from "@/lib/chat/events"
 import { toSettings } from "@/lib/chat/store"
-import { callDesktop } from "@/lib/desktop"
 import { describePrompt, findDocument } from "@/lib/projects/describe-prompt"
 import { readDescription, saveDescription } from "@/lib/projects/description"
 import { otherFolders } from "@/lib/projects/projects"
@@ -132,13 +130,7 @@ function receive(
   events: SessionEvent[]
 ): void {
   if (!isAtWork(projectId, workId)) return
-  for (const event of events) {
-    const id =
-      event.type === "permission"
-        ? event.request.id
-        : event.type === "question" && event.id
-    if (id) answerRequest(workId, id, { type: "deny" }).catch(() => undefined)
-  }
+  denyRequests(workId, events)
   const run = getRun(projectId)
   if (!run) return
   const next = { ...run, work: applyEvents(run.work, events, Date.now()) }
@@ -172,9 +164,7 @@ function fail(projectId: string, error: string): void {
 
 /** Closes the agent and removes the folder its session had. */
 function endSession(workId: string): void {
-  callDesktop("delete_chat", { chatId: workId }, z.null()).catch(
-    () => undefined
-  )
+  void removeBackgroundSession(workId).catch(() => undefined)
 }
 
 function isAtWork(projectId: string, workId: string): boolean {

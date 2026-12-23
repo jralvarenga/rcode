@@ -3,10 +3,64 @@
 //! GitHub's own CLI (FR-PR-2), which keeps its credentials to itself. Only
 //! `pull_request_edit` writes, and only what the person just asked for.
 use crate::cli::{environment, process};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
-use std::{sync::atomic::AtomicBool, time::Duration};
+use std::{
+    collections::HashSet,
+    sync::{LazyLock, atomic::AtomicBool},
+    time::Duration,
+};
+use tauri::AppHandle;
+
+static SENSITIVE_PR_TEXT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)-----BEGIN |\bbearer\s+|\b(?:password|passwd|secret|token|credential|api[ _-]?key|",
+        r"authorization|private[ _-]?key)\s*[:=]|\.env\b|\beyJ[\w-]+\.|",
+        r"\b(?:gh[pousr]_|github_pat_|sk-|AKIA|ASIA|xox[baprs]-)\w+|",
+        r"[a-z0-9+/=_-]{28,}|://[^\s/]+@",
+    ))
+    .expect("valid context secret pattern")
+});
+
+fn context_pr(
+    url: &str,
+    updated: &str,
+    title: &str,
+    body: &str,
+    state: &str,
+) -> (String, String, String) {
+    let keep = |text: &str, limit| {
+        if SENSITIVE_PR_TEXT.is_match(text) {
+            String::new()
+        } else {
+            text.chars().take(limit).collect::<String>()
+        }
+    };
+    (
+        url.to_ascii_lowercase(),
+        updated.to_owned(),
+        json!({
+            "title": keep(title, 512),
+            "body": keep(body, 8192),
+            "state": state,
+            "updatedAt": updated,
+        })
+        .to_string(),
+    )
+}
+
+impl PullRequestSummary {
+    fn context_observation(&self) -> (String, String, String) {
+        context_pr(
+            &self.url,
+            &self.updated_at,
+            &self.title,
+            &self.body,
+            self.state,
+        )
+    }
+}
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// How many pull requests each list of the page holds.
@@ -265,10 +319,28 @@ pub struct PullRequestDetail {
 /// list it fits and the latest first. Each list is a request of its own, all
 /// at once: together in one, GitHub takes twice as long.
 #[tauri::command]
-pub async fn pull_request_inbox() -> Result<PullRequestInbox, String> {
-    run_blocking(|| {
+pub async fn pull_request_inbox(app: AppHandle) -> Result<PullRequestInbox, String> {
+    read_inbox(Some(app)).await
+}
+
+async fn read_inbox(app: Option<AppHandle>) -> Result<PullRequestInbox, String> {
+    run_blocking(move || {
         let answers = read_together(&inbox_queries(), &[])?;
-        parse_inbox(&merge_inbox(answers))
+        let inbox = parse_inbox(&merge_inbox(answers))?;
+        if let Some(app) = app {
+            let observations = [
+                &inbox.review,
+                &inbox.mine,
+                &inbox.assigned,
+                &inbox.watching,
+                &inbox.closed,
+            ]
+            .into_iter()
+            .flatten()
+            .map(PullRequestSummary::context_observation);
+            let _ = crate::history::remember_context_prs(&app, observations);
+        }
+        Ok(inbox)
     })
     .await
 }
@@ -307,15 +379,26 @@ fn merge_inbox(answers: Vec<Value>) -> Value {
 /// What the list knows about one pull request, for one opened from elsewhere:
 /// enough to show it while the rest is read, in half the time.
 #[tauri::command]
-pub async fn pull_request_preview(url: String) -> Result<PullRequestSummary, String> {
+pub async fn pull_request_preview(
+    app: AppHandle,
+    url: String,
+) -> Result<PullRequestSummary, String> {
+    read_preview(Some(app), url).await
+}
+
+async fn read_preview(app: Option<AppHandle>, url: String) -> Result<PullRequestSummary, String> {
     run_blocking(move || {
         let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
         let answer = read_answer(&gh_query(
             &pull_request_query(SUMMARY_FIELDS),
             &link.variables(),
         )?)?;
-        summary(&answer["data"]["repository"]["pullRequest"])
-            .ok_or_else(|| "GitHub doesn't know that pull request.".into())
+        let preview = summary(&answer["data"]["repository"]["pullRequest"])
+            .ok_or("GitHub doesn't know that pull request.")?;
+        if let Some(app) = app {
+            let _ = crate::history::remember_context_prs(&app, [preview.context_observation()]);
+        }
+        Ok(preview)
     })
     .await
 }
@@ -323,7 +406,11 @@ pub async fn pull_request_preview(url: String) -> Result<PullRequestSummary, Str
 /// One pull request, with its conversation, checks, commits and files. The
 /// slow parts are requests of their own, at the same time as the rest.
 #[tauri::command]
-pub async fn pull_request_detail(url: String) -> Result<PullRequestDetail, String> {
+pub async fn pull_request_detail(app: AppHandle, url: String) -> Result<PullRequestDetail, String> {
+    read_detail(Some(app), url).await
+}
+
+async fn read_detail(app: Option<AppHandle>, url: String) -> Result<PullRequestDetail, String> {
     run_blocking(move || {
         let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
         let variables = link.variables();
@@ -351,6 +438,18 @@ pub async fn pull_request_detail(url: String) -> Result<PullRequestDetail, Strin
         }
         let mut detail = parse_pull_request(&pr)?;
         detail.merging.can_bypass = can_bypass;
+        if let Some(app) = app {
+            let _ = crate::history::remember_context_prs(
+                &app,
+                [context_pr(
+                    &detail.url,
+                    &detail.updated_at,
+                    &detail.title,
+                    &detail.body,
+                    detail.state,
+                )],
+            );
+        }
         Ok(detail)
     })
     .await
@@ -1765,9 +1864,9 @@ mod tests {
             .unwrap_or("https://github.com/jralvarenga/rcode/pull/15".into());
         let runtime = tauri::async_runtime::block_on(async {
             (
-                timed("inbox", pull_request_inbox()).await,
-                timed("preview", pull_request_preview(url.clone())).await,
-                timed("detail", pull_request_detail(url.clone())).await,
+                timed("inbox", read_inbox(None)).await,
+                timed("preview", read_preview(None, url.clone())).await,
+                timed("detail", read_detail(None, url.clone())).await,
                 pull_request_diff(url.clone()).await,
                 pull_request_choices(url).await,
             )

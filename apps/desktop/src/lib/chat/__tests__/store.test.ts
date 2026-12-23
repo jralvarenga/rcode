@@ -9,6 +9,7 @@ type Call = { command: string; args: Record<string, unknown> }
 const calls: Call[] = []
 /** The file that describes the project, when there is one. */
 let described: unknown
+let contextMap: string | undefined
 let sending: Promise<void> | undefined
 let current = "main"
 const callbacks: ((message: unknown) => void)[] = []
@@ -25,6 +26,7 @@ const stubs = {
     invoke: async (command: string, args: Record<string, unknown>) => {
       calls.push({ command, args })
       if (command === "send_turn") return sending
+      if (command === "context_for_folder") return contextMap ?? null
       if (command === "project_description") return described
       if (command === "workspace_branches")
         return { current, main: null, names: [] }
@@ -112,6 +114,7 @@ const end = (outcome: "completed" | "interrupted"): SessionEvent => ({
 beforeEach(() => {
   calls.length = 0
   sending = undefined
+  contextMap = undefined
   chat = crypto.randomUUID()
   useChatStore.setState({ chats: {} })
   usePreferences.setState({ followUps: "queue" })
@@ -444,7 +447,7 @@ test("an agent can work in all of its project's folders", async () => {
   await settle()
   expect(opened().at(-1)).toEqual([["/api"], null])
   expect(sent().at(-1)).toMatch(
-    /^\[This project has more folders.*: \/api\]\n\none$/
+    /^\[This project has more folders.*: \/api\]\n\n\[[^\n]*\.knowledge\/rcode\/INDEX\.md[^\n]*\]\n\none$/
   )
   await report({ type: "ready", nativeId: "n" }, end("completed"))
 
@@ -506,7 +509,7 @@ test("an agent is pointed to its project's description once", async () => {
   sendPrompt(chat, "/w", prompt("one"))
   await settle()
   expect(sent().at(-1)).toMatch(
-    /^\[This project is described in \/w\/PROJECT\.md\..*\]\n\none$/
+    /^\[This project is described in \/w\/PROJECT\.md\..*\]\n\n\[[^\n]*\.knowledge\/rcode\/INDEX\.md[^\n]*\]\n\none$/
   )
   await report(end("completed"))
   sendPrompt(chat, "/w", prompt("two"))
@@ -514,6 +517,25 @@ test("an agent is pointed to its project's description once", async () => {
   expect(sent().at(-1)).toBe("two")
   await report(end("completed"))
   described = undefined
+})
+
+test("an agent receives each context map path once per session", async () => {
+  contextMap = "/maps/project/CONTEXT.md"
+  sendPrompt(chat, "/w", prompt("one"))
+  await settle()
+  await report(end("completed"))
+  expect(sent().at(-1)).toContain(contextMap)
+
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  await report(end("completed"))
+  expect(sent().at(-1)).toBe("two")
+
+  contextMap = "/maps/updated/CONTEXT.md"
+  sendPrompt(chat, "/w", prompt("three"))
+  await settle()
+  await report(end("completed"))
+  expect(sent().at(-1)).toContain(contextMap)
 })
 
 test("a reply is unread, and its chat keeps the branch it worked on", async () => {

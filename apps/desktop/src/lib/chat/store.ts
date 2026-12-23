@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { create } from "zustand"
 
 import {
@@ -28,6 +29,7 @@ import { addLink } from "@/lib/chat/pull-request-links"
 import { refreshPullRequests } from "@/lib/chat/pull-requests"
 import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
 import { fetchBranches } from "@/lib/chat/workspaces"
+import { callDesktop } from "@/lib/desktop"
 import { findDescription } from "@/lib/projects/description"
 import {
   findProject,
@@ -81,6 +83,7 @@ type Connection = {
   otherFolders: string[]
   /** Whether it was told about its project. */
   knowsProject?: boolean
+  contextMap?: string
   /** Whether it predicts the next message after each reply. */
   suggests: boolean
   opened: Promise<void>
@@ -490,7 +493,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     ? (findProject(useProjectStore.getState().projects, chat.folder) ??
       folderProject(chat.folder))
     : undefined
-  const [names, description] = await Promise.all([
+  const [names, description, context] = await Promise.all([
     Promise.all(
       [
         // An earlier file that was never copied is gone after a restart.
@@ -501,6 +504,13 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     // Without it the message still goes out.
     project && !connection.knowsProject
       ? findDescription(project).catch(() => undefined)
+      : undefined,
+    chat.folder
+      ? callDesktop(
+          "context_for_folder",
+          { folder: chat.folder },
+          z.string().nullable()
+        ).catch(() => undefined)
       : undefined,
     connection.opened,
   ])
@@ -528,6 +538,16 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       `[This project is described in ${description}. Read it for context before you start.]`
     )
   }
+  if (chat.folder && !informed) {
+    notes.push(
+      "[Before exploring project history, read .knowledge/rcode/INDEX.md if it exists, then open only the relevant change records.]"
+    )
+  }
+  if (context && context !== connection.contextMap) {
+    notes.push(
+      `[The local context map is at ${JSON.stringify(context)}. Use it to find relevant prior work records across the project.]`
+    )
+  }
   connection.knowsProject = true
   connection.hasUndone = false
   rememberAgent(chatId, connection)
@@ -539,6 +559,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     !prompt.watch
   )
   if (connections.get(chatId) === connection) {
+    if (context) connection.contextMap = context
     connection.watchInstructions = true
     rememberAgent(chatId, connection)
   }

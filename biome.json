@@ -13,7 +13,8 @@
       "!**/src-tauri/target",
       "!**/src-tauri/gen",
       "!**/routeTree.gen.ts",
-      "!docs"
+      "!docs",
+      "!**/.knowledge"
     ]
   },
   "formatter": {

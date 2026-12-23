@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.jralvarenga.rcode",
   "build": {
-    "beforeDevCommand": "bun run dev:web",
+    "beforeDevCommand": "uv run --project graphify --locked python graphify/build.py && bun run dev:web",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run build",
+    "beforeBuildCommand": "uv run --project graphify --locked python graphify/build.py && bun run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -33,6 +33,7 @@
   },
   "bundle": {
     "active": true,
+    "resources": ["graphify/"],
     "targets": "all",
     "icon": [
       "icons/32x32.png",

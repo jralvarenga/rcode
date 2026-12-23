@@ -19,7 +19,7 @@ Read [DESIGN.md](DESIGN.md) before any UI work.
 
 ## Status
 
-Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell has an overlay titlebar, a full-height translucent sidebar over native macOS vibrancy, a topbar, a Home page, chats with the real agent CLIs, a Settings dialog, a Usage dialog for token use, API cost and plan limits, and placeholder pages for the other routes. Settings → Accounts connects GitHub, Origin, GitLab and Bitbucket through their CLIs. Settings → Agents → Providers detects, signs in, installs and tests the real agent CLIs, and updates the ones with an update command. The New chat model picker lists the models those CLIs report. Chats stream from those CLIs, with permissions, questions, follow-ups and stop. Every chat and draft is saved on this computer and comes back after a restart. Projects are created from folders, a new folder or a clone, and saved too. The Pull requests page reads GitHub pull requests through `gh` and shows each one with its diff. The Docs page has no data. Antigravity and Gemini sessions are only tested against fixtures. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
+Early scaffold, before milestone M1. The Tauri 2 + React 19 + Vite desktop shell has an overlay titlebar, a full-height translucent sidebar over native macOS vibrancy, a topbar, a Home page, chats with the real agent CLIs, a Settings dialog, a Usage dialog for token use, API cost and plan limits, and placeholder pages for the other routes. Settings → Accounts connects GitHub, Origin, GitLab and Bitbucket through their CLIs. Settings → Agents → Providers detects, signs in, installs and tests the real agent CLIs, and updates the ones with an update command. The New chat model picker lists the models those CLIs report. Chats stream from those CLIs, with permissions, questions, follow-ups and stop. Every chat and draft is saved on this computer and comes back after a restart. Projects are created from folders, a new folder or a clone, and saved too. The Pull requests page reads GitHub pull requests through `gh` and shows each one with its diff. The Docs page lists local Graphify context maps for projects, standalone folders and chats without a folder. Antigravity and Gemini sessions are only tested against fixtures. Sections marked **planned** come from the spec, not from the code: check the code before relying on them, and update this file when they land.
 
 ## Stack
 
@@ -104,6 +104,16 @@ A project is a name, an icon and one or more folders (FR-PR-1), shaped by [model
 - **Writing the description** ([describe.ts](apps/desktop/src/lib/projects/describe.ts)) runs a session outside of any chat, with "Ask first" and every request denied, so the agent can only read. The agent answers with the text and rcode saves it. A first description is saved at once, and one that would replace a text waits for the person. The prompt is in [describe-prompt.ts](apps/desktop/src/lib/projects/describe-prompt.ts).
 - **Editing it** uses [MDXEditor](https://mdxeditor.dev), loaded when the dialog opens. It rewrites a whole file its own way and drops HTML comments, so never save what it returns: `mergeEdit` ([markdown.ts](apps/desktop/src/lib/projects/markdown.ts)) puts only the person's changes into the original. A table cell only reports its text when it's left, so the dialog leaves it before saving.
 
+### Change records and context maps
+
+[context_maps.rs](apps/desktop/src-tauri/src/context_maps.rs) coalesces saved history, project and pull request changes and runs the bundled [Graphify worker](apps/desktop/graphify/context_map.py). Docs opens one project's graph at a time (FR-DO-2, FR-KN-2). Its nodes are change records and PRs, grouped by product area. Changes link to their PRs, their next change in the same chat and up to three recent changes to the same files.
+
+- [summarize.ts](apps/desktop/src/lib/context/summarize.ts) queues completed and interrupted user turns in a single background queue, with bounded retries. Each run uses a disposable session, with the turn's model at its lowest effort and all permission requests denied. It reads a bounded extract of the turn and the project's existing areas. The validated result or skip marker lives on the turn as `record` ([models/history.ts](apps/desktop/src/models/history.ts)).
+- Docs can backfill old turns on request, oldest first, with progress and Stop. Until a turn is summarized, its record has a generic title. The agent's output and the worker's inputs are filtered for secret-like text. Private prompts, replies and diff content stay out of published records.
+- One map combines all folders of a saved project. Standalone folders get their own maps. Chats without a folder share a local map.
+- [publish_knowledge.py](apps/desktop/graphify/publish_knowledge.py) writes `.knowledge/rcode/INDEX.md`, `changes/` and `pull-requests/`. Changes go to the folders they touched, with relative file paths. Changes without file edits go to every folder. PRs go to folders tracking their repository. Generated Markdown is committed through Git only when the repository's default branch is checked out, with the repository's signing settings. Pulled change records appear after a refresh.
+- New sessions are directed to the folder's index and the private `CONTEXT.md`. Open only records relevant to the work (FR-DO-3). The desktop build bundles the pinned Python runtime and Graphify through [build.py](apps/desktop/graphify/build.py).
+
 ### Accounts
 
 [src-tauri/src/accounts](apps/desktop/src-tauri/src/accounts) connects code hosts through their CLIs, for Settings → Accounts and the topbar menu (FR-PR-2). It shares the login-shell environment, process runner and output reader in [src-tauri/src/cli](apps/desktop/src-tauri/src/cli) with the agents.
@@ -187,6 +197,7 @@ cd apps/desktop/src-tauri && cargo test live_ -- --ignored --nocapture   # probe
 cd apps/desktop/src-tauri && cargo test chat_ -- --ignored --nocapture   # sends two tiny prompts to each signed-in CLI (uses plan quota)
 ```
 
+- Tauri builds and development also need `uv` on PATH to build the bundled Graphify worker. Build on the target architecture.
 - `bun dev` needs `cargo` on PATH. Open a new terminal after installing Rust, or `source ~/.cargo/env`.
 - Biome also formats Markdown. `docs/` is excluded on purpose: Biome adds a blank line after the opening `---` of YAML frontmatter, which breaks it.
 - After changing `vite.config.ts` or installing a Vite plugin, restart `bun dev`. Reloading the window doesn't reload Vite's config.
