@@ -102,7 +102,8 @@ export const settingsGroups: readonly SettingsGroup[] = [
         description:
           "Choose what new chats start with, and star the models you use most.",
         icon: Cpu,
-        keywords: "default reasoning effort new chat star favorite",
+        keywords:
+          "default reasoning effort new chat star starred favorite favorites access permissions",
       },
       {
         id: "skills",

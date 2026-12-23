@@ -55,7 +55,7 @@ export function ModelRow({
       {isDefault || isUnavailable ? null : (
         <Button
           aria-label={`Make ${model.name} the default`}
-          className="opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100"
+          className="opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100 pointer-coarse:opacity-100"
           onClick={onMakeDefault}
           size="sm"
           variant="ghost"
@@ -69,7 +69,7 @@ export function ModelRow({
         className={cn(
           "text-muted-foreground",
           !isStarred &&
-            "opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100"
+            "opacity-0 group-focus-within/model:opacity-100 group-hover/model:opacity-100 pointer-coarse:opacity-100"
         )}
         onClick={onStar}
         size="icon-sm"

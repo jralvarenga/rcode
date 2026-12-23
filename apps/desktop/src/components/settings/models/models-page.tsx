@@ -54,7 +54,8 @@ export function ModelsPage() {
       const live = provider?.models.find(({ id }) => id === favorite.id)
       return {
         model: live ?? favorite,
-        isUnavailable: !live && provider?.state !== "loading",
+        // Until its provider lists it again, it can't be the default.
+        isUnavailable: !live,
       }
     })
   }, [agents, favorites])
