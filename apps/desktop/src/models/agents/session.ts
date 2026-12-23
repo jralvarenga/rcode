@@ -37,6 +37,10 @@ export const toolSchema = z.object({
   output: z.string().nullable(),
   diffs: z.array(diffSchema),
   parentId: z.string().nullable(),
+  /** What a subagent was asked to do. Saved chats from before have none. */
+  prompt: z.string().nullish(),
+  /** The kind of subagent, when the agent picked one. */
+  agent: z.string().nullish(),
 })
 
 export const planStepSchema = z.object({
@@ -69,6 +73,12 @@ export const sessionEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turnStarted") }),
   z.object({ type: z.literal("text"), id: z.string(), delta: z.string() }),
   z.object({ type: z.literal("thinking"), id: z.string(), delta: z.string() }),
+  z.object({
+    type: z.literal("subagentText"),
+    id: z.string(),
+    parentId: z.string(),
+    text: z.string(),
+  }),
   z.object({ type: z.literal("tool"), tool: toolSchema }),
   z.object({
     type: z.literal("toolOutput"),

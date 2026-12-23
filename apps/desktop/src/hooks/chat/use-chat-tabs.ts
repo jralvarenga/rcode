@@ -5,6 +5,7 @@ import { type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react"
 
 import { startNewChat } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
+import { parseTab, subagentTab } from "@/lib/chat/subagents"
 import {
   closeTabs,
   followTabs,
@@ -20,13 +21,19 @@ export function useCurrentTab(): string | undefined {
   const matchRoute = useMatchRoute()
   const draftId = useChatStore((state) => state.draftId)
   if (matchRoute({ to: "/new" })) return draftId
+  const agent = matchRoute({ to: "/agents/$chatId/$agentId" })
+  if (agent) return subagentTab(agent.chatId, agent.agentId)
   const match = matchRoute({ to: "/chats/$chatId" })
   return match ? match.chatId : undefined
 }
 
-/** Whether a chat still exists, as a draft, a saved chat or New chat's. */
-function chatExists(id: string): boolean {
+/**
+ * Whether a tab's chat still exists, as a draft, a saved chat or New chat's.
+ * A subagent's tab lasts as long as its chat.
+ */
+function chatExists(tab: string): boolean {
   const { chats, saved, drafts, draftId } = useChatStore.getState()
+  const id = parseTab(tab).chatId
   return id === draftId || id in chats || id in saved || id in drafts
 }
 
@@ -41,6 +48,15 @@ type TabActions = {
   /** Opens the last closed tab again. */
   reopen: () => void
   /**
+   * Opens a subagent's work in a new tab after the current one. With ⌘
+   * (Ctrl) held, it stays here.
+   */
+  openSubagent: (
+    chatId: string,
+    agentId: string,
+    event?: { metaKey: boolean; ctrlKey: boolean }
+  ) => void
+  /**
    * For a link to a chat: ⌘-click (Ctrl-click) opens it in a new tab and
    * stays here; a plain click goes on to show it in the current tab.
    */
@@ -54,8 +70,15 @@ export function useTabActions(): TabActions {
 
   const goTo = useCallback(
     (id: string) => {
+      const { chatId, agentId } = parseTab(id)
       if (id === useChatStore.getState().draftId) {
         return navigate({ to: "/new", search: (search) => search })
+      } else if (agentId !== undefined) {
+        return navigate({
+          to: "/agents/$chatId/$agentId",
+          params: { chatId, agentId },
+          search: (search) => search,
+        })
       } else {
         return navigate({
           to: "/chats/$chatId",
@@ -98,6 +121,19 @@ export function useTabActions(): TabActions {
     void goTo(id)
   }, [current, goTo])
 
+  const openSubagent = useCallback(
+    (
+      chatId: string,
+      agentId: string,
+      event?: { metaKey: boolean; ctrlKey: boolean }
+    ) => {
+      const id = subagentTab(chatId, agentId)
+      openTab(id, current)
+      if (!event || !hasModifier(event)) void goTo(id)
+    },
+    [current, goTo]
+  )
+
   const linkClick = useCallback(
     (id: string) => (event: MouseEvent) => {
       if (!hasModifier(event) || event.button !== 0) return
@@ -108,8 +144,16 @@ export function useTabActions(): TabActions {
   )
 
   return useMemo(
-    () => ({ current, goTo, close, openInBackground, reopen, linkClick }),
-    [current, goTo, close, openInBackground, reopen, linkClick]
+    () => ({
+      current,
+      goTo,
+      close,
+      openInBackground,
+      reopen,
+      openSubagent,
+      linkClick,
+    }),
+    [current, goTo, close, openInBackground, reopen, openSubagent, linkClick]
   )
 }
 

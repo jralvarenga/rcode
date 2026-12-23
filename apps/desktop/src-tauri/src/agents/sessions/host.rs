@@ -299,7 +299,10 @@ impl Host {
             _ => {}
         }
         match &event {
-            Event::Text { .. } | Event::Thinking { .. } | Event::Tool { .. } => {
+            Event::Text { .. }
+            | Event::Thinking { .. }
+            | Event::SubagentText { .. }
+            | Event::Tool { .. } => {
                 self.resuming = false;
             }
             Event::TurnEnded { outcome, .. } => {

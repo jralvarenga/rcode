@@ -8,14 +8,16 @@ import {
   ContextMenuTrigger,
 } from "@repo/ui/components/context-menu"
 import { cn } from "@repo/ui/lib/utils"
-import { MessageCircle, SquarePen, X } from "lucide-react"
+import { Bot, MessageCircle, SquarePen, X } from "lucide-react"
 import { AnimatePresence, Reorder, useReducedMotion } from "motion/react"
 import { useEffect, useMemo, useRef } from "react"
 
 import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatStore } from "@/lib/chat/store"
+import { findSubagent, parseTab, subagentTitle } from "@/lib/chat/subagents"
 import { reorderTabs, useTabStore } from "@/lib/chat/tabs"
 import { modifierKey } from "@/lib/platform"
 import type { ListedChat } from "@/models/chat"
@@ -124,7 +126,9 @@ function ChatTab({
   actions: { goTo, close },
 }: TabProps) {
   const wasDragged = useRef(false)
-  const title = chat?.title ?? (isNewChat ? "New chat" : "Chat")
+  const subagent = useSubagentTab(id)
+  const title =
+    subagent?.title ?? chat?.title ?? (isNewChat ? "New chat" : "Chat")
 
   return (
     <Reorder.Item
@@ -173,7 +177,15 @@ function ChatTab({
             title={title}
             type="button"
           >
-            <TabIcon chat={chat} />
+            {subagent ? (
+              subagent.isRunning ? (
+                <WorkingRing className="size-3.5 shrink-0" />
+              ) : (
+                <Bot aria-hidden="true" className="size-3.5 shrink-0" />
+              )
+            ) : (
+              <TabIcon chat={chat} />
+            )}
             <span className="min-w-0 flex-1 truncate text-left">{title}</span>
           </button>
           <span className="absolute right-1 flex size-5 items-center justify-center">
@@ -234,4 +246,24 @@ function TabIcon({ chat }: { chat: ListedChat | undefined }) {
   }
   if (chat.activity || chat.status) return <ChatActivity chat={chat} />
   return <MessageCircle aria-hidden="true" className="size-3.5 shrink-0" />
+}
+
+/** For a subagent's tab: its name, and whether it still works. */
+function useSubagentTab(
+  id: string
+): { title: string; isRunning: boolean } | undefined {
+  const { chatId, agentId } = parseTab(id)
+  const title = useChatStore(({ chats }) => {
+    const chat = chats[chatId]
+    if (agentId === undefined || !chat) return undefined
+    const subagent = findSubagent(chat, agentId)
+    return subagent ? subagentTitle(subagent.part) : undefined
+  })
+  const isRunning = useChatStore(({ chats }) => {
+    const chat = chats[chatId]
+    if (agentId === undefined || !chat) return false
+    return findSubagent(chat, agentId)?.part.tool.status === "running"
+  })
+  if (agentId === undefined) return undefined
+  return { title: title ?? "Subagent", isRunning }
 }

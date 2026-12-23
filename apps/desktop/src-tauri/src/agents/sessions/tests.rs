@@ -227,6 +227,65 @@ fn codex_ignores_other_threads_and_refuses_unknown_requests() {
     assert_eq!(sent[0]["error"]["code"], -32601);
 }
 
+#[test]
+fn codex_follows_a_subagent_in_its_own_thread() {
+    let mut codex = codex();
+    let spawn = |status: &str| {
+        json!({"type": "collabAgentToolCall", "id": "a", "tool": "spawnAgent", "status": status,
+            "prompt": "Find the bug\nLook in src", "model": "gpt-5.5", "senderThreadId": "t",
+            "receiverThreadIds": ["sub"], "agentsStates": {}})
+    };
+    receive(&mut codex, json!({"method": "item/started", "params": {"threadId": "t", "item": spawn("inProgress")}}));
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/completed", "params": {"threadId": "t", "item": spawn("completed")}}),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    // Spawning it is done, but it still works.
+    assert_eq!((tool.kind, tool.status), (ToolKind::Agent, ToolStatus::Running));
+    assert_eq!(tool.subject, "Find the bug");
+    assert_eq!(tool.prompt.as_deref(), Some("Find the bug\nLook in src"));
+    let read = json!({"type": "commandExecution", "id": "c", "command": "cat a.rs", "status": "inProgress"});
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/started", "params": {"threadId": "sub", "item": read}}),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(tool.parent_id.as_deref(), Some("a"));
+    let message = json!({"type": "agentMessage", "id": "m", "text": "Found it"});
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/completed", "params": {"threadId": "sub", "item": message}}),
+    );
+    assert_eq!(
+        events,
+        [Event::SubagentText {
+            id: "m".into(),
+            parent_id: "a".into(),
+            text: "Found it".into(),
+        }]
+    );
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "turn/completed", "params": {"threadId": "sub", "turn": {"status": "completed"}}}),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.id.as_str(), tool.status), ("a", ToolStatus::Done));
+    let wait = json!({"type": "collabAgentToolCall", "id": "w", "tool": "wait", "status": "inProgress",
+        "senderThreadId": "t", "receiverThreadIds": ["sub"], "agentsStates": {}});
+    let (_, events) = receive(&mut codex, json!({"method": "item/started", "params": {"threadId": "t", "item": wait}}));
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.kind, tool.subject.as_str()), (ToolKind::Other, "Waiting for 1 agent"));
+}
+
 fn claude() -> claude::Claude {
     let mut claude = claude::Claude::new(vec!["/w".into(), "/x".into()], Settings::default(), None);
     step(|out| claude.open(out));
@@ -312,6 +371,55 @@ fn claude_shows_what_an_unknown_tool_is_given() {
     };
     assert!(request.subject.starts_with("db · run_sql\n"));
     assert!(request.subject.contains("drop table users"));
+}
+
+#[test]
+fn claude_shows_what_a_subagent_does_inside_its_call() {
+    let mut claude = claude();
+    let call = |background: bool| {
+        json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m1", "content": [
+            {"type": "tool_use", "id": "a", "name": "Agent", "input": {
+                "description": "Find the bug", "prompt": "Look in src", "subagent_type": "Explore",
+                "run_in_background": background,
+            }},
+        ]}})
+    };
+    let (_, events) = receive(&mut claude, call(false));
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(tool.kind, ToolKind::Agent);
+    assert_eq!(tool.subject, "Find the bug");
+    assert_eq!(tool.prompt.as_deref(), Some("Look in src"));
+    assert_eq!(tool.agent.as_deref(), Some("Explore"));
+    let said = json!({"type": "assistant", "parent_tool_use_id": "a", "message": {"id": "m2", "content": [
+        {"type": "text", "text": "Reading src"},
+    ]}});
+    let (_, events) = receive(&mut claude, said);
+    assert!(
+        matches!(&events[..], [Event::SubagentText { parent_id, text, .. }] if parent_id == "a" && text == "Reading src"),
+        "{events:?}"
+    );
+    // One in the background goes on after its call returns.
+    receive(&mut claude, json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m3", "content": [
+        {"type": "tool_use", "id": "b", "name": "Agent", "input": {"description": "Later", "prompt": "p", "run_in_background": true}},
+    ]}}));
+    let returned = json!({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "b", "content": "Started"},
+    ]}});
+    let (_, events) = receive(&mut claude, returned);
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(tool.status, ToolStatus::Running);
+    let (_, events) = receive(
+        &mut claude,
+        json!({"type": "system", "subtype": "task_notification", "tool_use_id": "b", "status": "completed", "summary": "Done it"}),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.status, tool.output.as_deref()), (ToolStatus::Done, Some("Done it")));
 }
 
 #[test]
@@ -467,6 +575,53 @@ fn acp_starts_a_new_part_after_a_tool() {
     assert_eq!((tool.kind, tool.status), (ToolKind::Edit, ToolStatus::Done));
     assert_eq!(tool.diffs[0].lines, ["+17"]);
     assert_ne!(first, id(receive(&mut acp, text()).1));
+}
+
+#[test]
+fn acp_follows_a_subagent_in_its_own_session() {
+    let mut acp = acp(Flavor::Current, Access::Ask);
+    receive(
+        &mut acp,
+        update(json!({"sessionUpdate": "tool_call", "toolCallId": "a", "title": "Task: Find the bug", "kind": "other",
+            "status": "in_progress", "rawInput": {"_toolName": "task", "description": "Find the bug", "prompt": "Look in src", "subagentType": "explore"}})),
+    );
+    let (_, events) = receive(
+        &mut acp,
+        update(json!({"sessionUpdate": "subagent_spawned", "subagentSessionId": "child", "name": "explore",
+            "task": "Find the bug", "capabilities": {}, "_meta": {"cursor": {"toolCallId": "a", "agentId": "child"}}})),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.id.as_str(), tool.kind), ("a", ToolKind::Agent));
+    assert_eq!(tool.prompt.as_deref(), Some("Look in src"));
+    assert_eq!(tool.subject, "Find the bug");
+    let child = |update: Value| {
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child", "update": update}})
+    };
+    let chunk = |text: &str| child(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}));
+    receive(&mut acp, chunk("Found "));
+    let (_, events) = receive(&mut acp, chunk("it"));
+    assert!(
+        matches!(&events[..], [Event::SubagentText { parent_id, text, .. }] if parent_id == "a" && text == "Found it"),
+        "{events:?}"
+    );
+    let (_, events) = receive(
+        &mut acp,
+        child(json!({"sessionUpdate": "tool_call", "toolCallId": "r", "kind": "read", "status": "pending", "rawInput": {"path": "/w/a.rs"}})),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(tool.parent_id.as_deref(), Some("a"));
+    let (_, events) = receive(
+        &mut acp,
+        update(json!({"sessionUpdate": "subagent_state_update", "subagentSessionId": "child", "state": "completed"})),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.id.as_str(), tool.status), ("a", ToolStatus::Done));
 }
 
 #[test]

@@ -25,6 +25,13 @@ pub enum Event {
         id: String,
         delta: String,
     },
+    /// A whole message a subagent wrote, inside the `Agent` tool call
+    /// `parent_id`. A later one with the same id replaces it.
+    SubagentText {
+        id: String,
+        parent_id: String,
+        text: String,
+    },
     /// A tool call, whole. A later one with the same id replaces it.
     Tool {
         tool: Tool,
@@ -112,6 +119,10 @@ pub struct Tool {
     pub diffs: Vec<super::diff::FileDiff>,
     /// The subagent call this one belongs to.
     pub parent_id: Option<String>,
+    /// What a subagent was asked to do, for `Agent` calls.
+    pub prompt: Option<String>,
+    /// The kind of subagent, when the agent picked one.
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

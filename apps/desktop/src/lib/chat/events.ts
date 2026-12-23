@@ -51,6 +51,20 @@ function applyEvent(
           { type: event.type, id: event.id, text: event.delta, startedAt: now },
         ]
       })
+    case "subagentText":
+      // A subagent works beside the reply, so the reply's own part goes on.
+      return updateParts(chat, (parts) => {
+        const index = findPart(parts, "subagentText", event.id)
+        const part = parts[index]
+        if (part?.type === "subagentText") {
+          return replace(parts, index, { ...part, text: event.text })
+        }
+        const { id, parentId, text } = event
+        return [
+          ...parts,
+          { type: "subagentText", id, parentId, text, startedAt: now },
+        ]
+      })
     case "tool":
       return updateParts(chat, (parts) => {
         const { tool } = event

@@ -9,6 +9,7 @@ import { ReplyActions } from "@/components/chat/reply/reply-actions"
 import { ReplyChanges } from "@/components/chat/reply/reply-changes"
 import { ReplySources } from "@/components/chat/reply/reply-sources"
 import { ReplyText } from "@/components/chat/reply/reply-text"
+import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
 import { TurnOutcome } from "@/components/chat/reply/turn-outcome"
 import { type ReplyBlock, toBlocks, waitBlock } from "@/lib/chat/activity"
 import type { ChatTurn } from "@/models/chat"
@@ -46,7 +47,11 @@ export const ChatReply = memo(function ChatReply({
     const blocks = toBlocks(turn.parts)
     const type = blocks.at(-1)?.type
     // Before the first sign of life, and after a plan or a notice.
-    const isWaiting = isRunning && type !== "activity" && type !== "text"
+    const isWaiting =
+      isRunning &&
+      type !== "activity" &&
+      type !== "text" &&
+      type !== "subagents"
     if (!isWaiting) return blocks
     return [...blocks, waitBlock(turn.parts, blocks, turn.startedAt)]
   }, [turn, isRunning])
@@ -68,6 +73,8 @@ export const ChatReply = memo(function ChatReply({
             startedAt={block.startedAt}
           />
         )
+      case "subagents":
+        return <SubagentBranch allParts={turn.parts} parts={block.parts} />
       case "plan":
         return (
           <PlanBlock

@@ -51,6 +51,15 @@ pub struct Acp {
     /// Every file each call named.
     paths: HashMap<String, Vec<String>>,
     requests: HashMap<String, Value>,
+    /// Subagents in sessions of their own, by session: the call that started
+    /// each, and the message it is writing.
+    subagents: HashMap<String, Subagent>,
+    subagent_texts: u64,
+}
+
+struct Subagent {
+    tool: Tool,
+    message: Option<(String, String)>,
 }
 
 /// How a CLI is given more folders than the one it starts in.
@@ -125,6 +134,8 @@ impl Acp {
             inputs: HashMap::new(),
             paths: HashMap::new(),
             requests: HashMap::new(),
+            subagents: HashMap::new(),
+            subagent_texts: 0,
         }
     }
 
@@ -249,6 +260,84 @@ impl Acp {
         }
     }
 
+    /// A subagent started in a session of its own, or changed state.
+    fn spawned(&mut self, update: &Value, out: &mut Output) {
+        let Some(session) = string(update, "subagentSessionId") else {
+            return;
+        };
+        let call = string(&update["_meta"]["cursor"], "toolCallId")
+            .or_else(|| string(update, "toolCallId"));
+        let subagent = self.subagents.entry(session.clone()).or_insert_with(|| {
+            // The call that started it, when it was reported.
+            let tool = call
+                .as_ref()
+                .and_then(|id| self.tools.get(id))
+                .cloned()
+                .unwrap_or_else(|| Tool {
+                    id: call.clone().unwrap_or_else(|| session.clone()),
+                    ..Tool::default()
+                });
+            Subagent {
+                tool,
+                message: None,
+            }
+        });
+        let tool = &mut subagent.tool;
+        tool.kind = ToolKind::Agent;
+        if let Some(task) = string(update, "task").filter(|_| tool.subject.is_empty()) {
+            tool.subject = task;
+        }
+        if tool.agent.is_none() {
+            tool.agent = string(update, "name").filter(|name| name != "general-purpose");
+        }
+        tool.status = match update["state"].as_str() {
+            Some("completed") => ToolStatus::Done,
+            Some("failed" | "cancelled" | "disconnected") => ToolStatus::Failed,
+            _ => ToolStatus::Running,
+        };
+        let tool = tool.clone();
+        self.tools.insert(tool.id.clone(), tool.clone());
+        out.emit(Event::Tool { tool });
+    }
+
+    /// What a subagent's own session reported, shown inside its call.
+    fn subagent(&mut self, session: &str, update: &Value, out: &mut Output) {
+        let Some(subagent) = self.subagents.get_mut(session) else {
+            return;
+        };
+        let parent_id = subagent.tool.id.clone();
+        match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") => {
+                let delta = string(&update["content"], "text").unwrap_or_default();
+                let (id, text) = subagent.message.get_or_insert_with(|| {
+                    self.subagent_texts += 1;
+                    (format!("s{}", self.subagent_texts), String::new())
+                });
+                text.push_str(&delta);
+                out.emit(Event::SubagentText {
+                    id: id.clone(),
+                    parent_id,
+                    text: text.clone(),
+                });
+            }
+            Some("tool_call" | "tool_call_update") => {
+                subagent.message = None;
+                let Some(id) = string(update, "toolCallId") else {
+                    return;
+                };
+                let tool = self.tools.entry(id.clone()).or_insert_with(|| Tool {
+                    id,
+                    parent_id: Some(parent_id),
+                    ..Tool::default()
+                });
+                merge(tool, update);
+                out.emit(Event::Tool { tool: tool.clone() });
+            }
+            Some("subagent_spawned" | "subagent_state_update") => self.spawned(update, out),
+            _ => subagent.message = None,
+        }
+    }
+
     fn part(&mut self, kind: char) -> String {
         if self.part.0 != kind {
             self.part = (kind, self.part.1 + 1);
@@ -283,6 +372,7 @@ impl Acp {
                 merge(tool, update);
                 out.emit(Event::Tool { tool: tool.clone() });
             }
+            Some("subagent_spawned" | "subagent_state_update") => self.spawned(update, out),
             Some("plan") => {
                 let entries = update["entries"].as_array().map_or(&[][..], Vec::as_slice);
                 out.emit(Event::Plan {
@@ -488,7 +578,7 @@ impl Adapter for Acp {
         out.send(json!({
             "jsonrpc": "2.0", "id": INITIALIZE, "method": "initialize", "params": {
                 "protocolVersion": 1,
-                "clientCapabilities": {},
+                "clientCapabilities": {"_meta": {"subagents": true}},
                 "clientInfo": {"name": "rcode", "version": env!("CARGO_PKG_VERSION")},
             },
         }));
@@ -499,7 +589,13 @@ impl Adapter for Acp {
             (Some(_), Some(_)) => self.ask(message, out),
             // Loading a session replays it. The UI already has it.
             (Some("session/update"), None) if self.prompt.is_some() => {
-                self.update(&message["params"]["update"], out);
+                let params = &message["params"];
+                match params["sessionId"].as_str() {
+                    Some(session) if self.subagents.contains_key(session) => {
+                        self.subagent(session, &params["update"], out);
+                    }
+                    _ => self.update(&params["update"], out),
+                }
             }
             (None, Some(id)) => self.response(id.as_u64().unwrap_or_default(), message, out),
             _ => {}
@@ -556,6 +652,21 @@ impl Adapter for Acp {
     }
 }
 
+/// Whether a call starts a subagent. ACP has no kind for it, so each CLI's
+/// own name for the tool tells.
+fn is_subagent_call(input: &Value, update: &Value) -> bool {
+    let named = |name: &str| {
+        matches!(
+            name.to_ascii_lowercase().as_str(),
+            "task" | "agent" | "spawn_subagent" | "delegate" | "delegate_to_agent"
+        )
+    };
+    input["_toolName"].as_str().is_some_and(named)
+        || input["subagent_type"].is_string()
+        || input["subagentType"].is_string()
+        || string(update, "title").is_some_and(|title| title.starts_with("Task: "))
+}
+
 /// Adds what an update says to what is already known about a tool call.
 fn merge(tool: &mut Tool, update: &Value) {
     if let Some(kind) = update["kind"].as_str() {
@@ -569,13 +680,24 @@ fn merge(tool: &mut Tool, update: &Value) {
             _ => ToolKind::Other,
         };
     }
+    let input = &update["rawInput"];
+    if is_subagent_call(input, update) {
+        tool.kind = ToolKind::Agent;
+        tool.prompt = string(input, "prompt").or(tool.prompt.take());
+        let agent = string(input, "subagentType").or_else(|| string(input, "subagent_type"));
+        if let Some(agent) = agent.filter(|agent| agent != "general-purpose") {
+            tool.agent = Some(agent);
+        }
+        if let Some(task) = string(input, "description") {
+            tool.subject = task;
+        }
+    }
     tool.status = match update["status"].as_str() {
         Some("completed") => ToolStatus::Done,
         Some("failed") => ToolStatus::Failed,
         Some(_) => ToolStatus::Running,
         None => tool.status,
     };
-    let input = &update["rawInput"];
     let known = ["command", "path", "pattern", "query", "url"];
     let subject = known
         .iter()
@@ -606,6 +728,7 @@ fn merge(tool: &mut Tool, update: &Value) {
         };
     } else if let Some(subject) = subject
         && !is_named
+        && tool.kind != ToolKind::Agent
     {
         tool.subject = subject;
     } else if tool.subject.is_empty()
