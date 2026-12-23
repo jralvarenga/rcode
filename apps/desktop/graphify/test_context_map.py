@@ -1,16 +1,16 @@
-from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
-from tempfile import TemporaryDirectory
 import unittest
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import context_map
 
 
 class ContextMapTest(unittest.TestCase):
-    def test_saved_requests_and_work_are_scoped_and_linked(self):
+    def test_change_areas_and_pull_requests_form_a_graph_without_code_nodes(self):
         with TemporaryDirectory() as temporary:
             base = Path(temporary)
             data = base / "data"
@@ -52,11 +52,18 @@ class ContextMapTest(unittest.TestCase):
                     "status": "completed",
                     "parts": [{"type": "text", "text": "Added a command."}],
                     "changes": [{"path": "module.py"}],
+                    "record": {
+                        "kind": "feature",
+                        "area": "Exports",
+                        "title": "Add export",
+                        "summary": "Added a command for exports. It makes data portable.",
+                    },
                 }
                 db.execute(
                     "INSERT INTO turns VALUES ('chat', 0, ?)", (json.dumps(turn),)
                 )
                 turn["prompt"]["text"] = "token = short-private-value"
+                turn.pop("record")
                 db.execute(
                     "INSERT INTO turns VALUES ('other', 0, ?)", (json.dumps(turn),)
                 )
@@ -70,18 +77,19 @@ class ContextMapTest(unittest.TestCase):
             self.assertEqual(context_map.run(data), 0)
             output = data / "context"
             project, other = json.loads((output / "index.json").read_text())
+            self.assertEqual((project["changes"], project["pullRequests"]), (1, 1))
+            self.assertEqual((other["changes"], other["pullRequests"]), (1, 0))
             self.assertEqual(
-                (project["requests"], project["work"], project["pullRequests"]),
-                (1, 1, 1),
+                other["pendingSummaries"], [{"chatId": "other", "turnId": "turn"}]
             )
-            self.assertEqual((other["requests"], other["pullRequests"]), (1, 0))
             graph = json.loads((output / project["id"] / "graph.json").read_text())
             self.assertEqual(
-                sum(node["label"] == "feature()" for node in graph["nodes"]), 2
+                {node["kind"] for node in graph["nodes"]}, {"feature", "pull_request"}
             )
-            self.assertFalse(
-                any("skip.py" in node.get("source_file", "") for node in graph["nodes"])
+            self.assertEqual(
+                {node["community_name"] for node in graph["nodes"]}, {"Exports"}
             )
+            self.assertNotIn("module.py", json.dumps(graph))
             nodes = {node["id"] for node in graph["nodes"]}
             self.assertTrue(
                 all(
@@ -90,7 +98,7 @@ class ContextMapTest(unittest.TestCase):
                 )
             )
             relations = {link["relation"] for link in graph["links"]}
-            self.assertTrue({"resulted_in", "linked_in_chat", "changed"} <= relations)
+            self.assertEqual(relations, {"pull_request"})
             self.assertNotIn(
                 "short-private-value",
                 "".join(
@@ -105,8 +113,8 @@ class ContextMapTest(unittest.TestCase):
             # record is part of the folder's shared history and still imports.
             remaining = list((output / project["id"] / "notes").glob("*.md"))
             self.assertEqual(len(remaining), 2)
-            self.assertFalse(
-                any("Added a command." in note.read_text() for note in remaining)
+            self.assertTrue(
+                any("Added a command" in note.read_text() for note in remaining)
             )
 
     def test_repository_backfill_resumes_and_keeps_cached_results_offline(self):

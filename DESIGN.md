@@ -46,6 +46,7 @@ All colors are semantic tokens defined as `oklch` CSS variables in `globals.css`
 | `question`                                            | `oklch(0.53 0.2 278)`                                   | `oklch(0.62 0.17 278)`                                               | A chat that waits for an answer            |
 | `watching`                                            | `oklch(0.56 0.1 200)`                                   | `oklch(0.76 0.11 200)`                                               | A watch that will wake an agent            |
 | `context-1`…`context-4`                               | blue, orange, green, amber                              | lighter versions of the same                                         | Parts of the context bar                   |
+| `graph-1`…`graph-10`                                  | ten soft hues, `oklch` 0.62 / chroma 0.1                | the same hues, `oklch` 0.76 / chroma 0.09                            | Knowledge graph communities                |
 | `sidebar` (browser fallback)                          | `oklch(0.965 0 0)`                                      | `oklch(0.205 0 0)`                                                   | Window surface behind the sidebar          |
 | `sidebar` (macOS Tauri, `[data-tauri]`)               | `oklch(1 0 0 / 18%)`                                    | `oklch(0.145 0 0 / 25%)`                                             | Tint over the native vibrancy              |
 | `sidebar-accent`                                      | `oklch(0.145 0 0 / 7%)`                                 | `oklch(1 0 0 / 9%)`                                                  | Frosted active pill (hover at 60% of it)   |
@@ -184,6 +185,19 @@ Installed today:
 - **Stopped:** a **Resume work** pill with a play icon sits above the composer. It sends a continuation using the selected model, reasoning effort, and access settings, and keeps the unsent draft in place.
 - **Code and tables** have one hairline frame. Diffs use `success` and `destructive` tints with `+` and `−` signs.
 - **Sidebar:** the work in a chat shows left of its title, and its pull request and unread dot on the right (see [Sidebar](#sidebar)).
+
+## Knowledge
+
+[Docs](apps/desktop/src/routes/docs.tsx) is one project's knowledge graph over the whole page, in the spirit of Obsidian's graph view: the map is the page, and everything else stays out of its way.
+
+- **Header:** an `h-14` row like the Pull requests list: "Knowledge" in `text-lg font-medium`, a muted slash, then the project as a ghost `text-lg` button that opens a radio menu of the maps. At the far end, from a 900px container, the change and pull request counts (mono figures in `foreground`), then Show files and Build again as muted icon buttons.
+- **Summaries:** when a map has past requests awaiting summaries, a row under the header gives their count and a Summarize button. While running it shows progress and Stop.
+- **Canvas** ([graph-canvas.tsx](apps/desktop/src/components/context/graph-canvas.tsx)) runs edge to edge under a hairline, on the page's own `background`: no card, frame or grid. It fades in once the layout is ready. Zoom in, out and fit sit bottom left in a translucent `bg-popover/70` pill.
+- **Color:** each product area takes a `graph-*` token, soft enough that 10 of them sit together calmly. Links are `foreground` hairlines; links inside a community at 14%, and links across communities thinner the more there are, so a dense map never turns to fog. Only what is focused gets color on its links.
+- **Clusters** ([layout.worker.ts](apps/desktop/src/lib/context/layout.worker.ts)) hold together through their own links and barely pull on other clusters. A large map's overview keeps each community's share of its best-connected nodes, taken outward from its hubs, so clusters keep their shape.
+- **Names:** zoomed out, the 12 largest clusters are named at their centers (13px medium with a `background` halo), and those names fade into node names (12px, `muted-foreground`) as you zoom past 1.8×. Dots shrink when the map has to fit small.
+- **Focus:** pointing at or selecting a node colors its links, names its neighbours and fades the rest to 16%. The selected node gets a ring in its own color, with a `background` gap. Pointing at a community in the legend does the same for that community.
+- **Panel:** a 288px column (256 and 224 in narrower containers) behind a hairline, no fill. A borderless `bg-muted/60` search on top; under it the communities as `h-8` rows (dot, name, mono count) that toggle with a click, ⌥-click to show one alone, and a hollow dot for a hidden one. Search matches change titles, product areas and summaries. A node opens its details in place with a kind icon and community in muted `text-xs`, its title in `text-lg font-medium`, its note as `look="document"` Markdown, then its connections as rows with the relation at the end. The footer says how many nodes and links show, "of" the total when the overview leaves some out.
 
 ## Project dialog
 

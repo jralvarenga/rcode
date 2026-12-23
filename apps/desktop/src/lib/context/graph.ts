@@ -1,5 +1,9 @@
 import { z } from "zod"
 
+import { changeKinds } from "@/models/change-record"
+
+const nodeKinds = z.enum([...changeKinds, "pull_request"])
+
 export const contextGraphSchema = z.object({
   nodes: z.array(
     z.object({
@@ -7,10 +11,8 @@ export const contextGraphSchema = z.object({
       label: z.string().nullish(),
       community: z.number().nullish(),
       community_name: z.string().nullish(),
-      file_type: z.string().nullish(),
       kind: z.string().nullish(),
-      source_file: z.string().nullish(),
-      source_location: z.string().nullish(),
+      summary: z.string().nullish(),
     })
   ),
   links: z.array(
@@ -30,9 +32,9 @@ export type GraphNode = {
   id: string
   label: string
   community: number
-  kind: string
-  path?: string
-  location?: string
+  kind: z.infer<typeof nodeKinds>
+  area: string
+  summary: string
   degree: number
 }
 
@@ -43,13 +45,15 @@ export function knowledgeGraph(input: SourceGraph) {
   const byId = new Map<string, GraphNode>()
   const communities = new Map<number, { name?: string; nodes: GraphNode[] }>()
   for (const row of input.nodes) {
-    const node = {
+    const kind = nodeKinds.safeParse(row.kind)
+    if (!kind.success || !row.label) continue
+    const node: GraphNode = {
       id: row.id,
-      label: row.label || row.source_file?.split(/[/\\]/).at(-1) || row.id,
+      label: row.label,
       community: row.community ?? -1,
-      kind: row.kind ?? row.file_type ?? "unknown",
-      path: row.source_file ?? undefined,
-      location: row.source_location ?? undefined,
+      kind: kind.data,
+      area: row.community_name ?? "General",
+      summary: row.summary ?? "",
       degree: 0,
     }
     byId.set(node.id, node)
@@ -80,14 +84,9 @@ export function knowledgeGraph(input: SourceGraph) {
 
   const ordered = [...communities].map(([id, group]) => {
     group.nodes.sort(byImportance)
-    const anchor = group.nodes.find((node) => node.kind === "code")
     return {
       id,
-      name:
-        group.name ??
-        (id === -1
-          ? "Ungrouped"
-          : ((anchor ?? group.nodes[0])?.label ?? `Community ${id}`)),
+      name: group.name ?? "General",
       nodes: group.nodes,
     }
   })
@@ -120,19 +119,25 @@ export function visibleGraph(
   if (eligible <= MAX_VISIBLE_NODES) {
     for (const group of groups) nodes.push(...group.nodes)
   } else {
-    // Reserve room across communities, then allocate the rest by connectivity.
-    const perGroup = Math.max(
-      1,
-      Math.min(12, Math.floor(MAX_VISIBLE_NODES / groups.length))
-    )
-    const others: GraphNode[] = []
+    // Each community keeps a share of the room in proportion to its size,
+    // filled outward from its best-connected nodes, so the overview still
+    // shows how its nodes link up instead of scattered hubs.
+    const share = MAX_VISIBLE_NODES / eligible
+    const taken = new Set<string>()
     for (const group of groups) {
-      if (nodes.length < MAX_VISIBLE_NODES)
-        nodes.push(...group.nodes.slice(0, perGroup))
-      others.push(...group.nodes.slice(perGroup))
+      const room = Math.max(1, Math.floor(group.nodes.length * share))
+      for (const node of neighborhood(graph, group.nodes, room)) {
+        taken.add(node.id)
+        nodes.push(node)
+      }
     }
-    others.sort(byImportance)
-    nodes.push(...others.slice(0, MAX_VISIBLE_NODES - nodes.length))
+    const others = groups
+      .flatMap((group) => group.nodes)
+      .filter(({ id }) => !taken.has(id))
+      .sort(byImportance)
+    nodes.push(
+      ...others.slice(0, Math.max(0, MAX_VISIBLE_NODES - nodes.length))
+    )
   }
 
   const ids = new Set(nodes.map(({ id }) => id))
@@ -154,18 +159,48 @@ export function visibleGraph(
   return { nodes, links, limited: nodes.length < eligible || omittedLinks > 0 }
 }
 
+/** Up to `room` nodes of one community, breadth first from its hubs. */
+function neighborhood(
+  graph: KnowledgeGraph,
+  members: GraphNode[],
+  room: number
+) {
+  const community = members[0]?.community
+  const picked: GraphNode[] = []
+  const seen = new Set<string>()
+  for (const seed of members) {
+    if (picked.length >= room) break
+    if (seen.has(seed.id)) continue
+    seen.add(seed.id)
+    const queue = [seed]
+    while (queue.length && picked.length < room) {
+      const node = queue.shift() as GraphNode
+      picked.push(node)
+      const next: GraphNode[] = []
+      for (const link of graph.connected.get(node.id) ?? []) {
+        const other = graph.byId.get(
+          link.source === node.id ? link.target : link.source
+        )
+        if (other && other.community === community && !seen.has(other.id)) {
+          seen.add(other.id)
+          next.push(other)
+        }
+      }
+      queue.push(...next.sort(byImportance))
+    }
+  }
+  return picked
+}
+
 export function findNodes(graph: KnowledgeGraph, query: string) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   const matches = [...graph.byId.values()].flatMap((node) => {
     const label = node.label.toLowerCase()
-    const path = node.path?.toLowerCase()
     if (words.every((word) => label.includes(word)))
       return [{ node, rank: label === words.join(" ") ? 0 : 1 }]
-    if (
-      path &&
-      words.every((word) => label.includes(word) || path.includes(word))
-    )
+    const searchable = [label, node.area, node.summary].join(" ").toLowerCase()
+    if (words.every((word) => searchable.includes(word)))
       return [{ node, rank: 2 }]
     return []
   })
@@ -175,24 +210,11 @@ export function findNodes(graph: KnowledgeGraph, query: string) {
     .map(({ node }) => node)
 }
 
-export function nodeKind(node: GraphNode) {
-  switch (node.kind) {
-    case "pull_request":
-      return "Pull request"
-    case "request":
-      return "Request"
-    case "work":
-      return "Work summary"
-    case "code":
-      return "Code"
-    case "folder":
-      return "Folder"
-    case "repository":
-      return "Repository"
-    default:
-      return "Document"
-  }
+/** Returns the display label for a change or pull request. */
+export function nodeKind(node: GraphNode): string {
+  return node.kind === "pull_request"
+    ? "Pull request"
+    : node.kind[0]?.toUpperCase() + node.kind.slice(1)
 }
 
-export const communityColor = (index: number) =>
-  `--knowledge-color-${(index % 10) + 1}`
+export const communityColor = (index: number) => `--graph-${(index % 10) + 1}`

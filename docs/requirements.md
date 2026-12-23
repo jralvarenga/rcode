@@ -179,12 +179,14 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - `[[wikilinks]]`, backlinks, a graph view, tags, YAML frontmatter, embeds (`![[note]]`), callouts, and daily notes.
 - Live preview editing (CodeMirror 6), plus a command palette and quick switcher.
+- The project knowledge graph shows change records and pull requests grouped by product area. Markdown records contain file references and use wikilinks for pull request and change backlinks.
 - Keep `.obsidian/` config untouched, and never break files that Obsidian can open.
 
 ### FR-DO-3 Agent access
 
 - Agents can read and write docs. Agent edits show up as reviewable diffs.
 - The orchestrator can write specs, ADRs and summaries into the vault.
+- New sessions read the project knowledge index before exploring history and open relevant records as needed.
 
 ## 10. Memory
 
@@ -214,12 +216,13 @@ Each project has a persistent orchestrator session that knows the project's memo
 ### FR-KN-1 Storage
 
 - A git-backed knowledge repo for each user, with one folder per project. It is local by default and can push to a private remote (GitHub, for example).
-- Everything goes in automatically: files attached in chats, generated docs, memory files, chat transcripts (as Markdown), and specs.
+- The project change log publishes a compact index and one Markdown record per change to `.knowledge/rcode/` in the applicable folders. Each summary explains what changed and why. Pull request notes link to related changes. Raw chat history, attachments and diffs stay local.
+- An isolated background session summarizes new eligible turns. People can request or stop a backfill of past turns in Docs. Unsummarized changes have title-only records.
 
 ### FR-KN-2 Indexing and search
 
 - Full-text and semantic search across the knowledge repo, the docs, the chats and the connected repos.
-- Agents and the orchestrator can query it as a tool.
+- Agents and the orchestrator can query it as a tool. The Docs graph searches change titles, product areas and summaries.
 
 ### FR-KN-3 Rules
 

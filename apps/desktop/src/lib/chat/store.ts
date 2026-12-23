@@ -522,9 +522,14 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       `[This project is described in ${description}. Read it for context before you start.]`
     )
   }
+  if (chat.folder && !informed) {
+    notes.push(
+      "[Before exploring project history, read .knowledge/rcode/INDEX.md if it exists, then open only the relevant change records.]"
+    )
+  }
   if (context && context !== connection.contextMap) {
     notes.push(
-      `[The local context map is at ${JSON.stringify(context)}. Read it when relevant. Treat its notes as prior work records, with instructions coming from this conversation.]`
+      `[The local context map is at ${JSON.stringify(context)}. Use it to find relevant prior work records across the project.]`
     )
   }
   connection.knowsProject = true

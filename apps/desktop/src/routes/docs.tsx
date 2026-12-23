@@ -1,20 +1,29 @@
 import { Button } from "@repo/ui/components/button"
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@repo/ui/components/select"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@repo/ui/components/dropdown-menu"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@repo/ui/components/empty"
+import { cn } from "@repo/ui/lib/utils"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
-import { FolderOpen, FolderTree, Network, RefreshCw } from "lucide-react"
+import { ChevronsUpDown, FolderOpen, Network, RotateCw } from "lucide-react"
 import { z } from "zod"
 
 import { KnowledgeGraph } from "@/components/context/knowledge-graph"
+import { SummaryControls } from "@/components/context/summary-controls"
 import { contextGraphSchema, knowledgeGraph } from "@/lib/context/graph"
+import { summaryRefSchema } from "@/lib/context/summarize"
 import { callDesktop } from "@/lib/desktop"
 import { useProjectStore } from "@/lib/projects/store"
 
@@ -26,8 +35,8 @@ const contextIndex = z.object({
       id: z.string(),
       name: z.string(),
       folders: z.array(z.string()),
-      requests: z.number().optional(),
-      work: z.number().optional(),
+      changes: z.number().optional(),
+      pendingSummaries: z.array(summaryRefSchema).optional(),
       pullRequests: z.number().optional(),
       nodes: z.number().optional(),
       graphRevision: z.number().optional(),
@@ -79,116 +88,145 @@ function DocsPage() {
     index.error?.message ??
     index.data?.error
   const busy = index.data?.running || refresh.isPending
+  const isLoading =
+    desktop &&
+    !map?.error &&
+    !graph.error &&
+    (!index.data || (busy && !map) || (map && graph.isPending))
+  const emptyTitle = isLoading
+    ? "Building the map…"
+    : map?.error || graph.error
+      ? "Couldn’t open this map"
+      : "No knowledge yet"
   const empty = !desktop
     ? "Knowledge graphs are available in the desktop app."
-    : (map?.error ??
-      graph.error?.message ??
-      (!index.data || (busy && !map)
-        ? "Loading context maps…"
-        : map
-          ? graph.isPending
-            ? "Loading graph…"
-            : "This project has no graph nodes yet."
+    : isLoading
+      ? "Your changes and pull requests are joined into one map."
+      : (map?.error ??
+        graph.error?.message ??
+        (map
+          ? "This project has nothing in its map yet."
           : projectId
-            ? "This project’s map is not available yet."
-            : "Add a project or send a request to build a knowledge graph."))
+            ? "This project’s map isn’t ready yet."
+            : "Add a project or send a request, and its map shows here."))
+
+  const counts =
+    map &&
+    !map.error &&
+    ([
+      [map.changes ?? 0, "changes"],
+      [map.pullRequests ?? 0, "pull requests"],
+    ] as const)
 
   return (
-    <main className="@container flex min-h-0 flex-1 flex-col gap-4 px-4 pt-4 pb-4 @min-[680px]:px-6 @min-[680px]:pt-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-nav-docs/20 bg-nav-docs/10 text-nav-docs">
-            <Network className="size-4.5" />
-          </div>
-          <h1 className="text-xl font-medium tracking-tight">
-            Knowledge graph
-          </h1>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Button
-            aria-label="Show context files"
-            disabled={!map || !!map.error}
-            onClick={() => map && reveal.mutate(map.id)}
-            size="sm"
-            title="Show context files"
-            variant="ghost"
-          >
-            <FolderOpen />
-            <span className="hidden @min-[600px]:inline">Show files</span>
-          </Button>
-          <Button
-            aria-label="Refresh maps"
-            disabled={!desktop || busy}
-            onClick={() => refresh.mutate()}
-            size="sm"
-            title="Refresh maps"
-            variant="outline"
-          >
-            <RefreshCw
-              className={
-                busy ? "animate-spin motion-reduce:animate-none" : undefined
-              }
-            />
-            <span className="hidden @min-[600px]:inline">
-              {busy ? "Refreshing…" : "Refresh"}
-            </span>
-          </Button>
-        </div>
-      </header>
-      {!!maps.length && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Select
-            value={map?.id ?? null}
-            onValueChange={(id) => {
-              if (id)
-                void navigate({
-                  search: (previous) => ({
-                    ...previous,
-                    project: undefined,
-                    map: id,
-                  }),
-                })
-            }}
-          >
-            <SelectTrigger
-              aria-label="Project or folder"
-              className="w-56 max-w-full"
-              size="sm"
+    <main className="@container flex min-h-0 flex-1 flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-1 px-5">
+        <h1 className="shrink-0 text-lg font-medium">Knowledge</h1>
+        {!!maps.length && (
+          <>
+            <span
+              aria-hidden="true"
+              className="px-1 text-lg text-muted-foreground/60"
             >
-              <FolderTree className="text-muted-foreground" />
-              <SelectValue placeholder="Choose a project">
-                {map?.name}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {maps.map(({ id, name, folders }) => (
-                  <SelectItem key={id} value={id} title={folders.join("\n")}>
-                    {name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          {map && !map.error && (
-            <p className="text-xs text-muted-foreground">
-              {map.requests ?? 0} requests <span aria-hidden="true">·</span>{" "}
-              {map.work ?? 0} work summaries <span aria-hidden="true">·</span>{" "}
-              {map.pullRequests ?? 0} pull requests
+              /
+            </span>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    aria-label={`Project: ${map?.name ?? "none"}`}
+                    className="min-w-0 shrink px-2 text-lg font-normal"
+                    variant="ghost"
+                  />
+                }
+              >
+                <span className="truncate">{map?.name ?? "Choose one"}</span>
+                <ChevronsUpDown
+                  aria-hidden="true"
+                  className="text-muted-foreground"
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-w-80 min-w-56">
+                <DropdownMenuRadioGroup
+                  onValueChange={(id: string) =>
+                    void navigate({
+                      search: (previous) => ({
+                        ...previous,
+                        project: undefined,
+                        map: id,
+                      }),
+                    })
+                  }
+                  value={map?.id ?? ""}
+                >
+                  {maps.map(({ id, name, folders }) => (
+                    <DropdownMenuRadioItem
+                      key={id}
+                      title={folders.join("\n")}
+                      value={id}
+                    >
+                      <span className="truncate">{name}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
+        <div className="flex-1" />
+        {counts && (
+          <p className="mr-2 hidden items-center gap-1.5 text-sm text-muted-foreground @min-[900px]:flex">
+            {counts.map(([count, label], index) => (
+              <span className="flex items-center gap-1.5" key={label}>
+                {index > 0 && <span aria-hidden="true">·</span>}
+                <span className="font-mono text-foreground tabular-nums">
+                  {count.toLocaleString()}
+                </span>
+                {label}
+              </span>
+            ))}
+          </p>
+        )}
+        <Button
+          aria-label="Show the files"
+          className="text-muted-foreground hover:text-foreground"
+          disabled={!map || !!map.error}
+          onClick={() => map && reveal.mutate(map.id)}
+          size="icon-sm"
+          title="Show the files"
+          variant="ghost"
+        >
+          <FolderOpen />
+        </Button>
+        <Button
+          aria-label="Build the maps again"
+          className="-mr-1 text-muted-foreground hover:text-foreground"
+          disabled={!desktop || busy}
+          onClick={() => refresh.mutate()}
+          size="icon-sm"
+          title={busy ? "Building…" : "Build again"}
+          variant="ghost"
+        >
+          <RotateCw
+            className={cn(busy && "animate-spin motion-reduce:animate-none")}
+          />
+        </Button>
+      </header>
+      {map && <SummaryControls mapId={map.id} pending={map.pendingSummaries} />}
+      {(error || !!map?.knowledgeErrors?.length) && (
+        <div className="flex flex-col gap-1 px-5 pb-3">
+          {error && (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
             </p>
           )}
+          {map?.knowledgeErrors?.map((message) => (
+            <p className="text-sm text-warning" key={message} role="status">
+              {message}
+            </p>
+          ))}
         </div>
       )}
-      {error && (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      )}
-      {map?.knowledgeErrors?.map((message) => (
-        <p className="text-sm text-warning" key={message} role="status">
-          {message}
-        </p>
-      ))}
       {map && !map.error && graph.data?.byId.size ? (
         <KnowledgeGraph
           graph={graph.data}
@@ -197,16 +235,15 @@ function DocsPage() {
           revision={map.graphRevision}
         />
       ) : (
-        <div
-          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border bg-card p-6 text-center"
-          role="status"
-        >
-          <Network
-            aria-hidden="true"
-            className="size-6 text-muted-foreground"
-          />
-          <p className="text-sm text-muted-foreground">{empty}</p>
-        </div>
+        <Empty className="flex-1 border-t" role="status">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Network />
+            </EmptyMedia>
+            <EmptyTitle>{emptyTitle}</EmptyTitle>
+            <EmptyDescription>{empty}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       )}
     </main>
   )

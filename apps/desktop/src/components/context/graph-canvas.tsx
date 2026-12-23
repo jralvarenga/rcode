@@ -1,4 +1,5 @@
 import { Button } from "@repo/ui/components/button"
+import { cn } from "@repo/ui/lib/utils"
 import { Focus, LoaderCircle, Minus, Plus } from "lucide-react"
 import {
   type KeyboardEvent,
@@ -16,7 +17,6 @@ import {
   type GraphNode,
 } from "@/lib/context/graph"
 import type { GraphPosition, LayoutRequest } from "@/lib/context/layout.worker"
-import "./knowledge.css"
 
 type Point = { x: number; y: number }
 type Size = { width: number; height: number }
@@ -27,9 +27,16 @@ type GraphCanvasProps = {
   nodes: GraphNode[]
   links: GraphLink[]
   colors: ReadonlyMap<number, number>
+  /** Community names, drawn over their clusters in the overview. */
+  names: ReadonlyMap<number, string>
+  /** A community the legend points at, shown while the others fade. */
+  highlight?: number
   selected?: string
   onSelect: (id?: string) => void
 }
+
+/** Past this zoom, node names take over from community names. */
+const DETAIL_ZOOM = 1.8
 
 const FIT: Camera = { x: 0, y: 0, zoom: 1 }
 
@@ -37,6 +44,8 @@ export function GraphCanvas({
   nodes,
   links,
   colors,
+  names,
+  highlight,
   selected,
   onSelect,
 }: GraphCanvasProps) {
@@ -140,7 +149,10 @@ export function GraphCanvas({
       output.push({
         ...node,
         ...point,
-        radius: Math.min(8.5, 2.9 + Math.sqrt(node.degree) * 0.62),
+        radius: Math.min(
+          nodes.length > 600 ? 6 : 8,
+          (nodes.length > 600 ? 1.8 : 2.4) + Math.sqrt(node.degree) * 0.45
+        ),
         color: communityColor(colors.get(node.community) ?? 0),
       })
     }
@@ -188,14 +200,23 @@ export function GraphCanvas({
         pathColors.set(node.id, palette.get(node.color) ?? style.color)
       }
       const foreground = style.getPropertyValue("--foreground").trim()
+      const muted = style.getPropertyValue("--muted-foreground").trim()
       const background = style.getPropertyValue("--background").trim()
+      const font = style.fontFamily
       const local = (point: Point): Point => ({
         x: (point.x - bounds.x) * scale + offset.x,
         y: (point.y - bounds.y) * scale + offset.y,
       })
+      const plottedById = new Map(plotted.map((node) => [node.id, node]))
+      const lit = (id: string) =>
+        highlight === undefined || plottedById.get(id)?.community === highlight
       const adjacent = new Set<string>()
       context.setTransform(density, 0, 0, density, 0, 0)
       context.clearRect(0, 0, size.width, size.height)
+      context.lineCap = "round"
+
+      // Links stay neutral, so the clusters carry the color. A focused node
+      // or community colors its own.
       for (const link of links) {
         const source = points.get(link.source)
         const target = points.get(link.target)
@@ -203,18 +224,37 @@ export function GraphCanvas({
         const active = link.source === focused || link.target === focused
         if (active)
           adjacent.add(link.source === focused ? link.target : link.source)
+        const inside =
+          highlight !== undefined && lit(link.source) && lit(link.target)
         const a = local(source)
         const b = local(target)
         context.beginPath()
         context.moveTo(a.x, a.y)
         context.lineTo(b.x, b.y)
-        context.globalAlpha = active ? 0.72 : focused ? 0.07 : 0.28
-        context.strokeStyle = pathColors.get(link.source) ?? foreground
-        context.lineWidth = active ? 1.45 : 0.75
+        if (active || inside) {
+          context.globalAlpha = active ? 0.8 : 0.4
+          context.strokeStyle = pathColors.get(link.source) ?? foreground
+          context.lineWidth = active ? 1.25 : 0.8
+        } else {
+          // Links across communities fade with the crowd, so a dense map
+          // doesn't turn into fog.
+          const across =
+            plottedById.get(link.source)?.community !==
+            plottedById.get(link.target)?.community
+          context.globalAlpha =
+            focused || highlight !== undefined
+              ? 0.025
+              : across
+                ? Math.max(0.025, Math.min(0.08, 120 / links.length))
+                : 0.14
+          context.strokeStyle = foreground
+          context.lineWidth = 0.7
+        }
         context.stroke()
       }
 
-      const labels: PlotNode[] = []
+      const quiet = (node: PlotNode) =>
+        focused ? node.id !== focused && !adjacent.has(node.id) : !lit(node.id)
       for (const node of plotted) {
         const point = local(node)
         if (
@@ -224,78 +264,127 @@ export function GraphCanvas({
           point.y > size.height + 25
         )
           continue
-        const active = node.id === focused
-        const radius = nodeRadius(node, camera.zoom)
-        context.fillStyle = pathColors.get(node.id) ?? foreground
-        if (active) {
-          context.globalAlpha = 0.23
-          circle(context, point, radius + 7)
-          context.fill()
-        }
-        context.globalAlpha =
-          active || adjacent.has(node.id) ? 1 : focused ? 0.28 : 0.92
+        const radius = nodeRadius(node, camera.zoom, fit)
+        const color = pathColors.get(node.id) ?? foreground
+        context.fillStyle = color
+        context.globalAlpha = quiet(node) ? 0.16 : 1
         circle(context, point, radius)
         context.fill()
-        if (active || node.id === selected) {
-          context.strokeStyle = foreground
-          context.lineWidth = 1
+        if (node.id === focused || node.id === selected) {
+          context.globalAlpha = 1
+          context.strokeStyle = background
+          context.lineWidth = 2
+          circle(context, point, radius + 1.5)
+          context.stroke()
+          context.strokeStyle = color
+          context.lineWidth = 1.5
+          circle(context, point, radius + 3.5)
           context.stroke()
         }
-        if (
-          active ||
-          adjacent.has(node.id) ||
-          node.degree >= 4 ||
-          plotted.length <= 12 ||
-          camera.zoom >= 2.75
-        )
-          labels.push(node)
       }
 
-      context.globalAlpha = 1
-      context.font = "500 11px system-ui"
       context.textBaseline = "middle"
       context.lineJoin = "round"
-      context.lineWidth = 4
       const used: { x: number; y: number; width: number }[] = []
+      const fits = (x: number, y: number, width: number, gap: number) =>
+        x >= 4 &&
+        x + width <= size.width - 4 &&
+        !used.some(
+          (label) =>
+            Math.abs(label.y - y) < gap &&
+            label.x <= x + width + 6 &&
+            x <= label.x + label.width + 6
+        )
+
+      // The overview names each cluster, and fades them out as you zoom in.
+      const overview = focused
+        ? 0
+        : Math.max(0, Math.min(1, (DETAIL_ZOOM - camera.zoom) / 0.6))
+      if (overview > 0) {
+        const centers = new Map<number, { x: number; y: number; n: number }>()
+        for (const node of plotted) {
+          if (highlight !== undefined && node.community !== highlight) continue
+          const center = centers.get(node.community) ?? { x: 0, y: 0, n: 0 }
+          center.x += node.x
+          center.y += node.y
+          center.n++
+          centers.set(node.community, center)
+        }
+        context.font = `500 13px ${font}`
+        context.lineWidth = 4
+        // Only the largest clusters are named, so the names read as a map.
+        const smallest = 3
+        const order = [...centers]
+          .filter(
+            ([, center]) => center.n >= smallest || highlight !== undefined
+          )
+          .sort(([, a], [, b]) => b.n - a.n)
+          .slice(0, 12)
+        for (const [id, center] of order) {
+          const name = names.get(id)
+          if (!name) continue
+          const point = local({
+            x: center.x / center.n,
+            y: center.y / center.n,
+          })
+          const text = name.length > 28 ? `${name.slice(0, 27)}…` : name
+          const width = context.measureText(text).width
+          const x = point.x - width / 2
+          if (!fits(x, point.y, width, 18)) continue
+          context.globalAlpha = overview
+          context.strokeStyle = background
+          context.fillStyle = foreground
+          context.strokeText(text, x, point.y)
+          context.fillText(text, x, point.y)
+          used.push({ x, y: point.y, width })
+        }
+      }
+
+      const labels = plotted.filter(
+        (node) =>
+          node.id === focused ||
+          adjacent.has(node.id) ||
+          (!focused &&
+            lit(node.id) &&
+            (plotted.length <= 12 || camera.zoom >= DETAIL_ZOOM - 0.4))
+      )
       labels.sort(
         (a, b) =>
           Number(b.id === focused) - Number(a.id === focused) ||
           b.degree - a.degree
       )
+      context.font = `400 12px ${font}`
+      context.lineWidth = 4
+      const detail = focused
+        ? 1
+        : Math.max(0, Math.min(1, (camera.zoom - DETAIL_ZOOM + 0.4) / 0.4))
       for (const node of labels) {
         const active = node.id === focused
-        if (focused && !active && !adjacent.has(node.id)) continue
-        if (used.length >= (focused || camera.zoom >= 2 ? 28 : 12)) break
+        if (used.length >= (focused ? 32 : 48)) break
         const point = local(node)
         const text =
           node.label.length > 32 ? `${node.label.slice(0, 31)}…` : node.label
-        const textWidth = context.measureText(text).width
-        const x = point.x + nodeRadius(node, camera.zoom) + 5
-        const y = point.y + 1
-        if (
-          !active &&
-          (x + textWidth > size.width - 8 ||
-            used.some(
-              (label) =>
-                Math.abs(label.y - y) < 15 &&
-                label.x <= x + textWidth + 5 &&
-                x <= label.x + label.width + 5
-            ))
-        )
-          continue
+        const width = context.measureText(text).width
+        const x = point.x + nodeRadius(node, camera.zoom, fit) + 6
+        const y = point.y
+        if (!active && !fits(x, y, width, 15)) continue
+        context.globalAlpha = active || adjacent.has(node.id) ? 1 : detail
         context.strokeStyle = background
-        context.fillStyle = foreground
-        context.globalAlpha = active ? 1 : 0.8
+        context.fillStyle = active ? foreground : muted
+        context.font = `${active ? 500 : 400} 12px ${font}`
         context.strokeText(text, x, y)
         context.fillText(text, x, y)
-        used.push({ x, y, width: textWidth })
+        used.push({ x, y, width })
       }
     })
     return () => cancelAnimationFrame(frame)
   }, [
     bounds,
     camera.zoom,
+    fit,
     focused,
+    highlight,
+    names,
     links,
     offset.x,
     offset.y,
@@ -339,7 +428,10 @@ export function GraphCanvas({
         (node.x - bounds.x) * scale + offset.x - x,
         (node.y - bounds.y) * scale + offset.y - y
       )
-      if (distance <= nodeRadius(node, camera.zoom) + 4 && distance < minimum) {
+      if (
+        distance <= nodeRadius(node, camera.zoom, fit) + 4 &&
+        distance < minimum
+      ) {
         minimum = distance
         nearest = node.id
       }
@@ -410,14 +502,18 @@ export function GraphCanvas({
   }
 
   return (
-    <div
-      className="relative min-h-0 min-w-0 flex-1"
-      data-graph-surface
-      ref={host}
-    >
+    <div className="relative min-h-0 min-w-0 flex-1" ref={host}>
       <canvas
         aria-label="Project knowledge graph. Use search to select a node. Arrow keys pan, plus and minus zoom, and zero fits the graph."
-        className={`absolute inset-0 size-full touch-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset ${isPanning ? "cursor-grabbing" : hover ? "cursor-pointer" : "cursor-grab"}`}
+        className={cn(
+          "absolute inset-0 size-full touch-none transition-opacity duration-500 ease-out focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset motion-reduce:transition-none",
+          positions ? "opacity-100" : "opacity-0",
+          isPanning
+            ? "cursor-grabbing"
+            : hover
+              ? "cursor-pointer"
+              : "cursor-grab"
+        )}
         onKeyDown={onKeyDown}
         onPointerCancel={finishDrag}
         onPointerDown={pointerDown}
@@ -444,7 +540,7 @@ export function GraphCanvas({
           )}
         </div>
       )}
-      <div className="absolute bottom-4 left-4 flex items-center rounded-lg border bg-card p-1 shadow-xs">
+      <div className="absolute bottom-4 left-4 flex items-center gap-0.5 rounded-lg bg-popover/70 p-0.5 text-muted-foreground shadow-xs ring-1 ring-foreground/10 backdrop-blur-xl">
         <Button
           aria-label="Zoom in"
           size="icon-sm"
@@ -463,7 +559,7 @@ export function GraphCanvas({
         >
           <Minus />
         </Button>
-        <div className="mx-1 h-4 w-px bg-border" />
+        <div aria-hidden="true" className="mx-0.5 h-4 w-px bg-border" />
         <Button
           aria-label="Fit graph"
           size="icon-sm"
@@ -478,8 +574,10 @@ export function GraphCanvas({
   )
 }
 
-function nodeRadius(node: PlotNode, zoom: number) {
-  return Math.min(13, node.radius * Math.sqrt(zoom))
+/** Dots shrink with a map that only fits small, so clusters stay apart. */
+function nodeRadius(node: PlotNode, zoom: number, fit: number) {
+  const shrink = Math.min(1, Math.max(0.45, fit * 2))
+  return Math.min(13, node.radius * shrink * Math.sqrt(zoom))
 }
 
 function circle(

@@ -168,10 +168,8 @@ pub struct GraphNode {
     label: Option<String>,
     community: Option<i64>,
     community_name: Option<String>,
-    file_type: Option<String>,
     kind: Option<String>,
-    source_file: Option<String>,
-    source_location: Option<String>,
+    summary: Option<String>,
 }
 
 #[derive(serde::Deserialize, Serialize)]

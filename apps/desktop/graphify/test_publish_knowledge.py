@@ -1,17 +1,16 @@
-from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import context_map
 from publish_knowledge import (
+    MARKER,
     SUBDIR,
     affected_paths,
     publish,
-    request_note,
-    shared_notes,
+    shared_records,
 )
-
-import context_map
 
 
 class KnowledgePublicationTest(unittest.TestCase):
@@ -37,29 +36,33 @@ class KnowledgePublicationTest(unittest.TestCase):
             area.mkdir()
             ident = "a" * 64
             filename = f"request-{ident}.md"
-            text = request_note(
-                "completed",
-                ["app.py", ".env", "absolute/secret.key"],
-                context_map.SECRET,
-            )
-            publish(str(area), {filename: text})
+            knowledge = area / SUBDIR
+            knowledge.mkdir(parents=True)
+            (knowledge / filename).write_text(MARKER + "Old generated note")
+            manual = "request-" + "b" * 64 + ".md"
+            (knowledge / manual).write_text("Handwritten note")
+            git("commit", "-qm", "Old knowledge", "--", "source.txt")
+            git("add", f"project/{SUBDIR}/{filename}")
+            git("commit", "-qm", "Old record", "--", f"project/{SUBDIR}/{filename}")
+            (root / "source.txt").write_text("new staged content again")
+            git("add", "source.txt")
+            text = MARKER + "# Project knowledge\n"
+            publish(str(area), {"INDEX.md": text})
 
             paths = git(
                 "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"
             ).splitlines()
             self.assertCountEqual(
-                paths, [f"project/{SUBDIR}/README.md", f"project/{SUBDIR}/{filename}"]
+                paths, [f"project/{SUBDIR}/INDEX.md", f"project/{SUBDIR}/{filename}"]
             )
             self.assertEqual(
                 git("diff", "--cached", "--name-only").strip(), "source.txt"
             )
-            self.assertEqual(git("show", "HEAD:source.txt"), "old")
-            (shared,) = list(shared_notes(str(area)))
-            self.assertEqual(shared[0], ident)
-            self.assertNotIn("secret.key", shared[1])
-            self.assertNotIn(".env", shared[1])
+            self.assertEqual(git("show", "HEAD:source.txt"), "new staged content")
+            self.assertFalse((knowledge / filename).exists())
+            self.assertTrue((knowledge / manual).exists())
             head = git("rev-parse", "HEAD")
-            publish(str(area), {filename: text})
+            publish(str(area), {"INDEX.md": text})
             self.assertEqual(git("rev-parse", "HEAD"), head)
 
     def test_multi_folder_paths_choose_the_most_specific_affected_folder(self):
@@ -96,11 +99,25 @@ class KnowledgePublicationTest(unittest.TestCase):
             turns = [
                 {
                     "id": "general",
+                    "startedAt": 1767225600000,
+                    "record": {
+                        "kind": "decision",
+                        "title": "Choose a release schedule",
+                        "area": "Release",
+                        "summary": "Weekly releases give the team time to verify changes. The first release is next week.",
+                    },
                     "status": "completed",
                     "prompt": {"text": "Private general question"},
                 },
                 {
                     "id": "specific",
+                    "startedAt": 1767312000000,
+                    "record": {
+                        "kind": "fix",
+                        "title": "Fix report output",
+                        "area": "Release",
+                        "summary": "Reports now contain all rows. The previous filter hid recent entries.",
+                    },
                     "status": "completed",
                     "prompt": {"text": "Private implementation request"},
                     "changes": [
@@ -119,19 +136,36 @@ class KnowledgePublicationTest(unittest.TestCase):
                 {},
                 {path: set() for path in paths},
             )
-            knowledge = [dict(shared_notes(path)) for path in paths]
+            knowledge = [
+                {record["id"]: record for _, record in shared_records(path)}
+                for path in paths
+            ]
             general_id = context_map.key("request", "chat", "general")
             specific_id = context_map.key("request", "chat", "specific")
-            self.assertEqual(len({notes[general_id] for notes in knowledge}), 1)
-            self.assertIn("local.py", knowledge[0][specific_id])
-            self.assertNotIn("other.py", knowledge[0][specific_id])
-            self.assertNotIn("ignored.py", knowledge[0][specific_id])
-            self.assertIn("other.py", knowledge[1][specific_id])
+            self.assertEqual(knowledge[0][general_id], knowledge[1][general_id])
+            self.assertEqual(knowledge[1][general_id], knowledge[2][general_id])
+            self.assertEqual(knowledge[0][specific_id]["files"], ["local.py"])
+            self.assertEqual(knowledge[1][specific_id]["files"], ["other.py"])
             self.assertNotIn(specific_id, knowledge[2])
-            self.assertFalse(
-                any(
-                    "Private" in text
-                    for records in knowledge
-                    for text in records.values()
-                )
+            index = (folders[0] / SUBDIR / "INDEX.md").read_text()
+            self.assertEqual(index.count("## Release"), 1)
+            self.assertLess(
+                index.index("Fix report output"),
+                index.index("Choose a release schedule"),
             )
+            self.assertIn("2026-01-02 · fix · [Fix report output](changes/", index)
+            self.assertNotIn("local.py", index)
+
+
+class SafeFilesTest(unittest.TestCase):
+    def test_deep_paths_survive_and_sensitive_ones_do_not(self):
+        files = [
+            "apps/desktop/src/components/context/knowledge-graph.tsx",
+            ".env",
+            "config/secret.key",
+            "dist/" + "a1b2c3d4" * 5 + ".js",
+        ]
+        self.assertEqual(
+            context_map.safe_files(files, context_map.SECRET),
+            ["apps/desktop/src/components/context/knowledge-graph.tsx"],
+        )

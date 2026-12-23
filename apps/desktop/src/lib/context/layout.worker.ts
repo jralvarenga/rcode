@@ -26,7 +26,7 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
 
 self.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {
   const groups = new Map<number, { x: number; y: number; count: number }>()
-  const spread = Math.max(75, Math.sqrt(data.nodes.length) * 12)
+  const spread = Math.max(75, Math.sqrt(data.nodes.length) * 17)
   const total = new Set(data.nodes.map(({ community }) => community)).size
   const nodes = data.nodes.map((node) => {
     let center = groups.get(node.community)
@@ -49,17 +49,17 @@ self.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {
     }
   })
   const simulation = forceSimulation(nodes)
-    .force("charge", forceManyBody().strength(-50).distanceMax(240))
+    .force("charge", forceManyBody().strength(-34).distanceMax(90))
     .force(
       "x",
       forceX<LayoutNode>((node) => groups.get(node.community)?.x ?? 0).strength(
-        0.085
+        0.16
       )
     )
     .force(
       "y",
       forceY<LayoutNode>((node) => groups.get(node.community)?.y ?? 0).strength(
-        0.085
+        0.16
       )
     )
     .force(
@@ -83,7 +83,16 @@ self.onmessage = ({ data }: MessageEvent<LayoutRequest>) => {
             ? 28
             : 115
         })
-        .strength(0.12)
+        // Links inside a community hold it together. The ones across only
+        // nudge, or every cluster would collapse into one ball.
+        .strength((link) => {
+          const { source, target } = link
+          return typeof source === "object" &&
+            typeof target === "object" &&
+            source.community === target.community
+            ? 0.3
+            : 0.006
+        })
     )
     .stop()
   simulation.tick(nodes.length > 900 ? 110 : 155)

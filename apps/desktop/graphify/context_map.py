@@ -1,10 +1,8 @@
 """Build rcode's local context maps from saved work and Graphify AST data."""
 
-from contextlib import closing
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import sqlite3
@@ -12,21 +10,28 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
 
 import networkx as nx
 from graphify.build import build
-from graphify.cluster import cluster
 from graphify.detect import detect, ignored_predicate
-from graphify.export import to_json
 from graphify.extract import extract
-
 from publish_knowledge import (
+    KINDS,
     STATES,
     affected_paths,
+    change_body,
+    change_note,
+    change_path,
+    index_note,
+    literal,
     publish,
     pull_request_note,
-    request_note,
-    shared_notes,
+    safe_files,
+    shared_records,
 )
 
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.ASCII)
@@ -61,11 +66,6 @@ def summary(text, limit=360):
     if len(prose) <= limit:
         return prose
     return prose[:limit].rsplit(" ", 1)[0] + "…"
-
-
-def literal(text):
-    """Render source text as Markdown prose with no active markup."""
-    return re.sub(r"([\\`*_{}\[\]<>()#!|~])", r"\\\1", text)
 
 
 def atomic_text(path, text):
@@ -295,16 +295,44 @@ def code_graph(folder, cache, private_folder):
     return nx.relabel_nodes(graph, {node: f"{cache.name}:{node}" for node in graph})
 
 
+FILE_LABEL = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.[a-z0-9]{1,8}\b|[\\/]", re.IGNORECASE)
+PR_FILE = re.compile(
+    r"\b[\w-]+(?:\.[\w-]+)*\.[a-z0-9]{1,8}\b|(?:[^\s/]+/)+[^\s/]+", re.IGNORECASE
+)
+
+
+def valid_description(record):
+    return (
+        isinstance(record, dict)
+        and isinstance(record.get("kind"), str)
+        and record["kind"] in KINDS
+        and all(
+            isinstance(value := record.get(field), str)
+            and 0 < len(value.strip()) <= limit
+            and not re.search(r"[\r\n<>`]", value)
+            and not SECRET.search(value)
+            and not FILE_LABEL.search(value)
+            for field, limit in (("title", 80), ("area", 60), ("summary", 800))
+        )
+    )
+
+
 def request_record(turn):
     prompt = turn.get("prompt")
     if not isinstance(prompt, dict) or prompt.get("watch"):
         return None
-    changes = turn.get("changes") or [
-        diff
-        for part in turn.get("parts", [])
-        if part.get("type") == "tool"
-        for diff in part.get("tool", {}).get("diffs", [])
-    ]
+    status = turn.get("status")
+    if status not in {"completed", "interrupted", "running"}:
+        return None
+    changes = turn.get("changes")
+    if changes is None:
+        changes = [
+            diff
+            for part in turn.get("parts", [])
+            if part.get("type") == "tool"
+            and part.get("tool", {}).get("status") == "done"
+            for diff in part["tool"].get("diffs", [])
+        ]
     paths = sorted(
         {
             change["path"]
@@ -312,231 +340,288 @@ def request_record(turn):
             if isinstance(change.get("path"), str) and "\x00" not in change["path"]
         }
     )
-    files = (
-        []
-        if turn.get("isUndone")
-        else [file for path in paths if (file := summary(path, 240))]
+    started = turn.get("startedAt", 0)
+    if not isinstance(started, (int, float)) or not 0 <= started < 253402300800000:
+        started = 0
+    record = turn.get("record")
+    if isinstance(record, dict) and record.get("skip") is True:
+        return None
+    description = (
+        {field: record[field].strip() for field in ("kind", "title", "area", "summary")}
+        if valid_description(record)
+        else {
+            "kind": "change",
+            "title": "Project change",
+            "area": "General",
+            "summary": "",
+        }
     )
-    parts = [
-        part.get("text", "")
-        for part in turn.get("parts", [])
-        if part.get("type") == "text"
-    ]
     return {
-        "title": summary(prompt.get("text"), 96) or "User request",
-        "request": summary(prompt.get("text")),
-        "outcome": summary(parts[-1], 640) if parts else "",
-        "status": "undone" if turn.get("isUndone") else turn.get("status", "unknown"),
-        "files": files,
+        **description,
+        "date": datetime.fromtimestamp(started / 1000, UTC).date().isoformat(),
+        "started": started,
+        "status": "undone"
+        if turn.get("isUndone")
+        else ("interrupted" if status == "running" else status),
         "paths": paths,
     }
 
 
-def put_note(graph, notes, note_id, title, kind, fields):
-    path = f"notes/{note_id}.md"
-    fields = [f"**{label}** {literal(str(value))}" for label, value in fields if value]
-    notes[path] = f"# {literal(title)}\n\n" + "\n\n".join(fields) + "\n"
-    graph.add_node(
-        note_id, label=title, file_type="document", source_file=path, kind=kind
-    )
-    return path
-
-
-def connect(graph, source, target, relation, note):
-    graph.add_edge(
-        source,
-        target,
-        relation=relation,
-        confidence="EXTRACTED",
-        source_file=note,
-        weight=1,
-    )
+def imported_record(record):
+    # Treat pulled Markdown as untrusted and reconstruct its safe fields.
+    description = record if valid_description(record) else None
+    if not description and record.get("title") == "Project change":
+        description = {
+            "kind": "change",
+            "area": "General",
+            "title": "Project change",
+            "summary": "",
+        }
+    date = record.get("date")
+    if (
+        not description
+        or not isinstance(date, str)
+        or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)
+        or not isinstance(record.get("status"), str)
+        or record["status"] not in STATES
+    ):
+        return None
+    urls = record.get("pull_requests", [])
+    files = record.get("files", [])
+    return {
+        **{field: description[field] for field in ("kind", "area", "title", "summary")},
+        "status": record["status"],
+        "id": record["id"],
+        "date": date,
+        "pull_requests": sorted({url for item in urls if (url := link_key(item))})
+        if isinstance(urls, list)
+        else [],
+        "files": safe_files(files, SECRET) if isinstance(files, list) else [],
+    }
 
 
 def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_folder):
     output = base / scope
     output.mkdir(exist_ok=True)
     (output / "notes").mkdir(exist_ok=True)
-    graph = nx.DiGraph()
-    files, repositories = {}, set()
-    for folder in source["folders"]:
-        repositories.update(repositories_by_folder[folder])
-        cache = output / "cache" / key(folder)
-        code = code_graph(folder, cache, base)
-        graph.update(code)
-        root_id = "folder:" + key(folder)
-        graph.add_node(
-            root_id, label=Path(folder).name, file_type="document", kind="folder"
-        )
-        for node, data in code.nodes(data=True):
-            source_file = data.get("source_file")
-            if source_file:
-                relative = Path(source_file)
-                data_in_graph = graph.nodes[node]
-                data_in_graph["source_file"] = str(Path(folder) / relative)
-                if (
-                    data.get("label") in {relative.name, str(relative)}
-                    or data.get("kind") == "file"
-                ):
-                    files.setdefault((folder, relative.as_posix()), node)
-                    connect(
-                        graph, root_id, node, "contains", data_in_graph["source_file"]
-                    )
+    folders = source["folders"]
+    repositories = set().union(*(repositories_by_folder[folder] for folder in folders))
+    for folder in folders:
+        # Keep Graphify's AST extraction private, including its cache.
+        code_graph(folder, output / "cache" / key(folder), base)
 
-    notes, links, request_nodes = {}, {}, {}
-    publications = {folder: {} for folder in source["folders"]}
-    publication_ignores = {}
-    sections = {
-        "Requests": [],
-        "Work summaries": [],
-        "Pull requests": [],
-        "Shared knowledge": [],
-    }
+    records, pending, live, active = {}, [], {}, set()
+    local = {folder: {} for folder in folders}
+    obsolete = {folder: set() for folder in folders}
     for chat in chats:
-        links[chat["id"]] = {
-            url
-            for item in read_json(chat["pull_requests"], [])
-            if isinstance(item, dict)
-            and not item.get("isHidden")
-            and (url := link_key(item.get("url")))
-        }
+        urls = sorted(
+            {
+                url
+                for item in read_json(chat["pull_requests"], [])
+                if isinstance(item, dict)
+                and not item.get("isHidden")
+                and (url := link_key(item.get("url")))
+            }
+        )
         for turn in turns.get(chat["id"], []):
+            turn_id = turn.get("id")
+            if not isinstance(turn_id, str):
+                continue
+            ident = key("request", chat["id"], turn_id)
+            active.add(ident)
             record = request_record(turn)
             if not record:
                 continue
-            ident = key("request", chat["id"], turn.get("id"))
-            title = record["title"]
-            affected = affected_paths(
-                record["paths"], chat["folder"], source["folders"]
-            )
-            if record["status"] in STATES:
-                for folder in affected or publications:
-                    publication_id = (
-                        key(ident, "undo") if record["status"] == "undone" else ident
-                    )
-                    files_to_publish = affected.get(folder, [])
-                    if files_to_publish:
-                        root = Path(folder).resolve()
-                        if folder not in publication_ignores:
-                            publication_ignores[folder] = ignored_predicate(
-                                root,
-                                extra_excludes=rcode_ignores(root) + [".knowledge"],
-                            )
-                        ignored = publication_ignores[folder]
-                        files_to_publish = [
-                            path
-                            for path in files_to_publish
-                            if not ignored(root / path)
-                        ]
-                    publications[folder][f"request-{publication_id}.md"] = request_note(
-                        record["status"], files_to_publish, SECRET
-                    )
-            note = put_note(
-                graph,
-                notes,
-                ident,
-                title,
-                "request",
-                [
-                    ("Request", record["request"]),
-                    ("Status", record["status"]),
-                    ("Chat", chat["id"]),
-                    ("Turn", turn.get("id")),
-                ],
-            )
-            sections["Requests"].append((title, note))
-            if chat["folder"]:
-                connect(
-                    graph, "folder:" + key(chat["folder"]), ident, "has_request", note
+            if not record["summary"]:
+                pending.append(
+                    (record["started"], {"chatId": chat["id"], "turnId": turn_id})
                 )
-            request_nodes.setdefault(chat["id"], []).append((ident, note))
-            if record["files"] or record["outcome"]:
-                work_id = key("work", ident)
-                work = put_note(
-                    graph,
-                    notes,
-                    work_id,
-                    title,
-                    "work",
-                    [
-                        ("Outcome", record["outcome"]),
-                        ("Status", record["status"]),
-                        ("Files", ", ".join(record["files"])),
-                        ("Request note", note),
-                    ],
-                )
-                sections["Work summaries"].append((title, work))
-                connect(graph, ident, work_id, "resulted_in", work)
-                for folder, paths in affected.items():
-                    for path in paths:
-                        node = files.get((folder, path))
-                        if node:
-                            connect(graph, work_id, node, "changed", work)
-
-    for repository in repositories:
-        repo_id = "repository:" + key(repository)
-        graph.add_node(
-            repo_id, label=repository, file_type="document", kind="repository"
-        )
-        for folder in source["folders"]:
-            if repository in repositories_by_folder[folder]:
-                connect(
-                    graph,
-                    "folder:" + key(folder),
-                    repo_id,
-                    "tracks_repository",
-                    "CONTEXT.md",
-                )
-
-    known_links = set().union(*links.values())
-    pr_urls = sorted(
-        known_links | set(pull_requests),
-        key=lambda url: (pull_requests.get(url, {}).get("updatedAt", ""), url),
-        reverse=True,
-    )
-    for url in pr_urls:
-        repository, number = PR_URL.fullmatch(url).groups()
-        if repository not in repositories and url not in known_links:
-            continue
-        pr = pull_requests.get(url, {})
-        title = summary(pr.get("title")) or f"Pull request #{number}"
-        ident = key("pr", url)
-        state = pr.get("state")
-        if state in {"draft", "open", "closed", "merged"}:
-            status_id = key(ident, state)
-            for folder in publications:
-                if repository in repositories_by_folder[folder]:
-                    publications[folder][f"pr-{status_id}.md"] = pull_request_note(
-                        repository, number, state
-                    )
-        note = put_note(
-            graph,
-            notes,
-            ident,
-            title,
-            "pull_request",
-            [
-                ("Repository", repository),
-                ("Number", number),
-                ("Status", pr.get("state")),
-                ("Summary", summary(pr.get("body"), 640)),
-                ("Source", url),
-            ],
-        )
-        sections["Pull requests"].append((title, note))
-        if repository in repositories:
-            connect(
-                graph, "repository:" + key(repository), ident, "has_pull_request", note
+            if turn.get("status") == "running":
+                continue
+            record.update(id=ident, pull_requests=urls)
+            records[ident] = record
+            live[ident] = (
+                chat["id"],
+                affected_paths(record["paths"], chat["folder"], folders),
             )
-        for chat_id, urls in links.items():
-            if url in urls:
-                for request_id, request_path in request_nodes.get(chat_id, []):
-                    connect(graph, request_id, ident, "linked_in_chat", request_path)
+            if not record["paths"]:
+                live[ident] = (chat["id"], {folder: [] for folder in folders})
 
     knowledge_errors = []
-    for folder, records in publications.items():
+    for folder in folders:
         try:
-            publish(folder, records)
+            for filename, raw in shared_records(folder):
+                ident = raw["id"]
+                if ident in active:
+                    if (
+                        ident not in records
+                        or filename != change_path(records[ident])
+                        or folder not in live[ident][1]
+                    ):
+                        obsolete[folder].add(filename)
+                    continue
+                if record := imported_record(raw):
+                    local[folder][filename] = record
+                    shared = records.setdefault(ident, {**record, "paths": []})
+                    shared["paths"].extend(
+                        str(Path(folder) / file) for file in record["files"]
+                    )
+        except (OSError, ValueError):
+            knowledge_errors.append(
+                f"{Path(folder).name}: Could not read shared change records."
+            )
+
+        root = Path(folder).resolve()
+        ignored = ignored_predicate(
+            root, extra_excludes=rcode_ignores(root) + [".knowledge"]
+        )
+        for ident, (_, affected) in live.items():
+            if folder not in affected:
+                continue
+            record = records[ident]
+            files = safe_files(
+                [path for path in affected[folder] if not ignored(root / path)], SECRET
+            )
+            local[folder][change_path(record)] = {**record, "files": files}
+
+    notes, nodes, edges = {}, [], []
+    areas = {}
+    pr_changes = {}
+    recent_files, previous_turn = {}, {}
+
+    def add_node(ident, title, kind, area, text, description=""):
+        community = areas.setdefault(area, int(key("area", area)[:12], 16))
+        nodes.append(
+            {
+                "id": ident,
+                "label": title,
+                "kind": kind,
+                "community": community,
+                "community_name": area,
+                "summary": description,
+            }
+        )
+        notes[f"notes/{ident}.md"] = text
+
+    def link(source, target, relation):
+        edges.append({"source": source, "target": target, "relation": relation})
+
+    ordered = sorted(
+        records.values(),
+        key=lambda record: (record["date"], record.get("started", 0), record["id"]),
+    )
+    for position, record in enumerate(ordered):
+        ident = record["id"]
+        if ident in live:
+            chat_id, affected = live[ident]
+            paths = {
+                str(Path(folder) / path)
+                for folder, files in affected.items()
+                for path in files
+            }
+            if not folders:
+                paths = set(record["paths"])
+            if earlier := previous_turn.get(chat_id):
+                link(earlier, ident, "follow_up")
+            previous_turn[chat_id] = ident
+            if len(folders) == 1:
+                files = local[folders[0]].get(change_path(record), {}).get("files", [])
+            else:
+                files = safe_files(
+                    [
+                        path
+                        for paths_in_folder in affected.values()
+                        for path in paths_in_folder
+                    ],
+                    SECRET,
+                )
+        else:
+            paths, files = record["paths"], record["files"]
+        earlier = {recent_files[path] for path in paths if path in recent_files}
+        for _, other in sorted(earlier, reverse=True)[:3]:
+            link(ident, other, "shared_files")
+        for path in paths:
+            recent_files[path] = (position, ident)
+        for url in record["pull_requests"]:
+            pr_changes.setdefault(url, []).append(ident)
+            link(ident, key("pr", url), "pull_request")
+        add_node(
+            ident,
+            record["title"],
+            record["kind"],
+            record["area"],
+            change_body(record, files),
+            record["summary"],
+        )
+
+    pr_notes = {}
+    for url in sorted(set(pr_changes) | set(pull_requests)):
+        repository, number = PR_URL.fullmatch(url).groups()
+        if repository not in repositories and url not in pr_changes:
+            continue
+        pr = pull_requests.get(url, {})
+        title = (
+            PR_FILE.sub("", summary(pr.get("title"), 80)).strip()
+            or f"Pull request #{number}"
+        )
+        state = pr.get("state")
+        if state not in {"draft", "open", "closed", "merged"}:
+            state = "unknown"
+        counts = Counter(records[ident]["area"] for ident in pr_changes.get(url, []))
+        area = (
+            min(counts, key=lambda name: (-counts[name], name))
+            if counts
+            else "Pull requests"
+        )
+        text = pull_request_note(title, url, state)
+        add_node(
+            key("pr", url),
+            title,
+            "pull_request",
+            area,
+            text.removeprefix("<!-- Generated by rcode knowledge -->\n\n"),
+        )
+        pr_notes[url] = (repository, number, title, state)
+
+    live_ids = {ident[:16] for ident in active}
+    for folder in folders:
+        folder_records = local[folder]
+        by_number = Counter(
+            number
+            for repo, number, _, _ in pr_notes.values()
+            if repo in repositories_by_folder[folder]
+        )
+        # A folder with multiple GitHub remotes may have the same PR number twice.
+        pr_paths = {
+            url: f"pull-requests/{number}.md"
+            if by_number[number] == 1
+            else f"pull-requests/{number}-{key(repo)[:8]}.md"
+            for url, (repo, number, _, _) in pr_notes.items()
+            if repo in repositories_by_folder[folder]
+        }
+        publication = {
+            filename: change_note(
+                record,
+                record["files"],
+                [pr_paths[url] for url in record["pull_requests"] if url in pr_paths],
+            )
+            for filename, record in folder_records.items()
+        }
+        for url, filename in pr_paths.items():
+            _, _, title, state = pr_notes[url]
+            publication[filename] = pull_request_note(
+                title,
+                url,
+                state,
+                [
+                    path
+                    for path, record in folder_records.items()
+                    if url in record["pull_requests"]
+                ],
+            )
+        publication["INDEX.md"] = index_note(folder_records)
+        try:
+            publish(folder, publication, obsolete[folder], live_ids)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             message = (
                 str(error)
@@ -544,53 +629,30 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
                 else "Could not publish knowledge files."
             )
             knowledge_errors.append(f"{Path(folder).name}: {message}")
-        try:
-            for ident, text in shared_notes(folder):
-                if ident not in graph:
-                    heading = text.splitlines()[0].removeprefix("# ") if text else ""
-                    title = summary(heading, 96) or "Shared knowledge"
-                    notes[f"notes/{ident}.md"] = text
-                    sections["Shared knowledge"].append((title, f"notes/{ident}.md"))
-                    graph.add_node(
-                        ident,
-                        label=title,
-                        file_type="document",
-                        source_file=f"notes/{ident}.md",
-                        kind="document",
-                    )
-                connect(
-                    graph,
-                    "folder:" + key(folder),
-                    ident,
-                    "shared_knowledge",
-                    f"notes/{ident}.md",
-                )
-        except (OSError, ValueError):
-            knowledge_errors.append(
-                f"{Path(folder).name}: Could not read shared knowledge files."
-            )
 
+    revision = 0
     for path, text in notes.items():
-        atomic_text(output / path, text)
-    communities = cluster(graph, cache_dir=output)
-    to_json(graph, communities, str(output / "graph.json"), force=True)
+        note_path = output / path
+        atomic_text(note_path, text)
+        revision = max(revision, note_path.stat().st_mtime_ns)
+    graph_path = output / "graph.json"
+    atomic_text(graph_path, json.dumps({"nodes": nodes, "links": edges}))
+    revision = max(revision, graph_path.stat().st_mtime_ns)
     header = [
         f"# {literal(source['name'])}",
         "",
-        f"{len(graph)} nodes and {graph.number_of_edges()} connections.",
+        "Read `.knowledge/rcode/INDEX.md` in your project folder before exploring history.",
+        "Open only the change records relevant to your task.",
         "",
-        "The [Graphify graph](graph.json) links source code and saved context.",
+        "The [full change history](HISTORY.md) covers all folders in this map.",
     ]
-    latest = [*header, "", "[Full context history](HISTORY.md)"]
-    history = header.copy()
-    for heading, entries in sections.items():
-        if not entries:
-            continue
-        rows = [f"- [{literal(title)}]({path})" for title, path in entries]
-        latest.extend(["", f"## {heading}", "", *rows[:12]])
-        history.extend(["", f"## {heading}", "", *rows])
-    atomic_text(output / "HISTORY.md", "\n".join(history) + "\n")
-    atomic_text(output / "CONTEXT.md", "\n".join(latest) + "\n")
+    history = [*header[:1], ""]
+    rows = [
+        f"- [{literal(record['title'])}](notes/{record['id']}.md)"
+        for record in reversed(ordered)
+    ]
+    atomic_text(output / "HISTORY.md", "\n".join(history + rows) + "\n")
+    atomic_text(output / "CONTEXT.md", "\n".join(header + ["", *rows[:12]]) + "\n")
     for old in (output / "notes").glob("*.md"):
         if (
             re.fullmatch(r"[a-f0-9]{64}\.md", old.name)
@@ -600,11 +662,15 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
     return {
         "id": scope,
         **source,
-        "requests": len(sections["Requests"]),
-        "work": len(sections["Work summaries"]),
-        "pullRequests": len(sections["Pull requests"]),
-        "nodes": len(graph),
-        "graphRevision": (output / "graph.json").stat().st_mtime_ns // 1_000_000,
+        "changes": len(records),
+        "pullRequests": len(pr_notes),
+        "areas": sorted(
+            {record["area"] for record in records.values() if record["summary"]}
+        ),
+        "pendingSummaries": [
+            ref for _, ref in sorted(pending, key=lambda item: item[0])
+        ],
+        "graphRevision": revision // 1_000_000,
         "knowledgeErrors": knowledge_errors,
     }
 
@@ -660,7 +726,7 @@ def run(app_data):
                     repositories_by_folder,
                 )
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - one project must not stop the others
             errors += 1
             manifest.append(
                 {"id": scope, **source, "error": "Could not build this context map."}
