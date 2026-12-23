@@ -18,8 +18,9 @@ pub struct Changes {
 pub async fn workspace_changes(
     folder: String,
     pull_request_base: Option<String>,
+    patch: bool,
 ) -> Result<Option<Changes>, String> {
-    tauri::async_runtime::spawn_blocking(move || changes(&folder, pull_request_base.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || changes(&folder, pull_request_base.as_deref(), patch))
         .await
         .map_err(|_| "Git didn't answer. Try again.".to_owned())?
 }
@@ -42,14 +43,14 @@ fn resolve_base(
         )
     };
     let mut candidates = Vec::new();
-    candidates.extend(config("rcode-base"));
-    candidates.extend(config("t3-merge-base-ref"));
-    candidates.extend(config("t3-merge-base"));
-    candidates.extend(config("gh-merge-base"));
     if let Some(base) = pr_base {
         candidates.push(format!("refs/remotes/origin/{base}"));
         candidates.push(format!("refs/heads/{base}"));
     }
+    candidates.extend(config("rcode-base"));
+    candidates.extend(config("t3-merge-base-ref"));
+    candidates.extend(config("t3-merge-base"));
+    candidates.extend(config("gh-merge-base"));
     candidates.extend(read(
         folder,
         &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
@@ -76,7 +77,7 @@ fn resolve_base(
     })
 }
 
-fn changes(folder: &str, pr_base: Option<&str>) -> Result<Option<Changes>, String> {
+fn changes(folder: &str, pr_base: Option<&str>, include_patch: bool) -> Result<Option<Changes>, String> {
     let root = git(folder, &["rev-parse", "--show-toplevel"])?;
     if !root.success() {
         return if root.status.is_none() {
@@ -156,17 +157,20 @@ fn changes(folder: &str, pr_base: Option<&str>) -> Result<Option<Changes>, Strin
         };
         (add + next(), delete + next())
     });
-    args[mode] = "--patch";
-    args.splice(
-        mode..mode,
-        ["--src-prefix=a/", "--dst-prefix=b/", "--full-index"],
-    );
-    let patch = run(&args)?;
-    let truncated = patch.stdout.len() >= 8 * 1024 * 1024;
-    let patch = if truncated {
-        String::new()
+    let (patch, truncated) = if include_patch {
+        args[mode] = "--patch";
+        args.splice(
+            mode..mode,
+            ["--src-prefix=a/", "--dst-prefix=b/", "--full-index"],
+        );
+        let patch = run(&args)?;
+        if patch.stdout.len() >= 8 * 1024 * 1024 {
+            (String::new(), true)
+        } else {
+            (patch.text(), false)
+        }
     } else {
-        patch.text()
+        (String::new(), false)
     };
     Ok(Some(Changes {
         base,
@@ -239,15 +243,23 @@ pub async fn open_workspace(
 }
 
 #[tauri::command]
-pub fn workspace_machine() -> String {
+pub async fn workspace_machine() -> String {
     #[cfg(target_os = "macos")]
-    if let Ok(output) = std::process::Command::new("/usr/sbin/scutil")
-        .arg("--get")
-        .arg("ComputerName")
-        .output()
-        && output.status.success()
+    if let Ok(Some(name)) = tauri::async_runtime::spawn_blocking(|| {
+        let mut command = std::process::Command::new("/usr/sbin/scutil");
+        command.args(["--get", "ComputerName"]);
+        let output = crate::cli::process::run(
+            command,
+            Duration::from_secs(2),
+            &Default::default(),
+            None,
+            |_, _, _| false,
+        )?;
+        output.success().then(|| output.text().trim().to_owned())
+    })
+    .await
     {
-        return String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        return name;
     }
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -255,19 +267,27 @@ pub fn workspace_machine() -> String {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ScriptResult {
     output: String,
     success: bool,
+    timed_out: bool,
 }
 
 #[tauri::command]
-pub async fn run_workspace_script(folder: String, script: String) -> Result<ScriptResult, String> {
+pub async fn run_workspace_script(
+    app: tauri::AppHandle,
+    project_id: String,
+    folder: String,
+    script_id: String,
+) -> Result<ScriptResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use crate::cli::{environment, process};
         let path = Path::new(&folder);
         if !path.is_absolute() || !path.is_dir() {
             return Err("The checkout folder doesn't exist anymore.".into());
         }
+        let script = crate::history::workspace_script(&app, &project_id, &folder, &script_id)?;
         let env = environment::get(false);
         let (shell, flag) = if cfg!(windows) {
             ("cmd.exe", "/C")
@@ -287,13 +307,10 @@ pub async fn run_workspace_script(folder: String, script: String) -> Result<Scri
             |_, _, _| false,
         )
         .ok_or("The script couldn't start.")?;
-        let mut output = result.combined();
-        if result.status.is_none() {
-            output.push_str("\nThe script timed out after two minutes.");
-        }
         Ok(ScriptResult {
-            output,
+            output: result.combined(),
             success: result.success(),
+            timed_out: result.status.is_none(),
         })
     })
     .await
@@ -334,7 +351,7 @@ mod tests {
         assert!(git(folder, &["init", "-qb", "main"]).unwrap().success());
         write("staged.txt", "staged before the first commit\n");
         assert!(git(folder, &["add", "staged.txt"]).unwrap().success());
-        assert_eq!(changes(folder, None).unwrap().unwrap().additions, 1);
+        assert_eq!(changes(folder, None, false).unwrap().unwrap().additions, 1);
         commit(folder);
 
         assert!(git(folder, &["switch", "-qc", "parent"]).unwrap().success());
@@ -351,7 +368,18 @@ mod tests {
         assert!(git(folder, &["add", "staged.txt"]).unwrap().success());
         let index = std::fs::read(path.join(".git/index")).unwrap();
 
-        let result = changes(folder, Some("parent")).unwrap().unwrap();
+        assert!(
+            git(folder, &["config", "branch.child.rcode-base", "refs/heads/main"])
+                .unwrap()
+                .success()
+        );
+        let summary = changes(folder, Some("parent"), false).unwrap().unwrap();
+        assert_eq!(summary.base, "parent");
+        assert_eq!((summary.additions, summary.deletions), (3, 1));
+        assert!(summary.patch.is_empty());
+        assert!(!summary.truncated);
+
+        let result = changes(folder, Some("parent"), true).unwrap().unwrap();
         assert_eq!(result.base, "parent");
         assert_eq!((result.additions, result.deletions), (3, 1));
         assert!(result.patch.contains("committed.txt"));

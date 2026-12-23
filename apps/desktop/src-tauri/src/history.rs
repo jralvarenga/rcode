@@ -212,6 +212,61 @@ pub async fn save_project(
     with(&app, &state, |db| write_project(db, &project))
 }
 
+/// Loads the command for a saved script in one of its project's folders.
+pub(crate) fn workspace_script(
+    app: &AppHandle,
+    project_id: &str,
+    folder: &str,
+    script_id: &str,
+) -> Result<String, String> {
+    let state = app.state::<HistoryState>();
+    with(app, &state, |db| {
+        read_workspace_script(db, project_id, folder, script_id)
+    })?
+}
+
+fn read_workspace_script(
+    db: &Connection,
+    project_id: &str,
+    folder: &str,
+    script_id: &str,
+) -> rusqlite::Result<Result<String, String>> {
+    #[derive(Deserialize)]
+    struct ProjectScripts {
+        folders: Vec<String>,
+        #[serde(default)]
+        scripts: Vec<Script>,
+    }
+
+    #[derive(Deserialize)]
+    struct Script {
+        id: String,
+        command: String,
+    }
+
+    let data = db
+        .query_row(
+            "SELECT data FROM projects WHERE id = ?1",
+            [project_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok((|| {
+        let data = data.ok_or("This project was removed.")?;
+        let project: ProjectScripts =
+            serde_json::from_str(&data).map_err(|_| "The saved project couldn't be read.")?;
+        if !project.folders.iter().any(|saved| saved == folder) {
+            return Err("This folder doesn't belong to the project.".into());
+        }
+        project
+            .scripts
+            .into_iter()
+            .find(|script| script.id == script_id)
+            .map(|script| script.command)
+            .ok_or_else(|| "This script isn't saved in the project.".into())
+    })())
+}
+
 /// Forgets a project. Its folders and chats stay as they are.
 #[tauri::command]
 pub async fn delete_project(
@@ -524,6 +579,39 @@ mod tests {
         let mut db = Connection::open_in_memory().unwrap();
         migrate(&mut db).unwrap();
         db
+    }
+
+    #[test]
+    fn workspace_scripts_require_a_saved_project_folder_and_script() {
+        let db = memory();
+        write_project(
+            &db,
+            &SavedProject {
+                id: "project".into(),
+                data: r#"{"folders":["/work/app","/work/docs"],"scripts":[{"id":"build","command":"bun run build"}]}"#.into(),
+            },
+        )
+        .unwrap();
+
+        let lookup = |project, folder, script| {
+            read_workspace_script(&db, project, folder, script).unwrap()
+        };
+        assert_eq!(
+            lookup("project", "/work/docs", "build").unwrap(),
+            "bun run build"
+        );
+        assert_eq!(
+            lookup("missing", "/work/app", "build").unwrap_err(),
+            "This project was removed."
+        );
+        assert_eq!(
+            lookup("project", "/work/app", "missing").unwrap_err(),
+            "This script isn't saved in the project."
+        );
+        assert_eq!(
+            lookup("project", "/work/other", "build").unwrap_err(),
+            "This folder doesn't belong to the project."
+        );
     }
 
     fn change(turns: &[(i64, &str)], turn_count: i64) -> ChatChange {

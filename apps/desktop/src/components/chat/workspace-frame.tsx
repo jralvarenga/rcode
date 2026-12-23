@@ -107,7 +107,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     branchPullRequest?.wanted === current
       ? branchPullRequest?.baseRef
       : undefined
-  const changes = useWorkspaceChanges(folder, current, base, !!view)
+  const changes = useWorkspaceChanges(folder, current, base, view)
 
   const details = (docked: boolean) => (
     <WorkspaceDetails
