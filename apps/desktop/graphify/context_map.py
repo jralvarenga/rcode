@@ -277,6 +277,11 @@ def code_graph(folder, cache, private_folder):
         root=root,
     )
     # Graphify's symbol IDs are relative to one root. Namespace them before composing.
+    # Graphify's exporter restores any pre-relabel endpoints left in these
+    # attributes. The directed graph already stores the intended direction.
+    for _, _, edge in graph.edges(data=True):
+        edge.pop("_src", None)
+        edge.pop("_tgt", None)
     return nx.relabel_nodes(graph, {node: f"{cache.name}:{node}" for node in graph})
 
 
@@ -507,6 +512,7 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
         "work": len(sections["Work summaries"]),
         "pullRequests": len(sections["Pull requests"]),
         "nodes": len(graph),
+        "graphRevision": (output / "graph.json").stat().st_mtime_ns // 1_000_000,
     }
 
 

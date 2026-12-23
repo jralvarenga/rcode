@@ -82,6 +82,11 @@ class ContextMapTest(unittest.TestCase):
             self.assertFalse(
                 any("skip.py" in node.get("source_file", "") for node in graph["nodes"])
             )
+            nodes = {node["id"] for node in graph["nodes"]}
+            self.assertTrue(all(
+                edge["source"] in nodes and edge["target"] in nodes
+                for edge in graph["links"]
+            ))
             relations = {link["relation"] for link in graph["links"]}
             self.assertTrue({"resulted_in", "linked_in_chat", "changed"} <= relations)
             self.assertNotIn(

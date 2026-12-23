@@ -102,7 +102,7 @@ A project is a name, an icon and one or more folders (FR-PR-1), shaped by [model
 
 ### Context maps
 
-[context_maps.rs](apps/desktop/src-tauri/src/context_maps.rs) coalesces history, project and pull request changes and runs the bundled [Graphify worker](apps/desktop/graphify/context_map.py) after the history save. On launch it rebuilds from the saved SQLite history, including older chats. Docs lists the results. New agent sessions get the path to their scope's `CONTEXT.md`.
+[context_maps.rs](apps/desktop/src-tauri/src/context_maps.rs) coalesces history, project and pull request changes and runs the bundled [Graphify worker](apps/desktop/graphify/context_map.py) after the history save. On launch it rebuilds from the saved SQLite history, including older chats. Docs opens one project's interactive knowledge graph at a time (FR-DO-2). [knowledge-graph.tsx](apps/desktop/src/components/context/knowledge-graph.tsx) filters Graphify communities, searches nodes and reads their linked notes. Layout runs in a web worker and large graphs start with an overview of up to 1,800 nodes. New agent sessions get the path to their scope's `CONTEXT.md`.
 
 - One map combines all folders in a saved project. A standalone folder gets its own map, and chats without a folder share a map.
 - Generated Markdown and `graph.json` live in the app's private data folder. Request and work notes use short local extracts from the saved conversation. PR notes come from the app's GitHub reads and repository backfill through `gh`. Notes link to their chat or PR, and work links to Graphify code nodes when a file can be matched.

@@ -158,12 +158,83 @@ pub async fn context_for_folder(app: AppHandle, folder: String) -> Result<Option
 
 #[tauri::command]
 pub fn reveal_context(app: AppHandle, id: String) -> Result<(), String> {
-    if !read_index(&app)?
-        .iter()
-        .any(|map| map["id"].as_str() == Some(&id))
-    {
-        return Err("Unknown context map.".into());
-    }
-    let path = map_path(&app, &id)?;
+    let path = known_map_path(&app, &id)?;
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|error| error.to_string())
+}
+
+#[derive(serde::Deserialize, Serialize)]
+pub struct GraphNode {
+    id: String,
+    label: Option<String>,
+    community: Option<i64>,
+    community_name: Option<String>,
+    file_type: Option<String>,
+    kind: Option<String>,
+    source_file: Option<String>,
+    source_location: Option<String>,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+pub struct GraphLink {
+    source: String,
+    target: String,
+    relation: Option<String>,
+    confidence: Option<String>,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+pub struct ContextGraph {
+    nodes: Vec<GraphNode>,
+    links: Vec<GraphLink>,
+}
+
+fn known_map_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    let path = map_path(app, id)?;
+    if read_index(app)?
+        .iter()
+        .any(|map| map["id"].as_str() == Some(id))
+    {
+        Ok(path)
+    } else {
+        Err("Unknown context map.".into())
+    }
+}
+
+fn read_map_file(path: &std::path::Path, limit: u64) -> Result<String, String> {
+    use std::io::Read;
+    let file = fs::File::open(path).map_err(|_| "This context file is unavailable.")?;
+    let mut text = String::new();
+    file.take(limit + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| "Could not read this context file.")?;
+    if text.len() as u64 > limit {
+        return Err("This context file is too large to display. Open it from Show files.".into());
+    }
+    Ok(text)
+}
+
+#[tauri::command]
+pub async fn context_graph(app: AppHandle, id: String) -> Result<ContextGraph, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = known_map_path(&app, &id)?.with_file_name("graph.json");
+        let text = read_map_file(&path, 48 * 1024 * 1024)?;
+        serde_json::from_str(&text).map_err(|_| "Could not read the Graphify graph.".into())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn context_note(app: AppHandle, id: String, node_id: String) -> Result<String, String> {
+    if node_id.len() != 64 || !node_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Unknown context note.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = known_map_path(&app, &id)?
+            .with_file_name("notes")
+            .join(format!("{node_id}.md"));
+        read_map_file(&path, 64 * 1024)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

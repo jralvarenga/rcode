@@ -1,6 +1,6 @@
 import { Button } from "@repo/ui/components/button"
 import { Link } from "@tanstack/react-router"
-import { Folder, Pencil, SquarePen } from "lucide-react"
+import { Folder, Network, Pencil, SquarePen } from "lucide-react"
 
 import { DescriptionSection } from "@/components/projects/description/description-section"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
@@ -62,9 +62,19 @@ export function ProjectPage({ projectId }: Props) {
         </header>
         <DescriptionSection key={project.id} project={project} />
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm text-muted-foreground">
-            {folders.length === 1 ? "Folder" : "Folders"}
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm text-muted-foreground">
+              {folders.length === 1 ? "Folder" : "Folders"}
+            </h2>
+            <Button
+              render={<Link to="/docs" search={{ project: projectId }} />}
+              size="sm"
+              variant="ghost"
+            >
+              <Network />
+              Knowledge graph
+            </Button>
+          </div>
           {folders.length > 1 && (
             <p className="text-sm text-muted-foreground">
               A chat starts in one folder, and its agent can work in all of
