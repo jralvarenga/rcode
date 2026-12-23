@@ -36,8 +36,12 @@ export function useBranches(
     scope: { id: "branches" },
     mutationFn: ({ folder, name, create }: BranchChange) =>
       switchBranch(folder, name, create),
-    onSettled: (_data, _error, { folder }) =>
-      client.invalidateQueries({ queryKey: ["branches", folder] }),
+    onSettled: async (_data, _error, { folder }) => {
+      await client.invalidateQueries({ queryKey: ["branches", folder] })
+      await client.invalidateQueries({
+        queryKey: ["workspace-changes", folder],
+      })
+    },
   })
   return { branches, change }
 }

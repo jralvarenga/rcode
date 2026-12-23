@@ -5,6 +5,7 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@repo/ui/components/input-group"
+import { Kbd } from "@repo/ui/components/kbd"
 import { cn } from "@repo/ui/lib/utils"
 import { Plus, Upload } from "lucide-react"
 import {
@@ -13,6 +14,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type Ref,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -57,6 +59,12 @@ interface Props {
   onStop: () => void
   /** Overrides the empty field's hint. */
   placeholder?: string
+  /**
+   * What the agent predicts the person writes next, shown in the empty field.
+   * Tab writes it, and Escape dismisses it.
+   */
+  suggestion?: string
+  onSuggestionDismiss?: () => void
   /**
    * The shape of the composer this one takes over from, such as Home's pill.
    * It grows out of that shape once, when it appears.
@@ -202,6 +210,8 @@ export function PromptComposer({
   onSend,
   onStop,
   placeholder,
+  suggestion,
+  onSuggestionDismiss,
   enterFrom,
 }: Props) {
   const formRef = useRef<HTMLFormElement>(null)
@@ -226,6 +236,8 @@ export function PromptComposer({
         fitsCompactLine(text, availableCompactWidth, font)))
   const compact = docked && attachments.length === 0 && fitsSingleLine
   const prevCompactRef = useRef(compact)
+  const offered = text ? undefined : suggestion
+  const suggestionId = useId()
   const enterFromRef = useRef(enterFrom)
 
   useLayoutEffect(() => {
@@ -407,6 +419,19 @@ export function PromptComposer({
       onStop()
       return
     }
+    // Dismissed, Tab moves the focus again.
+    if (offered && !event.nativeEvent.isComposing) {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        onSuggestionDismiss?.()
+        return
+      }
+      if (event.key === "Tab" && !event.shiftKey && !hasModifier(event)) {
+        event.preventDefault()
+        acceptSuggestion()
+        return
+      }
+    }
     if (
       event.key !== "Enter" ||
       event.shiftKey ||
@@ -420,6 +445,13 @@ export function PromptComposer({
       return
     }
     formRef.current?.requestSubmit()
+  }
+
+  /** Writes the suggestion into the empty field, to send or edit. */
+  function acceptSuggestion(): void {
+    if (!offered) return
+    onTextChange(offered)
+    textareaRef.current?.focus({ preventScroll: true })
   }
 
   /** Attaches pasted files without inserting their clipboard text. */
@@ -482,28 +514,59 @@ export function PromptComposer({
             </InputGroupAddon>
           )}
         </div>
-        <InputGroupTextarea
-          aria-label="Message"
-          className={cn(
-            "relative z-0 max-h-[28svh] w-full overflow-y-auto text-base leading-6 scroll-fade-4 md:text-base",
-            compact
-              ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5 scroll-fade-none"
-              : "mb-0 min-h-16 pt-2.5 pb-1"
+        <div className="relative w-full">
+          <InputGroupTextarea
+            aria-describedby={offered ? suggestionId : undefined}
+            aria-label="Message"
+            className={cn(
+              "relative z-0 max-h-[28svh] w-full overflow-y-auto text-base leading-6 scroll-fade-4 md:text-base",
+              compact
+                ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5 scroll-fade-none"
+                : "mb-0 min-h-16 pt-2.5 pb-1",
+              offered && "placeholder:text-transparent"
+            )}
+            onChange={(event) => onTextChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder={
+              placeholder ?? (docked ? "Send follow-up" : "Ask anything")
+            }
+            ref={setTextarea}
+            rows={1}
+            style={{
+              paddingLeft: compact ? compactStartInset : expandedPaddingX,
+              paddingRight: compact ? endInset : expandedPaddingX,
+            }}
+            value={text}
+          />
+          {offered && (
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 pt-2.5 text-base leading-6 text-muted-foreground"
+              data-composer-suggestion
+              style={{
+                paddingLeft: compact ? compactStartInset : expandedPaddingX,
+                paddingRight: compact ? endInset : expandedPaddingX,
+              }}
+            >
+              <span
+                className={cn("min-w-0", compact ? "truncate" : "line-clamp-2")}
+                id={suggestionId}
+              >
+                {offered}
+              </span>
+              <button
+                aria-label="Use suggested message"
+                className="pointer-events-auto inline-flex h-6 shrink-0 cursor-pointer items-center rounded-sm [&:hover_kbd]:text-foreground"
+                onClick={acceptSuggestion}
+                onPointerDown={(event) => event.preventDefault()}
+                tabIndex={-1}
+                type="button"
+              >
+                <Kbd className="border border-border bg-transparent">⇥ Tab</Kbd>
+              </button>
+            </div>
           )}
-          onChange={(event) => onTextChange(event.target.value)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder={
-            placeholder ?? (docked ? "Send follow-up" : "Ask anything")
-          }
-          ref={setTextarea}
-          rows={1}
-          style={{
-            paddingLeft: compact ? compactStartInset : expandedPaddingX,
-            paddingRight: compact ? endInset : expandedPaddingX,
-          }}
-          value={text}
-        />
+        </div>
         <InputGroupAddon
           align="block-end"
           className="pointer-events-none relative z-10 h-11 w-full cursor-default items-center justify-between px-2 py-0"

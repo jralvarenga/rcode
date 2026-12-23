@@ -2,7 +2,7 @@
 //!
 //! The webview owns what a chat looks like, so messages are stored as the JSON
 //! it sends. Only what lists and finds chats has columns of its own.
-use crate::agents::sessions::{SessionState, delete_chat_files};
+use crate::agents::sessions::{SessionState, attachment_bytes, delete_chat_files};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::Path, sync::Mutex, time::Duration};
@@ -114,6 +114,42 @@ pub async fn load_chat(
     with(&app, &state, |db| read_chat(db, &chat_id))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatStorage {
+    history_bytes: i64,
+    draft_bytes: i64,
+    attachment_bytes: u64,
+}
+
+/// Measures the saved payloads, excluding SQLite overhead shared by all chats.
+#[tauri::command]
+pub async fn chat_storage(app: AppHandle, chat_id: String) -> Result<ChatStorage, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let attachment_bytes = attachment_bytes(&app, &chat_id)?;
+        let state = app.state::<HistoryState>();
+        let (history_bytes, draft_bytes) = with(&app, &state, |db| storage_bytes(db, &chat_id))?;
+        Ok(ChatStorage {
+            history_bytes,
+            draft_bytes,
+            attachment_bytes,
+        })
+    })
+    .await
+    .map_err(|_| "Chat storage couldn't be read.".to_owned())?
+}
+
+fn storage_bytes(db: &Connection, chat_id: &str) -> rusqlite::Result<(i64, i64)> {
+    db.query_row(
+        "SELECT
+            COALESCE((SELECT octet_length(data) FROM chats WHERE id = ?1), 0) +
+            COALESCE((SELECT SUM(octet_length(data)) FROM turns WHERE chat_id = ?1), 0),
+            COALESCE((SELECT octet_length(data) FROM drafts WHERE chat_id = ?1), 0)",
+        [chat_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+}
+
 #[tauri::command]
 pub async fn save_chat(
     app: AppHandle,
@@ -216,6 +252,61 @@ pub async fn save_project(
     with(&app, &state, |db| write_project(db, &project))?;
     crate::context_maps::schedule(&app);
     Ok(())
+}
+
+/// Loads the command for a saved script in one of its project's folders.
+pub(crate) fn workspace_script(
+    app: &AppHandle,
+    project_id: &str,
+    folder: &str,
+    script_id: &str,
+) -> Result<String, String> {
+    let state = app.state::<HistoryState>();
+    with(app, &state, |db| {
+        read_workspace_script(db, project_id, folder, script_id)
+    })?
+}
+
+fn read_workspace_script(
+    db: &Connection,
+    project_id: &str,
+    folder: &str,
+    script_id: &str,
+) -> rusqlite::Result<Result<String, String>> {
+    #[derive(Deserialize)]
+    struct ProjectScripts {
+        folders: Vec<String>,
+        #[serde(default)]
+        scripts: Vec<Script>,
+    }
+
+    #[derive(Deserialize)]
+    struct Script {
+        id: String,
+        command: String,
+    }
+
+    let data = db
+        .query_row(
+            "SELECT data FROM projects WHERE id = ?1",
+            [project_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok((|| {
+        let data = data.ok_or("This project was removed.")?;
+        let project: ProjectScripts =
+            serde_json::from_str(&data).map_err(|_| "The saved project couldn't be read.")?;
+        if !project.folders.iter().any(|saved| saved == folder) {
+            return Err("This folder doesn't belong to the project.".into());
+        }
+        project
+            .scripts
+            .into_iter()
+            .find(|script| script.id == script_id)
+            .map(|script| script.command)
+            .ok_or_else(|| "This script isn't saved in the project.".into())
+    })())
 }
 
 /// Forgets a project. Its folders and chats stay as they are.
@@ -573,6 +664,39 @@ mod tests {
         db
     }
 
+    #[test]
+    fn workspace_scripts_require_a_saved_project_folder_and_script() {
+        let db = memory();
+        write_project(
+            &db,
+            &SavedProject {
+                id: "project".into(),
+                data: r#"{"folders":["/work/app","/work/docs"],"scripts":[{"id":"build","command":"bun run build"}]}"#.into(),
+            },
+        )
+        .unwrap();
+
+        let lookup = |project, folder, script| {
+            read_workspace_script(&db, project, folder, script).unwrap()
+        };
+        assert_eq!(
+            lookup("project", "/work/docs", "build").unwrap(),
+            "bun run build"
+        );
+        assert_eq!(
+            lookup("missing", "/work/app", "build").unwrap_err(),
+            "This project was removed."
+        );
+        assert_eq!(
+            lookup("project", "/work/app", "missing").unwrap_err(),
+            "This script isn't saved in the project."
+        );
+        assert_eq!(
+            lookup("project", "/work/other", "build").unwrap_err(),
+            "This folder doesn't belong to the project."
+        );
+    }
+
     fn change(turns: &[(i64, &str)], turn_count: i64) -> ChatChange {
         ChatChange {
             summary: ChatSummary {
@@ -602,6 +726,25 @@ mod tests {
 
     fn turns(db: &Connection) -> Vec<String> {
         read_chat(db, "a").unwrap().unwrap().turns
+    }
+
+    #[test]
+    fn measures_storage_in_bytes_for_one_chat() {
+        let mut db = memory();
+        write_chat(&mut db, &change(&[(0, "é")], 1)).unwrap();
+        for (id, contents) in [("a", "🌱"), ("b", "another chat")] {
+            write_draft(
+                &db,
+                &Draft {
+                    chat_id: id.into(),
+                    data: contents.into(),
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(storage_bytes(&db, "a").unwrap(), (4, 4));
+        assert_eq!(storage_bytes(&db, "b").unwrap(), (0, 12));
+        assert_eq!(storage_bytes(&db, "missing").unwrap(), (0, 0));
     }
 
     #[test]

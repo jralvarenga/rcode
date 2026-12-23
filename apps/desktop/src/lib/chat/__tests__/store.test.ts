@@ -469,6 +469,26 @@ test("an agent can work in all of its project's folders", async () => {
   useProjectStore.setState({ projects: [] })
 })
 
+test("Codex suggestions are requested for messages sent by the person only", async () => {
+  sendPrompt(chat, undefined, prompt("build it", codex))
+  await settle()
+  await report(end("completed"))
+  sendPrompt(chat, undefined, {
+    ...prompt("[Watch update: All checks passed]", codex),
+    watch: {
+      id: "checks",
+      kind: "checks",
+      subject: "main",
+      title: "All checks passed",
+    },
+  })
+  await settle()
+  await report(end("completed"))
+
+  const requests = calls.filter(({ command }) => command === "send_turn")
+  expect(requests.map(({ args }) => args.suggest)).toEqual([true, false])
+})
+
 test("a new agent is told once how to show a video", async () => {
   sendPrompt(chat, undefined, prompt("one"))
   await settle()

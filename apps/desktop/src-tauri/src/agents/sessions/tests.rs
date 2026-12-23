@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 fn turn(text: &str) -> Turn {
     Turn {
         text: text.into(),
+        suggest: true,
         attachments: Vec::new(),
         settings: Settings::default(),
     }
@@ -1033,7 +1034,7 @@ fn live(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
         }),
         settings.clone(),
         None,
@@ -1120,7 +1121,7 @@ fn live_risk(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
         }),
         settings.clone(),
         None,
@@ -1200,7 +1201,7 @@ fn live_steer(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
         }),
         settings.clone(),
         None,
@@ -1294,7 +1295,7 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
     let undo_in = folders.clone();
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
         }),
         settings.clone(),
         None,
@@ -1542,4 +1543,184 @@ fn videos_are_found_by_path_or_address_and_nothing_else() {
         assert!(find_video(&folders, &folder.join("fake.mp4").to_string_lossy()).is_err());
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+
+#[test]
+fn claude_offers_the_next_message_only_when_asked() {
+    let suggestion = json!({"type": "prompt_suggestion", "suggestion": "yes, ship it"});
+    let done = json!({"type": "result", "subtype": "success", "is_error": false});
+    let mut plain = claude();
+    receive(&mut plain, done.clone());
+    assert!(receive(&mut plain, suggestion.clone()).1.is_empty());
+
+    let mut claude = claude::Claude::new(vec!["/w".into()], Settings::default(), None).suggesting();
+    step(|out| claude.open(out));
+    step(|out| claude.send_turn(turn("hi"), out));
+    receive(
+        &mut claude,
+        stream(json!({"type": "message_start", "message": {"id": "m"}})),
+    );
+    // Too late once another turn has begun.
+    assert!(receive(&mut claude, suggestion.clone()).1.is_empty());
+    receive(&mut claude, done);
+    assert_eq!(
+        receive(&mut claude, suggestion).1,
+        vec![Event::Suggestion {
+            text: "yes, ship it".into()
+        }]
+    );
+    let dash = json!({"type": "prompt_suggestion", "suggestion": "—"});
+    assert!(receive(&mut claude, dash).1.is_empty());
+}
+
+#[test]
+fn codex_samples_the_next_message_after_a_completed_turn() {
+    let mut codex = codex::Codex::new(vec!["/w".into()], None).suggesting();
+    let (sent, _) = step(|out| codex.open(out));
+    assert_eq!(sent[0]["params"]["capabilities"]["experimentalApi"], true);
+    step(|out| codex.send_turn(turn("hi"), out));
+    receive(&mut codex, json!({"id": 1, "result": {}}));
+    receive(
+        &mut codex,
+        json!({"id": 2, "result": {"thread": {"id": "t"}}}),
+    );
+    receive(
+        &mut codex,
+        json!({"id": 3, "result": {"turn": {"id": "u"}}}),
+    );
+    let (sent, _) = finish_codex_turn(&mut codex, "u", "completed");
+    assert_eq!(sent[0]["method"], "thread/sample");
+    assert_eq!(sent[0]["params"]["expectedTurnId"], "u");
+    let (_, events) = receive(
+        &mut codex,
+        json!({"id": sent[0]["id"], "result": {"text": "Merge it"}}),
+    );
+    assert_eq!(
+        events,
+        vec![Event::Suggestion {
+            text: "Merge it".into()
+        }]
+    );
+
+    step(|out| codex.send_turn(turn("again"), out));
+    let (sent, _) = finish_codex_turn(&mut codex, "v", "interrupted");
+    assert!(sent.is_empty());
+}
+
+fn finish_codex_turn(codex: &mut codex::Codex, id: &str, status: &str) -> (Vec<Value>, Vec<Event>) {
+    receive(
+        codex,
+        json!({"method": "turn/completed", "params": {"threadId": "t", "turn": {"id": id, "status": status}}}),
+    )
+}
+
+#[test]
+fn codex_does_not_sample_after_a_watch_turn() {
+    let mut codex = codex::Codex::new(vec!["/w".into()], None).suggesting();
+    receive(
+        &mut codex,
+        json!({"id": 2, "result": {"thread": {"id": "t"}}}),
+    );
+    let watch = Turn {
+        suggest: false,
+        ..turn("[Watch update: All checks passed]")
+    };
+    step(|out| codex.send_turn(watch, out));
+
+    let (sent, _) = finish_codex_turn(&mut codex, "u", "completed");
+    assert!(sent.is_empty());
+}
+
+#[test]
+fn codex_cancels_an_outstanding_sample_before_starting_a_turn() {
+    let mut codex = codex::Codex::new(vec!["/w".into()], None).suggesting();
+    receive(
+        &mut codex,
+        json!({"id": 2, "result": {"thread": {"id": "t"}}}),
+    );
+    step(|out| codex.send_turn(turn("hi"), out));
+    let (sample, _) = finish_codex_turn(&mut codex, "u", "completed");
+    let request_id = &sample[0]["id"];
+
+    let (sent, _) = step(|out| codex.send_turn(turn("more"), out));
+    assert_eq!(sent[0]["method"], "thread/sample/cancel");
+    assert_eq!(sent[0]["params"]["requestId"], *request_id);
+    assert_eq!(sent[1]["method"], "turn/start");
+    let late = json!({"id": request_id, "result": {"text": "Late"}});
+    assert!(receive(&mut codex, late).1.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn help_flag_probe_retries_failures_and_refreshes_after_invalidation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!("rcode-help-fixture-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let cli = root.join("fake-cli");
+    let flag = "--prompt-suggestions";
+    let env = Environment::fixture(&root);
+
+    fs::write(&cli, "#!/bin/sh\necho 'Help unavailable' >&2\nexit 1\n").unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(!knows_flag(&env, &cli, flag));
+
+    fs::write(
+        &cli,
+        "#!/bin/sh\necho 'Usage: fake-cli --prompt-suggestions'\n",
+    )
+    .unwrap();
+    assert!(knows_flag(&env, &cli, flag));
+
+    fs::write(&cli, "#!/bin/sh\necho 'Usage: fake-cli'\n").unwrap();
+    assert!(knows_flag(&env, &cli, flag));
+    clear_known_flags();
+    assert!(!knows_flag(&env, &cli, flag));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn acp_offers_a_suggestion_once_the_reply_ends() {
+    let mut acp = acp::Acp::new(
+        ProviderId::Grok,
+        Flavor::Current,
+        vec!["/w".into()],
+        Settings::default(),
+        None,
+    )
+    .suggesting();
+    let (sent, _) = step(|out| acp.open(out));
+    assert!(sent[0]["params"]["clientCapabilities"]["session"]["promptSuggestions"].is_object());
+    step(|out| acp.send_turn(turn("hi"), out));
+    receive(&mut acp, json!({"id": 1, "result": {}}));
+    let (sent, _) = receive(&mut acp, json!({"id": 2, "result": {"sessionId": "s"}}));
+    let prompt = sent
+        .iter()
+        .find(|message| message["method"] == "session/prompt")
+        .unwrap();
+    let suggestions = |text: &str| {
+        update(json!({
+            "sessionUpdate": "prompt_suggestions_update",
+            "suggestions": [{"prompt": [{"type": "text", "text": text}]}],
+        }))
+    };
+    assert!(receive(&mut acp, suggestions("Run the tests")).1.is_empty());
+    let (_, events) = receive(
+        &mut acp,
+        json!({"id": prompt["id"], "result": {"stopReason": "end_turn"}}),
+    );
+    assert_eq!(
+        events.last(),
+        Some(&Event::Suggestion {
+            text: "Run the tests".into()
+        })
+    );
+    let (_, events) = receive(&mut acp, suggestions(""));
+    assert_eq!(
+        events,
+        vec![Event::Suggestion {
+            text: String::new()
+        }]
+    );
 }

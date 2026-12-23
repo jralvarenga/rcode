@@ -74,6 +74,11 @@ pub enum Event {
         outcome: Outcome,
         message: Option<String>,
     },
+    /// What the person will likely write next, offered after a reply. Empty
+    /// takes back the one before.
+    Suggestion {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -220,6 +225,7 @@ pub struct Turn {
     pub text: String,
     pub attachments: Vec<Attachment>,
     pub settings: Settings,
+    pub suggest: bool,
 }
 
 impl Turn {

@@ -37,6 +37,9 @@ export const projectSchema = z.object({
   folders: z.array(z.string()),
   /** The Markdown file that describes it, when it isn't `PROJECT.md`. */
   description: z.string().optional(),
+  scripts: z
+    .array(z.object({ id: z.string(), name: z.string(), command: z.string() }))
+    .optional(),
   createdAt: z.number(),
 })
 
