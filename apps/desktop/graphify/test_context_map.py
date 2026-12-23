@@ -1,0 +1,163 @@
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import context_map
+
+
+class ContextMapTest(unittest.TestCase):
+    def test_saved_requests_and_work_are_scoped_and_linked(self):
+        with TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            data = base / "data"
+            data.mkdir()
+            first, second = base / "first", base / "second"
+            for folder in (first, second):
+                folder.mkdir()
+                (folder / "module.py").write_text("def feature():\n    return 1\n")
+            (first / "skip.py").write_text("def excluded():\n    return 0\n")
+            (first / ".rcodeignore").write_text("skip.py\n")
+            with closing(sqlite3.connect(data / "rcode.db")) as db, db:
+                db.executescript("""
+                    CREATE TABLE projects (id TEXT, data TEXT);
+                    CREATE TABLE chats (id TEXT, folder TEXT, pull_requests TEXT, updated_at INTEGER DEFAULT 0);
+                    CREATE TABLE turns (chat_id TEXT, position INTEGER, data TEXT);
+                    CREATE TABLE context_pull_requests (url TEXT, data TEXT);
+                """)
+                db.execute(
+                    "INSERT INTO projects VALUES ('project', ?)",
+                    (
+                        json.dumps(
+                            {"name": "Project", "folders": [str(first), str(second)]}
+                        ),
+                    ),
+                )
+                url = "https://github.com/acme/example/pull/8"
+                db.execute(
+                    "INSERT INTO chats (id, folder, pull_requests) VALUES (?, ?, ?)",
+                    (
+                        "chat",
+                        str(second),
+                        json.dumps([{"url": url}]),
+                    ),
+                )
+                db.execute("INSERT INTO chats (id) VALUES ('other')")
+                turn = {
+                    "id": "turn",
+                    "prompt": {"text": "Add export"},
+                    "status": "completed",
+                    "parts": [{"type": "text", "text": "Added a command."}],
+                    "changes": [{"path": "module.py"}],
+                }
+                db.execute(
+                    "INSERT INTO turns VALUES ('chat', 0, ?)", (json.dumps(turn),)
+                )
+                turn["prompt"]["text"] = "token = short-private-value"
+                db.execute(
+                    "INSERT INTO turns VALUES ('other', 0, ?)", (json.dumps(turn),)
+                )
+                db.execute(
+                    "INSERT INTO context_pull_requests VALUES (?, ?)",
+                    (
+                        url,
+                        json.dumps({"title": "Add export", "state": "merged"}),
+                    ),
+                )
+            self.assertEqual(context_map.run(data), 0)
+            output = data / "context"
+            project, other = json.loads((output / "index.json").read_text())
+            self.assertEqual(
+                (project["requests"], project["work"], project["pullRequests"]),
+                (1, 1, 1),
+            )
+            self.assertEqual((other["requests"], other["pullRequests"]), (1, 0))
+            graph = json.loads((output / project["id"] / "graph.json").read_text())
+            self.assertEqual(
+                sum(node["label"] == "feature()" for node in graph["nodes"]), 2
+            )
+            self.assertFalse(
+                any("skip.py" in node.get("source_file", "") for node in graph["nodes"])
+            )
+            relations = {link["relation"] for link in graph["links"]}
+            self.assertTrue({"resulted_in", "linked_in_chat", "changed"} <= relations)
+            self.assertNotIn(
+                "short-private-value",
+                "".join(
+                    file.read_text()
+                    for file in (output / other["id"] / "notes").glob("*.md")
+                ),
+            )
+            with closing(sqlite3.connect(data / "rcode.db")) as db, db:
+                db.execute("DELETE FROM turns WHERE chat_id = 'chat'")
+            self.assertEqual(context_map.run(data), 0)
+            self.assertEqual(
+                len(list((output / project["id"] / "notes").glob("*.md"))), 1
+            )
+
+    def test_repository_backfill_resumes_and_keeps_cached_results_offline(self):
+        def response(number, cursor):
+            return type(
+                "Reply",
+                (),
+                {
+                    "stdout": json.dumps(
+                        {
+                            "data": {
+                                "repository": {
+                                    "pullRequests": {
+                                        "nodes": [
+                                            {
+                                                "url": f"https://github.com/acme/repo/pull/{number}",
+                                                "title": "Add export",
+                                                "body": "Bearer top-secret",
+                                                "updatedAt": f"2026-12-{number:02}T00:00:00Z",
+                                                "state": "OPEN",
+                                                "isDraft": False,
+                                            }
+                                        ],
+                                        "pageInfo": {
+                                            "hasNextPage": cursor is not None,
+                                            "endCursor": cursor,
+                                        },
+                                    }
+                                }
+                            }
+                        }
+                    )
+                },
+            )()
+
+        with TemporaryDirectory() as temporary:
+            cache = Path(temporary)
+            with (
+                patch.object(
+                    context_map.subprocess, "run", return_value=response(2, "next")
+                ),
+                patch.object(context_map.time, "monotonic", side_effect=[0, 2]),
+            ):
+                records, pending = context_map.sync_repository("acme/repo", cache, 1)
+            self.assertTrue(pending)
+            self.assertEqual(len(records), 1)
+            with (
+                patch.object(
+                    context_map.subprocess, "run", return_value=response(1, None)
+                ) as gh,
+                patch.object(context_map.time, "monotonic", return_value=0),
+            ):
+                records, pending = context_map.sync_repository("acme/repo", cache, 1)
+            self.assertFalse(pending)
+            self.assertIn("cursor=next", gh.call_args.args[0])
+            self.assertEqual(len(records), 2)
+            self.assertTrue(all(pr["body"] == "" for pr in records.values()))
+            with (
+                patch.object(context_map.time, "time", return_value=10**12),
+                patch.object(context_map.time, "monotonic", return_value=0),
+                patch.object(context_map.subprocess, "run", side_effect=OSError),
+            ):
+                cached, pending = context_map.sync_repository("acme/repo", cache, 1)
+            self.assertEqual(cached, records)
+            self.assertFalse(pending)

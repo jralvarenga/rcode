@@ -58,3 +58,8 @@ dist-ssr
 
 # TypeScript
 *.tsbuildinfo
+
+# Graphify sidecar build
+/apps/desktop/graphify/.venv/
+/apps/desktop/graphify/__pycache__/
+/apps/desktop/src-tauri/graphify/rcode-graphify*

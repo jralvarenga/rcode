@@ -9,7 +9,7 @@ use std::{fs, path::Path, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -100,7 +100,9 @@ pub async fn load_history(
     app: AppHandle,
     state: State<'_, HistoryState>,
 ) -> Result<History, String> {
-    with(&app, &state, |db| list(db))
+    let history = with(&app, &state, |db| list(db))?;
+    crate::context_maps::schedule(&app);
+    Ok(history)
 }
 
 #[tauri::command]
@@ -118,7 +120,28 @@ pub async fn save_chat(
     state: State<'_, HistoryState>,
     chat: ChatChange,
 ) -> Result<(), String> {
-    with(&app, &state, |db| write_chat(db, &chat))
+    let changed = with(&app, &state, |db| {
+        let previous: Option<(Option<String>, Option<String>, i64)> = db.query_row(
+            "SELECT folder, pull_requests, (SELECT count(*) FROM turns WHERE chat_id = chats.id)
+             FROM chats WHERE id = ?1",
+            [&chat.summary.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).optional()?;
+        let changed = previous.is_none_or(|(folder, links, count)| {
+            folder != chat.summary.folder
+                || links != chat.summary.pull_requests
+                || count != chat.turn_count
+        }) || chat.turns.iter().any(|turn| {
+            serde_json::from_str::<serde_json::Value>(&turn.data)
+                .is_ok_and(|data| data["status"] != "running")
+        });
+        write_chat(db, &chat)?;
+        Ok(changed)
+    })?;
+    if changed {
+        crate::context_maps::schedule(&app);
+    }
+    Ok(())
 }
 
 /// Renames, pins, archives, restores or marks a chat as read without reading its messages.
@@ -128,7 +151,22 @@ pub async fn update_chat(
     state: State<'_, HistoryState>,
     chat: ChatSummary,
 ) -> Result<(), String> {
-    with(&app, &state, |db| update_summary(db, &chat))
+    let changed = with(&app, &state, |db| {
+        let previous: Option<(Option<String>, Option<String>)> = db
+            .query_row(
+                "SELECT folder, pull_requests FROM chats WHERE id = ?1",
+                [&chat.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        update_summary(db, &chat)?;
+        Ok(previous
+            .is_some_and(|(folder, links)| folder != chat.folder || links != chat.pull_requests))
+    })?;
+    if changed {
+        crate::context_maps::schedule(&app);
+    }
+    Ok(())
 }
 
 /// Deletes a chat for good, with its files. Without a project, that includes
@@ -143,7 +181,9 @@ pub async fn delete_chat(
     sessions.stop(&chat_id);
     // While the chat is there, deleting it can be tried again.
     delete_chat_files(&app, &chat_id)?;
-    with(&app, &state, |db| erase_chat(db, &chat_id))
+    with(&app, &state, |db| erase_chat(db, &chat_id))?;
+    crate::context_maps::schedule(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -173,7 +213,9 @@ pub async fn save_project(
     state: State<'_, HistoryState>,
     project: SavedProject,
 ) -> Result<(), String> {
-    with(&app, &state, |db| write_project(db, &project))
+    with(&app, &state, |db| write_project(db, &project))?;
+    crate::context_maps::schedule(&app);
+    Ok(())
 }
 
 /// Forgets a project. Its folders and chats stay as they are.
@@ -186,7 +228,41 @@ pub async fn delete_project(
     with(&app, &state, |db| {
         db.execute("DELETE FROM projects WHERE id = ?1", [&id])
             .map(drop)
-    })
+    })?;
+    crate::context_maps::schedule(&app);
+    Ok(())
+}
+
+pub fn ensure_open(app: &AppHandle) -> Result<(), String> {
+    with(app, &app.state::<HistoryState>(), |_| Ok(()))
+}
+
+/// An observation is monotonic and leaves the last known PR available offline.
+pub fn remember_context_prs(
+    app: &AppHandle,
+    observations: impl IntoIterator<Item = (String, String, String)>,
+) -> Result<(), String> {
+    let changed = with(app, &app.state::<HistoryState>(), |db| {
+        let transaction = db.transaction()?;
+        let mut changed = 0;
+        {
+            let mut save = transaction.prepare(
+                "INSERT INTO context_pull_requests (url, updated_at, data) VALUES (?1, ?2, ?3)
+                ON CONFLICT (url) DO UPDATE SET updated_at = excluded.updated_at, data = excluded.data
+                WHERE excluded.updated_at >= context_pull_requests.updated_at
+                    AND excluded.data <> context_pull_requests.data",
+            )?;
+            for row in observations {
+                changed += save.execute(params![row.0, row.1, row.2])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(changed)
+    })?;
+    if changed > 0 {
+        crate::context_maps::schedule(app);
+    }
+    Ok(())
 }
 
 fn with<T>(
@@ -286,6 +362,13 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                 UPDATE chats SET pull_requests = json_array(json_object('url', pull_request))
                     WHERE pull_request IS NOT NULL;
                 ALTER TABLE chats DROP COLUMN pull_request;",
+            )?;
+        }
+        if version < 7 {
+            step.execute_batch(
+                "CREATE TABLE context_pull_requests (
+                    url TEXT PRIMARY KEY, updated_at TEXT NOT NULL, data TEXT NOT NULL
+                );",
             )?;
         }
         if version < VERSION {
@@ -617,7 +700,8 @@ mod tests {
         let mut db = memory();
         write_chat(&mut db, &change(&[], 0)).unwrap();
         db.execute_batch(
-            "ALTER TABLE chats DROP COLUMN pull_requests;
+            "DROP TABLE context_pull_requests;
+            ALTER TABLE chats DROP COLUMN pull_requests;
             ALTER TABLE chats ADD COLUMN pull_request TEXT;
             UPDATE chats SET pull_request = 'https://github.com/me/app/pull/7';
             PRAGMA user_version = 5;",

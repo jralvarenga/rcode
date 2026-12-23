@@ -1,6 +1,7 @@
 mod accounts;
 mod agents;
 mod cli;
+mod context_maps;
 mod descriptions;
 mod github_activity;
 mod history;
@@ -31,6 +32,7 @@ pub fn run() {
         .manage(agents::sessions::SessionState::default())
         .manage(accounts::TaskState::default())
         .manage(history::HistoryState::default())
+        .manage(context_maps::ContextMaps::default())
         .manage(projects::CloneState::default())
         .manage(usage::UsageState::default())
         .invoke_handler(tauri::generate_handler![
@@ -62,6 +64,10 @@ pub fn run() {
             agents::sessions::show_file,
             agents::sessions::find_file,
             agents::sessions::video_file,
+            context_maps::context_index,
+            context_maps::context_for_folder,
+            context_maps::refresh_context,
+            context_maps::reveal_context,
             history::load_history,
             history::load_chat,
             history::save_chat,

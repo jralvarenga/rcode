@@ -2650,6 +2650,7 @@ dependencies = [
  "chrono-tz",
  "getrandom 0.4.4",
  "libc",
+ "regex",
  "reqwest",
  "rusqlite",
  "serde",
