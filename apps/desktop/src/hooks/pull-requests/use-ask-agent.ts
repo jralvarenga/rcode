@@ -11,6 +11,10 @@ import {
 import { openChat } from "@/lib/chat/history"
 import { linkPullRequest } from "@/lib/chat/organize"
 import { continueChat, useChatStore } from "@/lib/chat/store"
+import {
+  keepAgentReview,
+  reviewRequest,
+} from "@/lib/pull-requests/agent-reviews"
 import { addPrompt } from "@/lib/pull-requests/chats"
 import type { ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
@@ -24,9 +28,9 @@ interface AskAgent {
   chat: ListedChat | undefined
   /** Writes a prompt and opens its chat: the person sends it. */
   ask: (ask: AgentAsk) => void
-  /** Sends a request to explain it at once, since that only reads. */
-  explain: () => Promise<void>
-  /** Whether there is an agent to explain it. */
+  /** Sends a request at once and opens its chat, for those that only read. */
+  send: (request: "review" | "explain") => Promise<void>
+  /** Whether there is an agent to send it to. */
   state: ReturnType<typeof useStartPrompt>["state"]
 }
 
@@ -67,8 +71,8 @@ export function useAskAgent(pr: PullRequestDetail): AskAgent {
     open(draftId)
   }
 
-  async function explain(): Promise<void> {
-    const text = explainPrompt(pr)
+  async function send(request: "review" | "explain"): Promise<void> {
+    const text = request === "review" ? prompts.review(pr) : explainPrompt(pr)
     if (chat) {
       // Its messages are read first, or this one would replace them. When
       // they can't be, the page says why.
@@ -76,6 +80,9 @@ export function useAskAgent(pr: PullRequestDetail): AskAgent {
       const opened = useChatStore.getState().chats[chat.id]
       if (opened && !continueChat(chat.id, text)) {
         start({ text, folder: opened.folder, chatId: chat.id })
+      }
+      if (opened && request === "review") {
+        keepAgentReview(pr.url, chat.id, true)
       }
       open(chat.id)
       return
@@ -89,10 +96,11 @@ export function useAskAgent(pr: PullRequestDetail): AskAgent {
     })
     if (!chatId) return
     linkPullRequest(chatId, pr.url)
+    if (request === "review") keepAgentReview(pr.url, chatId, true)
     void navigate({ to: "/chats/$chatId", params: { chatId } })
   }
 
-  return { chat, ask, explain, state }
+  return { chat, ask, send, state }
 }
 
 /** The folder of the project that has the repository, if one does. */
@@ -124,7 +132,7 @@ const read = (pr: PullRequestDetail) =>
 
 const prompts: Record<AgentAsk, (pr: PullRequestDetail) => string> = {
   review: (pr) =>
-    `Review this pull request: ${pr.url}\n\n${read(pr)} Tell me what could break, what's wrong or missing, and what you'd change before it merges. Don't push anything.`,
+    `${reviewRequest(pr.url)}\n${read(pr)} Tell me what could break, what's wrong or missing, and what you'd change before it merges. Don't push anything.`,
   improve: (pr) =>
     `Suggest concrete improvements to the code in this pull request: ${pr.url}\n\n${read(pr)} Point at the files and lines, and show the change you'd make. Don't push anything until I say so.`,
   question: (pr) => `About this pull request: ${pr.url}\n\n`,

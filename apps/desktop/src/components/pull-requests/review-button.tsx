@@ -52,7 +52,7 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
       setOpen(false)
     },
   })
-  const review = useAgentReviewChat(pr.url)
+  const review = useAgentReviewChat(pr)
   const canSend =
     !sending.isPending &&
     (draft.verdict === "approve" || Boolean(draft.body.trim()))

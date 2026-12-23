@@ -13,6 +13,7 @@ import { AnimatePresence, Reorder, useReducedMotion } from "motion/react"
 import { useEffect, useMemo, useRef } from "react"
 
 import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { ChatPullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
@@ -193,6 +194,7 @@ function ChatTab({
               <TabIcon chat={chat} />
             )}
             <span className="min-w-0 flex-1 truncate text-left">{title}</span>
+            {chat && !subagent && <ChatPullRequestIcon chat={chat} />}
           </button>
           <span className="absolute right-1 flex size-5 items-center justify-center">
             {chat?.isUnread && !isCurrent && (

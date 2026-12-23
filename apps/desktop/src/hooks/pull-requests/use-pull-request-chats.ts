@@ -43,6 +43,6 @@ export function usePullRequestChat(
   return pickChat(
     linked,
     pr,
-    reviews.map(({ chatId }) => chatId)
+    reviews.flatMap(({ chatId, isShared }) => (isShared ? [] : chatId))
   )
 }

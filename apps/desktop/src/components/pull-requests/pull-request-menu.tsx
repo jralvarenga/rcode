@@ -32,6 +32,7 @@ import {
   MessageCircleQuestion,
   MessagesSquare,
   RefreshCw,
+  ScanSearch,
   Wrench,
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -57,7 +58,7 @@ interface Props {
 
 /** Everything else to do with a pull request, besides merging and reviewing. */
 export function PullRequestMenu({ pr }: Props) {
-  const { chat, ask, explain, state } = useAskAgent(pr)
+  const { chat, ask, send, state } = useAskAgent(pr)
   const { linked } = usePullRequestChats(pr)
   const [isLinking, setLinking] = useState(false)
   const [isCopied, copy] = useCopy()
@@ -154,7 +155,7 @@ export function PullRequestMenu({ pr }: Props) {
           <DropdownMenuItem
             className="items-start"
             disabled={state !== "ready"}
-            onSelect={() => void explain()}
+            onSelect={() => void send("explain")}
           >
             <BookOpen className="mt-0.5" />
             <Described
@@ -165,6 +166,22 @@ export function PullRequestMenu({ pr }: Props) {
               }
             >
               Explain this PR
+            </Described>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className="items-start"
+            disabled={state !== "ready"}
+            onSelect={() => void send("review")}
+          >
+            <ScanSearch className="mt-0.5" />
+            <Described
+              note={
+                state === "noModel"
+                  ? "Connect an agent in Settings first."
+                  : "What could break, and what to change first."
+              }
+            >
+              Review this PR
             </Described>
           </DropdownMenuItem>
           <DropdownMenuItem

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { HomeEmpty, HomeSection } from "@/components/home/home-section"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { ChatPullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ActiveChat } from "@/hooks/home/use-active-chats"
 import { formatRelativeTime } from "@/lib/utils"
@@ -61,6 +62,7 @@ export function HomeChatList({ working, waiting }: Props) {
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {chat.title}
                 </span>
+                <ChatPullRequestIcon chat={chat} />
                 <span className="hidden max-w-[45%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground @[560px]:flex">
                   {project && (
                     <ProjectGlyph className="size-3" icon={project.icon} />
