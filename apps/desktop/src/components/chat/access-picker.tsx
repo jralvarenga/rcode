@@ -14,7 +14,8 @@ import { ChevronDown, FilePen, Hand, ShieldOff } from "lucide-react"
 import { agentStatusOptions } from "@/hooks/agents/use-agent-status"
 import type { Access, AgentId } from "@/models/chat"
 
-const levels = {
+/** Each access level: its icon, its name and what it allows. */
+export const accessLevels = {
   ask: {
     icon: Hand,
     label: "Ask first",
@@ -31,7 +32,7 @@ const levels = {
     note: "Only asks before putting a database, a project, your data or this Mac at risk.",
   },
 } satisfies Record<Access, unknown>
-const order = ["ask", "edits", "full"] as const
+export const accessOrder = ["ask", "edits", "full"] as const
 
 interface Props {
   value: Access
@@ -50,7 +51,7 @@ export function AccessPicker({ value, agent, className, onChange }: Props) {
   // It has no setting for edits, so promising to ask would be wrong.
   const editsAnyway =
     agent === "grok" && status.data?.editsWithoutAsking === true
-  const { icon: Icon, label } = levels[value]
+  const { icon: Icon, label } = accessLevels[value]
 
   return (
     <DropdownMenu>
@@ -76,7 +77,7 @@ export function AccessPicker({ value, agent, className, onChange }: Props) {
           onValueChange={(next) => onChange(next as Access)}
           value={value}
         >
-          {order.map((id) => (
+          {accessOrder.map((id) => (
             <DropdownMenuRadioItem
               className="items-start py-1.5"
               closeOnSelect
@@ -84,11 +85,11 @@ export function AccessPicker({ value, agent, className, onChange }: Props) {
               value={id}
             >
               <span className="flex flex-col gap-0.5">
-                {levels[id].label}
+                {accessLevels[id].label}
                 <span className="text-xs leading-4 text-muted-foreground">
                   {id === "ask" && editsAnyway
                     ? "Asks before commands. This version of Grok Build edits files without asking."
-                    : levels[id].note}
+                    : accessLevels[id].note}
                 </span>
               </span>
             </DropdownMenuRadioItem>

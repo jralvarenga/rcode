@@ -34,7 +34,7 @@ export function useSettings(): Settings {
     [navigate]
   )
   const open = useCallback(
-    (next: SettingsSectionId = "providers") => show(next),
+    (next: SettingsSectionId = "general") => show(next),
     [show]
   )
   const close = useCallback(() => show(undefined), [show])
