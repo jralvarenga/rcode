@@ -119,6 +119,8 @@ export function ChatPage({ chatId }: Props) {
     const body = text.trim()
     const input = inputRef.current
     if (!input || !isWritten(draft)) return
+    // Sent by hand during the handoff: nothing is left to send on arrival.
+    sendsOnArrival.current = false
     if (!model) {
       setError("Connect a provider in Settings to choose a model.")
       return

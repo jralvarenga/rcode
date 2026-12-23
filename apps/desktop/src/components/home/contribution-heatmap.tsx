@@ -93,28 +93,49 @@ export function ContributionHeatmap() {
   const months = useMemo(() => monthLabels(weeks), [weeks])
   const streak = useMemo(() => streaks(days ?? []), [days])
   const [pointed, setPointed] = useState<ContributionDay | null>(null)
-  /** The day the keyboard is on, by its place in the grid. */
-  const [focused, setFocused] = useState<[number, number] | null>(null)
+  /**
+   * The day the keyboard is on, by its date, so a resize that shows fewer or
+   * more weeks keeps it. Its place is found in the weeks shown now.
+   */
+  const [focusedDate, setFocusedDate] = useState<string | null>(null)
+  const focused = useMemo(() => {
+    if (!focusedDate) return null
+    for (const [week, row] of weeks.entries()) {
+      const weekday = row.findIndex((day) => day?.date === focusedDate)
+      if (weekday >= 0) return [week, weekday] as const
+    }
+    return null
+  }, [focusedDate, weeks])
   const today = days?.at(-1)?.date
 
   /** Moves the keyboard to a day, skipping the empty squares of the year's ends. */
   function focusDay(week: number, weekday: number): void {
     const day = weeks[week]?.[weekday]
     if (!day) return
-    setFocused([week, weekday])
+    setFocusedDate(day.date)
     setPointed(day)
   }
 
   /** Starts on today, the last day of the grid. */
-  function focusGrid(): void {
-    if (focused) return
+  function focusLast(): void {
     const week = weeks.length - 1
     const weekday = weeks[week]?.findLastIndex((day) => day !== null) ?? -1
     if (weekday >= 0) focusDay(week, weekday)
   }
 
+  function focusGrid(): void {
+    if (!focused) focusLast()
+  }
+
   function moveFocus(event: KeyboardEvent<HTMLDivElement>): void {
-    if (!focused) return
+    // The day may have left the grid as the window narrowed.
+    if (!focused) {
+      if (event.key in moves || event.key === "Home" || event.key === "End") {
+        event.preventDefault()
+        focusLast()
+      }
+      return
+    }
     const [week, weekday] = focused
     const move = moves[event.key]
     if (move) {
@@ -216,7 +237,7 @@ export function ContributionHeatmap() {
               aria-label={`${numberFormat.format(data.total)} contributions in the last year. Use the arrow keys to read each day.`}
               className="grid grid-flow-col grid-rows-7 rounded-[2px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               onBlur={() => {
-                setFocused(null)
+                setFocusedDate(null)
                 setPointed(null)
               }}
               onFocus={focusGrid}
