@@ -2,7 +2,7 @@
 //!
 //! The webview owns what a chat looks like, so messages are stored as the JSON
 //! it sends. Only what lists and finds chats has columns of its own.
-use crate::agents::sessions::{SessionState, delete_chat_files};
+use crate::agents::sessions::{SessionState, attachment_bytes, delete_chat_files};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::Path, sync::Mutex, time::Duration};
@@ -110,6 +110,42 @@ pub async fn load_chat(
     chat_id: String,
 ) -> Result<Option<SavedChat>, String> {
     with(&app, &state, |db| read_chat(db, &chat_id))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatStorage {
+    history_bytes: i64,
+    draft_bytes: i64,
+    attachment_bytes: u64,
+}
+
+/// Measures the saved payloads, excluding SQLite overhead shared by all chats.
+#[tauri::command]
+pub async fn chat_storage(app: AppHandle, chat_id: String) -> Result<ChatStorage, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let attachment_bytes = attachment_bytes(&app, &chat_id)?;
+        let state = app.state::<HistoryState>();
+        let (history_bytes, draft_bytes) = with(&app, &state, |db| storage_bytes(db, &chat_id))?;
+        Ok(ChatStorage {
+            history_bytes,
+            draft_bytes,
+            attachment_bytes,
+        })
+    })
+    .await
+    .map_err(|_| "Chat storage couldn't be read.".to_owned())?
+}
+
+fn storage_bytes(db: &Connection, chat_id: &str) -> rusqlite::Result<(i64, i64)> {
+    db.query_row(
+        "SELECT
+            COALESCE((SELECT octet_length(data) FROM chats WHERE id = ?1), 0) +
+            COALESCE((SELECT SUM(octet_length(data)) FROM turns WHERE chat_id = ?1), 0),
+            COALESCE((SELECT octet_length(data) FROM drafts WHERE chat_id = ?1), 0)",
+        [chat_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
 }
 
 #[tauri::command]
@@ -519,6 +555,25 @@ mod tests {
 
     fn turns(db: &Connection) -> Vec<String> {
         read_chat(db, "a").unwrap().unwrap().turns
+    }
+
+    #[test]
+    fn measures_storage_in_bytes_for_one_chat() {
+        let mut db = memory();
+        write_chat(&mut db, &change(&[(0, "é")], 1)).unwrap();
+        for (id, contents) in [("a", "🌱"), ("b", "another chat")] {
+            write_draft(
+                &db,
+                &Draft {
+                    chat_id: id.into(),
+                    data: contents.into(),
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(storage_bytes(&db, "a").unwrap(), (4, 4));
+        assert_eq!(storage_bytes(&db, "b").unwrap(), (0, 12));
+        assert_eq!(storage_bytes(&db, "missing").unwrap(), (0, 0));
     }
 
     #[test]

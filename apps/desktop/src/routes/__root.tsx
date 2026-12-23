@@ -4,7 +4,7 @@ import { type CSSProperties, useRef } from "react"
 import { z } from "zod"
 
 import { AppSidebar } from "@/components/app-sidebar"
-import { AppTopbar } from "@/components/app-topbar"
+import { WorkspaceFrame } from "@/components/chat/workspace-frame"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
 import { SettingsDialog } from "@/components/settings/settings-dialog"
@@ -54,8 +54,9 @@ function RootLayout() {
       <TopbarNav />
       <AppSidebar />
       <SidebarInset className="z-20 min-w-0 overflow-hidden border-sidebar-border transition-[border-color] duration-300 ease-panel motion-reduce:transition-none md:border-l md:peer-data-[state=collapsed]:border-transparent">
-        <AppTopbar />
-        <Outlet />
+        <WorkspaceFrame>
+          <Outlet />
+        </WorkspaceFrame>
       </SidebarInset>
       <ResizeHandle width={width} handlers={handlers} />
       <SettingsDialog />
