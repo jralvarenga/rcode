@@ -97,6 +97,7 @@ function run(command: string, args: Record<string, unknown>): unknown {
 const stubs = {
   isTauri: true,
   window: globalThis,
+  localStorage: { getItem: () => null, setItem: () => undefined },
   addEventListener: (_name: string, run: () => void) => closing.push(run),
   requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
   cancelAnimationFrame: clearTimeout,
@@ -137,6 +138,7 @@ async function launch() {
     ...(await import("@/lib/chat/attachments")),
     ...(await import("@/lib/chat/organize")),
     ...(await import("@/lib/projects/store")),
+    ...(await import("@/lib/chat/preferences")),
   }
   await app.startHistory()
   return app
@@ -284,6 +286,18 @@ test("New chat leaves what was written as a draft", async () => {
   const state = app.useChatStore.getState()
   expect(state.draftId).not.toBe(draftId)
   expect(state.drafts[draftId]?.text).toBe("Later")
+})
+
+test("an emptied New chat is reused in the folder chosen since", async () => {
+  const app = await launch()
+  const { draftId } = app.useChatStore.getState()
+  app.changeDraft(draftId, { text: "Later" })
+  app.changeDraft(draftId, { text: "" })
+  app.usePreferences.getState().chooseFolder("/work/other")
+  app.startNewChat()
+  const state = app.useChatStore.getState()
+  expect(state.draftId).toBe(draftId)
+  expect(state.drafts[draftId]?.folder).toBe("/work/other")
 })
 
 test("archiving stops the agent, keeps the chat and survives a restart", async () => {

@@ -1,6 +1,7 @@
 import { useSidebar } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
 import { ArrowLeft, ArrowRight, PanelLeft } from "lucide-react"
+import { useLayoutEffect, useRef } from "react"
 
 import { LogoMark } from "@/components/logo-mark"
 import { TopbarAction } from "@/components/topbar-action"
@@ -16,11 +17,28 @@ import { isMacTauri } from "@/lib/platform"
 export function TopbarNav() {
   const { open, toggleSidebar } = useSidebar()
   const { canGoBack, canGoForward, back, forward } = useHistoryNavigation()
+  const navRef = useRef<HTMLElement>(null)
+
+  // The topbar's tabs make room for it while the sidebar is collapsed.
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    if (!nav) return
+    const measure = () =>
+      document.documentElement.style.setProperty(
+        "--topbar-nav-width",
+        `${nav.offsetWidth}px`
+      )
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(nav)
+    return () => observer.disconnect()
+  }, [])
 
   return (
     <nav
       aria-label="App navigation"
       data-tauri-drag-region
+      ref={navRef}
       className={cn(
         "fixed top-0 left-0 z-30 flex h-10 items-center gap-0.5 select-none",
         isMacTauri ? "pl-20" : "pl-4"

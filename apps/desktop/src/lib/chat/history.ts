@@ -1,7 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 import { isWritten } from "@/lib/chat/drafts"
-import { endTurn } from "@/lib/chat/events"
+import { endTurn, settleSubagents } from "@/lib/chat/events"
 import { findMissingBranches } from "@/lib/chat/organize"
 import { useChatStore } from "@/lib/chat/store"
 import { callDesktop } from "@/lib/desktop"
@@ -147,10 +147,14 @@ async function read(chatId: string): Promise<void> {
   }))
 }
 
-/** Ends a reply that rcode was closed in the middle of, where it got to. */
+/**
+ * Ends a reply that rcode was closed in the middle of, where it got to, and
+ * the subagents still working.
+ */
 function closeOpenTurn(chat: Conversation): Conversation {
   const turn = chat.turns.at(-1)
-  if (turn?.status !== "running") return chat
+  // Subagents that went on after their reply ended with the app too.
+  if (turn?.status !== "running") return settleSubagents(chat, Date.now())
   const lastSeen = Math.max(
     turn.startedAt,
     ...turn.parts.map(({ startedAt, endedAt }) => endedAt ?? startedAt)

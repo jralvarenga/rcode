@@ -101,7 +101,15 @@ export function renewDraft(): void {
 /** Gives `/` an empty chat. What was written there stays as a draft. */
 export function startNewChat(): void {
   const { chats, drafts, draftId } = useChatStore.getState()
-  if (chats[draftId] || drafts[draftId]) {
+  // One emptied again is still a new chat, wherever its tab is.
+  const draft = drafts[draftId]
+  if (chats[draftId] || isWritten(drafts[draftId])) {
     useChatStore.setState({ draftId: crypto.randomUUID() })
+  } else if (draft) {
+    // It starts where a new one would, like in the folder just chosen.
+    const { folder } = usePreferences.getState()
+    useChatStore.setState({
+      drafts: { ...drafts, [draftId]: { ...draft, folder } },
+    })
   }
 }

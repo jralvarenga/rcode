@@ -32,6 +32,11 @@ pub struct Claude {
     requests: HashMap<String, Value>,
     /// The agent's task list, by its own ids.
     tasks: Vec<(String, PlanStep)>,
+    /// Subagents that went on in the background after their call returned,
+    /// until a task notification ends them.
+    background: HashMap<String, Tool>,
+    /// How many messages subagents wrote, so each has its own id.
+    subagent_texts: u64,
 }
 
 /// The flags of a new process. Everything else is set over the protocol.
@@ -89,6 +94,8 @@ impl Claude {
             inputs: HashMap::new(),
             requests: HashMap::new(),
             tasks: Vec::new(),
+            background: HashMap::new(),
+            subagent_texts: 0,
         }
     }
 
@@ -192,14 +199,21 @@ impl Claude {
             return;
         }
         let (kind, subject) = describe(&name, input);
+        let is_agent = kind == ToolKind::Agent;
         let tool = Tool {
             id: id.clone(),
             kind,
             subject,
             diffs: diffs(&name, input),
             parent_id,
+            prompt: string(input, "prompt").filter(|_| is_agent),
+            agent: string(input, "subagent_type")
+                .filter(|agent| is_agent && agent != "general-purpose"),
             ..Tool::default()
         };
+        if is_agent && input["run_in_background"] == true {
+            self.background.insert(id.clone(), Tool::default());
+        }
         self.tools.insert(id, tool.clone());
         out.emit(Event::Tool { tool });
     }
@@ -247,9 +261,33 @@ impl Claude {
         }
         // What it read or wrote is already named, and can be a whole file.
         let quiet = matches!(tool.kind, ToolKind::Read | ToolKind::Edit) && !failed;
-        if !quiet && !declined {
-            tool.output = Some(clean(&content(&block["content"]))).filter(|text| !text.is_empty());
+        // A subagent in the background has only started.
+        if tool.status == ToolStatus::Done && self.background.contains_key(&id) {
+            tool.status = ToolStatus::Running;
+            self.background.insert(id, tool.clone());
+        } else {
+            self.background.remove(&id);
+            if !quiet && !declined {
+                tool.output =
+                    Some(clean(&content(&block["content"]))).filter(|text| !text.is_empty());
+            }
         }
+        out.emit(Event::Tool { tool });
+    }
+
+    /// A subagent in the background finished.
+    fn notified(&mut self, message: &Value, out: &mut Output) {
+        let Some(mut tool) =
+            string(message, "tool_use_id").and_then(|id| self.background.remove(&id))
+        else {
+            return;
+        };
+        tool.status = match message["status"].as_str() {
+            // One that was stopped didn't finish its work.
+            Some("failed" | "stopped" | "killed") => ToolStatus::Failed,
+            _ => ToolStatus::Done,
+        };
+        tool.output = string(message, "summary").or(tool.output);
         out.emit(Event::Tool { tool });
     }
 
@@ -467,6 +505,9 @@ impl Adapter for Claude {
                     out.emit(Event::Ready { native_id });
                 }
             }
+            Some("system") if message["subtype"] == "task_notification" => {
+                self.notified(message, out);
+            }
             Some("stream_event") if parent.is_none() => self.stream(&message["event"], out),
             Some("assistant") => {
                 let body = &message["message"];
@@ -475,6 +516,21 @@ impl Adapter for Claude {
                 for block in blocks {
                     match block["type"].as_str() {
                         Some("tool_use") => self.tool(block, parent.clone(), out),
+                        // A subagent's messages only come whole.
+                        Some("text") if parent.is_some() => {
+                            let (Some(parent_id), Some(text)) = (
+                                parent.clone(),
+                                string(block, "text").filter(|text| !text.is_empty()),
+                            ) else {
+                                continue;
+                            };
+                            self.subagent_texts += 1;
+                            out.emit(Event::SubagentText {
+                                id: format!("{id}-{}", self.subagent_texts),
+                                parent_id,
+                                text,
+                            });
+                        }
                         // Errors come as messages too, and end the turn with it.
                         Some("text")
                             if parent.is_none()
@@ -588,6 +644,10 @@ impl Adapter for Claude {
 
     fn is_busy(&self) -> bool {
         self.busy
+    }
+
+    fn has_subagents_working(&self) -> bool {
+        !self.background.is_empty()
     }
 
     fn native_id(&self) -> Option<&str> {

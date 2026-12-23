@@ -44,6 +44,10 @@ pub struct Codex {
     requests: HashMap<String, (Value, Request)>,
     /// The files of each edit, which its approval request doesn't repeat.
     edits: HashMap<String, Vec<FileDiff>>,
+    /// The call that spawned each subagent, by the subagent's thread.
+    agents: HashMap<String, Tool>,
+    /// What subagents have written so far of the messages they are writing.
+    subagent_texts: HashMap<String, String>,
 }
 
 impl Codex {
@@ -64,6 +68,8 @@ impl Codex {
             streamed: HashSet::new(),
             requests: HashMap::new(),
             edits: HashMap::new(),
+            agents: HashMap::new(),
+            subagent_texts: HashMap::new(),
         }
     }
 
@@ -359,8 +365,95 @@ impl Codex {
                 if tool.kind == ToolKind::Edit {
                     self.edits.insert(tool.id.clone(), tool.diffs.clone());
                 }
+                let tool = self.follow_agents(item, tool);
                 out.emit(Event::Tool { tool });
             }
+        }
+    }
+
+    /// A spawned subagent works until its own thread ends, not its call.
+    fn follow_agents(&mut self, item: &Value, mut tool: Tool) -> Tool {
+        if tool.kind != ToolKind::Agent {
+            return tool;
+        }
+        let threads = item["receiverThreadIds"].as_array().map_or(&[][..], Vec::as_slice);
+        for thread in threads.iter().filter_map(Value::as_str) {
+            let known = self.agents.get(thread).map(|agent| agent.status);
+            if tool.status == ToolStatus::Done {
+                tool.status = known.unwrap_or(ToolStatus::Running);
+            }
+            self.agents.insert(thread.to_owned(), tool.clone());
+        }
+        tool
+    }
+
+    /// What a subagent's own thread reported, shown inside its call.
+    fn subagent(&mut self, thread: &str, method: &str, params: &Value, out: &mut Output) {
+        let item = &params["item"];
+        // Their edits are asked about here all the same.
+        if method == "item/started"
+            && item["type"] == "fileChange"
+            && let Some(edit) = string(item, "id").and_then(|id| tool(id, "fileChange", item, false))
+        {
+            self.edits.insert(edit.id, edit.diffs);
+        }
+        let Some(agent) = self.agents.get_mut(thread) else {
+            return;
+        };
+        let parent_id = agent.id.clone();
+        match method {
+            "turn/started" if agent.status != ToolStatus::Running => {
+                agent.status = ToolStatus::Running;
+                out.emit(Event::Tool {
+                    tool: agent.clone(),
+                });
+            }
+            "turn/completed" => {
+                // A stopped subagent didn't finish its work.
+                agent.status = match params["turn"]["status"].as_str() {
+                    Some("failed" | "interrupted") => ToolStatus::Failed,
+                    _ => ToolStatus::Done,
+                };
+                out.emit(Event::Tool {
+                    tool: agent.clone(),
+                });
+            }
+            "item/agentMessage/delta" => {
+                let Some(id) = string(params, "itemId") else { return };
+                let text = self.subagent_texts.entry(id.clone()).or_default();
+                text.push_str(&string(params, "delta").unwrap_or_default());
+                out.emit(Event::SubagentText {
+                    id,
+                    parent_id,
+                    text: text.clone(),
+                });
+            }
+            "item/started" | "item/completed" => {
+                let finished = method == "item/completed";
+                let Some(id) = string(item, "id") else { return };
+                let kind = item["type"].as_str().unwrap_or_default();
+                if kind == "agentMessage" {
+                    if let Some(text) = string(item, "text").filter(|_| finished) {
+                        self.subagent_texts.remove(&id);
+                        out.emit(Event::SubagentText {
+                            id,
+                            parent_id,
+                            text,
+                        });
+                    }
+                } else if let Some(mut tool) = tool(id, kind, item, finished) {
+                    tool.parent_id = Some(parent_id);
+                    // A subagent can start subagents of its own.
+                    let tool = self.follow_agents(item, tool);
+                    out.emit(Event::Tool { tool });
+                }
+            }
+            "item/commandExecution/outputDelta" => {
+                let Some(id) = string(params, "itemId") else { return };
+                let delta = clean(&string(params, "delta").unwrap_or_default());
+                out.emit(Event::ToolOutput { id, delta });
+            }
+            _ => {}
         }
     }
 
@@ -369,15 +462,7 @@ impl Codex {
         if let Some(thread) = params["threadId"].as_str()
             && self.thread.as_deref() != Some(thread)
         {
-            // Their edits are asked about here all the same.
-            let item = &params["item"];
-            if method == "item/started"
-                && item["type"] == "fileChange"
-                && let Some(edit) =
-                    string(item, "id").and_then(|id| tool(id, "fileChange", item, false))
-            {
-                self.edits.insert(edit.id, edit.diffs);
-            }
+            self.subagent(thread, method, params, out);
             return;
         }
         let id = || string(params, "itemId").unwrap_or_default();
@@ -510,6 +595,12 @@ impl Adapter for Codex {
         self.turn.is_some() || self.turn_request.is_some() || self.queued.is_some()
     }
 
+    fn has_subagents_working(&self) -> bool {
+        self.agents
+            .values()
+            .any(|agent| agent.status == ToolStatus::Running)
+    }
+
     fn native_id(&self) -> Option<&str> {
         self.thread.as_deref()
     }
@@ -622,8 +713,28 @@ fn tool(id: String, kind: &str, item: &Value, finished: bool) -> Option<Tool> {
         }
         "dynamicToolCall" => tool.subject = string(item, "tool")?,
         "collabAgentToolCall" => {
-            tool.kind = ToolKind::Agent;
-            tool.subject = string(item, "prompt").or_else(|| string(item, "tool"))?;
+            let prompt = string(item, "prompt");
+            let count = item["receiverThreadIds"].as_array().map_or(0, Vec::len);
+            let agents = if count == 1 { "agent" } else { "agents" };
+            tool.subject = match item["tool"].as_str()? {
+                "spawnAgent" => {
+                    tool.kind = ToolKind::Agent;
+                    tool.prompt = prompt.clone();
+                    tool.agent = string(item, "model");
+                    // The task's first line names it best.
+                    prompt
+                        .as_deref()
+                        .and_then(|prompt| prompt.lines().find(|line| !line.trim().is_empty()))
+                        .map_or_else(|| "Subagent".into(), |line| line.trim().to_owned())
+                }
+                "wait" => format!("Waiting for {count} {agents}"),
+                "sendInput" | "sendMessage" | "followupTask" => format!("Message to {agents}"),
+                "resumeAgent" => format!("Resume {agents}"),
+                "closeAgent" => format!("Close {agents}"),
+                "interruptAgent" => format!("Interrupt {agents}"),
+                "listAgents" => "List agents".into(),
+                other => other.to_owned(),
+            };
         }
         "imageView" => {
             tool.kind = ToolKind::Read;
