@@ -12,12 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as DocsRouteImport } from './routes/docs'
-import { Route as PullRequestsRouteImport } from './routes/pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
+import { Route as PullRequestsIndexRouteImport } from './routes/pull-requests.index'
 import { Route as ChatChatsChatIdRouteImport } from './routes/_chat.chats.$chatId'
 import { Route as AgentsChatIdAgentIdRouteImport } from './routes/agents.$chatId.$agentId'
+import { Route as PullRequestsOwnerRepoNumberRouteImport } from './routes/pull-requests.$owner.$repo.$number'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -31,11 +32,6 @@ const ChatRoute = ChatRouteImport.update({
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PullRequestsRoute = PullRequestsRouteImport.update({
-  id: '/pull-requests',
-  path: '/pull-requests',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatNewRoute = ChatNewRouteImport.update({
@@ -53,6 +49,11 @@ const ProjectsProjectIdRoute = ProjectsProjectIdRouteImport.update({
   path: '/projects/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PullRequestsIndexRoute = PullRequestsIndexRouteImport.update({
+  id: '/pull-requests/',
+  path: '/pull-requests/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatChatsChatIdRoute = ChatChatsChatIdRouteImport.update({
   id: '/chats/$chatId',
   path: '/chats/$chatId',
@@ -63,81 +64,94 @@ const AgentsChatIdAgentIdRoute = AgentsChatIdAgentIdRouteImport.update({
   path: '/agents/$chatId/$agentId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PullRequestsOwnerRepoNumberRoute =
+  PullRequestsOwnerRepoNumberRouteImport.update({
+    id: '/pull-requests/$owner/$repo/$number',
+    path: '/pull-requests/$owner/$repo/$number',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/pull-requests': typeof PullRequestsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/pull-requests/': typeof PullRequestsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
+  '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/docs': typeof DocsRoute
-  '/pull-requests': typeof PullRequestsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects': typeof ProjectsIndexRoute
+  '/pull-requests': typeof PullRequestsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
+  '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_chat': typeof ChatRouteWithChildren
   '/docs': typeof DocsRoute
-  '/pull-requests': typeof PullRequestsRoute
   '/_chat/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/pull-requests/': typeof PullRequestsIndexRoute
   '/_chat/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
+  '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/docs'
-    | '/pull-requests'
     | '/new'
     | '/projects/$projectId'
     | '/projects/'
+    | '/pull-requests/'
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
+    | '/pull-requests/$owner/$repo/$number'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/docs'
-    | '/pull-requests'
     | '/new'
     | '/projects/$projectId'
     | '/projects'
+    | '/pull-requests'
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
+    | '/pull-requests/$owner/$repo/$number'
   id:
     | '__root__'
     | '/'
     | '/_chat'
     | '/docs'
-    | '/pull-requests'
     | '/_chat/new'
     | '/projects/$projectId'
     | '/projects/'
+    | '/pull-requests/'
     | '/_chat/chats/$chatId'
     | '/agents/$chatId/$agentId'
+    | '/pull-requests/$owner/$repo/$number'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ChatRoute: typeof ChatRouteWithChildren
   DocsRoute: typeof DocsRoute
-  PullRequestsRoute: typeof PullRequestsRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
+  PullRequestsIndexRoute: typeof PullRequestsIndexRoute
   AgentsChatIdAgentIdRoute: typeof AgentsChatIdAgentIdRoute
+  PullRequestsOwnerRepoNumberRoute: typeof PullRequestsOwnerRepoNumberRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -163,13 +177,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/pull-requests': {
-      id: '/pull-requests'
-      path: '/pull-requests'
-      fullPath: '/pull-requests'
-      preLoaderRoute: typeof PullRequestsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_chat/new': {
       id: '/_chat/new'
       path: '/new'
@@ -191,6 +198,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pull-requests/': {
+      id: '/pull-requests/'
+      path: '/pull-requests'
+      fullPath: '/pull-requests/'
+      preLoaderRoute: typeof PullRequestsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat/chats/$chatId': {
       id: '/_chat/chats/$chatId'
       path: '/chats/$chatId'
@@ -203,6 +217,13 @@ declare module '@tanstack/react-router' {
       path: '/agents/$chatId/$agentId'
       fullPath: '/agents/$chatId/$agentId'
       preLoaderRoute: typeof AgentsChatIdAgentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pull-requests/$owner/$repo/$number': {
+      id: '/pull-requests/$owner/$repo/$number'
+      path: '/pull-requests/$owner/$repo/$number'
+      fullPath: '/pull-requests/$owner/$repo/$number'
+      preLoaderRoute: typeof PullRequestsOwnerRepoNumberRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -224,10 +245,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ChatRoute: ChatRouteWithChildren,
   DocsRoute: DocsRoute,
-  PullRequestsRoute: PullRequestsRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
+  PullRequestsIndexRoute: PullRequestsIndexRoute,
   AgentsChatIdAgentIdRoute: AgentsChatIdAgentIdRoute,
+  PullRequestsOwnerRepoNumberRoute: PullRequestsOwnerRepoNumberRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

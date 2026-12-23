@@ -1,146 +1,219 @@
+import { Button } from "@repo/ui/components/button"
+import { Skeleton } from "@repo/ui/components/skeleton"
 import { cn } from "@repo/ui/lib/utils"
-import { useNavigate, useSearch } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
-import { type CSSProperties, useEffect, useRef, useState } from "react"
-
-import { PullRequestList } from "@/components/pull-requests/pull-request-list"
 import {
-  NoPullRequest,
-  PullRequestView,
-} from "@/components/pull-requests/pull-request-view"
-import { usePullRequestInbox } from "@/hooks/pull-requests/use-pull-request-inbox"
-import { usePanelResize } from "@/hooks/use-panel-resize"
-import { inboxSections } from "@/lib/pull-requests/inbox"
-import type { PullRequestTab } from "@/routes/pull-requests"
+  type ReactNode,
+  useDeferredValue,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
-const listSize = {
-  storageKey: "pull-request-list-width",
-  min: 224,
-  default: 256,
-  max: 480,
-}
+import { InboxCard } from "@/components/pull-requests/inbox-card"
+import { InboxHeader } from "@/components/pull-requests/inbox-header"
+import { InboxIndex } from "@/components/pull-requests/inbox-index"
+import { useInboxKeys } from "@/hooks/pull-requests/use-inbox-keys"
+import { usePullRequestInbox } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useSectionInView } from "@/hooks/pull-requests/use-section-in-view"
+import { useNow } from "@/hooks/use-now"
+import {
+  filterSections,
+  type InboxSectionId,
+  inboxRepositories,
+  inboxSections,
+  stackPlaces,
+} from "@/lib/pull-requests/inbox"
+import {
+  inboxScroll,
+  setSectionOpen,
+  useInboxView,
+} from "@/lib/pull-requests/inbox-view"
 
 /**
- * Pull requests: a list of the ones that matter to the person beside the one
- * they read. A narrow window shows one at a time.
+ * The pull requests that matter to the person, over the whole page: a card for
+ * each section, with an index of them on the left. Each one opens in a tab.
  */
 export function PullRequestsPage() {
-  const { pr, tab } = useSearch({ from: "/pull-requests" })
-  const navigate = useNavigate({ from: "/pull-requests" })
   const inbox = usePullRequestInbox()
-  // One choice for both tabs: only the toolbar's button shows or hides the list.
-  const [isListShown, setListShown] = useState(true)
-  const pageRef = useRef<HTMLDivElement>(null)
-  const { width, handleProps } = usePanelResize(pageRef, listSize)
-  const isFocused = Boolean(pr) && !isListShown
+  const now = new Date(useNow(false))
+  const isIndexShown = useInboxView((view) => view.isIndexShown)
+  const chosen = useInboxView((view) => view.repository)
+  const text = useDeferredValue(useInboxView((view) => view.filter))
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  // The cards only come in one by one when the list was read just now.
+  const [wasRead] = useState(Boolean(inbox.data))
 
-  const select = (url: string | undefined) =>
-    void navigate({
-      search: (search) => ({ ...search, pr: url, tab: undefined }),
-    })
-  const changeTab = (next: PullRequestTab) =>
-    void navigate({
-      search: (search) => ({
-        ...search,
-        tab: next === "overview" ? undefined : next,
-      }),
-      replace: true,
-    })
+  const all = useMemo(
+    () => (inbox.data ? inboxSections(inbox.data) : []),
+    [inbox.data]
+  )
+  const repositories = useMemo(() => inboxRepositories(all), [all])
+  const stacks = useMemo(() => stackPlaces(all), [all])
+  // One without pull requests anymore would leave the page empty.
+  const repository =
+    chosen && repositories.includes(chosen) ? chosen : undefined
+  const sections = useMemo(
+    () => filterSections(all, { repository, text }),
+    [all, repository, text]
+  )
+  const isFiltered = Boolean(text.trim())
+  const isNothing =
+    isFiltered && sections.every(({ rows }) => rows.length === 0)
+  const hasList = sections.length > 0 && !isNothing
 
-  // j and k move through the list, like a mail app.
-  const urls = inbox.data
-    ? inboxSections(inbox.data).flatMap(({ rows }) =>
-        rows.map(({ url }) => url)
-      )
-    : []
-  const order = urls.join("\n")
-  useEffect(() => {
-    const list = order ? order.split("\n") : []
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target?.closest("input, textarea, [contenteditable=true]")) return
-      if (event.key !== "j" && event.key !== "k") return
-      const index = pr ? list.indexOf(pr) : -1
-      const next = list[event.key === "j" ? index + 1 : Math.max(0, index - 1)]
-      if (!next) return
-      event.preventDefault()
-      void navigate({
-        search: (search) => ({ ...search, pr: next, tab: search.tab }),
-      })
-      document
-        .querySelector(`[data-pull-request="${CSS.escape(next)}"]`)
-        ?.scrollIntoView({ block: "nearest" })
+  const { active, goTo } = useSectionInView(scrollerRef, hasList)
+  useInboxKeys(scrollerRef)
+
+  // Coming back from a pull request shows the list where it was left.
+  useLayoutEffect(() => {
+    if (hasList && scrollerRef.current) {
+      scrollerRef.current.scrollTop = inboxScroll.top
     }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [order, pr, navigate])
+  }, [hasList])
+
+  function select(id: InboxSectionId): void {
+    setSectionOpen(id, true)
+    goTo(id)
+  }
 
   return (
-    <div
-      className="group/page @container flex min-h-0 flex-1 data-resizing:cursor-col-resize data-resizing:select-none"
-      ref={pageRef}
-      style={{ "--panel-width": `${width}px` } as CSSProperties}
-    >
-      <aside
-        className={cn(
-          "min-h-0 w-full flex-col overflow-hidden transition-[width,opacity,border-color] duration-300 ease-panel group-data-resizing/page:transition-none motion-reduce:transition-none @[880px]:flex @[880px]:shrink-0 @[880px]:border-r",
-          pr ? "hidden" : "flex",
-          isFocused
-            ? "@[880px]:w-0 @[880px]:border-transparent @[880px]:opacity-0"
-            : "@[880px]:w-(--panel-width) @[880px]:border-border/60"
-        )}
-        inert={isFocused}
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      <InboxHeader
+        isFetching={inbox.isFetching}
+        onRefresh={() => void inbox.refetch()}
+        repositories={repositories}
+        repository={repository}
+      />
+      <div
+        className="min-h-0 flex-1 scroll-fade overflow-y-auto"
+        onScroll={(event) => {
+          if (hasList) inboxScroll.top = event.currentTarget.scrollTop
+        }}
+        ref={scrollerRef}
       >
-        <div className="flex min-h-0 w-full flex-1 flex-col @[880px]:w-(--panel-width)">
-          {isTauri() ? (
-            <PullRequestList
-              error={inbox.error}
-              inbox={inbox.data}
-              isFetching={inbox.isFetching}
-              isPending={inbox.isPending}
-              onRefresh={() => void inbox.refetch()}
-              onSelect={select}
-              selected={pr}
-            />
-          ) : (
-            <p className="p-4 text-sm text-muted-foreground">
-              Pull requests are available in the desktop app.
-            </p>
-          )}
-        </div>
-      </aside>
-      {isFocused ? null : (
-        // biome-ignore lint/a11y/useSemanticElements: an `hr` can't be a control
-        <div
-          {...handleProps}
-          aria-label="Resize the list"
-          aria-orientation="vertical"
-          role="separator"
-          className="relative z-10 -mx-1 hidden w-2 shrink-0 cursor-col-resize touch-none outline-hidden select-none after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:transition-colors hover:after:bg-border focus-visible:after:bg-ring motion-reduce:after:transition-none @[880px]:block"
-        />
-      )}
-      <main
-        className={cn(
-          "min-h-0 min-w-0 flex-1 flex-col",
-          pr ? "flex" : "hidden @[880px]:flex"
-        )}
-      >
-        {pr ? (
-          <PullRequestView
-            isListShown={!isFocused}
-            key={pr}
-            onBack={() => select(undefined)}
-            onOpen={(url) => select(url)}
-            onToggleList={() => setListShown((shown) => !shown)}
-            onTab={changeTab}
-            tab={tab ?? "overview"}
-            url={pr}
-          />
+        {!isTauri() ? (
+          <Message>Pull requests are available in the desktop app.</Message>
+        ) : inbox.error && !inbox.data ? (
+          <Message>
+            {inbox.error.message}
+            <Button
+              onClick={() => void inbox.refetch()}
+              size="sm"
+              variant="outline"
+            >
+              Try again
+            </Button>
+          </Message>
+        ) : inbox.isPending ? (
+          <InboxSkeleton isIndexShown={isIndexShown} />
+        ) : isNothing ? (
+          <Message>
+            Nothing matches that.
+            <Button
+              onClick={() => useInboxView.setState({ filter: "" })}
+              size="sm"
+              variant="outline"
+            >
+              Clear the filter
+            </Button>
+          </Message>
         ) : (
-          <NoPullRequest />
+          <div className="flex items-start px-5 pt-3 pb-8">
+            <div
+              className={cn(
+                "sticky top-3 hidden shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-panel motion-reduce:transition-none @[880px]:block",
+                isIndexShown ? "w-55" : "w-0 opacity-0"
+              )}
+              inert={!isIndexShown}
+            >
+              <div className="-m-1 w-53 p-1">
+                <InboxIndex
+                  active={active}
+                  onSelect={select}
+                  sections={sections}
+                />
+              </div>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
+              {sections.map((section, index) => (
+                <div
+                  className={
+                    wasRead
+                      ? undefined
+                      : "animate-appear motion-reduce:animate-none"
+                  }
+                  key={section.id}
+                  style={{ ["--appear-delay" as string]: `${index * 30}ms` }}
+                >
+                  <InboxCard
+                    isFiltered={isFiltered}
+                    now={now}
+                    section={section}
+                    stacks={stacks}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
         )}
-      </main>
+      </div>
+    </div>
+  )
+}
+
+function Message({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-3 px-6 py-4 text-muted-foreground">
+      {children}
+    </div>
+  )
+}
+
+function InboxSkeleton({ isIndexShown }: { isIndexShown: boolean }) {
+  return (
+    <div
+      aria-label="Reading pull requests"
+      className="flex gap-3 px-5 pt-3"
+      role="status"
+    >
+      {isIndexShown ? (
+        <div className="hidden w-52 shrink-0 flex-col gap-0.5 @[880px]:flex">
+          {[60, 50, 35, 65, 28, 55].map((width) => (
+            <div className="flex h-9 items-center px-3" key={width}>
+              <Skeleton className="h-4" style={{ width: `${width}%` }} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        {[3, 0, 2, 0].map((rows, index) => (
+          <div
+            className="rounded-xl border bg-card px-4"
+            // biome-ignore lint/suspicious/noArrayIndexKey: they never move
+            key={index}
+          >
+            <div className="flex h-12 items-center">
+              <Skeleton className="h-4 w-40" />
+            </div>
+            {Array.from({ length: rows }, (_, row) => (
+              <div
+                className="flex items-center gap-4 py-3"
+                // biome-ignore lint/suspicious/noArrayIndexKey: they never move
+                key={row}
+              >
+                <Skeleton className="size-7 rounded-full" />
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-3 w-1/3" />
+                </div>
+                <Skeleton className="h-4 w-24" />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

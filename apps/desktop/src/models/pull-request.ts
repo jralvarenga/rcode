@@ -32,7 +32,9 @@ export const pullRequestSummarySchema = z.object({
   updatedAt: z.coerce.date(),
   additions: z.number(),
   deletions: z.number(),
+  baseRef: z.string(),
   headRef: z.string(),
+  isFork: z.boolean(),
   reviewDecision: z.string().nullable(),
   checks: z.enum(["passing", "failing", "pending"]).nullable(),
 })

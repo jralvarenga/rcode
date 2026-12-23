@@ -19,14 +19,15 @@ const styles = {
 
 interface Props {
   state: PullRequestState
+  className?: string
 }
 
-export function PullRequestIcon({ state }: Props) {
-  const { icon: Icon, className } = styles[state]
+export function PullRequestIcon({ state, className }: Props) {
+  const { icon: Icon, className: color } = styles[state]
   return (
     <Icon
       aria-label={`Pull request ${state}`}
-      className={cn("size-3.5 shrink-0", className)}
+      className={cn("size-3.5 shrink-0", color, className)}
       role="img"
     />
   )

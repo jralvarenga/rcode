@@ -1,5 +1,4 @@
 import { Button } from "@repo/ui/components/button"
-import { Kbd } from "@repo/ui/components/kbd"
 import { Skeleton } from "@repo/ui/components/skeleton"
 import {
   Tabs,
@@ -9,12 +8,8 @@ import {
 } from "@repo/ui/components/tabs"
 import { useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  MessageSquareText,
-  PanelLeft,
-} from "lucide-react"
+import { ArrowUpRight, MessageSquareText } from "lucide-react"
+import { useEffect } from "react"
 
 import { MergeButton } from "@/components/pull-requests/merge-button"
 import { PullRequestFiles } from "@/components/pull-requests/pull-request-files"
@@ -22,41 +17,34 @@ import { PullRequestMenu } from "@/components/pull-requests/pull-request-menu"
 import { PullRequestOverview } from "@/components/pull-requests/pull-request-overview"
 import { ReviewButton } from "@/components/pull-requests/review-button"
 import { openExternal } from "@/lib/external"
+import type { PullRequestTab } from "@/lib/pull-requests/links"
 import { pullRequestDetailOptions } from "@/lib/pull-requests/queries"
+import { markSeen } from "@/lib/pull-requests/seen"
 import type { PullRequestDetail } from "@/models/pull-request"
-import type { PullRequestTab } from "@/routes/pull-requests"
 
 interface Props {
   url: string
   tab: PullRequestTab
   onTab: (tab: PullRequestTab) => void
-  onBack: () => void
   /** Opens another pull request, one of its stack. */
   onOpen: (url: string) => void
-  /** Shows or hides the list, on both tabs. */
-  onToggleList?: () => void
-  isListShown: boolean
 }
 
 /** One pull request: its overview, and its changed files apart. */
-export function PullRequestView({
-  url,
-  tab,
-  onTab,
-  onBack,
-  onOpen,
-  onToggleList,
-  isListShown,
-}: Props) {
+export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
   const detail = useQuery({
     ...pullRequestDetailOptions(url),
     enabled: isTauri(),
   })
+  // What is on the page has been seen, so the list stops marking it as new.
+  const updatedAt = detail.data?.updatedAt.getTime()
+  useEffect(() => {
+    if (updatedAt !== undefined) markSeen(url, updatedAt)
+  }, [url, updatedAt])
 
   if (detail.error) {
     return (
       <div className="flex flex-col items-start gap-3 p-6 text-sm text-muted-foreground">
-        <BackButton onBack={onBack} />
         {detail.error.message}
         <div className="flex gap-2">
           <Button onClick={() => detail.refetch()} size="xs" variant="outline">
@@ -74,33 +62,15 @@ export function PullRequestView({
       </div>
     )
   }
-  if (!detail.data) return <DetailSkeleton onBack={onBack} />
-  return (
-    <Loaded
-      isListShown={isListShown}
-      onBack={onBack}
-      onOpen={onOpen}
-      onTab={onTab}
-      onToggleList={onToggleList}
-      pr={detail.data}
-      tab={tab}
-    />
-  )
+  if (!detail.data) return <DetailSkeleton />
+  return <Loaded onOpen={onOpen} onTab={onTab} pr={detail.data} tab={tab} />
 }
 
 interface LoadedProps extends Omit<Props, "url"> {
   pr: PullRequestDetail
 }
 
-function Loaded({
-  pr,
-  tab,
-  onTab,
-  onBack,
-  onOpen,
-  onToggleList,
-  isListShown,
-}: LoadedProps) {
+function Loaded({ pr, tab, onTab, onOpen }: LoadedProps) {
   const isFiles = tab === "files"
   const lineComments = pr.threads.reduce(
     (sum, thread) => sum + thread.comments.length,
@@ -116,20 +86,6 @@ function Loaded({
     >
       {/* The toolbar stays, so the files are always one click away. */}
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-4">
-        <BackButton onBack={onBack} />
-        {onToggleList ? (
-          <Button
-            aria-label={isListShown ? "Hide the list" : "Show the list"}
-            aria-pressed={isListShown}
-            className="hidden @[880px]:inline-flex"
-            onClick={onToggleList}
-            size="icon-sm"
-            title={isListShown ? "Hide the list" : "Show the list"}
-            variant="ghost"
-          >
-            <PanelLeft className="size-4 text-muted-foreground" />
-          </Button>
-        ) : null}
         <TabsList className="h-8 shrink-0">
           <TabsTrigger className="h-7 px-2.5" value="overview">
             Overview
@@ -195,31 +151,14 @@ function Loaded({
   )
 }
 
-function BackButton({ onBack }: { onBack: () => void }) {
-  return (
-    <Button
-      aria-label="Back to the list"
-      className="-ml-2 @[880px]:hidden"
-      onClick={onBack}
-      size="icon-sm"
-      variant="ghost"
-    >
-      <ArrowLeft className="size-4" />
-    </Button>
-  )
-}
-
-function DetailSkeleton({ onBack }: { onBack: () => void }) {
+function DetailSkeleton() {
   return (
     <div
       aria-label="Reading the pull request"
       className="flex flex-col gap-4 px-6 pt-5"
       role="status"
     >
-      <div className="flex items-center gap-2">
-        <BackButton onBack={onBack} />
-        <Skeleton className="h-4 w-32" />
-      </div>
+      <Skeleton className="h-4 w-32" />
       <Skeleton className="h-8 w-3/4" />
       <Skeleton className="h-4 w-1/2" />
       <Skeleton className="h-10 w-full rounded-xl" />
@@ -229,22 +168,6 @@ function DetailSkeleton({ onBack }: { onBack: () => void }) {
         <Skeleton className="h-4 w-28" />
         <Skeleton className="h-40 w-full rounded-xl" />
       </div>
-    </div>
-  )
-}
-
-/** Shown beside the list until one is chosen. */
-export function NoPullRequest() {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <p className="text-muted-foreground">
-        Choose a pull request to read it here.
-      </p>
-      <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Kbd>j</Kbd>
-        <Kbd>k</Kbd>
-        move through the list
-      </p>
     </div>
   )
 }

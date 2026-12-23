@@ -26,6 +26,19 @@ test("a chat opened from a page that isn't a tab gets a new one", () => {
   expect(followPage(["a"], "gone", "x")).toEqual(["a", "x"])
 })
 
+test("a pull request always gets a tab of its own", () => {
+  const pr = "https://github.com/me/app/pull/1"
+  const other = "https://github.com/me/app/pull/2"
+  expect(followPage(["a", "b"], "a", pr)).toEqual(["a", pr, "b"])
+  expect(followPage([pr, "b"], pr, other)).toEqual([pr, other, "b"])
+  expect(followPage(["a", pr], "a", pr)).toEqual(["a", pr])
+})
+
+test("a chat opened from a pull request doesn't take its tab", () => {
+  const pr = "https://github.com/me/app/pull/1"
+  expect(followPage([pr, "b"], pr, "x")).toEqual([pr, "x", "b"])
+})
+
 test("leaving the chats changes nothing", () => {
   expect(followPage(["a", "b"], "a", undefined)).toEqual(["a", "b"])
 })

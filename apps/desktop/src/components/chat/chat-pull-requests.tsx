@@ -10,10 +10,12 @@ import { GitPullRequest, Plus, X } from "lucide-react"
 import { useState } from "react"
 
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { unlinkPullRequest } from "@/lib/chat/organize"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
+import { pullRequestLink } from "@/lib/pull-requests/links"
 import type { Conversation } from "@/models/chat"
 
 interface Props {
@@ -25,6 +27,7 @@ interface Props {
 export function ChatPullRequests({ chat, triggerClassName }: Props) {
   const { id, folder } = chat
   const { pullRequests, main } = useChatPullRequests(chat)
+  const { linkClick } = useTabActions()
   const [isOpen, setOpen] = useState(false)
   const first = pullRequests[0]
 
@@ -76,9 +79,11 @@ export function ChatPullRequests({ chat, triggerClassName }: Props) {
               >
                 <Link
                   className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                  onClick={() => setOpen(false)}
-                  search={{ pr: address?.url }}
-                  to="/pull-requests"
+                  {...pullRequestLink(url)}
+                  onClick={(event) => {
+                    linkClick(address?.url ?? url)(event)
+                    setOpen(false)
+                  }}
                 >
                   {found ? (
                     <PullRequestIcon state={found.state} />

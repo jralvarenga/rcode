@@ -15,7 +15,7 @@ const LISTED_CLOSED: usize = 50;
 /// A diff past this is cut, so a vendored folder can't freeze the page.
 const MAX_DIFF_BYTES: usize = 12 * 1024 * 1024;
 
-const SUMMARY_FIELDS: &str = "... on PullRequest { number title url state isDraft createdAt updatedAt additions deletions headRefName reviewDecision \
+const SUMMARY_FIELDS: &str = "... on PullRequest { number title url state isDraft createdAt updatedAt additions deletions baseRefName headRefName isCrossRepository reviewDecision \
      author { login avatarUrl } repository { nameWithOwner } \
      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }";
 
@@ -42,7 +42,10 @@ pub struct PullRequestSummary {
     updated_at: String,
     additions: i64,
     deletions: i64,
+    base_ref: String,
     head_ref: String,
+    /// Whether its branch is in a fork, whose names say nothing about stacks.
+    is_fork: bool,
     review_decision: Option<String>,
     /// `passing`, `failing` or `pending`, when the last commit has checks.
     checks: Option<&'static str>,
@@ -889,7 +892,9 @@ fn summary(node: &Value) -> Option<PullRequestSummary> {
         updated_at: text(&node["updatedAt"]),
         additions: node["additions"].as_i64().unwrap_or(0),
         deletions: node["deletions"].as_i64().unwrap_or(0),
+        base_ref: text(&node["baseRefName"]),
         head_ref: text(&node["headRefName"]),
+        is_fork: node["isCrossRepository"].as_bool().unwrap_or(false),
         review_decision: optional(&node["reviewDecision"]).map(|value| value.to_lowercase()),
         checks: match node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str() {
             Some("SUCCESS") => Some("passing"),
@@ -1397,7 +1402,8 @@ mod tests {
             json!({
                 "number": number, "title": "Fix it", "url": format!("https://github.com/me/app/pull/{number}"),
                 "state": state, "isDraft": number == 3, "createdAt": "2026-01-01T00:00:00Z",
-                "updatedAt": "2026-01-02T00:00:00Z", "additions": 4, "deletions": 2, "headRefName": "fix",
+                "updatedAt": "2026-01-02T00:00:00Z", "additions": 4, "deletions": 2,
+                "baseRefName": "main", "headRefName": "fix", "isCrossRepository": number == 2,
                 "reviewDecision": "APPROVED", "author": { "login": "me", "avatarUrl": "https://a/me" },
                 "repository": { "nameWithOwner": "me/app" },
                 "commits": { "nodes": [{ "commit": { "statusCheckRollup": rollup } }] },
@@ -1424,6 +1430,8 @@ mod tests {
             .iter()
             .map(|pr| (pr.number, pr.state, pr.checks))
             .collect();
+        assert_eq!(inbox.mine[0].base_ref, "main");
+        assert!(inbox.mine[0].is_fork && !inbox.mine[1].is_fork);
         assert_eq!(mine, [(2, "merged", None), (3, "draft", Some("pending"))]);
         // Each one is only in the first list it fits.
         let numbers =

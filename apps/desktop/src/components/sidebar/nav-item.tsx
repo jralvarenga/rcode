@@ -12,6 +12,8 @@ interface Props {
   glyph?: ReactNode
   iconClassName?: string
   quiet?: boolean
+  /** Whether the pages under it make it current too. */
+  hasPages?: boolean
   className?: string
   onClick?: () => void
 }
@@ -36,10 +38,11 @@ export function NavButton({
   glyph,
   iconClassName,
   quiet = false,
+  hasPages = false,
   className,
   onClick,
 }: Props) {
-  const isActive = Boolean(useMatchRoute()(link))
+  const isActive = Boolean(useMatchRoute()({ ...link, fuzzy: hasPages }))
 
   return (
     <SidebarMenuButton
@@ -47,7 +50,7 @@ export function NavButton({
       render={
         <Link
           {...link}
-          activeOptions={{ exact: true }}
+          activeOptions={{ exact: !hasPages }}
           draggable={false}
           onClick={onClick}
         />

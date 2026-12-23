@@ -69,7 +69,7 @@ export function useAgentReview(pr: PullRequestDetail): AgentReview {
       if (!started) return
       keepAgentReview(pr.url, started)
       linkPullRequest(started, pr.url)
-      openTab(started)
+      openTab(started, pr.url)
     },
     state,
   }

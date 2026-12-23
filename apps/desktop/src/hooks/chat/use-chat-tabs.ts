@@ -4,23 +4,32 @@ import { listen } from "@tauri-apps/api/event"
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react"
 
 import { startNewChat } from "@/lib/chat/drafts"
+import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { useChatStore } from "@/lib/chat/store"
 import { parseTab, subagentTab } from "@/lib/chat/subagents"
 import {
   closeTabs,
   followTabs,
+  isPullRequestTab,
   openTab,
   pruneTabs,
   takeClosedTab,
   useTabStore,
 } from "@/lib/chat/tabs"
 import { hasModifier } from "@/lib/platform"
+import {
+  pullRequestLink,
+  pullRequestUrl,
+  readInnerTab,
+} from "@/lib/pull-requests/links"
 
-/** The chat the page shows, which is the current tab, if any. */
+/** The chat or pull request the page shows, which is the current tab, if any. */
 export function useCurrentTab(): string | undefined {
   const matchRoute = useMatchRoute()
   const draftId = useChatStore((state) => state.draftId)
   if (matchRoute({ to: "/new" })) return draftId
+  const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
+  if (pr) return pullRequestUrl(pr)
   const agent = matchRoute({ to: "/agents/$chatId/$agentId" })
   if (agent) return subagentTab(agent.chatId, agent.agentId)
   const match = matchRoute({ to: "/chats/$chatId" })
@@ -29,9 +38,11 @@ export function useCurrentTab(): string | undefined {
 
 /**
  * Whether a tab's chat still exists, as a draft, a saved chat or New chat's.
- * A subagent's tab lasts as long as its chat.
+ * A subagent's tab lasts as long as its chat, and a pull request's until it's
+ * closed.
  */
-function chatExists(tab: string): boolean {
+function tabExists(tab: string): boolean {
+  if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
   const { chats, saved, drafts, draftId } = useChatStore.getState()
   const id = parseTab(tab).chatId
   return id === draftId || id in chats || id in saved || id in drafts
@@ -39,11 +50,11 @@ function chatExists(tab: string): boolean {
 
 type TabActions = {
   current: string | undefined
-  /** Shows a tab's chat. */
+  /** Shows a tab's chat or pull request. */
   goTo: (id: string) => Promise<void>
   /** Closes tabs. When the current one goes, its neighbor takes over. */
   close: (ids: readonly string[]) => Promise<void>
-  /** Opens a chat in a tab after the current one, without showing it. */
+  /** Opens a chat or pull request in a tab after the current one, without showing it. */
   openInBackground: (id: string) => void
   /** Opens the last closed tab again. */
   reopen: () => void
@@ -57,8 +68,8 @@ type TabActions = {
     event?: { metaKey: boolean; ctrlKey: boolean }
   ) => void
   /**
-   * For a link to a chat: ⌘-click (Ctrl-click) opens it in a new tab and
-   * stays here; a plain click goes on to show it in the current tab.
+   * For a link to a chat or pull request: ⌘-click (Ctrl-click) opens it in a
+   * new tab and stays here; a plain click goes on to show it.
    */
   linkClick: (id: string) => (event: MouseEvent) => void
 }
@@ -71,6 +82,16 @@ export function useTabActions(): TabActions {
   const goTo = useCallback(
     (id: string) => {
       const { chatId, agentId } = parseTab(id)
+      if (isPullRequestTab(id)) {
+        return navigate({
+          ...pullRequestLink(id),
+          search: ({ settings, usage }) => ({
+            settings,
+            usage,
+            tab: readInnerTab(id),
+          }),
+        })
+      }
       if (id === useChatStore.getState().draftId) {
         return navigate({ to: "/new", search: (search) => search })
       } else if (agentId !== undefined) {
@@ -115,7 +136,7 @@ export function useTabActions(): TabActions {
   )
 
   const reopen = useCallback(() => {
-    const id = takeClosedTab(chatExists)
+    const id = takeClosedTab(tabExists)
     if (!id) return
     openTab(id, current)
     void goTo(id)
@@ -188,7 +209,7 @@ export function useChatTabs(): void {
     const prune = () => {
       // Chats that couldn't be listed may still be there.
       const { isListed, historyError } = useChatStore.getState()
-      if (isListed && !historyError) pruneTabs(chatExists)
+      if (isListed && !historyError) pruneTabs(tabExists)
     }
     prune()
     return useChatStore.subscribe(prune)
