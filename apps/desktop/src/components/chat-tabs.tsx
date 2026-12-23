@@ -17,7 +17,7 @@ import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatStore } from "@/lib/chat/store"
-import { findSubagent, parseTab, subagentTitle } from "@/lib/chat/subagents"
+import { findSubagentCall, parseTab, subagentTitle } from "@/lib/chat/subagents"
 import { reorderTabs, useTabStore } from "@/lib/chat/tabs"
 import { modifierKey } from "@/lib/platform"
 import type { ListedChat } from "@/models/chat"
@@ -256,13 +256,13 @@ function useSubagentTab(
   const title = useChatStore(({ chats }) => {
     const chat = chats[chatId]
     if (agentId === undefined || !chat) return undefined
-    const subagent = findSubagent(chat, agentId)
-    return subagent ? subagentTitle(subagent.part) : undefined
+    const call = findSubagentCall(chat, agentId)
+    return call ? subagentTitle(call.part) : undefined
   })
   const isRunning = useChatStore(({ chats }) => {
     const chat = chats[chatId]
     if (agentId === undefined || !chat) return false
-    return findSubagent(chat, agentId)?.part.tool.status === "running"
+    return findSubagentCall(chat, agentId)?.part.tool.status === "running"
   })
   if (agentId === undefined) return undefined
   return { title: title ?? "Subagent", isRunning }

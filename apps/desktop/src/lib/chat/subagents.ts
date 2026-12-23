@@ -51,20 +51,42 @@ export function stepsOf(
   )
 }
 
+/** The chats' tabs among the open ones, their subagents' included. */
+export function tabsOf(
+  open: readonly string[],
+  chatIds: readonly string[]
+): string[] {
+  return [
+    ...chatIds,
+    ...open.filter((tab) => {
+      const { chatId, agentId } = parseTab(tab)
+      return agentId !== undefined && chatIds.includes(chatId)
+    }),
+  ]
+}
+
+/** The call that started a subagent of a chat, without what it did. */
+export function findSubagentCall(
+  chat: Conversation,
+  agentId: string
+): { part: ToolPart; turn: ChatTurn } | undefined {
+  for (const turn of chat.turns) {
+    const part = turn.parts.find(
+      (part): part is ToolPart => part.type === "tool" && part.id === agentId
+    )
+    if (part?.tool.kind === "agent") return { part, turn }
+  }
+  return undefined
+}
+
 /** Finds a subagent of a chat by the call that started it. */
 export function findSubagent(
   chat: Conversation,
   agentId: string
 ): Subagent | undefined {
-  for (const turn of chat.turns) {
-    const part = turn.parts.find(
-      (part): part is ToolPart => part.type === "tool" && part.id === agentId
-    )
-    if (part?.tool.kind === "agent") {
-      return { part, turn, steps: stepsOf(turn.parts, agentId) }
-    }
-  }
-  return undefined
+  const found = findSubagentCall(chat, agentId)
+  if (!found) return undefined
+  return { ...found, steps: stepsOf(found.turn.parts, agentId) }
 }
 
 /** The subagents still at work in a chat's last reply. */

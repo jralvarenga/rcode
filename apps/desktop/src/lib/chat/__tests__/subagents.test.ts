@@ -8,6 +8,7 @@ import {
   parseTab,
   runningSubagents,
   subagentTab,
+  tabsOf,
 } from "@/lib/chat/subagents"
 import type { ChatModel, Conversation } from "@/models/chat"
 
@@ -62,6 +63,11 @@ describe("subagents", () => {
     const tab = subagentTab("chat", "call/1")
     expect(parseTab(tab)).toEqual({ chatId: "chat", agentId: "call/1" })
     expect(parseTab("chat")).toEqual({ chatId: "chat" })
+  })
+
+  test("a chat's subagent tabs close with it, and no other chat's", () => {
+    const open = ["chat", "chat/a", "other", "other/b", "chat/c"]
+    expect(tabsOf(open, ["chat"])).toEqual(["chat", "chat/a", "chat/c"])
   })
 
   test("its messages and calls stay out of the reply, and its card stays where it started", () => {
