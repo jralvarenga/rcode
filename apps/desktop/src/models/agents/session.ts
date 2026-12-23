@@ -110,6 +110,8 @@ export const sessionEventSchema = z.discriminatedUnion("type", [
     outcome: z.enum(["completed", "interrupted", "failed"]),
     message: z.string().nullable(),
   }),
+  /** What the person may write next. Empty takes back the one before. */
+  z.object({ type: z.literal("suggestion"), text: z.string() }),
 ])
 
 export type SessionEvent = z.infer<typeof sessionEventSchema>

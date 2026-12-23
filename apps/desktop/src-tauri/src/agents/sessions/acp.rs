@@ -8,7 +8,7 @@ use super::{
         ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
-    text::{clean, count, string, with_input},
+    text::{clean, count, string, suggestion, with_input},
 };
 use serde_json::{Value, json};
 use std::{
@@ -57,6 +57,10 @@ pub struct Acp {
     /// The call each subagent session belongs to, when a call named it.
     calls: HashMap<String, String>,
     subagent_texts: u64,
+    /// Whether it offers what the person may write next.
+    suggests: bool,
+    /// A suggestion that came before the reply ended, shown once it has.
+    suggestion: Option<String>,
 }
 
 struct Subagent {
@@ -139,6 +143,42 @@ impl Acp {
             subagents: HashMap::new(),
             calls: HashMap::new(),
             subagent_texts: 0,
+            suggests: false,
+            suggestion: None,
+        }
+    }
+
+    /// Says rcode shows the CLI's predictions of the next message, through
+    /// ACP's unstable `session.promptSuggestions` capability.
+    pub fn suggesting(mut self) -> Self {
+        self.suggests = true;
+        self
+    }
+
+    /// Each update replaces the list, so one with nothing to offer takes the
+    /// last back. Accepting only writes text, so only text is offered.
+    fn suggest(&mut self, suggestions: &Value, out: &mut Output) {
+        let text = suggestions
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                let blocks = item["prompt"].as_array()?;
+                blocks
+                    .iter()
+                    .map(|block| {
+                        (block["type"] == "text")
+                            .then(|| block["text"].as_str())
+                            .flatten()
+                    })
+                    .collect::<Option<String>>()
+            })
+            .find_map(|text| suggestion(&text))
+            .unwrap_or_default();
+        if self.prompt.is_some() {
+            self.suggestion = Some(text);
+        } else {
+            out.emit(Event::Suggestion { text });
         }
     }
 
@@ -183,6 +223,7 @@ impl Acp {
             .collect();
         prompt.push(json!({"type": "text", "text": turn.prompt()}));
         let params = json!({"sessionId": self.session, "prompt": prompt});
+        self.suggestion = None;
         self.prompt = Some(self.request("session/prompt", params, out));
         out.emit(Event::TurnStarted);
     }
@@ -195,7 +236,12 @@ impl Acp {
         self.inputs.clear();
         self.paths.clear();
         self.part = (' ', self.part.1);
+        let suggestion = self.suggestion.take();
+        let is_completed = outcome == Outcome::Completed;
         out.emit(Event::TurnEnded { outcome, message });
+        if let Some(text) = suggestion.filter(|_| is_completed) {
+            out.emit(Event::Suggestion { text });
+        }
     }
 
     fn response(&mut self, id: u64, message: &Value, out: &mut Output) {
@@ -656,10 +702,14 @@ fn option(params: &Value, kind: &str) -> Option<String> {
 
 impl Adapter for Acp {
     fn open(&mut self, out: &mut Output) {
+        let mut capabilities = json!({"subagents": {}, "_meta": {"subagents": true}});
+        if self.suggests {
+            capabilities["session"] = json!({"promptSuggestions": {}});
+        }
         out.send(json!({
             "jsonrpc": "2.0", "id": INITIALIZE, "method": "initialize", "params": {
                 "protocolVersion": 1,
-                "clientCapabilities": {"subagents": {}, "_meta": {"subagents": true}},
+                "clientCapabilities": capabilities,
                 "clientInfo": {"name": "rcode", "version": env!("CARGO_PKG_VERSION")},
             },
         }));
@@ -673,6 +723,15 @@ impl Adapter for Acp {
                 let params = &message["params"];
                 let update = &params["update"];
                 match params["sessionId"].as_str() {
+                    // It can come before or after the prompt's answer.
+                    Some(session)
+                        if update["sessionUpdate"] == "prompt_suggestions_update"
+                            && self.session.as_deref() == Some(session) =>
+                    {
+                        if self.suggests {
+                            self.suggest(&update["suggestions"], out);
+                        }
+                    }
                     // A subagent can go on after the prompt that started it.
                     Some(session) if self.subagents.contains_key(session) => {
                         self.subagent(session, update, out);

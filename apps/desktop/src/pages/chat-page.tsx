@@ -37,6 +37,11 @@ import {
   useChatStore,
   warmUp,
 } from "@/lib/chat/store"
+import {
+  clearSuggestion,
+  offeredSuggestion,
+  useSuggestions,
+} from "@/lib/chat/suggestions"
 import type { Access } from "@/models/chat"
 
 const triggerClass =
@@ -90,6 +95,10 @@ export function ChatPage({ chatId }: Props) {
   const status = chat?.turns.at(-1)?.status
   const isBusy = status === "running"
   const hasDraft = isWriting && isWritten(draft)
+  const offered = useSuggestions((suggestions) => suggestions[chatId])
+  const suggestion = preferences.suggestions
+    ? offeredSuggestion(offered, chat, text)
+    : undefined
 
   // Starting the agent takes about as long as writing a message, so by the
   // time it's sent there is nothing left to wait for.
@@ -303,6 +312,8 @@ export function ChatPage({ chatId }: Props) {
           }}
           onSend={send}
           onStop={() => stop(chatId)}
+          onSuggestionDismiss={() => clearSuggestion(chatId)}
+          suggestion={suggestion}
           onTextChange={(text) => {
             setWriting(true)
             changeDraft(chatId, { text })

@@ -68,7 +68,9 @@ impl SessionState {
 /// `resume` is the conversation the agent already has about this chat, from
 /// before rcode was closed, and `other_folders` the rest of the project's, which
 /// the agent may work in too (FR-PR-2). `follow_changes` lists the files each turn
-/// changed, which one that only reads doesn't need.
+/// changed, which one that only reads doesn't need. `suggest` offers what the
+/// person may write next after each reply, which a session nobody types in
+/// doesn't need.
 #[tauri::command]
 #[expect(clippy::too_many_arguments, reason = "each is part of the command")]
 pub async fn open_session(
@@ -81,6 +83,7 @@ pub async fn open_session(
     settings: Settings,
     resume: Option<String>,
     follow_changes: bool,
+    suggest: bool,
     events: ipc::Channel<Vec<Event>>,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
@@ -95,6 +98,7 @@ pub async fn open_session(
             &uploads,
             settings,
             resume,
+            suggest,
             &environment::get(false),
         )
     });
@@ -547,6 +551,7 @@ fn prepare(
     uploads: &Path,
     settings: &Settings,
     resume: Option<String>,
+    suggest: bool,
     env: &Environment,
 ) -> Result<(Command, Box<dyn adapter::Adapter>), String> {
     let cli = locate(provider, env, &AtomicBool::new(false))
@@ -561,13 +566,20 @@ fn prepare(
     let adapter: Box<dyn adapter::Adapter> = match provider {
         ProviderId::Openai => {
             command.args(cli.handshake(provider));
-            Box::new(codex::Codex::new(names(), resume))
+            let codex = codex::Codex::new(names(), resume);
+            Box::new(if suggest { codex.suggesting() } else { codex })
         }
         ProviderId::Claude => {
             command.args(claude::arguments(settings, resume.as_deref()));
             // Lets it open what was attached without asking.
             command.arg("--add-dir").arg(uploads).args(others);
-            Box::new(claude::Claude::new(names(), settings.clone(), resume))
+            let claude = claude::Claude::new(names(), settings.clone(), resume);
+            if suggest && knows_flag(env, &cli.path, claude::SUGGESTIONS_FLAG) {
+                command.args([claude::SUGGESTIONS_FLAG, "true"]);
+                Box::new(claude.suggesting())
+            } else {
+                Box::new(claude)
+            }
         }
         ProviderId::Grok | ProviderId::Antigravity | ProviderId::Gemini => {
             let flag = acp::folder_flag(provider);
@@ -586,16 +598,29 @@ fn prepare(
                 command.arg(flag.name).arg(folder);
             }
             command.args(last);
-            Box::new(acp::Acp::new(
-                provider,
-                cli.flavor,
-                names(),
-                settings.clone(),
-                resume,
-            ))
+            let acp = acp::Acp::new(provider, cli.flavor, names(), settings.clone(), resume);
+            Box::new(if suggest { acp.suggesting() } else { acp })
         }
     };
     Ok((command, adapter))
+}
+
+/// Whether a CLI's `--help` lists a flag, read once per executable while rcode
+/// runs, since every session would otherwise wait for it.
+fn knows_flag(env: &Environment, cli: &Path, flag: &str) -> bool {
+    static KNOWN: Mutex<Option<HashMap<(PathBuf, String), bool>>> = Mutex::new(None);
+    let key = (cli.to_path_buf(), flag.to_owned());
+    if let Some(known) = KNOWN.lock().unwrap().get_or_insert_default().get(&key) {
+        return *known;
+    }
+    let known = run(env, cli, &["--help"], &AtomicBool::new(false))
+        .is_some_and(|output| output.combined().contains(flag));
+    KNOWN
+        .lock()
+        .unwrap()
+        .get_or_insert_default()
+        .insert(key, known);
+    known
 }
 
 #[cfg(test)]

@@ -1033,7 +1033,7 @@ fn live(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
         }),
         settings.clone(),
         None,
@@ -1120,7 +1120,7 @@ fn live_risk(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
         }),
         settings.clone(),
         None,
@@ -1200,7 +1200,7 @@ fn live_steer(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
         }),
         settings.clone(),
         None,
@@ -1294,7 +1294,7 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
     let undo_in = folders.clone();
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
         }),
         settings.clone(),
         None,
@@ -1542,4 +1542,118 @@ fn videos_are_found_by_path_or_address_and_nothing_else() {
         assert!(find_video(&folders, &folder.join("fake.mp4").to_string_lossy()).is_err());
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+
+#[test]
+fn claude_offers_the_next_message_only_when_asked() {
+    let suggestion = json!({"type": "prompt_suggestion", "suggestion": "yes, ship it"});
+    let done = json!({"type": "result", "subtype": "success", "is_error": false});
+    let mut plain = claude();
+    receive(&mut plain, done.clone());
+    assert!(receive(&mut plain, suggestion.clone()).1.is_empty());
+
+    let mut claude = claude::Claude::new(vec!["/w".into()], Settings::default(), None).suggesting();
+    step(|out| claude.open(out));
+    step(|out| claude.send_turn(turn("hi"), out));
+    receive(
+        &mut claude,
+        stream(json!({"type": "message_start", "message": {"id": "m"}})),
+    );
+    // Too late once another turn has begun.
+    assert!(receive(&mut claude, suggestion.clone()).1.is_empty());
+    receive(&mut claude, done);
+    assert_eq!(
+        receive(&mut claude, suggestion).1,
+        vec![Event::Suggestion {
+            text: "yes, ship it".into()
+        }]
+    );
+    let dash = json!({"type": "prompt_suggestion", "suggestion": "—"});
+    assert!(receive(&mut claude, dash).1.is_empty());
+}
+
+#[test]
+fn codex_samples_the_next_message_after_a_completed_turn() {
+    let mut codex = codex::Codex::new(vec!["/w".into()], None).suggesting();
+    let (sent, _) = step(|out| codex.open(out));
+    assert_eq!(sent[0]["params"]["capabilities"]["experimentalApi"], true);
+    step(|out| codex.send_turn(turn("hi"), out));
+    receive(&mut codex, json!({"id": 1, "result": {}}));
+    receive(
+        &mut codex,
+        json!({"id": 2, "result": {"thread": {"id": "t"}}}),
+    );
+    receive(
+        &mut codex,
+        json!({"id": 3, "result": {"turn": {"id": "u"}}}),
+    );
+    let completed = |status: &str| json!({"method": "turn/completed", "params": {"threadId": "t", "turn": {"id": "u", "status": status}}});
+    let (sent, _) = receive(&mut codex, completed("completed"));
+    assert_eq!(sent[0]["method"], "thread/sample");
+    assert_eq!(sent[0]["params"]["expectedTurnId"], "u");
+    let (_, events) = receive(
+        &mut codex,
+        json!({"id": sent[0]["id"], "result": {"text": "Merge it"}}),
+    );
+    assert_eq!(
+        events,
+        vec![Event::Suggestion {
+            text: "Merge it".into()
+        }]
+    );
+
+    // A stopped turn gets none, and a sample overtaken by a message is dropped.
+    step(|out| codex.send_turn(turn("again"), out));
+    let (sent, _) = receive(&mut codex, completed("interrupted"));
+    assert!(sent.is_empty());
+    receive(&mut codex, completed("completed"));
+    let (sent, _) = step(|out| codex.send_turn(turn("more"), out));
+    let late = json!({"id": sent[0]["id"].as_u64().unwrap() - 1, "result": {"text": "Late"}});
+    assert!(receive(&mut codex, late).1.is_empty());
+}
+
+#[test]
+fn acp_offers_a_suggestion_once_the_reply_ends() {
+    let mut acp = acp::Acp::new(
+        ProviderId::Grok,
+        Flavor::Current,
+        vec!["/w".into()],
+        Settings::default(),
+        None,
+    )
+    .suggesting();
+    let (sent, _) = step(|out| acp.open(out));
+    assert!(sent[0]["params"]["clientCapabilities"]["session"]["promptSuggestions"].is_object());
+    step(|out| acp.send_turn(turn("hi"), out));
+    receive(&mut acp, json!({"id": 1, "result": {}}));
+    let (sent, _) = receive(&mut acp, json!({"id": 2, "result": {"sessionId": "s"}}));
+    let prompt = sent
+        .iter()
+        .find(|message| message["method"] == "session/prompt")
+        .unwrap();
+    let suggestions = |text: &str| {
+        update(json!({
+            "sessionUpdate": "prompt_suggestions_update",
+            "suggestions": [{"prompt": [{"type": "text", "text": text}]}],
+        }))
+    };
+    assert!(receive(&mut acp, suggestions("Run the tests")).1.is_empty());
+    let (_, events) = receive(
+        &mut acp,
+        json!({"id": prompt["id"], "result": {"stopReason": "end_turn"}}),
+    );
+    assert_eq!(
+        events.last(),
+        Some(&Event::Suggestion {
+            text: "Run the tests".into()
+        })
+    );
+    let (_, events) = receive(&mut acp, suggestions(""));
+    assert_eq!(
+        events,
+        vec![Event::Suggestion {
+            text: String::new()
+        }]
+    );
 }

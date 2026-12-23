@@ -24,6 +24,8 @@ interface OpenOptions {
   resume?: string
   /** Whether to list the files each turn changed. */
   followsChanges?: boolean
+  /** Whether to predict what the person writes after each reply. */
+  suggests?: boolean
   onEvents: (events: SessionEvent[]) => void
 }
 
@@ -52,6 +54,7 @@ export async function openSession({
   settings,
   resume,
   followsChanges = true,
+  suggests = false,
   onEvents,
 }: OpenOptions): Promise<void> {
   const events = new Channel<unknown>((batch) => {
@@ -66,6 +69,7 @@ export async function openSession({
     settings,
     resume: resume ?? null,
     followChanges: followsChanges,
+    suggest: suggests,
     events,
   })
 }

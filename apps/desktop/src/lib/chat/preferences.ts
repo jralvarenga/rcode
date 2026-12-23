@@ -21,6 +21,8 @@ type Preferences = {
   access: Access
   /** What a message does while the agent works: stop it, or wait for it. */
   followUps: FollowUps
+  /** Whether the composer offers what to write next after a reply. */
+  suggestions: boolean
   /** The configured starting model and effort for new chats. */
   newChatDefault?: { model: ChatModel; effort?: string }
   setNewChatDefault: (choice: Preferences["newChatDefault"]) => void
@@ -43,6 +45,7 @@ type Preferences = {
   rememberModel: (model: ChatModel, effort: string | undefined) => void
   setAccess: (access: Preferences["access"]) => void
   setFollowUps: (followUps: Preferences["followUps"]) => void
+  setSuggestions: (suggestions: boolean) => void
 }
 
 /** Choices that carry over to the next chat, kept on this computer. */
@@ -53,6 +56,7 @@ export const usePreferences = create<Preferences>()(
       folder: undefined,
       access: "ask",
       followUps: "steer",
+      suggestions: true,
       collapsed: [],
       favoriteModels: [],
       toggleFavoriteModel: (model) =>
@@ -81,6 +85,7 @@ export const usePreferences = create<Preferences>()(
       setNewChatDefault: (newChatDefault) => set({ newChatDefault }),
       setAccess: (access) => set({ access }),
       setFollowUps: (followUps) => set({ followUps }),
+      setSuggestions: (suggestions) => set({ suggestions }),
     }),
     {
       name: "rcode-preferences",

@@ -7,7 +7,7 @@ use super::{
         Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::Guard,
-    text::{clean, count, string, with_input},
+    text::{SUGGESTION_PROMPT, clean, count, string, suggestion, with_input},
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -48,6 +48,10 @@ pub struct Codex {
     agents: HashMap<String, Tool>,
     /// What subagents have written so far of the messages they are writing.
     subagent_texts: HashMap<String, String>,
+    /// Whether it offers what the person may write next.
+    suggests: bool,
+    /// The request predicting the next message, while it runs.
+    sample: Option<u64>,
 }
 
 impl Codex {
@@ -70,7 +74,30 @@ impl Codex {
             edits: HashMap::new(),
             agents: HashMap::new(),
             subagent_texts: HashMap::new(),
+            suggests: false,
+            sample: None,
         }
+    }
+
+    /// Predicts the next message after each reply that completed, with a
+    /// throwaway sample of the thread that leaves its history alone.
+    pub fn suggesting(mut self) -> Self {
+        self.suggests = true;
+        self
+    }
+
+    /// Asks for a prediction of what the person writes after `turn`. Codex
+    /// refuses it once another turn starts, and versions without it refuse it
+    /// too, which only means no suggestion.
+    fn suggest(&mut self, turn: String, out: &mut Output) {
+        let params = json!({
+            "threadId": self.thread,
+            "expectedTurnId": turn,
+            "turnTrigger": "automation",
+            "prompt": SUGGESTION_PROMPT,
+            "effort": "low",
+        });
+        self.sample = Some(self.request("thread/sample", params, out));
     }
 
     fn request(&mut self, method: &str, params: Value, out: &mut Output) -> u64 {
@@ -112,6 +139,8 @@ impl Codex {
             params["effort"] = json!(effort);
         }
         self.interrupting = false;
+        // A prediction about the turn before would come too late.
+        self.sample = None;
         self.turn_request = Some(self.request("turn/start", params, out));
     }
 
@@ -163,6 +192,13 @@ impl Codex {
                 self.broken = true;
                 if self.queued.is_some() {
                     self.end(Outcome::Failed, error.map(str::to_owned), out);
+                }
+            }
+            _ if Some(id) == self.sample => {
+                self.sample = None;
+                let text = message["result"]["text"].as_str().and_then(suggestion);
+                if let Some(text) = text.filter(|_| !self.is_busy()) {
+                    out.emit(Event::Suggestion { text });
                 }
             }
             _ if Some(id) == self.turn_request => match error {
@@ -543,6 +579,12 @@ impl Codex {
                     _ => Outcome::Completed,
                 };
                 self.end(outcome, string(&turn["error"], "message"), out);
+                if self.suggests
+                    && outcome == Outcome::Completed
+                    && let Some(id) = string(turn, "id")
+                {
+                    self.suggest(id, out);
+                }
             }
             _ => {}
         }
@@ -551,9 +593,14 @@ impl Codex {
 
 impl Adapter for Codex {
     fn open(&mut self, out: &mut Output) {
-        out.send(json!({"id": INITIALIZE, "method": "initialize", "params": {
+        let mut params = json!({
             "clientInfo": {"name": "rcode", "title": "rcode", "version": env!("CARGO_PKG_VERSION")},
-        }}));
+        });
+        // `thread/sample` is still experimental.
+        if self.suggests {
+            params["capabilities"] = json!({"experimentalApi": true});
+        }
+        out.send(json!({"id": INITIALIZE, "method": "initialize", "params": params}));
     }
 
     fn receive(&mut self, message: &Value, out: &mut Output) {
