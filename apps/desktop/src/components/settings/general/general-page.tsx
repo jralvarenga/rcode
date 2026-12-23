@@ -1,3 +1,4 @@
+import { Checkbox } from "@repo/ui/components/checkbox"
 import { Kbd } from "@repo/ui/components/kbd"
 import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { useId } from "react"
@@ -25,49 +26,81 @@ export function GeneralPage() {
   const id = useId()
   const followUps = usePreferences((state) => state.followUps)
   const setFollowUps = usePreferences((state) => state.setFollowUps)
+  const suggestions = usePreferences((state) => state.suggestions)
+  const setSuggestions = usePreferences((state) => state.setSuggestions)
 
   return (
-    <section className="flex max-w-xl flex-col gap-4">
-      <header className="flex flex-col gap-1">
-        <h3 className="text-base font-medium" id={id}>
-          Messages while an agent works
-        </h3>
+    <div className="flex max-w-xl flex-col gap-8">
+      <section className="flex flex-col gap-4">
+        <header className="flex flex-col gap-1">
+          <h3 className="text-base font-medium" id={id}>
+            Messages while an agent works
+          </h3>
+          <p className="text-muted-foreground">
+            What happens when you send a message before the agent is done.
+          </p>
+        </header>
+        <RadioGroup
+          aria-labelledby={id}
+          onValueChange={(value) => {
+            const option = options.find((option) => option.value === value)
+            if (option) setFollowUps(option.value)
+          }}
+          value={followUps}
+        >
+          {options.map(({ value, title, description }) => (
+            <div className="flex gap-3 py-1" key={value}>
+              <RadioGroupItem
+                aria-describedby={`${id}-${value}-description`}
+                className="mt-1"
+                id={`${id}-${value}`}
+                value={value}
+              />
+              <label className="flex-1" htmlFor={`${id}-${value}`}>
+                <span className="block font-medium">{title}</span>
+                <span
+                  className="block text-muted-foreground"
+                  id={`${id}-${value}-description`}
+                >
+                  {description}
+                </span>
+              </label>
+            </div>
+          ))}
+        </RadioGroup>
         <p className="text-muted-foreground">
-          What happens when you send a message before the agent is done.
+          Send with <Kbd>{modifierKey}↵</Kbd> to{" "}
+          {followUps === "steer" ? "queue" : "steer with"} one message instead.
         </p>
-      </header>
-      <RadioGroup
-        aria-labelledby={id}
-        onValueChange={(value) => {
-          const option = options.find((option) => option.value === value)
-          if (option) setFollowUps(option.value)
-        }}
-        value={followUps}
-      >
-        {options.map(({ value, title, description }) => (
-          <div className="flex gap-3 py-1" key={value}>
-            <RadioGroupItem
-              aria-describedby={`${id}-${value}-description`}
-              className="mt-1"
-              id={`${id}-${value}`}
-              value={value}
-            />
-            <label className="flex-1" htmlFor={`${id}-${value}`}>
-              <span className="block font-medium">{title}</span>
-              <span
-                className="block text-muted-foreground"
-                id={`${id}-${value}-description`}
-              >
-                {description}
-              </span>
-            </label>
-          </div>
-        ))}
-      </RadioGroup>
-      <p className="text-muted-foreground">
-        Send with <Kbd>{modifierKey}↵</Kbd> to{" "}
-        {followUps === "steer" ? "queue" : "steer with"} one message instead.
-      </p>
-    </section>
+      </section>
+      <section className="flex flex-col gap-4">
+        <header className="flex flex-col gap-1">
+          <h3 className="text-base font-medium">Suggestions</h3>
+          <p className="text-muted-foreground">
+            After a reply, the agent guesses what you'll write next.
+          </p>
+        </header>
+        <div className="flex gap-3 py-1">
+          <Checkbox
+            aria-describedby={`${id}-suggestions-description`}
+            checked={suggestions}
+            className="mt-1"
+            id={`${id}-suggestions`}
+            onCheckedChange={(checked) => setSuggestions(checked === true)}
+          />
+          <label className="flex-1" htmlFor={`${id}-suggestions`}>
+            <span className="block font-medium">Suggest a reply</span>
+            <span
+              className="block text-muted-foreground"
+              id={`${id}-suggestions-description`}
+            >
+              Shows it in the empty composer. Press <Kbd>Tab</Kbd> to use it, or{" "}
+              <Kbd>Esc</Kbd> to dismiss it. Guessing uses a little of the
+              agent's plan, and applies to chats from their next message.
+            </span>
+          </label>
+        </div>
+      </section>
+    </div>
   )
 }

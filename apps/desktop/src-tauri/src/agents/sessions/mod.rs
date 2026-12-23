@@ -24,7 +24,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
-    sync::{Mutex, atomic::AtomicBool, mpsc},
+    sync::{LazyLock, Mutex, atomic::AtomicBool, mpsc},
 };
 use tauri::{AppHandle, Manager, State, ipc};
 
@@ -68,7 +68,9 @@ impl SessionState {
 /// `resume` is the conversation the agent already has about this chat, from
 /// before rcode was closed, and `other_folders` the rest of the project's, which
 /// the agent may work in too (FR-PR-2). `follow_changes` lists the files each turn
-/// changed, which one that only reads doesn't need.
+/// changed, which one that only reads doesn't need. `suggest` offers what the
+/// person may write next after each reply, which a session nobody types in
+/// doesn't need.
 #[tauri::command]
 #[expect(clippy::too_many_arguments, reason = "each is part of the command")]
 pub async fn open_session(
@@ -81,6 +83,7 @@ pub async fn open_session(
     settings: Settings,
     resume: Option<String>,
     follow_changes: bool,
+    suggest: bool,
     events: ipc::Channel<Vec<Event>>,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
@@ -95,6 +98,7 @@ pub async fn open_session(
             &uploads,
             settings,
             resume,
+            suggest,
             &environment::get(false),
         )
     });
@@ -123,6 +127,7 @@ pub async fn send_turn(
     text: String,
     attachments: Vec<String>,
     settings: Settings,
+    suggest: bool,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
     let attachments = attachments
@@ -133,6 +138,7 @@ pub async fn send_turn(
         text,
         attachments,
         settings,
+        suggest,
     };
     state.send(&chat_id, Input::Turn(turn))
 }
@@ -570,6 +576,7 @@ fn prepare(
     uploads: &Path,
     settings: &Settings,
     resume: Option<String>,
+    suggest: bool,
     env: &Environment,
 ) -> Result<(Command, Box<dyn adapter::Adapter>), String> {
     let cli = locate(provider, env, &AtomicBool::new(false))
@@ -584,13 +591,20 @@ fn prepare(
     let adapter: Box<dyn adapter::Adapter> = match provider {
         ProviderId::Openai => {
             command.args(cli.handshake(provider));
-            Box::new(codex::Codex::new(names(), resume))
+            let codex = codex::Codex::new(names(), resume);
+            Box::new(if suggest { codex.suggesting() } else { codex })
         }
         ProviderId::Claude => {
             command.args(claude::arguments(settings, resume.as_deref()));
             // Lets it open what was attached without asking.
             command.arg("--add-dir").arg(uploads).args(others);
-            Box::new(claude::Claude::new(names(), settings.clone(), resume))
+            let claude = claude::Claude::new(names(), settings.clone(), resume);
+            if suggest && knows_flag(env, &cli.path, claude::SUGGESTIONS_FLAG) {
+                command.args([claude::SUGGESTIONS_FLAG, "true"]);
+                Box::new(claude.suggesting())
+            } else {
+                Box::new(claude)
+            }
         }
         ProviderId::Grok | ProviderId::Antigravity | ProviderId::Gemini => {
             let flag = acp::folder_flag(provider);
@@ -609,16 +623,52 @@ fn prepare(
                 command.arg(flag.name).arg(folder);
             }
             command.args(last);
-            Box::new(acp::Acp::new(
-                provider,
-                cli.flavor,
-                names(),
-                settings.clone(),
-                resume,
-            ))
+            let acp = acp::Acp::new(provider, cli.flavor, names(), settings.clone(), resume);
+            Box::new(if suggest { acp.suggesting() } else { acp })
         }
     };
     Ok((command, adapter))
+}
+
+#[derive(Default)]
+struct FlagCache {
+    generation: u64,
+    flags: HashMap<(PathBuf, String), bool>,
+}
+
+static KNOWN_FLAGS: LazyLock<Mutex<FlagCache>> = LazyLock::new(Mutex::default);
+
+/// Clears help results once an updater may have changed an executable.
+pub(super) fn clear_known_flags() {
+    let mut cache = KNOWN_FLAGS.lock().unwrap();
+    cache.generation += 1;
+    cache.flags.clear();
+}
+
+/// Whether a CLI's `--help` lists a flag. Only cache a successful probe
+/// with help text, so a transient failure is retried by the next session.
+fn knows_flag(env: &Environment, cli: &Path, flag: &str) -> bool {
+    let key = (cli.to_path_buf(), flag.to_owned());
+    let generation = {
+        let cache = KNOWN_FLAGS.lock().unwrap();
+        if let Some(known) = cache.flags.get(&key) {
+            return *known;
+        }
+        cache.generation
+    };
+    let Some(output) =
+        run(env, cli, &["--help"], &AtomicBool::new(false)).filter(|output| output.success())
+    else {
+        return false;
+    };
+    let help = output.combined();
+    let known = help.contains(flag);
+    let mut cache = KNOWN_FLAGS.lock().unwrap();
+    // An update can finish while the probe is still reading the old CLI.
+    if cache.generation == generation && !help.trim().is_empty() {
+        cache.flags.insert(key, known);
+    }
+    known
 }
 
 #[cfg(test)]

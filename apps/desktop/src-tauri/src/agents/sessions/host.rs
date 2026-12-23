@@ -405,6 +405,7 @@ mod tests {
     fn turn() -> Input {
         Input::Turn(Turn {
             text: "hi".into(),
+            suggest: false,
             attachments: Vec::new(),
             settings: Settings::default(),
         })

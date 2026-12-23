@@ -26,6 +26,7 @@ import { resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
 import { addLink } from "@/lib/chat/pull-request-links"
 import { refreshPullRequests } from "@/lib/chat/pull-requests"
+import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { findDescription } from "@/lib/projects/description"
 import {
@@ -80,6 +81,8 @@ type Connection = {
   otherFolders: string[]
   /** Whether it was told about its project. */
   knowsProject?: boolean
+  /** Whether it predicts the next message after each reply. */
+  suggests: boolean
   opened: Promise<void>
   isOpen?: boolean
   /** The id the agent's CLI gave the conversation. */
@@ -143,6 +146,10 @@ function flush(): void {
       forgetAgent(chatId)
     }
     update(chatId, (chat) => applyEvents(chat, events, now))
+    if (events.some(({ type }) => type === "turnStarted")) {
+      clearSuggestion(chatId)
+    }
+    noteSuggestion(chatId, getChat(chatId), events)
     const end = events.findLast(({ type }) => type === "turnEnded")
     if (!end && events.some(({ type }) => type === "turnStarted")) {
       const last = getChat(chatId)?.turns.at(-1)
@@ -257,20 +264,27 @@ function connect(
   const { agent } = choice.model
   const current = connections.get(chatId)
   const others = otherFolders(useProjectStore.getState().projects, folder)
+  const suggests = usePreferences.getState().suggestions
   const isSame =
     current?.agent === agent && current.folder === folder && !current.isStale
-  if (isSame && current.otherFolders.join("\n") === others.join("\n")) {
+  if (
+    isSame &&
+    current.otherFolders.join("\n") === others.join("\n") &&
+    current.suggests === suggests
+  ) {
     return current
   }
   // One at a time, or the agent that opens last could be the one left behind.
   const before = current ? current.opened.catch(() => undefined) : ready
-  // The same agent goes on when only its project's folders changed.
+  // The same agent goes on when only its project's folders or suggestions
+  // changed.
   const thread = !current || isSame ? getChat(chatId)?.thread : undefined
   const known = thread?.agent === agent ? thread : undefined
   const connection: Connection = {
     agent,
     folder,
     otherFolders: others,
+    suggests,
     nativeId: known?.id,
     informed: Boolean(known),
     watchInstructions: known?.watchInstructions,
@@ -283,6 +297,7 @@ function connect(
         otherFolders: others,
         settings: toSettings(choice),
         resume: known?.id,
+        suggests,
         onEvents: (events) => {
           if (connections.get(chatId) !== connection) return
           const ready = events.findLast(({ type }) => type === "ready")
@@ -395,6 +410,7 @@ export function continueChat(chatId: string, text: string): boolean {
 
 function start(chatId: string, prompt: Prompt): void {
   const now = Date.now()
+  clearSuggestion(chatId)
   undelivered.add(prompt.id)
   unread.add(prompt.id)
   update(chatId, (chat) => ({
@@ -519,7 +535,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     chatId,
     [...notes, text].join("\n\n"),
     names,
-    toSettings(prompt)
+    toSettings(prompt),
+    !prompt.watch
   )
   if (connections.get(chatId) === connection) {
     connection.watchInstructions = true

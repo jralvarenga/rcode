@@ -27,6 +27,8 @@ function applyEvent(
   switch (event.type) {
     case "ready":
     case "forgotten":
+    // Offered by the composer, never kept with the chat.
+    case "suggestion":
       return chat
     case "turnStarted": {
       const last = chat.turns.at(-1)

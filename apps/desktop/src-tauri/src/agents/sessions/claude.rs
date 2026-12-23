@@ -7,7 +7,7 @@ use super::{
         Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
-    text::{clean, count, string, with_input},
+    text::{clean, count, string, suggestion, with_input},
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -37,7 +37,13 @@ pub struct Claude {
     background: HashMap<String, Tool>,
     /// How many messages subagents wrote, so each has its own id.
     subagent_texts: u64,
+    /// Whether it offers what the person may write next.
+    suggests: bool,
 }
+
+/// Asks the CLI to predict the next message after each reply. Only versions
+/// that list the flag know it, and an unknown flag would stop it starting.
+pub const SUGGESTIONS_FLAG: &str = "--prompt-suggestions";
 
 /// The flags of a new process. Everything else is set over the protocol.
 pub fn arguments(settings: &Settings, resume: Option<&str>) -> Vec<String> {
@@ -96,7 +102,15 @@ impl Claude {
             tasks: Vec::new(),
             background: HashMap::new(),
             subagent_texts: 0,
+            suggests: false,
         }
+    }
+
+    /// Offers a prediction of the next message after each reply. The CLI must
+    /// have been started with [`SUGGESTIONS_FLAG`].
+    pub fn suggesting(mut self) -> Self {
+        self.suggests = true;
+        self
     }
 
     fn control(&mut self, request: Value, out: &mut Output) {
@@ -573,6 +587,12 @@ impl Adapter for Claude {
                 }
             }
             Some("result") => self.finish(message, out),
+            // It comes after the result, and is stale once another turn began.
+            Some("prompt_suggestion") if self.suggests && !self.busy => {
+                if let Some(text) = message["suggestion"].as_str().and_then(suggestion) {
+                    out.emit(Event::Suggestion { text });
+                }
+            }
             _ => {}
         }
     }
