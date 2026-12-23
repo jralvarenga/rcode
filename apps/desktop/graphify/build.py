@@ -19,7 +19,13 @@ out = here.parent / "src-tauri" / "graphify"
 name = "rcode-graphify"
 executable = out / (name + (".exe" if os.name == "nt" else ""))
 stamp = here / "build" / "stamp"
-inputs = ["uv.lock", "build.py", "context_map.py", "pyproject.toml"]
+inputs = [
+    "uv.lock",
+    "build.py",
+    "context_map.py",
+    "publish_knowledge.py",
+    "pyproject.toml",
+]
 version = hashlib.sha256(
     f"{sys.platform}:{machine}:{platform.python_version()}".encode()
     + b"".join((here / path).read_bytes() for path in inputs)

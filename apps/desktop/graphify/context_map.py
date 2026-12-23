@@ -16,9 +16,18 @@ import time
 import networkx as nx
 from graphify.build import build
 from graphify.cluster import cluster
-from graphify.detect import detect
+from graphify.detect import detect, ignored_predicate
 from graphify.export import to_json
 from graphify.extract import extract
+
+from publish_knowledge import (
+    STATES,
+    affected_paths,
+    publish,
+    pull_request_note,
+    request_note,
+    shared_notes,
+)
 
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.ASCII)
 SECRET = re.compile(
@@ -240,22 +249,23 @@ def sync_repository(repository, cache, deadline):
     return records, True
 
 
+def rcode_ignores(root):
+    ignore = root / ".rcodeignore"
+    if ignore.is_file() and not ignore.is_symlink() and ignore.stat().st_size < 65536:
+        return ignore.read_text(encoding="utf-8", errors="replace").splitlines()
+    return []
+
+
 def code_graph(folder, cache, private_folder):
     root = Path(folder).resolve()
     if not root.is_dir() or root == Path(root.anchor) or root == Path.home():
         return nx.DiGraph()
     if root.is_relative_to(private_folder.parent):
         return nx.DiGraph()
-    excludes = []
+    excludes = rcode_ignores(root)
     if private_folder.parent.is_relative_to(root):
         excludes.append("/" + private_folder.parent.relative_to(root).as_posix() + "/")
-    ignore = root / ".rcodeignore"
-    if ignore.is_file() and not ignore.is_symlink() and ignore.stat().st_size < 65536:
-        excludes.extend(
-            ignore.read_text(encoding="utf-8", errors="replace").splitlines()
-        )
-
-    excludes.extend([".git", ".env*", "*.pem", "*.key", "*.p12", "*.pfx"])
+    excludes.extend([".git", ".knowledge", ".env*", "*.pem", "*.key", "*.p12", "*.pfx"])
     found = detect(
         root,
         follow_symlinks=False,
@@ -295,11 +305,18 @@ def request_record(turn):
         if part.get("type") == "tool"
         for diff in part.get("tool", {}).get("diffs", [])
     ]
-    files = sorted(
-        {file for change in changes if (file := summary(change.get("path"), 240))}
+    paths = sorted(
+        {
+            change["path"]
+            for change in changes
+            if isinstance(change.get("path"), str) and "\x00" not in change["path"]
+        }
     )
-    if turn.get("isUndone"):
-        files = []
+    files = (
+        []
+        if turn.get("isUndone")
+        else [file for path in paths if (file := summary(path, 240))]
+    )
     parts = [
         part.get("text", "")
         for part in turn.get("parts", [])
@@ -311,6 +328,7 @@ def request_record(turn):
         "outcome": summary(parts[-1], 640) if parts else "",
         "status": "undone" if turn.get("isUndone") else turn.get("status", "unknown"),
         "files": files,
+        "paths": paths,
     }
 
 
@@ -366,7 +384,14 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
                     )
 
     notes, links, request_nodes = {}, {}, {}
-    sections = {"Requests": [], "Work summaries": [], "Pull requests": []}
+    publications = {folder: {} for folder in source["folders"]}
+    publication_ignores = {}
+    sections = {
+        "Requests": [],
+        "Work summaries": [],
+        "Pull requests": [],
+        "Shared knowledge": [],
+    }
     for chat in chats:
         links[chat["id"]] = {
             url
@@ -381,6 +406,31 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
                 continue
             ident = key("request", chat["id"], turn.get("id"))
             title = record["title"]
+            affected = affected_paths(
+                record["paths"], chat["folder"], source["folders"]
+            )
+            if record["status"] in STATES:
+                for folder in affected or publications:
+                    publication_id = (
+                        key(ident, "undo") if record["status"] == "undone" else ident
+                    )
+                    files_to_publish = affected.get(folder, [])
+                    if files_to_publish:
+                        root = Path(folder).resolve()
+                        if folder not in publication_ignores:
+                            publication_ignores[folder] = ignored_predicate(
+                                root,
+                                extra_excludes=rcode_ignores(root) + [".knowledge"],
+                            )
+                        ignored = publication_ignores[folder]
+                        files_to_publish = [
+                            path
+                            for path in files_to_publish
+                            if not ignored(root / path)
+                        ]
+                    publications[folder][f"request-{publication_id}.md"] = request_note(
+                        record["status"], files_to_publish, SECRET
+                    )
             note = put_note(
                 graph,
                 notes,
@@ -417,14 +467,11 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
                 )
                 sections["Work summaries"].append((title, work))
                 connect(graph, ident, work_id, "resulted_in", work)
-                for changed in record["files"]:
-                    folder = chat["folder"]
-                    file = Path(changed)
-                    if folder and file.is_absolute() and file.is_relative_to(folder):
-                        file = file.relative_to(folder)
-                    node = files.get((folder, file.as_posix()))
-                    if node:
-                        connect(graph, work_id, node, "changed", work)
+                for folder, paths in affected.items():
+                    for path in paths:
+                        node = files.get((folder, path))
+                        if node:
+                            connect(graph, work_id, node, "changed", work)
 
     for repository in repositories:
         repo_id = "repository:" + key(repository)
@@ -454,6 +501,14 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
         pr = pull_requests.get(url, {})
         title = summary(pr.get("title")) or f"Pull request #{number}"
         ident = key("pr", url)
+        state = pr.get("state")
+        if state in {"draft", "open", "closed", "merged"}:
+            status_id = key(ident, state)
+            for folder in publications:
+                if repository in repositories_by_folder[folder]:
+                    publications[folder][f"pr-{status_id}.md"] = pull_request_note(
+                        repository, number, state
+                    )
         note = put_note(
             graph,
             notes,
@@ -475,8 +530,45 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
             )
         for chat_id, urls in links.items():
             if url in urls:
-                for request_id, request_note in request_nodes.get(chat_id, []):
-                    connect(graph, request_id, ident, "linked_in_chat", request_note)
+                for request_id, request_path in request_nodes.get(chat_id, []):
+                    connect(graph, request_id, ident, "linked_in_chat", request_path)
+
+    knowledge_errors = []
+    for folder, records in publications.items():
+        try:
+            publish(folder, records)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            message = (
+                str(error)
+                if isinstance(error, ValueError)
+                else "Could not publish knowledge files."
+            )
+            knowledge_errors.append(f"{Path(folder).name}: {message}")
+        try:
+            for ident, text in shared_notes(folder):
+                if ident not in graph:
+                    heading = text.splitlines()[0].removeprefix("# ") if text else ""
+                    title = summary(heading, 96) or "Shared knowledge"
+                    notes[f"notes/{ident}.md"] = text
+                    sections["Shared knowledge"].append((title, f"notes/{ident}.md"))
+                    graph.add_node(
+                        ident,
+                        label=title,
+                        file_type="document",
+                        source_file=f"notes/{ident}.md",
+                        kind="document",
+                    )
+                connect(
+                    graph,
+                    "folder:" + key(folder),
+                    ident,
+                    "shared_knowledge",
+                    f"notes/{ident}.md",
+                )
+        except (OSError, ValueError):
+            knowledge_errors.append(
+                f"{Path(folder).name}: Could not read shared knowledge files."
+            )
 
     for path, text in notes.items():
         atomic_text(output / path, text)
@@ -513,6 +605,7 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
         "pullRequests": len(sections["Pull requests"]),
         "nodes": len(graph),
         "graphRevision": (output / "graph.json").stat().st_mtime_ns // 1_000_000,
+        "knowledgeErrors": knowledge_errors,
     }
 
 

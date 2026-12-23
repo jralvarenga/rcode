@@ -106,6 +106,7 @@ A project is a name, an icon and one or more folders (FR-PR-1), shaped by [model
 
 - One map combines all folders in a saved project. A standalone folder gets its own map, and chats without a folder share a map.
 - Generated Markdown and `graph.json` live in the app's private data folder. Request and work notes use short local extracts from the saved conversation. PR notes come from the app's GitHub reads and repository backfill through `gh`. Notes link to their chat or PR, and work links to Graphify code nodes when a file can be matched.
+- Each project folder gets shareable Markdown in `.knowledge/rcode/`. Requests with file changes go to the affected folders with relative paths for that folder. Requests without file changes go to every folder, and GitHub PR records go to folders that track that repository. rcode commits only its new generated files to the checked-out branch through Git, with the repository's signing settings. Pulled notes appear in the project graph after refresh. Private prompts, replies, and the AST cache stay in app data.
 - Graphify extracts ASTs locally. The worker respects `.gitignore`, `.graphifyignore` and root `.rcodeignore`. Desktop builds bundle the pinned Python runtime and engine using [build.py](apps/desktop/graphify/build.py). The installed desktop app needs no Python or separate Graphify installation.
 
 ### Accounts

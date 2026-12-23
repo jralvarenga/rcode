@@ -83,10 +83,12 @@ class ContextMapTest(unittest.TestCase):
                 any("skip.py" in node.get("source_file", "") for node in graph["nodes"])
             )
             nodes = {node["id"] for node in graph["nodes"]}
-            self.assertTrue(all(
-                edge["source"] in nodes and edge["target"] in nodes
-                for edge in graph["links"]
-            ))
+            self.assertTrue(
+                all(
+                    edge["source"] in nodes and edge["target"] in nodes
+                    for edge in graph["links"]
+                )
+            )
             relations = {link["relation"] for link in graph["links"]}
             self.assertTrue({"resulted_in", "linked_in_chat", "changed"} <= relations)
             self.assertNotIn(
@@ -99,8 +101,12 @@ class ContextMapTest(unittest.TestCase):
             with closing(sqlite3.connect(data / "rcode.db")) as db, db:
                 db.execute("DELETE FROM turns WHERE chat_id = 'chat'")
             self.assertEqual(context_map.run(data), 0)
-            self.assertEqual(
-                len(list((output / project["id"] / "notes").glob("*.md"))), 1
+            # Deleting a chat removes its private extracts. A published work
+            # record is part of the folder's shared history and still imports.
+            remaining = list((output / project["id"] / "notes").glob("*.md"))
+            self.assertEqual(len(remaining), 2)
+            self.assertFalse(
+                any("Added a command." in note.read_text() for note in remaining)
             )
 
     def test_repository_backfill_resumes_and_keeps_cached_results_offline(self):

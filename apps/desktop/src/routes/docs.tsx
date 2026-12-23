@@ -31,6 +31,7 @@ const contextIndex = z.object({
       pullRequests: z.number().optional(),
       nodes: z.number().optional(),
       graphRevision: z.number().optional(),
+      knowledgeErrors: z.array(z.string()).optional(),
       error: z.string().optional(),
     })
   ),
@@ -183,6 +184,11 @@ function DocsPage() {
           {error}
         </p>
       )}
+      {map?.knowledgeErrors?.map((message) => (
+        <p className="text-sm text-warning" key={message} role="status">
+          {message}
+        </p>
+      ))}
       {map && !map.error && graph.data?.byId.size ? (
         <KnowledgeGraph
           graph={graph.data}
