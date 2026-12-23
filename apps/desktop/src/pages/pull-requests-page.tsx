@@ -15,6 +15,7 @@ import { InboxCard } from "@/components/pull-requests/inbox-card"
 import { InboxHeader } from "@/components/pull-requests/inbox-header"
 import { InboxIndex } from "@/components/pull-requests/inbox-index"
 import { useInboxKeys } from "@/hooks/pull-requests/use-inbox-keys"
+import { usePreloadRows } from "@/hooks/pull-requests/use-preload"
 import { usePullRequestInbox } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useSectionInView } from "@/hooks/pull-requests/use-section-in-view"
 import { useNow } from "@/hooks/use-now"
@@ -23,6 +24,7 @@ import {
   type InboxSectionId,
   inboxRepositories,
   inboxSections,
+  isInScope,
   stackPlaces,
 } from "@/lib/pull-requests/inbox"
 import {
@@ -52,11 +54,13 @@ export function PullRequestsPage() {
   const repositories = useMemo(() => inboxRepositories(all), [all])
   const stacks = useMemo(() => stackPlaces(all), [all])
   // One without pull requests anymore would leave the page empty.
-  const repository =
-    chosen && repositories.includes(chosen) ? chosen : undefined
+  const scope =
+    chosen && repositories.some((name) => isInScope(name, chosen))
+      ? chosen
+      : undefined
   const sections = useMemo(
-    () => filterSections(all, { repository, text }),
-    [all, repository, text]
+    () => filterSections(all, { scope, text }),
+    [all, scope, text]
   )
   const isFiltered = Boolean(text.trim())
   const isNothing =
@@ -65,6 +69,7 @@ export function PullRequestsPage() {
 
   const { active, goTo } = useSectionInView(scrollerRef, hasList)
   useInboxKeys(scrollerRef)
+  usePreloadRows(all, inbox.isFetching)
 
   // Coming back from a pull request shows the list where it was left.
   useLayoutEffect(() => {
@@ -84,7 +89,8 @@ export function PullRequestsPage() {
         isFetching={inbox.isFetching}
         onRefresh={() => void inbox.refetch()}
         repositories={repositories}
-        repository={repository}
+        scope={scope}
+        login={inbox.data?.login}
       />
       <div
         className="min-h-0 flex-1 scroll-fade overflow-y-auto"

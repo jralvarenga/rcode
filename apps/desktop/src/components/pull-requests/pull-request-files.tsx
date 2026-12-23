@@ -26,6 +26,7 @@ import { threadsByFile } from "@/lib/pull-requests/readiness"
 import type {
   ChangedFile,
   PullRequestDetail,
+  PullRequestPreview,
   ReviewThread,
 } from "@/models/pull-request"
 
@@ -66,14 +67,20 @@ function store(key: string, value: string): void {
 }
 
 interface Props {
-  pr: PullRequestDetail
+  pr: PullRequestPreview
+  /** Its files and comments, once they're read. The diff doesn't wait. */
+  detail: PullRequestDetail | undefined
 }
+
+const none: never[] = []
 
 /**
  * Every changed file, in one virtualized diff from Pierre's `@pierre/diffs`,
  * beside a tree of them. Comments on lines sit under their line.
  */
-export function PullRequestFiles({ pr }: Props) {
+export function PullRequestFiles({ pr, detail }: Props) {
+  const listedFiles = detail?.files ?? none
+  const reviewThreads = detail?.threads ?? none
   const diff = useQuery(pullRequestDiffOptions(pr.url, pr.headSha))
   const theme = useResolvedTheme()
   const viewer = useRef<CodeViewHandle<ReviewThread, undefined>>(null)
@@ -100,7 +107,7 @@ export function PullRequestFiles({ pr }: Props) {
   // The tree comes from GitHub's list, so it shows before the diff arrives.
   // Files past the first 100 only the diff knows are added from it.
   const files = useMemo<ChangedFile[]>(() => {
-    const listed = new Set(pr.files.map(({ path }) => path))
+    const listed = new Set(listedFiles.map(({ path }) => path))
     const extra = [...parsed.values()]
       .filter(({ name }) => !listed.has(name))
       .map((file) => ({
@@ -120,8 +127,8 @@ export function PullRequestFiles({ pr }: Props) {
               ? "deleted"
               : "modified",
       }))
-    return [...pr.files, ...extra]
-  }, [pr.files, parsed])
+    return [...listedFiles, ...extra]
+  }, [listedFiles, parsed])
 
   const shown = useMemo(
     () =>
@@ -132,7 +139,7 @@ export function PullRequestFiles({ pr }: Props) {
   )
   const tree = useMemo(() => buildFileTree(shown), [shown])
   const order = useMemo(() => flattenFileTree(tree), [tree])
-  const threads = useMemo(() => threadsByFile(pr.threads), [pr.threads])
+  const threads = useMemo(() => threadsByFile(reviewThreads), [reviewThreads])
   const comments = useMemo(
     () =>
       new Map(
@@ -236,6 +243,20 @@ export function PullRequestFiles({ pr }: Props) {
                 })
               }
             />
+          ) : !detail && diff.isPending ? (
+            <div
+              aria-label="Reading the files"
+              className="flex flex-col gap-3 px-2 py-2"
+              role="status"
+            >
+              {[60, 75, 50, 80, 65].map((width) => (
+                <Skeleton
+                  className="h-4"
+                  key={width}
+                  style={{ width: `${width}%` }}
+                />
+              ))}
+            </div>
           ) : (
             <p className="px-2 py-2 text-sm text-muted-foreground">
               No file matches that.
@@ -247,8 +268,10 @@ export function PullRequestFiles({ pr }: Props) {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border/60 px-4">
           <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-            <span className="text-foreground">{files.length}</span>{" "}
-            {files.length === 1 ? "file" : "files"}
+            <span className="text-foreground">
+              {files.length || pr.changedFiles}
+            </span>{" "}
+            {(files.length || pr.changedFiles) === 1 ? "file" : "files"}
             <span className="ml-2 font-mono text-xs tabular-nums">
               <span className="text-success">+{pr.additions}</span>{" "}
               <span className="text-destructive">−{pr.deletions}</span>

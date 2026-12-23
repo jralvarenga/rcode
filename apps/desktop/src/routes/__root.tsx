@@ -14,6 +14,7 @@ import { UsageDialog } from "@/components/usage/usage-dialog"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
+import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
 import { useSidebarResize } from "@/hooks/use-sidebar-resize"
@@ -37,6 +38,7 @@ function RootLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
   useChatTabs()
+  usePreloadInbox()
   useBlockFileDrops()
   useBlockPageMenu()
   const layoutRef = useRef<HTMLDivElement>(null)

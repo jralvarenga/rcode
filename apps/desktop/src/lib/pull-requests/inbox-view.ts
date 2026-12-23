@@ -8,7 +8,7 @@ export const ROWS_STEP = 10
 
 interface InboxView {
   isIndexShown: boolean
-  /** The only repository to show, or all of them. */
+  /** The only repository (`owner/name`) or owner to show, or everything. */
   repository: string | undefined
   /** The sections folded or opened by hand. */
   open: Partial<Record<InboxSectionId, boolean>>

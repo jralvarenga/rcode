@@ -1,4 +1,5 @@
 import { Button } from "@repo/ui/components/button"
+import { Skeleton } from "@repo/ui/components/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group"
 import { cn } from "@repo/ui/lib/utils"
 import { FileCode, ListTree, Pencil } from "lucide-react"
@@ -8,19 +9,25 @@ import { Markdown } from "@/components/chat/reply/markdown"
 import { cleanBody } from "@/components/pull-requests/pull-request-discussion"
 import { PullRequestSection } from "@/components/pull-requests/pull-request-section"
 import { readDraft } from "@/lib/pull-requests/description-drafts"
-import type { PullRequestDetail } from "@/models/pull-request"
+import type { PullRequestPreview } from "@/models/pull-request"
 
 const DescriptionEditor = lazy(
   () => import("@/components/pull-requests/description-editor")
 )
 
+interface Props {
+  pr: PullRequestPreview
+  /** Off until GitHub says that this account may. */
+  canEdit: boolean
+}
+
 /** The description, which turns into an editor when it's clicked. */
-export function PullRequestDescription({ pr }: { pr: PullRequestDetail }) {
+export function PullRequestDescription({ pr, canEdit }: Props) {
   const [isRaw, setRaw] = useState(false)
   const [isEditing, setEditing] = useState(() => Boolean(readDraft(pr.url)))
-  const body = cleanBody(pr.body)
+  const body = cleanBody(pr.body ?? "")
   // GitHub's own editor ends lines with \r\n.
-  const source = pr.body.replaceAll("\r\n", "\n")
+  const source = (pr.body ?? "").replaceAll("\r\n", "\n")
 
   const text = (
     // biome-ignore lint/a11y/noStaticElementInteractions: the pencil does the same for the keyboard
@@ -28,10 +35,10 @@ export function PullRequestDescription({ pr }: { pr: PullRequestDetail }) {
     <div
       className={cn(
         "-mx-3 rounded-lg px-3 py-2 transition-colors duration-150 hover:bg-muted/50 motion-reduce:transition-none",
-        pr.canEdit && "cursor-text"
+        canEdit && "cursor-text"
       )}
       onClick={(event) => {
-        if (!pr.canEdit) return
+        if (!canEdit) return
         const target = event.target as Element
         // Links and buttons do their own thing, and so does selecting text.
         if (target.closest("a, button, input, summary, video")) return
@@ -39,9 +46,15 @@ export function PullRequestDescription({ pr }: { pr: PullRequestDetail }) {
         setEditing(true)
       }}
     >
-      {!body ? (
+      {pr.body === null ? (
+        <div className="flex flex-col gap-2.5 py-1">
+          <Skeleton className="h-4 w-11/12" />
+          <Skeleton className="h-4 w-4/5" />
+          <Skeleton className="h-4 w-3/5" />
+        </div>
+      ) : !body ? (
         <p className="text-sm text-muted-foreground">
-          {pr.canEdit ? "Add a description…" : "No description."}
+          {canEdit ? "Add a description…" : "No description."}
         </p>
       ) : isRaw ? (
         <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
@@ -58,7 +71,7 @@ export function PullRequestDescription({ pr }: { pr: PullRequestDetail }) {
       actions={
         isEditing ? null : (
           <>
-            {pr.canEdit ? (
+            {canEdit ? (
               <Button
                 aria-label="Edit the description"
                 className="text-muted-foreground"

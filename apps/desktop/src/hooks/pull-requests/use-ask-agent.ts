@@ -18,7 +18,7 @@ import {
 import { addPrompt } from "@/lib/pull-requests/chats"
 import type { ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
-import type { PullRequestDetail } from "@/models/pull-request"
+import type { PullRequestPreview } from "@/models/pull-request"
 
 export type AgentAsk =
   "review" | "improve" | "fixChecks" | "fixComments" | "question"
@@ -39,7 +39,7 @@ interface AskAgent {
  * linked to it, or the one that the first thing asked starts, in a folder of
  * that repository when one is known.
  */
-export function useAskAgent(pr: PullRequestDetail): AskAgent {
+export function useAskAgent(pr: PullRequestPreview): AskAgent {
   const navigate = useNavigate()
   const chat = usePullRequestChat(pr)
   const { active } = useChatList()
@@ -105,7 +105,7 @@ export function useAskAgent(pr: PullRequestDetail): AskAgent {
 
 /** The folder of the project that has the repository, if one does. */
 export function findFolder(
-  pr: PullRequestDetail,
+  pr: PullRequestPreview,
   projects: ListedProject[]
 ): string | undefined {
   const repository = pr.repository.split("/").at(-1)?.toLowerCase()
@@ -115,7 +115,7 @@ export function findFolder(
 }
 
 /** Asks for a review, with what the person wrote so far. */
-export function reviewPrompt(pr: PullRequestDetail, notes: string): string {
+export function reviewPrompt(pr: PullRequestPreview, notes: string): string {
   const written = notes.trim()
   return written
     ? `${prompts.review(pr)}\n\nMy notes so far:\n\n${written}`
@@ -123,14 +123,14 @@ export function reviewPrompt(pr: PullRequestDetail, notes: string): string {
 }
 
 /** Asks for a walk through the changes. */
-function explainPrompt(pr: PullRequestDetail): string {
+function explainPrompt(pr: PullRequestPreview): string {
   return `Explain this pull request to me: ${pr.url}\n\n${read(pr)} Say what it does and why, then walk me through the diff in the order that makes it easiest to follow, and point out the parts to read closely. Don't change or push anything.`
 }
 
-const read = (pr: PullRequestDetail) =>
+const read = (pr: PullRequestPreview) =>
   `Read it with \`gh pr view ${pr.number} --repo ${pr.repository}\` and \`gh pr diff ${pr.number} --repo ${pr.repository}\`.`
 
-const prompts: Record<AgentAsk, (pr: PullRequestDetail) => string> = {
+const prompts: Record<AgentAsk, (pr: PullRequestPreview) => string> = {
   review: (pr) =>
     `${reviewRequest(pr.url)}\n${read(pr)} Tell me what could break, what's wrong or missing, and what you'd change before it merges. Don't push anything.`,
   improve: (pr) =>

@@ -28,12 +28,18 @@ export const pullRequestSummarySchema = z.object({
   state: pullRequestStateSchema,
   repository: z.string(),
   author: personSchema.nullable(),
+  /** `null` in a list kept without them, to save room. */
+  body: z.string().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  mergedAt: z.coerce.date().nullable(),
+  closedAt: z.coerce.date().nullable(),
   additions: z.number(),
   deletions: z.number(),
+  changedFiles: z.number(),
   baseRef: z.string(),
   headRef: z.string(),
+  headSha: z.string(),
   isFork: z.boolean(),
   reviewDecision: z.string().nullable(),
   checks: z.enum(["passing", "failing", "pending"]).nullable(),
@@ -196,6 +202,11 @@ export type Verdict = "approve" | "comment" | "requestChanges"
 export type PullRequestChoices = z.infer<typeof pullRequestChoicesSchema>
 export type Person = z.infer<typeof personSchema>
 export type PullRequestSummary = z.infer<typeof pullRequestSummarySchema>
+/** What shows while the rest is read: what the list knows about it. */
+export type PullRequestPreview = Omit<
+  PullRequestSummary,
+  "checks" | "isFork" | "reviewDecision"
+>
 export type PullRequestInbox = z.infer<typeof pullRequestInboxSchema>
 export type PullRequestCheck = z.infer<typeof pullRequestCheckSchema>
 export type ReviewThread = z.infer<typeof reviewThreadSchema>

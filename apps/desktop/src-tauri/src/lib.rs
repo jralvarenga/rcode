@@ -23,9 +23,7 @@ fn greet(name: &str) -> String {
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
-    let builder = builder
-        .menu(menu::build)
-        .on_menu_event(menu::handle);
+    let builder = builder.menu(menu::build).on_menu_event(menu::handle);
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -78,6 +76,7 @@ pub fn run() {
             projects::project_icons,
             pull_requests::pull_requests,
             pull_request_view::pull_request_inbox,
+            pull_request_view::pull_request_preview,
             pull_request_view::pull_request_detail,
             pull_request_view::pull_request_diff,
             pull_request_view::pull_request_choices,

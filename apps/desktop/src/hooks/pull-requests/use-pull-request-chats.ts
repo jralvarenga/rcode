@@ -5,7 +5,7 @@ import { isAbout, isOnBranch } from "@/lib/chat/pull-request-links"
 import { useAgentReviews } from "@/lib/pull-requests/agent-reviews"
 import { pickChat } from "@/lib/pull-requests/chats"
 import type { ListedChat } from "@/models/chat"
-import type { PullRequestDetail } from "@/models/pull-request"
+import type { PullRequestPreview } from "@/models/pull-request"
 
 interface PullRequestChats {
   /** Those about it, the ones that work on its branch first. */
@@ -15,7 +15,7 @@ interface PullRequestChats {
 }
 
 /** The chats of a pull request, and those that could be. */
-export function usePullRequestChats(pr: PullRequestDetail): PullRequestChats {
+export function usePullRequestChats(pr: PullRequestPreview): PullRequestChats {
   const { active } = useChatList()
   return useMemo(() => {
     const chats = [
@@ -36,7 +36,7 @@ export function usePullRequestChats(pr: PullRequestDetail): PullRequestChats {
 
 /** The chat that everything asked about it goes to. */
 export function usePullRequestChat(
-  pr: PullRequestDetail
+  pr: PullRequestPreview
 ): ListedChat | undefined {
   const { linked } = usePullRequestChats(pr)
   const reviews = useAgentReviews(({ reviews }) => reviews)

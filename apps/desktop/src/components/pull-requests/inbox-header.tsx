@@ -11,17 +11,23 @@ import { Input } from "@repo/ui/components/input"
 import { cn } from "@repo/ui/lib/utils"
 import {
   BookMarked,
+  Building2,
   ChevronDown,
   PanelLeft,
   RotateCw,
   Search,
+  UserRound,
 } from "lucide-react"
 
+import { repositoryOwners } from "@/lib/pull-requests/inbox"
 import { useInboxView } from "@/lib/pull-requests/inbox-view"
 
 interface Props {
   repositories: string[]
-  repository: string | undefined
+  /** The only repository or owner shown. */
+  scope: string | undefined
+  /** The account, to tell its own repositories from an organization's. */
+  login: string | undefined
   isFetching: boolean
   onRefresh: () => void
 }
@@ -29,12 +35,14 @@ interface Props {
 /** The list's title, with what narrows it down at the far end. */
 export function InboxHeader({
   repositories,
-  repository,
+  scope,
+  login,
   isFetching,
   onRefresh,
 }: Props) {
   const isIndexShown = useInboxView((view) => view.isIndexShown)
   const filter = useInboxView((view) => view.filter)
+  const owners = repositoryOwners(repositories)
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 px-5">
@@ -74,7 +82,7 @@ export function InboxHeader({
         <DropdownMenuTrigger
           render={
             <Button
-              aria-label={`Repository: ${repository ?? "all of them"}`}
+              aria-label={`Repositories: ${scope ?? "all of them"}`}
               className="max-w-64 min-w-0 shrink font-normal"
               disabled={repositories.length === 0}
               size="sm"
@@ -82,9 +90,13 @@ export function InboxHeader({
             />
           }
         >
-          <BookMarked aria-hidden="true" className="text-muted-foreground" />
+          {scope && owners.includes(scope) ? (
+            <OwnerIcon isPerson={scope === login} />
+          ) : (
+            <BookMarked aria-hidden="true" className="text-muted-foreground" />
+          )}
           <span className="hidden truncate @[640px]:block">
-            {repository ?? "All repositories"}
+            {scope ?? "All repositories"}
           </span>
           <ChevronDown aria-hidden="true" className="text-muted-foreground" />
         </DropdownMenuTrigger>
@@ -93,11 +105,18 @@ export function InboxHeader({
             onValueChange={(value: string) =>
               useInboxView.setState({ repository: value || undefined })
             }
-            value={repository ?? ""}
+            value={scope ?? ""}
           >
             <DropdownMenuRadioItem value="">
               All repositories
             </DropdownMenuRadioItem>
+            <DropdownMenuSeparator />
+            {owners.map((name) => (
+              <DropdownMenuRadioItem key={name} value={name}>
+                <OwnerIcon isPerson={name === login} />
+                <span className="truncate">{name}</span>
+              </DropdownMenuRadioItem>
+            ))}
             <DropdownMenuSeparator />
             {repositories.map((name) => (
               <DropdownMenuRadioItem key={name} title={name} value={name}>
@@ -124,4 +143,10 @@ export function InboxHeader({
       </Button>
     </header>
   )
+}
+
+/** An organization, or the account's own repositories. */
+function OwnerIcon({ isPerson }: { isPerson: boolean }) {
+  const Icon = isPerson ? UserRound : Building2
+  return <Icon aria-hidden="true" className="text-muted-foreground" />
 }

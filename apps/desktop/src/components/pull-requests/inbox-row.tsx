@@ -15,6 +15,7 @@ import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { WorkingRing } from "@/components/working-ring"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
+import { usePreloadOnPoint } from "@/hooks/pull-requests/use-preload"
 import type { StackPlace } from "@/lib/pull-requests/inbox"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 import { isUnseen, useSeenPullRequests } from "@/lib/pull-requests/seen"
@@ -35,6 +36,7 @@ interface Props {
 /** One pull request. The whole row is the link that opens it in a tab. */
 export function InboxRow({ pr, stack, hasStacks, now }: Props) {
   const { linkClick, openInBackground } = useTabActions()
+  const preload = usePreloadOnPoint(pr)
   const isNew = useSeenPullRequests((seen) => isUnseen(seen, pr))
   const isOver = pr.state === "merged" || pr.state === "closed"
   const isStale = !isOver && now.getTime() - pr.updatedAt.getTime() > STALE_MS
@@ -56,6 +58,7 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
       <TableCell className="py-2">
         <Link
           {...pullRequestLink(pr.url)}
+          {...preload}
           className="block outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/60 focus-visible:after:ring-inset"
           data-pull-request={pr.url}
           draggable={false}

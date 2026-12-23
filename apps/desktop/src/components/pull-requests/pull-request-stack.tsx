@@ -1,16 +1,22 @@
+import { Skeleton } from "@repo/ui/components/skeleton"
 import { cn } from "@repo/ui/lib/utils"
 
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { formatRelativeTime } from "@/lib/utils"
-import type { PullRequestDetail } from "@/models/pull-request"
+import type {
+  PullRequestDetail,
+  PullRequestPreview,
+} from "@/models/pull-request"
 
 interface Props {
-  pr: PullRequestDetail
+  pr: PullRequestPreview
+  /** What it sits on, once it's read. */
+  detail: PullRequestDetail | undefined
   /** Opens another pull request of the stack here. */
   onOpen: (url: string) => void
 }
 
-const stateWords: Record<PullRequestDetail["state"], string> = {
+const stateWords: Record<PullRequestPreview["state"], string> = {
   open: "Open",
   draft: "Draft",
   merged: "Merged",
@@ -26,11 +32,11 @@ export function stackSize(pr: PullRequestDetail): number {
  * Where it sits: this pull request on top, the one it's based on below it
  * when it's stacked, then the branch everything lands in.
  */
-export function PullRequestStack({ pr, onOpen }: Props) {
-  const trunk = pr.trunk ?? pr.baseRef
+export function PullRequestStack({ pr, detail, onOpen }: Props) {
+  const trunk = detail?.trunk ?? pr.baseRef
+  const stackedOn = detail?.stackedOn
   // A base that's neither trunk nor another pull request's branch.
-  const looseBase =
-    !pr.stackedOn && pr.baseRef !== trunk ? pr.baseRef : undefined
+  const looseBase = !stackedOn && pr.baseRef !== trunk ? pr.baseRef : undefined
 
   return (
     <ol className="relative flex flex-col">
@@ -49,21 +55,19 @@ export function PullRequestStack({ pr, onOpen }: Props) {
           {formatRelativeTime(pr.createdAt, new Date())}
         </span>
       </Item>
-      {pr.stackedOn ? (
+      {stackedOn ? (
         <Item>
           <button
             className="-my-1 flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-            onClick={() => pr.stackedOn && onOpen(pr.stackedOn.url)}
+            onClick={() => onOpen(stackedOn.url)}
             type="button"
           >
             <span className="min-w-0 flex-1 truncate">
-              <span className="text-muted-foreground">
-                #{pr.stackedOn.number}
-              </span>{" "}
-              {pr.stackedOn.title}
+              <span className="text-muted-foreground">#{stackedOn.number}</span>{" "}
+              {stackedOn.title}
             </span>
           </button>
-          <StatePill state={pr.stackedOn.state} />
+          <StatePill state={stackedOn.state} />
           <span className="w-8 shrink-0" />
         </Item>
       ) : null}
@@ -73,10 +77,14 @@ export function PullRequestStack({ pr, onOpen }: Props) {
         </Item>
       ) : null}
       <Item>
-        <span className="font-mono text-sm">
-          {trunk}
-          <span className="font-sans text-muted-foreground"> (trunk)</span>
-        </span>
+        {detail ? (
+          <span className="font-mono text-sm">
+            {trunk}
+            <span className="font-sans text-muted-foreground"> (trunk)</span>
+          </span>
+        ) : (
+          <Skeleton className="h-4 w-28" />
+        )}
       </Item>
     </ol>
   )
@@ -109,7 +117,7 @@ function Item({
   )
 }
 
-function StatePill({ state }: { state: PullRequestDetail["state"] }) {
+function StatePill({ state }: { state: PullRequestPreview["state"] }) {
   return (
     <span
       className={cn(

@@ -31,6 +31,7 @@ import { useChatStore } from "@/lib/chat/store"
 import { findSubagentCall, parseTab, subagentTitle } from "@/lib/chat/subagents"
 import { isPullRequestTab, reorderTabs, useTabStore } from "@/lib/chat/tabs"
 import { modifierKey } from "@/lib/platform"
+import { findListed } from "@/lib/pull-requests/queries"
 import type { ListedChat } from "@/models/chat"
 
 // `ease-panel`, like the sidebar's rows.
@@ -289,7 +290,9 @@ function usePullRequestTab(
     enabled: isPullRequest && isTauri(),
   })
   if (!isPullRequest) return undefined
-  if (data) return data
+  // The list knows it before GitHub answers.
+  const known = data ?? findListed(id)
+  if (known) return known
   const address = readPullRequestUrl(id)
   return {
     title: address

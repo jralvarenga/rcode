@@ -68,14 +68,25 @@ export function inboxRepositories(sections: InboxSection[]): string[] {
   return [...new Set(names)].sort((a, b) => a.localeCompare(b))
 }
 
-/** Keeps the rows of a repository that have every word. */
+/** Who has those repositories: organizations and people, in order. */
+export function repositoryOwners(repositories: string[]): string[] {
+  const owners = repositories.map((name) => name.split("/")[0] ?? name)
+  return [...new Set(owners)].sort((a, b) => a.localeCompare(b))
+}
+
+/** Whether a repository is in a scope: an owner's name, or `owner/name`. */
+export function isInScope(repository: string, scope: string): boolean {
+  return repository === scope || repository.startsWith(`${scope}/`)
+}
+
+/** Keeps the rows of a repository or an owner that have every word. */
 export function filterSections(
   sections: InboxSection[],
-  { repository, text }: { repository?: string; text: string }
+  { scope, text }: { scope?: string; text: string }
 ): InboxSection[] {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const matches = (pr: PullRequestSummary) => {
-    if (repository && pr.repository !== repository) return false
+    if (scope && !isInScope(pr.repository, scope)) return false
     const about =
       `${pr.title} ${pr.repository} ${pr.headRef} ${pr.author?.login ?? ""} #${pr.number}`.toLowerCase()
     return words.every((word) => about.includes(word))

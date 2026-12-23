@@ -18,9 +18,17 @@ import { PullRequestOverview } from "@/components/pull-requests/pull-request-ove
 import { ReviewButton } from "@/components/pull-requests/review-button"
 import { openExternal } from "@/lib/external"
 import type { PullRequestTab } from "@/lib/pull-requests/links"
-import { pullRequestDetailOptions } from "@/lib/pull-requests/queries"
+import { preloadDiff } from "@/lib/pull-requests/preload"
+import {
+  findListed,
+  pullRequestDetailOptions,
+  pullRequestPreviewOptions,
+} from "@/lib/pull-requests/queries"
 import { markSeen } from "@/lib/pull-requests/seen"
-import type { PullRequestDetail } from "@/models/pull-request"
+import type {
+  PullRequestDetail,
+  PullRequestPreview,
+} from "@/models/pull-request"
 
 interface Props {
   url: string
@@ -42,7 +50,22 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
     if (updatedAt !== undefined) markSeen(url, updatedAt)
   }, [url, updatedAt])
 
-  if (detail.error) {
+  // What the list knows shows at once. One it doesn't have is asked for.
+  const listed = detail.data ? undefined : findListed(url)
+  const asked = useQuery({
+    ...pullRequestPreviewOptions(url),
+    enabled: isTauri() && !detail.data && !listed,
+  })
+  const summary = listed ?? asked.data
+  const pr = detail.data ?? summary
+
+  // The diff is read before anyone goes to Files changed.
+  const headSha = pr?.headSha
+  useEffect(() => {
+    if (headSha) preloadDiff(url, headSha)
+  }, [url, headSha])
+
+  if (detail.error && !detail.data) {
     return (
       <div className="flex flex-col items-start gap-3 p-6 text-sm text-muted-foreground">
         {detail.error.message}
@@ -62,21 +85,45 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
       </div>
     )
   }
-  if (!detail.data) return <DetailSkeleton />
-  return <Loaded onOpen={onOpen} onTab={onTab} pr={detail.data} tab={tab} />
+  if (!pr) return <DetailSkeleton />
+  return (
+    <Loaded
+      detail={detail.data}
+      hasFailingChecks={
+        detail.data
+          ? detail.data.checks.some(({ status }) => status === "failed")
+          : summary?.checks === "failing"
+      }
+      onOpen={onOpen}
+      onTab={onTab}
+      pr={pr}
+      tab={tab}
+    />
+  )
 }
 
 interface LoadedProps extends Omit<Props, "url"> {
-  pr: PullRequestDetail
+  pr: PullRequestPreview
+  /** Everything about it, once it's read. */
+  detail: PullRequestDetail | undefined
+  hasFailingChecks: boolean
 }
 
-function Loaded({ pr, tab, onTab, onOpen }: LoadedProps) {
+function Loaded({
+  pr,
+  detail,
+  hasFailingChecks,
+  tab,
+  onTab,
+  onOpen,
+}: LoadedProps) {
+  const threads = detail?.threads ?? []
   const isFiles = tab === "files"
-  const lineComments = pr.threads.reduce(
+  const lineComments = threads.reduce(
     (sum, thread) => sum + thread.comments.length,
     0
   )
-  const unresolved = pr.threads.filter((thread) => !thread.resolved).length
+  const unresolved = threads.filter((thread) => !thread.resolved).length
 
   return (
     <Tabs
@@ -126,9 +173,19 @@ function Loaded({ pr, tab, onTab, onOpen }: LoadedProps) {
               </span>
             </Button>
           ) : null}
-          <MergeButton key={`merge ${pr.url}`} pr={pr} />
-          <ReviewButton key={pr.url} pr={pr} />
-          <PullRequestMenu key={`menu ${pr.url}`} pr={pr} />
+          {detail ? (
+            <>
+              <MergeButton key={`merge ${pr.url}`} pr={detail} />
+              <ReviewButton key={pr.url} pr={detail} />
+              <PullRequestMenu key={`menu ${pr.url}`} pr={detail} />
+            </>
+          ) : (
+            // They act on what GitHub says now, so they wait for it.
+            <>
+              <Skeleton className="h-8 w-22 rounded-lg" />
+              <Skeleton className="size-8 rounded-lg" />
+            </>
+          )}
         </span>
       </div>
 
@@ -139,13 +196,15 @@ function Loaded({ pr, tab, onTab, onOpen }: LoadedProps) {
         value="overview"
       >
         <PullRequestOverview
+          detail={detail}
+          hasFailingChecks={hasFailingChecks}
           onOpen={onOpen}
           onOpenFiles={() => onTab("files")}
           pr={pr}
         />
       </TabsContent>
       <TabsContent className="flex min-h-0 flex-1 flex-col" value="files">
-        <PullRequestFiles pr={pr} />
+        <PullRequestFiles detail={detail} pr={pr} />
       </TabsContent>
     </Tabs>
   )

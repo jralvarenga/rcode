@@ -3,8 +3,10 @@ import { expect, test } from "bun:test"
 import {
   defaultSort,
   filterSections,
+  inboxRepositories,
   inboxSections,
   nextSort,
+  repositoryOwners,
   sortRows,
   stackPlaces,
 } from "@/lib/pull-requests/inbox"
@@ -25,6 +27,11 @@ function pr(
     state: "open",
     repository,
     author: null,
+    body: "",
+    mergedAt: null,
+    closedAt: null,
+    changedFiles: 0,
+    headSha: "",
     createdAt: new Date(0),
     updatedAt: new Date(number),
     additions: 0,
@@ -89,8 +96,26 @@ test("a filter needs every word, and keeps the empty sections", () => {
   const found = filterSections(sections, { text: " fix MENU " })
   expect(found).toHaveLength(sections.length)
   expect(found.flatMap(({ rows }) => numbers(rows))).toEqual([1])
-  const inSite = filterSections(sections, { text: "", repository: "me/site" })
+  const inSite = filterSections(sections, { text: "", scope: "me/site" })
   expect(inSite.flatMap(({ rows }) => numbers(rows))).toEqual([3])
+})
+
+test("an organization keeps only its own repositories", () => {
+  const sections = inboxSections(
+    inbox({
+      review: [
+        pr(1, { repository: "acme/app" }),
+        pr(2, { repository: "acme/site" }),
+        pr(3, { repository: "acme-labs/app" }),
+      ],
+    })
+  )
+  const found = filterSections(sections, { text: "", scope: "acme" })
+  expect(found.flatMap(({ rows }) => numbers(rows))).toEqual([1, 2])
+  expect(repositoryOwners(inboxRepositories(sections))).toEqual([
+    "acme",
+    "acme-labs",
+  ])
 })
 
 test("a column sorts, then sorts the other way", () => {

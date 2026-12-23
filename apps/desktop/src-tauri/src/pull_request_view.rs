@@ -4,7 +4,7 @@
 //! `pull_request_edit` writes, and only what the person just asked for.
 use crate::cli::{environment, process};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::{sync::atomic::AtomicBool, time::Duration};
 
@@ -15,7 +15,7 @@ const LISTED_CLOSED: usize = 50;
 /// A diff past this is cut, so a vendored folder can't freeze the page.
 const MAX_DIFF_BYTES: usize = 12 * 1024 * 1024;
 
-const SUMMARY_FIELDS: &str = "... on PullRequest { number title url state isDraft createdAt updatedAt additions deletions baseRefName headRefName isCrossRepository reviewDecision \
+const SUMMARY_FIELDS: &str = "... on PullRequest { number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles baseRefName headRefName headRefOid isCrossRepository reviewDecision \
      author { login avatarUrl } repository { nameWithOwner } \
      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }";
 
@@ -38,12 +38,18 @@ pub struct PullRequestSummary {
     state: &'static str,
     repository: String,
     author: Option<Person>,
+    /// Kept with the list so opening one shows it at once.
+    body: String,
     created_at: String,
     updated_at: String,
+    merged_at: Option<String>,
+    closed_at: Option<String>,
     additions: i64,
     deletions: i64,
+    changed_files: i64,
     base_ref: String,
     head_ref: String,
+    head_sha: String,
     /// Whether its branch is in a fork, whose names say nothing about stacks.
     is_fork: bool,
     review_decision: Option<String>,
@@ -254,60 +260,108 @@ pub struct PullRequestDetail {
 }
 
 /// The pull requests this account has something to do with, each in the first
-/// list it fits and the latest first.
+/// list it fits and the latest first. Each list is a request of its own, all
+/// at once: together in one, GitHub takes twice as long.
 #[tauri::command]
 pub async fn pull_request_inbox() -> Result<PullRequestInbox, String> {
     run_blocking(|| {
-        let search = |name: &str, filter: &str, first: usize| {
-            format!(
-                "{name}: search(query: \"is:pr archived:false {filter} sort:updated-desc\", type: ISSUE, first: {first}) {{ nodes {{ {SUMMARY_FIELDS} }} }}"
-            )
-        };
-        let query = format!(
-            "query {{ viewer {{ login watching(first: 100) {{ nodes {{ isArchived \
-             pullRequests(states: OPEN, first: 10, orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ {SUMMARY_FIELDS} }} }} }} }} }} \
-             {} {} {} {} {} {} }}",
-            search("review", "is:open review-requested:@me", LISTED),
-            search("mine", "is:open author:@me", LISTED),
-            search("assigned", "is:open assignee:@me", LISTED),
-            search("involved", "is:open involves:@me", LISTED),
-            search("reviewed", "is:open reviewed-by:@me", LISTED),
-            search("closed", "is:closed involves:@me", LISTED_CLOSED),
-        );
-        parse_inbox(&gh(&["api", "graphql", "-f", &format!("query={query}")])?)
+        let answers = read_together(&inbox_queries(), &[])?;
+        parse_inbox(&merge_inbox(answers))
     })
     .await
 }
 
-/// One pull request, with its conversation, checks, commits and files.
+fn inbox_queries() -> Vec<String> {
+    let search = |name: &str, filter: &str, first: usize| {
+        format!(
+            "query {{ {name}: search(query: \"is:pr archived:false {filter} sort:updated-desc\", type: ISSUE, first: {first}) {{ nodes {{ {SUMMARY_FIELDS} }} }} }}"
+        )
+    };
+    vec![
+        format!(
+            "query {{ viewer {{ login watching(first: 100) {{ nodes {{ isArchived \
+             pullRequests(states: OPEN, first: 10, orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ {SUMMARY_FIELDS} }} }} }} }} }} }}"
+        ),
+        search("review", "is:open review-requested:@me", LISTED),
+        search("mine", "is:open author:@me", LISTED),
+        search("assigned", "is:open assignee:@me", LISTED),
+        search("involved", "is:open involves:@me", LISTED),
+        search("reviewed", "is:open reviewed-by:@me", LISTED),
+        search("closed", "is:closed involves:@me", LISTED_CLOSED),
+    ]
+}
+
+/// Puts the lists back together as if they came in one answer.
+fn merge_inbox(answers: Vec<Value>) -> Value {
+    let mut data = serde_json::Map::new();
+    for mut answer in answers {
+        if let Some(part) = answer["data"].as_object_mut() {
+            data.append(part);
+        }
+    }
+    json!({ "data": data })
+}
+
+/// What the list knows about one pull request, for one opened from elsewhere:
+/// enough to show it while the rest is read, in half the time.
+#[tauri::command]
+pub async fn pull_request_preview(url: String) -> Result<PullRequestSummary, String> {
+    run_blocking(move || {
+        let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
+        let answer = read_answer(&gh_query(
+            &pull_request_query(SUMMARY_FIELDS),
+            &link.variables(),
+        )?)?;
+        summary(&answer["data"]["repository"]["pullRequest"])
+            .ok_or_else(|| "GitHub doesn't know that pull request.".into())
+    })
+    .await
+}
+
+/// One pull request, with its conversation, checks, commits and files. The
+/// slow parts are requests of their own, at the same time as the rest.
 #[tauri::command]
 pub async fn pull_request_detail(url: String) -> Result<PullRequestDetail, String> {
     run_blocking(move || {
         let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
-        let answer = gh(&[
-            "api",
-            "graphql",
-            "-f",
-            &format!("query={}", detail_query()),
-            // `-f` takes the value as it is, so a name can't mean anything else.
-            "-f",
-            &format!("owner={}", link.owner),
-            "-f",
-            &format!("name={}", link.name),
-            "-F",
-            &format!("number={}", link.number),
-        ])?;
-        let mut detail = parse_detail(&answer)?;
-        let merging = &mut detail.merging;
-        if merging.can_merge
-            && !merging.can_bypass
-            && matches!(merging.status.as_str(), "blocked" | "behind")
-        {
-            merging.can_bypass = can_bypass_rulesets(&link, &answer);
+        let variables = link.variables();
+        let read = |fields: &str| -> Result<Value, String> {
+            let answer = gh_query(&pull_request_query(fields), &variables)?;
+            Ok(read_answer(&answer)?["data"]["repository"]["pullRequest"].take())
+        };
+        let (main, threads, rules) = std::thread::scope(|scope| {
+            let threads = scope.spawn(|| read(&threads_fields()));
+            let rules = scope.spawn(|| {
+                let pr = read(RULES_FIELDS)?;
+                let can_bypass = can_bypass(&link, &pr);
+                Ok::<_, String>((pr, can_bypass))
+            });
+            let main = read(&detail_fields());
+            (main, threads.join(), rules.join())
+        });
+        let lost = |_| "GitHub didn't answer.".to_owned();
+        let mut pr = main?;
+        let mut threads = threads.map_err(lost)??;
+        let (mut rules, can_bypass) = rules.map_err(lost)??;
+        if pr.is_object() {
+            pr["reviewThreads"] = threads["reviewThreads"].take();
+            pr["baseRef"] = rules["baseRef"].take();
         }
+        let mut detail = parse_pull_request(&pr)?;
+        detail.merging.can_bypass = can_bypass;
         Ok(detail)
     })
     .await
+}
+
+/// Whether this account may merge past the rules. The rulesets are only asked
+/// for when something holds the merge back.
+fn can_bypass(link: &Link, pr: &Value) -> bool {
+    let merging = read_merging(pr);
+    merging.can_bypass
+        || (merging.can_merge
+            && matches!(merging.status.as_str(), "blocked" | "behind")
+            && can_bypass_rulesets(link, pr))
 }
 
 /// The pull request's whole diff, as one unified patch.
@@ -683,6 +737,35 @@ fn gh(args: &[&str]) -> Result<String, String> {
     Err(failure(result.status.is_none(), &result.combined()))
 }
 
+/// Runs a query. `-f` takes a value as it is, so a name can't mean anything
+/// else, and `-F` reads a number.
+fn gh_query(query: &str, variables: &[(&str, String)]) -> Result<String, String> {
+    let query = format!("query={query}");
+    let mut args = vec!["api", "graphql", "-f", &query];
+    for (flag, value) in variables {
+        args.extend([*flag, value.as_str()]);
+    }
+    gh(&args)
+}
+
+/// Runs several queries at the same time, and answers in their order.
+fn read_together(queries: &[String], variables: &[(&str, String)]) -> Result<Vec<Value>, String> {
+    std::thread::scope(|scope| {
+        let answers: Vec<_> = queries
+            .iter()
+            .map(|query| scope.spawn(move || read_answer(&gh_query(query, variables)?)))
+            .collect();
+        answers
+            .into_iter()
+            .map(|answer| {
+                answer
+                    .join()
+                    .map_err(|_| "GitHub didn't answer.".to_owned())?
+            })
+            .collect()
+    })
+}
+
 fn run_gh(args: &[&str]) -> Result<process::Capture, String> {
     let env = environment::get(false);
     let gh = env.resolve("gh").ok_or("GitHub's CLI isn't installed.")?;
@@ -735,6 +818,15 @@ struct Link {
 }
 
 impl Link {
+    /// Itself, as the variables of a query.
+    fn variables(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("-f", format!("owner={}", self.owner)),
+            ("-f", format!("name={}", self.name)),
+            ("-F", format!("number={}", self.number)),
+        ]
+    }
+
     fn parse(url: &str) -> Option<Self> {
         let rest = url.strip_prefix("https://github.com/")?;
         let rest = rest.split(['?', '#']).next()?;
@@ -761,15 +853,20 @@ impl Link {
     }
 }
 
-fn detail_query() -> String {
+/// A query for some fields of one pull request.
+fn pull_request_query(fields: &str) -> String {
     format!(
-        "query($owner: String!, $name: String!, $number: Int!) {{ repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ \
-         number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles \
+        "query($owner: String!, $name: String!, $number: Int!) {{ repository(owner: $owner, name: $name) {{ \
+         pullRequest(number: $number) {{ {fields} }} }} }}"
+    )
+}
+
+/// Everything but the inline threads and the base branch's rules.
+fn detail_fields() -> String {
+    format!(
+        "number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles \
          baseRefName headRefName headRefOid reviewDecision mergeable mergeStateStatus viewerCanMergeAsAdmin viewerCanUpdate viewerCanClose viewerCanReopen viewerDidAuthor {PERSON} repository {{ nameWithOwner viewerPermission defaultBranchRef {{ name }} mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod }} \
          labels(first: 20) {{ nodes {{ name color }} }} assignees(first: 10) {{ nodes {{ login avatarUrl }} }} \
-         baseRef {{ branchProtectionRule {{ requiredApprovingReviewCount isAdminEnforced }} \
-           rules(first: 50) {{ nodes {{ type repositoryRuleset {{ databaseId }} parameters {{ ... on PullRequestParameters {{ requiredApprovingReviewCount allowedMergeMethods }} }} }} }} \
-           associatedPullRequests(first: 5, orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ number title url state isDraft }} }} }} \
          commits(last: 100) {{ totalCount nodes {{ commit {{ oid messageHeadline committedDate author {{ name avatarUrl user {{ login avatarUrl }} }} }} }} }} \
          lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ contexts(first: 100) {{ nodes {{ __typename \
            ... on CheckRun {{ name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber: $number) checkSuite {{ workflowRun {{ workflow {{ name }} }} }} }} \
@@ -778,10 +875,22 @@ fn detail_query() -> String {
          latestOpinionatedReviews(first: 20) {{ nodes {{ {PERSON} state }} }} \
          reviews(last: 50) {{ nodes {{ id {PERSON} state body submittedAt }} }} \
          comments(last: 100) {{ nodes {{ id {PERSON} body createdAt }} }} \
-         reviewThreads(last: 100) {{ nodes {{ id path line originalLine diffSide isResolved isOutdated comments(first: 30) {{ nodes {{ id {PERSON} body createdAt }} }} }} }} \
-         files(first: 100) {{ nodes {{ path additions deletions changeType }} }} }} }} }}"
+         files(first: 100) {{ nodes {{ path additions deletions changeType }} }}"
     )
 }
+
+/// By far the slowest part.
+fn threads_fields() -> String {
+    format!(
+        "reviewThreads(last: 100) {{ nodes {{ id path line originalLine diffSide isResolved isOutdated comments(first: 30) {{ nodes {{ id {PERSON} body createdAt }} }} }} }}"
+    )
+}
+
+/// The base branch, with what `read_merging` needs to say who gets past it.
+const RULES_FIELDS: &str = "mergeStateStatus viewerCanMergeAsAdmin repository { viewerPermission } \
+     baseRef { branchProtectionRule { requiredApprovingReviewCount isAdminEnforced } \
+     rules(first: 50) { nodes { type repositoryRuleset { databaseId } parameters { ... on PullRequestParameters { requiredApprovingReviewCount allowedMergeMethods } } } } \
+     associatedPullRequests(first: 5, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number title url state isDraft } } }";
 
 fn read_answer(json: &str) -> Result<Value, String> {
     let answer: Value = serde_json::from_str(json).map_err(|_| "GitHub couldn't be read.")?;
@@ -837,8 +946,7 @@ fn state(node: &Value) -> &'static str {
     }
 }
 
-fn parse_inbox(json: &str) -> Result<PullRequestInbox, String> {
-    let answer = read_answer(json)?;
+fn parse_inbox(answer: &Value) -> Result<PullRequestInbox, String> {
     let data = &answer["data"];
     let mut seen = HashSet::new();
     let mut list = |found: Vec<&Value>| {
@@ -888,12 +996,17 @@ fn summary(node: &Value) -> Option<PullRequestSummary> {
         state: state(node),
         repository: text(&node["repository"]["nameWithOwner"]),
         author: person(&node["author"]),
+        body: text(&node["body"]),
         created_at: text(&node["createdAt"]),
         updated_at: text(&node["updatedAt"]),
+        merged_at: optional(&node["mergedAt"]),
+        closed_at: optional(&node["closedAt"]),
         additions: node["additions"].as_i64().unwrap_or(0),
         deletions: node["deletions"].as_i64().unwrap_or(0),
+        changed_files: node["changedFiles"].as_i64().unwrap_or(0),
         base_ref: text(&node["baseRefName"]),
         head_ref: text(&node["headRefName"]),
+        head_sha: text(&node["headRefOid"]),
         is_fork: node["isCrossRepository"].as_bool().unwrap_or(false),
         review_decision: optional(&node["reviewDecision"]).map(|value| value.to_lowercase()),
         checks: match node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str() {
@@ -905,9 +1018,7 @@ fn summary(node: &Value) -> Option<PullRequestSummary> {
     })
 }
 
-fn parse_detail(json: &str) -> Result<PullRequestDetail, String> {
-    let answer = read_answer(json)?;
-    let pr = &answer["data"]["repository"]["pullRequest"];
+fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
     if pr.is_null() {
         return Err("GitHub doesn't know that pull request.".into());
     }
@@ -1103,11 +1214,8 @@ fn parse_detail(json: &str) -> Result<PullRequestDetail, String> {
 /// Whether this account may merge past the rulesets of the base branch.
 /// `viewerCanMergeAsAdmin` misses those that let an organization's admins, a
 /// team or a role past them, and only the REST API answers for the account.
-fn can_bypass_rulesets(link: &Link, detail: &str) -> bool {
-    let Some(ids) = serde_json::from_str::<Value>(detail)
-        .ok()
-        .and_then(|answer| blocking_rulesets(&answer["data"]["repository"]["pullRequest"]))
-    else {
+fn can_bypass_rulesets(link: &Link, pr: &Value) -> bool {
+    let Some(ids) = blocking_rulesets(pr) else {
         return false;
     };
     std::thread::scope(|scope| {
@@ -1251,7 +1359,10 @@ fn read_checks(contexts: &Value) -> Vec<Check> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+
+    fn parse_detail(json: &str) -> Result<PullRequestDetail, String> {
+        parse_pull_request(&read_answer(json)?["data"]["repository"]["pullRequest"])
+    }
 
     #[test]
     fn reads_only_github_pull_request_links() {
@@ -1421,7 +1532,10 @@ mod tests {
             "review": { "nodes": [node(1, "OPEN", json!({ "state": "FAILURE" }))] },
             "mine": { "nodes": [node(2, "MERGED", Value::Null), node(3, "OPEN", json!({ "state": "PENDING" })), {}] },
         }});
-        let inbox = parse_inbox(&answer.to_string()).unwrap();
+        // Each list comes in an answer of its own.
+        let answers = answer["data"].as_object().unwrap().iter();
+        let answers = answers.map(|(name, list)| json!({ "data": { name: list } }));
+        let inbox = parse_inbox(&merge_inbox(answers.collect())).unwrap();
         assert_eq!(inbox.login, "me");
         assert_eq!(inbox.review[0].checks, Some("failing"));
         assert_eq!(inbox.review[0].review_decision.as_deref(), Some("approved"));
@@ -1439,7 +1553,8 @@ mod tests {
         assert_eq!(numbers(&inbox.assigned), [4]);
         assert_eq!(numbers(&inbox.watching), [7, 5]);
         assert_eq!(numbers(&inbox.closed), [8]);
-        assert!(parse_inbox("nope").is_err());
+        assert!(parse_inbox(&json!({ "data": {} })).is_err());
+        assert!(read_answer("nope").is_err());
     }
 
     #[test]
@@ -1627,6 +1742,13 @@ mod tests {
         assert!(write_failure(false, "gh: Bad credentials (HTTP 401)").contains("Settings"));
     }
 
+    async fn timed<T>(name: &str, read: impl Future<Output = T>) -> T {
+        let start = std::time::Instant::now();
+        let answer = read.await;
+        println!("{name}: {} ms", start.elapsed().as_millis());
+        answer
+    }
+
     #[test]
     #[ignore = "asks GitHub with the account signed in here"]
     fn live_pull_request_view() {
@@ -1634,13 +1756,15 @@ mod tests {
             .unwrap_or("https://github.com/jralvarenga/rcode/pull/15".into());
         let runtime = tauri::async_runtime::block_on(async {
             (
-                pull_request_inbox().await,
-                pull_request_detail(url.clone()).await,
+                timed("inbox", pull_request_inbox()).await,
+                timed("preview", pull_request_preview(url.clone())).await,
+                timed("detail", pull_request_detail(url.clone())).await,
                 pull_request_diff(url.clone()).await,
                 pull_request_choices(url).await,
             )
         });
-        let (inbox, detail, diff, choices) = runtime;
+        let (inbox, preview, detail, diff, choices) = runtime;
+        assert_eq!(preview.unwrap().url, detail.as_ref().unwrap().url);
         let inbox = inbox.unwrap();
         println!(
             "inbox: {} to review, {} mine, {} assigned, {} watching, {} closed",

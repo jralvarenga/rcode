@@ -1,4 +1,5 @@
 import { Button } from "@repo/ui/components/button"
+import { Skeleton } from "@repo/ui/components/skeleton"
 import { cn } from "@repo/ui/lib/utils"
 import { ArrowRight, ArrowUpRight, Check, Copy, Link2 } from "lucide-react"
 import { useState } from "react"
@@ -18,10 +19,16 @@ import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { openExternal } from "@/lib/external"
 import { formatRelativeTime } from "@/lib/utils"
-import type { PullRequestDetail } from "@/models/pull-request"
+import type {
+  PullRequestDetail,
+  PullRequestPreview,
+} from "@/models/pull-request"
 
 interface Props {
-  pr: PullRequestDetail
+  pr: PullRequestPreview
+  /** The rest of it, which shows as it comes in. */
+  detail: PullRequestDetail | undefined
+  hasFailingChecks: boolean
   onOpenFiles: () => void
   /** Opens another pull request here, one of its stack. */
   onOpen: (url: string) => void
@@ -32,22 +39,28 @@ interface Props {
  * stands on the right. A narrow pane puts the status after the
  * description.
  */
-export function PullRequestOverview({ pr, onOpenFiles, onOpen }: Props) {
+export function PullRequestOverview({
+  pr,
+  detail,
+  hasFailingChecks,
+  onOpenFiles,
+  onOpen,
+}: Props) {
   const { ask } = useAskAgent(pr)
   const [isCopied, setCopied] = useState(false)
-  const size = stackSize(pr)
+
+  const status = detail ? (
+    <PullRequestSidebar onAsk={ask} pr={detail} />
+  ) : (
+    <StatusSkeleton />
+  )
 
   return (
     <div className="@container mx-auto flex w-full max-w-[1240px] flex-col px-6 pt-5 pb-16">
       <div className="grid grid-cols-1 gap-x-10 gap-y-6 @[880px]:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="flex min-w-0 flex-col gap-5">
           <Header pr={pr} />
-          <AskAgentBar
-            hasFailingChecks={pr.checks.some(
-              ({ status }) => status === "failed"
-            )}
-            onAsk={ask}
-          />
+          <AskAgentBar hasFailingChecks={hasFailingChecks} onAsk={ask} />
 
           <PullRequestSection
             actions={
@@ -68,40 +81,85 @@ export function PullRequestOverview({ pr, onOpenFiles, onOpen }: Props) {
                 {isCopied ? "Copied" : "Share"}
               </Button>
             }
-            meta={`1 of ${size}`}
+            meta={detail ? `1 of ${stackSize(detail)}` : undefined}
             title="Stack"
           >
-            <PullRequestStack onOpen={onOpen} pr={pr} />
+            <PullRequestStack detail={detail} onOpen={onOpen} pr={pr} />
           </PullRequestSection>
 
-          <PullRequestDescription key={pr.url} pr={pr} />
+          <PullRequestDescription
+            canEdit={detail?.canEdit ?? false}
+            key={pr.url}
+            pr={pr}
+          />
 
           {/* On a narrow pane the status follows the description. */}
-          <div className="@[880px]:hidden">
-            <PullRequestSidebar onAsk={ask} pr={pr} />
-          </div>
+          <div className="@[880px]:hidden">{status}</div>
 
           <PullRequestSection
-            meta={pr.timeline.length || undefined}
+            meta={detail?.timeline.length || undefined}
             title="Discussion"
           >
-            <PullRequestDiscussion onOpenFiles={onOpenFiles} pr={pr} />
+            {detail ? (
+              <PullRequestDiscussion onOpenFiles={onOpenFiles} pr={detail} />
+            ) : (
+              <DiscussionSkeleton />
+            )}
           </PullRequestSection>
 
           <PullRequestSection
             isDefaultOpen={false}
-            meta={pr.commitCount}
+            meta={detail?.commitCount}
             title="Commits"
           >
-            <PullRequestCommits pr={pr} />
+            {detail ? <PullRequestCommits pr={detail} /> : null}
           </PullRequestSection>
         </div>
 
         <div className="hidden @[880px]:block">
-          <div className="sticky top-5">
-            <PullRequestSidebar onAsk={ask} pr={pr} />
-          </div>
+          <div className="sticky top-5">{status}</div>
         </div>
+      </div>
+    </div>
+  )
+}
+
+function StatusSkeleton() {
+  return (
+    <div
+      aria-label="Reading the reviewers and checks"
+      className="flex flex-col gap-6"
+      role="status"
+    >
+      {[2, 1, 1].map((rows, group) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: they never move
+        <div className="flex flex-col gap-3 pt-1" key={group}>
+          <Skeleton className="h-4 w-20" />
+          {Array.from({ length: rows }, (_, row) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: they never move
+            <div className="flex items-center gap-2.5" key={row}>
+              <Skeleton className="size-5 rounded-full" />
+              <Skeleton className="h-4 w-28" />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function DiscussionSkeleton() {
+  return (
+    <div
+      aria-label="Reading the discussion"
+      className="flex gap-3 py-1"
+      role="status"
+    >
+      <Skeleton className="size-6 shrink-0 rounded-full" />
+      <div className="flex flex-1 flex-col gap-2.5 pt-1">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-4 w-4/5" />
+        <Skeleton className="h-4 w-3/5" />
       </div>
     </div>
   )
@@ -135,7 +193,7 @@ function StateBadge({ state }: { state: PullRequestDetail["state"] }) {
   )
 }
 
-function Header({ pr }: { pr: PullRequestDetail }) {
+function Header({ pr }: { pr: PullRequestPreview }) {
   const [isCopied, setCopied] = useState(false)
   const now = new Date()
   const ended = pr.mergedAt ?? pr.closedAt
