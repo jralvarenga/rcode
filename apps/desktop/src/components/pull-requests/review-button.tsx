@@ -84,7 +84,7 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
           className="transition-transform duration-200 group-aria-expanded:rotate-180 motion-reduce:transition-none"
         />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-88 bg-popover" sideOffset={8}>
+      <PopoverContent align="end" className="w-88" sideOffset={8}>
         <form
           className="flex flex-col gap-4"
           onKeyDown={(event) => {

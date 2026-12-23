@@ -112,11 +112,7 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
           className="transition-transform duration-200 group-aria-expanded:rotate-180 motion-reduce:transition-none"
         />
       </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="w-88 gap-4 bg-popover"
-        sideOffset={8}
-      >
+      <PopoverContent align="end" className="w-88 gap-4" sideOffset={8}>
         <h3 className="flex items-center gap-2.5 font-medium">
           <Icon aria-hidden="true" className="size-4" />
           {title}
@@ -157,7 +153,7 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
               >
                 <ChevronDown aria-hidden="true" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-52 bg-popover">
+              <DropdownMenuContent align="end" className="min-w-52">
                 <DropdownMenuRadioGroup
                   onValueChange={(value) => setChosen(value as MergeMethod)}
                   value={method}

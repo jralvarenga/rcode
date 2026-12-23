@@ -64,11 +64,7 @@ export function ChatPullRequests({ chat, triggerClassName }: Props) {
         <span className="font-mono tabular-nums">#{number}</span>
         {more > 0 && <span>+{more}</span>}
       </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-80 gap-1 bg-popover p-1.5"
-        side="top"
-      >
+      <PopoverContent align="start" className="w-80 gap-1 p-1.5" side="top">
         <ul className="flex max-h-72 scroll-fade flex-col overflow-y-auto">
           {pullRequests.map(({ url, found }) => {
             const address = readPullRequestUrl(url)

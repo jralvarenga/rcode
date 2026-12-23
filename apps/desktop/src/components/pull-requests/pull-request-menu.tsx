@@ -119,7 +119,7 @@ export function PullRequestMenu({ pr }: Props) {
             <Ellipsis aria-hidden="true" />
           )}
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-80 bg-popover">
+        <DropdownMenuContent align="end" className="w-80">
           <DropdownMenuItem onSelect={() => setLinking(true)}>
             <MessagesSquare />
             {linked.length ? "Linked chats" : "Link to a chat"}
