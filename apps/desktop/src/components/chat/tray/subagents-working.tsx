@@ -33,6 +33,7 @@ export function SubagentsWorking({ chatId, parts }: Props) {
       {count > 1 && (
         <div className="flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">Working</span>
+          <span aria-hidden="true">·</span>
           {count} subagents
         </div>
       )}

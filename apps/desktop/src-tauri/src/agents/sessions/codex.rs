@@ -46,6 +46,8 @@ pub struct Codex {
     edits: HashMap<String, Vec<FileDiff>>,
     /// The call that spawned each subagent, by the subagent's thread.
     agents: HashMap<String, Tool>,
+    /// What subagents have written so far of the messages they are writing.
+    subagent_texts: HashMap<String, String>,
 }
 
 impl Codex {
@@ -67,6 +69,7 @@ impl Codex {
             requests: HashMap::new(),
             edits: HashMap::new(),
             agents: HashMap::new(),
+            subagent_texts: HashMap::new(),
         }
     }
 
@@ -406,12 +409,23 @@ impl Codex {
                 });
             }
             "turn/completed" => {
+                // A stopped subagent didn't finish its work.
                 agent.status = match params["turn"]["status"].as_str() {
-                    Some("failed") => ToolStatus::Failed,
+                    Some("failed" | "interrupted") => ToolStatus::Failed,
                     _ => ToolStatus::Done,
                 };
                 out.emit(Event::Tool {
                     tool: agent.clone(),
+                });
+            }
+            "item/agentMessage/delta" => {
+                let Some(id) = string(params, "itemId") else { return };
+                let text = self.subagent_texts.entry(id.clone()).or_default();
+                text.push_str(&string(params, "delta").unwrap_or_default());
+                out.emit(Event::SubagentText {
+                    id,
+                    parent_id,
+                    text: text.clone(),
                 });
             }
             "item/started" | "item/completed" => {
@@ -420,6 +434,7 @@ impl Codex {
                 let kind = item["type"].as_str().unwrap_or_default();
                 if kind == "agentMessage" {
                     if let Some(text) = string(item, "text").filter(|_| finished) {
+                        self.subagent_texts.remove(&id);
                         out.emit(Event::SubagentText {
                             id,
                             parent_id,
@@ -428,6 +443,8 @@ impl Codex {
                     }
                 } else if let Some(mut tool) = tool(id, kind, item, finished) {
                     tool.parent_id = Some(parent_id);
+                    // A subagent can start subagents of its own.
+                    let tool = self.follow_agents(item, tool);
                     out.emit(Event::Tool { tool });
                 }
             }
@@ -571,6 +588,12 @@ impl Adapter for Codex {
 
     fn is_busy(&self) -> bool {
         self.turn.is_some() || self.turn_request.is_some() || self.queued.is_some()
+    }
+
+    fn has_subagents_working(&self) -> bool {
+        self.agents
+            .values()
+            .any(|agent| agent.status == ToolStatus::Running)
     }
 
     fn native_id(&self) -> Option<&str> {

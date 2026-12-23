@@ -156,10 +156,10 @@ function describe(
       .find(Boolean) ?? ""
   const last = steps.at(-1)
   if (tool.status !== "running") {
-    const answer =
-      tool.output ?? steps.findLast((step) => step.type === "subagentText")
-    if (typeof answer === "string") return firstLine(answer)
-    return answer?.type === "subagentText" ? firstLine(answer.text) : ""
+    const output = tool.output?.trim()
+    if (output) return firstLine(output)
+    const text = steps.findLast((step) => step.type === "subagentText")
+    return text?.type === "subagentText" ? firstLine(text.text) : ""
   }
   if (!last) return "Starting"
   if (last.type === "subagentText") return firstLine(last.text)

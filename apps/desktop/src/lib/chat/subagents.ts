@@ -89,15 +89,18 @@ export function findSubagent(
   return { ...found, steps: stepsOf(found.turn.parts, agentId) }
 }
 
-/** The subagents still at work in a chat's last reply. */
+/**
+ * The subagents of a chat still at work, the ones that went on after their
+ * reply too.
+ */
 export function runningSubagents(chat: Conversation): ToolPart[] {
-  const turn = chat.turns.at(-1)
-  if (turn?.status !== "running") return []
-  return turn.parts.filter(
-    (part): part is ToolPart =>
-      part.type === "tool" &&
-      isSubagentCall(part) &&
-      part.tool.status === "running"
+  return chat.turns.flatMap(({ parts }) =>
+    parts.filter(
+      (part): part is ToolPart =>
+        part.type === "tool" &&
+        isSubagentCall(part) &&
+        part.tool.status === "running"
+    )
   )
 }
 

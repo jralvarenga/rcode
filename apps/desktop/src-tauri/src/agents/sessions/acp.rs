@@ -325,6 +325,11 @@ impl Acp {
                 let Some(id) = string(update, "toolCallId") else {
                     return;
                 };
+                // Its permission requests are read the same as the agent's.
+                self.note_paths(&id, update);
+                if !update["rawInput"].is_null() {
+                    self.inputs.insert(id.clone(), update["rawInput"].clone());
+                }
                 let tool = self.tools.entry(id.clone()).or_insert_with(|| Tool {
                     id,
                     parent_id: Some(parent_id),

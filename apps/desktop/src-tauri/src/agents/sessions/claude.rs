@@ -645,6 +645,10 @@ impl Adapter for Claude {
         self.busy
     }
 
+    fn has_subagents_working(&self) -> bool {
+        !self.background.is_empty()
+    }
+
     fn native_id(&self) -> Option<&str> {
         self.session.as_deref()
     }

@@ -11,5 +11,11 @@ export const Route = createFileRoute("/agents/$chatId/$agentId")({
 
 function SubagentRoute() {
   const { chatId, agentId } = Route.useParams()
-  return <SubagentPage agentId={agentId} chatId={chatId} key={agentId} />
+  return (
+    <SubagentPage
+      agentId={agentId}
+      chatId={chatId}
+      key={`${chatId}/${agentId}`}
+    />
+  )
 }

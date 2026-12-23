@@ -178,11 +178,17 @@ function ChatTab({
             type="button"
           >
             {subagent ? (
-              subagent.isRunning ? (
-                <WorkingRing className="size-3.5 shrink-0" />
-              ) : (
-                <Bot aria-hidden="true" className="size-3.5 shrink-0" />
-              )
+              <span
+                aria-label={subagent.isRunning ? "Working" : "Finished"}
+                className="flex shrink-0"
+                role="img"
+              >
+                {subagent.isRunning ? (
+                  <WorkingRing className="size-3.5" />
+                ) : (
+                  <Bot aria-hidden="true" className="size-3.5" />
+                )}
+              </span>
             ) : (
               <TabIcon chat={chat} />
             )}

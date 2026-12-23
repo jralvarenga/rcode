@@ -26,6 +26,7 @@ import { useMemo, useState } from "react"
 
 import { PieceIn } from "@/components/chat/piece-in"
 import { Markdown } from "@/components/chat/reply/markdown"
+import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
 import { ToolRow } from "@/components/chat/reply/tool-row"
 import { WorkingRing } from "@/components/working-ring"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
@@ -179,6 +180,13 @@ function SubagentView({ chatId, chatTitle, folder, subagent }: ViewProps) {
                       <PieceIn key={group.id}>
                         <Markdown isStreaming={false} text={group.text} />
                       </PieceIn>
+                    ) : group.type === "subagents" ? (
+                      // Its own subagents open in their own tabs.
+                      <SubagentBranch
+                        allParts={turn.parts}
+                        key={group.id}
+                        parts={group.parts}
+                      />
                     ) : (
                       <Trace key={group.id}>
                         {group.parts.map((step) => (
@@ -231,9 +239,12 @@ function SubagentView({ chatId, chatTitle, folder, subagent }: ViewProps) {
 
 type StepGroup =
   | Extract<SubagentStep, { type: "subagentText" }>
-  | { type: "tools"; id: string; parts: ToolPart[] }
+  | { type: "tools" | "subagents"; id: string; parts: ToolPart[] }
 
-/** Puts calls made one after another in one list, between messages. */
+/**
+ * Puts calls made one after another in one list, and subagents started one
+ * after another in one branch, between messages.
+ */
 function groupSteps(steps: readonly SubagentStep[]): StepGroup[] {
   const groups: StepGroup[] = []
   for (const step of steps) {
@@ -241,9 +252,10 @@ function groupSteps(steps: readonly SubagentStep[]): StepGroup[] {
       if (step.text.trim()) groups.push(step)
       continue
     }
+    const type = step.tool.kind === "agent" ? "subagents" : "tools"
     const last = groups.at(-1)
-    if (last?.type === "tools") last.parts.push(step)
-    else groups.push({ type: "tools", id: step.id, parts: [step] })
+    if (last?.type === type) last.parts.push(step)
+    else groups.push({ type, id: step.id, parts: [step] })
   }
   return groups
 }

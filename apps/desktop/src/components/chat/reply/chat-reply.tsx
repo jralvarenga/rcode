@@ -45,13 +45,17 @@ export const ChatReply = memo(function ChatReply({
   const isRunning = turn.status === "running"
   const blocks = useMemo(() => {
     const blocks = toBlocks(turn.parts)
-    const type = blocks.at(-1)?.type
+    const lastBlock = blocks.at(-1)
+    const type = lastBlock?.type
+    // Subagents at work are a sign of life, ones that finished aren't.
+    const isDelegating =
+      lastBlock?.type === "subagents" &&
+      lastBlock.parts.some(
+        (part) => part.type === "tool" && part.tool.status === "running"
+      )
     // Before the first sign of life, and after a plan or a notice.
     const isWaiting =
-      isRunning &&
-      type !== "activity" &&
-      type !== "text" &&
-      type !== "subagents"
+      isRunning && type !== "activity" && type !== "text" && !isDelegating
     if (!isWaiting) return blocks
     return [...blocks, waitBlock(turn.parts, blocks, turn.startedAt)]
   }, [turn, isRunning])

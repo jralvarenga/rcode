@@ -1,3 +1,4 @@
+import { isSubagentCall } from "@/lib/chat/subagents"
 import type { SessionEvent } from "@/models/agents/session"
 import type {
   ChatModel,
@@ -53,7 +54,7 @@ function applyEvent(
       })
     case "subagentText":
       // A subagent works beside the reply, so the reply's own part goes on.
-      return updateParts(chat, (parts) => {
+      return updateHolding(chat, [event.parentId], (parts) => {
         const index = findPart(parts, "subagentText", event.id)
         const part = parts[index]
         if (part?.type === "subagentText") {
@@ -66,25 +67,29 @@ function applyEvent(
         ]
       })
     case "tool":
-      return updateParts(chat, (parts) => {
-        const { tool } = event
-        const index = findPart(parts, "tool", tool.id)
-        const part = parts[index]
-        const endedAt = tool.status === "running" ? undefined : now
-        if (part?.type === "tool") {
-          // Streamed output stays when the final report leaves it out.
-          const output = tool.output ?? part.tool.output
-          return replace(parts, index, {
-            ...part,
-            tool: { ...tool, output },
-            endedAt: part.endedAt ?? endedAt,
-          })
+      return updateHolding(
+        chat,
+        [event.tool.id, event.tool.parentId],
+        (parts) => {
+          const { tool } = event
+          const index = findPart(parts, "tool", tool.id)
+          const part = parts[index]
+          const endedAt = tool.status === "running" ? undefined : now
+          if (part?.type === "tool") {
+            // Streamed output stays when the final report leaves it out.
+            const output = tool.output ?? part.tool.output
+            return replace(parts, index, {
+              ...part,
+              tool: { ...tool, output },
+              endedAt: part.endedAt ?? endedAt,
+            })
+          }
+          return [
+            ...settle(parts, now),
+            { type: "tool", id: tool.id, tool, startedAt: now, endedAt },
+          ]
         }
-        return [
-          ...settle(parts, now),
-          { type: "tool", id: tool.id, tool, startedAt: now, endedAt },
-        ]
-      })
+      )
     case "toolOutput":
       return updateParts(chat, (parts) => {
         const index = findPart(parts, "tool", event.id)
@@ -179,21 +184,73 @@ export function endTurn(
 ): Conversation {
   const turn = chat.turns.at(-1)
   if (turn?.status !== "running") return chat
+  const isDone = status === "completed"
   const parts = settle(turn.parts, now).map((part): ReplyPart => {
     if (part.type !== "tool" || part.tool.status !== "running") return part
+    // A subagent in the background goes on after the reply.
+    if (isDone && isSubagentCall(part)) return part
     const tool = {
       ...part.tool,
-      status: status === "completed" ? ("done" as const) : ("failed" as const),
+      status: isDone ? ("done" as const) : ("failed" as const),
     }
     return { ...part, tool, endedAt: now }
   })
   const ended: ChatTurn = { ...turn, parts, status, error, endedAt: now }
-  return {
+  const next = {
     ...chat,
     turns: [...chat.turns.slice(0, -1), ended],
     requests: [],
     updatedAt: new Date(now),
   }
+  // A reply that failed or was stopped took its session's subagents along.
+  return isDone ? next : settleSubagents(next, now)
+}
+
+/**
+ * Ends the subagents still working after their reply, when their session is
+ * gone: they won't report anymore.
+ */
+export function settleSubagents(chat: Conversation, now: number): Conversation {
+  const isWorking = (part: ReplyPart) =>
+    part.type === "tool" && part.tool.status === "running"
+  if (!chat.turns.some(({ parts }) => parts.some(isWorking))) return chat
+  const turns = chat.turns.map((turn) => {
+    if (turn.status === "running" || !turn.parts.some(isWorking)) return turn
+    const parts = turn.parts.map((part): ReplyPart => {
+      if (part.type !== "tool" || part.tool.status !== "running") return part
+      return { ...part, tool: { ...part.tool, status: "failed" }, endedAt: now }
+    })
+    return { ...turn, parts }
+  })
+  return { ...chat, turns }
+}
+
+/**
+ * Updates the reply that holds a call, which can be one that ended: a
+ * subagent goes on after it. Else, the reply in progress.
+ */
+function updateHolding(
+  chat: Conversation,
+  ids: (string | null | undefined)[],
+  update: (parts: ReplyPart[]) => ReplyPart[]
+): Conversation {
+  const at = ids
+    .filter((id): id is string => Boolean(id))
+    .map((id) =>
+      chat.turns.findLastIndex(({ parts }) =>
+        parts.some((part) => part.type === "tool" && part.id === id)
+      )
+    )
+    .find((index) => index >= 0)
+  const turn = at === undefined ? undefined : chat.turns[at]
+  if (at === undefined || !turn || turn.status === "running") {
+    return updateParts(chat, update)
+  }
+  const parts = update(turn.parts)
+  if (parts === turn.parts) return chat
+  const turns = [...chat.turns]
+  turns[at] = { ...turn, parts }
+  return { ...chat, turns }
 }
 
 function updateParts(
