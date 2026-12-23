@@ -667,6 +667,39 @@ fn acp_follows_a_subagent_by_its_standard_update() {
 }
 
 #[test]
+fn acp_follows_a_subagent_that_a_subagent_started() {
+    let mut acp = acp(Flavor::Current, Access::Ask);
+    receive(
+        &mut acp,
+        update(json!({"sessionUpdate": "subagent_update", "sessionId": "child", "title": "Look around",
+            "state": {"state": "running"}})),
+    );
+    let child = |update: Value| {
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child", "update": update}})
+    };
+    receive(
+        &mut acp,
+        child(json!({"sessionUpdate": "tool_call", "toolCallId": "t", "kind": "other", "status": "in_progress",
+            "content": [{"type": "session", "sessionId": "grandchild"}]})),
+    );
+    let (_, events) = receive(
+        &mut acp,
+        child(json!({"sessionUpdate": "subagent_update", "sessionId": "grandchild", "title": "Read a file",
+            "state": {"state": "running"}})),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((tool.id.as_str(), tool.parent_id.as_deref()), ("child/t", Some("child")));
+    // Idle with no reason given is done, not failed.
+    let (_, events) = receive(
+        &mut acp,
+        child(json!({"sessionUpdate": "subagent_update", "sessionId": "grandchild", "state": {"state": "idle"}})),
+    );
+    assert!(matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Done), "{events:?}");
+}
+
+#[test]
 fn acp_only_answers_by_itself_what_the_access_allows() {
     let mut edits = acp(Flavor::Current, Access::Edits);
     assert_eq!(

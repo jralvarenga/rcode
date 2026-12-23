@@ -266,7 +266,9 @@ impl Acp {
     /// A subagent started in a session of its own, or changed state: ACP's
     /// own `subagent_update`, or Cursor's `subagent_spawned` and
     /// `subagent_state_update`.
-    fn spawned(&mut self, update: &Value, out: &mut Output) {
+    /// `origin` is the subagent session it came from, for one a subagent
+    /// started.
+    fn spawned(&mut self, origin: Option<&str>, update: &Value, out: &mut Output) {
         let is_standard = update["sessionUpdate"] == "subagent_update";
         let session = if is_standard {
             string(update, "sessionId")
@@ -276,9 +278,14 @@ impl Acp {
         let Some(session) = session else {
             return;
         };
+        // A subagent's calls are known by its session too.
         let call = string(&update["_meta"]["cursor"], "toolCallId")
             .or_else(|| string(update, "toolCallId"))
+            .map(|id| origin.map_or_else(|| id.clone(), |origin| format!("{origin}/{id}")))
             .or_else(|| self.calls.get(&session).cloned());
+        let parent_id = origin
+            .and_then(|origin| self.subagents.get(origin))
+            .map(|subagent| subagent.tool.id.clone());
         let is_new = !self.subagents.contains_key(&session);
         let subagent = self.subagents.entry(session.clone()).or_insert_with(|| {
             // The call that started it, when it was reported.
@@ -288,6 +295,7 @@ impl Acp {
                 .cloned()
                 .unwrap_or_else(|| Tool {
                     id: call.clone().unwrap_or_else(|| session.clone()),
+                    parent_id,
                     ..Tool::default()
                 });
             Subagent {
@@ -312,9 +320,10 @@ impl Acp {
             (Some("completed"), _) => ToolStatus::Done,
             (Some("failed" | "cancelled" | "disconnected"), _) => ToolStatus::Failed,
             // ACP's own: idle after a turn that ended well, or not.
+            // No reason only means none was given.
             (_, Some("idle")) => match state["stopReason"].as_str() {
-                Some("end_turn" | "max_tokens" | "max_turn_requests") => ToolStatus::Done,
-                _ => ToolStatus::Failed,
+                Some("cancelled" | "refusal" | "error") => ToolStatus::Failed,
+                _ => ToolStatus::Done,
             },
             (_, Some("running" | "requires_action")) => ToolStatus::Running,
             // Its updates are patches: no state, or an unknown one, keeps it.
@@ -353,6 +362,12 @@ impl Acp {
                 };
                 // Two subagents can number their calls the same.
                 let id = format!("{session}/{id}");
+                let contents = update["content"].as_array().map_or(&[][..], Vec::as_slice);
+                for content in contents.iter().filter(|content| content["type"] == "session") {
+                    if let Some(child) = string(content, "sessionId") {
+                        self.calls.insert(child, id.clone());
+                    }
+                }
                 // Its permission requests are read the same as the agent's.
                 self.note_paths(&id, update);
                 if !update["rawInput"].is_null() {
@@ -367,7 +382,7 @@ impl Acp {
                 out.emit(Event::Tool { tool: tool.clone() });
             }
             Some("subagent_spawned" | "subagent_state_update" | "subagent_update") => {
-                self.spawned(update, out);
+                self.spawned(Some(session), update, out);
             }
             _ => subagent.message = None,
         }
@@ -434,7 +449,7 @@ impl Acp {
                 out.emit(Event::Tool { tool: tool.clone() });
             }
             Some("subagent_spawned" | "subagent_state_update" | "subagent_update") => {
-                self.spawned(update, out);
+                self.spawned(None, update, out);
             }
             Some("plan") => {
                 let entries = update["entries"].as_array().map_or(&[][..], Vec::as_slice);
