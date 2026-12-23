@@ -73,6 +73,23 @@ test("reads a fenced answer and plain prose that only looks like a path", () => 
   ).toThrow()
 })
 
+test("accepts versions and slash-separated prose in descriptions", () => {
+  const prose = {
+    ...record,
+    title: "Bump Vite to 8.0",
+    area: "Build and/or release",
+    summary: "Bump Vite to 8.0, e.g. for read/write tools and/or previews.",
+  }
+  expect(parseChangeRecord(JSON.stringify(prose))).toEqual(prose)
+  const filenameInSummary = { ...prose, summary: "Edit build.ts." }
+  expect(parseChangeRecord(JSON.stringify(filenameInSummary))).toEqual(
+    filenameInSummary
+  )
+  expect(() =>
+    parseChangeRecord(JSON.stringify({ ...prose, area: "src/lib/build" }))
+  ).toThrow()
+})
+
 test("redacts secret-like spans and keeps the rest", () => {
   const text = redactSecrets(
     "Edited apps/desktop/src/components/context/knowledge-graph.tsx with token=abc"

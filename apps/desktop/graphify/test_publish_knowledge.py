@@ -1,3 +1,4 @@
+import json
 import subprocess
 import unittest
 from pathlib import Path
@@ -13,20 +14,63 @@ from publish_knowledge import (
 )
 
 
+def init_repository(root, branch="main"):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(root), *args], text=True)
+
+    git("init", "-q", "-b", branch)
+    git("config", "init.defaultBranch", branch)
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("config", "commit.gpgsign", "false")
+    return git
+
+
 class KnowledgePublicationTest(unittest.TestCase):
+    def test_publishes_only_on_the_remote_default_branch(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            git = init_repository(root, "trunk")
+            git("commit", "--allow-empty", "-qm", "Initial")
+            git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+            git("config", "init.defaultBranch", "feature")
+            git("checkout", "-qb", "feature")
+            head = git("rev-parse", "HEAD")
+            notes = {"INDEX.md": MARKER + "# Project knowledge\n"}
+
+            publish(str(root), notes)
+
+            self.assertFalse((root / ".knowledge").exists())
+            self.assertEqual(git("rev-parse", "HEAD"), head)
+
+            git("checkout", "-q", "trunk")
+            publish(str(root), notes)
+            self.assertEqual(git("show", f"HEAD:{SUBDIR}/INDEX.md"), notes["INDEX.md"])
+            self.assertNotEqual(git("rev-parse", "HEAD"), head)
+
+    def test_leaves_the_worktree_untouched_during_a_merge(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            git = init_repository(root)
+            git("commit", "--allow-empty", "-qm", "Initial")
+            head = git("rev-parse", "HEAD")
+            git("checkout", "-qb", "feature")
+            git("commit", "--allow-empty", "-qm", "Feature")
+            git("checkout", "-q", "main")
+            git("merge", "--no-ff", "--no-commit", "feature")
+
+            with self.assertRaisesRegex(ValueError, "Git operation"):
+                publish(str(root), {"INDEX.md": MARKER})
+
+            self.assertFalse((root / ".knowledge").exists())
+            self.assertEqual(git("rev-parse", "HEAD"), head)
+
     def test_only_the_knowledge_files_are_committed_from_a_project_subfolder(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
 
-            def git(*args):
-                return subprocess.check_output(
-                    ["git", "-C", str(root), *args], text=True
-                )
-
-            git("init", "-q")
-            git("config", "user.email", "test@example.com")
-            git("config", "user.name", "Test")
-            git("config", "commit.gpgsign", "false")
+            git = init_repository(root)
             (root / "source.txt").write_text("old")
             git("add", "source.txt")
             git("commit", "-qm", "Initial")
@@ -93,9 +137,16 @@ class KnowledgePublicationTest(unittest.TestCase):
             folders = [root / name for name in ("one", "two", "three")]
             for folder in folders:
                 folder.mkdir()
+                init_repository(folder)("commit", "--allow-empty", "-qm", "Initial")
             (folders[0] / ".rcodeignore").write_text("ignored.py\n")
             paths = [str(folder) for folder in folders]
-            chat = {"id": "chat", "folder": paths[0], "pull_requests": "[]"}
+            tracked = "https://github.com/acme/one/pull/1"
+            other = "https://github.com/acme/two/pull/1"
+            chat = {
+                "id": "chat",
+                "folder": paths[0],
+                "pull_requests": json.dumps([{"url": tracked}, {"url": other}]),
+            }
             turns = [
                 {
                     "id": "general",
@@ -127,14 +178,10 @@ class KnowledgePublicationTest(unittest.TestCase):
                     ],
                 },
             ]
+            repositories = {paths[0]: {"acme/one"}, paths[1]: {"acme/two"}, paths[2]: set()}
+            project = {"name": "Project", "folders": paths}
             context_map.write_map(
-                base,
-                "project",
-                {"name": "Project", "folders": paths},
-                [chat],
-                {"chat": turns},
-                {},
-                {path: set() for path in paths},
+                base, "project", project, [chat], {"chat": turns}, {}, repositories
             )
             knowledge = [
                 {record["id"]: record for _, record in shared_records(path)}
@@ -142,8 +189,9 @@ class KnowledgePublicationTest(unittest.TestCase):
             ]
             general_id = context_map.key("request", "chat", "general")
             specific_id = context_map.key("request", "chat", "specific")
-            self.assertEqual(knowledge[0][general_id], knowledge[1][general_id])
-            self.assertEqual(knowledge[1][general_id], knowledge[2][general_id])
+            for records, urls in zip(knowledge, ([tracked], [other], []), strict=True):
+                self.assertEqual(records[general_id]["title"], "Choose a release schedule")
+                self.assertEqual(records[general_id]["pull_requests"], urls)
             self.assertEqual(knowledge[0][specific_id]["files"], ["local.py"])
             self.assertEqual(knowledge[1][specific_id]["files"], ["other.py"])
             self.assertNotIn(specific_id, knowledge[2])
@@ -155,6 +203,15 @@ class KnowledgePublicationTest(unittest.TestCase):
             )
             self.assertIn("2026-01-02 · fix · [Fix report output](changes/", index)
             self.assertNotIn("local.py", index)
+
+            # Once the chat is gone, the shared records still have each folder's links.
+            result = context_map.write_map(
+                base, "project", project, [], {}, {}, repositories
+            )
+            self.assertEqual(result["pullRequests"], 2)
+            for path, urls in zip(paths, ([tracked], [other], []), strict=True):
+                records = {record["id"]: record for _, record in shared_records(path)}
+                self.assertEqual(records[general_id]["pull_requests"], urls)
 
 
 class SafeFilesTest(unittest.TestCase):

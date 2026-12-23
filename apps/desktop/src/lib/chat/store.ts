@@ -542,6 +542,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     toSettings(prompt)
   )
   if (connections.get(chatId) === connection) {
+    if (context) connection.contextMap = context
     connection.watchInstructions = true
     rememberAgent(chatId, connection)
   }

@@ -204,37 +204,81 @@ def git(folder, *args, paths=None):
     )
 
 
+def default_branch_ref(repository):
+    """Resolve the default branch as a local Git ref."""
+    remote = git(repository, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    remote_prefix = b"refs/remotes/origin/"
+    target = remote.stdout.rstrip(b"\n")
+    if not remote.returncode and target.startswith(remote_prefix):
+        return b"refs/heads/" + target.removeprefix(remote_prefix)
+
+    configured = git(repository, "config", "--get", "init.defaultBranch")
+    branch = configured.stdout.rstrip(b"\n")
+    if not configured.returncode and branch:
+        return b"refs/heads/" + branch
+
+    for name in ("main", "master"):
+        ref = f"refs/heads/{name}"
+        if not git(repository, "show-ref", "--verify", "--quiet", ref).returncode:
+            return ref.encode()
+    return None
+
+
 def publish(folder, notes, obsolete=(), live_ids=()):
+    prefix = git(folder, "rev-parse", "--show-prefix")
+    if prefix.returncode:
+        return
+    relative_dir = os.fsdecode(prefix.stdout.rstrip(b"\n")) + SUBDIR
+    root = git(folder, "rev-parse", "--show-toplevel")
+    if root.returncode:
+        raise ValueError("Git could not locate the project repository.")
+    repository = os.fsdecode(root.stdout.rstrip(b"\n"))
+    head = git(repository, "symbolic-ref", "--quiet", "HEAD")
+    if head.returncode or head.stdout.rstrip(b"\n") != default_branch_ref(repository):
+        return
+
+    operations = git(
+        repository,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "MERGE_HEAD",
+        "--git-path",
+        "CHERRY_PICK_HEAD",
+        "--git-path",
+        "REVERT_HEAD",
+        "--git-path",
+        "rebase-merge",
+        "--git-path",
+        "rebase-apply",
+        "--git-path",
+        "sequencer",
+    )
+    if operations.returncode or any(
+        Path(os.fsdecode(path)).exists() for path in operations.stdout.splitlines()
+    ):
+        raise ValueError("Knowledge commit is waiting for a Git operation to finish.")
+
     output = knowledge_dir(folder, create=True)
     if output is None:
         return
-    prefix = git(folder, "rev-parse", "--show-prefix")
-    relative_dir = os.fsdecode(prefix.stdout.rstrip(b"\n")) + SUBDIR
-    root = (
-        git(folder, "rev-parse", "--show-toplevel") if not prefix.returncode else None
+    status = git(
+        repository,
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--no-renames",
+        "--",
+        relative_dir,
     )
-    if root is not None and root.returncode:
-        raise ValueError("Git could not locate the project repository.")
-    repository = os.fsdecode(root.stdout.rstrip(b"\n")) if root else None
-    staged = {}
-    if repository:
-        status = git(
-            repository,
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--no-renames",
-            "--",
-            relative_dir,
-        )
-        if status.returncode:
-            raise ValueError("Git could not read the knowledge folder.")
-        staged = {
-            os.fsdecode(item[3:]): item[:2]
-            for item in status.stdout.split(b"\0")
-            if item
-        }
+    if status.returncode:
+        raise ValueError("Git could not read the knowledge folder.")
+    staged = {
+        os.fsdecode(item[3:]): item[:2]
+        for item in status.stdout.split(b"\0")
+        if item
+    }
 
     pending, added = [], []
     for filename, contents in notes.items():
@@ -265,7 +309,7 @@ def publish(folder, notes, obsolete=(), live_ids=()):
             finally:
                 Path(temporary.name).unlink(missing_ok=True)
         if previous != contents or status in {b"??", b" A", b" M"}:
-            if repository and (status == b"??" or previous is None and status == b"  "):
+            if status == b"??" or previous is None and status == b"  ":
                 if not git(
                     repository, "check-ignore", "--quiet", "--", relative
                 ).returncode:
@@ -298,38 +342,14 @@ def publish(folder, notes, obsolete=(), live_ids=()):
             path.unlink()
         elif status != b" D" or path.exists() or path.is_symlink():
             continue
-        if repository:
-            head = git(repository, "show", f"HEAD:{relative}")
-            if not head.returncode and is_generated(
-                head.stdout.decode(errors="replace")
-            ):
-                pending.append(relative)
+        head = git(repository, "show", f"HEAD:{relative}")
+        if not head.returncode and is_generated(
+            head.stdout.decode(errors="replace")
+        ):
+            pending.append(relative)
 
-    if not repository or not pending:
+    if not pending:
         return
-    operations = git(
-        repository,
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-path",
-        "MERGE_HEAD",
-        "--git-path",
-        "CHERRY_PICK_HEAD",
-        "--git-path",
-        "REVERT_HEAD",
-        "--git-path",
-        "rebase-merge",
-        "--git-path",
-        "rebase-apply",
-        "--git-path",
-        "sequencer",
-    )
-    if operations.returncode or any(
-        Path(os.fsdecode(path)).exists() for path in operations.stdout.splitlines()
-    ):
-        raise ValueError("Knowledge commit is waiting for a Git operation to finish.")
-    if git(repository, "symbolic-ref", "--quiet", "HEAD").returncode:
-        raise ValueError("Knowledge commit is waiting for a checked-out branch.")
     # Status paths are relative to the repository root, even under git -C.
     if added:
         intent = git(

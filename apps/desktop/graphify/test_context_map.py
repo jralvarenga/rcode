@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import context_map
+from test_publish_knowledge import init_repository
 
 
 class ContextMapTest(unittest.TestCase):
@@ -19,6 +20,7 @@ class ContextMapTest(unittest.TestCase):
             for folder in (first, second):
                 folder.mkdir()
                 (folder / "module.py").write_text("def feature():\n    return 1\n")
+            init_repository(second)("commit", "--allow-empty", "-qm", "Initial")
             (first / "skip.py").write_text("def excluded():\n    return 0\n")
             (first / ".rcodeignore").write_text("skip.py\n")
             with closing(sqlite3.connect(data / "rcode.db")) as db, db:
@@ -56,7 +58,7 @@ class ContextMapTest(unittest.TestCase):
                         "kind": "feature",
                         "area": "Exports",
                         "title": "Add export",
-                        "summary": "Added a command for exports. It makes data portable.",
+                        "summary": "Added a command for read/write exports, e.g. text and/or JSON.",
                     },
                 }
                 db.execute(
@@ -82,6 +84,7 @@ class ContextMapTest(unittest.TestCase):
             self.assertEqual(
                 other["pendingSummaries"], [{"chatId": "other", "turnId": "turn"}]
             )
+            self.assertEqual(project["pendingSummaries"], [])
             graph = json.loads((output / project["id"] / "graph.json").read_text())
             self.assertEqual(
                 {node["kind"] for node in graph["nodes"]}, {"feature", "pull_request"}
@@ -112,9 +115,42 @@ class ContextMapTest(unittest.TestCase):
             # Deleting a chat removes its private extracts. A published work
             # record is part of the folder's shared history and still imports.
             remaining = list((output / project["id"] / "notes").glob("*.md"))
-            self.assertEqual(len(remaining), 2)
+            self.assertEqual(len(remaining), 1)
             self.assertTrue(
                 any("Added a command" in note.read_text() for note in remaining)
+            )
+
+    def test_description_keeps_prose_and_checks_filenames_only_in_labels(self):
+        record = {
+            "kind": "change",
+            "title": "Bump Vite to 8.0",
+            "area": "Build and/or release",
+            "summary": "Bump Vite to 8.0, e.g. for read/write tools and/or previews.",
+        }
+        self.assertTrue(context_map.valid_description(record))
+        self.assertTrue(context_map.valid_description({**record, "summary": "Edit build.ts."}))
+        self.assertFalse(context_map.valid_description({**record, "title": "Edit build.ts"}))
+        self.assertFalse(context_map.valid_description({**record, "area": "src/lib/build"}))
+
+    def test_only_turns_without_a_record_are_pending(self):
+        with TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            chat = {"id": "chat", "folder": None, "pull_requests": "[]"}
+            turn = {"id": "missing", "status": "completed", "prompt": {"text": "Change"}}
+            turns = [turn, {**turn, "id": "invalid", "record": {"title": "Invalid"}}]
+
+            result = context_map.write_map(
+                base,
+                "local",
+                {"name": "Local", "folders": []},
+                [chat],
+                {"chat": turns},
+                {},
+                {},
+            )
+
+            self.assertEqual(
+                result["pendingSummaries"], [{"chatId": "chat", "turnId": "missing"}]
             )
 
     def test_repository_backfill_resumes_and_keeps_cached_results_offline(self):

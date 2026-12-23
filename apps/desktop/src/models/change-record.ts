@@ -18,6 +18,7 @@ export const secretPattern =
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" })
 
 // Source files and paths, not prose like "Node.js" or "and/or".
+// Keep in sync with FILE_LABEL in graphify/context_map.py.
 const filename =
   /\b[\w-]+\.(?:[cm]?[jt]sx?|rs|py|json|md|css|s[ac]ss|html|toml|ya?ml|lock|sh|go|swift|kt|java|rb|php|sql|db)\b|[\w.-]+\/[\w.-]+\/[\w.-]+/i
 

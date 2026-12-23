@@ -1,4 +1,4 @@
-"""Build rcode's local context maps from saved work and Graphify AST data."""
+"""Build rcode's local context maps from saved work."""
 
 import hashlib
 import json
@@ -15,10 +15,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-import networkx as nx
-from graphify.build import build
-from graphify.detect import detect, ignored_predicate
-from graphify.extract import extract
+from graphify.detect import ignored_predicate
 from publish_knowledge import (
     KINDS,
     STATES,
@@ -256,46 +253,12 @@ def rcode_ignores(root):
     return []
 
 
-def code_graph(folder, cache, private_folder):
-    root = Path(folder).resolve()
-    if not root.is_dir() or root == Path(root.anchor) or root == Path.home():
-        return nx.DiGraph()
-    if root.is_relative_to(private_folder.parent):
-        return nx.DiGraph()
-    excludes = rcode_ignores(root)
-    if private_folder.parent.is_relative_to(root):
-        excludes.append("/" + private_folder.parent.relative_to(root).as_posix() + "/")
-    excludes.extend([".git", ".knowledge", ".env*", "*.pem", "*.key", "*.p12", "*.pfx"])
-    found = detect(
-        root,
-        follow_symlinks=False,
-        google_workspace=False,
-        extra_excludes=excludes,
-        cache_root=cache,
-    )
-    paths = [
-        p
-        for item in found["files"]["code"]
-        if (p := Path(item)).is_file()
-        and not p.is_symlink()
-        and p.is_relative_to(root)
-        and p.stat().st_size <= 2_000_000
-    ]
-    graph = build(
-        [extract(paths, root=root, cache_root=cache, parallel=False)],
-        directed=True,
-        root=root,
-    )
-    # Graphify's symbol IDs are relative to one root. Namespace them before composing.
-    # Graphify's exporter restores any pre-relabel endpoints left in these
-    # attributes. The directed graph already stores the intended direction.
-    for _, _, edge in graph.edges(data=True):
-        edge.pop("_src", None)
-        edge.pop("_tgt", None)
-    return nx.relabel_nodes(graph, {node: f"{cache.name}:{node}" for node in graph})
-
-
-FILE_LABEL = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.[a-z0-9]{1,8}\b|[\\/]", re.IGNORECASE)
+# Keep in sync with filename in src/models/change-record.ts.
+FILE_LABEL = re.compile(
+    r"\b[\w-]+\.(?:[cm]?[jt]sx?|rs|py|json|md|css|s[ac]ss|html|toml|ya?ml|lock|"
+    r"sh|go|swift|kt|java|rb|php|sql|db)\b|[\w.-]+/[\w.-]+/[\w.-]+",
+    re.IGNORECASE | re.ASCII,
+)
 PR_FILE = re.compile(
     r"\b[\w-]+(?:\.[\w-]+)*\.[a-z0-9]{1,8}\b|(?:[^\s/]+/)+[^\s/]+", re.IGNORECASE
 )
@@ -311,7 +274,7 @@ def valid_description(record):
             and 0 < len(value.strip()) <= limit
             and not re.search(r"[\r\n<>`]", value)
             and not SECRET.search(value)
-            and not FILE_LABEL.search(value)
+            and (field == "summary" or not FILE_LABEL.search(value))
             for field, limit in (("title", 80), ("area", 60), ("summary", 800))
         )
     )
@@ -406,9 +369,6 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
     (output / "notes").mkdir(exist_ok=True)
     folders = source["folders"]
     repositories = set().union(*(repositories_by_folder[folder] for folder in folders))
-    for folder in folders:
-        # Keep Graphify's AST extraction private, including its cache.
-        code_graph(folder, output / "cache" / key(folder), base)
 
     records, pending, live, active = {}, [], {}, set()
     local = {folder: {} for folder in folders}
@@ -432,7 +392,7 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
             record = request_record(turn)
             if not record:
                 continue
-            if not record["summary"]:
+            if turn.get("record") is None:
                 pending.append(
                     (record["started"], {"chatId": chat["id"], "turnId": turn_id})
                 )
@@ -463,6 +423,9 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
                 if record := imported_record(raw):
                     local[folder][filename] = record
                     shared = records.setdefault(ident, {**record, "paths": []})
+                    shared["pull_requests"] = sorted(
+                        set(shared["pull_requests"]) | set(record["pull_requests"])
+                    )
                     shared["paths"].extend(
                         str(Path(folder) / file) for file in record["files"]
                     )
@@ -599,14 +562,14 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
             for url, (repo, number, _, _) in pr_notes.items()
             if repo in repositories_by_folder[folder]
         }
-        publication = {
-            filename: change_note(
-                record,
+        publication = {}
+        for filename, record in folder_records.items():
+            urls = [url for url in record["pull_requests"] if url in pr_paths]
+            publication[filename] = change_note(
+                {**record, "pull_requests": urls},
                 record["files"],
-                [pr_paths[url] for url in record["pull_requests"] if url in pr_paths],
+                [pr_paths[url] for url in urls],
             )
-            for filename, record in folder_records.items()
-        }
         for url, filename in pr_paths.items():
             _, _, title, state = pr_notes[url]
             publication[filename] = pull_request_note(
