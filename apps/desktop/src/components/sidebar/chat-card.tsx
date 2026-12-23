@@ -3,7 +3,7 @@ import { Box, Clock, Folder, MessageCircle, PencilLine } from "lucide-react"
 
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
-import { usePullRequest } from "@/hooks/chat/use-pull-request"
+import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { relativePath } from "@/lib/chat/workspaces"
 import { findProject, workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
@@ -18,7 +18,7 @@ export function ChatCard({ chat }: Props) {
   const { title, folder } = chat
   const projects = useProjectStore((state) => state.projects)
   const project = findProject(projects, folder)
-  const { data: pullRequest } = usePullRequest(chat)
+  const { pullRequests } = useChatPullRequests(chat)
   const Icon = folder ? Box : MessageCircle
   return (
     <HoverCardContent
@@ -47,14 +47,21 @@ export function ChatCard({ chat }: Props) {
             </span>
           </p>
         )}
-        {pullRequest && (
-          <p className="flex gap-2">
-            <PullRequestIcon state={pullRequest.state} />
-            <span className="min-w-0 wrap-anywhere">
-              #{pullRequest.number} {pullRequest.title}
-            </span>
-          </p>
-        )}
+        {pullRequests.some(({ found }) => found) ? (
+          <div className="flex max-h-36 flex-col gap-1 overflow-y-auto">
+            {pullRequests.map(
+              ({ url, found }) =>
+                found && (
+                  <p className="flex gap-2" key={url}>
+                    <PullRequestIcon state={found.state} />
+                    <span className="min-w-0 wrap-anywhere">
+                      #{found.number} {found.title}
+                    </span>
+                  </p>
+                )
+            )}
+          </div>
+        ) : null}
         {chat.hasDraft && (
           <p className="flex gap-2">
             <PencilLine aria-hidden="true" />

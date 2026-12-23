@@ -19,7 +19,7 @@ import {
   thematicBreakPlugin,
   toolbarPlugin,
 } from "@mdxeditor/editor"
-import { type ReactNode, useMemo, useRef, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 
 import { EditorToolbar } from "@/components/projects/description/editor-toolbar"
 import { markdownStyle, mergeEdit } from "@/lib/projects/markdown"
@@ -82,6 +82,7 @@ interface Props {
   onError: (message: string) => void
   /** Where menus and dialogs open, inside the dialog that holds the page. */
   popups: HTMLElement
+  placeholder: string
   /** What goes at the end of the toolbar. */
   children: ReactNode
 }
@@ -92,6 +93,7 @@ export function MarkdownPage({
   onChange,
   onError,
   popups,
+  placeholder,
   children,
 }: Props) {
   const [opened] = useState(value)
@@ -129,6 +131,17 @@ export function MarkdownPage({
     [children]
   )
 
+  // The editor's own autofocus only sets its selection, and WebKit doesn't
+  // move the focus for that.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      popups
+        .querySelector<HTMLElement>(".rcode-editor-page[contenteditable]")
+        ?.focus({ preventScroll: true })
+    }, 50)
+    return () => clearTimeout(timer)
+  }, [popups])
+
   return (
     <MDXEditor
       autoFocus={{ defaultSelection: "rootStart", preventScroll: true }}
@@ -141,7 +154,7 @@ export function MarkdownPage({
       }}
       onError={({ error }) => onError(error)}
       overlayContainer={popups}
-      placeholder="What is this project? Write here, or paste Markdown."
+      placeholder={placeholder}
       plugins={plugins}
       spellCheck
       toMarkdownOptions={markdownOptions}

@@ -1,7 +1,8 @@
 import { discardAttachment } from "@/lib/chat/attachments"
+import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
-import type { ChatSummary } from "@/models/chat"
+import type { ChatSummary, PullRequestLink } from "@/models/chat"
 
 /** Changes how chats are listed, whether they were opened or not. */
 function changeChats(
@@ -9,7 +10,12 @@ function changeChats(
   change: Partial<
     Pick<
       ChatSummary,
-      "title" | "isPinned" | "archivedAt" | "isUnread" | "branch"
+      | "title"
+      | "isPinned"
+      | "archivedAt"
+      | "isUnread"
+      | "branch"
+      | "pullRequests"
     >
   >
 ): void {
@@ -33,6 +39,19 @@ export function renameChat(id: string, title: string): void {
 
 export function pinChat(id: string, isPinned: boolean): void {
   changeChats([id], { isPinned })
+}
+
+export function linkPullRequest(id: string, url: string): void {
+  changeChats([id], { pullRequests: addLink(findLinks(id), url) })
+}
+
+export function unlinkPullRequest(id: string, url: string): void {
+  changeChats([id], { pullRequests: hideLink(findLinks(id), url) })
+}
+
+function findLinks(id: string): PullRequestLink[] | undefined {
+  const { chats, saved } = useChatStore.getState()
+  return (chats[id] ?? saved[id])?.pullRequests
 }
 
 /** Notes that its latest reply was seen. */

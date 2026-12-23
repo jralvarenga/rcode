@@ -13,14 +13,18 @@ import {
   type CSSProperties,
   isValidElement,
   type ReactNode,
+  useContext,
 } from "react"
 import { type ExtraProps, useIsCodeFenceIncomplete } from "streamdown"
 
 import { PieceIn } from "@/components/chat/piece-in"
 import { FileLink } from "@/components/chat/reply/file-link"
+import { WatchChip } from "@/components/chat/watch/watch-chip"
+import { ReplyTurnContext } from "@/contexts/chat/reply-turn-context"
 import { useMentionedFile } from "@/hooks/chat/use-mentioned-file"
 import { useHighlightedCode } from "@/hooks/use-highlighted-code"
 import { type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
+import { WATCH_LANGUAGE } from "@/lib/chat/watches/spec"
 
 /** Renders inline code, and fenced code as a block with its language. */
 export function MarkdownCode({
@@ -80,6 +84,24 @@ interface FencedCodeProps {
 
 function FencedCode({ code, language }: FencedCodeProps) {
   const isIncomplete = useIsCodeFenceIncomplete()
+  const turnId = useContext(ReplyTurnContext)
+  if (language === WATCH_LANGUAGE && turnId) {
+    return <WatchChip code={code} isIncomplete={isIncomplete} turnId={turnId} />
+  }
+  return (
+    <HighlightedCode
+      code={code}
+      isIncomplete={isIncomplete}
+      language={language}
+    />
+  )
+}
+
+function HighlightedCode({
+  code,
+  language,
+  isIncomplete,
+}: FencedCodeProps & { isIncomplete: boolean }) {
   const lines = useHighlightedCode(code, language)
 
   return (

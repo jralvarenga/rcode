@@ -1,5 +1,6 @@
 import { isWritten } from "@/lib/chat/drafts"
 import { toTitle } from "@/lib/chat/store"
+import { isWatching } from "@/lib/chat/watches/state"
 import { findProject, folderProject } from "@/lib/projects/projects"
 import type {
   ChatSummary,
@@ -12,7 +13,7 @@ import type { ListedProject, Project } from "@/models/project"
 
 export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
-  const { isPinned, archivedAt, isUnread, branch, pullRequest } = chat
+  const { isPinned, archivedAt, isUnread, branch, pullRequests } = chat
   const status = turns.at(-1)?.status
   return {
     id,
@@ -23,13 +24,17 @@ export function listOpenChat(chat: Conversation): ListedChat {
     archivedAt,
     isUnread,
     branch,
-    pullRequest,
+    pullRequests,
     status: status === "running" ? undefined : status,
-    activity: requests.length
-      ? "waiting"
-      : status === "running"
-        ? "running"
-        : undefined,
+    activity:
+      requests.length ||
+      chat.watches?.some(({ status }) => status === "approval")
+        ? "waiting"
+        : status === "running"
+          ? "running"
+          : isWatching(chat)
+            ? "watching"
+            : undefined,
   }
 }
 

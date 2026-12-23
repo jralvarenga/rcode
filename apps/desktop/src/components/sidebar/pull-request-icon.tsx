@@ -6,7 +6,9 @@ import {
   GitPullRequestDraft,
 } from "lucide-react"
 
+import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import type { PullRequestState } from "@/lib/chat/pull-requests"
+import type { ListedChat } from "@/models/chat"
 
 const styles = {
   open: { icon: GitPullRequest, className: "text-success" },
@@ -17,15 +19,22 @@ const styles = {
 
 interface Props {
   state: PullRequestState
+  className?: string
 }
 
-export function PullRequestIcon({ state }: Props) {
-  const { icon: Icon, className } = styles[state]
+export function PullRequestIcon({ state, className }: Props) {
+  const { icon: Icon, className: color } = styles[state]
   return (
     <Icon
       aria-label={`Pull request ${state}`}
-      className={cn("size-3.5 shrink-0", className)}
+      className={cn("size-3.5 shrink-0", color, className)}
       role="img"
     />
   )
+}
+
+/** How the pull request that stands for a chat is, when it has one. */
+export function ChatPullRequestIcon({ chat }: { chat: ListedChat }) {
+  const { main } = useChatPullRequests(chat)
+  return main ? <PullRequestIcon state={main.state} /> : null
 }

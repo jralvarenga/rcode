@@ -65,7 +65,13 @@ export const ChatReply = memo(function ChatReply({
     const isActive = isRunning && block === last
     switch (block.type) {
       case "text":
-        return <ReplyText isLive={isActive && !block.endedAt} part={block} />
+        return (
+          <ReplyText
+            isLive={isActive && !block.endedAt}
+            part={block}
+            turnId={turn.id}
+          />
+        )
       case "activity":
         return (
           <ActivityBlock

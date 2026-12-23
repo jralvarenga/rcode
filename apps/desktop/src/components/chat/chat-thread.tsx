@@ -13,6 +13,7 @@ import { ChatOutline } from "@/components/chat/chat-outline"
 import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
 import { UserMessage } from "@/components/chat/user-message"
+import { WatchMessage } from "@/components/chat/watch/watch-message"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { WorkspaceProvider } from "@/contexts/chat/workspace-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
@@ -96,7 +97,17 @@ export function ChatThread({ chat, originRef }: Props) {
                           messageId={turn.id}
                           scrollAnchor={!isSwitch}
                         >
-                          <UserMessage prompt={turn.prompt} />
+                          {turn.prompt.watch ? (
+                            <WatchMessage
+                              prompt={{
+                                ...turn.prompt,
+                                watch: turn.prompt.watch,
+                              }}
+                              turn={turn}
+                            />
+                          ) : (
+                            <UserMessage prompt={turn.prompt} />
+                          )}
                         </MessageScrollerItem>
                       )}
                       <MessageScrollerItem

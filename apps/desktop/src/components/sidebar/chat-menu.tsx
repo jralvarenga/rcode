@@ -11,12 +11,14 @@ import {
   ArchiveRestore,
   Copy,
   ExternalLink,
+  GitPullRequest,
   Pencil,
   Pin,
   PinOff,
   Trash2,
 } from "lucide-react"
 
+import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { pinChat, unarchiveChat } from "@/lib/chat/organize"
 import type { ListedChat } from "@/models/chat"
 
@@ -69,6 +71,10 @@ export function ChatMenu({
           <ContextMenuItem onSelect={onRename}>
             <Pencil />
             Rename
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => openLinkDialog({ id, folder })}>
+            <GitPullRequest />
+            Link pull request…
           </ContextMenuItem>
           <ContextMenuSeparator />
         </>

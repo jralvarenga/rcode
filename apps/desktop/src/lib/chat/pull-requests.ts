@@ -20,24 +20,26 @@ const REFRESH_MS = 5 * 60_000
 
 /** What is asked for in the same moment, by folder, goes in one request. */
 const waiting = new Map<
-  string,
+  string | undefined,
   { wanted: Set<string>; found: Promise<PullRequest[]> }
 >()
 
 function fetchPullRequest(
-  folder: string,
-  wanted: string
+  folder: string | undefined,
+  wanted: string,
+  account: string | undefined
 ): Promise<PullRequest | null> {
-  let batch = waiting.get(folder)
+  const key = JSON.stringify([folder, account])
+  let batch = waiting.get(key)
   if (!batch) {
     const all = new Set<string>()
     const found = new Promise((resolve) => setTimeout(resolve, 20)).then(() => {
-      waiting.delete(folder)
+      waiting.delete(key)
       const args = { folder, wanted: [...all] }
       return callDesktop("pull_requests", args, z.array(pullRequestSchema))
     })
     batch = { wanted: all, found }
-    waiting.set(folder, batch)
+    waiting.set(key, batch)
   }
   batch.wanted.add(wanted)
   return batch.found.then(
@@ -46,17 +48,27 @@ function fetchPullRequest(
   )
 }
 
-/** The pull request of a branch, or of a link to one, with how it stands. */
-export function pullRequestOptions(folder: string, wanted: string) {
+/**
+ * The pull request of a branch or a number (`#17`) in a folder's repository,
+ * or of a link, which needs no folder, with how it stands.
+ */
+export function pullRequestOptions(
+  folder: string | undefined,
+  wanted: string,
+  account?: string
+) {
   return queryOptions({
-    queryKey: ["pull-request", folder, wanted],
-    queryFn: () => fetchPullRequest(folder, wanted),
+    queryKey: ["pull-request", folder ?? "", wanted, account],
+    queryFn: () => fetchPullRequest(folder, wanted, account),
     staleTime: FRESH_FOR_MS,
     refetchInterval: REFRESH_MS,
   })
 }
 
-/** Asks again, after an agent did something that can change them. */
-export function refreshPullRequests(folder: string): void {
-  void queryClient.invalidateQueries({ queryKey: ["pull-request", folder] })
+/** Asks again, after something was done that can change them. */
+export function refreshPullRequests(folder?: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["pull-request", ""] })
+  if (folder) {
+    void queryClient.invalidateQueries({ queryKey: ["pull-request", folder] })
+  }
 }

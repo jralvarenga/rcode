@@ -1,9 +1,9 @@
 import { create } from "zustand"
 
 /**
- * The chats open as tabs in the topbar, in order, like a browser's. A tab is
- * a chat id: what the page shows decides which one is current, so tabs and
- * navigation never disagree.
+ * The chats and pull requests open as tabs in the topbar, in order, like a
+ * browser's. A tab is a chat id or a pull request's link: what the page shows
+ * decides which one is current, so tabs and navigation never disagree.
  */
 type TabsState = {
   ids: string[]
@@ -40,6 +40,11 @@ useTabStore.subscribe(({ ids }, previous) => {
   }
 })
 
+/** Whether a tab is a pull request, which is known by its GitHub link. */
+export function isPullRequestTab(id: string): boolean {
+  return id.startsWith("https://github.com/")
+}
+
 /** Adds a tab after another one, or at the end. One already open stays put. */
 export function insertTab(
   ids: readonly string[],
@@ -56,7 +61,8 @@ export function insertTab(
  * Where a tab's place goes when the page moves from one chat to another: the
  * current tab shows the new chat, like following a link in a browser. A chat
  * that is open already keeps its own tab, and one reached from a page that
- * isn't a tab, like Home, gets a new one.
+ * isn't a tab, like Home, gets a new one. A pull request always gets its own,
+ * and keeps it when a chat is opened from it.
  */
 export function followPage(
   ids: readonly string[],
@@ -66,6 +72,9 @@ export function followPage(
   if (to === undefined || ids.includes(to)) return [...ids]
   const at = from === undefined ? -1 : ids.indexOf(from)
   if (at < 0) return [...ids, to]
+  if ([from, to].some((id) => id !== undefined && isPullRequestTab(id))) {
+    return insertTab(ids, to, from)
+  }
   return ids.map((id, index) => (index === at ? to : id))
 }
 

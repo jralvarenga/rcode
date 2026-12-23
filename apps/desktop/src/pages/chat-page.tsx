@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AccessPicker } from "@/components/chat/access-picker"
 import { ChatContext } from "@/components/chat/chat-context"
 import { ChatGreeting } from "@/components/chat/chat-greeting"
+import { ChatPullRequests } from "@/components/chat/chat-pull-requests"
 import { ChatThread } from "@/components/chat/chat-thread"
 import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
@@ -27,6 +28,7 @@ import {
 } from "@/lib/chat/drafts"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
+import { linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
 import {
   resumeWork,
@@ -126,6 +128,9 @@ export function ChatPage({ chatId }: Props) {
       return
     }
 
+    // Sending empties the draft, and the chat to link exists only after it.
+    const about = draft.pullRequest
+
     // A follow-up that waits doesn't leave the composer.
     if (!isBusy) originRef.current = input.getBoundingClientRect().top
     dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
@@ -144,6 +149,7 @@ export function ChatPage({ chatId }: Props) {
       },
       isAlternate ? otherFollowUp(preferences.followUps) : preferences.followUps
     )
+    if (about) linkPullRequest(chatId, about)
     input.focus({ preventScroll: true })
     if (!docked) {
       void navigate({ to: "/chats/$chatId", params: { chatId } })
@@ -307,13 +313,19 @@ export function ChatPage({ chatId }: Props) {
           className="flex items-center justify-between gap-2 pt-1.5"
           ref={setupRef}
         >
-          <ChatContext
-            folder={folder}
-            hidden={docked}
-            onFolderChange={changeFolder}
-            onError={setError}
-            triggerClassName={triggerClass}
-          />
+          {/* Both share one place: a new chat's setup, then what it's about. */}
+          <div className="grid min-w-0 items-center *:col-start-1 *:row-start-1">
+            <ChatContext
+              folder={folder}
+              hidden={docked}
+              onFolderChange={changeFolder}
+              onError={setError}
+              triggerClassName={triggerClass}
+            />
+            {chat && (
+              <ChatPullRequests chat={chat} triggerClassName={triggerClass} />
+            )}
+          </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <AccessPicker
               agent={model?.agent}

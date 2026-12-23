@@ -4,6 +4,7 @@ import { QuestionCard } from "@/components/chat/tray/question-card"
 import { QueuedPrompt } from "@/components/chat/tray/queued-prompt"
 import { SubagentsWorking } from "@/components/chat/tray/subagents-working"
 import { TrayItem } from "@/components/chat/tray/tray-item"
+import { WatchTray } from "@/components/chat/tray/watch-tray"
 
 import {
   answer,
@@ -13,6 +14,8 @@ import {
   steer,
 } from "@/lib/chat/store"
 import { runningSubagents } from "@/lib/chat/subagents"
+import { allowWatch, checkNow, stopWatch } from "@/lib/chat/watches/runner"
+import { activeWatches } from "@/lib/chat/watches/state"
 import type { SessionAnswer } from "@/models/agents/session"
 import type { Conversation } from "@/models/chat"
 
@@ -21,8 +24,9 @@ interface Props {
 }
 
 /**
- * What waits above the composer: subagents at work, follow-ups, and whatever
- * the agent needs an answer to. It shows one request at a time, and is always in view.
+ * What waits above the composer: what the agent watches, subagents at work,
+ * follow-ups, and whatever the agent needs an answer to. It shows one request
+ * at a time, and is always in view.
  */
 export function ChatTray({ chat }: Props) {
   const { id: chatId, folder, queue, requests, turns } = chat
@@ -31,12 +35,24 @@ export function ChatTray({ chat }: Props) {
   const isRunning = last?.status === "running"
   const subagents = useMemo(() => runningSubagents(chat), [chat])
 
+  const watches = activeWatches(chat)
+
   function respond(reply: SessionAnswer): void {
     if (request) answer(chatId, request.id, reply)
   }
 
   return (
     <>
+      {watches.length > 0 && (
+        <TrayItem key="watches">
+          <WatchTray
+            onAllow={(watchId) => allowWatch(chatId, watchId)}
+            onCheckNow={(watchId) => checkNow(chatId, watchId)}
+            onStop={(watchId) => stopWatch(chatId, watchId)}
+            watches={watches}
+          />
+        </TrayItem>
+      )}
       {subagents.length > 0 && (
         <TrayItem key="subagents">
           <SubagentsWorking chatId={chatId} parts={subagents} />

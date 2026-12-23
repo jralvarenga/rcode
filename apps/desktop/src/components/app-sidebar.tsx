@@ -26,6 +26,8 @@ const primaryNav = [
     route: routes.pullRequests,
     icon: GitPullRequest,
     iconClassName: "text-nav-prs",
+    // A pull request has no row of its own.
+    hasPages: true,
   },
 ]
 
@@ -49,13 +51,14 @@ export function AppSidebar() {
         <SidebarGroup className="pb-1">
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
-              {primaryNav.map(({ route, icon, iconClassName }) => (
+              {primaryNav.map(({ route, icon, iconClassName, hasPages }) => (
                 <NavItem
                   key={route.path}
                   link={{ to: route.path }}
                   label={route.title}
                   icon={icon}
                   iconClassName={iconClassName}
+                  hasPages={hasPages}
                 />
               ))}
             </SidebarMenu>

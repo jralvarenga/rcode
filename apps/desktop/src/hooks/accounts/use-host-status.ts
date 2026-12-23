@@ -34,7 +34,7 @@ export function hostStatusOptions(id: HostId) {
 
 /** Reads one host. It reloads when the window regains focus. */
 export function useHostStatus(id: HostId): UseQueryResult<HostStatus> {
-  return useQuery(hostStatusOptions(id))
+  return useQuery({ ...hostStatusOptions(id), enabled: isTauri() })
 }
 
 /** Reads every host, each on its own so a slow CLI doesn't hold back others. */
