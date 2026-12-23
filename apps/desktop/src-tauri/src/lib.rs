@@ -11,6 +11,7 @@ mod pull_request_view;
 mod pull_requests;
 mod usage;
 mod watches;
+mod workspace_changes;
 mod workspaces;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -64,6 +65,7 @@ pub fn run() {
             agents::sessions::video_file,
             history::load_history,
             history::load_chat,
+            history::chat_storage,
             history::save_chat,
             history::update_chat,
             history::delete_chat,
@@ -85,6 +87,10 @@ pub fn run() {
             projects::create_project_folder,
             projects::clone_repository,
             projects::cancel_clone,
+            workspace_changes::workspace_changes,
+            workspace_changes::open_workspace,
+            workspace_changes::workspace_machine,
+            workspace_changes::run_workspace_script,
             workspaces::workspace_branches,
             workspaces::workspace_branch_at,
             workspaces::switch_branch,

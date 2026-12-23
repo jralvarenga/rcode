@@ -215,6 +215,29 @@ pub async fn delete_attachment(
     fs::remove_file(path).map_err(|error| format!("{name} couldn't be deleted. {error}"))
 }
 
+/// Counts only the attachment copies rcode keeps for this chat.
+pub(crate) fn attachment_bytes(app: &AppHandle, chat_id: &str) -> Result<u64, String> {
+    let path = chat_path(app, "attachments", chat_id)?;
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut bytes = 0;
+    for entry in entries {
+        let metadata = match entry.and_then(|entry| entry.metadata()) {
+            Ok(metadata) => metadata,
+            // A draft can lose an attachment while the panel updates.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.to_string()),
+        };
+        if metadata.is_file() {
+            bytes += metadata.len();
+        }
+    }
+    Ok(bytes)
+}
+
 fn percent_decode(value: &str) -> Option<String> {
     let mut bytes = Vec::new();
     let mut rest = value.bytes();
