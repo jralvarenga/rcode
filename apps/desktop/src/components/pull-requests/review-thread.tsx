@@ -10,14 +10,21 @@ import type { ReviewThread } from "@/models/pull-request"
 
 interface Props {
   thread: ReviewThread
+  url: string
 }
 
 /**
  * A conversation on one line of the diff, drawn under that line. A resolved
  * one folds to a single row that opens it again.
  */
-export function ReviewThreadCard({ thread }: Props) {
-  const [isOpen, setOpen] = useState(!thread.resolved)
+export function ReviewThreadCard({ thread, url }: Props) {
+  const [opened, setOpen] = useState(false)
+  const [wasResolved, setWasResolved] = useState(thread.resolved)
+  if (wasResolved !== thread.resolved) {
+    setWasResolved(thread.resolved)
+    setOpen(false)
+  }
+  const isOpen = !thread.resolved || opened
   const now = new Date()
   const [first] = thread.comments
   const people = [
@@ -48,7 +55,9 @@ export function ReviewThreadCard({ thread }: Props) {
             <span className="min-w-0 flex-1 truncate">
               Resolved · {people.join(", ")}
             </span>
-            <span className="font-mono text-xs">{thread.comments.length}</span>
+            <span className="font-mono text-xs">
+              {thread.commentCount ?? thread.comments.length}
+            </span>
           </button>
         ) : null}
         <div
@@ -82,6 +91,7 @@ export function ReviewThreadCard({ thread }: Props) {
                     ) : null}
                   </p>
                   <Markdown
+                    baseUrl={url}
                     isStreaming={false}
                     look="document"
                     text={cleanBody(comment.body)}

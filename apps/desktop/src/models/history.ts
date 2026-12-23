@@ -143,6 +143,7 @@ export const chatDataSchema = z.object({
       agent: agentSchema,
       id: z.string(),
       hasUndone: z.boolean().optional(),
+      watchInstructions: z.boolean().optional(),
     })
     .optional() satisfies z.ZodType<AgentThread | undefined>,
   // One that can't be read is dropped, not the whole chat.

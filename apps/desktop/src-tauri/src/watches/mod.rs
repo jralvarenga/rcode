@@ -168,6 +168,7 @@ pub enum Snapshot {
         size: u64,
         modified: i64,
         matches: usize,
+        last_match_end: Option<u64>,
         line: Option<String>,
     },
     Process {
@@ -198,8 +199,13 @@ pub fn watch_command_risk(command: String, folders: Vec<String>) -> Option<Strin
 }
 
 fn snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String> {
-    let folder = folder.filter(|folder| folder.is_absolute() && folder.is_dir());
-    let folder = folder.as_deref();
+    let workspace = folder
+        .as_deref()
+        .filter(|folder| folder.is_absolute() && folder.is_dir());
+    if matches!(target, Target::Command { .. }) && folder.is_some() && workspace.is_none() {
+        return Err("The chat's workspace folder is unavailable.".into());
+    }
+    let folder = workspace;
     match target {
         Target::PullRequest { pr, host } => {
             let pr = pr.trim().trim_start_matches(['#', '!']);
@@ -306,6 +312,12 @@ fn encode(segment: &str) -> String {
         .collect()
 }
 
+#[cfg(windows)]
+fn run_command(_script: &str, _folder: Option<&Path>) -> Result<Snapshot, String> {
+    Err("Command watches are not supported on Windows.".into())
+}
+
+#[cfg(not(windows))]
 fn run_command(script: &str, folder: Option<&Path>) -> Result<Snapshot, String> {
     if script.trim().is_empty() {
         return Err("There is no command to run.".into());
@@ -342,6 +354,7 @@ fn read_file(path: &Path, text: Option<&str>) -> Result<Snapshot, String> {
             size: 0,
             modified: 0,
             matches: 0,
+            last_match_end: None,
             line: None,
         });
     };
@@ -353,9 +366,9 @@ fn read_file(path: &Path, text: Option<&str>) -> Result<Snapshot, String> {
         .ok()
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |time| time.as_millis() as i64);
-    let (matches, line) = match text.filter(|text| !text.is_empty()) {
+    let (matches, line, last_match_end) = match text.filter(|text| !text.is_empty()) {
         Some(text) => search(path, metadata.len(), text),
-        None => (0, None),
+        None => (0, None, None),
     };
     Ok(Snapshot::File {
         exists: true,
@@ -363,26 +376,37 @@ fn read_file(path: &Path, text: Option<&str>) -> Result<Snapshot, String> {
         modified,
         matches,
         line,
+        last_match_end,
     })
 }
 
 /// Counts the lines with `text` near the end of the file, and the last one.
-fn search(path: &Path, size: u64, text: &str) -> (usize, Option<String>) {
+fn search(path: &Path, size: u64, text: &str) -> (usize, Option<String>, Option<u64>) {
     let Ok(mut file) = File::open(path) else {
-        return (0, None);
+        return (0, None, None);
     };
     let start = size.saturating_sub(MAX_SEARCHED);
     if file.seek(SeekFrom::Start(start)).is_err() {
-        return (0, None);
+        return (0, None, None);
     }
     let mut bytes = Vec::new();
     if file.take(MAX_SEARCHED).read_to_end(&mut bytes).is_err() {
-        return (0, None);
+        return (0, None, None);
     }
-    let content = String::from_utf8_lossy(&bytes);
-    let found: Vec<&str> = content.lines().filter(|line| line.contains(text)).collect();
-    let last = found.last().map(|line| shorten(line.trim(), 300));
-    (found.len(), last)
+    let mut count = 0;
+    let mut line = None;
+    let mut last_end = None;
+    let mut offset = start;
+    let needle = text.as_bytes();
+    for row in bytes.split_inclusive(|byte| *byte == b'\n') {
+        if let Some(index) = row.windows(needle.len()).rposition(|part| part == needle) {
+            count += 1;
+            last_end = Some(offset + (index + needle.len()) as u64);
+            line = Some(shorten(String::from_utf8_lossy(row).trim(), 300));
+        }
+        offset += row.len() as u64;
+    }
+    (count, line, last_end)
 }
 
 fn read_process(pid: u32) -> Result<Snapshot, String> {

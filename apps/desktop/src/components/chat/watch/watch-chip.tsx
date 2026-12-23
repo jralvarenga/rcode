@@ -10,6 +10,7 @@ import { describeWatch, normalize, readSpec } from "@/lib/chat/watches/spec"
 
 interface Props {
   code: string
+  turnId: string
   /** Whether the agent is still writing the block. */
   isIncomplete: boolean
 }
@@ -18,12 +19,14 @@ interface Props {
  * Where an agent's reply asked rcode to watch something: one quiet line in
  * place of the JSON it wrote, with how that watch stands now.
  */
-export function WatchChip({ code, isIncomplete }: Props) {
+export function WatchChip({ code, isIncomplete, turnId }: Props) {
   const chatId = useWorkspace()?.chatId
   const source = normalize(code)
   const watch = useChatStore((state) =>
     chatId
-      ? state.chats[chatId]?.watches?.findLast((item) => item.source === source)
+      ? state.chats[chatId]?.watches?.findLast(
+          (item) => item.turnId === turnId && item.source === source
+        )
       : undefined
   )
   const read = isIncomplete ? undefined : readSpec(source)

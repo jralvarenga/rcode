@@ -26,13 +26,15 @@ export function listOpenChat(chat: Conversation): ListedChat {
     branch,
     pullRequests,
     status: status === "running" ? undefined : status,
-    activity: requests.length
-      ? "waiting"
-      : status === "running"
-        ? "running"
-        : isWatching(chat)
-          ? "watching"
-          : undefined,
+    activity:
+      requests.length ||
+      chat.watches?.some(({ status }) => status === "approval")
+        ? "waiting"
+        : status === "running"
+          ? "running"
+          : isWatching(chat)
+            ? "watching"
+            : undefined,
   }
 }
 

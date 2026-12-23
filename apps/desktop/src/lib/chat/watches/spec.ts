@@ -4,8 +4,7 @@ import { type WatchKind, type WatchSpec, watchSpecSchema } from "@/models/watch"
 /** The language of the code block an agent starts a watch with. */
 export const WATCH_LANGUAGE = "rcode-watch"
 
-const BLOCK =
-  /^ {0,3}(`{3,}|~{3,})[ \t]*rcode-watch[ \t]*\n([\s\S]*?)\n {0,3}\1[ \t]*$/gm
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
 /** What a block asked for, or why it can't be watched. */
 export type ReadSpec =
@@ -13,7 +12,24 @@ export type ReadSpec =
 
 /** Finds every watch block in what an agent wrote, in order. */
 export function findWatchBlocks(text: string): string[] {
-  return [...text.matchAll(BLOCK)].map(([, , body]) => normalize(body ?? ""))
+  const blocks: string[] = []
+  let marker = ""
+  let body: string[] | undefined
+  for (const line of text.split(/\r?\n/)) {
+    const [, fence, info] = FENCE.exec(line) ?? []
+    if (!marker) {
+      if (!fence || (fence[0] === "`" && info?.includes("`"))) continue
+      marker = fence
+      body = info?.trim() === WATCH_LANGUAGE ? [] : undefined
+    } else if (fence?.startsWith(marker) && !info?.trim()) {
+      if (body) blocks.push(normalize(body.join("\n")))
+      marker = ""
+      body = undefined
+    } else {
+      body?.push(line)
+    }
+  }
+  return blocks
 }
 
 /** The watch blocks of a reply's texts. */
@@ -92,7 +108,10 @@ function isMergeRequest(spec: Extract<WatchSpec, { kind: "pullRequest" }>) {
 export function describeSubject(spec: WatchSpec): string {
   switch (spec.kind) {
     case "pullRequest": {
-      const number = String(spec.pr).match(/(\d+)\D*$/)?.[1]
+      const number =
+        String(spec.pr).match(
+          /\/(?:pull|merge_requests|pull-requests)\/(\d+)/
+        )?.[1] ?? String(spec.pr).match(/^[#!]?(\d+)$/)?.[1]
       return isMergeRequest(spec)
         ? `Merge request !${number ?? spec.pr}`
         : `Pull request #${number ?? spec.pr}`

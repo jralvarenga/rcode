@@ -23,6 +23,7 @@ interface Props {
 
 /** The description, which turns into an editor when it's clicked. */
 export function PullRequestDescription({ pr, canEdit }: Props) {
+  const [isOpen, setOpen] = useState(true)
   const [isRaw, setRaw] = useState(false)
   const [isEditing, setEditing] = useState(() => Boolean(readDraft(pr.url)))
   const body = cleanBody(pr.body ?? "")
@@ -61,7 +62,12 @@ export function PullRequestDescription({ pr, canEdit }: Props) {
           {body}
         </pre>
       ) : (
-        <Markdown isStreaming={false} look="document" text={body} />
+        <Markdown
+          baseUrl={pr.url}
+          isStreaming={false}
+          look="document"
+          text={body}
+        />
       )}
     </div>
   )
@@ -75,7 +81,10 @@ export function PullRequestDescription({ pr, canEdit }: Props) {
               <Button
                 aria-label="Edit the description"
                 className="text-muted-foreground"
-                onClick={() => setEditing(true)}
+                onClick={() => {
+                  setOpen(true)
+                  setEditing(true)
+                }}
                 size="icon-xs"
                 title="Edit"
                 variant="ghost"
@@ -88,9 +97,11 @@ export function PullRequestDescription({ pr, canEdit }: Props) {
         )
       }
       isClipped={!isEditing}
+      isOpen={isOpen}
+      onOpenChange={setOpen}
       title="Description"
     >
-      {isEditing ? (
+      {isEditing && canEdit ? (
         <Suspense fallback={text}>
           <DescriptionEditor
             draft={readDraft(pr.url) ?? { before: source, text: source }}

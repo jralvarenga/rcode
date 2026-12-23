@@ -16,6 +16,7 @@ import { GitPullRequest } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { closeLinkDialog, useLinkDialog } from "@/lib/chat/link-dialog"
 import { linkPullRequest } from "@/lib/chat/organize"
 import {
@@ -50,6 +51,7 @@ export function LinkPullRequestDialog() {
 }
 
 function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
+  const account = useGithubAccountKey()
   const { id, folder } = chat
   const [text, setText] = useState("")
   const reference = readReference(text)
@@ -62,8 +64,12 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
   const isNumber = reference?.startsWith("#") ?? false
   const needsLink = isNumber && !folder
   const { data, error } = useQuery({
-    ...pullRequestOptions(isNumber ? folder : undefined, settled ?? ""),
-    enabled: Boolean(settled) && settled === reference && !needsLink,
+    ...pullRequestOptions(
+      isNumber ? folder : undefined,
+      settled ?? "",
+      account
+    ),
+    enabled: Boolean(account && settled) && settled === reference && !needsLink,
     retry: false,
   })
   const found = settled === reference ? data : undefined
@@ -71,13 +77,15 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
 
   const problem = needsLink
     ? "This chat has no repository, so paste the whole link."
-    : text.trim() && !reference
-      ? "Paste a GitHub pull request link, or type its number."
-      : reference && error
-        ? error.message
-        : found === null
-          ? "GitHub doesn’t know that pull request, or this account can’t see it."
-          : undefined
+    : reference && !account
+      ? "Sign in to GitHub to look up this pull request."
+      : text.trim() && !reference
+        ? "Paste a GitHub pull request link, or type its number."
+        : reference && error
+          ? error.message
+          : found === null
+            ? "GitHub doesn’t know that pull request, or this account can’t see it."
+            : undefined
 
   return (
     <form

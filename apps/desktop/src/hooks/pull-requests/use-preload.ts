@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react"
 
-import { useGithubAccount } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import type { InboxSection } from "@/lib/pull-requests/inbox"
 import {
   preloadPullRequest,
@@ -22,30 +22,34 @@ export function usePreloadRows(
   sections: InboxSection[],
   isFetching: boolean
 ): void {
+  const account = useGithubAccountKey()
   useEffect(() => {
-    if (isFetching) return
+    if (isFetching || !account) return
     const open = sections
       .filter(({ id }) => id !== "closed")
       .flatMap(({ rows }) => rows)
       .slice(0, ROWS)
     const stop = new AbortController()
-    void preloadPullRequests(open, stop.signal)
+    void preloadPullRequests(open, account, stop.signal)
     return () => stop.abort()
-  }, [sections, isFetching])
+  }, [sections, isFetching, account])
 }
 
 /** For a link: reads its pull request when it's pointed at or focused. */
 export function usePreloadOnPoint(pr: PullRequestSummary) {
+  const account = useGithubAccountKey()
   const timer = useRef<number>(undefined)
   const cancel = () => window.clearTimeout(timer.current)
   const start = () => {
     cancel()
+    if (!account) return
     timer.current = window.setTimeout(
-      () => void preloadPullRequest(pr),
+      () => void preloadPullRequest(pr, account),
       POINTED_MS
     )
   }
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cancel pending work when the account changes
+  useEffect(() => () => window.clearTimeout(timer.current), [account])
   return {
     onPointerEnter: start,
     onPointerLeave: cancel,
@@ -56,8 +60,7 @@ export function usePreloadOnPoint(pr: PullRequestSummary) {
 
 /** Reads the list shortly after launch, so the page opens with it. */
 export function usePreloadInbox(): void {
-  const account = useGithubAccount()
-  const key = account?.isSignedIn ? account.key : undefined
+  const key = useGithubAccountKey()
   useEffect(() => {
     if (!key) return
     const timer = window.setTimeout(

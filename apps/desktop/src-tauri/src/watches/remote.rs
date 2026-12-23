@@ -81,7 +81,7 @@ fn guess(hostname: &str, path: &str) -> Host {
 fn parse_link(link: &str) -> Option<(String, String)> {
     let rest = link.strip_prefix("https://")?;
     let (authority, path) = rest.split_once('/')?;
-    let hostname = authority.rsplit('@').next()?.split(':').next()?;
+    let hostname = authority.rsplit('@').next()?;
     if hostname.is_empty() {
         return None;
     }
@@ -97,9 +97,14 @@ fn parse_link(link: &str) -> Option<(String, String)> {
 pub fn parse_remote(url: &str) -> Option<(String, String)> {
     let url = url.trim();
     let (hostname, path) = match url.split_once("://") {
-        Some((_, rest)) => {
+        Some((scheme, rest)) => {
             let (authority, path) = rest.split_once('/')?;
-            let hostname = authority.rsplit('@').next()?.split(':').next()?;
+            let host = authority.rsplit('@').next()?;
+            let hostname = if scheme == "https" || scheme == "http" {
+                host
+            } else {
+                host.split(':').next()?
+            };
             (hostname, path)
         }
         // The scp form has no scheme, and a colon before any slash.

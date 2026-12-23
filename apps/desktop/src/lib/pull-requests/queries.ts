@@ -34,6 +34,11 @@ export function pullRequestInboxOptions(account: string | undefined) {
         {},
         pullRequestInboxSchema
       )
+      if (account && inbox.login.toLowerCase() !== account.toLowerCase()) {
+        throw new Error(
+          "The active GitHub account changed. Refresh GitHub accounts and try again."
+        )
+      }
       if (account) keepInbox(account, inbox)
       return inbox
     },
@@ -47,9 +52,9 @@ export function pullRequestInboxOptions(account: string | undefined) {
 }
 
 /** One pull request's conversation, checks, commits and files. */
-export function pullRequestDetailOptions(url: string) {
+export function pullRequestDetailOptions(url: string, account?: string) {
   return queryOptions({
-    queryKey: ["pull-request-detail", url],
+    queryKey: ["pull-request-detail", url, account],
     queryFn: () =>
       callDesktop("pull_request_detail", { url }, pullRequestDetailSchema),
     staleTime: FRESH_FOR_MS,
@@ -63,11 +68,15 @@ export function pullRequestDetailOptions(url: string) {
 }
 
 /** What the last lists read know about a pull request, if it's in one. */
-export function findListed(url: string): PullRequestSummary | undefined {
-  return queryClient
-    .getQueriesData<PullRequestInbox>({ queryKey: ["pull-request-inbox"] })
-    .flatMap(([, inbox]) => (inbox ? listedIn(inbox) : []))
-    .find((pr) => isSamePullRequest(pr.url, url))
+export function findListed(
+  url: string,
+  account: string | undefined
+): PullRequestSummary | undefined {
+  if (!account) return undefined
+  const inbox = queryClient.getQueryData(
+    pullRequestInboxOptions(account).queryKey
+  )
+  return inbox && listedIn(inbox).find((pr) => isSamePullRequest(pr.url, url))
 }
 
 function listedIn(inbox: PullRequestInbox): PullRequestSummary[] {
@@ -76,9 +85,9 @@ function listedIn(inbox: PullRequestInbox): PullRequestSummary[] {
 }
 
 /** The same for one that isn't in a list, in half the time of the whole. */
-export function pullRequestPreviewOptions(url: string) {
+export function pullRequestPreviewOptions(url: string, account?: string) {
   return queryOptions({
-    queryKey: ["pull-request-preview", url],
+    queryKey: ["pull-request-preview", url, account],
     queryFn: () =>
       callDesktop("pull_request_preview", { url }, pullRequestSummarySchema),
     staleTime: FRESH_FOR_MS,
@@ -89,9 +98,13 @@ export function pullRequestPreviewOptions(url: string) {
  * Its whole diff. It changes only with a new commit, so it's keyed by the
  * head commit and never read again for the same one.
  */
-export function pullRequestDiffOptions(url: string, headSha: string) {
+export function pullRequestDiffOptions(
+  url: string,
+  headSha: string,
+  account?: string
+) {
   return queryOptions({
-    queryKey: ["pull-request-diff", url, headSha],
+    queryKey: ["pull-request-diff", url, headSha, account],
     queryFn: () => callDesktop("pull_request_diff", { url }, z.string()),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 10 * 60_000,
@@ -100,9 +113,9 @@ export function pullRequestDiffOptions(url: string, headSha: string) {
 }
 
 /** The people and labels to choose from, read when a picker opens. */
-export function pullRequestChoicesOptions(url: string) {
+export function pullRequestChoicesOptions(url: string, account?: string) {
   return queryOptions({
-    queryKey: ["pull-request-choices", url.split("/pull/")[0]],
+    queryKey: ["pull-request-choices", url.split("/pull/")[0], account],
     queryFn: () =>
       callDesktop("pull_request_choices", { url }, pullRequestChoicesSchema),
     staleTime: REFRESH_MS,
@@ -115,7 +128,7 @@ export async function refreshPullRequest(url: string): Promise<void> {
   void queryClient.invalidateQueries({ queryKey: ["pull-request-inbox"] })
   void queryClient.invalidateQueries({ queryKey: ["pull-request"] })
   await queryClient.invalidateQueries({
-    queryKey: pullRequestDetailOptions(url).queryKey,
+    queryKey: ["pull-request-detail", url],
   })
 }
 
@@ -125,18 +138,18 @@ export async function changePullRequest(
   change: PullRequestChange
 ): Promise<void> {
   await callDesktop("pull_request_edit", { url, change }, z.null())
-  const { queryKey } = pullRequestDetailOptions(url)
+  const queryKey = ["pull-request-detail", url]
   if (change.kind === "body") {
-    // The new text shows at once, even while GitHub is read again.
-    await queryClient.cancelQueries({ queryKey })
-    queryClient.setQueryData(
-      queryKey,
-      (pr) => pr && { ...pr, body: change.body }
-    )
-    void queryClient.invalidateQueries({ queryKey })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey }),
+      queryClient.invalidateQueries({
+        queryKey: ["pull-request-preview", url],
+      }),
+      queryClient.invalidateQueries({ queryKey: ["pull-request-inbox"] }),
+    ])
     return
   }
-  if (["merge", "draft", "close"].includes(change.kind)) {
+  if (["merge", "draft", "close", "assignee"].includes(change.kind)) {
     // The list and the chats linked to it show how it stands too.
     await refreshPullRequest(url)
     return

@@ -184,6 +184,7 @@ export type AgentThread = {
   id: string
   /** Whether its edits were taken back, which it hasn't been told. */
   hasUndone?: boolean
+  watchInstructions?: boolean
 }
 
 export type Conversation = ChatSummary & {

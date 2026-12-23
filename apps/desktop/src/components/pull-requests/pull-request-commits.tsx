@@ -1,5 +1,5 @@
 import { Check, Copy } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { shortSha } from "@/lib/pull-requests/readiness"
@@ -13,6 +13,8 @@ interface Props {
 /** Its commits, the latest first. A commit's id copies on click. */
 export function PullRequestCommits({ pr }: Props) {
   const [copied, setCopied] = useState("")
+  const timer = useRef<number>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
   const now = new Date()
   return (
     <div className="flex flex-col gap-2">
@@ -38,10 +40,17 @@ export function PullRequestCommits({ pr }: Props) {
             <button
               aria-label={`Copy commit ${shortSha(commit.sha)}`}
               className="group/sha flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-xs text-muted-foreground transition-colors duration-100 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-              onClick={() => {
-                void navigator.clipboard.writeText(commit.sha)
+              onClick={async () => {
+                if (
+                  !(await navigator.clipboard?.writeText(commit.sha).then(
+                    () => true,
+                    () => false
+                  ))
+                )
+                  return
+                window.clearTimeout(timer.current)
                 setCopied(commit.sha)
-                window.setTimeout(() => setCopied(""), 1200)
+                timer.current = window.setTimeout(() => setCopied(""), 1200)
               }}
               type="button"
             >

@@ -13,12 +13,14 @@ import {
   type CSSProperties,
   isValidElement,
   type ReactNode,
+  useContext,
 } from "react"
 import { type ExtraProps, useIsCodeFenceIncomplete } from "streamdown"
 
 import { PieceIn } from "@/components/chat/piece-in"
 import { FileLink } from "@/components/chat/reply/file-link"
 import { WatchChip } from "@/components/chat/watch/watch-chip"
+import { ReplyTurnContext } from "@/contexts/chat/reply-turn-context"
 import { useMentionedFile } from "@/hooks/chat/use-mentioned-file"
 import { useHighlightedCode } from "@/hooks/use-highlighted-code"
 import { type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
@@ -82,8 +84,9 @@ interface FencedCodeProps {
 
 function FencedCode({ code, language }: FencedCodeProps) {
   const isIncomplete = useIsCodeFenceIncomplete()
-  if (language === WATCH_LANGUAGE) {
-    return <WatchChip code={code} isIncomplete={isIncomplete} />
+  const turnId = useContext(ReplyTurnContext)
+  if (language === WATCH_LANGUAGE && turnId) {
+    return <WatchChip code={code} isIncomplete={isIncomplete} turnId={turnId} />
   }
   return (
     <HighlightedCode

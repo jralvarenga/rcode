@@ -28,7 +28,7 @@ const reviewWords: Record<string, string> = {
 export function PullRequestDiscussion({ pr, onOpenFiles }: Props) {
   const now = new Date()
   const lineComments = pr.threads.reduce(
-    (sum, thread) => sum + thread.comments.length,
+    (sum, thread) => sum + (thread.commentCount ?? thread.comments.length),
     0
   )
   const unresolved = pr.threads.filter((thread) => !thread.resolved).length
@@ -75,6 +75,7 @@ export function PullRequestDiscussion({ pr, onOpenFiles }: Props) {
                     )}
                   >
                     <Markdown
+                      baseUrl={pr.url}
                       isStreaming={false}
                       look="document"
                       text={cleanBody(event.body)}

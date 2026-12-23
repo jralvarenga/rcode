@@ -139,7 +139,7 @@
   }
 
   /* Bots write their footers as subscript, which would hang below the line. */
-  :is(sub, sup) {
+  p > :is(sub, sup):only-child {
     position: static;
     vertical-align: baseline;
     font-size: 0.75rem;

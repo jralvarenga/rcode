@@ -1,7 +1,11 @@
 import { useMemo } from "react"
 
 import { useChatList } from "@/hooks/chat/use-chat-list"
-import { isAbout, isOnBranch } from "@/lib/chat/pull-request-links"
+import {
+  isAbout,
+  isOnBranch,
+  isSamePullRequest,
+} from "@/lib/chat/pull-request-links"
 import { useAgentReviews } from "@/lib/pull-requests/agent-reviews"
 import { pickChat } from "@/lib/pull-requests/chats"
 import type { ListedChat } from "@/models/chat"
@@ -43,6 +47,8 @@ export function usePullRequestChat(
   return pickChat(
     linked,
     pr,
-    reviews.flatMap(({ chatId, isShared }) => (isShared ? [] : chatId))
+    reviews.flatMap(({ url, chatId, isShared }) =>
+      !isShared && isSamePullRequest(url, pr.url) ? [chatId] : []
+    )
   )
 }

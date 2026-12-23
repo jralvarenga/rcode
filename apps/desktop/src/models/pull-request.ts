@@ -88,6 +88,7 @@ export const reviewThreadSchema = z.object({
   side: z.enum(["additions", "deletions"]),
   resolved: z.boolean(),
   outdated: z.boolean(),
+  commentCount: z.number().optional(),
   comments: z.array(threadCommentSchema),
 })
 
@@ -177,6 +178,7 @@ export const pullRequestDetailSchema = z.object({
   canEdit: z.boolean(),
   /** Whether it may close it, or reopen it once it's closed. */
   canClose: z.boolean(),
+  canReopen: z.boolean(),
   /** Whether it may change reviewers, labels and assignees. */
   canManage: z.boolean(),
   /** Whether this account opened it. GitHub only lets it comment then. */

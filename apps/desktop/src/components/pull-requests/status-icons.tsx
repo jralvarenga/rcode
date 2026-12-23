@@ -89,7 +89,9 @@ export function ReviewerIcon({ state }: { state: string }) {
       ) : state === "changes_requested" || state === "failed" ? (
         <X {...props} className="size-4 text-destructive" />
       ) : state === "running" ? (
-        <WorkingRing className="size-4" />
+        <span {...props}>
+          <WorkingRing className="size-4" />
+        </span>
       ) : state === "requested" || state === "queued" ? (
         <CircleDashed {...props} className="size-4 text-muted-foreground" />
       ) : (
@@ -119,7 +121,11 @@ export function CheckIcon({ status }: { status: PullRequestCheck["status"] }) {
         />
       )
     case "running":
-      return <WorkingRing className={className} />
+      return (
+        <span aria-label="Running" className="flex" role="img">
+          <WorkingRing className={className} />
+        </span>
+      )
     case "queued":
       return (
         <CircleDashed

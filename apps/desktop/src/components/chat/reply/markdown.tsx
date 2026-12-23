@@ -11,6 +11,7 @@ import { MarkdownLink } from "@/components/chat/reply/markdown-link"
 import { MarkdownMath } from "@/components/chat/reply/markdown-math"
 import { MarkdownTable } from "@/components/chat/reply/markdown-table"
 import { MarkdownWord } from "@/components/chat/reply/markdown-word"
+import { MarkdownBaseUrlContext } from "@/contexts/chat/markdown-base-url-context"
 import { prepareMath } from "@/lib/chat/math"
 import { mathPlugin } from "@/lib/chat/math-plugin"
 
@@ -41,6 +42,7 @@ const linkSafety = { enabled: false }
 
 interface Props {
   text: string
+  baseUrl?: string
   /** Animates new words in, and keeps unfinished Markdown readable. */
   isStreaming: boolean
   /**
@@ -53,6 +55,7 @@ interface Props {
 /** Renders what an agent, or someone on GitHub, writes. */
 export const Markdown = memo(function Markdown({
   text,
+  baseUrl,
   isStreaming,
   look = "reply",
 }: Props) {
@@ -62,20 +65,22 @@ export const Markdown = memo(function Markdown({
     [text, isStreaming]
   )
   return (
-    <Streamdown
-      animated={animation}
-      className={cn(
-        "wrap-break-word",
-        look !== "document" && headings,
-        looks[look]
-      )}
-      components={components}
-      controls={false}
-      isAnimating={isStreaming}
-      linkSafety={linkSafety}
-      plugins={plugins}
-    >
-      {markdown}
-    </Streamdown>
+    <MarkdownBaseUrlContext.Provider value={baseUrl}>
+      <Streamdown
+        animated={animation}
+        className={cn(
+          "wrap-break-word",
+          look !== "document" && headings,
+          looks[look]
+        )}
+        components={components}
+        controls={false}
+        isAnimating={isStreaming}
+        linkSafety={linkSafety}
+        plugins={plugins}
+      >
+        {markdown}
+      </Streamdown>
+    </MarkdownBaseUrlContext.Provider>
   )
 })

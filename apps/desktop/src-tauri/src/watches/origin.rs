@@ -12,7 +12,7 @@ const CHECK_FIELDS: &str = "name,status,conclusion,detailsUrl";
 pub fn change(pr: &str, folder: Option<&Path>) -> Result<Snapshot, String> {
     let view = ["pr", "view", pr, "--json", CHANGE_FIELDS].map(str::to_owned);
     let change = read(&view, folder)?;
-    let checks = read_checks(&["pr", "checks", pr], folder);
+    let checks = read_checks(&["pr", "checks", pr], folder)?;
     parse_change(&change, &checks)
 }
 
@@ -23,7 +23,7 @@ pub fn checks(reference: &str, folder: &Path) -> Result<Snapshot, String> {
         "Origin reads checks through a change, and that branch has none.".to_owned()
     })?;
     let sha = change["headSha"].as_str().unwrap_or_default().to_owned();
-    let checks = read_checks(&["pr", "checks", "--branch", reference], Some(folder));
+    let checks = read_checks(&["pr", "checks", "--branch", reference], Some(folder))?;
     Ok(Snapshot::Checks {
         host: Host::Origin,
         sha,
@@ -37,10 +37,17 @@ fn read(args: &[String], folder: Option<&Path>) -> Result<Value, String> {
 }
 
 /// A change without CI has no checks to read, which isn't a failure.
-fn read_checks(args: &[&str], folder: Option<&Path>) -> Value {
+fn read_checks(args: &[&str], folder: Option<&Path>) -> Result<Value, String> {
     let mut args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
     args.extend(["--json".to_owned(), CHECK_FIELDS.to_owned()]);
-    read(&args, folder).unwrap_or(Value::Null)
+    let checks = match read(&args, folder) {
+        Err(message) if message == "No checks reported." => return Ok(Value::Array(Vec::new())),
+        result => result?,
+    };
+    if !checks.is_array() && !checks["checks"].is_array() {
+        return Err("Origin didn't return the check list.".into());
+    }
+    Ok(checks)
 }
 
 fn parse_change(change: &Value, checks: &Value) -> Result<Snapshot, String> {
@@ -67,13 +74,13 @@ fn parse_change(change: &Value, checks: &Value) -> Result<Snapshot, String> {
                 .as_str()
                 .or(review["createdAt"].as_str())
                 .unwrap_or_default();
-            let id = format!("{}:{state}", text(&review["id"]));
+            let id = text(&review["id"]).to_owned();
             Some(Note::new(
                 id,
                 &author(review),
                 state.into(),
                 at,
-                None,
+                review["updatedAt"].as_str(),
                 text(&review["body"]),
             ))
         })

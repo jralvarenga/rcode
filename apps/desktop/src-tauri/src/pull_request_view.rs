@@ -183,6 +183,7 @@ pub struct Thread {
     side: &'static str,
     resolved: bool,
     outdated: bool,
+    comment_count: usize,
     comments: Vec<ThreadComment>,
 }
 
@@ -253,6 +254,7 @@ pub struct PullRequestDetail {
     can_edit: bool,
     /// Whether it may close it, or reopen it once it's closed.
     can_close: bool,
+    can_reopen: bool,
     /// Whether it may change reviewers, labels and assignees.
     can_manage: bool,
     /// Whether this account opened it. GitHub only lets it comment then.
@@ -373,7 +375,10 @@ pub async fn pull_request_diff(url: String) -> Result<String, String> {
         let mut diff = gh(&["api", &path, "-H", "Accept: application/vnd.github.v3.diff"])?;
         if diff.len() > MAX_DIFF_BYTES {
             // Cut at the last file that fits whole.
-            let end = diff[..MAX_DIFF_BYTES].rfind("\ndiff --git ").unwrap_or(0);
+            let boundary = diff.floor_char_boundary(MAX_DIFF_BYTES);
+            let end = diff[..boundary]
+                .rfind("\ndiff --git ")
+                .ok_or("The first file exceeds the diff size limit.")?;
             diff.truncate(end + 1);
         }
         Ok(diff)
@@ -882,7 +887,7 @@ fn detail_fields() -> String {
 /// By far the slowest part.
 fn threads_fields() -> String {
     format!(
-        "reviewThreads(last: 100) {{ nodes {{ id path line originalLine diffSide isResolved isOutdated comments(first: 30) {{ nodes {{ id {PERSON} body createdAt }} }} }} }}"
+        "reviewThreads(last: 100) {{ nodes {{ id path line originalLine diffSide isResolved isOutdated comments(first: 30) {{ totalCount nodes {{ id {PERSON} body createdAt }} }} }} }}"
     )
 }
 
@@ -1125,6 +1130,9 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
             },
             resolved: node["isResolved"] == true,
             outdated: node["isOutdated"] == true,
+            comment_count: node["comments"]["totalCount"]
+                .as_u64()
+                .map_or_else(|| nodes(&node["comments"]).len(), |count| count as usize),
             comments: nodes(&node["comments"])
                 .iter()
                 .map(|comment| ThreadComment {
@@ -1180,7 +1188,8 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
         files,
         labels: labels(&pr["labels"]),
         can_edit: pr["viewerCanUpdate"] == true,
-        can_close: pr["viewerCanClose"] == true || pr["viewerCanReopen"] == true,
+        can_close: pr["viewerCanClose"] == true,
+        can_reopen: pr["viewerCanReopen"] == true,
         can_manage: matches!(
             pr["repository"]["viewerPermission"].as_str(),
             Some("ADMIN" | "MAINTAIN" | "WRITE" | "TRIAGE")

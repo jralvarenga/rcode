@@ -52,14 +52,7 @@ pub fn merge_request(
     )?;
     let sha = request["sha"].as_str().unwrap_or_default();
     let statuses = if is_sha(sha) {
-        read(
-            &project,
-            folder,
-            &format!(
-                "projects/{}/repository/commits/{sha}/statuses?per_page=100",
-                project.id
-            ),
-        )?
+        read_check_pages(&project, folder, sha)?
     } else {
         Value::Null
     };
@@ -80,16 +73,35 @@ pub fn checks(reference: &str, folder: &Path) -> Result<Snapshot, String> {
         .as_str()
         .filter(|sha| is_sha(sha))
         .ok_or("GitLab doesn't know that branch or commit.")?;
-    let statuses = read(
-        &project,
-        Some(folder),
-        &format!("projects/:id/repository/commits/{sha}/statuses?per_page=100"),
-    )?;
+    let statuses = read_check_pages(&project, Some(folder), sha)?;
     Ok(Snapshot::Checks {
         host: Host::Gitlab,
         sha: sha.to_owned(),
         checks: read_statuses(&statuses),
     })
+}
+
+fn read_check_pages(project: &Project, folder: Option<&Path>, sha: &str) -> Result<Value, String> {
+    let mut rows = Vec::new();
+    for page in 1.. {
+        let mut fetched = read(
+            project,
+            folder,
+            &format!(
+                "projects/{}/repository/commits/{sha}/statuses?per_page=100&page={page}",
+                project.id
+            ),
+        )?;
+        let batch = fetched
+            .as_array_mut()
+            .ok_or("GitLab didn't return commit statuses.")?;
+        let has_more = batch.len() == 100;
+        rows.append(batch);
+        if !has_more {
+            break;
+        }
+    }
+    Ok(Value::Array(rows))
 }
 
 fn read(project: &Project, folder: Option<&Path>, endpoint: &str) -> Result<Value, String> {

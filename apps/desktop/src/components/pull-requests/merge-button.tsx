@@ -68,7 +68,7 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
   })
   const isOpen = pr.state === "open" || pr.state === "draft"
   const method =
-    chosen ??
+    (chosen && methods.includes(chosen) ? chosen : undefined) ??
     (defaultMethod && methods.includes(defaultMethod)
       ? defaultMethod
       : methods[0])

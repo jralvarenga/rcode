@@ -79,13 +79,15 @@ export function DescriptionEditor({ url, draft, onClose }: Props) {
         void save()
       }}
     >
-      <MarkdownEditor
-        isInline
-        onChange={change}
-        onTableInput={() => setInTable(true)}
-        placeholder="Say what this pull request does and why."
-        value={opened.text}
-      />
+      <div inert={saving.isPending}>
+        <MarkdownEditor
+          isInline
+          onChange={change}
+          onTableInput={() => setInTable(true)}
+          placeholder="Say what this pull request does and why."
+          value={opened.text}
+        />
+      </div>
       <footer className="sticky bottom-0 z-10 flex items-center gap-2 rounded-b-lg border-t border-border bg-background p-2 pl-3">
         <p
           className="mr-auto min-w-0 text-sm wrap-anywhere text-muted-foreground"

@@ -221,7 +221,11 @@ export function PullRequestMenu({ pr }: Props) {
             Copy PR number
             <DropdownMenuShortcut>⇧⌘K</DropdownMenuShortcut>
           </DropdownMenuItem>
-          {pr.canClose && pr.state !== "merged" ? (
+          {(
+            pr.state === "closed"
+              ? pr.canReopen
+              : pr.state !== "merged" && pr.canClose
+          ) ? (
             <>
               <DropdownMenuSeparator />
               {isOpen ? (

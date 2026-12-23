@@ -25,10 +25,13 @@ export const WatchMessage = memo(function WatchMessage({
   turn,
 }: Props) {
   const { watch, text } = prompt
-  const time = new Date(turn.startedAt).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  })
+  const time = new Date(watch.at ?? turn.startedAt).toLocaleTimeString(
+    undefined,
+    {
+      hour: "numeric",
+      minute: "2-digit",
+    }
+  )
   return (
     <Message align="end" data-sent={prompt.id}>
       <MessageContent className="w-full items-end">

@@ -16,6 +16,7 @@ import { PullRequestFiles } from "@/components/pull-requests/pull-request-files"
 import { PullRequestMenu } from "@/components/pull-requests/pull-request-menu"
 import { PullRequestOverview } from "@/components/pull-requests/pull-request-overview"
 import { ReviewButton } from "@/components/pull-requests/review-button"
+import { useGithubAccount } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { openExternal } from "@/lib/external"
 import type { PullRequestTab } from "@/lib/pull-requests/links"
 import { preloadDiff } from "@/lib/pull-requests/preload"
@@ -24,6 +25,7 @@ import {
   pullRequestDetailOptions,
   pullRequestPreviewOptions,
 } from "@/lib/pull-requests/queries"
+import { threadsByFile } from "@/lib/pull-requests/readiness"
 import { markSeen } from "@/lib/pull-requests/seen"
 import type {
   PullRequestDetail,
@@ -40,9 +42,11 @@ interface Props {
 
 /** One pull request: its overview, and its changed files apart. */
 export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
+  const github = useGithubAccount()
+  const account = github?.isSignedIn ? github.key : undefined
   const detail = useQuery({
-    ...pullRequestDetailOptions(url),
-    enabled: isTauri(),
+    ...pullRequestDetailOptions(url, account),
+    enabled: isTauri() && Boolean(account),
   })
   // What is on the page has been seen, so the list stops marking it as new.
   const updatedAt = detail.data?.updatedAt.getTime()
@@ -51,10 +55,10 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
   }, [url, updatedAt])
 
   // What the list knows shows at once. One it doesn't have is asked for.
-  const listed = detail.data ? undefined : findListed(url)
+  const listed = detail.data ? undefined : findListed(url, account)
   const asked = useQuery({
-    ...pullRequestPreviewOptions(url),
-    enabled: isTauri() && !detail.data && !listed,
+    ...pullRequestPreviewOptions(url, account),
+    enabled: isTauri() && Boolean(account) && !detail.data && !listed,
   })
   const summary = listed ?? asked.data
   const pr = detail.data ?? summary
@@ -62,8 +66,22 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
   // The diff is read before anyone goes to Files changed.
   const headSha = pr?.headSha
   useEffect(() => {
-    if (headSha) preloadDiff(url, headSha)
-  }, [url, headSha])
+    if (headSha && account) preloadDiff(url, headSha, account)
+  }, [url, headSha, account])
+
+  if (!isTauri())
+    return (
+      <p className="p-6 text-sm text-muted-foreground">
+        Open rcode to view this pull request.
+      </p>
+    )
+
+  if (github && !github.isSignedIn)
+    return (
+      <p className="p-6 text-sm text-muted-foreground">
+        Sign in to GitHub in Settings to view this pull request.
+      </p>
+    )
 
   if (detail.error && !detail.data) {
     return (
@@ -94,6 +112,7 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
           ? detail.data.checks.some(({ status }) => status === "failed")
           : summary?.checks === "failing"
       }
+      key={JSON.stringify([url, account])}
       onOpen={onOpen}
       onTab={onTab}
       pr={pr}
@@ -117,10 +136,10 @@ function Loaded({
   onTab,
   onOpen,
 }: LoadedProps) {
-  const threads = detail?.threads ?? []
+  const threads = [...threadsByFile(detail?.threads ?? []).values()].flat()
   const isFiles = tab === "files"
   const lineComments = threads.reduce(
-    (sum, thread) => sum + thread.comments.length,
+    (sum, thread) => sum + (thread.commentCount ?? thread.comments.length),
     0
   )
   const unresolved = threads.filter((thread) => !thread.resolved).length

@@ -46,6 +46,13 @@ function pr(
 }
 
 describe("watch blocks", () => {
+  test("recognizes longer closing fences and ignores nested fence examples", () => {
+    const json = '{"kind":"timer","after":5}'
+    const sample = ["~~~~rcode-watch", json, "~~~~~"].join("\n")
+    expect(findWatchBlocks(sample)).toEqual([json])
+    expect(findWatchBlocks(["````md", sample, "````"].join("\n"))).toEqual([])
+  })
+
   test("finds each block an agent wrote, and nothing else", () => {
     const text = [
       "Pushed. I'll wait for CI.",
@@ -95,6 +102,22 @@ describe("watch blocks", () => {
   })
 })
 
+test("detects a new log match even when the rolling window loses an older match", () => {
+  const watch = spec({ kind: "file", path: "/tmp/build.log", text: "ready" })
+  const before = {
+    kind: "file",
+    exists: true,
+    size: 100,
+    modified: 1,
+    matches: 1,
+    line: "ready",
+    lastMatchEnd: 19,
+  } as const
+  const after = { ...before, size: 120, modified: 2, lastMatchEnd: 112 }
+  expect(evaluate(watch, before, after)?.isFinal).toBe(true)
+  expect(evaluate(watch, after, after)).toBeUndefined()
+})
+
 describe("pull request watches", () => {
   const watch = spec({ kind: "pullRequest", pr: 17 })
 
@@ -104,6 +127,7 @@ describe("pull request watches", () => {
     const done = pr([check("build", "failed"), check("lint", "passed")])
     const finding = evaluate(watch, running, done)
     expect(finding?.title).toBe("1 of 2 checks failed")
+    expect(finding?.isFinal).toBe(false)
     expect(finding?.details).toContain(
       "- build: failed (https://github.com/run/build)"
     )
@@ -135,6 +159,15 @@ describe("pull request watches", () => {
     expect(finding?.isFinal).toBe(false)
     if (finding) expect(toMessage(watch, finding)).toContain("keeps going")
     expect(evaluate(watch, undefined, after)).toBeUndefined()
+  })
+
+  test("reports a review dismissal even when its body is unchanged", () => {
+    const review = { id: "R1", author: "rigo", at: "t1", body: "Looks good" }
+    const before = pr([], { reviews: [{ ...review, state: "approved" }] })
+    const after = pr([], { reviews: [{ ...review, state: "dismissed" }] })
+    expect(evaluate(watch, before, after)?.title).toBe(
+      "rigo dismissed a review"
+    )
   })
 
   test("tells about edited and inline comments, by their ids", () => {

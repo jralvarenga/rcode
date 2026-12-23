@@ -16,7 +16,10 @@ import { InboxHeader } from "@/components/pull-requests/inbox-header"
 import { InboxIndex } from "@/components/pull-requests/inbox-index"
 import { useInboxKeys } from "@/hooks/pull-requests/use-inbox-keys"
 import { usePreloadRows } from "@/hooks/pull-requests/use-preload"
-import { usePullRequestInbox } from "@/hooks/pull-requests/use-pull-request-inbox"
+import {
+  useGithubAccount,
+  usePullRequestInbox,
+} from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useSectionInView } from "@/hooks/pull-requests/use-section-in-view"
 import { useNow } from "@/hooks/use-now"
 import {
@@ -39,6 +42,7 @@ import {
  */
 export function PullRequestsPage() {
   const inbox = usePullRequestInbox()
+  const account = useGithubAccount()
   const now = new Date(useNow(false))
   const isIndexShown = useInboxView((view) => view.isIndexShown)
   const chosen = useInboxView((view) => view.repository)
@@ -101,6 +105,8 @@ export function PullRequestsPage() {
       >
         {!isTauri() ? (
           <Message>Pull requests are available in the desktop app.</Message>
+        ) : account && !account.isSignedIn ? (
+          <Message>Sign in to GitHub in Settings to see pull requests.</Message>
         ) : inbox.error && !inbox.data ? (
           <Message>
             {inbox.error.message}

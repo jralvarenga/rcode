@@ -10,6 +10,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { Check, Plus } from "lucide-react"
 import { useState } from "react"
 
+import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import {
   changePullRequest,
   pullRequestChoicesOptions,
@@ -38,9 +39,10 @@ interface Props {
 export function ChoicePicker({ url, label, choices, toChange }: Props) {
   const [isOpen, setOpen] = useState(false)
   const [filter, setFilter] = useState("")
+  const account = useGithubAccountKey()
   const options = useQuery({
-    ...pullRequestChoicesOptions(url),
-    enabled: isOpen,
+    ...pullRequestChoicesOptions(url, account),
+    enabled: isOpen && Boolean(account),
   })
   const change = useMutation({
     mutationFn: ({ id, isOn }: Choice) =>

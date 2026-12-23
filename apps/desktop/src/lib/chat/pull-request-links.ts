@@ -83,7 +83,8 @@ export function isOnBranch(
 ): boolean {
   return (
     branch === headRef &&
-    folder?.split("/").at(-1)?.toLowerCase() ===
+    folder !== undefined &&
+    folder.split(/[\\/]/).filter(Boolean).at(-1)?.toLowerCase() ===
       repository.split("/").at(-1)?.toLowerCase()
   )
 }

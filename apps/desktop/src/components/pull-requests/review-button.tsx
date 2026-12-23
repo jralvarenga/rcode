@@ -55,6 +55,8 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
   const review = useAgentReviewChat(pr)
   const canSend =
     !sending.isPending &&
+    (pr.state === "open" || pr.state === "draft") &&
+    (!pr.isMine || draft.verdict === "comment") &&
     (draft.verdict === "approve" || Boolean(draft.body.trim()))
 
   function change(next: Partial<ReviewDraft>): void {

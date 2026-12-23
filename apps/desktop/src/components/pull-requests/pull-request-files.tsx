@@ -19,6 +19,7 @@ import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react"
 
 import { FileTree } from "@/components/pull-requests/file-tree"
 import { ReviewThreadCard } from "@/components/pull-requests/review-thread"
+import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useResolvedTheme } from "@/hooks/use-resolved-theme"
 import { buildFileTree, flattenFileTree } from "@/lib/pull-requests/file-tree"
 import { pullRequestDiffOptions } from "@/lib/pull-requests/queries"
@@ -79,9 +80,13 @@ const none: never[] = []
  * beside a tree of them. Comments on lines sit under their line.
  */
 export function PullRequestFiles({ pr, detail }: Props) {
+  const account = useGithubAccountKey()
   const listedFiles = detail?.files ?? none
   const reviewThreads = detail?.threads ?? none
-  const diff = useQuery(pullRequestDiffOptions(pr.url, pr.headSha))
+  const diff = useQuery({
+    ...pullRequestDiffOptions(pr.url, pr.headSha, account),
+    enabled: Boolean(account),
+  })
   const theme = useResolvedTheme()
   const viewer = useRef<CodeViewHandle<ReviewThread, undefined>>(null)
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
@@ -127,8 +132,10 @@ export function PullRequestFiles({ pr, detail }: Props) {
               ? "deleted"
               : "modified",
       }))
-    return [...listedFiles, ...extra]
-  }, [listedFiles, parsed])
+    return diff.data === undefined
+      ? listedFiles
+      : [...listedFiles.filter(({ path }) => parsed.has(path)), ...extra]
+  }, [listedFiles, parsed, diff.data])
 
   const shown = useMemo(
     () =>
@@ -145,7 +152,11 @@ export function PullRequestFiles({ pr, detail }: Props) {
       new Map(
         [...threads].map(([path, list]) => [
           path,
-          list.reduce((sum, thread) => sum + thread.comments.length, 0),
+          list.reduce(
+            (sum, thread) =>
+              sum + (thread.commentCount ?? thread.comments.length),
+            0
+          ),
         ])
       ),
     [threads]
@@ -272,6 +283,9 @@ export function PullRequestFiles({ pr, detail }: Props) {
               {files.length || pr.changedFiles}
             </span>{" "}
             {(files.length || pr.changedFiles) === 1 ? "file" : "files"}
+            {diff.data !== undefined && files.length < pr.changedFiles
+              ? ` shown of ${pr.changedFiles}`
+              : null}
             <span className="ml-2 font-mono text-xs tabular-nums">
               <span className="text-success">+{pr.additions}</span>{" "}
               <span className="text-destructive">−{pr.deletions}</span>
@@ -387,7 +401,10 @@ export function PullRequestFiles({ pr, detail }: Props) {
                 ref={viewer}
                 renderAnnotation={(...[annotation]) =>
                   annotation.metadata ? (
-                    <ReviewThreadCard thread={annotation.metadata} />
+                    <ReviewThreadCard
+                      thread={annotation.metadata}
+                      url={pr.url}
+                    />
                   ) : null
                 }
               />

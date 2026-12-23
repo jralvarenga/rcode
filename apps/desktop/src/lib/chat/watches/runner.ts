@@ -173,6 +173,7 @@ async function adopt(chatId: string, turn: ChatTurn): Promise<void> {
         kind: "invalid",
         subject: "Watch",
         title: "Couldn't start a watch",
+        at: Date.now(),
       },
       `[Watch update] I couldn't start a watch: ${broken.join(" ")} Fix the rcode-watch block and send it again.`
     )
@@ -243,9 +244,11 @@ async function look(chatId: string, watchId: string): Promise<void> {
     if (finding) report(chatId, { ...current, snapshot }, finding)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    const errors = watch.errors + 1
+    const current = getChat(chatId)?.watches?.find(({ id }) => id === watchId)
+    if (current?.status !== "watching") return
+    const errors = current.errors + 1
     if (errors >= MAX_ERRORS) {
-      giveUp(chatId, { ...watch, error: message }, "failed")
+      giveUp(chatId, { ...current, error: message }, "failed")
     } else {
       changeWatch(chatId, watchId, (watch) => ({
         ...watch,
@@ -311,6 +314,7 @@ function report(chatId: string, watch: Watch, finding: Finding): void {
       kind: spec.kind,
       subject: describeSubject(spec),
       title: finding.title,
+      at: now,
     },
     toMessage(
       spec,
@@ -338,7 +342,13 @@ function giveUp(chatId: string, watch: Watch, why: "expired" | "failed"): void {
   )
   send(
     chatId,
-    { id: watch.id, kind: spec.kind, subject: describeSubject(spec), title },
+    {
+      id: watch.id,
+      kind: spec.kind,
+      subject: describeSubject(spec),
+      title,
+      at: now,
+    },
     text
   )
 }

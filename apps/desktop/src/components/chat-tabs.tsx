@@ -22,6 +22,7 @@ import {
 import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
+import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import {
   type PullRequestState,
@@ -284,14 +285,15 @@ function TabIcon({ chat }: { chat: ListedChat | undefined }) {
 function usePullRequestTab(
   id: string
 ): { title: string; state?: PullRequestState } | undefined {
+  const account = useGithubAccountKey()
   const isPullRequest = isPullRequestTab(id)
   const { data } = useQuery({
-    ...pullRequestOptions(undefined, id),
-    enabled: isPullRequest && isTauri(),
+    ...pullRequestOptions(undefined, id, account),
+    enabled: isPullRequest && isTauri() && Boolean(account),
   })
   if (!isPullRequest) return undefined
   // The list knows it before GitHub answers.
-  const known = data ?? findListed(id)
+  const known = data ?? findListed(id, account)
   if (known) return known
   const address = readPullRequestUrl(id)
   return {

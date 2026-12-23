@@ -65,8 +65,14 @@ export function PullRequestOverview({
           <PullRequestSection
             actions={
               <Button
-                onClick={() => {
-                  void navigator.clipboard.writeText(pr.url)
+                onClick={async () => {
+                  if (
+                    !(await navigator.clipboard?.writeText(pr.url).then(
+                      () => true,
+                      () => false
+                    ))
+                  )
+                    return
                   setCopied(true)
                   window.setTimeout(() => setCopied(false), 1200)
                 }}
@@ -227,8 +233,14 @@ function Header({ pr }: { pr: PullRequestPreview }) {
           <button
             aria-label={`Copy branch ${pr.headRef}`}
             className="group/branch flex min-w-0 items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 font-mono text-xs outline-none hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50"
-            onClick={() => {
-              void navigator.clipboard.writeText(pr.headRef)
+            onClick={async () => {
+              if (
+                !(await navigator.clipboard?.writeText(pr.headRef).then(
+                  () => true,
+                  () => false
+                ))
+              )
+                return
               setCopied(true)
               window.setTimeout(() => setCopied(false), 1200)
             }}

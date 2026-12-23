@@ -39,6 +39,7 @@ export function useStartPrompt(): StartPrompt {
   const start = useCallback(
     ({ text, folder, chatId = crypto.randomUUID() }: NewPrompt) => {
       if (!model) return undefined
+      usePreferences.getState().rememberModel(model, effort)
       sendPrompt(chatId, folder, {
         id: crypto.randomUUID(),
         text,

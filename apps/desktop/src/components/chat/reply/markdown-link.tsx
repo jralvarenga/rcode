@@ -4,11 +4,12 @@ import {
   HoverCardTrigger,
 } from "@repo/ui/components/hover-card"
 import { useMutation } from "@tanstack/react-query"
-import type { ComponentProps, MouseEvent } from "react"
+import { type ComponentProps, type MouseEvent, useContext } from "react"
 import type { ExtraProps } from "streamdown"
 
 import { FileLink } from "@/components/chat/reply/file-link"
 import { WebLinkIcon } from "@/components/chat/reply/web-link-icon"
+import { MarkdownBaseUrlContext } from "@/contexts/chat/markdown-base-url-context"
 import { WithoutWorkspace } from "@/contexts/chat/workspace-context"
 import { type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
 import { parseFileLink } from "@/lib/chat/sources"
@@ -18,10 +19,12 @@ import { openExternal } from "@/lib/external"
 interface Props extends ComponentProps<"a">, ExtraProps {}
 
 /** Opens web links in the browser and turns links to files into references. */
-export function MarkdownLink({ node, href, children }: Props) {
+export function MarkdownLink({ node, href: source, children }: Props) {
   const opening = useMutation({ mutationFn: openExternal })
 
-  const file = href && parseFileLink(href)
+  const base = useContext(MarkdownBaseUrlContext)
+  const href = base && source ? resolveDocumentLink(source, base) : source
+  const file = !base && href && parseFileLink(href)
   if (file) return <FileLink line={file.line} path={file.path} />
   if (!href || !/^(?:https?|mailto):/i.test(href)) {
     return <span className="font-medium">{children}</span>
@@ -83,4 +86,20 @@ export function MarkdownLink({ node, href, children }: Props) {
       )}
     </>
   )
+}
+
+/** Resolves document links without treating GitHub text as a local file path. */
+function resolveDocumentLink(href: string, base: string): string | undefined {
+  if (/^(?:https?|mailto):/i.test(href)) return href
+  if (
+    /^[a-z][a-z0-9+.-]*:/i.test(href) ||
+    href.startsWith("//") ||
+    href.includes("\\")
+  )
+    return undefined
+  try {
+    return new URL(href, base).href
+  } catch {
+    return undefined
+  }
 }

@@ -86,6 +86,7 @@ type Connection = {
   nativeId?: string
   /** Whether the agent knows what was said before. */
   informed: boolean
+  watchInstructions?: boolean
   /** Whether it must be replaced before the next message. */
   isStale?: boolean
   /** Whether its edits were taken back, which it hasn't been told. */
@@ -199,12 +200,18 @@ function forgetAgent(chatId: string): void {
 
 /** Keeps which conversation to go on with after a restart. */
 function rememberAgent(chatId: string, connection: Connection): void {
-  const { agent, nativeId: id, informed, hasUndone } = connection
+  const {
+    agent,
+    nativeId: id,
+    informed,
+    hasUndone,
+    watchInstructions,
+  } = connection
   // One that hasn't read the chat has nothing to go on with.
   if (!informed) return
   update(chatId, (chat) => ({
     ...chat,
-    thread: id ? { agent, id, hasUndone } : undefined,
+    thread: id ? { agent, id, hasUndone, watchInstructions } : undefined,
   }))
 }
 
@@ -266,6 +273,7 @@ function connect(
     otherFolders: others,
     nativeId: known?.id,
     informed: Boolean(known),
+    watchInstructions: known?.watchInstructions,
     hasUndone: known?.hasUndone,
     opened: before.then(() =>
       openSession({
@@ -498,6 +506,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   }
   // An agent that goes on with its own conversation was told already.
   if (!informed) notes.push(newAgentNote)
+  else if (!connection.watchInstructions) notes.push(watchNote)
   if (description && !connection.knowsProject) {
     notes.push(
       `[This project is described in ${description}. Read it for context before you start.]`
@@ -512,6 +521,10 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     names,
     toSettings(prompt)
   )
+  if (connections.get(chatId) === connection) {
+    connection.watchInstructions = true
+    rememberAgent(chatId, connection)
+  }
 }
 
 /** Tells a new agent how a video it made shows in the chat. */

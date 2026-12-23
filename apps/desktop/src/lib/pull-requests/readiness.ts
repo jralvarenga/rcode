@@ -142,7 +142,11 @@ function botCheck(person: Person, checks: PullRequestCheck[]) {
 export function findLinearIssues(
   pr: PullRequestDetail
 ): { key: string; url: string }[] {
-  const text = [pr.body, ...pr.timeline.map(({ body }) => body)].join("\n")
+  const text = [
+    pr.body,
+    ...pr.timeline.map(({ body }) => body),
+    ...pr.threads.flatMap(({ comments }) => comments.map(({ body }) => body)),
+  ].join("\n")
   const found = new Map<string, string>()
   for (const [url, key] of text.matchAll(
     /https:\/\/linear\.app\/[\w-]+\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)/g

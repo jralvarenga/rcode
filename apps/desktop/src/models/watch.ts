@@ -25,7 +25,7 @@ export const watchSpecSchema = z.discriminatedUnion("kind", [
     ...common,
     kind: z.literal("pullRequest"),
     pr: z.union([
-      z.number().int().positive(),
+      z.number().int().positive().max(999_999_999),
       z
         .string()
         .trim()
@@ -61,12 +61,12 @@ export const watchSpecSchema = z.discriminatedUnion("kind", [
   z.object({
     ...common,
     kind: z.literal("process"),
-    pid: z.number().int().min(2),
+    pid: z.number().int().min(2).max(2_147_483_647),
   }),
   z.object({
     ...common,
     kind: z.literal("url"),
-    url: z.string().regex(/^https?:\/\/\S+$/, "Use an http or https address"),
+    url: z.url({ protocol: /^https?$/, hostname: /.+/ }),
     status: z.number().int().min(100).max(599).optional(),
     every: z.number().min(5).max(3600).default(10),
   }),
@@ -141,6 +141,7 @@ export const watchSnapshotSchema = z.discriminatedUnion("kind", [
     size: z.number(),
     modified: z.number(),
     matches: z.number(),
+    lastMatchEnd: z.number().nullable().optional(),
     line: z.string().nullable(),
   }),
   z.object({ kind: z.literal("process"), running: z.boolean() }),
@@ -235,6 +236,7 @@ export type WatchOrigin = {
   subject: string
   /** What happened, such as "All 6 checks passed". */
   title: string
+  at?: number
 }
 
 export const watchOriginSchema = z.object({
@@ -251,4 +253,5 @@ export const watchOriginSchema = z.object({
   ]),
   subject: z.string(),
   title: z.string(),
+  at: z.number().optional(),
 }) satisfies z.ZodType<WatchOrigin>

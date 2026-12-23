@@ -13,7 +13,10 @@ interface Props {
 export function PersonAvatar({ person, size = "sm", className }: Props) {
   return (
     <Avatar
-      className={cn(size === "sm" && "size-5", className)}
+      className={cn(
+        size === "sm" && !className && "data-[size=sm]:size-5",
+        className
+      )}
       size={size === "sm" ? "sm" : "default"}
     >
       {person?.avatarUrl ? (

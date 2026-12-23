@@ -6,23 +6,26 @@ use super::{Check, Note, Snapshot, dedupe, run_cli, text};
 use serde_json::Value;
 use std::path::Path;
 
-const CHECK_FIELDS: &str = "contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }";
+const CHECK_FIELDS: &str = "contexts(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { __typename ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }";
 
+const REVIEW_FIELDS: &str = "id author { login } state body submittedAt lastEditedAt";
+const THREAD_FIELDS: &str = "id path line originalLine";
+const PAGE_BACK: &str = "pageInfo { hasPreviousPage startCursor }";
 const COMMENT_FIELDS: &str = "id author { login } body createdAt lastEditedAt";
 
 fn pull_request_query() -> String {
     format!(
-        "query($owner: String!, $name: String!, $number: Int!) {{ repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ number title url state isDraft headRefOid reviewDecision mergeable \
+        "query($owner: String!, $name: String!, $number: Int!, $cursor: String) {{ repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ id number title url state isDraft headRefOid reviewDecision mergeable \
          commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ {CHECK_FIELDS} }} }} }} }} \
-         reviews(last: 50) {{ nodes {{ id author {{ login }} state body submittedAt lastEditedAt }} }} \
-         comments(last: 100) {{ nodes {{ {COMMENT_FIELDS} }} }} \
-         reviewThreads(last: 100) {{ nodes {{ path line originalLine comments(last: 20) {{ nodes {{ {COMMENT_FIELDS} }} }} }} }} }} }} }}"
+         reviews(last: 50) {{ {PAGE_BACK} nodes {{ {REVIEW_FIELDS} }} }} \
+         comments(last: 100) {{ {PAGE_BACK} nodes {{ {COMMENT_FIELDS} }} }} \
+         reviewThreads(last: 100) {{ {PAGE_BACK} nodes {{ {THREAD_FIELDS} comments(last: 20) {{ {PAGE_BACK} nodes {{ {COMMENT_FIELDS} }} }} }} }} }} }} }}"
     )
 }
 
 fn checks_query() -> String {
     format!(
-        "query($owner: String!, $name: String!, $ref: String!) {{ repository(owner: $owner, name: $name) {{ object(expression: $ref) {{ ... on Commit {{ oid statusCheckRollup {{ {CHECK_FIELDS} }} }} }} }} }}"
+        "query($owner: String!, $name: String!, $ref: String!, $cursor: String) {{ repository(owner: $owner, name: $name) {{ object(expression: $ref) {{ ... on Commit {{ oid statusCheckRollup {{ {CHECK_FIELDS} }} }} }} }} }}"
     )
 }
 
@@ -61,13 +64,122 @@ pub fn pull_request(
         ]);
         pr.to_owned()
     };
+    let repository_args = args.len();
     args.extend([
         "-F".into(),
         format!("number={number}"),
         "-f".into(),
         format!("query={}", pull_request_query()),
     ]);
-    parse_pull_request(&run_cli("gh", "GitHub", folder, &args)?)
+    let json = run_cli("gh", "GitHub", folder, &args)?;
+    let mut answer = read_answer(&json)?;
+    let pr = &mut answer["data"]["repository"]["pullRequest"];
+    if pr.is_null() {
+        return Err("GitHub doesn't know that pull request.".into());
+    }
+    let mut node_args = vec!["api".into(), "graphql".into()];
+    if let Some(hostname) = &repository.hostname {
+        node_args.extend(["--hostname".into(), hostname.clone()]);
+    }
+    read_older_notes(pr, &node_args, folder)?;
+    let initial = &pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+    let mut snapshot = read_pull_request(pr)?;
+    if let Snapshot::PullRequest { checks, head, .. } = &mut snapshot {
+        // Bind subsequent pages to the commit we just read, even if the PR is pushed.
+        args.truncate(repository_args);
+        *checks = complete_checks(initial, args, head, folder)?;
+    }
+    Ok(snapshot)
+}
+
+/// Keeps older reviews and comments observable when a bot edits one in place.
+fn read_older_notes(pr: &mut Value, args: &[String], folder: Option<&Path>) -> Result<(), String> {
+    let id = text(&pr["id"]).to_owned();
+    for (name, fields) in [
+        ("reviews", REVIEW_FIELDS.to_owned()),
+        ("comments", COMMENT_FIELDS.to_owned()),
+        (
+            "reviewThreads",
+            format!(
+                "{THREAD_FIELDS} comments(last: 20) {{ {PAGE_BACK} nodes {{ {COMMENT_FIELDS} }} }}"
+            ),
+        ),
+    ] {
+        read_older_pages(
+            &mut pr[name],
+            &id,
+            "PullRequest",
+            name,
+            &fields,
+            args,
+            folder,
+        )?;
+    }
+    if let Some(threads) = pr["reviewThreads"]["nodes"].as_array_mut() {
+        for thread in threads {
+            let id = text(&thread["id"]).to_owned();
+            read_older_pages(
+                &mut thread["comments"],
+                &id,
+                "PullRequestReviewThread",
+                "comments",
+                COMMENT_FIELDS,
+                args,
+                folder,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn read_older_pages(
+    connection: &mut Value,
+    node: &str,
+    node_type: &str,
+    name: &str,
+    fields: &str,
+    args: &[String],
+    folder: Option<&Path>,
+) -> Result<(), String> {
+    if connection["pageInfo"]["hasPreviousPage"] != true {
+        return Ok(());
+    }
+    let query = format!(
+        "query($id: ID!, $cursor: String!) {{ node(id: $id) {{ ... on {node_type} {{ {name}(last: 100, before: $cursor) {{ {PAGE_BACK} nodes {{ {fields} }} }} }} }} }}"
+    );
+    let mut args = args.to_vec();
+    args.extend([
+        "-f".into(),
+        format!("id={node}"),
+        "-f".into(),
+        format!("query={query}"),
+    ]);
+    let mut current = connection["pageInfo"].clone();
+    let mut older = Vec::new();
+    while current["hasPreviousPage"] == true {
+        let cursor = current["startCursor"]
+            .as_str()
+            .ok_or("GitHub omitted a review cursor.")?;
+        let mut page_args = args.clone();
+        page_args.extend(["-f".into(), format!("cursor={cursor}")]);
+        let answer = read_answer(&run_cli("gh", "GitHub", folder, &page_args)?)?;
+        let page = &answer["data"]["node"][name];
+        let rows = page["nodes"]
+            .as_array()
+            .ok_or("GitHub omitted a review page.")?;
+        if page["pageInfo"]["startCursor"] == cursor {
+            return Err("GitHub returned the same review page twice.".into());
+        }
+        older.push(rows.clone());
+        current = page["pageInfo"].clone();
+    }
+    let recent = connection["nodes"]
+        .as_array_mut()
+        .ok_or("GitHub omitted the first review page.")?;
+    let mut all: Vec<_> = older.into_iter().rev().flatten().collect();
+    all.append(recent);
+    *recent = all;
+    Ok(())
 }
 
 /// The owner, name and number in `https://host/owner/name/pull/17`.
@@ -97,9 +209,13 @@ fn read_answer(json: &str) -> Result<Value, String> {
     Ok(answer)
 }
 
+#[cfg(test)]
 fn parse_pull_request(json: &str) -> Result<Snapshot, String> {
     let answer = read_answer(json)?;
-    let pr = &answer["data"]["repository"]["pullRequest"];
+    read_pull_request(&answer["data"]["repository"]["pullRequest"])
+}
+
+fn read_pull_request(pr: &Value) -> Result<Snapshot, String> {
     if pr.is_null() {
         return Err("GitHub doesn't know that pull request.".into());
     }
@@ -117,7 +233,10 @@ fn parse_pull_request(json: &str) -> Result<Snapshot, String> {
     let reviews = nodes(&pr["reviews"])
         .iter()
         // A pending review is a draft only its author sees.
-        .filter(|review| review["state"] != "PENDING")
+        .filter(|review| {
+            review["state"] != "PENDING"
+                && !(review["state"] == "COMMENTED" && text(&review["body"]).trim().is_empty())
+        })
         .map(|review| {
             let state = text(&review["state"]).to_lowercase();
             note(review, state, text(&review["submittedAt"]))
@@ -163,20 +282,62 @@ fn parse_pull_request(json: &str) -> Result<Snapshot, String> {
 }
 
 pub fn checks(reference: &str, folder: &Path) -> Result<Snapshot, String> {
-    let args = [
+    let repository = vec![
         "api".to_owned(),
         "graphql".into(),
-        "-f".into(),
-        format!("query={}", checks_query()),
         "-F".into(),
         "owner={owner}".into(),
         "-F".into(),
         "name={repo}".into(),
-        // `-f` takes the value as it is, so a name can't mean anything else.
+    ];
+    let args = checks_args(repository.clone(), reference);
+    let json = run_cli("gh", "GitHub", Some(folder), &args)?;
+    let answer = read_answer(&json)?;
+    let initial = &answer["data"]["repository"]["object"]["statusCheckRollup"]["contexts"];
+    let mut snapshot = parse_checks(&json)?;
+    if let Snapshot::Checks { sha, checks, .. } = &mut snapshot {
+        *checks = complete_checks(initial, repository, sha, Some(folder))?;
+    }
+    Ok(snapshot)
+}
+
+fn checks_args(mut repository: Vec<String>, reference: &str) -> Vec<String> {
+    repository.extend([
+        "-f".into(),
+        format!("query={}", checks_query()),
         "-f".into(),
         format!("ref={reference}"),
-    ];
-    parse_checks(&run_cli("gh", "GitHub", Some(folder), &args)?)
+    ]);
+    repository
+}
+
+fn complete_checks(
+    initial: &Value,
+    repository: Vec<String>,
+    sha: &str,
+    folder: Option<&Path>,
+) -> Result<Vec<Check>, String> {
+    let mut nodes = initial["nodes"].as_array().cloned().unwrap_or_default();
+    let mut page_info = initial["pageInfo"].clone();
+    let args = checks_args(repository, sha);
+    while page_info["hasNextPage"] == true {
+        let cursor = page_info["endCursor"]
+            .as_str()
+            .ok_or("GitHub omitted a check cursor.")?;
+        let mut page_args = args.clone();
+        page_args.extend(["-f".into(), format!("cursor={cursor}")]);
+        let answer = read_answer(&run_cli("gh", "GitHub", folder, &page_args)?)?;
+        let page = &answer["data"]["repository"]["object"]["statusCheckRollup"]["contexts"];
+        let more = page["nodes"]
+            .as_array()
+            .ok_or("GitHub omitted a check page.")?;
+        if page["pageInfo"]["endCursor"] == cursor {
+            return Err("GitHub returned the same check page twice.".into());
+        }
+        nodes.extend(more.iter().cloned());
+        page_info = page["pageInfo"].clone();
+    }
+    Ok(read_check_nodes(&Value::Array(nodes)))
 }
 
 fn parse_checks(json: &str) -> Result<Snapshot, String> {

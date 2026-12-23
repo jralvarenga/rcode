@@ -438,7 +438,7 @@ fn write_turns(step: &Transaction, chat: &ChatChange) -> rusqlite::Result<()> {
 fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6,
-            is_watching = ?7
+            pull_requests = ?7, is_watching = ?8
         WHERE id = ?1",
         params![
             chat.id,
@@ -447,6 +447,7 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             chat.archived_at,
             chat.is_unread,
             chat.branch,
+            chat.pull_requests,
             chat.is_watching
         ],
     )
@@ -567,6 +568,24 @@ mod tests {
             .query_row("SELECT count(*) FROM turns", [], |row| row.get(0))
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn saves_links_and_unlinks_without_opening_the_chat() {
+        let mut db = memory();
+        let mut chat = change(&[(0, "one")], 1);
+        let links = chat.summary.pull_requests.take();
+        write_chat(&mut db, &chat).unwrap();
+        chat.summary.pull_requests = links;
+        update_summary(&db, &chat.summary).unwrap();
+        assert_eq!(
+            list(&db).unwrap().chats.as_slice(),
+            std::slice::from_ref(&chat.summary)
+        );
+        chat.summary.pull_requests = None;
+        update_summary(&db, &chat.summary).unwrap();
+        assert_eq!(list(&db).unwrap().chats, [chat.summary]);
+        assert_eq!(turns(&db), ["one"]);
     }
 
     #[test]

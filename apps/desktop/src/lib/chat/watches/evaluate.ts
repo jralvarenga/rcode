@@ -77,10 +77,15 @@ function pullRequest(
     isComplete(before.checks)
   if (!isOver && !wasDone) {
     const checks = checksDone(now.checks, "")
-    if (checks) found.push(checks)
+    if (checks) found.push({ ...checks, isFinal: false })
   }
   if (before) {
-    for (const review of added(before.reviews, now.reviews)) {
+    const priorReviews = new Map(
+      before.reviews.map((note) => [key(note), note])
+    )
+    for (const review of now.reviews.filter(
+      (note) => priorReviews.get(key(note))?.state !== note.state
+    )) {
       found.push({
         title: `${review.author} ${reviewVerb(review.state)}`,
         details: review.body ? [quote(review.body)] : [],
@@ -261,7 +266,10 @@ function file(
   if (text) {
     // A file that was emptied or replaced starts counting again.
     const seen = before?.exists && now.size >= before.size ? before.matches : 0
-    if (!before || now.matches <= seen) return undefined
+    if (!before) return undefined
+    const appendedMatch =
+      now.lastMatchEnd != null && now.lastMatchEnd > before.size
+    if (!appendedMatch && now.matches <= seen) return undefined
     return {
       title: `“${shorten(text, 40)}” appeared`,
       details: now.line ? [fence(now.line)] : [],

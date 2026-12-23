@@ -13,6 +13,8 @@ interface Props {
   /** Actions at the far end of the title row. */
   actions?: React.ReactNode
   isDefaultOpen?: boolean
+  isOpen?: boolean
+  onOpenChange?: (open: boolean) => void
   /** Off for content with sticky parts, which a clipped box would hold. */
   isClipped?: boolean
   children: React.ReactNode
@@ -25,12 +27,17 @@ export function PullRequestSection({
   actions,
   isDefaultOpen = true,
   isClipped = true,
+  isOpen,
+  onOpenChange,
   children,
 }: Props) {
   return (
     <Collapsible
+      aria-label={title}
       className="flex flex-col"
       defaultOpen={isDefaultOpen}
+      open={isOpen}
+      onOpenChange={onOpenChange}
       render={<section />}
     >
       <div className="flex min-h-8 items-center gap-2">

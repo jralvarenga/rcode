@@ -28,13 +28,13 @@ export function CheckStrip({ checks, className }: Props) {
   return (
     <div
       aria-label={summarizeChecks(checks)}
-      className={cn("flex h-1 gap-0.5", className)}
+      className={cn("flex h-1 min-w-0 overflow-hidden", className)}
       role="img"
     >
       {sortChecks(checks).map((check) => (
         <span
           className={cn(
-            "min-w-0.5 flex-1 rounded-full transition-colors duration-250",
+            "min-w-0 flex-1 rounded-full border-r border-background transition-colors duration-250",
             tones[check.status]
           )}
           key={check.name}
