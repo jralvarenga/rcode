@@ -154,8 +154,7 @@ async function read(chatId: string): Promise<void> {
 function closeOpenTurn(chat: Conversation): Conversation {
   const turn = chat.turns.at(-1)
   // Subagents that went on after their reply ended with the app too.
-  if (turn?.status !== "running")
-    return settleSubagents(chat, chat.updatedAt.getTime())
+  if (turn?.status !== "running") return settleSubagents(chat, Date.now())
   const lastSeen = Math.max(
     turn.startedAt,
     ...turn.parts.map(({ startedAt, endedAt }) => endedAt ?? startedAt)

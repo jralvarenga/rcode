@@ -185,10 +185,19 @@ export function endTurn(
   const turn = chat.turns.at(-1)
   if (turn?.status !== "running") return chat
   const isDone = status === "completed"
+  // A subagent in the background goes on after the reply, with its calls
+  // and the subagents it started. A call comes after the one it's part of.
+  const working = new Set<string>()
+  for (const part of isDone ? turn.parts : []) {
+    if (part.type !== "tool" || !isRunning(part)) continue
+    const parent = part.tool.parentId
+    if (isSubagentCall(part) || (parent && working.has(parent))) {
+      working.add(part.id)
+    }
+  }
   const parts = settle(turn.parts, now).map((part): ReplyPart => {
     if (part.type !== "tool" || part.tool.status !== "running") return part
-    // A subagent in the background goes on after the reply.
-    if (isDone && isSubagentCall(part)) return part
+    if (working.has(part.id)) return part
     const tool = {
       ...part.tool,
       status: isDone ? ("done" as const) : ("failed" as const),
@@ -206,16 +215,18 @@ export function endTurn(
   return isDone ? next : settleSubagents(next, now)
 }
 
+function isRunning(part: ReplyPart): boolean {
+  return part.type === "tool" && part.tool.status === "running"
+}
+
 /**
  * Ends the subagents still working after their reply, when their session is
  * gone: they won't report anymore.
  */
 export function settleSubagents(chat: Conversation, now: number): Conversation {
-  const isWorking = (part: ReplyPart) =>
-    part.type === "tool" && part.tool.status === "running"
-  if (!chat.turns.some(({ parts }) => parts.some(isWorking))) return chat
+  if (!chat.turns.some(({ parts }) => parts.some(isRunning))) return chat
   const turns = chat.turns.map((turn) => {
-    if (turn.status === "running" || !turn.parts.some(isWorking)) return turn
+    if (turn.status === "running" || !turn.parts.some(isRunning)) return turn
     const parts = turn.parts.map((part): ReplyPart => {
       if (part.type !== "tool" || part.tool.status !== "running") return part
       return { ...part, tool: { ...part.tool, status: "failed" }, endedAt: now }

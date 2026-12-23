@@ -94,7 +94,10 @@ export function waitBlock(
   blocks: readonly ReplyBlock[],
   startedAt: number
 ): ReplyBlock {
-  const gap = parts.indexOf(blocks.at(-1) as ReplyPart) + 1
+  const last = blocks.at(-1)
+  // A group of parts, like a branch of subagents, ends with its last one.
+  const lastPart = last && "parts" in last ? last.parts.at(-1) : last
+  const gap = parts.indexOf(lastPart as ReplyPart) + 1
   return { type: "activity", id: `gap-${gap}`, startedAt, parts: [] }
 }
 

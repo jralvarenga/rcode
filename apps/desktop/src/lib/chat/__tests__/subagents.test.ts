@@ -125,6 +125,12 @@ describe("subagents", () => {
     expect(runningSubagents(ended).map(({ id }) => id)).toEqual(["a"])
     const step = ended.turns[0]?.parts.find(({ id }) => id === "ls")
     expect(step).toMatchObject({ tool: { status: "done" } })
+    const child = applyEvents(
+      started,
+      parseEvents([tool("c0", { parentId: "a" }), completed]),
+      2
+    ).turns[0]?.parts.find(({ id }) => id === "c0")
+    expect(child).toMatchObject({ tool: { status: "running" } })
 
     const later = applyEvents(
       ended,
