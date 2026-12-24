@@ -5,6 +5,7 @@
 ## General
 
 - 2026-12-24 · feature · **Merge pull requests into features in the knowledge graph** · [\#23](https://github.com/jralvarenga/rcode/pull/23) · merged
+- 2026-12-24 · feature · **Warn when the disk is almost full, and free space from Settings → Storage** · [\#24](https://github.com/jralvarenga/rcode/pull/24) · merged
 - 2026-12-23 · feature · **Project knowledge: a summarized record of every change** · [\#21](https://github.com/jralvarenga/rcode/pull/21) · merged
 - 2026-12-23 · feature · **Suggest the next message after a reply** · [\#22](https://github.com/jralvarenga/rcode/pull/22) · merged
 - 2026-12-23 · feature · **Add workspace details to chats** · [\#20](https://github.com/jralvarenga/rcode/pull/20) · merged
