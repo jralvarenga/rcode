@@ -11,7 +11,7 @@ from test_publish_knowledge import init_repository
 
 
 class ContextMapTest(unittest.TestCase):
-    def test_change_areas_and_pull_requests_form_a_graph_without_code_nodes(self):
+    def test_a_change_and_its_pull_request_are_one_feature_without_code_nodes(self):
         with TemporaryDirectory() as temporary:
             base = Path(temporary)
             data = base / "data"
@@ -79,7 +79,10 @@ class ContextMapTest(unittest.TestCase):
             self.assertEqual(context_map.run(data), 0)
             output = data / "context"
             project, other = json.loads((output / "index.json").read_text())
-            self.assertEqual((project["changes"], project["pullRequests"]), (1, 1))
+            self.assertEqual(
+                (project["features"], project["changes"], project["pullRequests"]),
+                (1, 1, 1),
+            )
             self.assertEqual((other["changes"], other["pullRequests"]), (1, 0))
             self.assertEqual(
                 other["pendingSummaries"], [{"chatId": "other", "turnId": "turn"}]
@@ -87,21 +90,17 @@ class ContextMapTest(unittest.TestCase):
             self.assertEqual(project["pendingSummaries"], [])
             graph = json.loads((output / project["id"] / "graph.json").read_text())
             self.assertEqual(
-                {node["kind"] for node in graph["nodes"]}, {"feature", "pull_request"}
+                [(node["kind"], node["label"]) for node in graph["nodes"]],
+                [("feature", "Add export")],
             )
             self.assertEqual(
                 {node["community_name"] for node in graph["nodes"]}, {"Exports"}
             )
             self.assertNotIn("module.py", json.dumps(graph))
-            nodes = {node["id"] for node in graph["nodes"]}
-            self.assertTrue(
-                all(
-                    edge["source"] in nodes and edge["target"] in nodes
-                    for edge in graph["links"]
-                )
-            )
-            relations = {link["relation"] for link in graph["links"]}
-            self.assertEqual(relations, {"pull_request"})
+            self.assertEqual(graph["links"], [])
+            note = (output / project["id"] / "notes").glob("*.md").__next__().read_text()
+            self.assertIn("[\\#8](" + url + ") · merged", note)
+            self.assertIn("Added a command", note)
             self.assertNotIn(
                 "short-private-value",
                 "".join(
@@ -119,6 +118,75 @@ class ContextMapTest(unittest.TestCase):
             self.assertTrue(
                 any("Added a command" in note.read_text() for note in remaining)
             )
+
+    def test_a_chats_turns_and_repository_pull_requests_are_features(self):
+        with TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            folder = base / "repo"
+            folder.mkdir()
+            init_repository(folder)("commit", "--allow-empty", "-qm", "Initial")
+            started = {"status": "completed", "prompt": {"text": "Private"}}
+            described = {
+                "kind": "fix",
+                "area": "Chat",
+                "title": "Fix the composer",
+                "summary": "The composer keeps its text after a restart.",
+            }
+            turns = {
+                "first": [
+                    {**started, "id": "a", "startedAt": 1, "changes": [{"path": "a.py"}]},
+                    {**started, "id": "b", "startedAt": 2, "changes": [{"path": "a.py"}]},
+                    {**started, "id": "c", "startedAt": 3, "record": described},
+                ],
+                "second": [
+                    {**started, "id": "d", "startedAt": 4, "changes": [{"path": "a.py"}]}
+                ],
+            }
+            chats = [
+                {"id": "first", "folder": str(folder), "pull_requests": "[]"},
+                {
+                    "id": "second",
+                    "folder": str(folder),
+                    "pull_requests": "[]",
+                    "title": "Tidy the sidebar",
+                },
+            ]
+            shipped = "https://github.com/acme/repo/pull/3"
+            result = context_map.write_map(
+                base,
+                "project",
+                {"name": "Project", "folders": (str(folder),)},
+                chats,
+                turns,
+                {shipped: {"title": "Add tabs", "state": "merged"}},
+                {str(folder): {"acme/repo"}},
+            )
+
+            self.assertEqual((result["features"], result["changes"]), (3, 4))
+            graph = json.loads((base / "project" / "graph.json").read_text())
+            labels = {node["label"]: node for node in graph["nodes"]}
+            self.assertEqual(
+                set(labels), {"Fix the composer", "Tidy the sidebar", "Add tabs"}
+            )
+            self.assertEqual(labels["Fix the composer"]["community_name"], "Chat")
+            self.assertEqual(
+                [(link["source"], link["target"]) for link in graph["links"]],
+                [(labels["Tidy the sidebar"]["id"], labels["Fix the composer"]["id"])],
+            )
+            note = (
+                base / "project" / "notes" / f"{labels['Fix the composer']['id']}.md"
+            ).read_text()
+            self.assertEqual(note.count("`a.py`"), 1)
+            self.assertIn("2 more requests waiting for a summary", note)
+
+            knowledge = folder / ".knowledge" / "rcode"
+            self.assertFalse((knowledge / "pull-requests").exists())
+            index = (knowledge / "INDEX.md").read_text()
+            # Chat titles stay private.
+            self.assertNotIn("Tidy the sidebar", index)
+            self.assertIn("feature · **Add tabs** · [\\#3](" + shipped, index)
+            self.assertIn("fix · **Fix the composer**", index)
+            self.assertEqual(index.count("](changes/"), 4)
 
     def test_description_keeps_prose_and_checks_filenames_only_in_labels(self):
         record = {

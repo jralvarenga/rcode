@@ -35,6 +35,7 @@ const contextIndex = z.object({
       id: z.string(),
       name: z.string(),
       folders: z.array(z.string()),
+      features: z.number().optional(),
       changes: z.number().optional(),
       pendingSummaries: z.array(summaryRefSchema).optional(),
       pullRequests: z.number().optional(),
@@ -101,7 +102,7 @@ function DocsPage() {
   const empty = !desktop
     ? "Knowledge graphs are available in the desktop app."
     : isLoading
-      ? "Your changes and pull requests are joined into one map."
+      ? "Each feature joins its changes and pull requests."
       : (map?.error ??
         graph.error?.message ??
         (map
@@ -114,6 +115,7 @@ function DocsPage() {
     map &&
     !map.error &&
     ([
+      [map.features ?? 0, "features"],
       [map.changes ?? 0, "changes"],
       [map.pullRequests ?? 0, "pull requests"],
     ] as const)

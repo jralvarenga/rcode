@@ -10,7 +10,6 @@ import {
   ArrowLeft,
   Bug,
   FileText,
-  GitPullRequest,
   Pencil,
   Search,
   Sparkles,
@@ -312,7 +311,6 @@ const kindIcons = {
   docs: FileText,
   chore: Wrench,
   decision: FileText,
-  pull_request: GitPullRequest,
 } satisfies Record<GraphNode["kind"], typeof FileText>
 
 function KindIcon({ kind }: { kind: GraphNode["kind"] }) {
