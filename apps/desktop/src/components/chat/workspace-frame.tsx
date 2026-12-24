@@ -14,12 +14,7 @@ import {
 } from "@repo/ui/components/sheet"
 import { useMatch, useParams } from "@tanstack/react-router"
 import { ArrowLeft, List, RotateCw, X } from "lucide-react"
-import {
-  AnimatePresence,
-  LayoutGroup,
-  motion,
-  useReducedMotion,
-} from "motion/react"
+import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import {
   lazy,
   type ReactNode,
@@ -46,6 +41,24 @@ const loading = (
 )
 type View = "details" | "changes"
 type Selection = View | "closed"
+
+/** The docked details card's width, and the gap it keeps from the edges. */
+const DETAILS_WIDTH = 320
+const DETAILS_GAP = 8
+/** The share of the workspace the docked changes take. */
+const DIFF_SHARE = 0.46
+
+/**
+ * How a docked panel comes and goes, like the sidebar: the space it takes
+ * opens over 300ms `ease-panel` while the panel slides in from the edge and
+ * fades in, so the chat beside it gives way in step. The space is a spacer
+ * whose width animates, and the panel keeps its own width inside it, so its
+ * content never squeezes.
+ */
+const panel = {
+  open: { x: 0, opacity: 1 },
+  closed: { x: "100%", opacity: 0 },
+}
 
 export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const route = useMatch({ from: "/_chat", shouldThrow: false })
@@ -93,6 +106,11 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const transition = {
     duration: reduceMotion ? 0 : 0.2,
     ease: "easeOut" as const,
+  }
+  // `ease-panel`, the sidebar's curve and length.
+  const slide = {
+    duration: reduceMotion ? 0 : 0.3,
+    ease: [0.32, 0.72, 0, 1] as const,
   }
 
   const branches = useBranches(scope ? folder : undefined, !!view)
@@ -164,7 +182,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   )
 
   return (
-    <LayoutGroup id="chat-workspace">
+    <>
       <AppTopbar
         workspace={
           scope && (
@@ -208,14 +226,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
                 <PopoverTitle className="sr-only">
                   Workspace details
                 </PopoverTitle>
-                {!dockDetails && (
-                  <motion.div
-                    layoutId="workspace-details"
-                    transition={transition}
-                  >
-                    {details(false)}
-                  </motion.div>
-                )}
+                {!dockDetails && details(false)}
               </PopoverContent>
             </Popover>
           )
@@ -225,58 +236,79 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {children}
         </div>
-        <AnimatePresence initial={false} mode="popLayout">
+        <AnimatePresence initial={false}>
           {view === "details" && dockDetails && (
-            <motion.aside
-              aria-label="Workspace details"
-              className="m-2 ml-0 flex max-h-[calc(100%_-_1rem)] w-80 shrink-0 flex-col self-start overflow-hidden rounded-xl border bg-popover shadow-sm"
-              initial={{ opacity: 0, width: 0 }}
-              animate={{ opacity: 1, width: 320 }}
-              exit={{ opacity: 0, width: 0 }}
+            <motion.div
+              animate="open"
+              className="relative shrink-0 overflow-hidden"
+              exit="closed"
+              initial="closed"
               key="details"
-              transition={transition}
-              layoutId="workspace-details"
+              transition={slide}
+              variants={{
+                open: { width: DETAILS_WIDTH + DETAILS_GAP },
+                closed: { width: 0 },
+              }}
             >
-              <div className="w-[318px] scroll-fade overflow-y-auto p-1.5">
-                {details(true)}
-              </div>
-            </motion.aside>
+              <motion.aside
+                aria-label="Workspace details"
+                className="absolute top-2 right-2 flex max-h-[calc(100%_-_1rem)] flex-col overflow-hidden rounded-xl border bg-popover shadow-sm will-change-[transform,opacity]"
+                style={{ width: DETAILS_WIDTH }}
+                transition={slide}
+                variants={panel}
+              >
+                <div className="scroll-fade overflow-y-auto p-1.5">
+                  {details(true)}
+                </div>
+              </motion.aside>
+            </motion.div>
           )}
           {view === "changes" && dockDiff && (
-            <motion.aside
-              aria-label="Checkout changes"
-              className="flex w-[46%] min-w-0 shrink-0 flex-col overflow-hidden border-l"
-              initial={{ opacity: 0, width: "0%" }}
-              animate={{ opacity: 1, width: "46%" }}
-              exit={{ opacity: 0, width: "0%" }}
+            <motion.div
+              animate="open"
+              className="relative shrink-0 overflow-hidden"
+              exit="closed"
+              initial="closed"
               key="changes"
-              transition={transition}
+              transition={slide}
+              variants={{
+                open: { width: `${DIFF_SHARE * 100}%` },
+                closed: { width: "0%" },
+              }}
             >
-              <div className="flex min-w-0 items-center gap-2 border-b px-2 py-2">
-                <Button
-                  aria-label="Back to workspace details"
-                  onClick={() => changeView("details")}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <ArrowLeft />
-                </Button>
-                <span className="text-sm font-medium">Changes</span>
-                <span className="mr-auto truncate text-xs text-muted-foreground">
-                  {compare}
-                </span>
-                {refresh}
-                <Button
-                  aria-label="Close changes"
-                  onClick={() => changeView()}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <X />
-                </Button>
-              </div>
-              {diff()}
-            </motion.aside>
+              <motion.aside
+                aria-label="Checkout changes"
+                className="absolute inset-y-0 right-0 flex min-w-0 flex-col overflow-hidden border-l will-change-[transform,opacity]"
+                style={{ width: width * DIFF_SHARE }}
+                transition={slide}
+                variants={panel}
+              >
+                <div className="flex min-w-0 items-center gap-2 border-b px-2 py-2">
+                  <Button
+                    aria-label="Back to workspace details"
+                    onClick={() => changeView("details")}
+                    size="icon-xs"
+                    variant="ghost"
+                  >
+                    <ArrowLeft />
+                  </Button>
+                  <span className="text-sm font-medium">Changes</span>
+                  <span className="mr-auto truncate text-xs text-muted-foreground">
+                    {compare}
+                  </span>
+                  {refresh}
+                  <Button
+                    aria-label="Close changes"
+                    onClick={() => changeView()}
+                    size="icon-xs"
+                    variant="ghost"
+                  >
+                    <X />
+                  </Button>
+                </div>
+                {diff()}
+              </motion.aside>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>
@@ -305,6 +337,6 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
           {diff()}
         </SheetContent>
       </Sheet>
-    </LayoutGroup>
+    </>
   )
 }
