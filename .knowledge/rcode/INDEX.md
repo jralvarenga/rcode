@@ -4,47 +4,71 @@
 
 ## General
 
-- 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-f26802deb4ff5456.md)
-- 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-9bc81df7f0239701.md)
-- 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-5551818039891894.md)
-- 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-38f54a0c7f23caca.md)
-- 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-086a8b5a3eedb5df.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-f6825205b5932e9b.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-f3f4618a801098d7.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-f1900f4273762da2.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-eeac300608bb05e6.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-ed31150526491baa.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-d3addae7d1f59a8a.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-d20dfb39eeeaa7d2.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-cfdbd1dbc821d023.md)
+- 2026-12-23 · feature · **Project knowledge: a summarized record of every change** · [\#21](https://github.com/jralvarenga/rcode/pull/21) · merged
+- 2026-12-23 · feature · **Suggest the next message after a reply** · [\#22](https://github.com/jralvarenga/rcode/pull/22) · merged
+- 2026-12-23 · feature · **Add workspace details to chats** · [\#20](https://github.com/jralvarenga/rcode/pull/20) · merged
+- 2026-12-23 · feature · **Add a Home page with agent status, plan limits, contributions and PRs** · [\#15](https://github.com/jralvarenga/rcode/pull/15) · merged
+- 2026-12-23 · change · **Project change**
+  - 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-f26802deb4ff5456.md)
+  - 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-38f54a0c7f23caca.md)
+  - 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-086a8b5a3eedb5df.md)
+  - 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-5551818039891894.md)
+- 2026-12-23 · feature · **Add agent watches, and a Pull requests page linked to chats** · [\#18](https://github.com/jralvarenga/rcode/pull/18) · merged
+  - 2026-12-23 · change · [Project change](changes/2026-12-23-project-change-9bc81df7f0239701.md)
+- 2026-12-23 · feature · **Open chats as tabs, and show subagents with a Working tray and their own tabs** · [\#17](https://github.com/jralvarenga/rcode/pull/17) · merged
+- 2026-12-23 · feature · **Redesign Settings → Models, remember starred models and access** · [\#14](https://github.com/jralvarenga/rcode/pull/14) · merged
+- 2026-12-23 · feature · **Animate Home and add section loading states** · [\#19](https://github.com/jralvarenga/rcode/pull/19) · merged
+- 2026-12-22 · feature · **Keep chats and projects, and show how each chat stands** · [\#5](https://github.com/jralvarenga/rcode/pull/5) · merged
+- 2026-12-22 · feature · **Show more chats on demand, and animate how each chat stands** · [\#6](https://github.com/jralvarenga/rcode/pull/6) · merged
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-248884d5c117f1cb.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-d20dfb39eeeaa7d2.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-cfdbd1dbc821d023.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-f3f4618a801098d7.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-567f653a15d260d9.md)
+- 2026-12-22 · feature · **Add the Usage dialog, sidebar footer buttons and smaller New chat controls** · [\#11](https://github.com/jralvarenga/rcode/pull/11) · merged
+- 2026-12-22 · feature · **Make the desktop sidebar resizable** · [\#7](https://github.com/jralvarenga/rcode/pull/7) · merged
+- 2026-12-22 · feature · **Play videos in chat, redesign the empty description, and edit queued follow-ups** · [\#13](https://github.com/jralvarenga/rcode/pull/13) · merged
+- 2026-12-22 · change · **Project change**
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-125cc9edc8af23f4.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-2a77463874de5925.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-66da30b27255be09.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-f6825205b5932e9b.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-0e55cdb103f7b879.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-a58eb1f66b2d9a60.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-7d927478666f2326.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-eeac300608bb05e6.md)
+- 2026-12-22 · change · **Project change**
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-0ba93adfe853b22b.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-47c72fffbd5ddb80.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-89548369039a6b07.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-81a1fdc27df59387.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-938f8a835fdbc9f2.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-39eecd5b70788812.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-66f51b4c102106aa.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-f1900f4273762da2.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-ab8a0b1d5a5ce110.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-917fea3fc4ee39d6.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-8f40f26fcae59b68.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-50d3a365f7197d81.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-70b1bdc2e9c64ad9.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-115a888545c9060b.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-4e0f864130761cfc.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-306fcbf13f6781e2.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-d3addae7d1f59a8a.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-9edb2af90492a401.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-1cf8f119bc249043.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-a4fd20c045521fa8.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-8e92ce77a2eb62d8.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-0b97358d1e4ba3f5.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-6ea95146a8a548f9.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-ed31150526491baa.md)
+  - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-03156dd57d53201f.md)
 - 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-c3c329cb147fc687.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-ab8a0b1d5a5ce110.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-a58eb1f66b2d9a60.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-a4fd20c045521fa8.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-9edb2af90492a401.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-938f8a835fdbc9f2.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-917fea3fc4ee39d6.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-8f40f26fcae59b68.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-8e92ce77a2eb62d8.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-89548369039a6b07.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-81a1fdc27df59387.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-7d927478666f2326.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-70b1bdc2e9c64ad9.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-6ea95146a8a548f9.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-66f51b4c102106aa.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-66da30b27255be09.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-567f653a15d260d9.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-50d3a365f7197d81.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-4e0f864130761cfc.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-47c72fffbd5ddb80.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-39eecd5b70788812.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-306fcbf13f6781e2.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-2a77463874de5925.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-248884d5c117f1cb.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-1cf8f119bc249043.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-125cc9edc8af23f4.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-115a888545c9060b.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-0e55cdb103f7b879.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-0ba93adfe853b22b.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-0b97358d1e4ba3f5.md)
-- 2026-12-22 · change · [Project change](changes/2026-12-22-project-change-03156dd57d53201f.md)
+- 2026-12-22 · feature · **Ask before risky actions in Full access** · [\#8](https://github.com/jralvarenga/rcode/pull/8) · merged
+- 2026-12-22 · feature · **Add Resume work to stopped chats** · [\#10](https://github.com/jralvarenga/rcode/pull/10) · merged
+- 2026-12-22 · feature · **Add real agent chats, providers, accounts and math** · [\#4](https://github.com/jralvarenga/rcode/pull/4) · merged
+- 2026-12-22 · feature · **Add a message outline and an animated task card to chats** · [\#12](https://github.com/jralvarenga/rcode/pull/12) · merged
+- 2026-12-22 · feature · **Fade both edges of the chat transcript** · [\#9](https://github.com/jralvarenga/rcode/pull/9) · merged
+- 2026-12-21 · feature · **Add seamless topbar, account switcher, and New chat composer** · [\#2](https://github.com/jralvarenga/rcode/pull/2) · merged
+- 2026-12-21 · feature · **Redesign translucent macOS vibrancy sidebar and default window size** · [\#3](https://github.com/jralvarenga/rcode/pull/3) · merged
+- 2026-12-21 · feature · **Add background execution requirement \(FR-AG-5\)** · [\#1](https://github.com/jralvarenga/rcode/pull/1) · merged
