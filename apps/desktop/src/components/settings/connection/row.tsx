@@ -26,7 +26,7 @@ export function Row({
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <div className="flex min-h-10 items-center gap-4">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-base leading-6 font-medium">{title}</p>
+            <p className="truncate text-sm leading-6 font-medium">{title}</p>
             <div className="text-muted-foreground">{description}</div>
           </div>
           {action}

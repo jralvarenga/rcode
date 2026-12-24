@@ -83,7 +83,7 @@ export function UsageDialog() {
       }}
     >
       <DialogContent
-        className="flex h-[min(42rem,calc(100svh-4rem))] max-w-[min(60rem,calc(100vw-4rem))] flex-col gap-0 overflow-hidden rounded-2xl bg-background p-0 text-base sm:max-w-[min(60rem,calc(100vw-4rem))]"
+        className="flex h-[min(42rem,calc(100svh-4rem))] max-w-[min(60rem,calc(100vw-4rem))] flex-col gap-0 overflow-hidden rounded-2xl bg-background p-0 text-sm sm:max-w-[min(60rem,calc(100vw-4rem))]"
         initialFocus="content"
       >
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-8 pt-8 pb-4">

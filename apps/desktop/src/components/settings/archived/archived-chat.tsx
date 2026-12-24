@@ -26,7 +26,7 @@ export function ArchivedChat({ chat }: Props) {
   return (
     <li className="flex min-h-16 items-center gap-4 py-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-base leading-6 font-medium">{title}</p>
+        <p className="truncate text-sm leading-6 font-medium">{title}</p>
         <p className="truncate text-muted-foreground">
           {folder ? workplaceName(projects, folder) : "No project"} · Archived{" "}
           {date}

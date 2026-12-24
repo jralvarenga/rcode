@@ -167,7 +167,7 @@ function SubagentView({ chatId, chatTitle, folder, subagent }: ViewProps) {
               <MessageScrollerItem messageId="prompt" scrollAnchor>
                 <div className="flex justify-end">
                   <Bubble align="end" variant="muted">
-                    <BubbleContent className="max-h-80 scroll-fade overflow-y-auto rounded-2xl px-3.5 text-base whitespace-pre-wrap">
+                    <BubbleContent className="max-h-80 scroll-fade overflow-y-auto rounded-2xl px-3.5 text-sm leading-relaxed whitespace-pre-wrap">
                       {prompt}
                     </BubbleContent>
                   </Bubble>

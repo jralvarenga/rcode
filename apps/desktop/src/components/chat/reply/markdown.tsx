@@ -32,12 +32,12 @@ const animation = {
 } as const
 const plugins = { math: mathPlugin }
 const looks = {
-  reply: "space-y-3 text-base leading-7",
+  reply: "space-y-3 text-sm leading-relaxed",
   quiet: "space-y-3 text-sm leading-6 text-muted-foreground",
   document: "rcode-document",
 }
 const headings =
-  "[&_h1]:text-xl [&_h1]:font-medium [&_h2]:text-lg [&_h2]:font-medium [&_h3]:text-base [&_h3]:font-medium [&_h4]:font-medium"
+  "[&_h1]:text-xl [&_h1]:font-medium [&_h2]:text-lg [&_h2]:font-medium [&_h3]:text-base [&_h3]:font-medium [&_h4]:text-sm [&_h4]:font-medium"
 const linkSafety = { enabled: false }
 
 interface Props {
