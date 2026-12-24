@@ -1,12 +1,23 @@
 import { create } from "zustand"
 
 /**
- * The chats and pull requests open as tabs in the topbar, in order, like a
- * browser's. A tab is a chat id or a pull request's link: what the page shows
- * decides which one is current, so tabs and navigation never disagree.
+ * The open tabs in the topbar, in order, like VS Code's editor tabs. A tab is
+ * a chat id, a subagent's `chatId/agentId`, a pull request's link, or a page's
+ * path (`/docs`, `/projects/<id>`). What the page shows decides which one is
+ * current, so tabs and navigation never disagree.
+ *
+ * A plain click opens what it points at in the preview tab: there is at most
+ * one, its title is in italics, and the next plain click replaces it. A tab
+ * opened on purpose (⌘-click, New chat, Keep open, or sending a message in
+ * it) is kept until it's closed.
  */
-type TabsState = {
+export type Tabs = {
   ids: string[]
+  /** The one tab the next plain click replaces, if any. */
+  preview: string | undefined
+}
+
+type TabsState = Tabs & {
   /** What was closed last, newest first, to open again. */
   closed: string[]
 }
@@ -15,26 +26,43 @@ const KEY = "rcode.tabs"
 /** How many closed tabs can be opened again. */
 const CLOSED_KEPT = 20
 
-function readSaved(): string[] {
+function readSaved(): Tabs {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]")
-    return Array.isArray(value)
-      ? [...new Set(value.filter((id) => typeof id === "string"))]
+    // Before preview tabs, only the list was kept.
+    const list = Array.isArray(value)
+      ? value
+      : value && typeof value === "object" && "ids" in value
+        ? value.ids
+        : []
+    const ids = Array.isArray(list)
+      ? [...new Set(list.filter((id): id is string => typeof id === "string"))]
       : []
+    const preview =
+      value && typeof value === "object" && "preview" in value
+        ? value.preview
+        : undefined
+    return {
+      ids,
+      preview:
+        typeof preview === "string" && ids.includes(preview)
+          ? preview
+          : undefined,
+    }
   } catch {
-    return []
+    return { ids: [], preview: undefined }
   }
 }
 
 export const useTabStore = create<TabsState>(() => ({
-  ids: readSaved(),
+  ...readSaved(),
   closed: [],
 }))
 
-useTabStore.subscribe(({ ids }, previous) => {
-  if (ids === previous.ids) return
+useTabStore.subscribe(({ ids, preview }, previous) => {
+  if (ids === previous.ids && preview === previous.preview) return
   try {
-    localStorage.setItem(KEY, JSON.stringify(ids))
+    localStorage.setItem(KEY, JSON.stringify({ ids, preview }))
   } catch {
     // Storage can be full or blocked; the tabs just aren't kept then.
   }
@@ -43,6 +71,24 @@ useTabStore.subscribe(({ ids }, previous) => {
 /** Whether a tab is a pull request, which is known by its GitHub link. */
 export function isPullRequestTab(id: string): boolean {
   return id.startsWith("https://github.com/")
+}
+
+/** The Knowledge page's tab. It shows the map that was open last. */
+export const DOCS_TAB = "/docs"
+
+/** A project page's tab. */
+export function projectTab(projectId: string): string {
+  return `/projects/${projectId}`
+}
+
+/** A page that isn't a chat or a pull request, known by its path. */
+export type PageTab = { kind: "docs" } | { kind: "project"; projectId: string }
+
+/** Reads a page's tab, or nothing for a chat, subagent or pull request. */
+export function readPageTab(id: string): PageTab | undefined {
+  if (id === DOCS_TAB) return { kind: "docs" }
+  const project = /^\/projects\/([^/]+)$/.exec(id)
+  return project?.[1] ? { kind: "project", projectId: project[1] } : undefined
 }
 
 /** Adds a tab after another one, or at the end. One already open stays put. */
@@ -58,24 +104,30 @@ export function insertTab(
 }
 
 /**
- * Where a tab's place goes when the page moves from one chat to another: the
- * current tab shows the new chat, like following a link in a browser. A chat
- * that is open already keeps its own tab, and one reached from a page that
- * isn't a tab, like Home, gets a new one. A pull request always gets its own,
- * and keeps it when a chat is opened from it.
+ * Where the tabs go when the page moves from one tab to something else. What
+ * has a tab already just switches to it. Anything new takes the preview tab's
+ * place, or becomes the preview tab after the one it came from (at the end
+ * from a page that isn't a tab, like Home).
  */
 export function followPage(
-  ids: readonly string[],
+  tabs: Tabs,
   from: string | undefined,
   to: string | undefined
-): string[] {
-  if (to === undefined || ids.includes(to)) return [...ids]
-  const at = from === undefined ? -1 : ids.indexOf(from)
-  if (at < 0) return [...ids, to]
-  if ([from, to].some((id) => id !== undefined && isPullRequestTab(id))) {
-    return insertTab(ids, to, from)
+): Tabs {
+  const { ids, preview } = tabs
+  if (to === undefined || ids.includes(to)) return tabs
+  if (preview !== undefined && ids.includes(preview)) {
+    return { ids: ids.map((id) => (id === preview ? to : id)), preview: to }
   }
-  return ids.map((id, index) => (index === at ? to : id))
+  return { ids: insertTab(ids, to, from), preview: to }
+}
+
+/** Opens a tab to keep, after `after` when given. A preview one is kept. */
+export function keepTabs(tabs: Tabs, id: string, after?: string): Tabs {
+  return {
+    ids: insertTab(tabs.ids, id, after),
+    preview: tabs.preview === id ? undefined : tabs.preview,
+  }
 }
 
 /** The tab that takes over when one closes: the next one, else the one before. */
@@ -88,28 +140,51 @@ export function neighborOf(
   return ids[at + 1] ?? ids[at - 1]
 }
 
-/** Opens a chat in a tab without showing it, after `after` when given. */
+function sameTabs(a: Tabs, b: Tabs): boolean {
+  return (
+    a.preview === b.preview &&
+    a.ids.length === b.ids.length &&
+    a.ids.every((id, i) => id === b.ids[i])
+  )
+}
+
+/** Applies a change to the tabs, leaving the store alone when nothing moved. */
+function change(next: (tabs: Tabs) => Tabs): void {
+  useTabStore.setState((state) => {
+    const tabs = next(state)
+    return sameTabs(tabs, state) ? {} : tabs
+  })
+}
+
+/**
+ * Opens a tab to keep without showing it, after `after` when given. A preview
+ * tab with the same id is kept instead.
+ */
 export function openTab(id: string, after?: string): void {
-  useTabStore.setState(({ ids }) => ({ ids: insertTab(ids, id, after) }))
+  change((tabs) => keepTabs(tabs, id, after))
+}
+
+/** Keeps the preview tab, if it is this one, like a double-click on it. */
+export function keepTab(id: string): void {
+  change((tabs) =>
+    tabs.preview === id ? { ...tabs, preview: undefined } : tabs
+  )
 }
 
 /** Moves the tabs to follow the page. */
 export function followTabs(from: string | undefined, to: string | undefined) {
-  useTabStore.setState(({ ids }) => {
-    const next = followPage(ids, from, to)
-    return next.length === ids.length && next.every((id, i) => id === ids[i])
-      ? {}
-      : { ids: next }
-  })
+  change((tabs) => followPage(tabs, from, to))
 }
 
 /** Closes tabs, remembering them so they can be opened again. */
 export function closeTabs(close: readonly string[]): void {
-  useTabStore.setState(({ ids, closed }) => {
+  useTabStore.setState(({ ids, closed, preview }) => {
     const gone = ids.filter((id) => close.includes(id))
     if (gone.length === 0) return {}
     return {
       ids: ids.filter((id) => !close.includes(id)),
+      preview:
+        preview !== undefined && gone.includes(preview) ? undefined : preview,
       closed: [
         ...gone.reverse(),
         ...closed.filter((id) => !gone.includes(id)),
@@ -118,7 +193,7 @@ export function closeTabs(close: readonly string[]): void {
   })
 }
 
-/** Takes the last closed tab that still has a chat, to open again. */
+/** Takes the last closed tab that still exists, to open again. */
 export function takeClosedTab(
   exists: (id: string) => boolean
 ): string | undefined {
@@ -137,7 +212,26 @@ export function reorderTabs(ids: string[]): void {
 
 /** Drops tabs whose chat is gone, without remembering them as closed. */
 export function pruneTabs(exists: (id: string) => boolean): void {
-  useTabStore.setState(({ ids, closed }) =>
-    ids.every(exists) ? {} : { ids: ids.filter(exists), closed }
+  useTabStore.setState(({ ids, preview }) =>
+    ids.every(exists)
+      ? {}
+      : {
+          ids: ids.filter(exists),
+          preview:
+            preview !== undefined && exists(preview) ? preview : undefined,
+        }
+  )
+}
+
+/** The tabs whose title holds what was searched, in order, ignoring case. */
+export function searchTabs(
+  ids: readonly string[],
+  titles: ReadonlyMap<string, string>,
+  query: string
+): string[] {
+  const wanted = query.trim().toLowerCase()
+  if (!wanted) return [...ids]
+  return ids.filter((id) =>
+    (titles.get(id) ?? "").toLowerCase().includes(wanted)
   )
 }

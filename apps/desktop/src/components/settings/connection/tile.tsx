@@ -36,7 +36,7 @@ export function Tile({ value, name, mark, summary, isConnected }: Props) {
         {mark}
       </span>
       <span className="flex w-full min-w-0 flex-col items-center">
-        <span className="max-w-full truncate text-base leading-6 font-medium">
+        <span className="max-w-full truncate text-sm leading-6 font-medium">
           {name}
         </span>
         {summary ? (

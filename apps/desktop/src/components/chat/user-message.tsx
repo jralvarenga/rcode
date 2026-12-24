@@ -24,7 +24,7 @@ export const UserMessage = memo(function UserMessage({ prompt }: Props) {
         )}
         {text && (
           <Bubble align="end" variant="muted">
-            <BubbleContent className="rounded-2xl px-3.5 text-base whitespace-pre-wrap">
+            <BubbleContent className="rounded-2xl px-3.5 text-sm leading-relaxed whitespace-pre-wrap">
               {text}
             </BubbleContent>
           </Bubble>

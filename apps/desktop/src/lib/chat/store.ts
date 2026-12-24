@@ -28,6 +28,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { addLink } from "@/lib/chat/pull-request-links"
 import { refreshPullRequests } from "@/lib/chat/pull-requests"
 import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
+import { keepTab } from "@/lib/chat/tabs"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
 import { findDescription } from "@/lib/projects/description"
@@ -343,6 +344,8 @@ export function sendPrompt(
   prompt: Prompt,
   followUp = usePreferences.getState().followUps
 ): void {
+  // A chat being worked in is kept, like an edited file in VS Code.
+  keepTab(chatId)
   const chat = getChat(chatId)
   if (isRunning(chat)) {
     update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))

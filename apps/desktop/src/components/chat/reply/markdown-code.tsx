@@ -106,7 +106,7 @@ function HighlightedCode({
 
   return (
     <PieceIn>
-      <CodeBlock className="bg-muted/40">
+      <CodeBlock className="bg-muted/40 text-[13px]">
         <CodeBlockHeader>
           <CodeBlockTitle className="font-normal text-muted-foreground">
             {language || "text"}

@@ -58,7 +58,7 @@ export function AccountRow({
     >
       <AccountAvatar account={account} size="lg" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-base leading-6 font-medium">{title}</p>
+        <p className="truncate text-sm leading-6 font-medium">{title}</p>
         {isConfirming ? (
           <p className="text-muted-foreground">
             Sign {host.cli} out of this account on this Mac?

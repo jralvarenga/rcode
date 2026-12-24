@@ -40,7 +40,7 @@ export function SettingsDialog() {
     >
       <DialogContent
         initialFocus="content"
-        className="flex h-[min(42rem,calc(100svh-4rem))] max-w-[min(60rem,calc(100vw-4rem))] gap-0 overflow-hidden rounded-2xl bg-background p-0 text-base sm:max-w-[min(60rem,calc(100vw-4rem))]"
+        className="flex h-[min(42rem,calc(100svh-4rem))] max-w-[min(60rem,calc(100vw-4rem))] gap-0 overflow-hidden rounded-2xl bg-background p-0 text-sm sm:max-w-[min(60rem,calc(100vw-4rem))]"
       >
         <SettingsNav />
         <div

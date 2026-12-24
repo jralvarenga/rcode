@@ -1,10 +1,13 @@
-//! The macOS menu bar. It's Tauri's default menu, except that ⌘W closes the
-//! current chat tab, like in a browser, and ⌘⇧W closes the window. The menu
-//! gets those keys before the page, so it tells the page with an event.
+//! The macOS menu bar. It's Tauri's default menu, except that File has a
+//! browser's tab items: ⌘T opens a new chat tab, ⌘⇧T reopens the last closed
+//! one, ⌘W closes the current one and ⌘⇧W closes the window. The page handles
+//! those keys itself when it can; otherwise the menu tells it with an event.
 
 use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+const NEW_TAB: &str = "new-tab";
+const REOPEN_TAB: &str = "reopen-tab";
 const CLOSE_TAB: &str = "close-tab";
 const CLOSE_WINDOW: &str = "close-window";
 
@@ -40,6 +43,15 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 "File",
                 true,
                 &[
+                    &MenuItem::with_id(app, NEW_TAB, "New Tab", true, Some("CmdOrCtrl+T"))?,
+                    &MenuItem::with_id(
+                        app,
+                        REOPEN_TAB,
+                        "Reopen Closed Tab",
+                        true,
+                        Some("CmdOrCtrl+Shift+T"),
+                    )?,
+                    &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, CLOSE_TAB, "Close Tab", true, Some("CmdOrCtrl+W"))?,
                     &MenuItem::with_id(
                         app,
@@ -86,8 +98,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 /// Handles the menu's own items.
 pub fn handle<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     match event.id().as_ref() {
-        CLOSE_TAB => {
-            let _ = app.emit(CLOSE_TAB, ());
+        NEW_TAB | REOPEN_TAB | CLOSE_TAB => {
+            let _ = app.emit(event.id().as_ref(), ());
         }
         CLOSE_WINDOW => {
             if let Some(window) = app.get_webview_window("main") {

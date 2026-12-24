@@ -16,13 +16,20 @@ import { UsageButton } from "@/components/sidebar/footer/usage-button"
 import { NavItem } from "@/components/sidebar/nav-item"
 import { ProjectsSection } from "@/components/sidebar/projects-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatStore } from "@/lib/chat/store"
+import { DOCS_TAB } from "@/lib/chat/tabs"
 import { routes } from "@/lib/routes"
 
 const primaryNav = [
   { route: routes.home, icon: House, iconClassName: "text-nav-new-chat" },
   { route: routes.projects, icon: Folders, iconClassName: "text-nav-projects" },
-  { route: routes.docs, icon: BookOpen, iconClassName: "text-nav-docs" },
+  {
+    route: routes.docs,
+    icon: BookOpen,
+    iconClassName: "text-nav-docs",
+    tab: DOCS_TAB,
+  },
   {
     route: routes.pullRequests,
     icon: GitPullRequest,
@@ -44,6 +51,7 @@ export function AppSidebar() {
   // Showing the lists once they are read keeps old rows from animating in.
   const isListed = useChatStore((state) => state.isListed)
   const historyError = useChatStore((state) => state.historyError)
+  const { linkClick, keep } = useTabActions()
 
   return (
     <Sidebar className="group-data-[side=left]:border-r-0 [&>[data-slot=sidebar-inner]]:bg-transparent">
@@ -52,16 +60,20 @@ export function AppSidebar() {
         <SidebarGroup className="pb-1">
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
-              {primaryNav.map(({ route, icon, iconClassName, hasPages }) => (
-                <NavItem
-                  key={route.path}
-                  link={{ to: route.path }}
-                  label={route.title}
-                  icon={icon}
-                  iconClassName={iconClassName}
-                  hasPages={hasPages}
-                />
-              ))}
+              {primaryNav.map(
+                ({ route, icon, iconClassName, hasPages, tab }) => (
+                  <NavItem
+                    key={route.path}
+                    link={{ to: route.path }}
+                    onClick={tab ? linkClick(tab) : undefined}
+                    onDoubleClick={tab ? () => keep(tab) : undefined}
+                    label={route.title}
+                    icon={icon}
+                    iconClassName={iconClassName}
+                    hasPages={hasPages}
+                  />
+                )
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

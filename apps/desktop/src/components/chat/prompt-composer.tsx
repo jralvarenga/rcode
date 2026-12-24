@@ -519,7 +519,7 @@ export function PromptComposer({
             aria-describedby={offered ? suggestionId : undefined}
             aria-label="Message"
             className={cn(
-              "relative z-0 max-h-[28svh] w-full overflow-y-auto text-base leading-6 scroll-fade-4 md:text-base",
+              "relative z-0 max-h-[28svh] w-full overflow-y-auto text-sm leading-6 scroll-fade-4",
               compact
                 ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5 scroll-fade-none"
                 : "mb-0 min-h-16 pt-2.5 pb-1",
@@ -541,7 +541,7 @@ export function PromptComposer({
           />
           {offered && (
             <div
-              className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 pt-2.5 text-base leading-6 text-muted-foreground"
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 pt-2.5 text-sm leading-6 text-muted-foreground"
               data-composer-suggestion
               style={{
                 paddingLeft: compact ? compactStartInset : expandedPaddingX,

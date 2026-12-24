@@ -1,4 +1,4 @@
-import { isPullRequestTab } from "@/lib/chat/tabs"
+import { isPullRequestTab, readPageTab } from "@/lib/chat/tabs"
 import type {
   ChatTurn,
   Conversation,
@@ -20,7 +20,9 @@ export function subagentTab(chatId: string, agentId: string): string {
 /** Reads a tab: a chat, a subagent of one, or a pull request as it is. */
 export function parseTab(tab: string): { chatId: string; agentId?: string } {
   const at = tab.indexOf(SEPARATOR)
-  if (at < 0 || isPullRequestTab(tab)) return { chatId: tab }
+  if (at < 0 || isPullRequestTab(tab) || readPageTab(tab)) {
+    return { chatId: tab }
+  }
   return { chatId: tab.slice(0, at), agentId: tab.slice(at + 1) }
 }
 

@@ -28,7 +28,7 @@ interface Props {
  * chats are listed.
  */
 export function HomeChatList({ working, waiting }: Props) {
-  const { linkClick } = useTabActions()
+  const { linkClick, keep } = useTabActions()
   const isListed = useChatStore((state) => state.isListed)
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -75,6 +75,7 @@ export function HomeChatList({ working, waiting }: Props) {
                 className="-mx-2 flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors duration-100 outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
                 draggable={false}
                 onClick={linkClick(chat.id)}
+                onDoubleClick={() => keep(chat.id)}
                 params={{ chatId: chat.id }}
                 to="/chats/$chatId"
               >
