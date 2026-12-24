@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Mutex, PoisonError, mpsc},
     thread,
     time::Duration,
 };
@@ -61,12 +61,29 @@ struct Space {
     total: u64,
 }
 
-/// A disconnected network folder can hang, so each read gets a second.
+/// Folders whose last read hasn't returned yet.
+static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// A disconnected network folder can hang, so each read gets a second. A
+/// folder still hanging from an earlier read is skipped, so polling never
+/// piles up stuck threads.
 fn read_space(path: &Path) -> Option<Space> {
+    {
+        let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        if pending.iter().any(|other| other == path) {
+            return None;
+        }
+        pending.push(path.to_owned());
+    }
     let (send, receive) = mpsc::channel();
     let path = path.to_owned();
     thread::spawn(move || {
-        let _ = send.send(statvfs(&path));
+        let space = statvfs(&path);
+        PENDING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|other| other != &path);
+        let _ = send.send(space);
     });
     receive.recv_timeout(Duration::from_secs(1)).ok().flatten()
 }
