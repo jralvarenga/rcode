@@ -9,7 +9,7 @@ use super::{
 use crate::cli::process;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{process::Command, sync::atomic::AtomicBool, time::Duration};
+use std::{path::Path, process::Command, sync::atomic::AtomicBool, time::Duration};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const SESSION_MINUTES: i64 = 5 * 60;
@@ -142,10 +142,24 @@ fn parse_cursor(value: &Value) -> Option<Vec<UsageLimit>> {
 const CURSOR_USAGE_URL: &str =
     "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
 
-/// The CLI's own sign-in from the login keychain. The one exception to never
-/// touching a CLI's credentials (FR-AG-3): read for this request, never kept,
-/// logged or sent anywhere else.
-fn cursor_token(cancel: &AtomicBool) -> Option<String> {
+/// The CLIs' own sign-ins. The one exception to never touching a CLI's
+/// credentials (FR-AG-3): read for this request, never kept, logged or sent
+/// anywhere else.
+///
+/// Grok Build 2.x keeps its session in its own `auth.json` and refreshes it
+/// there, so the keychain copy `cursor-agent` left behind goes stale.
+fn grok_session_token(grok_home: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(grok_home.join("auth.json")).ok()?;
+    session_key(&serde_json::from_str(&text).ok()?)
+}
+
+fn session_key(auth: &Value) -> Option<String> {
+    let key = auth["cursor::session"]["key"].as_str()?.trim();
+    (!key.is_empty()).then(|| key.to_owned())
+}
+
+/// `cursor-agent`'s sign-in, from the login keychain.
+fn keychain_token(cancel: &AtomicBool) -> Option<String> {
     // Only macOS keeps it in a keychain `security` can read.
     if !cfg!(target_os = "macos") {
         return None;
@@ -169,11 +183,21 @@ fn cursor_token(cancel: &AtomicBool) -> Option<String> {
     (!token.is_empty()).then_some(token)
 }
 
+/// Asks the dashboard with each sign-in in turn, since one may have expired.
 /// `None` when this Grok Build has no Cursor sign-in to read it with.
-fn read_cursor(cancel: &AtomicBool) -> Result<Option<Vec<UsageLimit>>, String> {
-    let Some(token) = cursor_token(cancel) else {
+fn read_cursor(
+    flavor: Flavor,
+    grok_home: &Path,
+    cancel: &AtomicBool,
+) -> Result<Option<Vec<UsageLimit>>, String> {
+    let mut tokens = Vec::new();
+    if flavor == Flavor::Current {
+        tokens.extend(grok_session_token(grok_home));
+    }
+    tokens.extend(keychain_token(cancel).filter(|token| !tokens.contains(token)));
+    if tokens.is_empty() {
         return Ok(None);
-    };
+    }
     let unread = || "Grok Build didn't report its limits. Check its sign-in.".to_owned();
     let client = reqwest::blocking::Client::builder()
         .user_agent("rcode")
@@ -182,17 +206,21 @@ fn read_cursor(cancel: &AtomicBool) -> Result<Option<Vec<UsageLimit>>, String> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| unread())?;
-    let value: Value = client
-        .post(CURSOR_USAGE_URL)
-        .bearer_auth(token)
-        .header("connect-protocol-version", "1")
-        .header("x-cursor-client-type", "cli")
-        .json(&json!({}))
-        .send()
-        .and_then(|response| response.error_for_status())
-        .and_then(|response| response.json())
-        .map_err(|_| unread())?;
-    parse_cursor(&value).map(Some).ok_or_else(unread)
+    for token in tokens {
+        let reply = client
+            .post(CURSOR_USAGE_URL)
+            .bearer_auth(token)
+            .header("connect-protocol-version", "1")
+            .header("x-cursor-client-type", "cli")
+            .json(&json!({}))
+            .send()
+            .and_then(|response| response.error_for_status())
+            .and_then(|response| response.json::<Value>());
+        if let Some(limits) = reply.ok().as_ref().and_then(parse_cursor) {
+            return Ok(Some(limits));
+        }
+    }
+    Err(unread())
 }
 
 type Parse = fn(&Value) -> Option<Vec<UsageLimit>>;
@@ -217,7 +245,8 @@ pub(super) fn read(id: ProviderId) -> Result<Option<Vec<UsageLimit>>, String> {
             if cli.flavor == Flavor::LegacyGrok {
                 return Ok(None);
             }
-            return read_cursor(&cancel);
+            let grok_home = env.data_home("GROK_HOME", ".grok");
+            return read_cursor(cli.flavor, &grok_home, &cancel);
         }
         ProviderId::Antigravity | ProviderId::Gemini => return Ok(None),
     };
@@ -275,6 +304,14 @@ mod tests {
         let limits = parse_cursor(&json!({"planUsage": {"totalPercentUsed": 5}})).unwrap();
         assert_eq!(limits[0].window_minutes, None);
         assert_eq!(limits[0].resets_at, None);
+    }
+
+    #[test]
+    fn reads_grok_build_session_key() {
+        let auth = json!({"cursor::session": {"key": " abc ", "auth_mode": "oidc"}});
+        assert_eq!(session_key(&auth).as_deref(), Some("abc"));
+        assert_eq!(session_key(&json!({"cursor::session": {"key": ""}})), None);
+        assert_eq!(session_key(&json!({})), None);
     }
 
     #[test]
