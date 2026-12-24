@@ -447,7 +447,7 @@ test("an agent can work in all of its project's folders", async () => {
   await settle()
   expect(opened().at(-1)).toEqual([["/api"], null])
   expect(sent().at(-1)).toMatch(
-    /^\[This project has more folders.*: \/api\]\n\n\[[^\n]*\.knowledge\/rcode\/INDEX\.md[^\n]*\]\n\none$/
+    /^\[This project has more folders.*: \/api\]\n\n\[[^\n]*\.knowledge\/INDEX\.md[^\n]*\]\n\none$/
   )
   await report({ type: "ready", nativeId: "n" }, end("completed"))
 
@@ -509,7 +509,7 @@ test("an agent is pointed to its project's description once", async () => {
   sendPrompt(chat, "/w", prompt("one"))
   await settle()
   expect(sent().at(-1)).toMatch(
-    /^\[This project is described in \/w\/PROJECT\.md\..*\]\n\n\[[^\n]*\.knowledge\/rcode\/INDEX\.md[^\n]*\]\n\none$/
+    /^\[This project is described in \/w\/PROJECT\.md\..*\]\n\n\[[^\n]*\.knowledge\/INDEX\.md[^\n]*\]\n\none$/
   )
   await report(end("completed"))
   sendPrompt(chat, "/w", prompt("two"))

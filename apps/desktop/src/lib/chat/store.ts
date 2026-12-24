@@ -543,7 +543,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   }
   if (chat.folder && !informed) {
     notes.push(
-      "[Before exploring project history, read .knowledge/rcode/INDEX.md if it exists, then open only the relevant change records.]"
+      "[Before exploring project history, read .knowledge/INDEX.md if it exists, then open only the relevant change records.]"
     )
   }
   if (context && context !== connection.contextMap) {

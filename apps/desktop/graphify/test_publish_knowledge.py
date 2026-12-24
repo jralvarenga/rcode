@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 import context_map
 from publish_knowledge import (
+    LEGACY_SUBDIR,
     MARKER,
     SUBDIR,
     affected_paths,
@@ -48,6 +49,35 @@ class KnowledgePublicationTest(unittest.TestCase):
             publish(str(root), notes)
             self.assertEqual(git("show", f"HEAD:{SUBDIR}/INDEX.md"), notes["INDEX.md"])
             self.assertNotEqual(git("rev-parse", "HEAD"), head)
+
+    def test_moves_records_out_of_the_old_rcode_folder(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            git = init_repository(root)
+            legacy = root / LEGACY_SUBDIR
+            (legacy / "changes").mkdir(parents=True)
+            name = "changes/2026-01-01-fix-" + "c" * 16 + ".md"
+            record = {"id": "c" * 64, "title": "Fix"}
+            header = "\n".join(f"{k}: {json.dumps(v)}" for k, v in record.items())
+            (legacy / name).write_text(f"---\n{header}\n---\n{MARKER}# Fix\n")
+            (legacy / "INDEX.md").write_text(MARKER + "# Old\n")
+            (legacy / "notes.md").write_text("Handwritten note")
+            git("add", ".")
+            git("commit", "-qm", "Old knowledge")
+
+            self.assertEqual([n for n, _ in shared_records(str(root))], [name])
+            text = MARKER + "# Project knowledge\n"
+            publish(str(root), {"INDEX.md": text})
+
+            self.assertEqual((root / SUBDIR / "INDEX.md").read_text(), text)
+            self.assertFalse((legacy / "INDEX.md").exists())
+            self.assertFalse((legacy / "changes").exists())
+            self.assertTrue((legacy / "notes.md").exists())
+            tracked = git("ls-files").split()
+            self.assertCountEqual(
+                tracked, [f"{SUBDIR}/INDEX.md", f"{LEGACY_SUBDIR}/notes.md"]
+            )
+            self.assertEqual(git("status", "--porcelain"), "")
 
     def test_old_pull_request_notes_are_removed_and_hand_written_ones_kept(self):
         with TemporaryDirectory() as temporary:
