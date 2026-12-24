@@ -62,20 +62,32 @@ class KnowledgePublicationTest(unittest.TestCase):
             (legacy / name).write_text(f"---\n{header}\n---\n{MARKER}# Fix\n")
             (legacy / "INDEX.md").write_text(MARKER + "# Old\n")
             (legacy / "notes.md").write_text("Handwritten note")
+            unread = "changes/2026-01-01-new-format-" + "d" * 16 + ".md"
+            (legacy / unread).write_text(f"---\nfuture: 1\n---\n{MARKER}# New\n")
             git("add", ".")
             git("commit", "-qm", "Old knowledge")
 
             self.assertEqual([n for n, _ in shared_records(str(root))], [name])
             text = MARKER + "# Project knowledge\n"
-            publish(str(root), {"INDEX.md": text})
+            moved = (legacy / name).read_text()
+            publish(str(root), {"INDEX.md": text, name: moved})
 
             self.assertEqual((root / SUBDIR / "INDEX.md").read_text(), text)
+            self.assertEqual((root / SUBDIR / name).read_text(), moved)
             self.assertFalse((legacy / "INDEX.md").exists())
-            self.assertFalse((legacy / "changes").exists())
+            self.assertFalse((legacy / name).exists())
+            # Kept: written by hand, or a record this version can't read.
             self.assertTrue((legacy / "notes.md").exists())
+            self.assertTrue((legacy / unread).exists())
             tracked = git("ls-files").split()
             self.assertCountEqual(
-                tracked, [f"{SUBDIR}/INDEX.md", f"{LEGACY_SUBDIR}/notes.md"]
+                tracked,
+                [
+                    f"{SUBDIR}/INDEX.md",
+                    f"{SUBDIR}/{name}",
+                    f"{LEGACY_SUBDIR}/notes.md",
+                    f"{LEGACY_SUBDIR}/{unread}",
+                ],
             )
             self.assertEqual(git("status", "--porcelain"), "")
 

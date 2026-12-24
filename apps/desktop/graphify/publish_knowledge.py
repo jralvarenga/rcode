@@ -396,7 +396,11 @@ def publish(folder, notes, obsolete=(), live_ids=()):
             pass
     pending.extend(
         remove_legacy(
-            folder, repository, os.fsdecode(prefix.stdout.rstrip(b"\n")), staged
+            folder,
+            repository,
+            os.fsdecode(prefix.stdout.rstrip(b"\n")),
+            staged,
+            set(notes) | obsolete,
         )
     )
     if not pending:
@@ -429,10 +433,12 @@ def publish(folder, notes, obsolete=(), live_ids=()):
         )
 
 
-def remove_legacy(folder, repository, prefix, staged):
+def remove_legacy(folder, repository, prefix, staged, moved):
     """Delete generated notes left in LEGACY_SUBDIR, returning paths to commit.
 
     Their records are read by shared_records and written again under SUBDIR.
+    A change record is deleted only once it was written there or is obsolete,
+    so one this version can't read stays where it is.
     """
     legacy = knowledge_dir(folder, subdir=LEGACY_SUBDIR)
     relative_dir = prefix + LEGACY_SUBDIR
@@ -451,6 +457,8 @@ def remove_legacy(folder, repository, prefix, staged):
             }
     pending = []
     for filename in sorted(names):
+        if CHANGE_NAME.fullmatch(filename) and filename not in moved:
+            continue
         path = (legacy or Path(folder) / LEGACY_SUBDIR) / filename
         relative = f"{relative_dir}/{filename}"
         status = staged.get(relative, b"  ")
