@@ -1,0 +1,48 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { isTauri } from "@tauri-apps/api/core"
+import { z } from "zod"
+
+import { callDesktop } from "@/lib/desktop"
+
+const bytes = z.number().int().nonnegative()
+
+const storageUsageSchema = z.object({
+  historyBytes: bytes,
+  reclaimableBytes: bytes,
+  attachmentBytes: bytes,
+  chatFolderBytes: bytes,
+  cacheBytes: bytes,
+})
+
+export type StorageUsage = z.infer<typeof storageUsageSchema>
+
+export type StorageTarget = "caches" | "history"
+
+/** What rcode keeps in its data folder, while Settings → Storage is open. */
+export function useStorageUsage() {
+  return useQuery({
+    queryKey: ["storage-usage"],
+    queryFn: () => callDesktop("storage_usage", {}, storageUsageSchema),
+    enabled: isTauri(),
+    // Chat folders can hold whole dependency trees, so this walks them rarely.
+    refetchInterval: 30_000,
+    staleTime: 10_000,
+  })
+}
+
+/** Clears caches or compacts chat history, then reads the space again. */
+export function useClearStorage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (target: StorageTarget) =>
+      callDesktop("clear_storage", { target }, z.null()),
+    onSettled: () => refreshStorage(queryClient),
+  })
+}
+
+export function refreshStorage(
+  queryClient: ReturnType<typeof useQueryClient>
+): void {
+  void queryClient.invalidateQueries({ queryKey: ["storage-usage"] })
+  void queryClient.invalidateQueries({ queryKey: ["disk-space"] })
+}

@@ -122,6 +122,22 @@ pub fn context_index(
     })
 }
 
+/// Deletes every map and builds them again, unless a build is running.
+pub fn clear(app: &AppHandle, folder: &std::path::Path) -> Result<(), String> {
+    {
+        let state = app.state::<ContextMaps>();
+        let work = state.0.lock().unwrap();
+        if work.running {
+            return Err("Context maps are being built. Try again in a moment.".into());
+        }
+        // Held until the folder is gone, so no build starts meanwhile.
+        crate::storage::remove(folder)?;
+    }
+    crate::history::ensure_open(app)?;
+    schedule(app);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn refresh_context(app: AppHandle) -> Result<(), String> {
     // A refresh from Docs can be the first command from the window.

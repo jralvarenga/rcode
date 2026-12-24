@@ -13,6 +13,7 @@ import { ModelsPage } from "@/components/settings/models/models-page"
 import { ProvidersPage } from "@/components/settings/providers/providers-page"
 import { SectionPlaceholder } from "@/components/settings/section-placeholder"
 import { SettingsNav } from "@/components/settings/settings-nav"
+import { StoragePage } from "@/components/settings/storage/storage-page"
 import { useSettings } from "@/hooks/use-settings"
 import {
   type SettingsSectionId,
@@ -60,6 +61,8 @@ export function SettingsDialog() {
             <ModelsPage />
           ) : sectionId === "archived" ? (
             <ArchivedPage />
+          ) : sectionId === "storage" ? (
+            <StoragePage />
           ) : (
             <SectionPlaceholder />
           )}

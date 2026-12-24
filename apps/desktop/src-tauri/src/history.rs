@@ -328,6 +328,24 @@ pub fn ensure_open(app: &AppHandle) -> Result<(), String> {
     with(app, &app.state::<HistoryState>(), |_| Ok(()))
 }
 
+/// Space deleted chats left in the database, which only compacting frees.
+pub fn reclaimable_bytes(app: &AppHandle) -> Result<u64, String> {
+    with(app, &app.state::<HistoryState>(), |db| {
+        let pages: i64 = db.query_row("PRAGMA freelist_count", [], |row| row.get(0))?;
+        let size: i64 = db.query_row("PRAGMA page_size", [], |row| row.get(0))?;
+        Ok(u64::try_from(pages.saturating_mul(size)).unwrap_or(0))
+    })
+}
+
+/// Rewrites the database without its free pages, then empties the journal.
+pub fn compact(app: &AppHandle) -> Result<(), String> {
+    with(app, &app.state::<HistoryState>(), |db| {
+        db.execute_batch("VACUUM")?;
+        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+    })
+    .map_err(|error| format!("Chat history couldn't be compacted. {error}"))
+}
+
 /// An observation is monotonic and leaves the last known PR available offline.
 pub fn remember_context_prs(
     app: &AppHandle,

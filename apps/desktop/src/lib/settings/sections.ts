@@ -3,6 +3,7 @@ import {
   Brain,
   CircleUser,
   Cpu,
+  HardDrive,
   Keyboard,
   type LucideIcon,
   Palette,
@@ -17,6 +18,7 @@ export const settingsSectionIds = [
   "appearance",
   "keyboard",
   "archived",
+  "storage",
   "providers",
   "models",
   "skills",
@@ -81,6 +83,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "Chats you took off the sidebar. Restore one to go on with it, or delete it for good.",
         icon: Archive,
         keywords: "archive restore delete history",
+      },
+      {
+        id: "storage",
+        title: "Storage",
+        description:
+          "How full your disk is, and what rcode keeps on it. Free up space when agents run out of room.",
+        icon: HardDrive,
+        keywords:
+          "disk space full free clear cache caches compact delete attachments folders size",
       },
     ],
   },

@@ -9,6 +9,7 @@ import {
 import { BookOpen, Folders, GitPullRequest, House } from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
+import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
@@ -88,7 +89,10 @@ export function AppSidebar() {
             <SettingsButton />
             <UsageButton />
           </div>
-          <UpdatesButton />
+          <div className="flex items-center gap-1">
+            <DiskWarning />
+            <UpdatesButton />
+          </div>
         </div>
       </SidebarFooter>
     </Sidebar>
