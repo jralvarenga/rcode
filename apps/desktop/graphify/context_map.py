@@ -725,7 +725,7 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
     header = [
         f"# {literal(source['name'])}",
         "",
-        "Read `.knowledge/rcode/INDEX.md` in your project folder before exploring history.",
+        "Read `.knowledge/INDEX.md` in your project folder before exploring history.",
         "Open only the change records relevant to your task.",
         "",
         "The [full feature history](HISTORY.md) covers all folders in this map.",

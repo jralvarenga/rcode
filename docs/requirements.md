@@ -216,7 +216,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 ### FR-KN-1 Storage
 
 - A git-backed knowledge repo for each user, with one folder per project. It is local by default and can push to a private remote (GitHub, for example).
-- The project change log publishes a compact index and one Markdown record per change to `.knowledge/rcode/` in the applicable folders. Each summary explains what changed and why. The index groups change records into features with their pull requests. Raw chat history, attachments and diffs stay local.
+- The project change log publishes a compact index and one Markdown record per change to `.knowledge/` in the applicable folders. Each summary explains what changed and why. The index groups change records into features with their pull requests. Raw chat history, attachments and diffs stay local.
 - An isolated background session summarizes new eligible turns. People can request or stop a backfill of past turns in Docs. Unsummarized changes have title-only records.
 
 ### FR-KN-2 Indexing and search

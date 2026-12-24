@@ -179,7 +179,7 @@ class ContextMapTest(unittest.TestCase):
             self.assertEqual(note.count("`a.py`"), 1)
             self.assertIn("2 more requests waiting for a summary", note)
 
-            knowledge = folder / ".knowledge" / "rcode"
+            knowledge = folder / ".knowledge"
             self.assertFalse((knowledge / "pull-requests").exists())
             index = (knowledge / "INDEX.md").read_text()
             # Chat titles stay private.
