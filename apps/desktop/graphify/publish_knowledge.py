@@ -348,9 +348,10 @@ def publish(folder, notes, obsolete=(), live_ids=()):
         | {path.name for path in output.glob("*.md") if NOTE_NAME.fullmatch(path.name)}
         | {
             name
-            for path in pull_requests.glob("*.md")
-            if not pull_requests.is_symlink()
-            and PR_NAME.fullmatch(name := f"pull-requests/{path.name}")
+            for path in (
+                () if pull_requests.is_symlink() else pull_requests.glob("*.md")
+            )
+            if PR_NAME.fullmatch(name := f"pull-requests/{path.name}")
         }
     )
     # A failed commit can leave the old file deleted. Recover only deletions

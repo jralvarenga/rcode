@@ -190,7 +190,7 @@ Installed today:
 
 [Docs](apps/desktop/src/routes/docs.tsx) is one project's knowledge graph over the whole page, in the spirit of Obsidian's graph view: the map is the page, and everything else stays out of its way.
 
-- **Header:** an `h-14` row like the Pull requests list: "Knowledge" in `text-lg font-medium`, a muted slash, then the project as a ghost `text-lg` button that opens a radio menu of the maps. At the far end, from a 900px container, the change and pull request counts (mono figures in `foreground`), then Show files and Build again as muted icon buttons.
+- **Header:** an `h-14` row like the Pull requests list: "Knowledge" in `text-lg font-medium`, a muted slash, then the project as a ghost `text-lg` button that opens a radio menu of the maps. At the far end, from a 900px container, the feature, change and pull request counts (mono figures in `foreground`), then Show files and Build again as muted icon buttons.
 - **Summaries:** when a map has past requests awaiting summaries, a row under the header gives their count and a Summarize button. While running it shows progress and Stop.
 - **Canvas** ([graph-canvas.tsx](apps/desktop/src/components/context/graph-canvas.tsx)) runs edge to edge under a hairline, on the page's own `background`: no card, frame or grid. It fades in once the layout is ready. Zoom in, out and fit sit bottom left in a translucent `bg-popover/70` pill.
 - **Color:** each product area takes a `graph-*` token, soft enough that 10 of them sit together calmly. Links are `foreground` hairlines; links inside a community at 14%, and links across communities thinner the more there are, so a dense map never turns to fog. Only what is focused gets color on its links.
