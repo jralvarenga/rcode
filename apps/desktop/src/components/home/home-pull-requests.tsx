@@ -31,7 +31,7 @@ function isCount(value: unknown): value is number {
  */
 export function HomePullRequests() {
   const { data, error, isPending, refetch } = useGithubActivity()
-  const { linkClick } = useTabActions()
+  const { linkClick, keep } = useTabActions()
   const arrivesLate = useArrivesLate(isPending)
   const count = data?.pullRequests.length
   useEffect(() => {
@@ -74,6 +74,7 @@ export function HomePullRequests() {
                 className="-mx-2 flex items-center gap-3 rounded-md px-2 py-2.5 text-left transition-colors duration-100 outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
                 draggable={false}
                 onClick={linkClick(pullRequest.url)}
+                onDoubleClick={() => keep(pullRequest.url)}
                 title={pullRequest.url}
               >
                 <span className="flex size-4 shrink-0 items-center justify-center">

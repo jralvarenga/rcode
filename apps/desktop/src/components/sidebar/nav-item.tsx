@@ -2,7 +2,7 @@ import { SidebarMenuButton, SidebarMenuItem } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
 import { Link, type LinkProps, useMatchRoute } from "@tanstack/react-router"
 import type { LucideIcon } from "lucide-react"
-import type { ReactNode } from "react"
+import type { MouseEvent, ReactNode } from "react"
 
 interface Props {
   link: Pick<LinkProps, "to" | "params">
@@ -15,7 +15,8 @@ interface Props {
   /** Whether the pages under it make it current too. */
   hasPages?: boolean
   className?: string
-  onClick?: () => void
+  onClick?: (event: MouseEvent) => void
+  onDoubleClick?: () => void
 }
 
 /** A sidebar row that goes to a page. */
@@ -41,6 +42,7 @@ export function NavButton({
   hasPages = false,
   className,
   onClick,
+  onDoubleClick,
 }: Props) {
   const isActive = Boolean(useMatchRoute()({ ...link, fuzzy: hasPages }))
 
@@ -53,6 +55,7 @@ export function NavButton({
           activeOptions={{ exact: !hasPages }}
           draggable={false}
           onClick={onClick}
+          onDoubleClick={onDoubleClick}
         />
       }
       className={cn(

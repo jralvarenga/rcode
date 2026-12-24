@@ -1,4 +1,8 @@
-import { useMatchRoute, useNavigate } from "@tanstack/react-router"
+import {
+  useMatchRoute,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react"
@@ -9,10 +13,14 @@ import { useChatStore } from "@/lib/chat/store"
 import { parseTab, subagentTab } from "@/lib/chat/subagents"
 import {
   closeTabs,
+  DOCS_TAB,
   followTabs,
   isPullRequestTab,
+  keepTab,
   openTab,
+  projectTab,
   pruneTabs,
+  readPageTab,
   takeClosedTab,
   useTabStore,
 } from "@/lib/chat/tabs"
@@ -23,11 +31,18 @@ import {
   readInnerTab,
 } from "@/lib/pull-requests/links"
 
-/** The chat or pull request the page shows, which is the current tab, if any. */
+/** The Knowledge page's map and project, so its tab opens it again. */
+type DocsSearch = { map?: string; project?: string }
+let docsSearch: DocsSearch = {}
+
+/** What the page shows, which is the current tab, if any. */
 export function useCurrentTab(): string | undefined {
   const matchRoute = useMatchRoute()
   const draftId = useChatStore((state) => state.draftId)
   if (matchRoute({ to: "/new" })) return draftId
+  if (matchRoute({ to: "/docs" })) return DOCS_TAB
+  const project = matchRoute({ to: "/projects/$projectId" })
+  if (project) return projectTab(project.projectId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
   if (pr) return pullRequestUrl(pr)
   const agent = matchRoute({ to: "/agents/$chatId/$agentId" })
@@ -42,6 +57,8 @@ export function useCurrentTab(): string | undefined {
  * closed.
  */
 function tabExists(tab: string): boolean {
+  // A project page says itself when its project is gone.
+  if (readPageTab(tab)) return true
   if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
   const { chats, saved, drafts, draftId } = useChatStore.getState()
   const id = parseTab(tab).chatId
@@ -50,8 +67,14 @@ function tabExists(tab: string): boolean {
 
 type TabActions = {
   current: string | undefined
-  /** Shows a tab's chat or pull request. */
+  /** Shows a tab's chat, pull request or page. */
   goTo: (id: string) => Promise<void>
+  /**
+   * Keeps a tab, so the next plain click doesn't replace it, like a
+   * double-click in VS Code. One that isn't open yet, because the click
+   * before is still on its way, opens as a kept tab.
+   */
+  keep: (id: string) => void
   /** Closes tabs. When the current one goes, its neighbor takes over. */
   close: (ids: readonly string[]) => Promise<void>
   /** Opens a chat or pull request in a tab after the current one, without showing it. */
@@ -59,8 +82,8 @@ type TabActions = {
   /** Opens the last closed tab again. */
   reopen: () => void
   /**
-   * Opens a subagent's work in a new tab after the current one. With ⌘
-   * (Ctrl) held, it stays here.
+   * Shows a subagent's work in the preview tab. With ⌘ (Ctrl) held, it opens
+   * in a tab to keep after the current one, and stays here.
    */
   openSubagent: (
     chatId: string,
@@ -68,8 +91,8 @@ type TabActions = {
     event?: { metaKey: boolean; ctrlKey: boolean }
   ) => void
   /**
-   * For a link to a chat or pull request: ⌘-click (Ctrl-click) opens it in a
-   * new tab and stays here; a plain click goes on to show it.
+   * For a link to a tab: ⌘-click (Ctrl-click) opens it in a tab to keep and
+   * stays here; a plain click goes on to show it in the preview tab.
    */
   linkClick: (id: string) => (event: MouseEvent) => void
 }
@@ -82,6 +105,20 @@ export function useTabActions(): TabActions {
   const goTo = useCallback(
     (id: string) => {
       const { chatId, agentId } = parseTab(id)
+      const page = readPageTab(id)
+      if (page?.kind === "docs") {
+        return navigate({
+          to: "/docs",
+          search: ({ settings, usage }) => ({ settings, usage, ...docsSearch }),
+        })
+      }
+      if (page?.kind === "project") {
+        return navigate({
+          to: "/projects/$projectId",
+          params: { projectId: page.projectId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
       if (isPullRequestTab(id)) {
         return navigate({
           ...pullRequestLink(id),
@@ -130,6 +167,14 @@ export function useTabActions(): TabActions {
     [current, goTo, navigate]
   )
 
+  const keep = useCallback(
+    (id: string) => {
+      if (useTabStore.getState().ids.includes(id)) keepTab(id)
+      else openTab(id, current)
+    },
+    [current]
+  )
+
   const openInBackground = useCallback(
     (id: string) => openTab(id, current),
     [current]
@@ -149,8 +194,8 @@ export function useTabActions(): TabActions {
       event?: { metaKey: boolean; ctrlKey: boolean }
     ) => {
       const id = subagentTab(chatId, agentId)
-      openTab(id, current)
-      if (!event || !hasModifier(event)) void goTo(id)
+      if (event && hasModifier(event)) openTab(id, current)
+      else void goTo(id)
     },
     [current, goTo]
   )
@@ -168,13 +213,23 @@ export function useTabActions(): TabActions {
     () => ({
       current,
       goTo,
+      keep,
       close,
       openInBackground,
       reopen,
       openSubagent,
       linkClick,
     }),
-    [current, goTo, close, openInBackground, reopen, openSubagent, linkClick]
+    [
+      current,
+      goTo,
+      keep,
+      close,
+      openInBackground,
+      reopen,
+      openSubagent,
+      linkClick,
+    ]
   )
 }
 
@@ -189,20 +244,30 @@ function hasDialog(): boolean {
 
 /**
  * Keeps the tabs in step with the page, drops the ones whose chat is gone, and
- * binds the browser's tab keys: ⌘W closes the current tab (the menu sends it
- * on macOS), ⌘⇧T opens the last closed one, ⌃Tab and ⌘⇧] go to the next one,
- * ⌃⇧Tab and ⌘⇧[ to the one before, and ⌘1 to ⌘9 pick one. Used once, by the
- * window.
+ * binds the browser's tab keys: ⌘W closes the current tab, ⌘⇧T opens the last
+ * closed one (the menu sends both on macOS), ⌃Tab, ⌘⇧], ⌘⌥→ and ⌃PageDown go
+ * to the next one, ⌃⇧Tab, ⌘⇧[, ⌘⌥← and ⌃PageUp to the one before, and ⌘1 to
+ * ⌘8 pick one, ⌘9 the last. ⌘T is New chat's. Used once, by the window.
  */
 export function useChatTabs(): void {
   const actions = useTabActions()
   const { current } = actions
   const previous = useRef<string | undefined>(undefined)
+  const search = useRouterState({
+    select: ({ location }) =>
+      location.pathname === "/docs"
+        ? (location.search as DocsSearch)
+        : undefined,
+  })
 
   useEffect(() => {
     followTabs(previous.current, current)
     previous.current = current
   }, [current])
+
+  useEffect(() => {
+    if (search) docsSearch = { map: search.map, project: search.project }
+  }, [search])
 
   // A chat deleted, archived elsewhere, or a draft that was emptied.
   useEffect(() => {
@@ -249,6 +314,25 @@ export function useChatTabs(): void {
         step(event.shiftKey ? -1 : 1)
         return
       }
+      if (
+        event.ctrlKey &&
+        !event.metaKey &&
+        (event.key === "PageDown" || event.key === "PageUp")
+      ) {
+        event.preventDefault()
+        step(event.key === "PageDown" ? 1 : -1)
+        return
+      }
+      if (
+        hasModifier(event) &&
+        event.altKey &&
+        !event.shiftKey &&
+        (event.key === "ArrowRight" || event.key === "ArrowLeft")
+      ) {
+        event.preventDefault()
+        step(event.key === "ArrowRight" ? 1 : -1)
+        return
+      }
       if (!hasModifier(event) || event.altKey) return
       if (key === "w" && !event.shiftKey) {
         event.preventDefault()
@@ -275,13 +359,18 @@ export function useChatTabs(): void {
     window.addEventListener("keydown", onKeyDown)
     // On macOS the menu owns ⌘W, so it tells the page instead.
     const stopListening = isTauri()
-      ? listen("close-tab", () => {
-          if (!hasDialog()) closeCurrent()
-        })
-      : undefined
+      ? [
+          listen("close-tab", () => {
+            if (!hasDialog()) closeCurrent()
+          }),
+          listen("reopen-tab", () => {
+            if (!hasDialog()) latest.current.reopen()
+          }),
+        ]
+      : []
     return () => {
       window.removeEventListener("keydown", onKeyDown)
-      void stopListening?.then((stop) => stop())
+      for (const stop of stopListening) void stop.then((unlisten) => unlisten())
     }
   }, [])
 }

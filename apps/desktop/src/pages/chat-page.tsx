@@ -19,6 +19,7 @@ import {
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
 import { takeEntry } from "@/lib/chat/composer-entry"
+import { onFocusComposer } from "@/lib/chat/composer-focus"
 import {
   addDraftFiles,
   changeDraft,
@@ -92,6 +93,16 @@ export function ChatPage({ chatId }: Props) {
   const originRef = useRef<number>(undefined)
   const { isDragging, ...dropEvents } = useFileDrop(addFiles)
   const docked = Boolean(chat)
+
+  // A new chat is for writing, so its composer takes the focus when it opens,
+  // and again when New chat is asked for while it's already open.
+  useEffect(() => {
+    const focus = () => inputRef.current?.focus({ preventScroll: true })
+    if (!useChatStore.getState().chats[chatId]) focus()
+    return onFocusComposer(() => {
+      if (!useChatStore.getState().chats[chatId]) focus()
+    })
+  }, [chatId])
   const status = chat?.turns.at(-1)?.status
   const isBusy = status === "running"
   const hasDraft = isWriting && isWritten(draft)

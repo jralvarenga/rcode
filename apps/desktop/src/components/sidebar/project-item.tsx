@@ -31,9 +31,11 @@ import { ChatRows } from "@/components/sidebar/chat-rows"
 import { UnreadDot } from "@/components/sidebar/chat-status"
 import { NavButton } from "@/components/sidebar/nav-item"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
 import { useCollapsed } from "@/hooks/use-collapsed"
 import { findBusy } from "@/lib/chat/list"
+import { projectTab } from "@/lib/chat/tabs"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import type { ListedProject } from "@/models/project"
 
@@ -54,6 +56,7 @@ interface Props {
  */
 export function ProjectItem({ project }: Props) {
   const startChat = useStartChat()
+  const { linkClick, keep } = useTabActions()
   const [folder] = project.folders
   const { recentChats } = project
   const collapsed = useCollapsed(project.id)
@@ -76,6 +79,8 @@ export function ProjectItem({ project }: Props) {
                 to: "/projects/$projectId",
                 params: { projectId: project.id },
               }}
+              onClick={linkClick(projectTab(project.id))}
+              onDoubleClick={() => keep(projectTab(project.id))}
             />
             <div className="absolute top-0 right-1.5 flex h-8 items-center">
               {!collapsed.open && (

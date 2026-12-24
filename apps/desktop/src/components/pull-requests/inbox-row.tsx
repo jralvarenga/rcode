@@ -35,7 +35,7 @@ interface Props {
 
 /** One pull request. The whole row is the link that opens it in a tab. */
 export function InboxRow({ pr, stack, hasStacks, now }: Props) {
-  const { linkClick, openInBackground } = useTabActions()
+  const { linkClick, keep, openInBackground } = useTabActions()
   const preload = usePreloadOnPoint(pr)
   const isNew = useSeenPullRequests((seen) => isUnseen(seen, pr))
   const isOver = pr.state === "merged" || pr.state === "closed"
@@ -68,6 +68,7 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
             openInBackground(pr.url)
           }}
           onClick={linkClick(pr.url)}
+          onDoubleClick={() => keep(pr.url)}
           // A middle click doesn't start the browser's autoscroll.
           onMouseDown={(event) => {
             if (event.button === 1) event.preventDefault()

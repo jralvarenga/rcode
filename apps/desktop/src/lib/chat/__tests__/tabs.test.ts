@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test"
 
-import { followPage, insertTab, neighborOf } from "@/lib/chat/tabs"
+import {
+  followPage,
+  insertTab,
+  keepTabs,
+  neighborOf,
+  readPageTab,
+  searchTabs,
+  type Tabs,
+} from "@/lib/chat/tabs"
+
+const kept = (...ids: string[]): Tabs => ({ ids, preview: undefined })
 
 test("a new tab goes after the one it came from, or at the end", () => {
   expect(insertTab(["a", "b", "c"], "x", "a")).toEqual(["a", "x", "b", "c"])
@@ -8,39 +18,70 @@ test("a new tab goes after the one it came from, or at the end", () => {
   expect(insertTab(["a", "b"], "x", "missing")).toEqual(["a", "b", "x"])
 })
 
-test("a chat that is open already keeps its place", () => {
+test("a tab that is open already keeps its place", () => {
   expect(insertTab(["a", "b"], "a", "b")).toEqual(["a", "b"])
 })
 
-test("going from a tab to another chat shows it in the same tab", () => {
-  expect(followPage(["a", "b", "c"], "b", "x")).toEqual(["a", "x", "c"])
+test("something new opens as the preview tab after the current one", () => {
+  expect(followPage(kept("a", "b"), "a", "x")).toEqual({
+    ids: ["a", "x", "b"],
+    preview: "x",
+  })
 })
 
-test("going to a chat that has a tab only switches to it", () => {
-  expect(followPage(["a", "b"], "a", "b")).toEqual(["a", "b"])
+test("the next plain click replaces the preview tab, wherever it is", () => {
+  const tabs: Tabs = { ids: ["a", "p", "b"], preview: "p" }
+  expect(followPage(tabs, "p", "x")).toEqual({
+    ids: ["a", "x", "b"],
+    preview: "x",
+  })
+  // From a kept tab too.
+  expect(followPage(tabs, "b", "x")).toEqual({
+    ids: ["a", "x", "b"],
+    preview: "x",
+  })
 })
 
-test("a chat opened from a page that isn't a tab gets a new one", () => {
-  expect(followPage(["a"], undefined, "x")).toEqual(["a", "x"])
+test("going to something that has a tab only switches to it", () => {
+  const tabs: Tabs = { ids: ["a", "p"], preview: "p" }
+  expect(followPage(tabs, "p", "a")).toBe(tabs)
+})
+
+test("from a page that isn't a tab, the preview tab goes at the end", () => {
+  expect(followPage(kept("a"), undefined, "x")).toEqual({
+    ids: ["a", "x"],
+    preview: "x",
+  })
   // The tab it came from was closed on the way.
-  expect(followPage(["a"], "gone", "x")).toEqual(["a", "x"])
+  expect(followPage(kept("a"), "gone", "x")).toEqual({
+    ids: ["a", "x"],
+    preview: "x",
+  })
 })
 
-test("a pull request always gets a tab of its own", () => {
-  const pr = "https://github.com/me/app/pull/1"
-  const other = "https://github.com/me/app/pull/2"
-  expect(followPage(["a", "b"], "a", pr)).toEqual(["a", pr, "b"])
-  expect(followPage([pr, "b"], pr, other)).toEqual([pr, other, "b"])
-  expect(followPage(["a", pr], "a", pr)).toEqual(["a", pr])
+test("leaving the tabs changes nothing", () => {
+  const tabs = kept("a", "b")
+  expect(followPage(tabs, "a", undefined)).toBe(tabs)
 })
 
-test("a chat opened from a pull request doesn't take its tab", () => {
-  const pr = "https://github.com/me/app/pull/1"
-  expect(followPage([pr, "b"], pr, "x")).toEqual([pr, "x", "b"])
+test("a tab opened on purpose is kept, and keeps a preview one", () => {
+  expect(keepTabs({ ids: ["a", "p"], preview: "p" }, "x", "a")).toEqual({
+    ids: ["a", "x", "p"],
+    preview: "p",
+  })
+  expect(keepTabs({ ids: ["a", "p"], preview: "p" }, "p")).toEqual(
+    kept("a", "p")
+  )
 })
 
-test("leaving the chats changes nothing", () => {
-  expect(followPage(["a", "b"], "a", undefined)).toEqual(["a", "b"])
+test("pages are read from their path", () => {
+  expect(readPageTab("/docs")).toEqual({ kind: "docs" })
+  expect(readPageTab("/projects/p1")).toEqual({
+    kind: "project",
+    projectId: "p1",
+  })
+  expect(readPageTab("chat-1")).toBeUndefined()
+  expect(readPageTab("chat-1/call-2")).toBeUndefined()
 })
 
 test("closing a tab goes to the next one, else the one before", () => {
@@ -48,4 +89,15 @@ test("closing a tab goes to the next one, else the one before", () => {
   expect(neighborOf(["a", "b", "c"], "c")).toBe("b")
   expect(neighborOf(["a"], "a")).toBeUndefined()
   expect(neighborOf(["a"], "x")).toBeUndefined()
+})
+
+test("searching tabs keeps the ones whose title matches, in order", () => {
+  const titles = new Map([
+    ["a", "Fix the login page"],
+    ["b", "Review this PR"],
+    ["c", "login flow"],
+  ])
+  expect(searchTabs(["a", "b", "c"], titles, " LOGIN ")).toEqual(["a", "c"])
+  expect(searchTabs(["a", "b", "c"], titles, "")).toEqual(["a", "b", "c"])
+  expect(searchTabs(["a", "missing"], titles, "zzz")).toEqual([])
 })
