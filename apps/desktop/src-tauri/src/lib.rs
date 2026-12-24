@@ -10,6 +10,7 @@ mod menu;
 mod projects;
 mod pull_request_view;
 mod pull_requests;
+mod storage;
 mod usage;
 mod watches;
 mod workspace_changes;
@@ -74,6 +75,9 @@ pub fn run() {
             history::load_history,
             history::load_chat,
             history::chat_storage,
+            storage::disk_space,
+            storage::storage_usage,
+            storage::clear_storage,
             history::save_chat,
             history::update_chat,
             history::delete_chat,
