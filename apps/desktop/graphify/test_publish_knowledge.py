@@ -49,6 +49,26 @@ class KnowledgePublicationTest(unittest.TestCase):
             self.assertEqual(git("show", f"HEAD:{SUBDIR}/INDEX.md"), notes["INDEX.md"])
             self.assertNotEqual(git("rev-parse", "HEAD"), head)
 
+    def test_old_pull_request_notes_are_removed_and_hand_written_ones_kept(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            git = init_repository(root)
+            notes = root / SUBDIR / "pull-requests"
+            notes.mkdir(parents=True)
+            (notes / "1.md").write_text(MARKER + "\n# Old pull request\n")
+            (notes / "2.md").write_text("# Written by hand\n")
+            git("add", "-A")
+            git("commit", "-qm", "Initial")
+
+            publish(str(root), {"INDEX.md": MARKER + "# Project knowledge\n"})
+
+            self.assertFalse((notes / "1.md").exists())
+            self.assertTrue((notes / "2.md").exists())
+            tracked = git("ls-files", SUBDIR).split()
+            self.assertNotIn(f"{SUBDIR}/pull-requests/1.md", tracked)
+            self.assertIn(f"{SUBDIR}/pull-requests/2.md", tracked)
+            self.assertEqual(git("status", "--porcelain"), "")
+
     def test_leaves_the_worktree_untouched_during_a_merge(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -198,9 +218,11 @@ class KnowledgePublicationTest(unittest.TestCase):
             index = (folders[0] / SUBDIR / "INDEX.md").read_text()
             self.assertEqual(index.count("## Release"), 1)
             self.assertLess(
-                index.index("Fix report output"),
-                index.index("Choose a release schedule"),
+                index.index("[Fix report output]"),
+                index.index("[Choose a release schedule]"),
             )
+            self.assertIn("[\\#1](https://github.com/acme/one/pull/1) · unknown", index)
+            self.assertNotIn("acme/two", index)
             self.assertIn("2026-01-02 · fix · [Fix report output](changes/", index)
             self.assertNotIn("local.py", index)
 

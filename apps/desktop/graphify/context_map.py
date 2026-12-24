@@ -26,11 +26,12 @@ from publish_knowledge import (
     index_note,
     literal,
     publish,
-    pull_request_note,
+    pull_request_link,
     safe_files,
     shared_records,
 )
 
+PR_STATES = {"draft", "open", "closed", "merged"}
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.ASCII)
 SECRET = re.compile(
     r"(?i)-----BEGIN |\bbearer\s+|\b(?:password|passwd|secret|token|credential|api[ _-]?key|"
@@ -82,7 +83,7 @@ def snapshot(db_path):
         db.execute("BEGIN")
         projects = db.execute("SELECT id, data FROM projects ORDER BY id").fetchall()
         chats = db.execute(
-            "SELECT id, folder, pull_requests FROM chats ORDER BY updated_at DESC, id"
+            "SELECT * FROM chats ORDER BY updated_at DESC, id"
         ).fetchall()
         turns = db.execute(
             "SELECT t.chat_id, t.data FROM turns t JOIN chats c ON c.id = t.chat_id "
@@ -356,6 +357,10 @@ def imported_record(record):
         "status": record["status"],
         "id": record["id"],
         "date": date,
+        "feature": feature
+        if isinstance(feature := record.get("feature"), str)
+        and re.fullmatch(r"[a-f0-9]{16}", feature)
+        else None,
         "pull_requests": sorted({url for item in urls if (url := link_key(item))})
         if isinstance(urls, list)
         else [],
@@ -371,6 +376,12 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
     repositories = set().union(*(repositories_by_folder[folder] for folder in folders))
 
     records, pending, live, active = {}, [], {}, set()
+    chat_titles = {
+        chat["id"]: title
+        for chat in chats
+        if "title" in chat.keys()
+        and (title := PR_FILE.sub("", summary(chat["title"], 80)).strip())
+    }
     local = {folder: {} for folder in folders}
     obsolete = {folder: set() for folder in folders}
     for chat in chats:
@@ -398,7 +409,9 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
                 )
             if turn.get("status") == "running":
                 continue
-            record.update(id=ident, pull_requests=urls)
+            record.update(
+                id=ident, pull_requests=urls, feature=key("feature", chat["id"])[:16]
+            )
             records[ident] = record
             live[ident] = (
                 chat["id"],
@@ -447,36 +460,13 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
             )
             local[folder][change_path(record)] = {**record, "files": files}
 
-    notes, nodes, edges = {}, [], []
-    areas = {}
-    pr_changes = {}
-    recent_files, previous_turn = {}, {}
-
-    def add_node(ident, title, kind, area, text, description=""):
-        community = areas.setdefault(area, int(key("area", area)[:12], 16))
-        nodes.append(
-            {
-                "id": ident,
-                "label": title,
-                "kind": kind,
-                "community": community,
-                "community_name": area,
-                "summary": description,
-            }
-        )
-        notes[f"notes/{ident}.md"] = text
-
-    def link(source, target, relation):
-        edges.append({"source": source, "target": target, "relation": relation})
-
-    ordered = sorted(
-        records.values(),
-        key=lambda record: (record["date"], record.get("started", 0), record["id"]),
-    )
-    for position, record in enumerate(ordered):
+    # Each record's own paths: absolute ones to relate features, and the
+    # relative ones a note shows.
+    record_paths, record_files = {}, {}
+    for record in records.values():
         ident = record["id"]
         if ident in live:
-            chat_id, affected = live[ident]
+            _, affected = live[ident]
             paths = {
                 str(Path(folder) / path)
                 for folder, files in affected.items()
@@ -484,105 +474,236 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
             }
             if not folders:
                 paths = set(record["paths"])
-            if earlier := previous_turn.get(chat_id):
-                link(earlier, ident, "follow_up")
-            previous_turn[chat_id] = ident
             if len(folders) == 1:
                 files = local[folders[0]].get(change_path(record), {}).get("files", [])
             else:
                 files = safe_files(
-                    [
-                        path
-                        for paths_in_folder in affected.values()
-                        for path in paths_in_folder
-                    ],
-                    SECRET,
+                    [path for listed in affected.values() for path in listed], SECRET
                 )
         else:
-            paths, files = record["paths"], record["files"]
-        earlier = {recent_files[path] for path in paths if path in recent_files}
-        for _, other in sorted(earlier, reverse=True)[:3]:
-            link(ident, other, "shared_files")
-        for path in paths:
-            recent_files[path] = (position, ident)
-        for url in record["pull_requests"]:
-            pr_changes.setdefault(url, []).append(ident)
-            link(ident, key("pr", url), "pull_request")
-        add_node(
-            ident,
-            record["title"],
-            record["kind"],
-            record["area"],
-            change_body(record, files),
-            record["summary"],
-        )
+            paths, files = set(record["paths"]), record["files"]
+        record_paths[ident], record_files[ident] = paths, files
 
-    pr_notes = {}
-    for url in sorted(set(pr_changes) | set(pull_requests)):
+    # A feature is the work of one chat together with its pull requests. Two
+    # chats on the same pull request are one feature.
+    linked = {url for record in records.values() for url in record["pull_requests"]}
+    pr_info = {}
+    for url in sorted(linked | set(pull_requests)):
         repository, number = PR_URL.fullmatch(url).groups()
-        if repository not in repositories and url not in pr_changes:
+        if repository not in repositories and url not in linked:
             continue
         pr = pull_requests.get(url, {})
-        title = (
-            PR_FILE.sub("", summary(pr.get("title"), 80)).strip()
-            or f"Pull request #{number}"
-        )
+        title = PR_FILE.sub("", summary(pr.get("title"), 80)).strip()
         state = pr.get("state")
-        if state not in {"draft", "open", "closed", "merged"}:
-            state = "unknown"
-        counts = Counter(records[ident]["area"] for ident in pr_changes.get(url, []))
-        area = (
-            min(counts, key=lambda name: (-counts[name], name))
-            if counts
-            else "Pull requests"
+        updated = pr.get("updatedAt")
+        pr_info[url] = {
+            "repository": repository,
+            "number": int(number),
+            "title": title,
+            "state": state if state in PR_STATES else "unknown",
+            "date": updated[:10]
+            if isinstance(updated, str) and re.match(r"\d{4}-\d{2}-\d{2}", updated)
+            else "",
+            "body": summary(pr.get("body")),
+        }
+
+    parent = {}
+
+    def find(item):
+        parent.setdefault(item, item)
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    def join(first, second):
+        parent[find(first)] = find(second)
+
+    for record in records.values():
+        find(record["id"])
+        if record.get("feature"):
+            join(record["id"], ("feature", record["feature"]))
+        for url in record["pull_requests"]:
+            join(record["id"], ("pr", url))
+    for url in pr_info:
+        find(("pr", url))
+    groups = {}
+    for item in list(parent):
+        group = groups.setdefault(find(item), {"records": [], "prs": [], "seeds": []})
+        if isinstance(item, str):
+            group["records"].append(records[item])
+        elif item[0] == "pr" and item[1] in pr_info:
+            group["prs"].append(item[1])
+        elif item[0] == "feature":
+            group["seeds"].append(item[1])
+
+    def order(record):
+        return (record["date"], record.get("started", 0), record["id"])
+
+    features, feature_of = [], {}
+    for group in groups.values():
+        members = sorted(group["records"], key=order)
+        if not members and not group["prs"]:
+            continue
+        prs = sorted(
+            group["prs"],
+            key=lambda url: (
+                -sum(url in record["pull_requests"] for record in members),
+                pr_info[url]["number"],
+                url,
+            ),
         )
-        text = pull_request_note(title, url, state)
-        add_node(
-            key("pr", url),
-            title,
-            "pull_request",
-            area,
-            text.removeprefix("<!-- Generated by rcode knowledge -->\n\n"),
+        described = [record for record in members if record["summary"]]
+        named = [url for url in prs if pr_info[url]["title"]]
+        if named:
+            title = pr_info[named[0]]["title"]
+        elif described:
+            title = described[0]["title"]
+        elif prs:
+            title = f"Pull request #{pr_info[prs[0]]['number']}"
+        else:
+            title = "Project change"
+        # Chat titles are private, so only the local map may use them.
+        label = title
+        if title == "Project change":
+            for record in members:
+                if chat_title := chat_titles.get(live.get(record["id"], ("",))[0]):
+                    label = chat_title
+                    break
+        kinds = Counter(record["kind"] for record in described)
+        if kinds:
+            kind = kinds.most_common(1)[0][0]
+        elif title.lower().startswith("fix"):
+            kind = "fix"
+        else:
+            kind = "feature" if prs else "change"
+        areas_used = Counter(record["area"] for record in described)
+        description = (
+            described[0]["summary"]
+            if described
+            else next((pr_info[url]["body"] for url in prs if pr_info[url]["body"]), "")
         )
-        pr_notes[url] = (repository, number, title, state)
+        seed = min(group["seeds"]) if group["seeds"] else None
+        ident = key("feature", prs[0] if prs else seed or members[0]["id"])
+        dates = [record["date"] for record in members] + [
+            pr_info[url]["date"] for url in prs if pr_info[url]["date"]
+        ]
+        feature = {
+            "id": ident,
+            "title": title,
+            "label": label,
+            "kind": kind,
+            "area": areas_used.most_common(1)[0][0] if areas_used else "General",
+            "summary": description,
+            "status": pr_info[prs[0]]["state"]
+            if prs
+            else (members[-1]["status"] if members else "unknown"),
+            "date": max(dates) if dates else "",
+            "first": min(dates) if dates else "",
+            "records": members,
+            "prs": prs,
+        }
+        features.append(feature)
+        for record in members:
+            feature_of[record["id"]] = feature
+
+    notes, nodes, edges = {}, [], []
+    areas = {}
+
+    def feature_note(feature, files):
+        lines = [f"# {literal(feature['label'])}"]
+        if feature["summary"]:
+            lines.extend(["", literal(feature["summary"])])
+        lines.extend(["", f"**Status** {feature['status']}"])
+        if feature["prs"]:
+            lines.extend(["", "## Pull requests", ""])
+            lines.extend(
+                f"- {pull_request_link(url, pr_info[url], feature['label'])}"
+                for url in feature["prs"]
+            )
+        described = [record for record in feature["records"] if record["summary"]]
+        waiting = len(feature["records"]) - len(described)
+        if feature["records"]:
+            lines.extend(["", "## Changes", ""])
+            for record in reversed(described):
+                lines.append(
+                    f"- {record['date']} · {record['kind']} · "
+                    f"**{literal(record['title'])}** {literal(record['summary'])}"
+                )
+            if waiting:
+                lines.append(
+                    f"- {waiting} more request{'s' if waiting > 1 else ''} "
+                    "waiting for a summary"
+                )
+        if files:
+            lines.extend(["", "## Files", "", *(f"- `{path}`" for path in files[:60])])
+            if len(files) > 60:
+                lines.append(f"- and {len(files) - 60} more")
+        return "\n".join(lines) + "\n"
+
+    # Features touching the same files are related; link each to the latest
+    # three earlier ones.
+    recent_files = {}
+    features.sort(key=lambda feature: (feature["first"], feature["date"], feature["id"]))
+    for position, feature in enumerate(features):
+        paths = set().union(
+            set(), *(record_paths[record["id"]] for record in feature["records"])
+        )
+        files = sorted(
+            set().union(
+                set(), *(record_files[record["id"]] for record in feature["records"])
+            )
+        )
+        earlier = {recent_files[path] for path in paths if path in recent_files}
+        for _, other in sorted(earlier, reverse=True)[:3]:
+            edges.append(
+                {"source": feature["id"], "target": other, "relation": "shared_files"}
+            )
+        for path in paths:
+            recent_files[path] = (position, feature["id"])
+        community = areas.setdefault(
+            feature["area"], int(key("area", feature["area"])[:12], 16)
+        )
+        nodes.append(
+            {
+                "id": feature["id"],
+                "label": feature["label"],
+                "kind": feature["kind"],
+                "community": community,
+                "community_name": feature["area"],
+                "summary": feature["summary"],
+            }
+        )
+        notes[f"notes/{feature['id']}.md"] = feature_note(feature, files)
 
     live_ids = {ident[:16] for ident in active}
     for folder in folders:
         folder_records = local[folder]
-        by_number = Counter(
-            number
-            for repo, number, _, _ in pr_notes.values()
-            if repo in repositories_by_folder[folder]
-        )
-        # A folder with multiple GitHub remotes may have the same PR number twice.
-        pr_paths = {
-            url: f"pull-requests/{number}.md"
-            if by_number[number] == 1
-            else f"pull-requests/{number}-{key(repo)[:8]}.md"
-            for url, (repo, number, _, _) in pr_notes.items()
-            if repo in repositories_by_folder[folder]
+        tracked = {
+            url
+            for url, pr in pr_info.items()
+            if pr["repository"] in repositories_by_folder[folder]
         }
-        publication = {}
+        publication, entries = {}, {}
         for filename, record in folder_records.items():
-            urls = [url for url in record["pull_requests"] if url in pr_paths]
+            urls = [url for url in record["pull_requests"] if url in tracked]
             publication[filename] = change_note(
                 {**record, "pull_requests": urls},
                 record["files"],
-                [pr_paths[url] for url in urls],
+                [(url, pr_info[url]) for url in urls],
             )
-        for url, filename in pr_paths.items():
-            _, _, title, state = pr_notes[url]
-            publication[filename] = pull_request_note(
-                title,
-                url,
-                state,
-                [
-                    path
-                    for path, record in folder_records.items()
-                    if url in record["pull_requests"]
-                ],
-            )
-        publication["INDEX.md"] = index_note(folder_records)
+            feature = feature_of.get(record["id"])
+            if feature is None:
+                continue
+            entry = entries.setdefault(feature["id"], {**feature, "records": []})
+            entry["records"].append((filename, record))
+        for feature in features:
+            urls = [url for url in feature["prs"] if url in tracked]
+            if urls and feature["id"] not in entries:
+                entries[feature["id"]] = {**feature, "records": []}
+            if feature["id"] in entries:
+                entries[feature["id"]]["prs"] = [(url, pr_info[url]) for url in urls]
+        publication["INDEX.md"] = index_note(list(entries.values()))
         try:
             publish(folder, publication, obsolete[folder], live_ids)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -607,12 +728,14 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
         "Read `.knowledge/rcode/INDEX.md` in your project folder before exploring history.",
         "Open only the change records relevant to your task.",
         "",
-        "The [full change history](HISTORY.md) covers all folders in this map.",
+        "The [full feature history](HISTORY.md) covers all folders in this map.",
     ]
     history = [*header[:1], ""]
     rows = [
-        f"- [{literal(record['title'])}](notes/{record['id']}.md)"
-        for record in reversed(ordered)
+        f"- [{literal(feature['label'])}](notes/{feature['id']}.md)"
+        for feature in sorted(
+            features, key=lambda item: (item["date"], item["id"]), reverse=True
+        )
     ]
     atomic_text(output / "HISTORY.md", "\n".join(history + rows) + "\n")
     atomic_text(output / "CONTEXT.md", "\n".join(header + ["", *rows[:12]]) + "\n")
@@ -625,8 +748,9 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
     return {
         "id": scope,
         **source,
+        "features": len(features),
         "changes": len(records),
-        "pullRequests": len(pr_notes),
+        "pullRequests": len(pr_info),
         "areas": sorted(
             {record["area"] for record in records.values() if record["summary"]}
         ),

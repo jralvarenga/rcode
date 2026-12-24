@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import { changeKinds } from "@/models/change-record"
 
-const nodeKinds = z.enum([...changeKinds, "pull_request"])
+const nodeKinds = z.enum(changeKinds)
 
 export const contextGraphSchema = z.object({
   nodes: z.array(
@@ -210,11 +210,9 @@ export function findNodes(graph: KnowledgeGraph, query: string) {
     .map(({ node }) => node)
 }
 
-/** Returns the display label for a change or pull request. */
+/** Returns the display label for a feature's kind. */
 export function nodeKind(node: GraphNode): string {
-  return node.kind === "pull_request"
-    ? "Pull request"
-    : node.kind[0]?.toUpperCase() + node.kind.slice(1)
+  return node.kind[0]?.toUpperCase() + node.kind.slice(1)
 }
 
 export const communityColor = (index: number) => `--graph-${(index % 10) + 1}`
