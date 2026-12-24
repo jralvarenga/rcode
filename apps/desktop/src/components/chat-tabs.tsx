@@ -280,9 +280,18 @@ function useTabKeys(
         : undefined
     const keys = new Map<string, string>()
     const used = new Set<string>()
+    // Tabs already shown keep their keys first, so a new tab whose id is a
+    // replaced preview's old key can't take it from that tab.
     for (const id of ids) {
-      let key = before.get(id) ?? (id === preview ? replaced : undefined) ?? id
-      if (used.has(key)) key = used.has(id) ? `${id}:again` : id
+      const key = before.get(id) ?? (id === preview ? replaced : undefined)
+      if (key === undefined || used.has(key)) continue
+      used.add(key)
+      keys.set(id, key)
+    }
+    for (const id of ids) {
+      if (keys.has(id)) continue
+      let key = id
+      for (let n = 2; used.has(key); n++) key = `${id}:${n}`
       used.add(key)
       keys.set(id, key)
     }
@@ -586,6 +595,7 @@ function TabsMenu({
   const found = searchTabs(ids, titles, query)
   const at = Math.min(active, found.length - 1)
   const list = useMeasuredHeight()
+  const canReopen = useTabStore((state) => state.closed.length > 0)
   if (ids.length === 0) return null
 
   const roll: Transition = { duration: isReduced ? 0 : 0.2, ease }
@@ -750,6 +760,7 @@ function TabsMenu({
         <div className="flex flex-col p-1.5">
           <Button
             className="justify-start font-normal"
+            disabled={!canReopen}
             onClick={() => {
               setIsOpen(false)
               actions.reopen()

@@ -234,7 +234,7 @@ export function useTabActions(): TabActions {
 }
 
 /** Whether an open dialog should get the keys instead. */
-function hasDialog(): boolean {
+export function hasDialog(): boolean {
   return (
     document.querySelector(
       '[role="dialog"]:not([hidden], [data-closed], [aria-hidden="true"]), [role="alertdialog"]:not([hidden], [data-closed])'

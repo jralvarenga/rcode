@@ -3,7 +3,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { useCallback, useEffect } from "react"
 
-import { useCurrentTab } from "@/hooks/chat/use-chat-tabs"
+import { hasDialog, useCurrentTab } from "@/hooks/chat/use-chat-tabs"
 import { focusComposer } from "@/lib/chat/composer-focus"
 import { startNewChat } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
@@ -32,12 +32,16 @@ export function useNewChat(): () => void {
       const key = event.key.toLowerCase()
       if ((key !== "n" && key !== "t") || !hasModifier(event)) return
       if (event.shiftKey || event.altKey || event.repeat) return
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || hasDialog()) return
       event.preventDefault()
       open()
     }
     window.addEventListener("keydown", onKeyDown)
-    const stopListening = isTauri() ? listen("new-tab", open) : undefined
+    const stopListening = isTauri()
+      ? listen("new-tab", () => {
+          if (!hasDialog()) open()
+        })
+      : undefined
     return () => {
       window.removeEventListener("keydown", onKeyDown)
       void stopListening?.then((stop) => stop())
