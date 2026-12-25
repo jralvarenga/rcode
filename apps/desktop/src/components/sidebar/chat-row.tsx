@@ -49,6 +49,7 @@ export function ChatRow({ chat, below }: Props) {
       <SidebarRow>
         <div className="pb-0.5">
           <ChatRename
+            className="h-8 pl-[calc(2rem-1px)]"
             onDone={(next) => {
               if (next) renameChat(id, next)
               setRenaming(false)
