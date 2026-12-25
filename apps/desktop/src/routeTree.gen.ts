@@ -16,6 +16,8 @@ import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as PullRequestsIndexRouteImport } from './routes/pull-requests.index'
+import { Route as TerminalsIndexRouteImport } from './routes/terminals.index'
+import { Route as TerminalsTerminalIdRouteImport } from './routes/terminals.$terminalId'
 import { Route as ChatChatsChatIdRouteImport } from './routes/_chat.chats.$chatId'
 import { Route as AgentsChatIdAgentIdRouteImport } from './routes/agents.$chatId.$agentId'
 import { Route as PullRequestsOwnerRepoNumberRouteImport } from './routes/pull-requests.$owner.$repo.$number'
@@ -54,6 +56,16 @@ const PullRequestsIndexRoute = PullRequestsIndexRouteImport.update({
   path: '/pull-requests/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TerminalsIndexRoute = TerminalsIndexRouteImport.update({
+  id: '/terminals/',
+  path: '/terminals/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TerminalsTerminalIdRoute = TerminalsTerminalIdRouteImport.update({
+  id: '/terminals/$terminalId',
+  path: '/terminals/$terminalId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatChatsChatIdRoute = ChatChatsChatIdRouteImport.update({
   id: '/chats/$chatId',
   path: '/chats/$chatId',
@@ -76,8 +88,10 @@ export interface FileRoutesByFullPath {
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects/': typeof ProjectsIndexRoute
   '/pull-requests/': typeof PullRequestsIndexRoute
+  '/terminals/': typeof TerminalsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
@@ -87,8 +101,10 @@ export interface FileRoutesByTo {
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects': typeof ProjectsIndexRoute
   '/pull-requests': typeof PullRequestsIndexRoute
+  '/terminals': typeof TerminalsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
@@ -100,8 +116,10 @@ export interface FileRoutesById {
   '/docs': typeof DocsRoute
   '/_chat/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects/': typeof ProjectsIndexRoute
   '/pull-requests/': typeof PullRequestsIndexRoute
+  '/terminals/': typeof TerminalsIndexRoute
   '/_chat/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
@@ -113,8 +131,10 @@ export interface FileRouteTypes {
     | '/docs'
     | '/new'
     | '/projects/$projectId'
+    | '/terminals/$terminalId'
     | '/projects/'
     | '/pull-requests/'
+    | '/terminals/'
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/pull-requests/$owner/$repo/$number'
@@ -124,8 +144,10 @@ export interface FileRouteTypes {
     | '/docs'
     | '/new'
     | '/projects/$projectId'
+    | '/terminals/$terminalId'
     | '/projects'
     | '/pull-requests'
+    | '/terminals'
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/pull-requests/$owner/$repo/$number'
@@ -136,8 +158,10 @@ export interface FileRouteTypes {
     | '/docs'
     | '/_chat/new'
     | '/projects/$projectId'
+    | '/terminals/$terminalId'
     | '/projects/'
     | '/pull-requests/'
+    | '/terminals/'
     | '/_chat/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/pull-requests/$owner/$repo/$number'
@@ -148,8 +172,10 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
   DocsRoute: typeof DocsRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
+  TerminalsTerminalIdRoute: typeof TerminalsTerminalIdRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   PullRequestsIndexRoute: typeof PullRequestsIndexRoute
+  TerminalsIndexRoute: typeof TerminalsIndexRoute
   AgentsChatIdAgentIdRoute: typeof AgentsChatIdAgentIdRoute
   PullRequestsOwnerRepoNumberRoute: typeof PullRequestsOwnerRepoNumberRoute
 }
@@ -205,6 +231,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PullRequestsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/terminals/': {
+      id: '/terminals/'
+      path: '/terminals'
+      fullPath: '/terminals/'
+      preLoaderRoute: typeof TerminalsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terminals/$terminalId': {
+      id: '/terminals/$terminalId'
+      path: '/terminals/$terminalId'
+      fullPath: '/terminals/$terminalId'
+      preLoaderRoute: typeof TerminalsTerminalIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat/chats/$chatId': {
       id: '/_chat/chats/$chatId'
       path: '/chats/$chatId'
@@ -246,8 +286,10 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
   DocsRoute: DocsRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
+  TerminalsTerminalIdRoute: TerminalsTerminalIdRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   PullRequestsIndexRoute: PullRequestsIndexRoute,
+  TerminalsIndexRoute: TerminalsIndexRoute,
   AgentsChatIdAgentIdRoute: AgentsChatIdAgentIdRoute,
   PullRequestsOwnerRepoNumberRoute: PullRequestsOwnerRepoNumberRoute,
 }

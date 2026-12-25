@@ -11,6 +11,7 @@ import { startHistory } from "@/lib/chat/history"
 import { startWatches } from "@/lib/chat/watches/runner"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
+import { restoreTerminals } from "@/lib/terminal/store"
 import { router } from "@/router"
 
 if (isMacTauri) {
@@ -21,6 +22,8 @@ if (isMacTauri) {
 startWatches()
 // A toast says what went wrong.
 startHistory().catch(() => undefined)
+// The Terminals page says so when they can't be read.
+restoreTerminals().catch(() => undefined)
 
 const root = document.getElementById("root")
 if (!root) {

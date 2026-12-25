@@ -2,6 +2,7 @@ import { discardAttachment } from "@/lib/chat/attachments"
 import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
+import { closeScope } from "@/lib/terminal/store"
 import type { ChatSummary, PullRequestLink } from "@/models/chat"
 
 /** Changes how chats are listed, whether they were opened or not. */
@@ -111,6 +112,7 @@ export function unsettleChat(id: string): void {
 /** Deletes a chat or a draft for good, along with its files. */
 export function deleteChat(id: string): void {
   endSession(id)
+  closeScope(id)
   const { chats, drafts } = useChatStore.getState()
   const prompts = [
     ...(chats[id]?.turns.map(({ prompt }) => prompt) ?? []),

@@ -6,7 +6,13 @@ import {
   SidebarGroupContent,
   SidebarMenu,
 } from "@repo/ui/components/sidebar"
-import { BookOpen, Folders, GitPullRequest, House } from "lucide-react"
+import {
+  BookOpen,
+  Folders,
+  GitPullRequest,
+  House,
+  SquareTerminal,
+} from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
 import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
@@ -15,6 +21,7 @@ import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
 import { NavItem } from "@/components/sidebar/nav-item"
 import { ProjectsSection } from "@/components/sidebar/projects-section"
+import { RunningTerminals } from "@/components/sidebar/running-terminals"
 import { SettledSection } from "@/components/sidebar/settled-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
@@ -37,6 +44,13 @@ const primaryNav = [
     iconClassName: "text-nav-prs",
     // A pull request has no row of its own.
     hasPages: true,
+  },
+  {
+    route: routes.terminals,
+    icon: SquareTerminal,
+    iconClassName: "text-nav-terminals",
+    hasPages: true,
+    trailing: <RunningTerminals />,
   },
 ]
 
@@ -62,7 +76,7 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
               {primaryNav.map(
-                ({ route, icon, iconClassName, hasPages, tab }) => (
+                ({ route, icon, iconClassName, hasPages, tab, trailing }) => (
                   <NavItem
                     key={route.path}
                     link={{ to: route.path }}
@@ -72,6 +86,7 @@ export function AppSidebar() {
                     icon={icon}
                     iconClassName={iconClassName}
                     hasPages={hasPages}
+                    trailing={trailing}
                   />
                 )
               )}

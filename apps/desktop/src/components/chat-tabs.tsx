@@ -63,11 +63,13 @@ import {
   ChatPullRequestIcon,
   PullRequestIcon,
 } from "@/components/sidebar/pull-request-icon"
+import { TerminalGlyph } from "@/components/terminal/terminal-glyph"
 import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useNewChat } from "@/hooks/chat/use-new-chat"
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useTerminals } from "@/hooks/terminal/use-terminals"
 import { renameChat } from "@/lib/chat/organize"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import {
@@ -85,6 +87,7 @@ import {
 } from "@/lib/chat/tabs"
 import { modifierKey } from "@/lib/platform"
 import { findListed } from "@/lib/pull-requests/queries"
+import { terminalName } from "@/lib/terminal/describe"
 import type { ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
 
@@ -949,12 +952,17 @@ function useTabTitles(
     )
   )
 
+  const { terminals } = useTerminals("none")
+
   const titles = new Map<string, string>()
   ids.forEach((id, index) => {
     const page = readPageTab(id)
     if (page?.kind === "docs") titles.set(id, "Knowledge")
     else if (page?.kind === "project") {
       titles.set(id, projects.get(page.projectId)?.name ?? "Project")
+    } else if (page?.kind === "terminal") {
+      const terminal = terminals.find((one) => one.id === page.terminalId)
+      titles.set(id, terminal ? terminalName(terminal) : "Terminal")
     } else if (isPullRequestTab(id)) {
       const known =
         read[pullRequests.indexOf(id)]?.data ?? findListed(id, account)
@@ -988,7 +996,15 @@ function useTabView(
   const subagent = useSubagentTab(id)
   const pullRequest = usePullRequestTab(id)
   const page = readPageTab(id)
+  const { terminals } = useTerminals("none")
 
+  if (page?.kind === "terminal") {
+    const terminal = terminals.find((one) => one.id === page.terminalId)
+    return {
+      title: terminal ? terminalName(terminal) : "Terminal",
+      icon: <TerminalGlyph className="size-3.5" terminal={terminal} />,
+    }
+  }
   if (page?.kind === "docs") {
     return {
       title: "Knowledge",

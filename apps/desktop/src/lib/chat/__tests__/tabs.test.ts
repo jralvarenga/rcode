@@ -8,6 +8,7 @@ import {
   readPageTab,
   searchTabs,
   type Tabs,
+  terminalTab,
 } from "@/lib/chat/tabs"
 
 const kept = (...ids: string[]): Tabs => ({ ids, preview: undefined })
@@ -79,6 +80,11 @@ test("pages are read from their path", () => {
   expect(readPageTab("/projects/p1")).toEqual({
     kind: "project",
     projectId: "p1",
+  })
+  expect(readPageTab("/terminals")).toBeUndefined()
+  expect(readPageTab(terminalTab("ttys003:30"))).toEqual({
+    kind: "terminal",
+    terminalId: "ttys003:30",
   })
   expect(readPageTab("chat-1")).toBeUndefined()
   expect(readPageTab("chat-1/call-2")).toBeUndefined()

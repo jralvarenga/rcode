@@ -7,13 +7,20 @@ import { ChatTabs } from "@/components/chat-tabs"
 import { GithubAvatar } from "@/components/github-avatar"
 import { TopbarAction } from "@/components/topbar-action"
 
+interface Props {
+  /** Shows and hides the page's terminal. */
+  terminal?: ReactNode
+  /** Opens the chat's workspace details. */
+  workspace?: ReactNode
+}
+
 /**
  * Header of the main workspace, level with the traffic lights: the open
  * tabs with New chat (+) after them, then the actions. Its empty space drags the window and
  * double-click zooms it. The left cluster lives in `TopbarNav` so it stays put
  * when the sidebar collapses under it, and the tabs make room for it then.
  */
-export function AppTopbar({ workspace }: { workspace?: ReactNode }) {
+export function AppTopbar({ terminal, workspace }: Props) {
   const { state, isMobile } = useSidebar()
 
   return (
@@ -29,6 +36,7 @@ export function AppTopbar({ workspace }: { workspace?: ReactNode }) {
       <TopbarAction label="Search (coming soon)" disabled>
         <Search />
       </TopbarAction>
+      {terminal}
       {workspace}
       <GithubAvatar />
     </header>
