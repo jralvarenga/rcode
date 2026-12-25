@@ -3,6 +3,7 @@ import { Kbd } from "@repo/ui/components/kbd"
 import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { useId } from "react"
 
+import { DefaultEditor } from "@/components/settings/general/default-editor"
 import { usePreferences } from "@/lib/chat/preferences"
 import { modifierKey } from "@/lib/platform"
 
@@ -21,7 +22,7 @@ const options = [
   },
 ] as const
 
-/** What applies to every chat. */
+/** What applies to every chat, and the editor folders open in. */
 export function GeneralPage() {
   const id = useId()
   const followUps = usePreferences((state) => state.followUps)
@@ -101,6 +102,7 @@ export function GeneralPage() {
           </label>
         </div>
       </section>
+      <DefaultEditor />
     </div>
   )
 }

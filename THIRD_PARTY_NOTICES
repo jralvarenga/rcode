@@ -5,11 +5,42 @@ transcript readers and pricing rules adapt the T3 Code Codex, Claude, and Grok
 usage readers and LiteLLM pricing code. The plan-limit pace rule in
 apps/desktop/src/lib/usage/limits.ts adapts the T3 Code usage-limit pace, and
 Grok Build's limit in apps/desktop/src-tauri/src/agents/usage.rs follows the
-T3 Code Cursor usage-limit reader.
+T3 Code Cursor usage-limit reader. Finding and starting code editors in
+apps/desktop/src-tauri/src/editors.rs, and the "Open in" control, follow the
+T3 Code editor launcher and picker.
 
 MIT License
 
 Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+theSVG
+
+The editor marks in apps/desktop/src/assets/editors come from
+https://thesvg.org. The marks are trademarks of their owners and are only used
+to identify each editor.
+
+MIT License
+
+Copyright (c) 2025 thesvg.org
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
