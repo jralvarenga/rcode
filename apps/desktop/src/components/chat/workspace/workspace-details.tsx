@@ -18,7 +18,6 @@ import {
   Terminal,
   X,
 } from "lucide-react"
-import { useState } from "react"
 import { z } from "zod"
 import { ContextMeter } from "@/components/chat/context-meter"
 import { ChatStorage } from "@/components/chat/workspace/chat-storage"
@@ -32,6 +31,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { folderName } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
+import { showError } from "@/lib/errors"
 import { isMacTauri } from "@/lib/platform"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
@@ -72,7 +72,6 @@ export function WorkspaceDetails({
 }: Props) {
   const folders = usePreferences((state) => state.folders)
   const { linkClick } = useTabActions()
-  const [error, setError] = useState("")
   const project = useProjectStore(({ projects }) =>
     findProject(projects, folder)
   )
@@ -84,9 +83,8 @@ export function WorkspaceDetails({
   })
 
   function openIn(target: string) {
-    setError("")
     void callDesktop("open_workspace", { folder, target }, z.null()).catch(
-      (error: Error) => setError(error.message)
+      (error: unknown) => showError(error, "Couldn’t open the folder")
     )
   }
 
@@ -220,11 +218,6 @@ export function WorkspaceDetails({
       {folder && changes.isLoading && (
         <p className="px-2 py-1 text-xs text-muted-foreground" role="status">
           Reading changes…
-        </p>
-      )}
-      {error && (
-        <p className="px-2 py-1 text-xs text-destructive" role="alert">
-          {error}
         </p>
       )}
       <section aria-label="Context" className="mt-2 border-t px-2 py-3">

@@ -50,6 +50,7 @@ export function useWorkspaceChanges(
         { folder, pullRequestBase: pullRequestBase ?? null, patch },
         changesSchema.nullable()
       ),
+    meta: { errorTitle: "Couldn’t read the changes", reportsRefresh: true },
     refetchInterval: view && focused ? 15_000 : false,
     refetchOnWindowFocus: "always",
   })

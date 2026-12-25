@@ -12,12 +12,6 @@ const runningLabels: Record<AgentTaskKind, string> = {
   update: "Updating",
 }
 
-const failedLabels: Record<AgentTaskKind, string> = {
-  signIn: "Sign-in failed",
-  install: "Install failed",
-  update: "Update failed",
-}
-
 /**
  * Returns the task when it still matters: one that is running, or one that
  * didn't finish the job. Those stay until they are dismissed, unless the
@@ -47,12 +41,7 @@ export function describeStatus(
     return { tone: "busy", label: runningLabels[task.kind] }
   }
 
-  const summary = describeIdle(status)
-  const isConnected = task?.kind === "signIn" && status.auth === "signedIn"
-  if (task?.status === "failed" && !isConnected) {
-    return { ...summary, tone: "error", label: failedLabels[task.kind] }
-  }
-  return summary
+  return describeIdle(status)
 }
 
 function describeIdle({ installed, auth }: AgentStatus): ConnectionSummary {
@@ -60,6 +49,20 @@ function describeIdle({ installed, auth }: AgentStatus): ConnectionSummary {
   if (auth === "signedOut") return { tone: "attention", label: "Signed out" }
   if (auth === "signedIn") return { tone: "ready", label: "Connected" }
   return { tone: "attention", label: "Not confirmed" }
+}
+
+const actions: Record<AgentTaskKind, string> = {
+  signIn: "sign in to",
+  install: "install",
+  update: "update",
+}
+
+/** Titles the toast of a command that failed. */
+export function taskErrorTitle(
+  { cli }: AgentProvider,
+  kind: AgentTaskKind
+): string {
+  return `Couldn’t ${actions[kind]} ${cli}`
 }
 
 /** Says what a provider's command is doing, or why it stopped. */

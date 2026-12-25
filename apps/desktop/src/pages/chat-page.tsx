@@ -43,6 +43,7 @@ import {
   offeredSuggestion,
   useSuggestions,
 } from "@/lib/chat/suggestions"
+import { showError } from "@/lib/errors"
 import type { Access } from "@/models/chat"
 
 const triggerClass =
@@ -65,7 +66,6 @@ export function ChatPage({ chatId }: Props) {
   const folder = chat ? chat.folder : (draft ?? preferences).folder
 
   const text = draft?.text ?? ""
-  const [error, setError] = useState("")
   /** Where Home's composer was, when this chat was started there. */
   const [entry] = useState(() => (chat ? undefined : takeEntry(chatId)))
   /** Whether something was written here, instead of a while ago. */
@@ -117,10 +117,9 @@ export function ChatPage({ chatId }: Props) {
     if (hasDraft && model) warmUp(chatId, folder, { model, effort, access })
   }, [hasDraft, chatId, folder, model, effort, access])
 
-  /** Attaches files, or says why not. */
   function addFiles(files: File[], hasFolder = false): void {
     setWriting(true)
-    setError(addDraftFiles(chatId, files, hasFolder))
+    addDraftFiles(chatId, files, hasFolder)
   }
 
   /** Where a new chat works, which the next one starts with too. */
@@ -144,7 +143,7 @@ export function ChatPage({ chatId }: Props) {
     // Sent by hand during the handoff: nothing is left to send on arrival.
     sendsOnArrival.current = false
     if (!model) {
-      setError("Connect a provider in Settings to choose a model.")
+      showError("Connect a provider in Settings to choose a model.")
       return
     }
 
@@ -154,7 +153,6 @@ export function ChatPage({ chatId }: Props) {
     // A follow-up that waits doesn't leave the composer.
     if (!isBusy) originRef.current = input.getBoundingClientRect().top
     dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
-    setError("")
     preferences.rememberModel(model, effort)
     sendPrompt(
       chatId,
@@ -308,7 +306,6 @@ export function ChatPage({ chatId }: Props) {
           isBusy={isBusy}
           isDragging={isDragging}
           model={model}
-          notice={error}
           onAdd={addFiles}
           onEffortChange={(effort) => changeDraft(chatId, { model, effort })}
           onModelChange={(next) =>
@@ -317,10 +314,7 @@ export function ChatPage({ chatId }: Props) {
               effort: next.id === model?.id ? effort : undefined,
             })
           }
-          onRemove={(id) => {
-            setError("")
-            removeDraftFile(chatId, id)
-          }}
+          onRemove={(id) => removeDraftFile(chatId, id)}
           onSend={send}
           onStop={() => stop(chatId)}
           onSuggestionDismiss={() => clearSuggestion(chatId)}
@@ -341,7 +335,6 @@ export function ChatPage({ chatId }: Props) {
               folder={folder}
               hidden={docked}
               onFolderChange={changeFolder}
-              onError={setError}
               triggerClassName={triggerClass}
             />
             {chat && (

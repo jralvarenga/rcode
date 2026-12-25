@@ -16,7 +16,7 @@ import {
   ReviewerIcon,
 } from "@/components/pull-requests/status-icons"
 import type { AgentAsk } from "@/hooks/pull-requests/use-ask-agent"
-import { openExternal } from "@/lib/external"
+import { openLink } from "@/lib/external"
 import { changePullRequest } from "@/lib/pull-requests/queries"
 import {
   findLinearIssues,
@@ -206,7 +206,7 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
               <li key={key}>
                 <Button
                   className="h-8 gap-1.5 p-0 font-normal"
-                  onClick={() => void openExternal(url)}
+                  onClick={() => openLink(url)}
                   variant="link"
                 >
                   {key}
@@ -308,7 +308,7 @@ function Checks({ pr }: { pr: PullRequestDetail }) {
               <button
                 className="group/check flex h-8 w-full items-center gap-2.5 text-left outline-none focus-visible:underline disabled:pointer-events-none"
                 disabled={!check.url}
-                onClick={() => check.url && void openExternal(check.url)}
+                onClick={() => check.url && openLink(check.url)}
                 type="button"
               >
                 <span className="flex size-5 shrink-0 items-center justify-center">
@@ -378,18 +378,17 @@ function ReviewAgain({ url, person }: { url: string; person: Person }) {
           ? { kind: "askCubic" }
           : { kind: "reviewer", login: person.login, add: true }
       ),
+    meta: { errorTitle: "Couldn’t ask for another review" },
   })
-  const label =
-    ask.error?.message ??
-    (ask.isSuccess
-      ? "Asked for another review"
-      : person.login === CUBIC
-        ? "Review again (comments @cubic-dev-ai on GitHub)"
-        : `Ask ${person.login} to review again`)
+  const label = ask.isSuccess
+    ? "Asked for another review"
+    : person.login === CUBIC
+      ? "Review again (comments @cubic-dev-ai on GitHub)"
+      : `Ask ${person.login} to review again`
   return (
     <Button
       aria-label={label}
-      className={ask.error ? "text-destructive" : "text-muted-foreground"}
+      className="text-muted-foreground"
       disabled={ask.isPending || ask.isSuccess}
       onClick={() => ask.mutate()}
       size="icon-xs"

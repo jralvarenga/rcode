@@ -1,5 +1,3 @@
-import { useEffect } from "react"
-
 import { AccountRow } from "@/components/settings/accounts/account-row"
 import { AddAccount } from "@/components/settings/accounts/add-account"
 import { HostTask } from "@/components/settings/accounts/host-task"
@@ -31,11 +29,6 @@ export function HostPanel({ host, status }: Props) {
   const isConnected = accounts.length > 0
   const isChanging = useIsChangingAccount(host.id)
   const isBusy = start.isPending || isChanging || task?.status === "running"
-  const { reset } = start
-
-  // An error about the last attempt says nothing about a newer status.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs per status
-  useEffect(() => reset(), [status, reset])
 
   return (
     <Panel
@@ -51,7 +44,6 @@ export function HostPanel({ host, status }: Props) {
         task ? describeTask(host, task) : describeHost(status, task).label
       }
       step={`${status.installed} ${task?.status} ${accounts.length} ${start.status}`}
-      error={start.error?.message}
     >
       {isConnected ? (
         <div className="flex flex-col">

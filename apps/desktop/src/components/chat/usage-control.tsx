@@ -43,7 +43,8 @@ export function UsageControl({ model, context }: Props) {
   function limitsNotice(): string {
     if (!model) return "Choose a model to see its limits."
     const agent = agentNames[model.agent]
-    if (usage.isError) return `Couldn’t read the limits of ${agent}.`
+    if (usage.isError)
+      return `The limits of ${agent} aren’t available right now.`
     if (usage.data === null) return `${agent} doesn’t report its limits.`
     if (usage.data) return "This account has no plan limits."
     return "Reading limits…"

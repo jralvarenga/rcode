@@ -35,6 +35,7 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
   const undo = useMutation({
     mutationFn: () => onUndo(turn.id),
     onSettled: () => setIsAsking(false),
+    meta: { errorTitle: "Couldn’t undo the changes" },
   })
   const edits = useMemo(() => listEdits(turn), [turn])
   const files = useMemo(() => joinEdits(edits, folder), [edits, folder])
@@ -49,10 +50,7 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
       autoFocus={isAsking === false}
       className="mr-1.5 text-muted-foreground hover:text-foreground"
       disabled={isBusy}
-      onClick={() => {
-        undo.reset()
-        setIsAsking(true)
-      }}
+      onClick={() => setIsAsking(true)}
       size="xs"
       variant="ghost"
     >
@@ -82,13 +80,6 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
         Undo changes
       </Button>
     </div>
-  ) : undo.error ? (
-    <p
-      className="border-t px-3 py-2 wrap-anywhere text-destructive"
-      role="alert"
-    >
-      {undo.error.message}
-    </p>
   ) : null
 
   // One file needs no summary above it.

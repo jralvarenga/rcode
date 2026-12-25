@@ -24,12 +24,6 @@ export function describeHost(
       label: task.kind === "install" ? "Installing" : "Signing in",
     }
   }
-  if (task && status.auth !== "signedIn") {
-    return {
-      tone: "error",
-      label: task.kind === "install" ? "Install failed" : "Sign-in failed",
-    }
-  }
   return describeIdle(status)
 }
 
@@ -42,12 +36,22 @@ function describeIdle({
   if (auth === "signedOut") return { tone: "attention", label: "Signed out" }
   if (auth === "unknown") return { tone: "attention", label: "Not confirmed" }
   if (accounts.some(({ active, error }) => active && error)) {
-    return { tone: "error", label: "Has issues" }
+    return { tone: "attention", label: "Check account" }
   }
   return {
     tone: "ready",
     label: accounts.length > 1 ? `${accounts.length} accounts` : "Connected",
   }
+}
+
+/** Titles the toast of a command that failed. */
+export function taskErrorTitle(
+  { name, cli }: CodeHost,
+  kind: AccountTask["kind"]
+): string {
+  return kind === "install"
+    ? `Couldn’t install ${cli}`
+    : `Couldn’t sign in to ${name}`
 }
 
 /** Says what a host's command is doing, what it needs, or why it stopped. */

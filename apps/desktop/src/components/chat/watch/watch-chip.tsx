@@ -3,10 +3,12 @@ import { cn } from "@repo/ui/lib/utils"
 
 import { PieceIn } from "@/components/chat/piece-in"
 import { WatchGlyph } from "@/components/chat/watch/watch-glyph"
+import { ErrorDetails } from "@/components/error-details"
 import { useWorkspace } from "@/contexts/chat/workspace-context"
 import { useChatStore } from "@/lib/chat/store"
 import { describeOutcome } from "@/lib/chat/watches/progress"
 import { describeWatch, normalize, readSpec } from "@/lib/chat/watches/spec"
+import { watchErrorTitle } from "@/lib/chat/watches/state"
 
 interface Props {
   code: string
@@ -35,6 +37,7 @@ export function WatchChip({ code, isIncomplete, turnId }: Props) {
   const status = watch?.status
   const isOver = status && status !== "watching" && status !== "approval"
   const isBad = status === "failed" || (!watch && error)
+  const why = status === "failed" ? (watch?.error ?? watch?.reason) : error
 
   const title = spec ? describeWatch(spec) : "Watch"
   const outcome = isIncomplete
@@ -42,7 +45,7 @@ export function WatchChip({ code, isIncomplete, turnId }: Props) {
     : watch
       ? describeOutcome(watch)
       : error
-        ? `Can’t watch this: ${error}`
+        ? "Not started"
         : "Starts when the reply ends"
 
   return (
@@ -74,15 +77,14 @@ export function WatchChip({ code, isIncomplete, turnId }: Props) {
         <span
           className={cn(
             "ml-auto min-w-0 shrink truncate text-xs",
-            isBad
-              ? "text-destructive"
-              : status === "approval"
-                ? "text-question"
-                : "text-muted-foreground"
+            status === "approval" ? "text-question" : "text-muted-foreground"
           )}
         >
           {outcome}
         </span>
+        {isBad && why && (
+          <ErrorDetails message={why} title={watchErrorTitle({ spec })} />
+        )}
       </div>
     </PieceIn>
   )

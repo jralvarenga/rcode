@@ -1,6 +1,6 @@
 import { Button } from "@repo/ui/components/button"
 import { useMutation } from "@tanstack/react-query"
-import { CircleAlert, CircleCheck, LoaderCircle, Plug } from "lucide-react"
+import { CircleCheck, LoaderCircle, Plug } from "lucide-react"
 
 import { Row } from "@/components/settings/connection/row"
 import { testAgentConnection } from "@/lib/agents/connection"
@@ -16,13 +16,15 @@ interface Props {
  */
 export function ConnectionTest({ provider }: Props) {
   const test = useMutation({
-    mutationFn: () => testAgentConnection(provider.id),
+    mutationFn: async () => {
+      const result = await testAgentConnection(provider.id)
+      if (!result.ok) {
+        throw new Error(result.message ?? `${provider.cli} didn’t answer.`)
+      }
+      return result
+    },
+    meta: { errorTitle: `Couldn’t connect to ${provider.cli}` },
   })
-  const failure =
-    test.error?.message ??
-    (test.data && !test.data.ok
-      ? (test.data.message ?? `${provider.cli} didn’t answer.`)
-      : null)
 
   return (
     <Row
@@ -30,15 +32,7 @@ export function ConnectionTest({ provider }: Props) {
       title="Connection"
       description={
         <p role="status">
-          {failure ? (
-            <span className="flex items-start gap-1.5 text-destructive">
-              <CircleAlert
-                aria-hidden="true"
-                className="mt-0.75 size-3.5 shrink-0"
-              />
-              {failure}
-            </span>
-          ) : test.data ? (
+          {test.data ? (
             <span className="flex items-center gap-1.5 text-foreground">
               <CircleCheck aria-hidden="true" className="size-3.5 shrink-0" />
               Answered over {test.data.protocol} in{" "}

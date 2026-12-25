@@ -3,6 +3,7 @@ import { Check, LoaderCircle } from "lucide-react"
 import { useRef, useState } from "react"
 
 import { AccountAvatar } from "@/components/account-menu/account-avatar"
+import { ErrorDetails } from "@/components/error-details"
 import { AccountActions } from "@/components/settings/accounts/account-actions"
 import { SignOutConfirm } from "@/components/settings/accounts/sign-out-confirm"
 import {
@@ -36,8 +37,6 @@ export function AccountRow({
   const signingOut = useSignOutAccount(host.id)
   const title = accountTitle(account)
   const isDisabled = isBusy || switching.isPending || signingOut.isPending
-  const error =
-    switching.error?.message ?? signingOut.error?.message ?? account.error
   const canSignIn = account.hostname === host.hostname
   const handle = account.name && account.login ? `@${account.login}` : null
   const subtitle = [handle, account.hostname].filter(
@@ -63,9 +62,13 @@ export function AccountRow({
           <p className="text-muted-foreground">
             Sign {host.cli} out of this account on this Mac?
           </p>
-        ) : error ? (
-          <p role="alert" className="text-destructive">
-            {error}
+        ) : account.error ? (
+          <p className="flex items-center gap-1.5 text-muted-foreground">
+            Needs attention
+            <ErrorDetails
+              message={account.error}
+              title={`${host.name}: ${title}`}
+            />
           </p>
         ) : (
           <p className="truncate text-muted-foreground">
@@ -79,7 +82,6 @@ export function AccountRow({
           isDisabled={isDisabled}
           onCancel={stopConfirming}
           onConfirm={() => {
-            switching.reset()
             signingOut.mutate(account.key, { onError: stopConfirming })
           }}
         />
@@ -101,7 +103,6 @@ export function AccountRow({
               aria-label={`Use ${title}`}
               disabled={isDisabled}
               onClick={() => {
-                signingOut.reset()
                 switching.mutate(account.key, {
                   onSettled: () => rowRef.current?.focus(),
                 })

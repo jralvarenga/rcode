@@ -24,6 +24,7 @@ import {
   readReference,
 } from "@/lib/chat/pull-request-links"
 import { pullRequestOptions } from "@/lib/chat/pull-requests"
+import { showError } from "@/lib/errors"
 import type { ListedChat } from "@/models/chat"
 
 /** How long typing has to rest before GitHub is asked. */
@@ -71,9 +72,11 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
     ),
     enabled: Boolean(account && settled) && settled === reference && !needsLink,
     retry: false,
+    meta: { errorTitle: "Couldn’t look up the pull request" },
   })
   const found = settled === reference ? data : undefined
-  const isReading = Boolean(reference) && !needsLink && !error && !data
+  const isReading =
+    Boolean(reference) && !needsLink && !error && data === undefined
 
   const problem = needsLink
     ? "This chat has no repository, so paste the whole link."
@@ -81,17 +84,20 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
       ? "Sign in to GitHub to look up this pull request."
       : text.trim() && !reference
         ? "Paste a GitHub pull request link, or type its number."
-        : reference && error
-          ? error.message
-          : found === null
-            ? "GitHub doesn’t know that pull request, or this account can’t see it."
-            : undefined
+        : found === null
+          ? "GitHub doesn’t know that pull request, or this account can’t see it."
+          : undefined
 
   return (
     <form
       className="flex min-w-0 flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
+        if (problem) {
+          showError(problem, "Couldn’t link the pull request", {
+            id: "link-pull-request",
+          })
+        }
         if (!found) return
         linkPullRequest(id, found.url)
         closeLinkDialog()
@@ -121,11 +127,7 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
       </InputGroup>
       {/* Its room is always there, so the answer moves nothing. */}
       <div className="flex min-h-11 flex-col justify-center text-sm">
-        {problem ? (
-          <p className="text-muted-foreground" role="alert">
-            {problem}
-          </p>
-        ) : found ? (
+        {found ? (
           <div className="flex animate-appear items-center gap-3 motion-reduce:animate-none">
             <PullRequestIcon state={found.state} />
             <div className="min-w-0">
@@ -135,7 +137,7 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
               </p>
             </div>
           </div>
-        ) : isReading ? (
+        ) : isReading && account ? (
           <p className="flex items-center gap-2 text-muted-foreground">
             <Spinner /> Reading GitHub
           </p>
@@ -145,7 +147,7 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
         <Button onClick={closeLinkDialog} type="button" variant="ghost">
           Cancel
         </Button>
-        <Button disabled={!found} type="submit">
+        <Button disabled={!found && !problem} type="submit">
           Link
         </Button>
       </div>

@@ -53,7 +53,7 @@ export function UsageLimitCard({
       <CardContent className="flex flex-col gap-4">
         {isError ? (
           <p className="text-sm text-muted-foreground">
-            Couldn’t read its limits. Refresh to try again.
+            Not available right now.
           </p>
         ) : !limits ? (
           <Skeleton

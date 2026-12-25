@@ -26,6 +26,7 @@ import {
 
 import { AppTopbar } from "@/components/app-topbar"
 import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
+import { LoadFailed } from "@/components/load-failed"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
@@ -150,11 +151,6 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   )
   const diff = () => (
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-      {changes.error && (
-        <p className="px-4 py-2 text-sm text-destructive" role="alert">
-          {changes.error.message}
-        </p>
-      )}
       {changes.data ? (
         <Suspense fallback={loading}>
           <Diff changes={changes.data} />
@@ -163,7 +159,15 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         <p className="p-4 text-sm text-muted-foreground">
           This checkout is outside a Git repository.
         </p>
-      ) : changes.isError ? null : (
+      ) : changes.isError ? (
+        <LoadFailed
+          className="p-4"
+          refetch={changes.refetch}
+          title="Couldn’t read the changes"
+        >
+          Changes aren’t available right now.
+        </LoadFailed>
+      ) : (
         loading
       )}
     </div>

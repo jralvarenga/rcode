@@ -1,14 +1,14 @@
 import { Button } from "@repo/ui/components/button"
-import { cn } from "@repo/ui/lib/utils"
 import { useMutation } from "@tanstack/react-query"
 
+import { ErrorDetails } from "@/components/error-details"
 import { CommandLog } from "@/components/settings/connection/command-log"
 import {
   useCancelAgentTask,
   useDismissAgentTask,
 } from "@/hooks/agents/use-agent-tasks"
 import { useScrollIntoView } from "@/hooks/use-scroll-into-view"
-import { describeTask } from "@/lib/agents/describe-status"
+import { describeTask, taskErrorTitle } from "@/lib/agents/describe-status"
 import type { AgentProvider } from "@/lib/agents/providers"
 import { openExternal } from "@/lib/external"
 import type { AgentTask } from "@/models/agents/connection"
@@ -31,14 +31,17 @@ export function ProviderTask({ provider, task }: Props) {
 
   return (
     <div ref={taskRef} className="flex scroll-my-8 flex-col gap-4">
-      <p
-        className={cn(
-          "text-muted-foreground",
-          task.status === "failed" && "text-destructive"
-        )}
-      >
-        {describeTask(provider, task)}
-      </p>
+      {task.status === "failed" ? (
+        <p className="flex items-center gap-1.5 text-muted-foreground">
+          This didn’t finish.
+          <ErrorDetails
+            message={describeTask(provider, task)}
+            title={taskErrorTitle(provider, task.kind)}
+          />
+        </p>
+      ) : (
+        <p className="text-muted-foreground">{describeTask(provider, task)}</p>
+      )}
       {lines.length > 0 || (isRunning && task.kind !== "signIn") ? (
         <CommandLog command={task.command} output={lines} />
       ) : null}
@@ -61,11 +64,6 @@ export function ProviderTask({ provider, task }: Props) {
           {isRunning ? "Cancel" : "Dismiss"}
         </Button>
       </div>
-      {cancel.error || signIn.error ? (
-        <p role="alert" className="text-destructive">
-          {(cancel.error ?? signIn.error)?.message}
-        </p>
-      ) : null}
     </div>
   )
 }

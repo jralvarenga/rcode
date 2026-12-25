@@ -91,6 +91,13 @@ export function retryDelay(interval: number, errors: number): number {
   return Math.min(interval * 2 ** errors, 5 * 60_000)
 }
 
+/** Titles the toast of a watch that couldn't be read or started. */
+export function watchErrorTitle({ spec }: Pick<Watch, "spec">): string {
+  return spec
+    ? `${describeSubject(spec)} couldn’t be read`
+    : "Couldn’t start a watch"
+}
+
 /** What a watch looks at, for the row: "Pull request #17". */
 export function watchSubject(watch: Watch): string {
   return watch.spec ? describeSubject(watch.spec) : "Watch"

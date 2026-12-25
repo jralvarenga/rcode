@@ -65,6 +65,7 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
         commit: pr.headSha,
         bypass: bypasses,
       }),
+    meta: { errorTitle: `Couldn’t merge #${pr.number}` },
   })
   const isOpen = pr.state === "open" || pr.state === "draft"
   const method =
@@ -84,9 +85,7 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
     <Popover
       onOpenChange={(next) => {
         // Going past the rules is chosen again every time.
-        if (!next) return
-        setBypassing(false)
-        merging.reset()
+        if (next) setBypassing(false)
       }}
     >
       <PopoverTrigger
@@ -125,11 +124,6 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
             </li>
           ))}
         </ul>
-        {merging.error ? (
-          <p className="text-destructive" role="alert">
-            {merging.error.message}
-          </p>
-        ) : null}
         <div className="flex gap-px">
           <Button
             className={cn("flex-1", methods.length > 1 && "rounded-r-none")}

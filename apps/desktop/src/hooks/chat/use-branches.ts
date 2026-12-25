@@ -28,6 +28,7 @@ export function useBranches(
     queryKey: ["branches", folder],
     queryFn: () => fetchBranches(folder ?? ""),
     enabled: isShown && Boolean(folder) && isTauri(),
+    meta: { errorTitle: "Couldn’t read the branches" },
     // Agents and terminals switch branches too.
     refetchOnWindowFocus: "always",
   })
@@ -36,6 +37,7 @@ export function useBranches(
     scope: { id: "branches" },
     mutationFn: ({ folder, name, create }: BranchChange) =>
       switchBranch(folder, name, create),
+    meta: { errorTitle: "Couldn’t switch the branch" },
     onSettled: async (_data, _error, { folder }) => {
       await client.invalidateQueries({ queryKey: ["branches", folder] })
       await client.invalidateQueries({

@@ -217,7 +217,7 @@ function ProviderLimits({
         )}
       </div>
       {isError ? (
-        <Quiet>Couldn’t read its limits.</Quiet>
+        <Quiet>Not available right now.</Quiet>
       ) : limits?.length === 0 ? (
         <Quiet>No plan limits on this account.</Quiet>
       ) : limits ? (
