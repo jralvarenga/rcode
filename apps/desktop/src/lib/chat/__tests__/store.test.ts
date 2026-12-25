@@ -91,7 +91,9 @@ const {
 } = await import("@/lib/chat/store")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
-const { markChatRead, settleChats } = await import("@/lib/chat/organize")
+const { markChatRead, putAwayChats, settleChats } = await import(
+  "@/lib/chat/organize"
+)
 const { useProjectStore } = await import("@/lib/projects/store")
 
 const claude = {
@@ -780,6 +782,17 @@ test("a chat in a worktree brings it back before its agent opens", async () => {
     commands.indexOf("open_session")
   )
   expect(called("open_session")).toMatchObject([{ folder: "/trees/w/a" }])
+})
+
+test("a chat that settles on its own stays unread, in its place", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report(end("completed"))
+  const before = getChat()
+  expect(before?.isUnread).toBe(true)
+  putAwayChats([chat])
+  expect(getChat()?.isUnread).toBe(true)
+  expect(getChat()?.settledAt).toEqual(before?.updatedAt)
 })
 
 test("writing in a settled chat brings it back", async () => {

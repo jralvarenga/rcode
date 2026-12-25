@@ -120,7 +120,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Attach files and images, and @-mention files, docs, memory and other chats.
 - All chats are kept, searchable, and tagged by project.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed.
-- A chat that is done can be settled: it leaves its project's chats for a Settled section at the bottom of the sidebar and a list on its project's page. Chats settle on their own after a number of quiet days or when their pull requests are over, which Settings can turn off. A new message brings one back.
+- A chat that is done can be settled: it leaves its project's chats for a Settled section at the bottom of the sidebar and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.
 
 ### FR-CH-2 Switching agents
 

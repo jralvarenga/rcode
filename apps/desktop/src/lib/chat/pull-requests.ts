@@ -68,6 +68,11 @@ export function pullRequestOptions(
   })
 }
 
+/** Whether a query is one of `pullRequestOptions`. */
+export function isPullRequestKey([name]: readonly unknown[]): boolean {
+  return name === "pull-request"
+}
+
 /** Asks again, after something was done that can change them. */
 export function refreshPullRequests(folder?: string): void {
   void queryClient.invalidateQueries({ queryKey: ["pull-request", ""] })

@@ -6,7 +6,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export type SettleSettings = {
   /** The quiet days after which a chat settles, or `null` for never. */
   afterDays: number | null
-  /** Whether it settles once its pull requests are merged or closed. */
+  /** Whether it settles once its pull requests are merged. */
   onMerge: boolean
 }
 
@@ -39,15 +39,18 @@ export function isQuiet(
 }
 
 /**
- * Whether the pull requests of a chat are all over, and the last one ended
- * after the person last wrote. A reply nobody has seen keeps it.
+ * Whether every pull request of a chat is merged. One closed without merging
+ * was given up, so it doesn't hold the rest back, but it isn't enough alone.
+ * A message sent after the last one ended is about something new.
  */
 export function isMerged(
-  chat: Pick<ChatSummary, "askedAt" | "updatedAt" | "isUnread">,
+  chat: Pick<ChatSummary, "askedAt" | "updatedAt">,
   pullRequests: readonly Pick<PullRequest, "state" | "closedAt">[],
   { onMerge }: SettleSettings
 ): boolean {
-  if (!onMerge || chat.isUnread || !pullRequests.length) return false
+  if (!onMerge || !pullRequests.some(({ state }) => state === "merged")) {
+    return false
+  }
   const ends = pullRequests.map(({ state, closedAt }) =>
     state === "merged" || state === "closed"
       ? Date.parse(closedAt ?? "")
@@ -55,4 +58,20 @@ export function isMerged(
   )
   if (ends.some(Number.isNaN)) return false
   return Math.max(...ends) >= (chat.askedAt ?? chat.updatedAt).getTime()
+}
+
+const MINUTE_MS = 60_000
+
+/**
+ * How long what GitHub said about a pull request holds. An open one is asked
+ * about at every look. A merged one stays merged, but a branch can get another.
+ */
+export function readAgainAfter(
+  known: Pick<PullRequest, "state"> | null | undefined,
+  isLink: boolean
+): number {
+  if (known?.state === "merged" && isLink) return Infinity
+  const isOpen = known?.state === "open" || known?.state === "draft"
+  // Less than the minute between looks, or every other one would skip it.
+  return isOpen ? MINUTE_MS / 2 : 5 * MINUTE_MS
 }
