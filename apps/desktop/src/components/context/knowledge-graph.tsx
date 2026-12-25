@@ -342,6 +342,7 @@ function NodeDetails({
     queryFn: () =>
       callDesktop("context_note", { id: mapId, nodeId: node.id }, z.string()),
     retry: false,
+    meta: { errorTitle: "Couldn’t open this note" },
   })
   const edges = graph.connected.get(node.id) ?? []
   return (
@@ -376,7 +377,7 @@ function NodeDetails({
             />
           ) : (
             <p className="text-sm text-muted-foreground">
-              {note.isError ? "Couldn’t open this note." : "Opening note…"}
+              {note.isError ? "This note isn’t available." : "Opening note…"}
             </p>
           )}
         </div>

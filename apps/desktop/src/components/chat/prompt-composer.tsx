@@ -42,7 +42,6 @@ interface Props {
   effort: string | undefined
   text: string
   attachments: ChatAttachment[]
-  notice: string
   isDragging: boolean
   inputRef: Ref<HTMLTextAreaElement>
   onTextChange: (text: string) => void
@@ -199,7 +198,6 @@ export function PromptComposer({
   effort,
   text,
   attachments,
-  notice,
   isDragging,
   inputRef,
   onTextChange,
@@ -609,15 +607,6 @@ export function PromptComposer({
           </div>
         )}
       </InputGroup>
-      <p
-        className={cn(
-          "text-xs text-muted-foreground",
-          notice ? "mt-2 px-1" : "sr-only"
-        )}
-        role="status"
-      >
-        {notice}
-      </p>
     </form>
   )
 }

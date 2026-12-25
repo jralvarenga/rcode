@@ -36,5 +36,6 @@ export function usePullRequestInbox() {
   return useQuery({
     ...pullRequestInboxOptions(account),
     enabled: isTauri() && account !== undefined,
+    meta: { errorTitle: "Couldn’t read your pull requests" },
   })
 }

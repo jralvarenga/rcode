@@ -12,7 +12,6 @@ interface Props {
   status: string
   /** Changes whenever a step replaces the controls that started it. */
   step: string
-  error: string | undefined
   children: ReactNode
 }
 
@@ -24,7 +23,6 @@ export function Panel({
   message,
   status,
   step,
-  error,
   children,
 }: Props) {
   const panelRef = useRef<HTMLElement>(null)
@@ -49,11 +47,6 @@ export function Panel({
         {status}
       </p>
       {children}
-      {error ? (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      ) : null}
     </section>
   )
 }

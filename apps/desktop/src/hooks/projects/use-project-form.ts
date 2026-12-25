@@ -3,6 +3,7 @@ import { useRef, useState } from "react"
 
 import { usePreferences } from "@/lib/chat/preferences"
 import { folderName, insideFolder, pickFolder } from "@/lib/chat/workspaces"
+import { showError } from "@/lib/errors"
 import {
   cancelClone,
   cloneRepository,
@@ -36,7 +37,6 @@ export function useProjectForm(
   const [source, setSource] = useState<ProjectSourceKind>("folders")
   const [folders, setFolders] = useState<string[]>(project?.folders ?? [])
   const [repository, setRepository] = useState("")
-  const [error, setError] = useState("")
   /** Git's latest line while it clones, and empty while anything else runs. */
   const [progress, setProgress] = useState<string>()
   const cloneId = useRef<string>(undefined)
@@ -75,23 +75,20 @@ export function useProjectForm(
     (source === "folders" ? folders.length > 0 : Boolean(newFolder && parent))
 
   async function addFolders(): Promise<void> {
-    setError("")
     try {
       const picked = await pickFolders()
       setFolders((folders) => [...new Set([...folders, ...picked])])
     } catch (error) {
-      setError(describe(error))
+      showError(error)
     }
   }
 
   function changeSource(next: ProjectSourceKind): void {
-    setError("")
     setSource(next)
     if (next === "folders" && !folders.length) void addFolders()
   }
 
   function changeRepository(text: string): void {
-    setError("")
     setRepository(text)
   }
 
@@ -112,14 +109,13 @@ export function useProjectForm(
 
   async function submit(): Promise<void> {
     if (!canSubmit) return
-    setError("")
     const others = useProjectStore
       .getState()
       .projects.filter(({ id }) => id !== project?.id)
     for (const folder of source === "folders" ? folders : []) {
       const owner = findProject(others, folder)
       if (!owner) continue
-      setError(
+      showError(
         `The folder “${folderName(folder)}” already belongs to the project “${owner.name}”.`
       )
       return
@@ -153,7 +149,7 @@ export function useProjectForm(
       await saveProject(saved)
       onSaved(saved)
     } catch (error) {
-      setError(describe(error))
+      showError(error)
     }
     setProgress(undefined)
   }
@@ -167,12 +163,10 @@ export function useProjectForm(
     folders,
     repository,
     destination: `${parent}/${newFolder || "…"}`,
-    error,
     progress,
     isBusy,
     canSubmit,
     changeName: (next: string) => {
-      setError("")
       // A pasted link can only mean the repository.
       if (!project && isRepositoryLink(next)) {
         setSource("clone")
@@ -189,11 +183,10 @@ export function useProjectForm(
     },
     addFolders,
     removeFolder: (folder: string) => {
-      setError("")
       setFolders((folders) => folders.filter((other) => other !== folder))
     },
     submit,
-    /** Stops a clone, which then says so as its error. */
+    /** Stops a clone, which then says so in a toast. */
     cancel: () => {
       if (cloneId.current) void cancelClone(cloneId.current)
     },
@@ -202,8 +195,4 @@ export function useProjectForm(
 
 function toImage(found: readonly FoundIcon[]): ProjectIcon | undefined {
   return found[0] && { kind: "image", url: found[0].url }
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

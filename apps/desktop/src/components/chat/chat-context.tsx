@@ -5,18 +5,12 @@ import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { usePreferences } from "@/lib/chat/preferences"
 
-/** Tauri rejects with plain text. */
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 interface Props {
   folder: string | undefined
   onFolderChange: (folder: string | undefined) => void
   triggerClassName: string
   /** Fades out in place, below a composer that has left for the bottom. */
   hidden: boolean
-  onError: (message: string) => void
 }
 
 /** Chooses where a new chat works: its folder, and that folder's branch. */
@@ -25,7 +19,6 @@ export function ChatContext({
   onFolderChange,
   triggerClassName,
   hidden,
-  onError,
 }: Props) {
   const folders = usePreferences(({ folders }) => folders)
   const { branches, change } = useBranches(folder, !hidden)
@@ -36,16 +29,10 @@ export function ChatContext({
       : undefined
   const shownName = pendingName ?? branches.data?.current
 
-  /** Switches the real branch. Git's reason shows when it refuses. */
+  /** Switches the real branch. A toast has git's reason when it refuses. */
   function changeBranch(name: string, create: boolean): void {
     if (!folder || (!create && name === shownName)) return
-    onError("")
-    change.mutate(
-      { folder, name, create },
-      {
-        onError: (error) => onError(describe(error)),
-      }
-    )
+    change.mutate({ folder, name, create })
   }
 
   return (
@@ -58,10 +45,7 @@ export function ChatContext({
     >
       <WorkspacePicker
         folders={folders}
-        onChange={(next) => {
-          onError("")
-          onFolderChange(next)
-        }}
+        onChange={onFolderChange}
         triggerClassName={triggerClassName}
         value={folder}
       />
@@ -73,15 +57,6 @@ export function ChatContext({
           triggerClassName={triggerClassName}
           value={shownName ?? "No branch"}
         />
-      )}
-      {folder && branches.error && !branches.data && (
-        <p
-          className="min-w-0 truncate px-2 text-sm text-muted-foreground"
-          role="alert"
-          title={describe(branches.error)}
-        >
-          {describe(branches.error)}
-        </p>
       )}
     </div>
   )

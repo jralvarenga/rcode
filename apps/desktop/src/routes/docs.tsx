@@ -22,6 +22,7 @@ import { z } from "zod"
 
 import { KnowledgeGraph } from "@/components/context/knowledge-graph"
 import { SummaryControls } from "@/components/context/summary-controls"
+import { useErrorToast } from "@/hooks/use-error-toast"
 import { contextGraphSchema, knowledgeGraph } from "@/lib/context/graph"
 import { summaryRefSchema } from "@/lib/context/summarize"
 import { callDesktop } from "@/lib/desktop"
@@ -59,6 +60,7 @@ function DocsPage() {
     queryFn: () => callDesktop("context_index", {}, contextIndex),
     enabled: desktop,
     refetchInterval: 2000,
+    meta: { errorTitle: "Couldn’t read the maps" },
   })
   const maps = index.data?.maps ?? []
   const map = projectId
@@ -75,19 +77,23 @@ function DocsPage() {
     staleTime: Infinity,
     gcTime: 60_000,
     retry: false,
+    meta: { errorTitle: "Couldn’t open this map" },
   })
   const refresh = useMutation({
     mutationFn: () => callDesktop("refresh_context", {}, z.null()),
+    meta: { errorTitle: "Couldn’t build the maps" },
     onSuccess: () => index.refetch(),
   })
   const reveal = useMutation({
     mutationFn: (id: string) => callDesktop("reveal_context", { id }, z.null()),
+    meta: { errorTitle: "Couldn’t show the files" },
   })
-  const error =
-    refresh.error?.message ??
-    reveal.error?.message ??
-    index.error?.message ??
-    index.data?.error
+  useErrorToast(index.data?.error, "Couldn’t build the maps")
+  useErrorToast(map?.error, "Couldn’t open this map")
+  useErrorToast(
+    map?.knowledgeErrors?.join("\n"),
+    "Couldn’t save this project’s knowledge"
+  )
   const busy = index.data?.running || refresh.isPending
   const isLoading =
     desktop &&
@@ -97,19 +103,19 @@ function DocsPage() {
   const emptyTitle = isLoading
     ? "Building the map…"
     : map?.error || graph.error
-      ? "Couldn’t open this map"
+      ? "This map isn’t available"
       : "No knowledge yet"
   const empty = !desktop
     ? "Knowledge graphs are available in the desktop app."
     : isLoading
       ? "Each feature joins its changes and pull requests."
-      : (map?.error ??
-        graph.error?.message ??
-        (map
+      : map?.error || graph.error
+        ? "Build it again to give it another try."
+        : map
           ? "This project has nothing in its map yet."
           : projectId
             ? "This project’s map isn’t ready yet."
-            : "Add a project or send a request, and its map shows here."))
+            : "Add a project or send a request, and its map shows here."
 
   const counts =
     map &&
@@ -215,20 +221,6 @@ function DocsPage() {
         </Button>
       </header>
       {map && <SummaryControls mapId={map.id} pending={map.pendingSummaries} />}
-      {(error || !!map?.knowledgeErrors?.length) && (
-        <div className="flex flex-col gap-1 px-5 pb-3">
-          {error && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
-          {map?.knowledgeErrors?.map((message) => (
-            <p className="text-sm text-warning" key={message} role="status">
-              {message}
-            </p>
-          ))}
-        </div>
-      )}
       {map && !map.error && graph.data?.byId.size ? (
         <KnowledgeGraph
           graph={graph.data}

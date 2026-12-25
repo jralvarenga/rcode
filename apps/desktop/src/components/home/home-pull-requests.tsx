@@ -1,4 +1,3 @@
-import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
 import { Link } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
@@ -10,6 +9,7 @@ import {
   useArrivesLate,
 } from "@/components/home/home-motion"
 import { HomeEmpty, HomeSection } from "@/components/home/home-section"
+import { LoadFailed } from "@/components/load-failed"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useGithubActivity } from "@/hooks/home/use-github-activity"
@@ -48,12 +48,13 @@ export function HomePullRequests() {
       {!isTauri() ? (
         <HomeEmpty>Pull requests are available in the desktop app.</HomeEmpty>
       ) : error ? (
-        <div className="flex flex-col items-start gap-2 py-4 text-sm text-muted-foreground">
-          {error.message}
-          <Button onClick={() => refetch()} size="xs" variant="outline">
-            Try again
-          </Button>
-        </div>
+        <LoadFailed
+          className="py-4"
+          refetch={refetch}
+          title="Couldn’t read GitHub"
+        >
+          Pull requests show here once GitHub is connected.
+        </LoadFailed>
       ) : isPending ? (
         <PullRequestsPlaceholder />
       ) : data.pullRequests.length === 0 ? (

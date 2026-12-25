@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react"
 
+import { LoadFailed } from "@/components/load-failed"
 import { FileTree } from "@/components/pull-requests/file-tree"
 import { ReviewThreadCard } from "@/components/pull-requests/review-thread"
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
@@ -86,6 +87,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
   const diff = useQuery({
     ...pullRequestDiffOptions(pr.url, pr.headSha, account),
     enabled: Boolean(account),
+    meta: { errorTitle: "Couldn’t read the diff" },
   })
   const theme = useResolvedTheme()
   const viewer = useRef<CodeViewHandle<ReviewThread, undefined>>(null)
@@ -357,16 +359,13 @@ export function PullRequestFiles({ pr, detail }: Props) {
 
         <div className="relative min-h-0 flex-1">
           {diff.error ? (
-            <div className="flex flex-col items-start gap-2 p-6 text-sm text-muted-foreground">
-              {diff.error.message}
-              <Button
-                onClick={() => diff.refetch()}
-                size="xs"
-                variant="outline"
-              >
-                Try again
-              </Button>
-            </div>
+            <LoadFailed
+              className="p-6"
+              refetch={diff.refetch}
+              title="Couldn’t read the diff"
+            >
+              The diff isn’t available right now.
+            </LoadFailed>
           ) : diff.isPending ? (
             <DiffSkeleton />
           ) : (

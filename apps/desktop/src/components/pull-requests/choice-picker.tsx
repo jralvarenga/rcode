@@ -10,6 +10,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { Check, Plus } from "lucide-react"
 import { useState } from "react"
 
+import { LoadFailed } from "@/components/load-failed"
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import {
   changePullRequest,
@@ -43,6 +44,7 @@ export function ChoicePicker({ url, label, choices, toChange }: Props) {
   const options = useQuery({
     ...pullRequestChoicesOptions(url, account),
     enabled: isOpen && Boolean(account),
+    meta: { errorTitle: "Couldn’t read the choices" },
   })
   const change = useMutation({
     mutationFn: ({ id, isOn }: Choice) =>
@@ -52,7 +54,6 @@ export function ChoicePicker({ url, label, choices, toChange }: Props) {
   const found = options.data
     ? choices(options.data).filter(({ id }) => id.toLowerCase().includes(query))
     : []
-  const error = change.error ?? options.error
 
   return (
     <Popover
@@ -60,7 +61,6 @@ export function ChoicePicker({ url, label, choices, toChange }: Props) {
         setOpen(next)
         if (!next) return
         setFilter("")
-        change.reset()
       }}
       open={isOpen}
     >
@@ -92,11 +92,6 @@ export function ChoicePicker({ url, label, choices, toChange }: Props) {
           placeholder={label}
           value={filter}
         />
-        {error ? (
-          <p className="px-2 py-1 text-sm text-destructive" role="alert">
-            {error.message}
-          </p>
-        ) : null}
         {options.isPending ? (
           <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
             <Spinner /> Reading GitHub
@@ -130,7 +125,15 @@ export function ChoicePicker({ url, label, choices, toChange }: Props) {
           <p className="px-2 py-1.5 text-sm text-muted-foreground">
             {query ? "Nothing matches that." : "There are none to choose."}
           </p>
-        ) : null}
+        ) : (
+          <LoadFailed
+            className="px-2 py-1.5"
+            refetch={options.refetch}
+            title="Couldn’t read the choices"
+          >
+            Not available right now.
+          </LoadFailed>
+        )}
       </PopoverContent>
     </Popover>
   )

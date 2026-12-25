@@ -3,12 +3,16 @@ import { denyRequests, removeBackgroundSession } from "@/lib/agents/read-only"
 import { openSession, sendTurn } from "@/lib/agents/session"
 import { applyEvents, endTurn, startTurn } from "@/lib/chat/events"
 import { toSettings } from "@/lib/chat/store"
+import { errorMessage, showError } from "@/lib/errors"
 import { describePrompt, findDocument } from "@/lib/projects/describe-prompt"
 import { readDescription, saveDescription } from "@/lib/projects/description"
 import { otherFolders } from "@/lib/projects/projects"
 import type { SessionEvent } from "@/models/agents/session"
 import type { ChatModel, Conversation } from "@/models/chat"
 import type { Project } from "@/models/project"
+
+/** Titles the toast when the agent wrote nothing. */
+export const WRITE_FAILED = "Couldn’t write the description"
 
 export type Describing = {
   /** What the agent does, in the shape of a chat that nobody else sees. */
@@ -87,7 +91,7 @@ export async function describeProject({
     })
     await sendTurn(id, prompt, [], settings)
   } catch (error) {
-    if (isAtWork(project.id, id)) fail(project.id, describe(error))
+    if (isAtWork(project.id, id)) fail(project.id, errorMessage(error))
     endSession(id)
   }
 }
@@ -115,8 +119,9 @@ export async function acceptProposal(projectId: string): Promise<void> {
     setRun(projectId, {
       ...run,
       before: current ? current.text : before,
-      error: describe(error),
+      error: errorMessage(error),
     })
+    showError(error, "Couldn’t save the description")
   }
 }
 
@@ -160,6 +165,7 @@ function fail(projectId: string, error: string): void {
   if (!run) return
   const work = endTurn(run.work, "failed", error, Date.now())
   setRun(projectId, { ...run, work, error })
+  showError(error, WRITE_FAILED)
 }
 
 /** Closes the agent and removes the folder its session had. */
@@ -181,8 +187,4 @@ function setRun(projectId: string, run: Describing | undefined): void {
     const { [projectId]: _replaced, ...others } = runs
     return { runs: run ? { ...others, [projectId]: run } : others }
   })
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

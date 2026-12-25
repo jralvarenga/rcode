@@ -1,4 +1,3 @@
-import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
 import { isTauri } from "@tauri-apps/api/core"
 import {
@@ -17,6 +16,7 @@ import {
   useArrivesLate,
 } from "@/components/home/home-motion"
 import { HomeEmpty, HomeSection } from "@/components/home/home-section"
+import { LoadFailed } from "@/components/load-failed"
 import { useGithubActivity } from "@/hooks/home/use-github-activity"
 import { monthLabels, parseDay, streaks, toWeeks } from "@/lib/home/heatmap"
 import { placeholderYear } from "@/lib/home/placeholder"
@@ -192,12 +192,13 @@ export function ContributionHeatmap() {
       {!isTauri() ? (
         <HomeEmpty>Contributions are available in the desktop app.</HomeEmpty>
       ) : error ? (
-        <div className="flex flex-col items-start gap-2 py-4 text-sm text-muted-foreground">
-          {error.message}
-          <Button onClick={() => refetch()} size="xs" variant="outline">
-            Try again
-          </Button>
-        </div>
+        <LoadFailed
+          className="py-4"
+          refetch={refetch}
+          title="Couldn’t read GitHub"
+        >
+          Contributions show here once GitHub is connected.
+        </LoadFailed>
       ) : (
         <div aria-busy={isLoading} className="flex flex-col gap-4 pt-4">
           {data ? (

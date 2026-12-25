@@ -25,6 +25,7 @@ export function useTokenUsage(
       )
     },
     enabled,
+    meta: { errorTitle: "Couldn’t read your usage", reportsRefresh: true },
     // Keeps the last period on screen until the next one arrives.
     placeholderData: keepPreviousData,
     staleTime: 60_000,

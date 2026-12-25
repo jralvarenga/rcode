@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react"
 
 import { CheckStrip } from "@/components/chat/watch/check-strip"
+import { ErrorDetails } from "@/components/error-details"
 import { WorkingRing } from "@/components/working-ring"
 import {
   formatClock,
@@ -21,7 +22,8 @@ import {
   sortChecks,
   summarizeChecks,
 } from "@/lib/chat/watches/progress"
-import { openExternal } from "@/lib/external"
+import { watchErrorTitle } from "@/lib/chat/watches/state"
+import { openLink } from "@/lib/external"
 import type { Watch, WatchCheck, WatchNote } from "@/models/watch"
 
 interface Props {
@@ -70,7 +72,7 @@ function WatchBody({ watch, now }: Pick<Props, "watch" | "now">) {
             action={
               <Button
                 className="-mr-2 text-muted-foreground"
-                onClick={() => void openExternal(snapshot.url)}
+                onClick={() => openLink(snapshot.url)}
                 size="xs"
                 variant="ghost"
               >
@@ -208,7 +210,7 @@ function Checks({ checks, action }: ChecksProps) {
                     : "cursor-default"
                 )}
                 disabled={!check.url}
-                onClick={() => check.url && void openExternal(check.url)}
+                onClick={() => check.url && openLink(check.url)}
                 type="button"
               >
                 <span
@@ -286,7 +288,9 @@ type Moment = {
   key: string
   text: ReactNode
   at?: number
-  tone: "past" | "told" | "next" | "error"
+  tone: "past" | "told" | "next"
+  /** Why a look went wrong, for its toast. */
+  error?: string
 }
 
 /** Started, each message it sent, then what happens next. */
@@ -315,9 +319,10 @@ function Timeline({ watch, now, onCheckNow }: Props) {
   if (watch.error) {
     moments.push({
       key: "error",
-      text: `Couldn’t read it: ${watch.error}`,
+      text: "No answer on the last look",
       at: watch.checkedAt,
-      tone: "error",
+      tone: "past",
+      error: watch.error,
     })
   }
   const isTimer = watch.spec?.kind === "timer"
@@ -346,21 +351,19 @@ function Timeline({ watch, now, onCheckNow }: Props) {
               "size-[7px] shrink-0 rounded-full ring-2 ring-muted",
               moment.tone === "past" && "bg-muted-foreground/50",
               moment.tone === "told" && "bg-watching",
-              moment.tone === "error" && "bg-destructive",
               moment.tone === "next" &&
                 "border border-muted-foreground/60 bg-muted"
             )}
           />
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate",
-              moment.tone === "error"
-                ? "text-destructive"
-                : "text-muted-foreground"
-            )}
-          >
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
             {moment.text}
           </span>
+          {moment.error && (
+            <ErrorDetails
+              message={moment.error}
+              title={watchErrorTitle(watch)}
+            />
+          )}
           {moment.at !== undefined && (
             <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
               {formatClock(moment.at)}

@@ -11,13 +11,14 @@ import { isTauri } from "@tauri-apps/api/core"
 import { ArrowUpRight, MessageSquareText } from "lucide-react"
 import { useEffect } from "react"
 
+import { LoadFailed } from "@/components/load-failed"
 import { MergeButton } from "@/components/pull-requests/merge-button"
 import { PullRequestFiles } from "@/components/pull-requests/pull-request-files"
 import { PullRequestMenu } from "@/components/pull-requests/pull-request-menu"
 import { PullRequestOverview } from "@/components/pull-requests/pull-request-overview"
 import { ReviewButton } from "@/components/pull-requests/review-button"
 import { useGithubAccount } from "@/hooks/pull-requests/use-pull-request-inbox"
-import { openExternal } from "@/lib/external"
+import { openLink } from "@/lib/external"
 import type { PullRequestTab } from "@/lib/pull-requests/links"
 import { preloadDiff } from "@/lib/pull-requests/preload"
 import {
@@ -47,6 +48,7 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
   const detail = useQuery({
     ...pullRequestDetailOptions(url, account),
     enabled: isTauri() && Boolean(account),
+    meta: { errorTitle: "Couldn’t read the pull request" },
   })
   // What is on the page has been seen, so the list stops marking it as new.
   const updatedAt = detail.data?.updatedAt.getTime()
@@ -85,22 +87,19 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
 
   if (detail.error && !detail.data) {
     return (
-      <div className="flex flex-col items-start gap-3 p-6 text-sm text-muted-foreground">
-        {detail.error.message}
-        <div className="flex gap-2">
-          <Button onClick={() => detail.refetch()} size="xs" variant="outline">
-            Try again
-          </Button>
-          <Button
-            onClick={() => void openExternal(url)}
-            size="xs"
-            variant="ghost"
-          >
+      <LoadFailed
+        actions={
+          <Button onClick={() => openLink(url)} size="xs" variant="ghost">
             Open on GitHub
             <ArrowUpRight aria-hidden="true" />
           </Button>
-        </div>
-      </div>
+        }
+        className="p-6"
+        refetch={detail.refetch}
+        title="Couldn’t read the pull request"
+      >
+        This pull request isn’t available right now.
+      </LoadFailed>
     )
   }
   if (!pr) return <DetailSkeleton />
@@ -167,7 +166,7 @@ function Loaded({
           {isFiles ? (
             <Button
               className="h-auto min-w-0 shrink animate-appear justify-start px-1 font-normal text-muted-foreground hover:text-foreground motion-reduce:animate-none"
-              onClick={() => void openExternal(pr.url)}
+              onClick={() => openLink(pr.url)}
               title={`${pr.title}\nOpen on GitHub`}
               variant="link"
             >

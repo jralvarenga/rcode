@@ -23,6 +23,7 @@ import { useIsFetching, useQueryClient } from "@tanstack/react-query"
 import { RefreshCw } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import { LoadFailed } from "@/components/load-failed"
 import { UsageLimits } from "@/components/usage/usage-limits"
 import { UsageOverview } from "@/components/usage/usage-overview"
 import { UsageProviderFilter } from "@/components/usage/usage-provider-filter"
@@ -170,12 +171,13 @@ export function UsageDialog() {
             <UsageLimits hidden={hidden} />
           ) : (
             <>
-              {tokenUsage.isError && (
-                <p className="mb-4 text-sm text-muted-foreground" role="status">
-                  {report
-                    ? "Couldn’t refresh usage. Showing the last results."
-                    : "Couldn’t read local usage. Use Refresh usage to try again."}
-                </p>
+              {tokenUsage.isError && !report && (
+                <LoadFailed
+                  refetch={tokenUsage.refetch}
+                  title="Couldn’t read your usage"
+                >
+                  Usage isn’t available right now.
+                </LoadFailed>
               )}
               {report ? (
                 // The last results stay while the next period loads, dimmed only if it takes a moment.

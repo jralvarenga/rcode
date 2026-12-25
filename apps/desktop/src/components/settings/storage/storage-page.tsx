@@ -42,7 +42,7 @@ export function StoragePage() {
           ))
         ) : (
           <p className="text-muted-foreground" role="status">
-            Couldn’t read how full the disk is.
+            Disk space isn’t available right now.
           </p>
         )}
       </section>

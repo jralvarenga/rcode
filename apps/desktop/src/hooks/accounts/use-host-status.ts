@@ -28,6 +28,7 @@ export function hostStatusOptions(id: HostId) {
   return queryOptions<HostStatus>({
     queryKey: [STATUS_KEY, id],
     queryFn: () => fetchHostStatus(id),
+    meta: { errorTitle: "Couldn’t check your accounts" },
     staleTime: FRESH_FOR_MS,
   })
 }

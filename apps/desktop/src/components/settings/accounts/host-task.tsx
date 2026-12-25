@@ -1,5 +1,5 @@
 import { Button } from "@repo/ui/components/button"
-import { cn } from "@repo/ui/lib/utils"
+import { ErrorDetails } from "@/components/error-details"
 import { OneTimeCode } from "@/components/settings/accounts/one-time-code"
 import { CommandLog } from "@/components/settings/connection/command-log"
 import {
@@ -8,7 +8,7 @@ import {
 } from "@/hooks/accounts/use-account-tasks"
 import { useOpenSignIn } from "@/hooks/accounts/use-open-sign-in"
 import { useScrollIntoView } from "@/hooks/use-scroll-into-view"
-import { describeTask } from "@/lib/accounts/describe-host"
+import { describeTask, taskErrorTitle } from "@/lib/accounts/describe-host"
 import type { CodeHost } from "@/lib/accounts/hosts"
 import type { AccountTask } from "@/models/accounts/connection"
 
@@ -29,14 +29,17 @@ export function HostTask({ host, task }: Props) {
 
   return (
     <div ref={taskRef} className="flex scroll-my-8 flex-col gap-4">
-      <p
-        className={cn(
-          "text-muted-foreground",
-          task.status === "failed" && "text-destructive"
-        )}
-      >
-        {describeTask(host, task)}
-      </p>
+      {task.status === "failed" ? (
+        <p className="flex items-center gap-1.5 text-muted-foreground">
+          This didn’t finish.
+          <ErrorDetails
+            message={describeTask(host, task)}
+            title={taskErrorTitle(host, task.kind)}
+          />
+        </p>
+      ) : (
+        <p className="text-muted-foreground">{describeTask(host, task)}</p>
+      )}
       {code ? <OneTimeCode code={code} /> : null}
       {/* Signing in has its own controls. The log is for the rest. */}
       {isSigningIn ? null : (
@@ -61,11 +64,6 @@ export function HostTask({ host, task }: Props) {
           {isRunning ? "Cancel" : "Dismiss"}
         </Button>
       </div>
-      {cancel.error || signIn.error ? (
-        <p role="alert" className="text-destructive">
-          {(cancel.error ?? signIn.error)?.message}
-        </p>
-      ) : null}
     </div>
   )
 }

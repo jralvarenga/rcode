@@ -40,7 +40,7 @@ import { useEffect, useRef, useState } from "react"
 import { LinkedChatsDialog } from "@/components/pull-requests/linked-chats-dialog"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { usePullRequestChats } from "@/hooks/pull-requests/use-pull-request-chats"
-import { openExternal } from "@/lib/external"
+import { openLink } from "@/lib/external"
 import {
   changePullRequest,
   refreshPullRequest,
@@ -62,8 +62,6 @@ export function PullRequestMenu({ pr }: Props) {
   const { linked } = usePullRequestChats(pr)
   const [isLinking, setLinking] = useState(false)
   const [isCopied, copy] = useCopy()
-  // What the dialog says stays while it animates out.
-  const [dialog, setDialog] = useState<"close" | "failed">("close")
   const [isDialogOpen, setDialogOpen] = useState(false)
   const refreshing = useMutation({
     mutationFn: () => refreshPullRequest(pr.url),
@@ -71,7 +69,7 @@ export function PullRequestMenu({ pr }: Props) {
   const change = useMutation({
     mutationFn: (next: PullRequestChange) => changePullRequest(pr.url, next),
     onSuccess: () => setDialogOpen(false),
-    onError: () => setDialogOpen(true),
+    meta: { errorTitle: "The pull request wasn’t changed" },
   })
 
   const isOpen = pr.state === "open" || pr.state === "draft"
@@ -196,10 +194,7 @@ export function PullRequestMenu({ pr }: Props) {
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 disabled={change.isPending}
-                onSelect={() => {
-                  setDialog("failed")
-                  change.mutate({ kind: "draft", on: !isDraft })
-                }}
+                onSelect={() => change.mutate({ kind: "draft", on: !isDraft })}
               >
                 {isDraft ? <GitPullRequestArrow /> : <GitPullRequestDraft />}
                 {isDraft ? "Ready for review" : "Convert to draft"}
@@ -207,7 +202,7 @@ export function PullRequestMenu({ pr }: Props) {
             </>
           ) : null}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => void openExternal(pr.url)}>
+          <DropdownMenuItem onSelect={() => openLink(pr.url)}>
             <ArrowUpRight />
             Open on GitHub
           </DropdownMenuItem>
@@ -230,11 +225,7 @@ export function PullRequestMenu({ pr }: Props) {
               <DropdownMenuSeparator />
               {isOpen ? (
                 <DropdownMenuItem
-                  onSelect={() => {
-                    change.reset()
-                    setDialog("close")
-                    setDialogOpen(true)
-                  }}
+                  onSelect={() => setDialogOpen(true)}
                   variant="destructive"
                 >
                   <GitPullRequestClosed />
@@ -243,10 +234,7 @@ export function PullRequestMenu({ pr }: Props) {
               ) : (
                 <DropdownMenuItem
                   disabled={change.isPending}
-                  onSelect={() => {
-                    setDialog("failed")
-                    change.mutate({ kind: "close", on: false })
-                  }}
+                  onSelect={() => change.mutate({ kind: "close", on: false })}
                 >
                   <GitPullRequestArrow />
                   Reopen pull request
@@ -259,7 +247,6 @@ export function PullRequestMenu({ pr }: Props) {
 
       <LinkedChatsDialog isOpen={isLinking} onOpenChange={setLinking} pr={pr} />
 
-      {/* Asks before closing, and says why any change from the menu failed. */}
       <AlertDialog
         onOpenChange={(open) => {
           if (!open && !change.isPending) setDialogOpen(false)
@@ -268,40 +255,27 @@ export function PullRequestMenu({ pr }: Props) {
       >
         <AlertDialogContent className="motion-reduce:animate-none">
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {dialog === "close"
-                ? `Close #${pr.number}?`
-                : "The pull request wasn’t changed"}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="wrap-anywhere">
-              {dialog === "close"
-                ? "It closes on GitHub without merging. You can reopen it later."
-                : change.error?.message}
+            <AlertDialogTitle>Close #{pr.number}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It closes on GitHub without merging. You can reopen it later.
             </AlertDialogDescription>
-            {dialog === "close" && change.error ? (
-              <p className="text-sm text-destructive" role="alert">
-                {change.error.message}
-              </p>
-            ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={change.isPending}>
-              {dialog === "close" ? "Cancel" : "OK"}
+              Cancel
             </AlertDialogCancel>
-            {dialog === "close" ? (
-              <AlertDialogAction
-                disabled={change.isPending}
-                onClick={(event) => {
-                  // It stays until GitHub answers.
-                  event.preventDefault()
-                  change.mutate({ kind: "close", on: true })
-                }}
-                variant="destructive"
-              >
-                {change.isPending ? <Spinner /> : null}
-                Close pull request
-              </AlertDialogAction>
-            ) : null}
+            <AlertDialogAction
+              disabled={change.isPending}
+              onClick={(event) => {
+                // It stays until GitHub answers.
+                event.preventDefault()
+                change.mutate({ kind: "close", on: true })
+              }}
+              variant="destructive"
+            >
+              {change.isPending ? <Spinner /> : null}
+              Close pull request
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

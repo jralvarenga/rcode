@@ -16,6 +16,9 @@ import {
   onAgentTask,
   startAgentTask,
 } from "@/lib/agents/connection"
+import { describeTask, taskErrorTitle } from "@/lib/agents/describe-status"
+import { agentProviders } from "@/lib/agents/providers"
+import { showError } from "@/lib/errors"
 import type { AgentTask, AgentTaskKind } from "@/models/agents/connection"
 import type { AgentId } from "@/models/chat"
 
@@ -59,8 +62,16 @@ export function useAgentTaskEvents(): void {
     }
 
     const { ready, stop } = onAgentTask((task) => {
-      if (task.status === "running") show(task)
-      else void finish(task)
+      if (task.status === "running") {
+        show(task)
+        return
+      }
+      void finish(task)
+      if (task.status !== "failed") return
+      const owner = agentProviders.find(({ id }) => id === task.id)
+      if (owner) {
+        showError(describeTask(owner, task), taskErrorTitle(owner, task.kind))
+      }
     })
     // Tasks that started before this listener. Events are newer, so they win.
     ready
