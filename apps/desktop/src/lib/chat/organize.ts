@@ -90,6 +90,19 @@ export function settleChats(ids: readonly string[]): void {
   changeChats(ids, { settledAt: new Date(), isPinned: false, isUnread: false })
 }
 
+/**
+ * Settles chats that are done on their own. Nobody looked at them, so a reply
+ * nobody has seen stays unread, and they keep the place of their last activity
+ * instead of going over what was settled since.
+ */
+export function putAwayChats(ids: readonly string[]): void {
+  const { chats, saved } = useChatStore.getState()
+  for (const id of ids) {
+    const settledAt = (chats[id] ?? saved[id])?.updatedAt
+    if (settledAt) changeChats([id], { settledAt, isPinned: false })
+  }
+}
+
 /** Brings a chat back by hand, so it doesn't settle on its own again. */
 export function unsettleChat(id: string): void {
   changeChats([id], { settledAt: undefined, unsettledAt: new Date() })

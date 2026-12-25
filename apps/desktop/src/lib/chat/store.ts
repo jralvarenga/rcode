@@ -200,7 +200,11 @@ function markUnread(chatId: string): void {
 async function noteWork(chatId: string): Promise<void> {
   const chat = getChat(chatId)
   const folder = chat && workFolder(chat)
-  if (!folder) return
+  if (!folder) {
+    // It can have linked ones, which its agent may have merged.
+    refreshPullRequests()
+    return
+  }
   const opened = findOpenedPullRequest(chat.turns.at(-1)?.parts ?? [])
   if (opened) {
     update(chatId, (chat) => ({

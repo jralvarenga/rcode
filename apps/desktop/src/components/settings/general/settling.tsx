@@ -69,14 +69,14 @@ export function Settling() {
         />
         <label className="flex-1" htmlFor={`${id}-merge`}>
           <span className="block font-medium">
-            Settle when its pull requests are done
+            Settle when its pull requests are merged
           </span>
           <span
             className="block text-muted-foreground"
             id={`${id}-merge-description`}
           >
-            Once every pull request of a chat is merged or closed, and you’ve
-            seen its last reply.
+            As soon as the last open one is merged. One closed without merging
+            doesn’t hold it back.
           </span>
         </label>
       </div>
