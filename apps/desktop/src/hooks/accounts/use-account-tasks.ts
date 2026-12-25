@@ -14,6 +14,9 @@ import {
   onAccountTask,
   startAccountTask,
 } from "@/lib/accounts/connection"
+import { describeTask, taskErrorTitle } from "@/lib/accounts/describe-host"
+import { codeHosts } from "@/lib/accounts/hosts"
+import { showError } from "@/lib/errors"
 import type {
   AccountTask,
   AccountTaskKind,
@@ -52,8 +55,16 @@ export function useAccountTaskEvents(): void {
     }
 
     const { ready, stop } = onAccountTask((task) => {
-      if (task.status === "running") show(task)
-      else void finish(task)
+      if (task.status === "running") {
+        show(task)
+        return
+      }
+      void finish(task)
+      if (task.status !== "failed") return
+      const owner = codeHosts.find(({ id }) => id === task.id)
+      if (owner) {
+        showError(describeTask(owner, task), taskErrorTitle(owner, task.kind))
+      }
     })
     // Tasks that started before this listener. Events are newer, so they win.
     ready

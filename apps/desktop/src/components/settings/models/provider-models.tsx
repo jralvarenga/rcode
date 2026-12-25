@@ -18,7 +18,7 @@ const unready: Record<Exclude<AgentModels["state"], "ready">, string> = {
   loading: "Loading",
   notInstalled: "Not installed",
   signedOut: "Signed out",
-  failed: "Couldn’t read its models",
+  failed: "Models not available",
 }
 
 interface Props {

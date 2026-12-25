@@ -1,9 +1,8 @@
 import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
-import { useMutation } from "@tanstack/react-query"
 import { ArrowUpRight, RefreshCw } from "lucide-react"
 
-import { openExternal } from "@/lib/external"
+import { openLink } from "@/lib/external"
 
 interface Props {
   cli: string
@@ -22,8 +21,6 @@ export function PanelFooter({
   isRefreshing,
   onRefresh,
 }: Props) {
-  const docs = useMutation({ mutationFn: openExternal })
-
   return (
     <footer className="mt-8 flex flex-wrap items-center gap-1 border-t pt-3 text-muted-foreground">
       <p
@@ -36,7 +33,7 @@ export function PanelFooter({
         size="sm"
         variant="ghost"
         aria-label={`${cli} docs`}
-        onClick={() => docs.mutate(docsUrl)}
+        onClick={() => openLink(docsUrl)}
       >
         Docs
         <ArrowUpRight aria-hidden="true" />
@@ -53,11 +50,6 @@ export function PanelFooter({
         />
         Check again
       </Button>
-      {docs.error ? (
-        <p role="alert" className="basis-full text-destructive">
-          {docs.error.message}
-        </p>
-      ) : null}
     </footer>
   )
 }

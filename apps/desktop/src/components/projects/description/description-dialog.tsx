@@ -21,6 +21,7 @@ import { useMutation } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 
 import { MarkdownEditor } from "@/components/projects/description/markdown-editor"
+import { showError } from "@/lib/errors"
 import {
   type Description,
   descriptionOptions,
@@ -53,6 +54,7 @@ export function DescriptionDialog({ project, description, onClose }: Props) {
     mutationFn: (text: string) =>
       saveDescription(project, opened.path, text, opened.text),
     onSuccess: onClose,
+    meta: { errorTitle: "Couldn’t save the description" },
   })
 
   function change(next: string): void {
@@ -112,23 +114,20 @@ export function DescriptionDialog({ project, description, onClose }: Props) {
         <footer className="flex shrink-0 items-center gap-2 border-t py-3 pr-3 pl-5">
           <div className="mr-auto min-w-0">
             {saving.error ? (
-              <p className="wrap-anywhere text-destructive" role="alert">
-                {saving.error.message}{" "}
-                <button
-                  className="font-medium underline underline-offset-4"
-                  onClick={() => {
-                    // What was written stays on the clipboard.
-                    void navigator.clipboard.writeText(text).then(() => {
-                      const { queryKey } = descriptionOptions(project)
-                      void queryClient.invalidateQueries({ queryKey })
-                      onClose()
-                    })
-                  }}
-                  type="button"
-                >
-                  Copy my text and close
-                </button>
-              </p>
+              <Button
+                onClick={() => {
+                  // What was written stays on the clipboard.
+                  navigator.clipboard.writeText(text).then(() => {
+                    const { queryKey } = descriptionOptions(project)
+                    void queryClient.invalidateQueries({ queryKey })
+                    onClose()
+                  }, showError)
+                }}
+                size="sm"
+                variant="outline"
+              >
+                Copy my text and close
+              </Button>
             ) : (
               <p className="flex items-center gap-2 text-muted-foreground">
                 <span

@@ -112,7 +112,7 @@ export function describeOutcome(watch: Watch): string {
     case "expired":
       return "Gave up waiting"
     case "failed":
-      return watch.reason ?? watch.error ?? "Failed"
+      return watch.spec ? "Stopped watching" : "Not started"
   }
 }
 

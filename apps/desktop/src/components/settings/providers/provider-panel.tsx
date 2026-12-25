@@ -1,5 +1,3 @@
-import { useEffect } from "react"
-
 import { ConnectSteps } from "@/components/settings/connection/connect-steps"
 import { Panel } from "@/components/settings/connection/panel"
 import { ConnectionTest } from "@/components/settings/providers/connection-test"
@@ -27,11 +25,6 @@ export function ProviderPanel({ provider, status }: Props) {
   const start = useStartAgentTask(provider.id)
   const isConnected = status.installed && status.auth === "signedIn"
   const isBusy = start.isPending || task?.status === "running"
-  const { reset } = start
-
-  // An error about the last attempt says nothing about a newer status.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs per status
-  useEffect(() => reset(), [status, reset])
 
   return (
     <Panel
@@ -45,7 +38,6 @@ export function ProviderPanel({ provider, status }: Props) {
           : describeStatus(status, latestTask).label
       }
       step={`${status.installed} ${status.auth} ${task?.status} ${start.status}`}
-      error={start.error?.message}
     >
       {isConnected ? null : (
         <ConnectSteps

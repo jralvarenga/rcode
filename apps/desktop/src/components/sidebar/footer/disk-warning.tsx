@@ -20,12 +20,13 @@ import {
   type LucideIcon,
   TriangleAlert,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useEffectEvent, useState } from "react"
 
 import { FooterButton } from "@/components/sidebar/footer/footer-button"
 import { useDiskSpace } from "@/hooks/storage/use-disk-space"
 import { useNow } from "@/hooks/use-now"
 import { useSettings } from "@/hooks/use-settings"
+import { clearError, showWarning } from "@/lib/errors"
 import {
   type DiskHide,
   diskWarning,
@@ -35,6 +36,7 @@ import {
 import { setDiskDismissal, useDiskWarningStore } from "@/lib/storage/dismissal"
 
 const TITLE = "Almost out of disk space"
+const TOAST_ID = "disk-space"
 
 const hides: { hide: DiskHide; label: string; icon: LucideIcon }[] = [
   { hide: "untilClear", label: "Until it clears", icon: CircleCheck },
@@ -44,8 +46,8 @@ const hides: { hide: DiskHide; label: string; icon: LucideIcon }[] = [
 
 /**
  * A warning icon at the foot of the sidebar while a disk rcode works on is
- * almost full, so the chats above never move. It explains what fails and
- * opens Settings → Storage, or hides for a while.
+ * almost full, so the chats above never move. A toast explains what fails, and
+ * the icon's popover opens Settings → Storage, or hides both for a while.
  */
 export function DiskWarning() {
   const { open } = useSettings()
@@ -63,10 +65,30 @@ export function DiskWarning() {
   }, [stored, dismissal])
 
   const volume = data?.volume
+  const hasData = volume?.hasData
+  const warn = useEffectEvent(() => {
+    if (!volume) return
+    const where = volume.hasData
+      ? "on the disk where rcode keeps your chats"
+      : "on the disk with one of your projects"
+    showWarning(
+      TITLE,
+      `${formatBytes(volume.freeBytes)} left ${where}. Agents fail once it’s full.`,
+      {
+        id: TOAST_ID,
+        action: { label: "Free up space", onAction: () => open("storage") },
+      }
+    )
+  })
+
+  // Once when it starts, not each time the free space is read.
+  useEffect(() => {
+    if (!isShown || hasData === undefined) return
+    warn()
+    return () => clearError(TOAST_ID)
+  }, [isShown, hasData])
+
   if (!isShown || !volume) return null
-  const where = volume.hasData
-    ? "on the disk where rcode keeps your chats"
-    : "on the disk with one of your projects"
 
   function hide(choice: DiskHide) {
     setOpen(false)
@@ -94,8 +116,7 @@ export function DiskWarning() {
         <PopoverHeader>
           <PopoverTitle>{TITLE}</PopoverTitle>
           <PopoverDescription>
-            {formatBytes(volume.freeBytes)} left {where}. Agents fail once it’s
-            full. Delete chats you no longer need, or clear caches.
+            {formatBytes(volume.freeBytes)} left.
           </PopoverDescription>
         </PopoverHeader>
         <Button

@@ -6,6 +6,7 @@ import { useState } from "react"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { showError } from "@/lib/errors"
 import { saveProject, useProjectStore } from "@/lib/projects/store"
 import type { Project } from "@/models/project"
 
@@ -43,6 +44,7 @@ export function WorkspaceScripts({ folder, project }: Props) {
       })
     },
     onSuccess: () => setEditing(false),
+    meta: { errorTitle: "Couldn’t save the script" },
   })
   const run = useMutation({
     mutationFn: (scriptId: string) =>
@@ -51,6 +53,12 @@ export function WorkspaceScripts({ folder, project }: Props) {
         { folder, projectId: project.id, scriptId },
         scriptResult
       ),
+    onSuccess: ({ success, timedOut }) => {
+      if (timedOut) {
+        showError("The script was stopped after two minutes.")
+      } else if (!success) showError("The script failed.")
+    },
+    meta: { errorTitle: "Couldn’t run the script" },
   })
   return (
     <>
@@ -72,21 +80,10 @@ export function WorkspaceScripts({ folder, project }: Props) {
           Running script… Output appears when the script stops.
         </p>
       )}
-      {run.data?.timedOut && (
-        <p className="px-2 text-xs text-destructive" role="alert">
-          Script timed out and was stopped after two minutes.
-        </p>
-      )}
-      {run.data && (!run.data.timedOut || run.data.output.trim()) && (
+      {run.data && (run.data.success || run.data.output.trim()) && (
         <pre className="max-h-32 scroll-fade overflow-y-auto px-2 text-xs break-all whitespace-pre-wrap">
-          {run.data.output.trim() ||
-            (run.data.success ? "Script finished." : "Script failed.")}
+          {run.data.output.trim() || "Script finished."}
         </pre>
-      )}
-      {(run.error || save.error) && (
-        <p className="px-2 text-xs text-destructive" role="alert">
-          {(run.error ?? save.error)?.message}
-        </p>
       )}
       {editing ? (
         <form
@@ -116,10 +113,7 @@ export function WorkspaceScripts({ folder, project }: Props) {
           />
           <div className="flex justify-end gap-1">
             <Button
-              onClick={() => {
-                save.reset()
-                setEditing(false)
-              }}
+              onClick={() => setEditing(false)}
               size="xs"
               type="button"
               variant="ghost"

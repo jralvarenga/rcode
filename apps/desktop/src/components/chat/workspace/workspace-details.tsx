@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
 import { FileDiff, Folder, GitPullRequest, Laptop, X } from "lucide-react"
-import { useState } from "react"
 import { z } from "zod"
 import { ContextMeter } from "@/components/chat/context-meter"
 import { ChatStorage } from "@/components/chat/workspace/chat-storage"
@@ -50,7 +49,6 @@ export function WorkspaceDetails({
 }: Props) {
   const folders = usePreferences((state) => state.folders)
   const { linkClick } = useTabActions()
-  const [error, setError] = useState("")
   const project = useProjectStore(({ projects }) =>
     findProject(projects, folder)
   )
@@ -105,7 +103,7 @@ export function WorkspaceDetails({
       )}
       {folder && (
         <>
-          <OpenIn folder={folder} onError={setError} />
+          <OpenIn folder={folder} />
           {project && <WorkspaceScripts folder={folder} project={project} />}
         </>
       )}
@@ -177,11 +175,6 @@ export function WorkspaceDetails({
       {folder && changes.isLoading && (
         <p className="px-2 py-1 text-xs text-muted-foreground" role="status">
           Reading changes…
-        </p>
-      )}
-      {error && (
-        <p className="px-2 py-1 text-xs text-destructive" role="alert">
-          {error}
         </p>
       )}
       <section aria-label="Context" className="mt-2 border-t px-2 py-3">

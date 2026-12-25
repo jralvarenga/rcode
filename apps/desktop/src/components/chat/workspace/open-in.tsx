@@ -13,25 +13,23 @@ import { EditorIcon } from "@/components/editor-icon"
 import { useFolderApps } from "@/hooks/chat/use-folder-apps"
 import { usePreferences } from "@/lib/chat/preferences"
 import { callDesktop } from "@/lib/desktop"
+import { showError } from "@/lib/errors"
 
 interface Props {
   folder: string
-  /** Gets why the folder couldn't be opened, or nothing on a new try. */
-  onError: (message: string) => void
 }
 
 /** Opens the folder in the default app. Its menu changes which one that is. */
-export function OpenIn({ folder, onError }: Props) {
+export function OpenIn({ folder }: Props) {
   const { apps, app, isLoading } = useFolderApps()
   const setEditor = usePreferences((state) => state.setEditor)
 
   function openFolder() {
-    onError("")
     void callDesktop(
       "open_workspace",
       { folder, target: app?.id },
       z.null()
-    ).catch((error: Error) => onError(error.message))
+    ).catch((error: unknown) => showError(error, "Couldn’t open the folder"))
   }
 
   return (

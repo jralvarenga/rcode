@@ -12,12 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@repo/ui/components/tooltip"
-import {
-  ArrowUpRight,
-  CircleAlert,
-  LoaderCircle,
-  UserRound,
-} from "lucide-react"
+import { ArrowUpRight, LoaderCircle, UserRound } from "lucide-react"
 import { useState } from "react"
 
 import { AccountAvatar } from "@/components/account-menu/account-avatar"
@@ -29,7 +24,7 @@ import {
   useHostStatus,
   useSwitchAccount,
 } from "@/hooks/accounts/use-host-status"
-import { openExternal } from "@/lib/external"
+import { openLink } from "@/lib/external"
 
 /**
  * The topbar account menu: the `gh` account in use, switching to another one,
@@ -38,13 +33,10 @@ import { openExternal } from "@/lib/external"
 export function GithubAvatar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [tooltipOpen, setTooltipOpen] = useState(false)
-  const [linkError, setLinkError] = useState<string | null>(null)
-  const { data, isPending, error: statusError } = useHostStatus("github")
+  const { data, isPending, isError } = useHostStatus("github")
   const switching = useSwitchAccount("github")
   const accounts = data?.accounts ?? []
   const activeUser = accounts.find(({ active }) => active) ?? null
-  const error =
-    linkError ?? switching.error?.message ?? statusError?.message ?? null
   const label = activeUser
     ? `@${activeUser.login}`
     : "GitHub account and appearance"
@@ -56,8 +48,6 @@ export function GithubAvatar() {
         setMenuOpen(open)
         if (open) {
           setTooltipOpen(false)
-          setLinkError(null)
-          if (switching.isError) switching.reset()
         }
       }}
     >
@@ -100,14 +90,9 @@ export function GithubAvatar() {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               closeOnSelect={false}
-              onSelect={() => {
-                setLinkError(null)
-                void openExternal(
-                  `https://github.com/${activeUser.login}`
-                ).catch(() =>
-                  setLinkError("Couldn't open your GitHub profile.")
-                )
-              }}
+              onSelect={() =>
+                openLink(`https://github.com/${activeUser.login}`)
+              }
             >
               <UserRound />
               View account
@@ -127,18 +112,13 @@ export function GithubAvatar() {
               </>
             ) : null}
           </>
-        ) : statusError ? null : (
+        ) : isError ? (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">
+            GitHub isn’t available.
+          </p>
+        ) : (
           <SignedOutSection />
         )}
-        {error ? (
-          <p
-            role="alert"
-            className="flex items-start gap-2 px-2 py-1.5 text-xs text-muted-foreground"
-          >
-            <CircleAlert className="mt-px size-3.5 shrink-0 text-destructive" />
-            {error}
-          </p>
-        ) : null}
         <DropdownMenuSeparator />
         <ThemeOptions />
       </DropdownMenuContent>

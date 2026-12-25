@@ -24,7 +24,6 @@ export function SummaryControls({ mapId, pending = [] }: Props) {
         {current?.running
           ? `Processed ${current.done} of ${current.total} past requests.`
           : `${pending.length} past ${pending.length === 1 ? "request has" : "requests have"} no summary.`}
-        {!!current?.failed && ` ${current.failed} could not be summarized.`}
       </p>
       {current?.running ? (
         <Button onClick={stopSummarizing} size="xs" variant="outline">

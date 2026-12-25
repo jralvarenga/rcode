@@ -48,7 +48,7 @@ export function ChatStorage({ chatId }: { chatId: string }) {
       {storage.isError ? (
         <div className="mt-1 flex items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground" role="status">
-            Couldn’t read chat storage.
+            Sizes aren’t available right now.
           </p>
           <Button
             size="xs"

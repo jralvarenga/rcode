@@ -1,7 +1,7 @@
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { TabsTrigger } from "@repo/ui/components/tabs"
 import { cn } from "@repo/ui/lib/utils"
-import { CircleAlert, LoaderCircle } from "lucide-react"
+import { LoaderCircle } from "lucide-react"
 import type { ReactNode } from "react"
 
 import type { ConnectionSummary } from "@/lib/connection-summary"
@@ -40,19 +40,12 @@ export function Tile({ value, name, mark, summary, isConnected }: Props) {
           {name}
         </span>
         {summary ? (
-          <span
-            className={cn(
-              "flex max-w-full items-center gap-1 text-sm leading-5 text-muted-foreground",
-              summary.tone === "error" && "text-destructive"
-            )}
-          >
+          <span className="flex max-w-full items-center gap-1 text-sm leading-5 text-muted-foreground">
             {summary.tone === "busy" ? (
               <LoaderCircle
                 aria-hidden="true"
                 className="size-3.5 motion-safe:animate-spin"
               />
-            ) : summary.tone === "error" ? (
-              <CircleAlert aria-hidden="true" className="size-3.5" />
             ) : null}
             <span className="truncate">{summary.label}</span>
           </span>

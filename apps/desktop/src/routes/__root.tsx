@@ -7,12 +7,14 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { WorkspaceFrame } from "@/components/chat/workspace-frame"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
+import { WindowError } from "@/components/route-error"
 import { SettingsDialog } from "@/components/settings/settings-dialog"
 import { ResizeHandle } from "@/components/sidebar/resize-handle"
 import { TopbarNav } from "@/components/topbar-nav"
 import { UsageDialog } from "@/components/usage/usage-dialog"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
+import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
 import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
@@ -31,6 +33,7 @@ export const Route = createRootRoute({
       .catch(undefined),
   }),
   component: RootLayout,
+  errorComponent: WindowError,
 })
 
 /** The window: sidebar, topbar, the current page and its dialogs. */
@@ -38,6 +41,7 @@ function RootLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
   useChatTabs()
+  useChatErrorToasts()
   usePreloadInbox()
   useBlockFileDrops()
   useBlockPageMenu()

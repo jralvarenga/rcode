@@ -11,6 +11,7 @@ import {
   useState,
 } from "react"
 
+import { LoadFailed } from "@/components/load-failed"
 import { InboxCard } from "@/components/pull-requests/inbox-card"
 import { InboxHeader } from "@/components/pull-requests/inbox-header"
 import { InboxIndex } from "@/components/pull-requests/inbox-index"
@@ -108,16 +109,13 @@ export function PullRequestsPage() {
         ) : account && !account.isSignedIn ? (
           <Message>Sign in to GitHub in Settings to see pull requests.</Message>
         ) : inbox.error && !inbox.data ? (
-          <Message>
-            {inbox.error.message}
-            <Button
-              onClick={() => void inbox.refetch()}
-              size="sm"
-              variant="outline"
-            >
-              Try again
-            </Button>
-          </Message>
+          <LoadFailed
+            className="px-6 py-4"
+            refetch={inbox.refetch}
+            title="Couldn’t read your pull requests"
+          >
+            Your pull requests aren’t available right now.
+          </LoadFailed>
         ) : inbox.isPending ? (
           <InboxSkeleton isIndexShown={isIndexShown} />
         ) : isNothing ? (

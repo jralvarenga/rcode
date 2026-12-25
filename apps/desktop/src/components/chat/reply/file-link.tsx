@@ -30,46 +30,39 @@ export function FileLink({ path, line }: Props) {
       const { projects } = useProjectStore.getState()
       await showFile(chatId, folder, otherFolders(projects, folder), file)
     },
+    meta: { errorTitle: `Couldn’t show ${folderName(path)}` },
   })
   const name = folderName(path)
 
   return (
-    <>
-      <HoverCard closeDelay={100} delay={10}>
-        <HoverCardTrigger
-          render={
-            <Button
-              className="mx-0.5 h-5 max-w-64 gap-1 px-1.5 align-[0.1em] font-normal"
-              onClick={() => showing.mutate()}
-              size="xs"
-              variant="secondary"
-            />
-          }
-        >
-          <FileText aria-hidden="true" className="text-muted-foreground" />
-          <span className="truncate">{line ? `${name}:${line}` : name}</span>
-        </HoverCardTrigger>
-        <HoverCardContent
-          align="start"
-          // A paragraph can't hold it.
-          container={document.body}
-          className="flex w-72 flex-col gap-1"
-          side="top"
-        >
-          <span className="font-medium wrap-anywhere">
-            {relativePath(path, workspace?.folder)}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            Click to show it in its folder
-          </span>
-        </HoverCardContent>
-      </HoverCard>
-      {showing.error && (
-        <span className="text-sm text-destructive" role="alert">
-          {" "}
-          ({showing.error.message})
+    <HoverCard closeDelay={100} delay={10}>
+      <HoverCardTrigger
+        render={
+          <Button
+            className="mx-0.5 h-5 max-w-64 gap-1 px-1.5 align-[0.1em] font-normal"
+            onClick={() => showing.mutate()}
+            size="xs"
+            variant="secondary"
+          />
+        }
+      >
+        <FileText aria-hidden="true" className="text-muted-foreground" />
+        <span className="truncate">{line ? `${name}:${line}` : name}</span>
+      </HoverCardTrigger>
+      <HoverCardContent
+        align="start"
+        // A paragraph can't hold it.
+        container={document.body}
+        className="flex w-72 flex-col gap-1"
+        side="top"
+      >
+        <span className="font-medium wrap-anywhere">
+          {relativePath(path, workspace?.folder)}
         </span>
-      )}
-    </>
+        <span className="text-xs text-muted-foreground">
+          Click to show it in its folder
+        </span>
+      </HoverCardContent>
+    </HoverCard>
   )
 }

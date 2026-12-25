@@ -8,7 +8,6 @@ import {
   TraceLine,
   TraceTitle,
 } from "@repo/ui/components/trace"
-import { useMutation } from "@tanstack/react-query"
 import { Globe } from "lucide-react"
 import { useMemo } from "react"
 
@@ -16,7 +15,7 @@ import { PieceIn } from "@/components/chat/piece-in"
 import { WebLinkIcon } from "@/components/chat/reply/web-link-icon"
 import { describeSource, listSources } from "@/lib/chat/sources"
 import { describeWebLink } from "@/lib/chat/web-links"
-import { openExternal } from "@/lib/external"
+import { openLink } from "@/lib/external"
 import type { ChatTurn } from "@/models/chat"
 
 interface Props {
@@ -25,7 +24,6 @@ interface Props {
 
 /** The pages behind a finished reply that used the web. */
 export function ReplySources({ turn }: Props) {
-  const opening = useMutation({ mutationFn: openExternal })
   const sources = useMemo(() => listSources(turn.parts), [turn.parts])
   if (turn.status === "running" || !sources.length) return null
 
@@ -52,7 +50,7 @@ export function ReplySources({ turn }: Props) {
                   key={source.url}
                   onClick={(event) => {
                     event.preventDefault()
-                    opening.mutate(source.url)
+                    openLink(source.url)
                   }}
                   title={source.url}
                 >
@@ -71,11 +69,6 @@ export function ReplySources({ turn }: Props) {
               )
             })}
           </Trace>
-          {opening.error && (
-            <p className="mt-2 text-sm text-destructive" role="alert">
-              {opening.error.message}
-            </p>
-          )}
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </PieceIn>

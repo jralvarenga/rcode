@@ -51,6 +51,7 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
       setDraft(readReview(pr.url))
       setOpen(false)
     },
+    meta: { errorTitle: "Couldn’t send the review" },
   })
   const review = useAgentReviewChat(pr)
   const canSend =
@@ -148,11 +149,6 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
           ) : null}
 
           <div className="flex flex-col gap-2">
-            {sending.error ? (
-              <p className="text-destructive" role="alert">
-                {sending.error.message}
-              </p>
-            ) : null}
             <AgentReviewButton notes={draft.body} pr={pr} />
             <Button
               className="w-full"
