@@ -31,3 +31,31 @@ export const worktreeStatusSchema = z.object({
 })
 
 export type WorktreeStatus = z.infer<typeof worktreeStatusSchema>
+
+/** A branch that was checked out in a worktree and can be again. */
+export const worktreeBranchSchema = z.object({
+  name: z.string(),
+  isCurrent: z.boolean(),
+  committedAt: z.number().nullable(),
+})
+
+export type WorktreeBranch = z.infer<typeof worktreeBranchSchema>
+
+/** An open pull request of the repository. */
+export const openPullRequestSchema = z.object({
+  number: z.number(),
+  title: z.string(),
+  url: z.string(),
+  headRefName: z.string(),
+  isDraft: z.boolean(),
+  /** Whether its branch is in a fork. */
+  isCrossRepository: z.boolean(),
+})
+
+export type OpenPullRequest = z.infer<typeof openPullRequestSchema>
+
+/** What to check out in a worktree. */
+export type Checkout =
+  | { kind: "branch"; name: string }
+  | { kind: "create"; name: string }
+  | { kind: "pullRequest"; number: number }

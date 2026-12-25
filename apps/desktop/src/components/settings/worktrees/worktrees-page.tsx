@@ -17,15 +17,15 @@ import {
 
 const places = [
   {
-    value: "checkout",
-    title: "Current checkout",
-    description: "Chats of a project share its folder, and the branch it’s on.",
-  },
-  {
     value: "worktree",
     title: "New worktree",
     description:
-      "Each chat gets a folder and a branch of its own, so agents never edit the same files.",
+      "Each chat starts on a new branch in a folder of its own. It can go on to more branches and pull requests there.",
+  },
+  {
+    value: "checkout",
+    title: "Main checkout",
+    description: "Chats of a project share its folder, and the branch it’s on.",
   },
 ] as const
 

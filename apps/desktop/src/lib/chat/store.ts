@@ -25,11 +25,14 @@ import {
 } from "@/lib/chat/opened-pull-request"
 import { resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
-import { addLink } from "@/lib/chat/pull-request-links"
-import { refreshPullRequests } from "@/lib/chat/pull-requests"
+import { addLink, isSamePullRequest } from "@/lib/chat/pull-request-links"
+import {
+  pullRequestOptions,
+  refreshPullRequests,
+} from "@/lib/chat/pull-requests"
 import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
 import { keepTab } from "@/lib/chat/tabs"
-import { fetchBranches } from "@/lib/chat/workspaces"
+import { type Branches, fetchBranches } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
 import { findDescription } from "@/lib/projects/description"
 import {
@@ -38,6 +41,7 @@ import {
   otherFolders,
 } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { queryClient } from "@/lib/query-client"
 import { restoreWorktree } from "@/lib/worktrees/commands"
 import { makeWorktree, setUpWorktree } from "@/lib/worktrees/prepare"
 import { placeOf, workFolder } from "@/lib/worktrees/workspace"
@@ -104,6 +108,8 @@ type Connection = {
   isStale?: boolean
   /** Whether its edits were taken back, which it hasn't been told. */
   hasUndone?: boolean
+  /** The branch its folder was on when it last worked. */
+  branch?: string
 }
 
 const connections = new Map<string, Connection>()
@@ -199,17 +205,42 @@ async function noteWork(chatId: string): Promise<void> {
     }))
   }
   const branches = await fetchBranches(folder).catch(() => null)
-  const current = branches?.current
-  if (current) {
-    update(chatId, (chat) =>
-      // Going back to the main branch doesn't undo the work on another.
-      chat.branch === current ||
-      (chat.branch && isMainBranch(current, branches.main))
-        ? chat
-        : { ...chat, branch: current }
-    )
-  }
+  if (branches) noteBranch(chatId, branches)
   refreshPullRequests(chat.folder)
+}
+
+/** Keeps the branch a chat works on, and the pull request of the one it left. */
+function noteBranch(
+  chatId: string,
+  { current, main }: Pick<Branches, "current" | "main">
+): void {
+  const chat = getChat(chatId)
+  if (!chat || !current) return
+  const connection = connections.get(chatId)
+  if (connection) connection.branch = current
+  const left = chat.branch
+  // Going back to the main branch doesn't undo the work on another.
+  if (left === current || (left && isMainBranch(current, main))) return
+  update(chatId, (chat) => ({ ...chat, branch: current }))
+  if (left && !isMainBranch(left, main)) void keepPullRequest(chatId, left)
+}
+
+/** Links the pull request of a branch, so a chat can have one of each. */
+async function keepPullRequest(chatId: string, branch: string): Promise<void> {
+  const folder = getChat(chatId)?.folder
+  const found = await queryClient
+    .fetchQuery(pullRequestOptions(folder, branch))
+    .catch(() => null)
+  if (!found) return
+  update(chatId, (chat) =>
+    // One the person took off stays off.
+    chat.pullRequests?.some(({ url }) => isSamePullRequest(url, found.url))
+      ? chat
+      : {
+          ...chat,
+          pullRequests: [...(chat.pullRequests ?? []), { url: found.url }],
+        }
+  )
 }
 
 /** Makes the next message start a new session, told what was said so far. */
@@ -564,7 +595,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     ? (findProject(useProjectStore.getState().projects, chat.folder) ??
       folderProject(chat.folder))
     : undefined
-  const [names, description, context] = await Promise.all([
+  const [names, description, context, branches] = await Promise.all([
     Promise.all(
       [
         // An earlier file that was never copied is gone after a restart.
@@ -583,6 +614,9 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
           z.string().nullable()
         ).catch(() => undefined)
       : undefined,
+    chat.folder
+      ? fetchBranches(workFolder(chat) ?? chat.folder).catch(() => null)
+      : null,
     connection.opened,
   ])
   // It was stopped on the way.
@@ -606,9 +640,26 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   else if (!connection.watchInstructions) notes.push(watchNote)
   if (chat.worktree && !informed) {
     notes.push(
-      `[You're working in a git worktree, not in the project's main checkout at ${JSON.stringify(chat.folder)}. Make your changes here, and leave that checkout alone.]`
+      `[You're working in a git worktree, not in the project's main checkout at ${JSON.stringify(chat.folder)}. Make your changes here, and leave that checkout alone. When the work needs more branches or pull requests, make them all in this worktree.]`
     )
   }
+  const lastBranch = connection.branch ?? chat.branch
+  if (
+    informed &&
+    lastBranch &&
+    branches?.current &&
+    lastBranch !== branches.current
+  ) {
+    notes.push(
+      `[This folder is now on the branch ${JSON.stringify(branches.current)}. Files can differ from what you read before.]`
+    )
+  }
+  // What was checked out while it was a draft isn't its work.
+  if (branches?.current && !previous.length) {
+    const { current } = branches
+    update(chatId, (chat) => ({ ...chat, branch: current }))
+  }
+  if (branches) noteBranch(chatId, branches)
   const setupNote = setupNotes.get(chatId)
   if (setupNote) notes.push(setupNote)
   if (description && !connection.knowsProject) {

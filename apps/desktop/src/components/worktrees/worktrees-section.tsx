@@ -5,10 +5,9 @@ import { Plus } from "lucide-react"
 import { useState } from "react"
 
 import { NewWorktreeDialog } from "@/components/worktrees/new-worktree-dialog"
-import { WorktreeRow } from "@/components/worktrees/worktree-row"
+import { RepositoryWorktrees } from "@/components/worktrees/repository-worktrees"
 import { worktreesOptions } from "@/hooks/worktrees/use-worktrees"
 import { folderName } from "@/lib/chat/workspaces"
-import { chatsIn } from "@/lib/worktrees/describe"
 import type { ListedProject } from "@/models/project"
 
 interface Props {
@@ -16,13 +15,13 @@ interface Props {
 }
 
 /**
- * Every checkout of the project's repositories, drawn as the branches they
- * are. Folders git doesn't track are left out, and without any it's hidden.
+ * The worktrees of the project's repositories, each with the branches it goes
+ * between. Folders git doesn't track are left out, and without any it's hidden.
  */
 export function WorktreesSection({ project }: Props) {
   const { folders, recentChats, settledChats } = project
+  const [selected, setSelected] = useState<string>()
   const [creatingIn, setCreatingIn] = useState<string>()
-  const [error, setError] = useState("")
   const answers = useQueries({
     queries: folders.map((folder) => worktreesOptions(folder)),
   })
@@ -56,9 +55,9 @@ export function WorktreesSection({ project }: Props) {
       </div>
       <div className="flex flex-col divide-y overflow-hidden rounded-xl border">
         {tracked.map(({ folder, answer }) => (
-          <div className="flex flex-col px-4 py-2" key={folder}>
+          <div className="flex flex-col" key={folder}>
             {tracked.length > 1 && (
-              <div className="flex h-8 items-center justify-between gap-3">
+              <div className="flex h-10 items-center justify-between gap-3 border-b px-4">
                 <h3 className="truncate text-sm font-medium">
                   {folderName(folder)}
                 </h3>
@@ -74,45 +73,27 @@ export function WorktreesSection({ project }: Props) {
               </div>
             )}
             {answer.data ? (
-              <ul className="flex flex-col">
-                {answer.data.map((worktree, index, all) => (
-                  <WorktreeRow
-                    chats={chatsIn(
-                      worktree.isCurrent ? folder : worktree.folder,
-                      chats
-                    )}
-                    folder={folder}
-                    isLast={index === all.length - 1}
-                    key={worktree.path}
-                    onError={setError}
-                    worktree={worktree}
-                  />
-                ))}
-              </ul>
+              <RepositoryWorktrees
+                chats={chats}
+                folder={folder}
+                onSelect={setSelected}
+                selected={selected}
+                worktrees={answer.data}
+              />
             ) : answer.error ? (
-              <p className="py-2 text-sm text-destructive" role="alert">
+              <p className="p-4 text-sm text-destructive" role="alert">
                 {answer.error.message}
               </p>
             ) : (
-              <Skeleton className="my-2 h-10 rounded-lg" />
-            )}
-            {answer.data?.length === 1 && (
-              <p className="pb-2 pl-7 text-sm text-muted-foreground">
-                No worktrees yet. Make one to work on something else without
-                touching this checkout.
-              </p>
+              <Skeleton className="m-4 h-20 rounded-lg" />
             )}
           </div>
         ))}
       </div>
-      {error && (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      )}
       {creatingIn && (
         <NewWorktreeDialog
           folder={creatingIn}
+          onCreated={setSelected}
           onOpenChange={(open) => {
             if (!open) setCreatingIn(undefined)
           }}

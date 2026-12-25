@@ -42,7 +42,7 @@ type Preferences = {
   /** Where new worktrees go. Without one, a folder of rcode's own. */
   worktreesFolder?: string
   setWorktreesFolder: (folder: string | undefined) => void
-  /** Which checkout new chats start in. */
+  /** Where new chats start: on a branch of their own, or the project's. */
   newChatsIn: "checkout" | "worktree"
   setNewChatsIn: (newChatsIn: Preferences["newChatsIn"]) => void
   /** Whether a new worktree starts from the remote's latest commit. */
@@ -77,7 +77,7 @@ export const usePreferences = create<Preferences>()(
       access: "ask",
       followUps: "steer",
       suggestions: true,
-      newChatsIn: "checkout",
+      newChatsIn: "worktree",
       worktreesFromRemote: false,
       worktreeBranchPrefix: DEFAULT_BRANCH_PREFIX,
       settleAfterDays: DEFAULT_SETTLE_DAYS,
@@ -122,11 +122,13 @@ export const usePreferences = create<Preferences>()(
     }),
     {
       name: "rcode-preferences",
-      version: 2,
+      version: 3,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<Preferences>
         // Version 1 starred model ids, which can't show a model on their own.
-        if (version < 2) return { ...state, favoriteModels: [] }
+        if (version < 2) state.favoriteModels = []
+        // Version 2 kept the old default, which nobody had to choose.
+        if (version < 3) delete state.newChatsIn
         return state
       },
     }

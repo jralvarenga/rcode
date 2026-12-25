@@ -15,6 +15,8 @@ let current = "main"
 /** The worktree git makes, once it's done. */
 let making: Promise<unknown> | undefined
 let isRepository = true
+/** The pull requests GitHub has for the branches asked about. */
+let found: unknown[] = []
 const made = {
   path: "/trees/w/rcode-build-it",
   folder: "/trees/w/rcode-build-it",
@@ -47,8 +49,13 @@ const stubs = {
       if (command === "create_worktree") return making ?? made
       if (command === "run_workspace_script")
         return { output: "", success: false, timedOut: false }
+      if (command === "pull_requests") return found
       if (command === "workspace_branches")
-        return { current, main: null, names: [] }
+        return {
+          current: args.folder === made.folder ? made.branch : current,
+          main: null,
+          names: [],
+        }
     },
   },
 }
@@ -575,6 +582,51 @@ test("a reply is unread, and its chat keeps the branch it worked on", async () =
   await report(end("interrupted"))
   await settle()
   expect(getChat()).toMatchObject({ isUnread: false, branch: "feat/a" })
+})
+
+test("a chat goes over several branches and keeps their pull requests", async () => {
+  sendPrompt(chat, "/w", prompt("one"))
+  await settle()
+  current = "feat/a"
+  await report(end("completed"))
+  await settle()
+  const url = "https://github.com/me/w/pull/7"
+  found = [{ wanted: "feat/a", number: 7, title: "A", url, state: "open" }]
+
+  // The person checks out another one between messages.
+  current = "feat/b"
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  await Bun.sleep(40)
+  expect(sent().at(-1)).toContain('now on the branch "feat/b"')
+  expect(getChat()).toMatchObject({
+    branch: "feat/b",
+    pullRequests: [{ url }],
+  })
+
+  await report(end("completed"))
+  await settle()
+  sendPrompt(chat, "/w", prompt("three"))
+  await settle()
+  expect(sent().at(-1)).not.toContain("now on the branch")
+  found = []
+  current = "main"
+})
+
+test("a branch left before the first message isn't part of the chat", async () => {
+  current = "feat/b"
+  found = [{ wanted: "feat/a", number: 7, title: "A", url: "u", state: "open" }]
+  sendPrompt(chat, "/w", prompt("one"), "queue", {
+    kind: "worktree",
+    path: "/t",
+    branch: "feat/a",
+  })
+  await settle()
+  await Bun.sleep(40)
+  expect(getChat()?.branch).toBe("feat/b")
+  expect(getChat()?.pullRequests ?? []).toEqual([])
+  found = []
+  current = "main"
 })
 
 const called = (name: string) =>

@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test"
 
 import { branchName } from "@/lib/worktrees/branch-name"
-import { chatsIn, describeStatus, shortList } from "@/lib/worktrees/describe"
+import {
+  chatsIn,
+  checkedOut,
+  describeStatus,
+  findHolder,
+  sortWorktrees,
+  worktreeName,
+} from "@/lib/worktrees/describe"
 import { examplePath, locationError } from "@/lib/worktrees/location"
 import { draftWorkspace, placeOf } from "@/lib/worktrees/workspace"
 
@@ -38,36 +45,50 @@ test("a new chat starts in the checkout chosen, or in Settings' one", () => {
   })
 })
 
-test("a short list has the latest worktrees and always the one in use", () => {
-  const tree = (folder: string, committedAt: number, more = {}) => ({
-    path: folder,
-    folder,
-    branch: folder,
-    head: "",
-    isMain: false,
-    isCurrent: false,
-    isLocked: false,
-    isMissing: false,
-    committedAt,
-    subject: null,
-    ...more,
-  })
+const tree = (folder: string, more = {}) => ({
+  path: folder,
+  folder,
+  branch: folder,
+  head: "4f1c2ab990",
+  isMain: false,
+  isCurrent: false,
+  isLocked: false,
+  isMissing: false,
+  committedAt: 1,
+  subject: null,
+  ...more,
+})
+
+test("a worktree keeps its name whatever is checked out in it", () => {
+  const billing = tree("/trees/app/billing", { branch: "feat/a" })
+  expect(worktreeName(billing)).toBe("billing")
+  expect(worktreeName(tree(billing.path, { branch: "fix/b" }))).toBe("billing")
+  expect(checkedOut(billing)).toBe("feat/a")
+  expect(checkedOut({ ...billing, branch: null })).toBe("Commit 4f1c2ab")
+})
+
+test("lists the main checkout, then the latest, and missing ones last", () => {
   const all = [
-    tree("main", 1, { isMain: true }),
-    tree("old", 2),
-    tree("gone", 9, { isMissing: true }),
-    tree("new", 5),
-    tree("mid", 4),
-    tree("late", 6),
+    tree("old", { committedAt: 2 }),
+    tree("gone", { committedAt: 9, isMissing: true }),
+    tree("new", { committedAt: 5 }),
+    tree("main", { isMain: true }),
   ]
-  const names = (used?: string, limit = 3) =>
-    shortList(all, used, limit).map(({ folder }) => folder)
-  expect(names()).toEqual(["main", "late", "new", "mid"])
-  expect(names("main")).toEqual(names())
-  // Choosing one that shows moves nothing.
-  expect(names("mid")).toEqual(names())
-  expect(names("old")).toEqual(["main", "late", "new", "old"])
-  expect(names("old", 9)).toHaveLength(all.length)
+  expect(sortWorktrees(all).map(({ path }) => path)).toEqual([
+    "main",
+    "new",
+    "old",
+    "gone",
+  ])
+})
+
+test("finds the other worktree that has a branch", () => {
+  const all = [tree("/w", { branch: "main" }), tree("/t", { branch: "a" })]
+  expect(findHolder(all, "a", "/w")?.path).toBe("/t")
+  expect(findHolder(all, "a", "/t")).toBeUndefined()
+  expect(findHolder(all, "free", "/w")).toBeUndefined()
+  // A new worktree can't have any that is taken.
+  expect(findHolder(all, "main", undefined)?.path).toBe("/w")
 })
 
 test("finds who works in a checkout, and what is only there", () => {

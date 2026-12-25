@@ -24,7 +24,7 @@ import { ChatStorage } from "@/components/chat/workspace/chat-storage"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
-import { WorkspaceSwitcher } from "@/components/worktrees/workspace-switcher"
+import { ChatWorktree } from "@/components/worktrees/chat-worktree"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import type { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
@@ -133,7 +133,8 @@ export function WorkspaceDetails({
         )
       )}
       {folder && (
-        <WorkspaceSwitcher
+        <ChatWorktree
+          checkout={checkout}
           folder={folder}
           onChoose={onWorkspaceChange}
           workspace={workspace}

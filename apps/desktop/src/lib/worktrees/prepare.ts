@@ -20,6 +20,7 @@ export async function makeWorktree(
   const { worktreeBranchPrefix } = usePreferences.getState()
   return createWorktree({
     folder,
+    name: branch ? undefined : branchName(title, ""),
     base,
     branch: branch || branchName(title, worktreeBranchPrefix),
     isUnique: !branch,

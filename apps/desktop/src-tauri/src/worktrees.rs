@@ -1,7 +1,10 @@
 //! A repository's git worktrees, so several chats can work on it without
 //! sharing a checkout (FR-PR-2).
 use crate::{
-    cli::process::Capture,
+    cli::{
+        environment,
+        process::{self, Capture},
+    },
     workspace_changes::resolve_base,
     workspaces::{blocking, git, git_error, run_git},
 };
@@ -10,7 +13,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Mutex, PoisonError, atomic::AtomicBool},
     time::Duration,
 };
 use tauri::{AppHandle, Manager};
@@ -19,6 +22,9 @@ use tauri::{AppHandle, Manager};
 const CHECKOUT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// A remote that doesn't answer mustn't hold a new chat back for long.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(60);
+const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How many of the branches used in a worktree are listed.
+const MAX_BRANCHES: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,10 +60,40 @@ pub struct WorktreeStatus {
     base: Option<String>,
 }
 
+/// A branch that was checked out in a worktree and can be again.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeBranch {
+    name: String,
+    is_current: bool,
+    /// When its last commit was made, in milliseconds.
+    committed_at: Option<i64>,
+}
+
+/// An open pull request of the repository.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenPullRequest {
+    number: u32,
+    title: String,
+    url: String,
+    head_ref_name: String,
+    is_draft: bool,
+    /// Whether its branch is in a fork.
+    is_cross_repository: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewWorktree {
     folder: String,
+    /// Its folder's name. Without one, it's called like its branch.
+    #[serde(default)]
+    name: Option<String>,
+    /// Checks this pull request out, instead of `branch`.
+    #[serde(default)]
+    pull_request: Option<u32>,
+    #[serde(default)]
     branch: String,
     /// The branch to start from, or the main one.
     base: Option<String>,
@@ -97,6 +133,30 @@ pub async fn remove_worktree(
     delete_branch: bool,
 ) -> Result<(), String> {
     blocking(move || remove(&folder, &path, force, delete_branch)).await
+}
+
+/// The branches a worktree has had checked out, the latest first.
+#[tauri::command]
+pub async fn worktree_branches(folder: String) -> Result<Vec<WorktreeBranch>, String> {
+    blocking(move || used_branches(&folder)).await
+}
+
+/// The open pull requests of a folder's repository on GitHub.
+#[tauri::command]
+pub async fn repository_pull_requests(folder: String) -> Result<Vec<OpenPullRequest>, String> {
+    blocking(move || {
+        let fields = "number,title,url,headRefName,isDraft,isCrossRepository";
+        let args = ["pr", "list", "--limit", "100", "--json", fields];
+        let list = gh(&folder, &args, LIST_TIMEOUT)?;
+        serde_json::from_str(&list.text()).map_err(|_| "GitHub couldn't be read.".into())
+    })
+    .await
+}
+
+/// Checks a pull request's branch out in a folder, forks included.
+#[tauri::command]
+pub async fn checkout_pull_request(folder: String, number: u32) -> Result<(), String> {
+    blocking(move || open_pull_request(&folder, number)).await
 }
 
 /// Brings back a chat's worktree that was removed, from its branch.
@@ -250,6 +310,102 @@ fn status(folder: &str) -> Result<WorktreeStatus, String> {
     })
 }
 
+/// Reads them from the worktree's own log of `HEAD`. Ones that were deleted,
+/// or that another worktree has now, are left out.
+fn used_branches(folder: &str) -> Result<Vec<WorktreeBranch>, String> {
+    let current = git(folder, &["branch", "--show-current"])?;
+    if !current.success() {
+        return Err(git_error(&current));
+    }
+    let current = current.text().trim().to_owned();
+    let refs = git(
+        folder,
+        &[
+            "for-each-ref",
+            "--format=%(refname:lstrip=2)%09%(committerdate:unix)%09%(worktreepath)",
+            "refs/heads",
+        ],
+    )?;
+    if !refs.success() {
+        return Err(git_error(&refs));
+    }
+    let refs = refs.text();
+    let free: HashMap<_, _> = refs
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            let (name, time) = (fields.next()?, fields.next()?);
+            let is_free = fields.next()?.is_empty();
+            (is_free || name == current).then_some((name, time.parse::<i64>().ok()))
+        })
+        .collect();
+    // A repository without commits has no log yet.
+    let log = git(folder, &["reflog", "show", "--format=%gs", "HEAD"])?;
+    let log = if log.success() {
+        log.text()
+    } else {
+        String::new()
+    };
+    let mut names = vec![current.as_str()];
+    for line in log.lines() {
+        let Some((from, to)) = line
+            .strip_prefix("checkout: moving from ")
+            .and_then(|moved| moved.split_once(" to "))
+        else {
+            continue;
+        };
+        for name in [to, from] {
+            if free.contains_key(name) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    Ok(names
+        .into_iter()
+        .filter(|name| !name.is_empty())
+        .take(MAX_BRANCHES)
+        .map(|name| WorktreeBranch {
+            name: name.to_owned(),
+            is_current: name == current,
+            committed_at: free.get(name).copied().flatten().map(|time| time * 1000),
+        })
+        .collect())
+}
+
+fn gh(folder: &str, args: &[&str], timeout: Duration) -> Result<Capture, String> {
+    if !Path::new(folder).is_dir() {
+        return Err(format!("{folder} doesn't exist anymore."));
+    }
+    let env = environment::get(false);
+    let gh = env.resolve("gh").ok_or("GitHub's CLI isn't installed.")?;
+    let mut command = env.command(&gh);
+    command
+        .current_dir(folder)
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(args);
+    let result = process::run(
+        command,
+        timeout,
+        &AtomicBool::new(false),
+        None,
+        |_, _, _| false,
+    )
+    .ok_or("GitHub's CLI couldn't start.")?;
+    if result.success() {
+        Ok(result)
+    } else if result.status.is_none() {
+        Err("GitHub took too long to answer.".into())
+    } else {
+        Err(git_error(&result))
+    }
+}
+
+fn open_pull_request(folder: &str, number: u32) -> Result<(), String> {
+    let number = number.to_string();
+    gh(folder, &["pr", "checkout", &number], CHECKOUT_TIMEOUT).map(|_| ())
+}
+
 /// Two chats started together could pick the same name.
 static CREATING: Mutex<()> = Mutex::new(());
 
@@ -264,6 +420,34 @@ fn create(home: &Path, new: &NewWorktree) -> Result<Worktree, String> {
     };
     if !git(folder, &["rev-parse", "--verify", "--quiet", "HEAD"])?.success() {
         return Err("This repository has no commits yet. Make one, then create a worktree.".into());
+    }
+    let place = new.name.as_deref().map(str::trim).unwrap_or_default();
+    if place.starts_with('.')
+        || place.contains(['/', '\\', ':'])
+        || place.contains(char::is_control)
+    {
+        return Err(format!("“{place}” can't be a folder's name."));
+    }
+    let place = |other: &str| {
+        if place.is_empty() {
+            other.replace('/', "-")
+        } else {
+            place.to_owned()
+        }
+    };
+    let parent = parent_folder(home, new, &worktrees)?;
+    if let Some(number) = new.pull_request {
+        let path = free_path(&parent, &place(&format!("pr-{number}")));
+        let path = path
+            .to_str()
+            .ok_or("That location has a name git can't use.")?;
+        checkout(folder, &["worktree", "add", "--detach", "--", path, "HEAD"])?;
+        if let Err(error) = open_pull_request(path, number) {
+            // It was just made, so nothing in it can be lost.
+            let _ = checkout(folder, &["worktree", "remove", "--force", "--", path]);
+            return Err(error);
+        }
+        return finish(folder, path);
     }
     let name = new.branch.as_str();
     if name.starts_with('-') || !git(folder, &["check-ref-format", "--branch", name])?.success() {
@@ -281,14 +465,7 @@ fn create(home: &Path, new: &NewWorktree) -> Result<Worktree, String> {
         }
     }
 
-    let repository = worktrees
-        .first()
-        .and_then(|main| Path::new(&main.path).file_name())
-        .map_or_else(|| "repository".into(), |name| name.to_os_string());
-    let parent = location(home, &new.location)?.join(repository);
-    fs::create_dir_all(&parent)
-        .map_err(|error| format!("Couldn't create {}. {error}", parent.display()))?;
-    let path = free_path(&real(&parent), &branch.replace('/', "-"));
+    let path = free_path(&parent, &place(&branch));
     let path = path
         .to_str()
         .ok_or("That location has a name git can't use.")?;
@@ -318,6 +495,27 @@ fn create(home: &Path, new: &NewWorktree) -> Result<Worktree, String> {
             );
         }
     }
+    finish(folder, path)
+}
+
+/// The folder a repository's worktrees go in, made when it's missing.
+fn parent_folder(
+    home: &Path,
+    new: &NewWorktree,
+    worktrees: &[Worktree],
+) -> Result<PathBuf, String> {
+    let repository = worktrees
+        .first()
+        .and_then(|main| Path::new(&main.path).file_name())
+        .map_or_else(|| "repository".into(), |name| name.to_os_string());
+    let parent = location(home, &new.location)?.join(repository);
+    fs::create_dir_all(&parent)
+        .map_err(|error| format!("Couldn't create {}. {error}", parent.display()))?;
+    Ok(real(&parent))
+}
+
+/// Gets a new worktree's submodules, and describes it.
+fn finish(folder: &str, path: &str) -> Result<Worktree, String> {
     if Path::new(path).join(".gitmodules").is_file() {
         // A module that can't be cloned leaves the rest usable.
         let args = ["submodule", "update", "--init", "--recursive"];
@@ -513,6 +711,8 @@ mod tests {
     fn new(folder: &str, branch: &str) -> NewWorktree {
         NewWorktree {
             folder: folder.into(),
+            name: None,
+            pull_request: None,
             branch: branch.into(),
             base: None,
             from_remote: false,
@@ -543,6 +743,44 @@ mod tests {
         assert!(!Path::new(&made.path).exists());
         assert_eq!(list(&folder).unwrap().unwrap().len(), 1);
         assert!(create(&home, &new(&folder, "--orphan")).is_err());
+    }
+
+    #[test]
+    fn a_named_worktree_remembers_the_branches_it_had() {
+        let Fixture {
+            _root,
+            home,
+            folder,
+        } = fixture();
+        let named = NewWorktree {
+            name: Some("payments".into()),
+            ..new(&folder, "feat/a")
+        };
+        let made = create(&home, &named).unwrap();
+        assert_eq!(made.path, home.join("trees/app/payments").to_str().unwrap());
+        run(&made.path, &["switch", "-qc", "feat/b"]);
+        run(&made.path, &["switch", "-qc", "gone"]);
+        run(&made.path, &["switch", "-q", "feat/a"]);
+        run(&made.path, &["branch", "-qD", "gone"]);
+        run(&folder, &["branch", "never-here"]);
+        let names = |path: &str| -> Vec<_> {
+            let used = used_branches(path).unwrap();
+            assert!(used[0].is_current && used[0].committed_at.is_some());
+            used.into_iter().map(|branch| branch.name).collect()
+        };
+        assert_eq!(names(&made.path), ["feat/a", "feat/b"]);
+        // One that another worktree has can't be checked out here.
+        run(&folder, &["switch", "-q", "feat/b"]);
+        assert_eq!(names(&made.path), ["feat/a"]);
+        assert_eq!(names(&folder), ["feat/b", "main"]);
+
+        for bad in ["../up", ".git", "a/b"] {
+            let wrong = NewWorktree {
+                name: Some(bad.into()),
+                ..new(&folder, "feat/c")
+            };
+            assert!(create(&home, &wrong).is_err(), "{bad}");
+        }
     }
 
     #[test]

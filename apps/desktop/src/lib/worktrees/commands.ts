@@ -5,8 +5,12 @@ import { callDesktop } from "@/lib/desktop"
 import { queryClient } from "@/lib/query-client"
 import { DEFAULT_LOCATION } from "@/lib/worktrees/location"
 import {
+  type OpenPullRequest,
+  openPullRequestSchema,
   type Worktree,
+  type WorktreeBranch,
   type WorktreeStatus,
+  worktreeBranchSchema,
   worktreeSchema,
   worktreeStatusSchema,
 } from "@/models/worktree"
@@ -24,9 +28,43 @@ export function fetchWorktreeStatus(folder: string): Promise<WorktreeStatus> {
   return callDesktop("worktree_status", { folder }, worktreeStatusSchema)
 }
 
+/** The branches a worktree has had checked out, the latest first. */
+export function fetchWorktreeBranches(
+  folder: string
+): Promise<WorktreeBranch[]> {
+  return callDesktop(
+    "worktree_branches",
+    { folder },
+    z.array(worktreeBranchSchema)
+  )
+}
+
+/** The open pull requests of a folder's repository on GitHub. */
+export function fetchOpenPullRequests(
+  folder: string
+): Promise<OpenPullRequest[]> {
+  return callDesktop(
+    "repository_pull_requests",
+    { folder },
+    z.array(openPullRequestSchema)
+  )
+}
+
+/** Checks a pull request's branch out in a folder, forks included. */
+export async function checkoutPullRequest(
+  folder: string,
+  number: number
+): Promise<void> {
+  await callDesktop("checkout_pull_request", { folder, number }, z.null())
+}
+
 interface NewWorktree {
   folder: string
-  branch: string
+  /** What its folder is called. Without one, it's named after the branch. */
+  name?: string
+  /** Checks this pull request out, instead of `branch`. */
+  pullRequest?: number
+  branch?: string
   base?: string
   /** Picks another name when the branch exists, instead of opening it. */
   isUnique?: boolean
@@ -35,7 +73,9 @@ interface NewWorktree {
 /** Makes a worktree where Settings says they go. */
 export async function createWorktree({
   folder,
-  branch,
+  name,
+  pullRequest,
+  branch = "",
   base,
   isUnique = false,
 }: NewWorktree): Promise<Worktree> {
@@ -45,6 +85,8 @@ export async function createWorktree({
     {
       worktree: {
         folder,
+        name: name || null,
+        pullRequest: pullRequest ?? null,
         branch,
         base: base ?? null,
         fromRemote: worktreesFromRemote,
@@ -83,5 +125,6 @@ export async function restoreWorktree(
 export function refreshWorktrees(): void {
   void queryClient.invalidateQueries({ queryKey: ["worktrees"] })
   void queryClient.invalidateQueries({ queryKey: ["worktree-status"] })
+  void queryClient.invalidateQueries({ queryKey: ["worktree-branches"] })
   void queryClient.invalidateQueries({ queryKey: ["branches"] })
 }

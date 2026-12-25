@@ -1,7 +1,13 @@
 import { queryOptions, useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 
-import { fetchWorktreeStatus, fetchWorktrees } from "@/lib/worktrees/commands"
+import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import {
+  fetchOpenPullRequests,
+  fetchWorktreeBranches,
+  fetchWorktreeStatus,
+  fetchWorktrees,
+} from "@/lib/worktrees/commands"
 
 const REFRESH_MS = 30_000
 
@@ -29,5 +35,29 @@ export function useWorktreeStatus(folder: string | undefined) {
     enabled: Boolean(folder) && isTauri(),
     refetchOnWindowFocus: "always",
     refetchInterval: REFRESH_MS,
+  })
+}
+
+/** Lists the branches used in a worktree, while they are shown. */
+export function useWorktreeBranches(folder: string | undefined) {
+  return useQuery({
+    queryKey: ["worktree-branches", folder],
+    queryFn: () => fetchWorktreeBranches(folder ?? ""),
+    enabled: Boolean(folder) && isTauri(),
+    refetchOnWindowFocus: "always",
+    refetchInterval: REFRESH_MS,
+  })
+}
+
+/** Lists the open pull requests of a folder's repository, on GitHub only. */
+export function useOpenPullRequests(folder: string | undefined) {
+  const account = useGithubAccountKey()
+  return useQuery({
+    queryKey: ["open-pull-requests", folder, account],
+    queryFn: () => fetchOpenPullRequests(folder ?? ""),
+    enabled: Boolean(folder && account) && isTauri(),
+    staleTime: 60_000,
+    // A repository that isn't on GitHub fails every time.
+    retry: false,
   })
 }

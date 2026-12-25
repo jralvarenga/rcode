@@ -96,7 +96,7 @@ export function RemoveWorktreeDialog({
               aria-hidden="true"
               className="size-4 shrink-0 text-muted-foreground"
             />
-            <span className="truncate font-mono">{worktreeName(worktree)}</span>
+            <span className="truncate">{worktreeName(worktree)}</span>
           </p>
           {branch && !isWorking && (
             <label
@@ -110,11 +110,13 @@ export function RemoveWorktreeDialog({
                   setDeletesBranch(checked === true)
                 }
               />
-              <span className="flex-1">Delete branch too</span>
+              <span className="min-w-0 flex-1 truncate" title={branch}>
+                Delete <span className="font-mono">{branch}</span>
+              </span>
               {commits > 0 && (
                 <span
                   className={cn(
-                    "text-xs text-muted-foreground tabular-nums",
+                    "shrink-0 text-xs text-muted-foreground tabular-nums",
                     deletesBranch && "text-destructive"
                   )}
                 >

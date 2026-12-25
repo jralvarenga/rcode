@@ -102,8 +102,8 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - GitHub, Origin, GitLab and Bitbucket sign-in through each host's own CLI (`gh`, `origin`, `glab`, `bkt`). Any git URL and any local path also work.
 - A project can contain several repos (monorepo or multi-repo). A chat starts in one of its folders, and its agent can work in all of them.
 - Each agent task gets its own **git worktree and branch** so parallel agents never edit the same checkout.
-- A chat can start in the current checkout, a new worktree or one that exists, and Settings picks the default. A project's scripts can set up each new worktree.
-- The project page and the workspace panel show the repository's worktrees, with their branch, uncommitted work and chats. Where new ones are saved is a setting (`~/.rcode/worktrees` by default).
+- A worktree is a lasting place that many branches and pull requests are checked out in over time. By default each chat starts on a new branch in a new worktree, and it can go over several branches and pull requests. A chat can also start in the main checkout or a worktree that exists, and Settings picks the default. A project's scripts can set up each new worktree.
+- The project page and the workspace panel show the repository's worktrees with their branches, pull requests, uncommitted work and chats, and switch between them. Where new ones are saved is a setting (`~/.rcode/worktrees` by default).
 - Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees.
 
 ### FR-PR-3 Workspace views

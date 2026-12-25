@@ -1,43 +1,40 @@
+import { folderName } from "@/lib/chat/workspaces"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { ChatSummary } from "@/models/chat"
 import type { Worktree, WorktreeStatus } from "@/models/worktree"
 
-/** What a worktree is called: its branch, or the commit it stands on. */
-export function worktreeName({
+/** What a worktree is called: its folder, whatever branch it's on. */
+export function worktreeName({ path }: Pick<Worktree, "path">): string {
+  return folderName(path)
+}
+
+/** What is checked out in it: a branch, or the commit it stands on. */
+export function checkedOut({
   branch,
   head,
 }: Pick<Worktree, "branch" | "head">): string {
   return branch ?? `Commit ${head.slice(0, 7)}`
 }
 
-/**
- * Picks the checkouts a short list shows: the main one, and `limit` others,
- * the latest worked on first. The one at `used` is always among them, and the
- * order doesn't depend on it, so choosing one doesn't move the rest.
- */
-export function shortList(
-  worktrees: readonly Worktree[],
-  used: string | undefined,
-  limit: number
-): Worktree[] {
-  const latest = worktrees
-    .filter(({ isMain }) => !isMain)
-    .sort(
-      (a, b) =>
-        Number(a.isMissing) - Number(b.isMissing) ||
-        (b.committedAt ?? 0) - (a.committedAt ?? 0)
-    )
-  const isUsed = ({ folder }: Worktree) => folder === used
-  const kept = new Set(
-    [
-      ...latest.filter(isUsed),
-      ...latest.filter((worktree) => !isUsed(worktree)),
-    ].slice(0, limit)
+/** The project's own checkout first, then the latest worked on. */
+export function sortWorktrees(worktrees: readonly Worktree[]): Worktree[] {
+  return [...worktrees].sort(
+    (a, b) =>
+      Number(b.isMain) - Number(a.isMain) ||
+      Number(a.isMissing) - Number(b.isMissing) ||
+      (b.committedAt ?? 0) - (a.committedAt ?? 0)
   )
-  return [
-    ...worktrees.filter(({ isMain }) => isMain),
-    ...latest.filter((worktree) => kept.has(worktree)),
-  ]
+}
+
+/** The other worktree a branch is checked out in. Git allows only one. */
+export function findHolder(
+  worktrees: readonly Worktree[],
+  branch: string,
+  folder: string | undefined
+): Worktree | undefined {
+  return worktrees.find(
+    (worktree) => worktree.branch === branch && worktree.folder !== folder
+  )
 }
 
 /** Keeps the chats whose agent works in a folder. */
