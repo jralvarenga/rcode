@@ -3,7 +3,7 @@ import type { UseQueryResult } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 import { Fragment, type ReactNode, useState } from "react"
 
-import { PanelError } from "@/components/settings/connection/panel-error"
+import { LoadFailed } from "@/components/load-failed"
 import { PanelFooter } from "@/components/settings/connection/panel-footer"
 import { PanelSkeleton } from "@/components/settings/connection/panel-skeleton"
 import { TileList } from "@/components/settings/connection/tile-list"
@@ -77,13 +77,15 @@ export function ConnectionPage<Item extends Connectable, Status>({
           <TabsContent key={item.id} value={item.id}>
             {data ? (
               renderPanel(item, data)
-            ) : error ? (
-              <PanelError
-                name={item.name}
-                cli={item.cli}
-                message={error.message}
-                onRetry={() => void refetch?.()}
-              />
+            ) : error && refetch ? (
+              <section aria-label={item.name}>
+                <LoadFailed
+                  refetch={refetch}
+                  title={`Couldn’t check ${item.cli}`}
+                >
+                  {item.cli} isn’t available right now.
+                </LoadFailed>
+              </section>
             ) : (
               <PanelSkeleton name={item.name} />
             )}

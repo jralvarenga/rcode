@@ -25,6 +25,9 @@ type Preferences = {
   followUps: FollowUps
   /** Whether the composer offers what to write next after a reply. */
   suggestions: boolean
+  /** The app folders open in. Without one, the first editor installed. */
+  editor?: string
+  setEditor: (editor: string) => void
   /** The configured starting model and effort for new chats. */
   newChatDefault?: { model: ChatModel; effort?: string }
   setNewChatDefault: (choice: Preferences["newChatDefault"]) => void
@@ -107,6 +110,7 @@ export const usePreferences = create<Preferences>()(
         })),
       chooseProjectsFolder: (projectsFolder) => set({ projectsFolder }),
       rememberModel: (model, effort) => set({ model, effort }),
+      setEditor: (editor) => set({ editor }),
       setNewChatDefault: (newChatDefault) => set({ newChatDefault }),
       setAccess: (access) => set({ access }),
       setFollowUps: (followUps) => set({ followUps }),

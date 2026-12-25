@@ -1,6 +1,5 @@
 import { Button } from "@repo/ui/components/button"
 import { SquarePen } from "lucide-react"
-import { useState } from "react"
 
 import { RemoveWorktreeButton } from "@/components/worktrees/remove-worktree-button"
 import { WorktreeBranches } from "@/components/worktrees/worktree-branches"
@@ -28,7 +27,6 @@ interface Props {
 export function WorktreeDetail({ folder, worktree, chats, onHolder }: Props) {
   const { path, branch, isCurrent, isMissing } = worktree
   const startChat = useStartChat()
-  const [error, setError] = useState("")
   const status = useWorktreeStatus(isMissing ? undefined : worktree.folder)
   const counts = status.data ? describeStatus(status.data) : []
   const name = isCurrent ? "Main checkout" : worktreeName(worktree)
@@ -59,7 +57,7 @@ export function WorktreeDetail({ folder, worktree, chats, onHolder }: Props) {
           folder={folder}
           worktree={worktree}
         />
-        <WorktreeMenu onError={setError} worktree={worktree} />
+        <WorktreeMenu worktree={worktree} />
       </header>
       {isMissing ? (
         <p className="px-2 text-sm text-muted-foreground">
@@ -76,11 +74,6 @@ export function WorktreeDetail({ folder, worktree, chats, onHolder }: Props) {
         <h4 className="px-2 text-xs text-muted-foreground">Chats</h4>
         <WorktreeChats branch={branch} chats={chats} />
       </section>
-      {error && (
-        <p className="px-2 text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      )}
     </div>
   )
 }

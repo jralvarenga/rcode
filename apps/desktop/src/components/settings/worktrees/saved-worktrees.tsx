@@ -1,6 +1,7 @@
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { useQueries } from "@tanstack/react-query"
 
+import { LoadFailed } from "@/components/load-failed"
 import { SavedWorktree } from "@/components/settings/worktrees/saved-worktree"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { worktreesOptions } from "@/hooks/worktrees/use-worktrees"
@@ -28,7 +29,12 @@ export function SavedWorktrees() {
     }))
   )
   const isReading = answers.some(({ isLoading }) => isLoading)
-  const isFailed = answers.some(({ isError }) => isError)
+  const failed = places.flatMap(({ project, folder }, index) => {
+    const answer = answers[index]
+    return answer?.isError && !answer.data
+      ? [{ project, folder, refetch: answer.refetch }]
+      : []
+  })
 
   return (
     <section className="flex flex-col gap-4">
@@ -53,14 +59,20 @@ export function SavedWorktrees() {
           </ul>
         </div>
       ))}
+      {failed.map(({ project, folder, refetch }) => (
+        <LoadFailed
+          key={folder}
+          refetch={refetch}
+          title="Couldn’t read the worktrees"
+        >
+          The worktrees of {project.name} aren’t available right now.
+        </LoadFailed>
+      ))}
       {isReading ? (
         <Skeleton className="h-16 rounded-xl" />
-      ) : isFailed ? (
-        <p className="text-muted-foreground" role="status">
-          Couldn’t read the worktrees of every project.
-        </p>
       ) : (
-        !groups.length && (
+        !groups.length &&
+        !failed.length && (
           <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
             No worktrees yet. A new chat makes one.
           </p>

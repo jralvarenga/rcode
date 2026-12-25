@@ -655,6 +655,17 @@ fn restore(folder: &str, worktree: &str, branch: Option<&str>) -> Result<(), Str
     let root = worktree
         .strip_suffix(prefix)
         .map_or(worktree, |root| root.trim_end_matches('/'));
+    // Forced below, which would also take a branch that is open elsewhere.
+    let others = list(folder)?.unwrap_or_default();
+    if let Some(holder) = others
+        .iter()
+        .find(|tree| !tree.is_missing && tree.branch.as_deref() == Some(branch))
+    {
+        return Err(format!(
+            "This chat's worktree was removed, and its branch {branch} is now checked out in {}. Switch that one to another branch, or start a new chat there.",
+            holder.path
+        ));
+    }
     // Forced, since git can still list the folder that is gone.
     checkout(folder, &["worktree", "add", "--force", "--", root, branch])?;
     Ok(())
@@ -848,6 +859,24 @@ mod tests {
         fs::remove_dir_all(&made.path).unwrap();
         remove(&folder, &made.path, false, false).unwrap();
         assert_eq!(list(&folder).unwrap().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_worktree_doesnt_come_back_while_its_branch_is_elsewhere() {
+        let Fixture {
+            _root,
+            home,
+            folder,
+        } = fixture();
+        let made = create(&home, &new(&folder, "feat/a")).unwrap();
+        remove(&folder, &made.path, false, false).unwrap();
+        run(&folder, &["switch", "-q", "feat/a"]);
+        let error = restore(&folder, &made.folder, Some("feat/a")).unwrap_err();
+        assert!(error.contains(&folder), "{error}");
+        assert!(!Path::new(&made.path).exists());
+        run(&folder, &["switch", "-q", "main"]);
+        restore(&folder, &made.folder, Some("feat/a")).unwrap();
+        assert!(Path::new(&made.path).exists());
     }
 
     #[test]

@@ -59,6 +59,7 @@ export function RemoveWorktreeDialog({
       })
     },
     onSuccess: () => onOpenChange(false),
+    meta: { errorTitle: "Couldn’t remove the worktree" },
   })
   // Git refused, like when a file changed since this opened.
   const isRefused = remove.isError && !remove.variables
@@ -126,11 +127,6 @@ export function RemoveWorktreeDialog({
             </label>
           )}
         </div>
-        {remove.error && (
-          <p className="text-sm wrap-anywhere text-destructive" role="alert">
-            {remove.error.message}
-          </p>
-        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={remove.isPending}>
             Cancel

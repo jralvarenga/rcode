@@ -3,15 +3,9 @@ import { cn } from "@repo/ui/lib/utils"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { ChatBranch } from "@/components/worktrees/chat-branch"
 import { WorktreePicker } from "@/components/worktrees/worktree-picker"
-import { useBranches } from "@/hooks/chat/use-branches"
 import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
 import type { Workspace } from "@/models/chat"
-
-/** Tauri rejects with plain text. */
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 interface Props {
   folder: string | undefined
@@ -22,7 +16,6 @@ interface Props {
   triggerClassName: string
   /** Fades out in place, below a composer that has left for the bottom. */
   hidden: boolean
-  onError: (message: string) => void
 }
 
 /**
@@ -36,10 +29,8 @@ export function ChatContext({
   onWorkspaceChange,
   triggerClassName,
   hidden,
-  onError,
 }: Props) {
   const folders = usePreferences(({ folders }) => folders)
-  const { branches } = useBranches(folder, !hidden)
   const { data: worktrees } = useWorktrees(folder, !hidden)
 
   return (
@@ -52,20 +43,14 @@ export function ChatContext({
     >
       <WorkspacePicker
         folders={folders}
-        onChange={(next) => {
-          onError("")
-          onFolderChange(next)
-        }}
+        onChange={onFolderChange}
         triggerClassName={triggerClassName}
         value={folder}
       />
       {folder && worktrees && (
         <WorktreePicker
           folder={folder}
-          onChange={(next) => {
-            onError("")
-            onWorkspaceChange(next)
-          }}
+          onChange={onWorkspaceChange}
           triggerClassName={cn(triggerClassName, "[&_svg]:size-3!")}
           value={workspace}
           worktrees={worktrees}
@@ -76,20 +61,10 @@ export function ChatContext({
           folder={folder}
           isSent={false}
           onChoose={onWorkspaceChange}
-          onError={onError}
           triggerClassName={cn(triggerClassName, "[&_svg]:size-3!")}
           workspace={workspace}
           worktrees={worktrees}
         />
-      )}
-      {folder && branches.error && !branches.data && (
-        <p
-          className="min-w-0 truncate px-2 text-sm text-muted-foreground"
-          role="alert"
-          title={describe(branches.error)}
-        >
-          {describe(branches.error)}
-        </p>
       )}
     </div>
   )

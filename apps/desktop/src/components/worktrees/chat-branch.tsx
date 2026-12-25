@@ -25,8 +25,6 @@ interface Props {
   isSent: boolean
   /** Changes where the chat works. A sent one starts another chat there. */
   onChoose: (workspace: Workspace) => void
-  /** Gets git's reason when it refuses, or nothing when it's tried again. */
-  onError: (message: string) => void
   triggerClassName: string
 }
 
@@ -40,7 +38,6 @@ export function ChatBranch({
   workspace,
   isSent,
   onChoose,
-  onError,
   triggerClassName,
 }: Props) {
   const { data: branches } = useBranches(folder, true).branches
@@ -90,14 +87,10 @@ export function ChatBranch({
 
   /** Checks something out for real, and has a new chat work on it. */
   function check(next: Checkout): void {
-    onError("")
     if (!isSent && workspace.kind !== "new")
       onChoose({ ...workspace, keepsBranch: true })
     if (next.kind === "branch" && next.name === used?.branch) return
-    change.mutate(next, {
-      onError: (error) =>
-        onError(error instanceof Error ? error.message : String(error)),
-    })
+    change.mutate(next)
   }
 
   return (

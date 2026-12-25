@@ -14,6 +14,7 @@ import { useChatActions } from "@/hooks/chat/use-chat-actions"
 import { changeDraft } from "@/lib/chat/drafts"
 import { listActive } from "@/lib/chat/list"
 import { isRunning, useChatStore } from "@/lib/chat/store"
+import { showError } from "@/lib/errors"
 import { closeProjectDialog } from "@/lib/projects/dialog"
 import { forgetProject } from "@/lib/projects/store"
 import type { ListedProject } from "@/models/project"
@@ -26,7 +27,6 @@ interface Props {
 /** Asks before taking a project off rcode. Its files are never touched. */
 export function RemoveProjectDialog({ project, isOpen }: Props) {
   const { archive } = useChatActions()
-  const [error, setError] = useState("")
   // As they are when it opens, archived view or not.
   const [{ chats, drafts, isWorking }] = useState(() => {
     const { chats: opened, saved, drafts } = useChatStore.getState()
@@ -50,7 +50,7 @@ export function RemoveProjectDialog({ project, isOpen }: Props) {
       for (const id of drafts) changeDraft(id, { folder: undefined })
       closeProjectDialog()
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
+      showError(error, `Couldn’t remove ${project.name}`)
     }
   }
 
@@ -69,11 +69,6 @@ export function RemoveProjectDialog({ project, isOpen }: Props) {
             {chats.length > 0 &&
               ` Its ${chats.length === 1 ? "chat moves" : `${chats.length} chats move`} to the archive${isWorking ? ", and agents that are working stop" : ""}.`}
           </AlertDialogDescription>
-          {error && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

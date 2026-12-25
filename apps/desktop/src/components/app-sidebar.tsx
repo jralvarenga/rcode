@@ -52,7 +52,6 @@ export function AppSidebar() {
   const { active, archived } = useChatList()
   // Showing the lists once they are read keeps old rows from animating in.
   const isListed = useChatStore((state) => state.isListed)
-  const historyError = useChatStore((state) => state.historyError)
   const { linkClick, keep } = useTabActions()
 
   return (
@@ -91,14 +90,6 @@ export function AppSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter>
-        {historyError && (
-          <p
-            className="px-2 py-1 text-sm wrap-anywhere text-sidebar-foreground/85"
-            role="alert"
-          >
-            Your chats aren’t being saved. {historyError}
-          </p>
-        )}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1">
             <SettingsButton />

@@ -126,11 +126,6 @@ function ProjectDialog({ project, isOpen }: Props) {
                 <ProjectSource form={form} />
               )}
             </fieldset>
-            {form.error && (
-              <p className="pt-3 wrap-anywhere text-destructive" role="alert">
-                {form.error}
-              </p>
-            )}
           </div>
           <footer className="flex min-h-17 shrink-0 items-center justify-end gap-4 border-t px-6 py-4">
             {form.isBusy && form.source === "clone" && (

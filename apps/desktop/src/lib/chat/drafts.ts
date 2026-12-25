@@ -7,6 +7,7 @@ import {
 import { usePreferences } from "@/lib/chat/preferences"
 import { isSamePullRequest } from "@/lib/chat/pull-request-links"
 import { keepFile, useChatStore } from "@/lib/chat/store"
+import { showError } from "@/lib/errors"
 import type { ChatAttachment, Draft } from "@/models/chat"
 
 /** Returns whether a draft holds anything worth keeping. */
@@ -68,12 +69,12 @@ function isSameFile(known: File | undefined, file: File): boolean {
   )
 }
 
-/** Attaches valid, distinct files and returns why others were left out. */
+/** Attaches valid, distinct files, and says why others were left out. */
 export function addDraftFiles(
   chatId: string,
   files: readonly File[],
   hasFolder = false
-): string {
+): void {
   const next = [...getFiles(chatId)]
   const added: ChatAttachment[] = []
   const issues = new Set<string>()
@@ -95,7 +96,7 @@ export function addDraftFiles(
   if (added.length) changeDraft(chatId, { attachments: next })
   // Sending tries again, and says so when it fails there too.
   for (const attachment of added) keepFile(attachment).catch(() => undefined)
-  return [...issues].join(" ")
+  if (issues.size) showError([...issues].join(" "))
 }
 
 export function removeDraftFile(chatId: string, id: string): void {

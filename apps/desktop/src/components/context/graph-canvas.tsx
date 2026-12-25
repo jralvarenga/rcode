@@ -17,6 +17,7 @@ import {
   type GraphNode,
 } from "@/lib/context/graph"
 import type { GraphPosition, LayoutRequest } from "@/lib/context/layout.worker"
+import { showError } from "@/lib/errors"
 
 type Point = { x: number; y: number }
 type Size = { width: number; height: number }
@@ -93,7 +94,10 @@ export function GraphCanvas({
     )
     worker.onmessage = ({ data }: MessageEvent<GraphPosition[]>) =>
       setPositions(data)
-    worker.onerror = () => setLayoutError(true)
+    worker.onerror = () => {
+      setLayoutError(true)
+      showError("Couldn’t lay out this graph.")
+    }
     const request: LayoutRequest = {
       nodes: nodes.map(({ id, degree, community }) => ({
         id,
@@ -529,7 +533,7 @@ export function GraphCanvas({
           role="status"
         >
           {layoutError ? (
-            "Could not lay out this graph."
+            "This graph isn’t available."
           ) : nodes.length ? (
             <>
               <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />{" "}

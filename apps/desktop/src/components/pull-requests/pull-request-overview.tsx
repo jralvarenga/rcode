@@ -17,7 +17,7 @@ import {
 } from "@/components/pull-requests/pull-request-stack"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
-import { openExternal } from "@/lib/external"
+import { openLink } from "@/lib/external"
 import { formatRelativeTime } from "@/lib/utils"
 import type {
   PullRequestDetail,
@@ -209,7 +209,7 @@ function Header({ pr }: { pr: PullRequestPreview }) {
         <StateBadge state={pr.state} />
         <Button
           className="group/link h-auto gap-1.5 p-0 text-base font-normal text-muted-foreground hover:text-foreground"
-          onClick={() => void openExternal(pr.url)}
+          onClick={() => openLink(pr.url)}
           title="Open on GitHub"
           variant="link"
         >

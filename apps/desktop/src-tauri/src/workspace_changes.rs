@@ -1,8 +1,7 @@
 //! Compare the checkout with its parent without touching the user's index.
 use crate::workspaces::{git, run_git};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{path::Path, time::Duration};
-use tauri_plugin_opener::OpenerExt;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,67 +178,6 @@ fn changes(folder: &str, pr_base: Option<&str>, include_patch: bool) -> Result<O
         deletions,
         truncated,
     }))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WorkspaceApp {
-    Files,
-    Cursor,
-    VsCode,
-    Zed,
-    Terminal,
-}
-
-#[tauri::command]
-pub async fn open_workspace(
-    app: tauri::AppHandle,
-    folder: String,
-    target: WorkspaceApp,
-) -> Result<(), String> {
-    let path = Path::new(&folder);
-    if !path.is_absolute() || !path.is_dir() {
-        return Err("The checkout folder doesn't exist anymore.".into());
-    }
-    let program = if cfg!(target_os = "macos") {
-        match target {
-            WorkspaceApp::Files => None,
-            WorkspaceApp::Cursor => Some("Cursor"),
-            WorkspaceApp::VsCode => Some("Visual Studio Code"),
-            WorkspaceApp::Zed => Some("Zed"),
-            WorkspaceApp::Terminal => Some("Terminal"),
-        }
-    } else {
-        match target {
-            WorkspaceApp::Files => None,
-            WorkspaceApp::Cursor => Some("cursor"),
-            WorkspaceApp::VsCode => Some("code"),
-            WorkspaceApp::Zed => Some("zed"),
-            WorkspaceApp::Terminal => return Err("Opening Terminal is available on macOS.".into()),
-        }
-    };
-    if cfg!(target_os = "macos") || program.is_none() {
-        return app
-            .opener()
-            .open_path(folder, program)
-            .map_err(|error| error.to_string());
-    }
-    let env = crate::cli::environment::get(false);
-    let executable = env
-        .resolve(program.unwrap())
-        .ok_or("This editor is not installed.")?;
-    env.command(&executable)
-        .arg(folder)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map(|mut child| {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        })
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -1,26 +1,12 @@
 import { Button } from "@repo/ui/components/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@repo/ui/components/dropdown-menu"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
-import {
-  ChevronDown,
-  Code2,
-  FileDiff,
-  Folder,
-  GitPullRequest,
-  Laptop,
-  X,
-} from "lucide-react"
-import { useState } from "react"
+import { FileDiff, Folder, GitPullRequest, Laptop, X } from "lucide-react"
 import { z } from "zod"
 import { ContextMeter } from "@/components/chat/context-meter"
 import { ChatStorage } from "@/components/chat/workspace/chat-storage"
+import { OpenIn } from "@/components/chat/workspace/open-in"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
@@ -36,7 +22,6 @@ import { callDesktop } from "@/lib/desktop"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { pullRequestLink } from "@/lib/pull-requests/links"
-import { openWorkspace, workspaceApps } from "@/lib/workspace-apps"
 import type { ContextUsage } from "@/models/agents/usage"
 import type { Workspace } from "@/models/chat"
 
@@ -75,7 +60,6 @@ export function WorkspaceDetails({
 }: Props) {
   const folders = usePreferences((state) => state.folders)
   const { linkClick } = useTabActions()
-  const [error, setError] = useState("")
   const { data: worktrees } = useWorktrees(folder)
   const project = useProjectStore(({ projects }) =>
     findProject(projects, folder)
@@ -86,14 +70,6 @@ export function WorkspaceDetails({
     staleTime: Infinity,
     queryFn: () => callDesktop("workspace_machine", {}, z.string()),
   })
-
-  function openIn(target: string) {
-    if (!checkout) return
-    setError("")
-    openWorkspace(checkout, target).catch((error: Error) =>
-      setError(error.message)
-    )
-  }
 
   return (
     <>
@@ -136,21 +112,7 @@ export function WorkspaceDetails({
       )}
       {folder && checkout && (
         <>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button className={row} size="sm" variant="ghost" />}
-            >
-              <Code2 /> Open in{" "}
-              <ChevronDown className="ml-auto text-muted-foreground" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              {workspaceApps.map(({ id, name, icon: Icon }) => (
-                <DropdownMenuItem key={id} onSelect={() => openIn(id)}>
-                  <Icon /> {name}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <OpenIn folder={checkout} />
           {project && (
             <WorkspaceScripts
               checkout={checkout}
@@ -238,11 +200,6 @@ export function WorkspaceDetails({
       {folder && changes.isLoading && (
         <p className="px-2 py-1 text-xs text-muted-foreground" role="status">
           Reading changes…
-        </p>
-      )}
-      {error && (
-        <p className="px-2 py-1 text-xs text-destructive" role="alert">
-          {error}
         </p>
       )}
       <section aria-label="Context" className="mt-2 border-t px-2 py-3">

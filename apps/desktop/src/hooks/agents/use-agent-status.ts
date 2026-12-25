@@ -25,6 +25,7 @@ export function agentStatusOptions(id: AgentId) {
   return queryOptions<AgentStatus>({
     queryKey: agentStatusKey(id),
     queryFn: () => fetchAgentStatus(id),
+    meta: { errorTitle: "Couldn’t check your agents" },
     staleTime: STATUS_FRESH_FOR_MS,
   })
 }
@@ -55,7 +56,7 @@ export function useRefreshAgents(): {
     await Promise.all(
       agentProviders.map(({ id }) =>
         client.prefetchQuery({
-          queryKey: agentStatusKey(id),
+          ...agentStatusOptions(id),
           queryFn: () => fetchAgentStatus(id, true),
           staleTime: 0,
         })

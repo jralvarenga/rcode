@@ -107,12 +107,7 @@ function WatchRow({ watch, now, onStop, onAllow, onCheckNow }: RowProps) {
             />
           )}
           {figure && (
-            <span
-              className={cn(
-                "shrink-0 font-mono text-xs tabular-nums",
-                watch.error ? "text-destructive" : "text-muted-foreground"
-              )}
-            >
+            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
               {figure}
             </span>
           )}

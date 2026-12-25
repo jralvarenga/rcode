@@ -60,7 +60,7 @@ function describeEmpty(agents: AgentModels[]): string {
   const failed = agents.filter(({ state }) => state === "failed")
   if (others.length > 0 && failed.length > 0) {
     const names = failed.map(({ id }) => agentNames[id])
-    return `rcode couldn’t read the models of ${listFormat.format(names)}.`
+    return `The models of ${listFormat.format(names)} aren’t available right now.`
   }
   if (!agent || others.length > 0) {
     return "Connect a provider to choose from its models."
@@ -72,5 +72,5 @@ function describeEmpty(agents: AgentModels[]): string {
   if (agent.state === "signedOut") {
     return `Sign in to ${name} to choose from its models.`
   }
-  return `rcode couldn’t read the models of ${name}.`
+  return `The models of ${name} aren’t available right now.`
 }

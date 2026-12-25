@@ -7,17 +7,19 @@ import {
 } from "@repo/ui/components/dropdown-menu"
 import { Copy, Ellipsis } from "lucide-react"
 
-import { openWorkspace, workspaceApps } from "@/lib/workspace-apps"
+import { EditorIcon } from "@/components/editor-icon"
+import { useFolderApps } from "@/hooks/chat/use-folder-apps"
+import { openFolder } from "@/lib/open-folder"
 import type { Worktree } from "@/models/worktree"
 
 interface Props {
   worktree: Worktree
-  onError: (message: string) => void
 }
 
 /** What else can be done with a worktree's folder. */
-export function WorktreeMenu({ worktree, onError }: Props) {
+export function WorktreeMenu({ worktree }: Props) {
   const { folder, isMissing } = worktree
+  const { apps } = useFolderApps()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -34,17 +36,9 @@ export function WorktreeMenu({ worktree, onError }: Props) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-52">
         {!isMissing &&
-          workspaceApps.map(({ id, name, icon: Icon }) => (
-            <DropdownMenuItem
-              key={id}
-              onSelect={() => {
-                onError("")
-                openWorkspace(folder, id).catch((error: Error) =>
-                  onError(error.message)
-                )
-              }}
-            >
-              <Icon />
+          apps.map(({ id, name }) => (
+            <DropdownMenuItem key={id} onSelect={() => openFolder(folder, id)}>
+              <EditorIcon app={id} />
               Open in {name}
             </DropdownMenuItem>
           ))}

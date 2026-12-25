@@ -12,6 +12,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { Ellipsis, FileX2, FolderOpen, Pencil, Sparkles } from "lucide-react"
 import { lazy, Suspense, useState } from "react"
 
+import { LoadFailed } from "@/components/load-failed"
 import { DescriptionEmpty } from "@/components/projects/description/description-empty"
 import { DescriptionProgress } from "@/components/projects/description/description-progress"
 import { DescriptionProposal } from "@/components/projects/description/description-proposal"
@@ -57,7 +58,10 @@ export function DescriptionSection({ project }: Props) {
     ...plain
   } = project
   const navigate = useNavigate()
-  const { data, error, refetch } = useQuery(descriptionOptions(project))
+  const { data, error, refetch } = useQuery({
+    ...descriptionOptions(project),
+    meta: { errorTitle: "Couldn’t read the description" },
+  })
   const run = useDescribeStore(({ runs }) => runs[project.id])
   const [isEditing, setEditing] = useState(false)
   const preferences = usePreferences()
@@ -112,29 +116,24 @@ export function DescriptionSection({ project }: Props) {
         <DescriptionProposal onRetry={write} projectId={project.id} run={run} />
       ) : error ? (
         <DescriptionSheet title="Description">
-          <div className="flex flex-col items-start gap-3 px-5 pb-5">
-            <p className="text-sm wrap-anywhere text-destructive" role="alert">
-              {error.message}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                onClick={() => void refetch()}
-                size="sm"
-                variant="outline"
-              >
-                Try again
-              </Button>
-              {project.description && (
+          <LoadFailed
+            actions={
+              project.description && (
                 <Button
                   onClick={() => choose(undefined)}
-                  size="sm"
+                  size="xs"
                   variant="ghost"
                 >
                   Use another file
                 </Button>
-              )}
-            </div>
-          </div>
+              )
+            }
+            className="px-5 pb-5"
+            refetch={refetch}
+            title="Couldn’t read the description"
+          >
+            The description isn’t available right now.
+          </LoadFailed>
         </DescriptionSheet>
       ) : !data ? (
         <Skeleton className="h-56 rounded-2xl" />
@@ -218,11 +217,6 @@ export function DescriptionSection({ project }: Props) {
           path={data.path}
           project={plain}
         />
-      )}
-      {action.error && (
-        <p className="text-sm text-destructive" role="alert">
-          {action.error.message}
-        </p>
       )}
       {data && (
         <Suspense>

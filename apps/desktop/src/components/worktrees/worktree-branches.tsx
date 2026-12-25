@@ -4,6 +4,7 @@ import { cn } from "@repo/ui/lib/utils"
 import { ChevronDown, Search } from "lucide-react"
 import { useState } from "react"
 
+import { LoadFailed } from "@/components/load-failed"
 import { BranchList } from "@/components/worktrees/branch-list"
 import { CheckoutMenu } from "@/components/worktrees/checkout-menu"
 import { useCheckout } from "@/hooks/worktrees/use-checkout"
@@ -27,7 +28,7 @@ interface Props {
 
 /** What a worktree has been on, and the way to check out anything else. */
 export function WorktreeBranches({ folder, isBusy, onHolder }: Props) {
-  const { data: branches, error } = useWorktreeBranches(folder)
+  const { data: branches, error, refetch } = useWorktreeBranches(folder)
   const { data: status } = useWorktreeStatus(folder)
   const checkout = useCheckout(folder)
   const [isOpen, setOpen] = useState(false)
@@ -35,7 +36,6 @@ export function WorktreeBranches({ folder, isBusy, onHolder }: Props) {
   const pending =
     target &&
     (target.kind === "pullRequest" ? `#${target.number}` : target.name)
-  const problem = checkout.error ?? error
   const shown = isOpen ? branches : branches?.slice(0, MAX_BRANCHES)
   const hidden = (branches?.length ?? 0) - MAX_BRANCHES
   return (
@@ -78,8 +78,16 @@ export function WorktreeBranches({ folder, isBusy, onHolder }: Props) {
           onCheckout={(name) => checkout.mutate({ kind: "branch", name })}
           pending={pending}
         />
+      ) : error ? (
+        <LoadFailed
+          className="px-2 py-1"
+          refetch={refetch}
+          title="Couldn’t read the branches"
+        >
+          The branches of this worktree aren’t available right now.
+        </LoadFailed>
       ) : (
-        !error && <Skeleton className="m-2 h-5 rounded-md" />
+        <Skeleton className="m-2 h-5 rounded-md" />
       )}
       {hidden > 0 && (
         <Button
@@ -92,14 +100,6 @@ export function WorktreeBranches({ folder, isBusy, onHolder }: Props) {
           <ChevronDown className={cn(isOpen && "rotate-180")} />
           {isOpen ? "Show less" : `Show ${hidden} more`}
         </Button>
-      )}
-      {problem && (
-        <p
-          className="px-2 py-1 text-xs wrap-anywhere text-destructive"
-          role="alert"
-        >
-          {problem instanceof Error ? problem.message : String(problem)}
-        </p>
       )}
     </section>
   )

@@ -1,14 +1,17 @@
 import { Input } from "@repo/ui/components/input"
+import { cn } from "@repo/ui/lib/utils"
 import { type KeyboardEvent, useEffect, useRef } from "react"
 
 interface Props {
   title: string
+  /** Fits it to the row or tab it replaces. */
+  className?: string
   /** Gets nothing when it was cancelled. */
   onDone: (title?: string) => void
 }
 
-/** Renames a chat in its own row. Enter or leaving saves, Escape cancels. */
-export function ChatRename({ title, onDone }: Props) {
+/** Renames a chat in its own row or tab. Enter or leaving saves, Escape cancels. */
+export function ChatRename({ title, className, onDone }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const isDone = useRef(false)
 
@@ -37,7 +40,7 @@ export function ChatRename({ title, onDone }: Props) {
   return (
     <Input
       aria-label="Chat name"
-      className="h-8 rounded-lg pr-2 pl-[calc(2rem-1px)] text-sm md:text-sm"
+      className={cn("rounded-lg px-2 text-sm md:text-sm", className)}
       defaultValue={title}
       maxLength={80}
       onBlur={(event) => finish(event.currentTarget.value)}

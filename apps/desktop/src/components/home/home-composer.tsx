@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
-import { useRef, useState } from "react"
+import { useRef } from "react"
 
 import {
   captureComposer,
@@ -41,7 +41,6 @@ export function HomeComposer({ onLeave }: Props) {
     : newChatModelChoice(agents, preferences.newChatDefault, preferences)
   const model = choice.model
   const effort = model && resolveEffort(model, draft?.effort ?? choice.effort)
-  const [notice, setNotice] = useState("")
   const wrapRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const isLeaving = useRef(false)
@@ -76,8 +75,7 @@ export function HomeComposer({ onLeave }: Props) {
   }
 
   function addFiles(files: File[], hasFolder = false): void {
-    const issue = addDraftFiles(chatId, files, hasFolder)
-    setNotice(issue)
+    addDraftFiles(chatId, files, hasFolder)
     if (useChatStore.getState().drafts[chatId]?.attachments.length) leave()
   }
 
@@ -96,7 +94,6 @@ export function HomeComposer({ onLeave }: Props) {
         isBusy={false}
         isDragging={isDragging}
         model={model}
-        notice={notice}
         onAdd={addFiles}
         onEffortChange={(next) => changeDraft(chatId, { model, effort: next })}
         onModelChange={(next) =>

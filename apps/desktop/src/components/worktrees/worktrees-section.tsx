@@ -4,6 +4,7 @@ import { useQueries } from "@tanstack/react-query"
 import { Plus } from "lucide-react"
 import { useState } from "react"
 
+import { LoadFailed } from "@/components/load-failed"
 import { NewWorktreeDialog } from "@/components/worktrees/new-worktree-dialog"
 import { RepositoryWorktrees } from "@/components/worktrees/repository-worktrees"
 import { worktreesOptions } from "@/hooks/worktrees/use-worktrees"
@@ -81,9 +82,13 @@ export function WorktreesSection({ project }: Props) {
                 worktrees={answer.data}
               />
             ) : answer.error ? (
-              <p className="p-4 text-sm text-destructive" role="alert">
-                {answer.error.message}
-              </p>
+              <LoadFailed
+                className="p-4"
+                refetch={answer.refetch}
+                title="Couldn’t read the worktrees"
+              >
+                The worktrees aren’t available right now.
+              </LoadFailed>
             ) : (
               <Skeleton className="m-4 h-20 rounded-lg" />
             )}

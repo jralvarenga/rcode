@@ -82,7 +82,7 @@ export function StorageItems() {
         usage.isError ? (
           <div className="flex items-center justify-between gap-3">
             <p className="text-muted-foreground" role="status">
-              Couldn’t read what rcode keeps.
+              Sizes aren’t available right now.
             </p>
             <Button
               onClick={() => void usage.refetch()}
@@ -142,11 +142,6 @@ export function StorageItems() {
             title="Caches"
           />
         </ul>
-      )}
-      {clear.error && (
-        <p className="text-destructive" role="alert">
-          {clear.error.message}
-        </p>
       )}
       <DeleteArchivedDialog
         count={archived.length}

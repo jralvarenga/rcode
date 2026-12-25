@@ -19,6 +19,7 @@ export function worktreesOptions(folder: string | undefined, isShown = true) {
     enabled: isShown && Boolean(folder) && isTauri(),
     refetchOnWindowFocus: "always",
     refetchInterval: REFRESH_MS,
+    meta: { errorTitle: "Couldn’t read the worktrees" },
   })
 }
 
@@ -46,6 +47,7 @@ export function useWorktreeBranches(folder: string | undefined) {
     enabled: Boolean(folder) && isTauri(),
     refetchOnWindowFocus: "always",
     refetchInterval: REFRESH_MS,
+    meta: { errorTitle: "Couldn’t read the branches" },
   })
 }
 

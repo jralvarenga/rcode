@@ -7,6 +7,7 @@ import { openChat } from "@/lib/chat/history"
 import { toSettings, useChatStore } from "@/lib/chat/store"
 import { createSummaryQueue } from "@/lib/context/summary-queue"
 import { callDesktop } from "@/lib/desktop"
+import { showError } from "@/lib/errors"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { workFolder } from "@/lib/worktrees/workspace"
@@ -92,6 +93,12 @@ export async function summarizePast(
   } finally {
     backfill = undefined
     useSummaryProgress.setState({ backfill: { ...progress, running: false } })
+    if (progress.failed) {
+      showError(
+        `${progress.failed} of ${progress.total} past requests have no summary yet. Summarize again to retry them.`,
+        "Some requests couldn’t be summarized"
+      )
+    }
   }
 }
 

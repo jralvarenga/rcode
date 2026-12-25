@@ -26,6 +26,11 @@ export function useGithubActivity(): UseQueryResult<GithubActivity> {
     queryKey: ["github-activity", account],
     queryFn: () => callDesktop("github_activity", {}, githubActivitySchema),
     enabled: isTauri() && account !== undefined,
+    // Signed out, the page says where to sign in instead.
+    meta:
+      account === "signed-out"
+        ? undefined
+        : { errorTitle: "Couldn’t read GitHub" },
     staleTime: FRESH_FOR_MS,
     refetchInterval: REFRESH_EVERY_MS,
     retry: 1,

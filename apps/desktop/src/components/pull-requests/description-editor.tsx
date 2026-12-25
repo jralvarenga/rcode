@@ -37,6 +37,7 @@ export function DescriptionEditor({ url, draft, onClose }: Props) {
       dropDraft(url)
       onClose()
     },
+    meta: { errorTitle: "Couldn’t save the description" },
   })
 
   function change(next: string): void {
@@ -89,15 +90,8 @@ export function DescriptionEditor({ url, draft, onClose }: Props) {
         />
       </div>
       <footer className="sticky bottom-0 z-10 flex items-center gap-2 rounded-b-lg border-t border-border bg-background p-2 pl-3">
-        <p
-          className="mr-auto min-w-0 text-sm wrap-anywhere text-muted-foreground"
-          role={saving.error ? "alert" : undefined}
-        >
-          {saving.error ? (
-            <span className="text-destructive">{saving.error.message}</span>
-          ) : isChanged ? (
-            "Not saved yet"
-          ) : null}
+        <p className="mr-auto min-w-0 text-sm text-muted-foreground">
+          {isChanged ? "Not saved yet" : null}
         </p>
         {saving.error ? (
           <Button

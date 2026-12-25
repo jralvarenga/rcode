@@ -3,7 +3,6 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@repo/ui/components/hover-card"
-import { useMutation } from "@tanstack/react-query"
 import { type ComponentProps, type MouseEvent, useContext } from "react"
 import type { ExtraProps } from "streamdown"
 
@@ -14,14 +13,12 @@ import { WithoutWorkspace } from "@/contexts/chat/workspace-context"
 import { type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
 import { parseFileLink } from "@/lib/chat/sources"
 import { describeWebLink } from "@/lib/chat/web-links"
-import { openExternal } from "@/lib/external"
+import { openLink } from "@/lib/external"
 
 interface Props extends ComponentProps<"a">, ExtraProps {}
 
 /** Opens web links in the browser and turns links to files into references. */
 export function MarkdownLink({ node, href: source, children }: Props) {
-  const opening = useMutation({ mutationFn: openExternal })
-
   const base = useContext(MarkdownBaseUrlContext)
   const href = base && source ? resolveDocumentLink(source, base) : source
   const file = !base && href && parseFileLink(href)
@@ -41,7 +38,7 @@ export function MarkdownLink({ node, href: source, children }: Props) {
       href={href}
       onClick={(event: MouseEvent) => {
         event.preventDefault()
-        opening.mutate(href)
+        openLink(href)
       }}
     >
       <WebLinkIcon
@@ -55,36 +52,25 @@ export function MarkdownLink({ node, href: source, children }: Props) {
     </a>
   )
 
+  if (!web) return anchor
   return (
-    <>
-      {web ? (
-        <HoverCard closeDelay={100} delay={400}>
-          <HoverCardTrigger render={anchor} />
-          <HoverCardContent
-            align="start"
-            // A paragraph can't hold it.
-            container={document.body}
-            className="flex w-72 flex-col gap-1"
-            side="top"
-          >
-            <span className="font-medium wrap-anywhere">
-              {label ?? (text || web.site)}
-            </span>
-            <span className="text-xs wrap-anywhere text-muted-foreground">
-              {href}
-            </span>
-          </HoverCardContent>
-        </HoverCard>
-      ) : (
-        anchor
-      )}
-      {opening.error && opening.variables === href && (
-        <span className="text-sm text-destructive" role="alert">
-          {" "}
-          (couldn’t open the browser)
+    <HoverCard closeDelay={100} delay={400}>
+      <HoverCardTrigger render={anchor} />
+      <HoverCardContent
+        align="start"
+        // A paragraph can't hold it.
+        container={document.body}
+        className="flex w-72 flex-col gap-1"
+        side="top"
+      >
+        <span className="font-medium wrap-anywhere">
+          {label ?? (text || web.site)}
         </span>
-      )}
-    </>
+        <span className="text-xs wrap-anywhere text-muted-foreground">
+          {href}
+        </span>
+      </HoverCardContent>
+    </HoverCard>
   )
 }
 

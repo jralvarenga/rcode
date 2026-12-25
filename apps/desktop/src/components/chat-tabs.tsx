@@ -58,6 +58,7 @@ import { useShallow } from "zustand/react/shallow"
 import { MatchHighlight } from "@/components/chat/match-highlight"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { ChatRename } from "@/components/sidebar/chat-rename"
 import {
   ChatPullRequestIcon,
   PullRequestIcon,
@@ -67,6 +68,7 @@ import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useNewChat } from "@/hooks/chat/use-new-chat"
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { renameChat } from "@/lib/chat/organize"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import {
   type PullRequestState,
@@ -129,11 +131,11 @@ function useListed(): {
  * The open tabs, like VS Code's: a plain click anywhere opens a chat, pull
  * request or page in the preview tab, whose title leans in italics until the
  * next one replaces it. Double-clicking it, ⌘-clicking a link, or sending a
- * message keeps it. A middle click or its cross closes a tab, and dragging
- * reorders them. When they don't fit, they shrink, then scroll, and the
- * current one stays in view. After them come New chat (+) and the menu of
- * every open tab. The empty space drags the window, like the rest of the
- * topbar.
+ * message keeps it, and double-clicking a chat's kept tab renames it. A middle
+ * click or its cross closes a tab, and dragging reorders them. When they don't
+ * fit, they shrink, then scroll, and the current one stays in view. After them
+ * come New chat (+) and the menu of every open tab. The empty space drags the
+ * window, like the rest of the topbar.
  */
 export function ChatTabs() {
   const ids = useTabStore((state) => state.ids)
@@ -332,6 +334,11 @@ function ChatTab({
   actions: { goTo, close, keep },
 }: TabProps) {
   const wasDragged = useRef(false)
+  // The chat, not a flag: a replaced preview tab stays this same element.
+  const [renaming, setRenaming] = useState<string>()
+  const isRenaming = chat !== undefined && renaming === id
+  // A draft is named after its text, so only a sent chat has a name to change.
+  const canRename = chat !== undefined && !chat.isUnsent
   const view = useTabView(id, chat, projects, isNewChat)
   const transition: Transition = { duration: isReduced ? 0 : 0.2, ease }
   // Its width leads and its content follows, so text never squeezes.
@@ -348,6 +355,8 @@ function ChatTab({
       as="li"
       className="relative flex shrink-0"
       data-tab={id}
+      // Selecting text in the name mustn't drag the tab.
+      dragListener={!isRenaming}
       // Closing folds it away, so the tabs beside it close the gap.
       exit={{
         opacity: 0,
@@ -377,123 +386,146 @@ function ChatTab({
       // A dragged tab lifts above the others.
       whileDrag={{ scale: 1.03, zIndex: 10 }}
     >
-      <ContextMenu>
-        <ContextMenuTrigger
-          className={cn(
-            "group/tab relative flex h-7 w-full min-w-0 items-center rounded-lg text-sm transition-colors duration-150 has-[button:focus-visible]:ring-3 has-[button:focus-visible]:ring-ring/50 motion-reduce:transition-none",
-            isCurrent
-              ? "text-foreground"
-              : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-          )}
-        >
-          <span
-            aria-hidden="true"
+      {isRenaming ? (
+        <ChatRename
+          className="h-7"
+          key={id}
+          onDone={(next) => {
+            if (next) renameChat(id, next)
+            setRenaming(undefined)
+          }}
+          title={chat.title}
+        />
+      ) : (
+        <ContextMenu>
+          <ContextMenuTrigger
             className={cn(
-              "pointer-events-none absolute inset-0 rounded-lg bg-muted shadow-xs ring-1 ring-foreground/5 transition-[opacity,scale] duration-200 ease-panel motion-reduce:transition-none",
-              isCurrent ? "scale-100 opacity-100" : "scale-[0.97] opacity-0"
+              "group/tab relative flex h-7 w-full min-w-0 items-center rounded-lg text-sm transition-colors duration-150 has-[button:focus-visible]:ring-3 has-[button:focus-visible]:ring-ring/50 motion-reduce:transition-none",
+              isCurrent
+                ? "text-foreground"
+                : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
             )}
-          />
-          <button
-            aria-current={isCurrent ? "page" : undefined}
-            aria-description={isPreview ? "Preview tab" : undefined}
-            className="relative flex h-full min-w-0 flex-1 cursor-default items-center gap-2 pr-7 pl-2.5 outline-none"
-            onAuxClick={(event) => {
-              if (event.button !== 1) return
-              event.preventDefault()
-              void close([id])
-            }}
-            onClick={() => {
-              if (!wasDragged.current && !isCurrent) void goTo(id)
-            }}
-            onDoubleClick={() => keep(id)}
-            // A middle click doesn't start the browser's autoscroll.
-            onMouseDown={(event) => {
-              if (event.button === 1) event.preventDefault()
-            }}
-            title={isPreview ? `${view.title} (preview)` : view.title}
-            type="button"
           >
-            {/* What a replaced preview tab showed slides out as the new one comes in. */}
-            <AnimatePresence initial={false} mode="popLayout">
-              <motion.span
-                animate={{ opacity: 1, y: 0 }}
-                className="flex min-w-0 flex-1 items-center gap-2"
-                exit={{ opacity: 0, y: -5 }}
-                initial={{ opacity: 0, y: 5 }}
-                key={id}
-                transition={transition}
-              >
-                {view.icon}
-                <TabTitle
-                  isPreview={isPreview}
-                  isReduced={isReduced}
-                  title={view.title}
-                />
-                {view.trailing}
-              </motion.span>
-            </AnimatePresence>
-          </button>
-          <span className="absolute right-1 flex size-5 items-center justify-center">
-            <AnimatePresence initial={false}>
-              {chat?.isUnread && !isCurrent && (
-                <motion.span
-                  animate={{ scale: 1, opacity: 1 }}
-                  aria-label="Unread"
-                  className="size-2 rounded-full bg-usage group-focus-within/tab:hidden group-hover/tab:hidden"
-                  exit={{ scale: 0, opacity: 0 }}
-                  initial={{ scale: 0, opacity: 0 }}
-                  role="img"
-                  transition={transition}
-                />
-              )}
-            </AnimatePresence>
-            <Button
-              aria-label={`Close ${view.title}`}
+            <span
+              aria-hidden="true"
               className={cn(
-                "absolute inset-0 size-5 rounded-md text-muted-foreground transition-[opacity,scale,background-color,color] duration-150 ease-panel hover:bg-foreground/10 hover:text-foreground focus-visible:scale-100 focus-visible:opacity-100 motion-reduce:transition-none",
-                isCurrent
-                  ? "scale-100 opacity-100"
-                  : "scale-75 opacity-0 group-focus-within/tab:scale-100 group-focus-within/tab:opacity-100 group-hover/tab:scale-100 group-hover/tab:opacity-100"
+                "pointer-events-none absolute inset-0 rounded-lg bg-muted shadow-xs ring-1 ring-foreground/5 transition-[opacity,scale] duration-200 ease-panel motion-reduce:transition-none",
+                isCurrent ? "scale-100 opacity-100" : "scale-[0.97] opacity-0"
               )}
-              onClick={() => void close([id])}
-              size="icon-xs"
-              variant="ghost"
+            />
+            <button
+              aria-current={isCurrent ? "page" : undefined}
+              aria-description={isPreview ? "Preview tab" : undefined}
+              className="relative flex h-full min-w-0 flex-1 cursor-default items-center gap-2 pr-7 pl-2.5 outline-none"
+              onAuxClick={(event) => {
+                if (event.button !== 1) return
+                event.preventDefault()
+                void close([id])
+              }}
+              onClick={() => {
+                if (!wasDragged.current && !isCurrent) void goTo(id)
+              }}
+              onDoubleClick={() => {
+                if (canRename && !isPreview) setRenaming(id)
+                else keep(id)
+              }}
+              // A middle click doesn't start the browser's autoscroll.
+              onMouseDown={(event) => {
+                if (event.button === 1) event.preventDefault()
+              }}
+              title={isPreview ? `${view.title} (preview)` : view.title}
+              type="button"
             >
-              <X className="size-3.5" />
-            </Button>
-          </span>
-        </ContextMenuTrigger>
-        <ContextMenuContent className="min-w-52" finalFocus="none">
-          {isPreview && (
-            <>
-              <ContextMenuItem onSelect={() => keep(id)}>
-                Keep open
-              </ContextMenuItem>
-              <ContextMenuSeparator />
-            </>
-          )}
-          <ContextMenuItem onSelect={() => void close([id])}>
-            Close tab
-            <ContextMenuShortcut>{modifierKey}W</ContextMenuShortcut>
-          </ContextMenuItem>
-          <ContextMenuItem
-            disabled={others.length === 0}
-            onSelect={() => void close(others)}
-          >
-            Close other tabs
-          </ContextMenuItem>
-          <ContextMenuItem
-            disabled={right.length === 0}
-            onSelect={() => void close(right)}
-          >
-            Close tabs to the right
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem onSelect={() => void close([id, ...others])}>
-            Close all tabs
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
+              {/* What a replaced preview tab showed slides out as the new one comes in. */}
+              <AnimatePresence initial={false} mode="popLayout">
+                <motion.span
+                  animate={{ opacity: 1, y: 0 }}
+                  className="flex min-w-0 flex-1 items-center gap-2"
+                  exit={{ opacity: 0, y: -5 }}
+                  initial={{ opacity: 0, y: 5 }}
+                  key={id}
+                  transition={transition}
+                >
+                  {view.icon}
+                  <TabTitle
+                    isPreview={isPreview}
+                    isReduced={isReduced}
+                    title={view.title}
+                  />
+                  {view.trailing}
+                </motion.span>
+              </AnimatePresence>
+            </button>
+            <span className="absolute right-1 flex size-5 items-center justify-center">
+              <AnimatePresence initial={false}>
+                {chat?.isUnread && !isCurrent && (
+                  <motion.span
+                    animate={{ scale: 1, opacity: 1 }}
+                    aria-label="Unread"
+                    className="size-2 rounded-full bg-usage group-focus-within/tab:hidden group-hover/tab:hidden"
+                    exit={{ scale: 0, opacity: 0 }}
+                    initial={{ scale: 0, opacity: 0 }}
+                    role="img"
+                    transition={transition}
+                  />
+                )}
+              </AnimatePresence>
+              <Button
+                aria-label={`Close ${view.title}`}
+                className={cn(
+                  "absolute inset-0 size-5 rounded-md text-muted-foreground transition-[opacity,scale,background-color,color] duration-150 ease-panel hover:bg-foreground/10 hover:text-foreground focus-visible:scale-100 focus-visible:opacity-100 motion-reduce:transition-none",
+                  isCurrent
+                    ? "scale-100 opacity-100"
+                    : "scale-75 opacity-0 group-focus-within/tab:scale-100 group-focus-within/tab:opacity-100 group-hover/tab:scale-100 group-hover/tab:opacity-100"
+                )}
+                onClick={() => void close([id])}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <X className="size-3.5" />
+              </Button>
+            </span>
+          </ContextMenuTrigger>
+          <ContextMenuContent className="min-w-52" finalFocus="none">
+            {isPreview && (
+              <>
+                <ContextMenuItem onSelect={() => keep(id)}>
+                  Keep open
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+              </>
+            )}
+            {canRename && (
+              <>
+                <ContextMenuItem onSelect={() => setRenaming(id)}>
+                  Rename
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+              </>
+            )}
+            <ContextMenuItem onSelect={() => void close([id])}>
+              Close tab
+              <ContextMenuShortcut>{modifierKey}W</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={others.length === 0}
+              onSelect={() => void close(others)}
+            >
+              Close other tabs
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={right.length === 0}
+              onSelect={() => void close(right)}
+            >
+              Close tabs to the right
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={() => void close([id, ...others])}>
+              Close all tabs
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      )}
     </Reorder.Item>
   )
 }

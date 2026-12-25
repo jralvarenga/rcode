@@ -3,6 +3,7 @@ import { cn } from "@repo/ui/lib/utils"
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
 
 import { MarkdownPage } from "@/components/projects/description/markdown-page"
+import { showError } from "@/lib/errors"
 import { splitFrontmatter } from "@/lib/projects/markdown"
 
 interface Props {
@@ -29,7 +30,6 @@ export function MarkdownEditor({
 }: Props) {
   const [markdown, setMarkdown] = useState(value)
   const [mode, setMode] = useState<"page" | "source">("page")
-  const [error, setError] = useState("")
   const [popups, setPopups] = useState<HTMLElement | null>(null)
   // The properties at the top aren't part of the page.
   const { frontmatter, body } = splitFrontmatter(markdown)
@@ -65,10 +65,7 @@ export function MarkdownEditor({
                 : "text-muted-foreground hover:bg-transparent"
             )}
             key={item}
-            onClick={() => {
-              setError("")
-              setMode(item)
-            }}
+            onClick={() => setMode(item)}
             size="xs"
             variant="ghost"
           >
@@ -96,11 +93,6 @@ export function MarkdownEditor({
               isInline ? "h-11" : "h-13"
             )}
           >
-            {error && (
-              <p className="min-w-0 truncate pl-2 text-warning" title={error}>
-                This text has something the page view can’t show.
-              </p>
-            )}
             {switcher}
           </div>
           <textarea
@@ -123,7 +115,10 @@ export function MarkdownEditor({
           <MarkdownPage
             onChange={(next) => change(`${frontmatter}${next}`)}
             onError={(message) => {
-              setError(message)
+              showError(
+                message,
+                "This text has something the page view can’t show"
+              )
               setMode("source")
             }}
             placeholder={placeholder}

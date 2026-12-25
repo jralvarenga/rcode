@@ -26,5 +26,6 @@ export function useCheckout(folder: string | undefined) {
         queryKey: ["workspace-changes", folder],
       })
     },
+    meta: { errorTitle: "Couldn’t switch the branch" },
   })
 }

@@ -21,6 +21,7 @@ import { BranchPicker } from "@/components/chat/branch-picker"
 import { CheckoutMenu } from "@/components/worktrees/checkout-menu"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { usePreferences } from "@/lib/chat/preferences"
+import { showError } from "@/lib/errors"
 import { branchName } from "@/lib/worktrees/branch-name"
 import { createWorktree } from "@/lib/worktrees/commands"
 import { DEFAULT_LOCATION } from "@/lib/worktrees/location"
@@ -78,8 +79,15 @@ export function NewWorktreeDialog({
       return setUpWorktree(folder, made.folder)
     },
     onSuccess: (problem) => {
-      if (!problem) close()
+      if (problem) {
+        showError(
+          "A script of this project failed in it. Run it again from a chat there.",
+          "The worktree is ready, but not set up"
+        )
+      }
+      close()
     },
+    meta: { errorTitle: "Couldn’t create the worktree" },
   })
 
   /** Starts it on something, and names it after that until it has a name. */
@@ -196,37 +204,18 @@ export function NewWorktreeDialog({
             Saved in {location || DEFAULT_LOCATION}. You can change that in
             Settings → Worktrees.
           </p>
-          {create.error && (
-            <p className="text-sm wrap-anywhere text-destructive" role="alert">
-              {create.error.message}
-            </p>
-          )}
-          {create.data && (
-            <p className="text-sm text-warning" role="alert">
-              The worktree is ready, but a script of this project failed in it.
-              Run it again from a chat there.
-            </p>
-          )}
           <footer className="flex justify-end gap-2">
-            {create.data ? (
-              <Button onClick={close} type="button">
-                Done
-              </Button>
-            ) : (
-              <>
-                <Button
-                  disabled={create.isPending}
-                  onClick={close}
-                  type="button"
-                  variant="outline"
-                >
-                  Cancel
-                </Button>
-                <Button disabled={!slug || create.isPending} type="submit">
-                  {create.isPending ? "Creating…" : "Create worktree"}
-                </Button>
-              </>
-            )}
+            <Button
+              disabled={create.isPending}
+              onClick={close}
+              type="button"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button disabled={!slug || create.isPending} type="submit">
+              {create.isPending ? "Creating…" : "Create worktree"}
+            </Button>
           </footer>
         </form>
       </DialogContent>

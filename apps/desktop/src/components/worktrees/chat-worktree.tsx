@@ -1,5 +1,3 @@
-import { useState } from "react"
-
 import { ChatBranch } from "@/components/worktrees/chat-branch"
 import { WorktreePicker } from "@/components/worktrees/worktree-picker"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
@@ -27,13 +25,11 @@ interface Props {
 export function ChatWorktree({ folder, workspace, onChoose }: Props) {
   const { data: worktrees } = useWorktrees(folder)
   const startChat = useStartChat()
-  const [error, setError] = useState("")
   if (!worktrees) return null
 
   const used = findUsed(worktrees, workspace)
   const isGone = workspace.kind === "worktree" && (!used || used.isMissing)
   function choose(next: Workspace): void {
-    setError("")
     if (onChoose) onChoose(next)
     else void startChat(folder, next)
   }
@@ -52,7 +48,6 @@ export function ChatWorktree({ folder, workspace, onChoose }: Props) {
         folder={folder}
         isSent={!onChoose}
         onChoose={choose}
-        onError={setError}
         triggerClassName={row}
         workspace={workspace}
         worktrees={worktrees}
@@ -60,14 +55,6 @@ export function ChatWorktree({ folder, workspace, onChoose }: Props) {
       {isGone && (
         <p className="px-2 py-1 text-xs text-muted-foreground">
           Removed. Your next message brings it back.
-        </p>
-      )}
-      {error && (
-        <p
-          className="px-2 py-1 text-xs wrap-anywhere text-destructive"
-          role="alert"
-        >
-          {error}
         </p>
       )}
     </div>
