@@ -228,8 +228,9 @@ pub async fn plan_takeover(
     .await
 }
 
-/// Ends what runs in any terminal on this computer. `running` is the process
-/// the person saw, so something newer is never ended in its place.
+/// Ends what runs in any terminal on this computer, or one of its servers that
+/// runs beside it. `running` is the process the person saw, so something newer
+/// is never ended in its place.
 #[tauri::command]
 pub async fn stop_terminal(
     state: State<'_, Terminals>,
@@ -242,6 +243,9 @@ pub async fn stop_terminal(
         let Some(terminal) = listed.iter().find(|one| one.id == id) else {
             return Ok(());
         };
+        if terminal.servers.iter().any(|one| one.job == Some(running)) {
+            return end_all(&list::with_children(&processes, vec![running]));
+        }
         match terminal.running {
             None => Ok(()),
             Some(pid) if pid != running => {
@@ -283,9 +287,13 @@ pub async fn kill_terminal(state: State<'_, Terminals>, id: String) -> Result<()
     .await
 }
 
-#[cfg(unix)]
 fn end_job(processes: &[list::Process], running: u32) -> Result<(), String> {
-    if processes::end(&list::job(processes, running), STOP_PATIENCE) {
+    end_all(&list::job(processes, running))
+}
+
+#[cfg(unix)]
+fn end_all(pids: &[u32]) -> Result<(), String> {
+    if processes::end(pids, STOP_PATIENCE) {
         Ok(())
     } else {
         Err("It couldn’t be stopped. It may belong to another user.".into())
@@ -293,7 +301,7 @@ fn end_job(processes: &[list::Process], running: u32) -> Result<(), String> {
 }
 
 #[cfg(not(unix))]
-fn end_job(_: &[list::Process], _: u32) -> Result<(), String> {
+fn end_all(_: &[u32]) -> Result<(), String> {
     Err("This only works on macOS and Linux.".into())
 }
 
@@ -420,6 +428,12 @@ mod tests {
         let plan = takeover::plan(&found, &processes).unwrap();
         assert!(plan.command.starts_with("/bin/sh -c 'sleep 61"), "{}", plan.command);
         assert_eq!(plan.folder.as_deref(), Some("/"));
+        // Nothing is stopped for a folder that is gone.
+        let gone = list::Listed {
+            start_folder: Some("/not/there".into()),
+            ..found.clone()
+        };
+        assert!(takeover::plan(&gone, &processes).is_err());
         // The test has to reap it, like the app it's in would.
         let waits = std::thread::spawn(move || terminal.child.wait().unwrap());
         end_job(&processes, found.running.unwrap()).unwrap();

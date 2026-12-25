@@ -48,7 +48,10 @@ export function TerminalDialogs() {
 
   const { mutate, isPending } = useMutation({
     mutationFn: async (confirmed: TerminalRequest) => {
-      const { id, running } = confirmed.terminal
+      const { id } = confirmed.terminal
+      const running =
+        (confirmed.kind === "stop" ? confirmed.server?.job : undefined) ??
+        confirmed.terminal.running
       if (confirmed.kind === "kill") {
         await callDesktop("kill_terminal", { id }, z.null())
       } else if (running !== null) {
@@ -150,6 +153,18 @@ function describe(request: TerminalRequest): {
           action: "Move here",
         }
   }
+  if (kind === "stop" && request.server) {
+    const { name: serverName, port } = request.server
+    return {
+      title: `Stop ${serverName}?`,
+      body: (
+        <>
+          Port {port} will stop answering. {what} goes on in {app}.
+        </>
+      ),
+      action: "Stop",
+    }
+  }
   const ports = servers.map(({ port }) => port)
   const serves =
     ports.length > 0
@@ -160,7 +175,11 @@ function describe(request: TerminalRequest): {
       title: agent ? `Stop ${agent}?` : "Stop this command?",
       body: (
         <>
-          {what} ends, and its terminal stays open in {app}.{serves}
+          {what} ends
+          {terminal.kind === "agent"
+            ? `. ${app} started it.`
+            : `, and its terminal stays open in ${app}.`}
+          {serves}
           {busy}
           {host}
         </>

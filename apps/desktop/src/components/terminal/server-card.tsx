@@ -14,7 +14,8 @@ interface Props {
 
 /**
  * A server that is up, led by its port. A click opens it in the browser when
- * it's a website, and Stop ends the command that serves it.
+ * it's a website, and Stop ends the command that serves it, or only the
+ * server when an agent started it.
  */
 export function ServerCard({ server, terminal }: Props) {
   const { name, port, isWeb } = server
@@ -59,7 +60,7 @@ export function ServerCard({ server, terminal }: Props) {
         <TopbarAction
           className="pointer-events-auto relative -mr-2 -mb-2 opacity-60 group-hover/server:opacity-100 focus-visible:opacity-100"
           label={`Stop ${name}`}
-          onClick={() => stop(terminal)}
+          onClick={() => stop(terminal, server)}
         >
           <Square className="size-3 fill-current" />
         </TopbarAction>

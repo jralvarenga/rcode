@@ -18,6 +18,7 @@ import {
 import {
   type ListedTerminal,
   type TakeoverPlan,
+  type TerminalServer,
   takeoverPlanSchema,
 } from "@/models/terminal"
 
@@ -68,6 +69,12 @@ export function useTerminalActions() {
       }
     }
 
+    /** Ends the command, or a server of its own when that's what is meant. */
+    function stop(terminal: ListedTerminal, server?: TerminalServer): void {
+      const isApart = server !== undefined && server.job !== null
+      askFirst({ kind: "stop", terminal, server: isApart ? server : undefined })
+    }
+
     /** Ends a terminal. rcode's own close at once when nothing runs. */
     function kill(terminal: ListedTerminal): void {
       if (terminal.kind === "own") void requestClose(terminal.id)
@@ -86,7 +93,7 @@ export function useTerminalActions() {
       open,
       openPlan,
       takeOver,
-      stop: (terminal: ListedTerminal) => askFirst({ kind: "stop", terminal }),
+      stop,
       kill,
       showApp,
     }

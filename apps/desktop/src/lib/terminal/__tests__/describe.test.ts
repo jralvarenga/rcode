@@ -19,6 +19,7 @@ const vite = {
   host: "localhost",
   name: "Vite",
   isWeb: true,
+  job: null,
 }
 
 function terminal(change: Partial<ListedTerminal>): ListedTerminal {
@@ -102,7 +103,13 @@ test("quotes output whole, even with fences in it", () => {
 })
 
 test("lists what a browser can open first", () => {
-  const postgres = { ...vite, port: 5432, name: "PostgreSQL", isWeb: false }
+  const postgres = {
+    ...vite,
+    port: 5432,
+    name: "PostgreSQL",
+    isWeb: false,
+    job: null,
+  }
   const all = [terminal({ servers: [postgres] }), terminal({ servers: [vite] })]
   expect(listServers(all).map(({ server }) => server.name)).toEqual([
     "Vite",

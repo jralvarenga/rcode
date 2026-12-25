@@ -8,6 +8,11 @@ const serverSchema = z.object({
   name: z.string(),
   /** Whether it's worth opening in a browser. */
   isWeb: z.boolean(),
+  /**
+   * What to end to stop only this one, when it isn't the command in front: an
+   * agent started it, or it was left in the background.
+   */
+  job: z.number().nullable(),
 })
 
 /**

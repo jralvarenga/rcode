@@ -57,6 +57,9 @@ pub struct Server {
     /// The tool it's known by, like "Vite".
     pub name: String,
     pub is_web: bool,
+    /// What to end to stop only this one, when it isn't the command in front:
+    /// an agent started it, or it was left in the background.
+    pub job: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -198,6 +201,7 @@ impl<'a> Tree<'a> {
             host: listener.host.clone(),
             is_web: names::is_web(&name, listener.port),
             name,
+            job: None,
         })
     }
 
@@ -211,6 +215,33 @@ impl<'a> Tree<'a> {
             .into_iter()
             .filter_map(|one| self.server(one))
             .collect()
+    }
+
+    /// The farthest process up that only runs for a server. None when the
+    /// server is part of the command in front, which ends as a whole.
+    fn own_job(&self, server: u32, running: &Process) -> Option<u32> {
+        let mut job = None;
+        let mut is_in_front = false;
+        for process in self.chain(server) {
+            let program = (self.scan.program)(process.pid);
+            if names::is_agent(&process.command, program.as_deref()) {
+                return job;
+            }
+            if process.pid == running.pid {
+                return None;
+            }
+            // What leads the job can be gone from above it.
+            is_in_front |= process.group == running.group;
+            if names::is_prompt(&process.command)
+                || is_login(process)
+                || takeover::multiplexer(&process.command).is_some()
+                || program.is_some_and(|path| names::app_bundle(&path).is_some())
+            {
+                break;
+            }
+            job = Some(process.pid);
+        }
+        if is_in_front { None } else { job }
     }
 
     /// A process and everything under it, parents first.
@@ -281,7 +312,7 @@ impl<'a> Tree<'a> {
             .iter()
             .filter(|one| Some(one.group) == front)
             .min_by_key(|one| (one.pid != one.group, one.pid));
-        let servers = self.servers(listeners);
+        let mut servers = self.servers(listeners);
         let running = in_front
             .copied()
             .filter(|one| !names::is_prompt(&one.command) && !is_login(one))
@@ -290,6 +321,9 @@ impl<'a> Tree<'a> {
                 let server = self.by_id.get(&servers.first()?.pid)?;
                 Some(self.by_id.get(&server.group).copied().unwrap_or(server))
             });
+        for server in &mut servers {
+            server.job = running.and_then(|one| self.own_job(server.pid, one));
+        }
         let arguments = running
             .and_then(|one| (self.scan.arguments)(one.pid))
             .unwrap_or_default();
@@ -465,22 +499,31 @@ pub fn job(processes: &[Process], running: u32) -> Vec<u32> {
         return Vec::new();
     };
     // A prompt can share its group, like in a shell without job control.
-    let mut job: Vec<u32> = processes
+    let job = processes
         .iter()
         .filter(|one| one.pid == running || one.group == group)
         .filter(|one| !names::is_prompt(&one.command))
         .map(|one| one.pid)
         .collect();
+    with_children(processes, job)
+}
+
+/// Processes and everything that started from them. The sessions of `tmux` and
+/// `screen` go on without the terminal they were started from.
+pub fn with_children(processes: &[Process], mut found: Vec<u32>) -> Vec<u32> {
     let mut at = 0;
-    while let Some(parent) = job.get(at).copied() {
-        for child in processes.iter().filter(|one| one.parent == parent) {
-            if !job.contains(&child.pid) {
-                job.push(child.pid);
+    while let Some(parent) = found.get(at).copied() {
+        let children = processes
+            .iter()
+            .filter(|one| one.parent == parent && takeover::multiplexer(&one.command).is_none());
+        for child in children {
+            if !found.contains(&child.pid) {
+                found.push(child.pid);
             }
         }
         at += 1;
     }
-    job
+    found
 }
 
 /// Every open terminal: rcode's own in the order they were opened, then what
@@ -908,5 +951,50 @@ mod tests {
         let found = read(&[own("a", 200)], &processes, &listeners);
         assert_eq!(found[0].servers.len(), 1);
         assert_eq!(found[0].servers[0].pid, 210);
+    }
+
+    #[test]
+    fn a_server_beside_the_command_is_stopped_alone() {
+        let tty = Some("ttys001");
+        let processes = [
+            process(50, 1, None, 0, "cmux"),
+            process(60, 50, tty, 62, "-zsh"),
+            process(62, 60, tty, 62, "claude"),
+            // The agent's shell can share its group.
+            Process {
+                group: 62,
+                ..process(63, 62, tty, 62, "/bin/zsh -c bun_dev")
+            },
+            process(64, 63, tty, 62, "node /a/node_modules/.bin/vite"),
+            // Left in the background by hand.
+            process(65, 60, tty, 62, "redis-server"),
+        ];
+        let listed = read(&[], &processes, &[listener(64, 5173), listener(65, 6379)]);
+        let jobs: Vec<_> = listed[0].servers.iter().map(|one| one.job).collect();
+        assert_eq!(listed[0].running, Some(62));
+        assert_eq!(jobs, [Some(63), Some(65)]);
+        assert_eq!(with_children(&processes, vec![63]), [63, 64]);
+    }
+
+    #[test]
+    fn a_server_of_the_command_ends_with_it() {
+        let tty = Some("ttys001");
+        let processes = [
+            process(60, 50, tty, 61, "-zsh"),
+            process(61, 60, tty, 61, "bun dev"),
+            process(62, 61, tty, 61, "node /a/node_modules/.bin/vite"),
+        ];
+        let listed = read(&[], &processes, &[listener(62, 5173)]);
+        assert_eq!(listed[0].servers[0].job, None);
+    }
+
+    #[test]
+    fn leaving_screen_keeps_its_session() {
+        let processes = [
+            process(210, 200, Some("ttys001"), 210, "screen -S work"),
+            process(211, 210, None, 0, "SCREEN -S work"),
+            process(212, 211, Some("ttys002"), 212, "-zsh"),
+        ];
+        assert_eq!(job(&processes, 210), [210]);
     }
 }

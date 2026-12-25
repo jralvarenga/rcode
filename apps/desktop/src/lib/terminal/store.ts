@@ -258,7 +258,8 @@ export async function requestClose(id: string): Promise<void> {
   // The list can be a moment old, and this decides whether work is lost.
   const listed = await fetchTerminals().catch(() => undefined)
   const terminal = listed?.find((one) => one.id === id)
-  if (terminal?.command) useTerminalStore.setState({ closing: id })
+  // Without an answer, something may run in it.
+  if (!listed || terminal?.command) useTerminalStore.setState({ closing: id })
   else closeTerminal(id)
 }
 

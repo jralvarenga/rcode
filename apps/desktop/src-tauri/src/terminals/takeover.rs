@@ -208,6 +208,10 @@ pub fn plan(listed: &Listed, all: &[Process]) -> Result<Plan, String> {
     let shell = std::env::var("SHELL").unwrap_or_default();
     let shell = names::host_name(&shell, None);
     let plan = |command: Option<String>, folder: Option<&String>| {
+        // Known before anything ends there.
+        if let Some(folder) = folder.filter(|folder| !Path::new(folder).is_dir()) {
+            return Err(format!("{folder} isn’t there anymore."));
+        }
         command
             .map(|command| Plan {
                 kind,
