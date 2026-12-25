@@ -1,27 +1,13 @@
 import { Button } from "@repo/ui/components/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@repo/ui/components/dropdown-menu"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
-import {
-  ChevronDown,
-  Code2,
-  FileDiff,
-  Folder,
-  GitPullRequest,
-  Laptop,
-  Terminal,
-  X,
-} from "lucide-react"
+import { FileDiff, Folder, GitPullRequest, Laptop, X } from "lucide-react"
 import { useState } from "react"
 import { z } from "zod"
 import { ContextMeter } from "@/components/chat/context-meter"
 import { ChatStorage } from "@/components/chat/workspace/chat-storage"
+import { OpenIn } from "@/components/chat/workspace/open-in"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
@@ -32,19 +18,11 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { folderName } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
-import { isMacTauri } from "@/lib/platform"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 import type { ContextUsage } from "@/models/agents/usage"
 
-const apps = [
-  { id: "cursor", name: "Cursor", icon: Code2 },
-  { id: "vsCode", name: "VS Code", icon: Code2 },
-  { id: "zed", name: "Zed", icon: Code2 },
-  { id: "files", name: isMacTauri ? "Finder" : "File manager", icon: Folder },
-  ...(isMacTauri ? [{ id: "terminal", name: "Terminal", icon: Terminal }] : []),
-]
 const row = "w-full min-w-0 justify-start gap-2 px-2 text-left font-normal"
 
 interface Props {
@@ -82,13 +60,6 @@ export function WorkspaceDetails({
     staleTime: Infinity,
     queryFn: () => callDesktop("workspace_machine", {}, z.string()),
   })
-
-  function openIn(target: string) {
-    setError("")
-    void callDesktop("open_workspace", { folder, target }, z.null()).catch(
-      (error: Error) => setError(error.message)
-    )
-  }
 
   return (
     <>
@@ -134,21 +105,7 @@ export function WorkspaceDetails({
       )}
       {folder && (
         <>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button className={row} size="sm" variant="ghost" />}
-            >
-              <Code2 /> Open in{" "}
-              <ChevronDown className="ml-auto text-muted-foreground" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              {apps.map(({ id, name, icon: Icon }) => (
-                <DropdownMenuItem key={id} onSelect={() => openIn(id)}>
-                  <Icon /> {name}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <OpenIn folder={folder} onError={setError} />
           {project && <WorkspaceScripts folder={folder} project={project} />}
         </>
       )}

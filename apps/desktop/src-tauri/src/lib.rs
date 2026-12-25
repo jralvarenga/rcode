@@ -3,6 +3,7 @@ mod agents;
 mod cli;
 mod context_maps;
 mod descriptions;
+mod editors;
 mod github_activity;
 mod history;
 #[cfg(target_os = "macos")]
@@ -100,7 +101,8 @@ pub fn run() {
             projects::clone_repository,
             projects::cancel_clone,
             workspace_changes::workspace_changes,
-            workspace_changes::open_workspace,
+            editors::workspace_editors,
+            editors::open_workspace,
             workspace_changes::workspace_machine,
             workspace_changes::run_workspace_script,
             workspaces::workspace_branches,
