@@ -5,10 +5,7 @@ import { ChevronDown, GitBranch } from "lucide-react"
 import { BranchPicker } from "@/components/chat/branch-picker"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { CheckoutMenu } from "@/components/worktrees/checkout-menu"
-import {
-  toWorkspace,
-  WorktreePicker,
-} from "@/components/worktrees/worktree-picker"
+import { WorktreePicker } from "@/components/worktrees/worktree-picker"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { useCheckout } from "@/hooks/worktrees/use-checkout"
 import {
@@ -16,6 +13,7 @@ import {
   useWorktrees,
 } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
+import { toWorkspace } from "@/lib/worktrees/workspace"
 import type { Workspace } from "@/models/chat"
 import type { Checkout } from "@/models/worktree"
 

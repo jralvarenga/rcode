@@ -1,6 +1,6 @@
 import { folderName } from "@/lib/chat/workspaces"
 import { workFolder } from "@/lib/worktrees/workspace"
-import type { ChatSummary } from "@/models/chat"
+import type { ChatSummary, Workspace } from "@/models/chat"
 import type { Worktree, WorktreeStatus } from "@/models/worktree"
 
 /** What a worktree is called: its folder, whatever branch it's on. */
@@ -14,6 +14,24 @@ export function checkedOut({
   head,
 }: Pick<Worktree, "branch" | "head">): string {
   return branch ?? `Commit ${head.slice(0, 7)}`
+}
+
+/** The worktree a chat's place is, unless it isn't made yet or was removed. */
+export function findUsed(
+  worktrees: readonly Worktree[],
+  place: Workspace
+): Worktree | undefined {
+  return worktrees.find((worktree) =>
+    place.kind === "worktree"
+      ? worktree.folder === place.path
+      : place.kind === "checkout" && worktree.isCurrent
+  )
+}
+
+/** What the place of a chat is called. */
+export function workspaceName(place: Workspace): string {
+  if (place.kind === "checkout") return "Main checkout"
+  return place.kind === "new" ? "New worktree" : folderName(place.path)
 }
 
 /** The project's own checkout first, then the latest worked on. */

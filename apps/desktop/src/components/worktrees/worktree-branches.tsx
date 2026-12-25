@@ -16,14 +16,12 @@ interface Props {
   folder: string
   /** Whether an agent works there, which a switch would confuse. */
   isBusy: boolean
-  /** How many to show in a narrow place. All of them without it. */
-  limit?: number
   /** Goes to the worktree that has the branch that was chosen. */
   onHolder: (worktree: Worktree) => void
 }
 
 /** What a worktree has been on, and the way to check out anything else. */
-export function WorktreeBranches({ folder, isBusy, limit, onHolder }: Props) {
+export function WorktreeBranches({ folder, isBusy, onHolder }: Props) {
   const { data: branches, error } = useWorktreeBranches(folder)
   const { data: status } = useWorktreeStatus(folder)
   const checkout = useCheckout(folder)
@@ -32,14 +30,12 @@ export function WorktreeBranches({ folder, isBusy, limit, onHolder }: Props) {
     target &&
     (target.kind === "pullRequest" ? `#${target.number}` : target.name)
   const problem = checkout.error ?? error
-  const isCompact = limit !== undefined
   return (
     <div className="flex min-w-0 flex-col">
       {branches ? (
         <BranchList
-          branches={branches.slice(0, limit)}
+          branches={branches}
           folder={folder}
-          isCompact={isCompact}
           isDisabled={isBusy}
           onCheckout={(name) => checkout.mutate({ kind: "branch", name })}
           pending={pending}

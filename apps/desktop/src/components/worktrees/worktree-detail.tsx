@@ -6,11 +6,11 @@ import { RemoveWorktreeDialog } from "@/components/worktrees/remove-worktree-dia
 import { WorktreeBranches } from "@/components/worktrees/worktree-branches"
 import { WorktreeChats } from "@/components/worktrees/worktree-chats"
 import { WorktreeMenu } from "@/components/worktrees/worktree-menu"
-import { toWorkspace } from "@/components/worktrees/worktree-picker"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
 import { useWorktreeStatus } from "@/hooks/worktrees/use-worktrees"
 import { relativePath } from "@/lib/chat/workspaces"
 import { describeStatus, worktreeName } from "@/lib/worktrees/describe"
+import { toWorkspace } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
 import type { Worktree } from "@/models/worktree"
 

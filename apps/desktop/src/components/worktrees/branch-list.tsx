@@ -20,8 +20,6 @@ interface Props {
   /** The one being checked out. */
   pending: string | undefined
   isDisabled: boolean
-  /** Leaves out the pull requests' titles and the times. */
-  isCompact?: boolean
   onCheckout: (name: string) => void
 }
 
@@ -31,7 +29,6 @@ export function BranchList({
   branches,
   pending,
   isDisabled,
-  isCompact = false,
   onCheckout,
 }: Props) {
   const account = useGithubAccountKey()
@@ -56,7 +53,7 @@ export function BranchList({
               aria-current={isCurrent}
               className={cn(
                 "min-w-0 flex-1 justify-start gap-2.5 px-2 font-mono font-normal hover:bg-transparent disabled:opacity-100 dark:hover:bg-transparent",
-                isCompact ? "h-8" : "h-9",
+                "h-9",
                 !isCurrent && "text-muted-foreground hover:text-foreground"
               )}
               disabled={isCurrent || isDisabled || pending !== undefined}
@@ -87,7 +84,7 @@ export function BranchList({
                 {...pullRequestLink(pullRequest.url)}
                 className={cn(
                   "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-                  isCompact ? "shrink-0" : "max-w-[45%]"
+                  "max-w-[45%]"
                 )}
                 onClick={linkClick(pullRequest.url)}
                 title={pullRequest.title}
@@ -96,12 +93,10 @@ export function BranchList({
                 <span className="shrink-0 tabular-nums">
                   #{pullRequest.number}
                 </span>
-                {!isCompact && (
-                  <span className="truncate">{pullRequest.title}</span>
-                )}
+                <span className="truncate">{pullRequest.title}</span>
               </Link>
             )}
-            {!isCompact && committedAt !== null && (
+            {committedAt !== null && (
               <time
                 className="w-10 shrink-0 text-right font-mono text-xs text-muted-foreground"
                 dateTime={new Date(committedAt).toISOString()}

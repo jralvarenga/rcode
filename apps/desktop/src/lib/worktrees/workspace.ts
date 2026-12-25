@@ -1,4 +1,5 @@
 import type { ChatSummary, NewWorktree, Workspace } from "@/models/chat"
+import type { Worktree } from "@/models/worktree"
 
 /** The folder a chat's agent works in: its worktree, or the project's own. */
 export function workFolder(
@@ -32,4 +33,11 @@ export function placeOf(workspace: Workspace | undefined): {
     return { newWorktree: { base, branch } }
   }
   return {}
+}
+
+/** The place of a worktree, as a chat keeps it. */
+export function toWorkspace(worktree: Worktree): Workspace {
+  if (worktree.isCurrent) return { kind: "checkout" }
+  const branch = worktree.branch ?? undefined
+  return { kind: "worktree", path: worktree.folder, branch }
 }
