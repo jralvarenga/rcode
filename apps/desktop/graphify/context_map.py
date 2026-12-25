@@ -415,7 +415,12 @@ def write_map(base, scope, source, chats, turns, pull_requests, repositories_by_
             records[ident] = record
             live[ident] = (
                 chat["id"],
-                affected_paths(record["paths"], chat["folder"], folders),
+                affected_paths(
+                    record["paths"],
+                    chat["folder"],
+                    folders,
+                    dict(chat).get("worktree"),
+                ),
             )
             if not record["paths"]:
                 live[ident] = (chat["id"], {folder: [] for folder in folders})

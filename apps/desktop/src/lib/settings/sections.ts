@@ -3,6 +3,7 @@ import {
   Brain,
   CircleUser,
   Cpu,
+  FolderGit2,
   HardDrive,
   Keyboard,
   type LucideIcon,
@@ -17,6 +18,7 @@ export const settingsSectionIds = [
   "accounts",
   "appearance",
   "keyboard",
+  "worktrees",
   "archived",
   "storage",
   "providers",
@@ -52,7 +54,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "How rcode behaves in every chat, and where it opens your code.",
         icon: Settings2,
         keywords:
-          "steer steering queue follow-up followup message wait interrupt chat editor open in vscode vs code cursor zed windsurf finder terminal",
+          "steer steering queue follow-up followup message wait interrupt chat settle settled settling inactive merged editor open in vscode vs code cursor zed windsurf finder terminal",
       },
       {
         id: "accounts",
@@ -76,6 +78,14 @@ export const settingsGroups: readonly SettingsGroup[] = [
         description: "Shortcuts for every main action.",
         icon: Keyboard,
         keywords: "shortcuts keys bindings",
+      },
+      {
+        id: "worktrees",
+        title: "Worktrees",
+        description:
+          "Separate checkouts of a repository, so several chats can work on it at the same time.",
+        icon: FolderGit2,
+        keywords: "git worktree checkout branch prefix location folder path",
       },
       {
         id: "archived",

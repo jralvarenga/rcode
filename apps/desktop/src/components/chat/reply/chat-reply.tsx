@@ -25,6 +25,8 @@ interface Props {
   isLast: boolean
   /** Whether the agent waits for an answer. */
   isBlocked: boolean
+  /** What is being done before the agent can start. */
+  preparing?: string
   /** Whether the chat's agent is working, on this or on a later message. */
   isBusy: boolean
   onRetry: () => void
@@ -38,6 +40,7 @@ export const ChatReply = memo(function ChatReply({
   showsModel,
   isLast,
   isBlocked,
+  preparing,
   isBusy,
   onRetry,
   onUndo,
@@ -79,6 +82,7 @@ export const ChatReply = memo(function ChatReply({
             folder={folder}
             isActive={isActive}
             isBlocked={isBlocked}
+            preparing={preparing}
             parts={block.parts}
             startedAt={block.startedAt}
           />

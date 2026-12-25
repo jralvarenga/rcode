@@ -37,7 +37,7 @@ export function ChatRow({ chat, below }: Props) {
   const { id, title, isPinned } = chat
   const link = { to: "/chats/$chatId", params: { chatId: id } } as const
   const isActive = Boolean(useMatchRoute()(link))
-  const { archive, remove } = useChatActions()
+  const { archive, settle, remove } = useChatActions()
   const { linkClick, keep, openInBackground } = useTabActions()
   const [isMenuOpen, setMenuOpen] = useState(false)
   const [isCardOpen, setCardOpen] = useState(false)
@@ -115,6 +115,7 @@ export function ChatRow({ chat, below }: Props) {
               <ChatQuickActions
                 chat={chat}
                 onArchive={() => void archive([id])}
+                onSettle={() => void settle([id])}
                 onDelete={() => setDeleting(true)}
               />
             </div>
@@ -125,6 +126,7 @@ export function ChatRow({ chat, below }: Props) {
           below={below}
           chat={chat}
           onArchive={(ids) => void archive(ids)}
+          onSettle={() => void settle([id])}
           onDelete={() => setDeleting(true)}
           onOpenInTab={() => openInBackground(id)}
           onRename={() => setRenaming(true)}

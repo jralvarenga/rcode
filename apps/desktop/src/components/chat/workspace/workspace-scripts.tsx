@@ -1,35 +1,35 @@
 import { Button } from "@repo/ui/components/button"
+import { Checkbox } from "@repo/ui/components/checkbox"
 import { Input } from "@repo/ui/components/input"
 import { useMutation } from "@tanstack/react-query"
 import { Play, Plus } from "lucide-react"
-import { useState } from "react"
-import { z } from "zod"
+import { useId, useState } from "react"
 
-import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
+import { runScript } from "@/lib/projects/scripts"
 import { saveProject, useProjectStore } from "@/lib/projects/store"
 import type { Project } from "@/models/project"
 
-const scriptResult = z.object({
-  output: z.string(),
-  success: z.boolean(),
-  timedOut: z.boolean(),
-})
-
 interface Props {
+  /** The project's folder. */
   folder: string
+  /** Where they run: that folder, or a worktree of it. */
+  checkout: string
   project: Project
 }
 
-export function WorkspaceScripts({ folder, project }: Props) {
+export function WorkspaceScripts({ folder, checkout, project }: Props) {
+  const id = useId()
   const [editing, setEditing] = useState(false)
   const save = useMutation({
     mutationFn: async ({
       name,
       command,
+      runsInWorktrees,
     }: {
       name: string
       command: string
+      runsInWorktrees: boolean
     }) => {
       const latest = useProjectStore
         .getState()
@@ -39,7 +39,7 @@ export function WorkspaceScripts({ folder, project }: Props) {
         ...latest,
         scripts: [
           ...(latest.scripts ?? []),
-          { id: crypto.randomUUID(), name, command },
+          { id: crypto.randomUUID(), name, command, runsInWorktrees },
         ],
       })
     },
@@ -48,11 +48,12 @@ export function WorkspaceScripts({ folder, project }: Props) {
   })
   const run = useMutation({
     mutationFn: (scriptId: string) =>
-      callDesktop(
-        "run_workspace_script",
-        { folder, projectId: project.id, scriptId },
-        scriptResult
-      ),
+      runScript({
+        projectId: project.id,
+        scriptId,
+        projectFolder: folder,
+        folder: checkout,
+      }),
     onSuccess: ({ success, timedOut }) => {
       if (timedOut) {
         showError("The script was stopped after two minutes.")
@@ -93,7 +94,8 @@ export function WorkspaceScripts({ folder, project }: Props) {
             const fields = new FormData(event.currentTarget)
             const name = String(fields.get("name") ?? "").trim()
             const command = String(fields.get("command") ?? "").trim()
-            if (name && command) save.mutate({ name, command })
+            const runsInWorktrees = fields.get("worktrees") !== null
+            if (name && command) save.mutate({ name, command, runsInWorktrees })
           }}
         >
           <p className="text-xs text-muted-foreground">
@@ -111,6 +113,12 @@ export function WorkspaceScripts({ folder, project }: Props) {
             placeholder="Shell command"
             required
           />
+          <div className="flex items-center gap-2">
+            <Checkbox id={id} name="worktrees" />
+            <label className="text-xs" htmlFor={id}>
+              Run in every new worktree
+            </label>
+          </div>
           <div className="flex justify-end gap-1">
             <Button
               onClick={() => setEditing(false)}

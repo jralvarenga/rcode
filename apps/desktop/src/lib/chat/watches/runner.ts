@@ -1,5 +1,4 @@
 import { z } from "zod"
-
 import { sendPrompt, useChatStore } from "@/lib/chat/store"
 import {
   evaluate,
@@ -28,6 +27,7 @@ import {
 import { callDesktop } from "@/lib/desktop"
 import { otherFolders } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { workFolder } from "@/lib/worktrees/workspace"
 import type { ChatTurn, Conversation, Prompt } from "@/models/chat"
 import {
   type Watch,
@@ -189,9 +189,10 @@ async function approvalReason(
   spec: Extract<WatchSpec, { kind: "command" }>,
   access: Prompt["access"]
 ): Promise<string | undefined> {
-  const folders = chat.folder
+  const folder = workFolder(chat)
+  const folders = folder
     ? [
-        chat.folder,
+        folder,
         ...otherFolders(useProjectStore.getState().projects, chat.folder),
       ]
     : []
@@ -229,7 +230,7 @@ async function look(chatId: string, watchId: string): Promise<void> {
   }
   looking.add(watchId)
   try {
-    const snapshot = await readSnapshot(spec, chat.folder)
+    const snapshot = await readSnapshot(spec, workFolder(chat))
     const current = getChat(chatId)?.watches?.find(({ id }) => id === watchId)
     if (current?.status !== "watching") return
     const finding = evaluate(spec, current.snapshot, snapshot)

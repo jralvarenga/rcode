@@ -18,7 +18,10 @@ KINDS = {"feature", "fix", "change", "refactor", "docs", "chore", "decision"}
 STATES = {"completed", "interrupted", "failed", "undone"}
 
 
-def affected_paths(changes, folder, folders):
+def affected_paths(changes, folder, folders, worktree=None):
+    """Group paths by project folder. One in the chat's worktree counts as the
+    same file in the folder that worktree is a checkout of."""
+    checkout = Path(worktree).resolve() if worktree and folder else None
     roots = sorted(
         ((Path(item).resolve(), item) for item in folders),
         key=lambda entry: len(entry[0].parts),
@@ -32,6 +35,8 @@ def affected_paths(changes, folder, folders):
                 continue
             path = Path(folder) / path
         path = path.resolve()
+        if checkout and path.is_relative_to(checkout):
+            path = Path(folder).resolve() / path.relative_to(checkout)
         for root, spelling in roots:
             if path != root and path.is_relative_to(root):
                 affected.setdefault(spelling, []).append(

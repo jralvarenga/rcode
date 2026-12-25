@@ -35,9 +35,11 @@ export function DeleteChatDialog({
             “{chat.title}” and its attachments will be deleted for good.{" "}
             {chat.isUnsent
               ? null
-              : chat.folder
-                ? "The files in your project stay as they are."
-                : "So will any files the agent made in this chat’s own folder."}
+              : chat.worktree
+                ? "Its worktree stays, with the files in it. You can remove it from the project’s page."
+                : chat.folder
+                  ? "The files in your project stay as they are."
+                  : "So will any files the agent made in this chat’s own folder."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

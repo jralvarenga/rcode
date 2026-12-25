@@ -39,7 +39,7 @@ pub async fn workspace_branch_at(folder: String, at: i64) -> Result<Option<Strin
     blocking(move || branch_at(&folder, at / 1000)).await
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(work)
@@ -222,13 +222,21 @@ fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
             "Git took too long, so rcode stopped it. Check the folder in a terminal.".into(),
         );
     }
+    Err(git_error(&result))
+}
+
+/// Git's own reason, without the word it starts with. Progress can come first.
+pub(crate) fn git_error(result: &process::Capture) -> String {
     let error = String::from_utf8_lossy(&result.stderr);
     let error = error.trim();
-    Err(error
-        .strip_prefix("error: ")
-        .or_else(|| error.strip_prefix("fatal: "))
+    ["fatal: ", "error: "]
+        .iter()
+        .find_map(|mark| {
+            let start = error.find(mark)?;
+            (start == 0 || error[..start].ends_with('\n')).then(|| &error[start + mark.len()..])
+        })
         .unwrap_or(error)
-        .to_owned())
+        .to_owned()
 }
 
 #[cfg(all(test, unix))]

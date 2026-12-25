@@ -37,6 +37,8 @@ interface Props {
   isActive: boolean
   /** Whether it waits for an answer. */
   isBlocked: boolean
+  /** What is being done before the agent can start. */
+  preparing?: string
   folder: string | undefined
 }
 
@@ -50,6 +52,7 @@ export function ActivityBlock({
   startedAt,
   isActive: isLatest,
   isBlocked,
+  preparing,
   folder,
 }: Props) {
   // A tool can go on in the background while the agent writes.
@@ -88,7 +91,7 @@ export function ActivityBlock({
   const activeTitle = isBlocked
     ? "Waiting for you"
     : isThinking
-      ? "Thinking"
+      ? (preparing ?? "Thinking")
       : "Working"
   const showsClock = isActive && !isBlocked && elapsed >= SHOW_CLOCK_AFTER_MS
 

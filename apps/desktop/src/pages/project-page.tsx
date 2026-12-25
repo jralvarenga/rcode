@@ -3,9 +3,9 @@ import { Link } from "@tanstack/react-router"
 import { Folder, Network, Pencil, SquarePen } from "lucide-react"
 
 import { DescriptionSection } from "@/components/projects/description/description-section"
+import { ProjectChats } from "@/components/projects/project-chats"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
-import { ChatActivity } from "@/components/sidebar/chat-activity"
-import { ChatStatus } from "@/components/sidebar/chat-status"
+import { WorktreesSection } from "@/components/worktrees/worktrees-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
 import { folderName, relativePath } from "@/lib/chat/workspaces"
@@ -15,7 +15,7 @@ interface Props {
   projectId: string
 }
 
-/** A project: where its files are, and its chats. */
+/** A project: where its files are, its worktrees, and its chats. */
 export function ProjectPage({ projectId }: Props) {
   const { active, archived } = useChatList()
   const startChat = useStartChat()
@@ -37,7 +37,7 @@ export function ProjectPage({ projectId }: Props) {
     )
   }
 
-  const { name, icon, folders, recentChats } = project
+  const { name, icon, folders, recentChats, settledChats } = project
   return (
     <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-8 pb-12">
@@ -60,6 +60,7 @@ export function ProjectPage({ projectId }: Props) {
             New chat
           </Button>
         </header>
+        <WorktreesSection project={project} />
         <DescriptionSection key={project.id} project={project} />
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-3">
@@ -114,31 +115,26 @@ export function ProjectPage({ projectId }: Props) {
         <section className="flex flex-col gap-2">
           <h2 className="text-sm text-muted-foreground">Chats</h2>
           {recentChats.length > 0 ? (
-            <ul className="-mx-3 flex flex-col gap-0.5">
-              {recentChats.map((chat) => (
-                <li key={chat.id}>
-                  <Link
-                    className="flex h-10 items-center gap-3 rounded-lg px-3 text-sm outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
-                    params={{ chatId: chat.id }}
-                    to="/chats/$chatId"
-                  >
-                    <span className="flex size-4 shrink-0 items-center justify-center">
-                      <ChatActivity chat={chat} />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">
-                      {chat.title}
-                    </span>
-                    <ChatStatus chat={chat} isActive={false} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <ProjectChats chats={recentChats} />
           ) : (
             <p className="text-sm text-muted-foreground">
-              No chats yet. The first one you start here shows up in this list.
+              {settledChats.length > 0
+                ? "Nothing going on. Every chat here is settled."
+                : "No chats yet. The first one you start here shows up in this list."}
             </p>
           )}
         </section>
+        {settledChats.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h2 className="flex items-center gap-2 text-sm text-muted-foreground">
+              Settled
+              <span className="font-mono text-xs tabular-nums">
+                {settledChats.length}
+              </span>
+            </h2>
+            <ProjectChats chats={settledChats} />
+          </section>
+        )}
       </div>
     </div>
   )

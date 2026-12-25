@@ -14,6 +14,7 @@ import { TopbarNav } from "@/components/topbar-nav"
 import { UsageDialog } from "@/components/usage/usage-dialog"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
+import { useAutoSettle } from "@/hooks/chat/use-auto-settle"
 import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
 import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
@@ -41,6 +42,7 @@ function RootLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
   useChatTabs()
+  useAutoSettle()
   useChatErrorToasts()
   usePreloadInbox()
   useBlockFileDrops()

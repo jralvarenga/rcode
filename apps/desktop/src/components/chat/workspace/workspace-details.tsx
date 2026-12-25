@@ -10,9 +10,11 @@ import { OpenIn } from "@/components/chat/workspace/open-in"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import { ChatWorktree } from "@/components/worktrees/chat-worktree"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import type { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
+import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { folderName } from "@/lib/chat/workspaces"
@@ -21,11 +23,16 @@ import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 import type { ContextUsage } from "@/models/agents/usage"
+import type { Workspace } from "@/models/chat"
 
 const row = "w-full min-w-0 justify-start gap-2 px-2 text-left font-normal"
 
 interface Props {
+  /** The project's folder. */
   folder: string | undefined
+  /** Where the agent works. Missing until its worktree is made. */
+  checkout: string | undefined
+  workspace: Workspace
   chatId: string
   context: ContextUsage | undefined
   pullRequests: ChatPullRequest[]
@@ -34,10 +41,13 @@ interface Props {
   onClose: () => void
   docked: boolean
   onFolderChange?: (folder: string | undefined) => void
+  onWorkspaceChange?: (workspace: Workspace) => void
 }
 
 export function WorkspaceDetails({
   folder,
+  checkout,
+  workspace,
   chatId,
   context,
   pullRequests,
@@ -46,9 +56,11 @@ export function WorkspaceDetails({
   onClose,
   docked,
   onFolderChange,
+  onWorkspaceChange,
 }: Props) {
   const folders = usePreferences((state) => state.folders)
   const { linkClick } = useTabActions()
+  const { data: worktrees } = useWorktrees(folder)
   const project = useProjectStore(({ projects }) =>
     findProject(projects, folder)
   )
@@ -95,20 +107,33 @@ export function WorkspaceDetails({
               className="size-4 shrink-0 text-muted-foreground"
             />
             <span className="truncate">{folderName(folder)}</span>
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-              Local checkout
-            </span>
           </div>
         )
       )}
-      {folder && (
+      {folder && checkout && (
         <>
-          <OpenIn folder={folder} />
-          {project && <WorkspaceScripts folder={folder} project={project} />}
+          <OpenIn folder={checkout} />
+          {project && (
+            <WorkspaceScripts
+              checkout={checkout}
+              folder={folder}
+              project={project}
+            />
+          )}
         </>
       )}
-      {(pullRequests.length > 0 || changes.data || changes.error) && (
+      {(worktrees ||
+        pullRequests.length > 0 ||
+        changes.data ||
+        changes.error) && (
         <div className="mt-1 flex flex-col border-t pt-1">
+          {folder && (
+            <ChatWorktree
+              folder={folder}
+              onChoose={onWorkspaceChange}
+              workspace={workspace}
+            />
+          )}
           {pullRequests.map(({ url, found }) => {
             const address = readPullRequestUrl(url)
             if (!address) return null

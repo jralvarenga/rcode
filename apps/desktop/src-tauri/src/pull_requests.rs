@@ -13,8 +13,7 @@ use std::{
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// What one request asks for at most.
 const MAX_WANTED: usize = 50;
-const FIELDS: &str =
-    "number title url state baseRefName isDraft isCrossRepository headRepositoryOwner { login }";
+const FIELDS: &str = "number title url state closedAt baseRefName isDraft isCrossRepository headRepositoryOwner { login }";
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +25,8 @@ pub struct PullRequest {
     url: String,
     state: &'static str,
     base_ref: Option<String>,
+    /// When it was merged or closed.
+    closed_at: Option<String>,
 }
 
 /// Finds the pull request of each branch, of each link to one, and of each
@@ -186,6 +187,7 @@ fn describe(wanted: &str, node: &Value) -> Option<PullRequest> {
         title: node["title"].as_str()?.to_owned(),
         url: url.to_owned(),
         base_ref: node["baseRefName"].as_str().map(str::to_owned),
+        closed_at: node["closedAt"].as_str().map(str::to_owned),
         state: match node["state"].as_str()? {
             "MERGED" => "merged",
             "CLOSED" => "closed",

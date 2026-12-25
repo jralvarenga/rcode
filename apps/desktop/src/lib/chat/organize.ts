@@ -16,6 +16,8 @@ function changeChats(
       | "isUnread"
       | "branch"
       | "pullRequests"
+      | "settledAt"
+      | "unsettledAt"
     >
   >
 ): void {
@@ -63,9 +65,8 @@ export function markChatRead(id: string): void {
 export async function findMissingBranches(): Promise<void> {
   for (const chat of Object.values(useChatStore.getState().saved)) {
     if (!chat.folder || chat.branch) continue
-    const branch = await fetchBranchAt(chat.folder, chat.updatedAt).catch(
-      () => null
-    )
+    const folder = chat.worktree ?? chat.folder
+    const branch = await fetchBranchAt(folder, chat.updatedAt).catch(() => null)
     const { chats, saved } = useChatStore.getState()
     // An agent can have worked in it in the meantime.
     if (branch && !(chats[chat.id] ?? saved[chat.id])?.branch) {
@@ -82,6 +83,16 @@ export function archiveChats(ids: readonly string[]): void {
 
 export function unarchiveChat(id: string): void {
   changeChats([id], { archivedAt: undefined })
+}
+
+/** Puts chats away as done. A new message in one brings it back. */
+export function settleChats(ids: readonly string[]): void {
+  changeChats(ids, { settledAt: new Date(), isPinned: false, isUnread: false })
+}
+
+/** Brings a chat back by hand, so it doesn't settle on its own again. */
+export function unsettleChat(id: string): void {
+  changeChats([id], { settledAt: undefined, unsettledAt: new Date() })
 }
 
 /** Deletes a chat or a draft for good, along with its files. */

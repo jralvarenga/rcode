@@ -1,5 +1,12 @@
 import { HoverCardContent } from "@repo/ui/components/hover-card"
-import { Box, Clock, Folder, MessageCircle, PencilLine } from "lucide-react"
+import {
+  Box,
+  Clock,
+  Folder,
+  FolderGit,
+  MessageCircle,
+  PencilLine,
+} from "lucide-react"
 
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
@@ -7,6 +14,7 @@ import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { relativePath } from "@/lib/chat/workspaces"
 import { findProject, workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { workFolder } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
 
 interface Props {
@@ -16,6 +24,8 @@ interface Props {
 /** The whole title of a chat, and where its agent works. */
 export function ChatCard({ chat }: Props) {
   const { title, folder } = chat
+  const place = workFolder(chat)
+  const PlaceIcon = chat.worktree ? FolderGit : Folder
   const projects = useProjectStore((state) => state.projects)
   const project = findProject(projects, folder)
   const { pullRequests } = useChatPullRequests(chat)
@@ -39,11 +49,11 @@ export function ChatCard({ chat }: Props) {
             {folder ? workplaceName(projects, folder) : "No project"}
           </span>
         </p>
-        {folder && (
+        {place && (
           <p className="flex gap-2">
-            <Folder aria-hidden="true" />
+            <PlaceIcon aria-hidden="true" />
             <span className="min-w-0 wrap-anywhere">
-              {relativePath(folder, undefined)}
+              {relativePath(place, undefined)}
             </span>
           </p>
         )}

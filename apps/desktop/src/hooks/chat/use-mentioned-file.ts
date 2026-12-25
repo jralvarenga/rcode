@@ -14,7 +14,7 @@ export function useMentionedFile(
   const workspace = useWorkspace()
   const projects = useProjectStore((state) => state.projects)
   const mention = workspace && parseFileMention(code)
-  const others = otherFolders(projects, workspace?.folder)
+  const others = otherFolders(projects, workspace?.projectFolder)
   const { data } = useQuery({
     queryKey: [
       "mentioned-file",

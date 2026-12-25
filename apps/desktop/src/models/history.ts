@@ -8,9 +8,11 @@ import type {
   ChatModel,
   ChatTurn,
   Draft,
+  NewWorktree,
   Prompt,
   PullRequestLink,
   ReplyPart,
+  Workspace,
 } from "@/models/chat"
 import { watchOriginSchema, watchSchema } from "@/models/watch"
 
@@ -35,6 +37,10 @@ export const historySchema = z.object({
       /** JSON of its links, since only the window reads them. */
       pullRequests: z.string().nullable(),
       isWatching: z.boolean().catch(false),
+      worktree: z.string().nullable().catch(null),
+      settledAt: z.number().nullable().catch(null),
+      unsettledAt: z.number().nullable().catch(null),
+      askedAt: z.number().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
@@ -130,9 +136,32 @@ export const turnSchema = z.object({
   record: changeRecordSchema.optional().catch(undefined),
 }) satisfies z.ZodType<ChatTurn>
 
+const newWorktree = {
+  base: z.string().optional(),
+  branch: z.string().optional(),
+}
+
+const workspaceSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("checkout"),
+    keepsBranch: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal("worktree"),
+    path: z.string(),
+    branch: z.string().optional(),
+    keepsBranch: z.boolean().optional(),
+  }),
+  z.object({ kind: z.literal("new"), ...newWorktree }),
+]) satisfies z.ZodType<Workspace>
+
 /** Everything about a chat besides its messages and what the list shows. */
 export const chatDataSchema = z.object({
   queue: z.array(promptSchema),
+  newWorktree: z.object(newWorktree).optional() satisfies z.ZodType<
+    NewWorktree | undefined
+  >,
+  newBranch: z.boolean().optional(),
   context: z
     .object({
       usedTokens: z.number(),
@@ -168,6 +197,7 @@ export const draftSchema = z.object({
   text: z.string(),
   attachments: z.array(attachmentSchema),
   folder: z.string().optional(),
+  workspace: workspaceSchema.optional().catch(undefined),
   model: modelSchema.optional(),
   effort: z.string().optional(),
   pullRequest: z.string().optional(),

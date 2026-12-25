@@ -7,13 +7,11 @@ import {
   DropdownMenuTrigger,
 } from "@repo/ui/components/dropdown-menu"
 import { ChevronDown } from "lucide-react"
-import { z } from "zod"
 
 import { EditorIcon } from "@/components/editor-icon"
 import { useFolderApps } from "@/hooks/chat/use-folder-apps"
 import { usePreferences } from "@/lib/chat/preferences"
-import { callDesktop } from "@/lib/desktop"
-import { showError } from "@/lib/errors"
+import { openFolder } from "@/lib/open-folder"
 
 interface Props {
   folder: string
@@ -24,20 +22,12 @@ export function OpenIn({ folder }: Props) {
   const { apps, app, isLoading } = useFolderApps()
   const setEditor = usePreferences((state) => state.setEditor)
 
-  function openFolder() {
-    void callDesktop(
-      "open_workspace",
-      { folder, target: app?.id },
-      z.null()
-    ).catch((error: unknown) => showError(error, "Couldn’t open the folder"))
-  }
-
   return (
     <div className="flex">
       <Button
         className="min-w-0 flex-1 justify-start gap-2 px-2 text-left font-normal"
         disabled={isLoading || !app}
-        onClick={openFolder}
+        onClick={() => app && openFolder(folder, app.id)}
         size="sm"
         variant="ghost"
       >

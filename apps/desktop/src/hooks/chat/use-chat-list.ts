@@ -7,7 +7,12 @@ import { useProjectStore } from "@/lib/projects/store"
 import type { ChatView, Conversation, Draft, ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
 
-type ChatList = { projects: ListedProject[]; chats: ListedChat[] }
+type ChatList = {
+  projects: ListedProject[]
+  chats: ListedChat[]
+  /** Those put away as done, with a project or not. */
+  settled: ListedChat[]
+}
 
 /**
  * Lists every chat for the sidebar, opened or not, along with the drafts. The

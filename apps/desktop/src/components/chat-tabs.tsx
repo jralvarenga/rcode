@@ -119,7 +119,9 @@ function useListed(): {
         projects.set(project.id, project)
         for (const chat of project.recentChats) chats.set(chat.id, chat)
       }
-      for (const chat of list.chats) chats.set(chat.id, chat)
+      for (const chat of [...list.chats, ...list.settled]) {
+        chats.set(chat.id, chat)
+      }
     }
     return { chats, projects }
   }, [lists])

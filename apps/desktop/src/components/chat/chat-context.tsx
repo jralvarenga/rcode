@@ -1,39 +1,37 @@
 import { cn } from "@repo/ui/lib/utils"
 
-import { BranchPicker } from "@/components/chat/branch-picker"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
-import { useBranches } from "@/hooks/chat/use-branches"
+import { ChatBranch } from "@/components/worktrees/chat-branch"
+import { WorktreePicker } from "@/components/worktrees/worktree-picker"
+import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
+import type { Workspace } from "@/models/chat"
 
 interface Props {
   folder: string | undefined
   onFolderChange: (folder: string | undefined) => void
+  /** The checkout of that folder. */
+  workspace: Workspace
+  onWorkspaceChange: (workspace: Workspace) => void
   triggerClassName: string
   /** Fades out in place, below a composer that has left for the bottom. */
   hidden: boolean
 }
 
-/** Chooses where a new chat works: its folder, and that folder's branch. */
+/**
+ * Chooses where a new chat works: its folder, the worktree of it, and the
+ * branch it's on or starts from.
+ */
 export function ChatContext({
   folder,
   onFolderChange,
+  workspace,
+  onWorkspaceChange,
   triggerClassName,
   hidden,
 }: Props) {
   const folders = usePreferences(({ folders }) => folders)
-  const { branches, change } = useBranches(folder, !hidden)
-
-  const pendingName =
-    change.isPending && change.variables.folder === folder
-      ? change.variables.name
-      : undefined
-  const shownName = pendingName ?? branches.data?.current
-
-  /** Switches the real branch. A toast has git's reason when it refuses. */
-  function changeBranch(name: string, create: boolean): void {
-    if (!folder || (!create && name === shownName)) return
-    change.mutate({ folder, name, create })
-  }
+  const { data: worktrees } = useWorktrees(folder, !hidden)
 
   return (
     <div
@@ -49,13 +47,23 @@ export function ChatContext({
         triggerClassName={triggerClassName}
         value={folder}
       />
-      {folder && branches.data && (
-        <BranchPicker
-          branches={branches.data.names}
-          onChange={(name) => changeBranch(name, false)}
-          onCreate={(name) => changeBranch(name, true)}
-          triggerClassName={triggerClassName}
-          value={shownName ?? "No branch"}
+      {folder && worktrees && (
+        <WorktreePicker
+          folder={folder}
+          onChange={onWorkspaceChange}
+          triggerClassName={cn(triggerClassName, "[&_svg]:size-3!")}
+          value={workspace}
+          worktrees={worktrees}
+        />
+      )}
+      {folder && worktrees && (
+        <ChatBranch
+          folder={folder}
+          isSent={false}
+          onChoose={onWorkspaceChange}
+          triggerClassName={cn(triggerClassName, "[&_svg]:size-3!")}
+          workspace={workspace}
+          worktrees={worktrees}
         />
       )}
     </div>
