@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import { branchName } from "@/lib/worktrees/branch-name"
-import { chatsIn, describeStatus } from "@/lib/worktrees/describe"
+import { chatsIn, describeStatus, shortList } from "@/lib/worktrees/describe"
 import { examplePath, locationError } from "@/lib/worktrees/location"
 import { draftWorkspace, placeOf } from "@/lib/worktrees/workspace"
 
@@ -36,6 +36,38 @@ test("a new chat starts in the checkout chosen, or in Settings' one", () => {
     worktree: "/t",
     branch: "a",
   })
+})
+
+test("a short list has the latest worktrees and always the one in use", () => {
+  const tree = (folder: string, committedAt: number, more = {}) => ({
+    path: folder,
+    folder,
+    branch: folder,
+    head: "",
+    isMain: false,
+    isCurrent: false,
+    isLocked: false,
+    isMissing: false,
+    committedAt,
+    subject: null,
+    ...more,
+  })
+  const all = [
+    tree("main", 1, { isMain: true }),
+    tree("old", 2),
+    tree("gone", 9, { isMissing: true }),
+    tree("new", 5),
+    tree("mid", 4),
+    tree("late", 6),
+  ]
+  const names = (used?: string, limit = 3) =>
+    shortList(all, used, limit).map(({ folder }) => folder)
+  expect(names()).toEqual(["main", "late", "new", "mid"])
+  expect(names("main")).toEqual(names())
+  // Choosing one that shows moves nothing.
+  expect(names("mid")).toEqual(names())
+  expect(names("old")).toEqual(["main", "late", "new", "old"])
+  expect(names("old", 9)).toHaveLength(all.length)
 })
 
 test("finds who works in a checkout, and what is only there", () => {
