@@ -1,3 +1,4 @@
+import { shownLinks } from "@/lib/chat/pull-request-links"
 import type { PullRequest } from "@/lib/chat/pull-requests"
 import type { ChatSummary, ListedChat } from "@/models/chat"
 
@@ -62,16 +63,36 @@ export function isMerged(
 
 const MINUTE_MS = 60_000
 
+/** Where the pull requests of a chat come from. */
+type PullRequestSource = Pick<ChatSummary, "folder" | "branch" | "pullRequests">
+
 /**
  * How long what GitHub said about a pull request holds. An open one is asked
  * about at every look. A merged one stays merged, but a branch can get another.
+ * `atMost` shortens it for what can still change.
  */
 export function readAgainAfter(
   known: Pick<PullRequest, "state"> | null | undefined,
-  isLink: boolean
+  isLink: boolean,
+  atMost = Infinity
 ): number {
   if (known?.state === "merged" && isLink) return Infinity
   const isOpen = known?.state === "open" || known?.state === "draft"
   // Less than the minute between looks, or every other one would skip it.
-  return isOpen ? MINUTE_MS / 2 : 5 * MINUTE_MS
+  return Math.min(isOpen ? MINUTE_MS / 2 : 5 * MINUTE_MS, atMost)
+}
+
+/** Whether two looks at a chat are about the same pull requests. */
+export function hasSamePullRequests(
+  one: PullRequestSource,
+  other: PullRequestSource
+): boolean {
+  const links = shownLinks(one)
+  const others = shownLinks(other)
+  return (
+    one.folder === other.folder &&
+    one.branch === other.branch &&
+    links.length === others.length &&
+    links.every((url) => others.includes(url))
+  )
 }

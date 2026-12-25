@@ -15,6 +15,7 @@ import {
 } from "@/lib/chat/pull-requests"
 import {
   canSettle,
+  hasSamePullRequests,
   isMerged,
   isQuiet,
   readAgainAfter,
@@ -32,7 +33,8 @@ const JUST_NOW_MS = 10_000
 
 /**
  * Puts away the chats that are done: as soon as a pull request turns out to be
- * merged, when the person comes back to the window, and every minute. The rules follow T3 Code's.
+ * merged, when the person comes back to the window, and every minute. The rules
+ * follow T3 Code's.
  */
 export function useAutoSettle(): void {
   const account = useGithubAccountKey()
@@ -97,13 +99,15 @@ async function settleDone(
       if (!isMerged(chat, found, settings)) return
       // It can be written in or pinned while GitHub answers, and its branch can
       // have a new pull request since it was last read.
-      const latest = await findPullRequests(chat, account, JUST_NOW_MS).catch(
+      const asked = findSettleable().find(({ id }) => id === chat.id)
+      if (!asked) return
+      const latest = await findPullRequests(asked, account, JUST_NOW_MS).catch(
         () => []
       )
       const current = findSettleable().find(({ id }) => id === chat.id)
-      if (current && isMerged(current, latest, settings)) {
-        putAwayChats([chat.id])
-      }
+      // One linked meanwhile wasn't asked about: the next look does.
+      if (!current || !hasSamePullRequests(current, asked)) return
+      if (isMerged(current, latest, settings)) putAwayChats([chat.id])
     })
   )
 }
@@ -128,8 +132,7 @@ async function findPullRequests(
     const options = pullRequestOptions(from, wanted, account)
     return queryClient.fetchQuery({
       ...options,
-      staleTime: ({ state }) =>
-        Math.min(readAgainAfter(state.data, !from), freshFor ?? Infinity),
+      staleTime: ({ state }) => readAgainAfter(state.data, !from, freshFor),
     })
   }
   const [ofBranch, ...linked] = await Promise.all([

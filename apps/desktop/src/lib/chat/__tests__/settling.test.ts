@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 
 import {
   canSettle,
+  hasSamePullRequests,
   isMerged,
   isQuiet,
   readAgainAfter,
@@ -79,4 +80,22 @@ test("asks again about what can still change", () => {
   // One closed can be opened again, and a branch without one can get it.
   expect(readAgainAfter({ state: "closed" }, true)).toBe(5 * minute)
   expect(readAgainAfter(null, false)).toBe(5 * minute)
+})
+
+test("coming back only asks about what can still change", () => {
+  const soon = 10_000
+  expect(readAgainAfter({ state: "open" }, true, soon)).toBe(soon)
+  expect(readAgainAfter({ state: "merged" }, false, soon)).toBe(soon)
+  expect(readAgainAfter({ state: "merged" }, true, soon)).toBe(Infinity)
+})
+
+test("notices a pull request linked while GitHub answered", () => {
+  const link = (number: number) => ({
+    url: `https://github.com/o/r/pull/${number}`,
+  })
+  const before = { folder: "/w", branch: "a", pullRequests: [link(1)] }
+  expect(hasSamePullRequests(before, { ...before })).toBe(true)
+  const linked = { ...before, pullRequests: [link(1), link(2)] }
+  expect(hasSamePullRequests(before, linked)).toBe(false)
+  expect(hasSamePullRequests(before, { ...before, branch: "b" })).toBe(false)
 })
