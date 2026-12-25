@@ -208,7 +208,7 @@ const chatSaver = createSaver(async (chatId) => {
   }
   const before = written.get(chatId)
   if (chat === before) return
-  const { queue, context, thread, watches, newWorktree } = chat
+  const { queue, context, thread, watches, newWorktree, newBranch } = chat
   await callDesktop(
     "save_chat",
     {
@@ -216,7 +216,14 @@ const chatSaver = createSaver(async (chatId) => {
         ...writeSummary(chat),
         status: chat.turns.at(-1)?.status ?? null,
         isWatching: hasWatches(chat),
-        data: stringify({ queue, context, thread, watches, newWorktree }),
+        data: stringify({
+          queue,
+          context,
+          thread,
+          watches,
+          newWorktree,
+          newBranch,
+        }),
         turns: chat.turns.flatMap((turn, position) =>
           turn === before?.turns[position]
             ? []

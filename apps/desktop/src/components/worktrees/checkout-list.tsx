@@ -5,6 +5,8 @@ import {
   GitPullRequestDraft,
 } from "lucide-react"
 
+import { useState } from "react"
+
 import {
   type MenuGroup,
   type MenuItem,
@@ -31,6 +33,8 @@ interface Props {
   onBranch: (name: string) => void
   onPullRequest: (pullRequest: OpenPullRequest) => void
   onCreate?: (name: string) => void
+  /** For a new chat, whose own branch is made and named when it's sent. */
+  ownBranch?: { isSelected: boolean; onSelect: () => void }
   /** Goes to the worktree that has the branch, since only one can. */
   onHolder?: (worktree: Worktree) => void
   /** Uncommitted files, which git takes along. */
@@ -45,10 +49,12 @@ export function CheckoutList({
   onBranch,
   onPullRequest,
   onCreate,
+  ownBranch,
   onHolder,
   changed = 0,
   onDone,
 }: Props) {
+  const [isNaming, setNaming] = useState(false)
   const { data: branches } = useBranches(folder, true).branches
   const pullRequests = useOpenPullRequests(folder)
   const { data: worktrees } = useWorktrees(folder)
@@ -86,7 +92,7 @@ export function CheckoutList({
       icon: <GitBranch className="text-muted-foreground" />,
       label: name,
       isMono: true,
-      isSelected: name === current,
+      isSelected: name === current && !ownBranch?.isSelected,
       ...placed,
       hint: placed.hint ?? (pullRequest && `#${pullRequest.number}`),
     }
@@ -96,6 +102,20 @@ export function CheckoutList({
     const names = branches?.names ?? []
     const found = filterBranches(names, query, current ?? "")
     const created = normalizeBranchName(typed)
+    const creation: MenuGroup = {
+      items:
+        onCreate && created && !names.includes(created)
+          ? [
+              {
+                id: "create",
+                icon: <GitBranchPlus className="text-muted-foreground" />,
+                label: `Create ${created}`,
+                onSelect: () => onCreate(created),
+              },
+            ]
+          : [],
+    }
+    if (isNaming) return [creation]
     const words = query.split(/\s+/)
     const open = (pullRequests.data ?? []).filter((pullRequest) => {
       const { number, title, headRefName } = pullRequest
@@ -105,7 +125,19 @@ export function CheckoutList({
     const here = used
       .map(({ name }) => name)
       .filter((name) => name.toLowerCase().includes(query))
+    const fresh: MenuItem = {
+      id: "new",
+      icon: <GitBranchPlus className="text-muted-foreground" />,
+      label: "New branch",
+      detail: current ? (
+        <>
+          <span className="font-sans">from</span> {current}
+        </>
+      ) : undefined,
+      ...(ownBranch ?? { staysOpen: true, onSelect: () => setNaming(true) }),
+    }
     return [
+      { items: onCreate && "new branch".includes(query) ? [fresh] : [] },
       { label: "In this worktree", items: here.map(toItem) },
       {
         label: "Open pull requests",
@@ -123,7 +155,8 @@ export function CheckoutList({
             ),
             label: `#${number} ${title}`,
             detail: headRefName,
-            isSelected: isHere && headRefName === current,
+            isSelected:
+              isHere && headRefName === current && !ownBranch?.isSelected,
             ...(isHere ? place(headRefName, choose) : { onSelect: choose }),
           }
         }),
@@ -135,46 +168,36 @@ export function CheckoutList({
           .slice(0, MAX_BRANCHES)
           .map(toItem),
       },
-      {
-        items:
-          onCreate && created && !names.includes(created)
-            ? [
-                {
-                  id: "create",
-                  icon: <GitBranchPlus className="text-muted-foreground" />,
-                  label: `Create ${created}`,
-                  onSelect: () => onCreate(created),
-                },
-              ]
-            : [],
-      },
+      creation,
     ]
   }
 
   return (
     <SearchList
-      empty={branches ? "Nothing matches." : "Reading branches…"}
+      empty={
+        !branches
+          ? "Reading branches…"
+          : isNaming
+            ? "Type a name that isn’t taken."
+            : "Nothing matches."
+      }
       footer={
-        (onCreate || changed > 0) && (
+        changed > 0 && (
           <p className="px-2 py-1 text-xs text-muted-foreground">
-            {[
-              onCreate && "Type a new name to create a branch.",
-              changed > 0 &&
-                (changed === 1
-                  ? "1 uncommitted file comes along."
-                  : `${changed} uncommitted files come along.`),
-            ]
-              .filter(Boolean)
-              .join(" ")}
+            {changed === 1
+              ? "1 uncommitted file comes along."
+              : `${changed} uncommitted files come along.`}
           </p>
         )
       }
       getGroups={getGroups}
       onDone={onDone}
       searchLabel={
-        onCreate
-          ? "Find or create a branch, or find a PR"
-          : "Find a branch or PR"
+        isNaming
+          ? "Name the new branch"
+          : onCreate
+            ? "Find or create a branch, or find a PR"
+            : "Find a branch or PR"
       }
     />
   )

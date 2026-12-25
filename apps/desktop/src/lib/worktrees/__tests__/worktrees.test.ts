@@ -38,10 +38,14 @@ test("a new chat starts in the checkout chosen, or in Settings' one", () => {
   expect(draftWorkspace("/w", undefined, "worktree")).toEqual({ kind: "new" })
   expect(draftWorkspace("/w", chosen, "worktree")).toEqual(chosen)
   expect(draftWorkspace(undefined, undefined, "worktree")).toEqual(chosen)
-  expect(placeOf(chosen)).toEqual({})
+  // It gets a branch of its own unless one was chosen.
+  expect(placeOf(chosen)).toEqual({ newBranch: true })
+  expect(placeOf({ ...chosen, keepsBranch: true })).toEqual({})
+  expect(placeOf(undefined)).toEqual({})
   expect(placeOf({ kind: "worktree", path: "/t", branch: "a" })).toEqual({
     worktree: "/t",
     branch: "a",
+    newBranch: true,
   })
 })
 

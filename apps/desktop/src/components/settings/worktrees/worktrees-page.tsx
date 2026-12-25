@@ -25,7 +25,8 @@ const places = [
   {
     value: "checkout",
     title: "Main checkout",
-    description: "Chats of a project share its folder, and the branch it’s on.",
+    description:
+      "Chats of a project share its folder. Each still starts on a new branch, unless an agent is working there.",
   },
 ] as const
 

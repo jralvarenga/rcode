@@ -1,47 +1,82 @@
-import { GitBranch } from "lucide-react"
+import { GitBranch, GitBranchPlus } from "lucide-react"
 
-import { SearchList } from "@/components/worktrees/search-list"
+import { type MenuGroup, SearchList } from "@/components/worktrees/search-list"
 import { useBranches } from "@/hooks/chat/use-branches"
-import { filterBranches } from "@/lib/chat/branches"
+import { filterBranches, normalizeBranchName } from "@/lib/chat/branches"
+import type { NewWorktree } from "@/models/chat"
 
 /** A repository can have thousands. The search finds the rest. */
 const MAX_BRANCHES = 50
 
 interface Props {
   folder: string
-  value: string | undefined
-  onChange: (base: string) => void
+  base: string | undefined
+  /** The name of the new branch, unless it's named after the chat. */
+  name: string | undefined
+  onChange: (choice: NewWorktree) => void
   onDone: () => void
 }
 
-/** Chooses the branch a new worktree's own branch starts from. */
-export function BaseList({ folder, value, onChange, onDone }: Props) {
+/** The new branch of a new worktree: its name and what it starts from. */
+export function BaseList({ folder, base, name, onChange, onDone }: Props) {
   const { data } = useBranches(folder, true).branches
+
+  function getGroups(query: string, typed: string): MenuGroup[] {
+    const names = data?.names ?? []
+    const created = normalizeBranchName(typed)
+    const icon = <GitBranchPlus className="text-muted-foreground" />
+    return [
+      {
+        items: "new branch".includes(query)
+          ? [
+              {
+                id: "new",
+                icon,
+                label: "New branch",
+                detail: name ? undefined : (
+                  <span className="font-sans">Named after the chat</span>
+                ),
+                isSelected: !name,
+                onSelect: () => onChange({ base }),
+              },
+            ]
+          : [],
+      },
+      {
+        label: "Start it from",
+        items: filterBranches(names, query, base ?? "")
+          .branches.slice(0, MAX_BRANCHES)
+          .map((branch) => ({
+            id: `from ${branch}`,
+            icon: <GitBranch className="text-muted-foreground" />,
+            label: branch,
+            isMono: true,
+            isSelected: branch === base,
+            onSelect: () => onChange({ base: branch, branch: name }),
+          })),
+      },
+      {
+        items:
+          created && !names.includes(created)
+            ? [
+                {
+                  id: "create",
+                  icon,
+                  label: `Name it ${created}`,
+                  onSelect: () => onChange({ base, branch: created }),
+                },
+              ]
+            : [],
+      },
+    ]
+  }
+
   return (
     <SearchList
       empty={data ? "Nothing matches." : "Reading branches…"}
-      footer={
-        <p className="px-2 py-1 text-xs text-muted-foreground">
-          The chat gets a new branch that starts from this one.
-        </p>
-      }
-      getGroups={(query) => [
-        {
-          label: "Start from",
-          items: filterBranches(data?.names ?? [], query, value ?? "")
-            .branches.slice(0, MAX_BRANCHES)
-            .map((name) => ({
-              id: name,
-              icon: <GitBranch className="text-muted-foreground" />,
-              label: name,
-              isMono: true,
-              isSelected: name === value,
-              onSelect: () => onChange(name),
-            })),
-        },
-      ]}
+      getGroups={getGroups}
       onDone={onDone}
-      searchLabel="Find a branch"
+      searchLabel="Find a branch or name the new one"
     />
   )
 }

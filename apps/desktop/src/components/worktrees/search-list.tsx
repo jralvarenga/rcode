@@ -17,10 +17,12 @@ export interface MenuItem {
   label: string
   isMono?: boolean
   /** A quieter second line. */
-  detail?: string
+  detail?: ReactNode
   hint?: string
   isSelected?: boolean
   isDisabled?: boolean
+  /** Changes what the list is for, instead of closing it. */
+  staysOpen?: boolean
   onSelect: () => void
 }
 
@@ -64,7 +66,11 @@ export function SearchList({
 
   function select(item: MenuItem | undefined): void {
     if (!item || item.isDisabled) return
-    onDone()
+    if (item.staysOpen) {
+      setQuery("")
+      setActive(0)
+      search.current?.focus()
+    } else onDone()
     if (!item.isSelected) item.onSelect()
   }
 

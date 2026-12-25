@@ -28,6 +28,7 @@ import { ChatWorktree } from "@/components/worktrees/chat-worktree"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import type { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
+import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { folderName } from "@/lib/chat/workspaces"
@@ -75,6 +76,7 @@ export function WorkspaceDetails({
   const folders = usePreferences((state) => state.folders)
   const { linkClick } = useTabActions()
   const [error, setError] = useState("")
+  const { data: worktrees } = useWorktrees(folder)
   const project = useProjectStore(({ projects }) =>
     findProject(projects, folder)
   )
@@ -132,14 +134,6 @@ export function WorkspaceDetails({
           </div>
         )
       )}
-      {folder && (
-        <ChatWorktree
-          checkout={checkout}
-          folder={folder}
-          onChoose={onWorkspaceChange}
-          workspace={workspace}
-        />
-      )}
       {folder && checkout && (
         <>
           <DropdownMenu>
@@ -166,8 +160,18 @@ export function WorkspaceDetails({
           )}
         </>
       )}
-      {(pullRequests.length > 0 || changes.data || changes.error) && (
+      {(worktrees ||
+        pullRequests.length > 0 ||
+        changes.data ||
+        changes.error) && (
         <div className="mt-1 flex flex-col border-t pt-1">
+          {folder && (
+            <ChatWorktree
+              folder={folder}
+              onChoose={onWorkspaceChange}
+              workspace={workspace}
+            />
+          )}
           {pullRequests.map(({ url, found }) => {
             const address = readPullRequestUrl(url)
             if (!address) return null

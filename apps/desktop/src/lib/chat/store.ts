@@ -43,7 +43,11 @@ import {
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
 import { restoreWorktree } from "@/lib/worktrees/commands"
-import { makeWorktree, setUpWorktree } from "@/lib/worktrees/prepare"
+import {
+  makeWorktree,
+  setUpWorktree,
+  startBranch,
+} from "@/lib/worktrees/prepare"
 import { placeOf, workFolder } from "@/lib/worktrees/workspace"
 import type {
   SessionAnswer,
@@ -568,10 +572,45 @@ function ensureWorktree(chatId: string): Promise<void> | undefined {
   return made
 }
 
+/** Starts the branch of a new chat that works in a checkout there already is. */
+function ensureBranch(chatId: string): Promise<void> | undefined {
+  const known = making.get(chatId)
+  if (known) return known
+  const chat = getChat(chatId)
+  const folder = chat && workFolder(chat)
+  if (!folder || !chat.newBranch) return undefined
+  // Another agent at work there would have its branch changed under it.
+  const isShared = Object.values(useChatStore.getState().chats).some(
+    (other) =>
+      other.id !== chatId && isRunning(other) && workFolder(other) === folder
+  )
+  if (isShared) {
+    update(chatId, (chat) => ({ ...chat, newBranch: undefined }))
+    return undefined
+  }
+  update(chatId, (chat) => ({ ...chat, preparing: "Creating branch" }))
+  const made = (async () => {
+    if (chat.folder && chat.worktree) {
+      await restoreWorktree(chat.folder, chat.worktree, chat.branch)
+    }
+    const branch = await startBranch(folder, chat.title)
+    update(chatId, (chat) => ({
+      ...chat,
+      newBranch: undefined,
+      branch: branch ?? chat.branch,
+    }))
+  })().finally(() => {
+    making.delete(chatId)
+    update(chatId, (chat) => ({ ...chat, preparing: undefined }))
+  })
+  making.set(chatId, made)
+  return made
+}
+
 async function deliver(chatId: string, prompt: Prompt): Promise<void> {
-  const worktree = ensureWorktree(chatId)
-  if (worktree) {
-    await worktree
+  const place = ensureWorktree(chatId) ?? ensureBranch(chatId)
+  if (place) {
+    await place
     // It was stopped on the way.
     if (!undelivered.has(prompt.id)) return
   }
@@ -641,6 +680,12 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   if (chat.worktree && !informed) {
     notes.push(
       `[You're working in a git worktree, not in the project's main checkout at ${JSON.stringify(chat.folder)}. Make your changes here, and leave that checkout alone. When the work needs more branches or pull requests, make them all in this worktree.]`
+    )
+  }
+  // It may have started while the message was written, on the branch before.
+  if (place && chat.branch && !informed) {
+    notes.push(
+      `[The branch ${JSON.stringify(chat.branch)} was just made for this chat and is checked out. Do your work on it.]`
     )
   }
   const lastBranch = connection.branch ?? chat.branch
