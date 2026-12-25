@@ -1,0 +1,18 @@
+/* Only the icons prompts use; every other character comes from the system. */
+@font-face {
+  font-family: "Symbols Nerd Font Mono";
+  src: url("../../assets/fonts/SymbolsNerdFontMono-Regular.woff2")
+    format("woff2");
+  font-display: swap;
+  unicode-range:
+    U+23fb-23fe, U+2665, U+26a1, U+2b58, U+e000-f8ff, U+f0000-f2fff;
+}
+
+/* The page's own scrollbar: thin, and only while the pointer is over it. */
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  /* biome-ignore lint/complexity/noImportantStyles: xterm sets it inline */
+  left: 3px !important;
+  /* biome-ignore lint/complexity/noImportantStyles: xterm sets it inline */
+  width: 4px !important;
+  border-radius: 9999px;
+}

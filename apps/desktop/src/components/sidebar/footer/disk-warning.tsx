@@ -46,7 +46,7 @@ const hides: { hide: DiskHide; label: string; icon: LucideIcon }[] = [
 
 /**
  * A warning icon at the foot of the sidebar while a disk rcode works on is
- * almost full, so the chats above never move. A toast explains what fails, and
+ * almost full, so the chats above never move. A toast says how much is left, and
  * the icon's popover opens Settings → Storage, or hides both for a while.
  */
 export function DiskWarning() {
@@ -68,17 +68,11 @@ export function DiskWarning() {
   const hasData = volume?.hasData
   const warn = useEffectEvent(() => {
     if (!volume) return
-    const where = volume.hasData
-      ? "on the disk where rcode keeps your chats"
-      : "on the disk with one of your projects"
-    showWarning(
-      TITLE,
-      `${formatBytes(volume.freeBytes)} left ${where}. Agents fail once it’s full.`,
-      {
-        id: TOAST_ID,
-        action: { label: "Free up space", onAction: () => open("storage") },
-      }
-    )
+    const where = volume.hasData ? "" : " on a project’s disk"
+    showWarning(TITLE, `${formatBytes(volume.freeBytes)} left${where}.`, {
+      id: TOAST_ID,
+      action: { label: "Free up space", onAction: () => open("storage") },
+    })
   })
 
   // Once when it starts, not each time the free space is read.
