@@ -6,6 +6,7 @@ import {
   checkedOut,
   describeStatus,
   findHolder,
+  listRemovable,
   sortWorktrees,
   worktreeName,
 } from "@/lib/worktrees/describe"
@@ -61,6 +62,20 @@ const tree = (folder: string, more = {}) => ({
   committedAt: 1,
   subject: null,
   ...more,
+})
+
+test("lists what can be removed once, without the checkouts that stay", () => {
+  const main = tree("/w", { isMain: true, isCurrent: true })
+  const shared = [main, tree("/t/a"), tree("/t/b", { committedAt: 2 })]
+  // Two folders of one repository, and a project open in a worktree.
+  const places = [
+    { folder: "/w", worktrees: shared },
+    { folder: "/w/docs", worktrees: shared },
+    { folder: "/t/c", worktrees: [tree("/t/c", { isCurrent: true })] },
+  ]
+  const listed = listRemovable(places)
+  expect(listed.map(({ folder }) => folder)).toEqual(["/w"])
+  expect(listed[0]?.worktrees.map(({ path }) => path)).toEqual(["/t/b", "/t/a"])
 })
 
 test("a worktree keeps its name whatever is checked out in it", () => {

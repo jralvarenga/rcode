@@ -39,6 +39,7 @@ export function RepositoryWorktrees({
             {sorted.map((worktree) => (
               <WorktreeItem
                 chats={chatsOf(worktree)}
+                folder={folder}
                 isSelected={worktree === shown}
                 key={worktree.path}
                 onSelect={() => onSelect(worktree.path)}

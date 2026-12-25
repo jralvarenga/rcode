@@ -120,7 +120,7 @@ export function RemoveWorktreeDialog({
                     deletesBranch && "text-destructive"
                   )}
                 >
-                  {commits} unmerged {commits === 1 ? "commit" : "commits"}
+                  {commits} unmerged
                 </span>
               )}
             </label>

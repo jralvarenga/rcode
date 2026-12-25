@@ -82,18 +82,13 @@ export function BranchList({
             {pullRequest && (
               <Link
                 {...pullRequestLink(pullRequest.url)}
-                className={cn(
-                  "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-                  "max-w-[45%]"
-                )}
+                className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
                 onClick={linkClick(pullRequest.url)}
                 title={pullRequest.title}
               >
                 <PullRequestIcon state={pullRequest.state} />
-                <span className="shrink-0 tabular-nums">
-                  #{pullRequest.number}
-                </span>
-                <span className="truncate">{pullRequest.title}</span>
+                <span className="tabular-nums">#{pullRequest.number}</span>
+                <span className="sr-only">{pullRequest.title}</span>
               </Link>
             )}
             {committedAt !== null && (

@@ -8,6 +8,14 @@ export function worktreeName({ path }: Pick<Worktree, "path">): string {
   return folderName(path)
 }
 
+/** Whether it can go. A project's own checkout and the repository's stay. */
+export function isRemovable({
+  isMain,
+  isCurrent,
+}: Pick<Worktree, "isMain" | "isCurrent">): boolean {
+  return !isMain && !isCurrent
+}
+
 /** What is checked out in it: a branch, or the commit it stands on. */
 export function checkedOut({
   branch,
@@ -42,6 +50,24 @@ export function sortWorktrees(worktrees: readonly Worktree[]): Worktree[] {
       Number(a.isMissing) - Number(b.isMissing) ||
       (b.committedAt ?? 0) - (a.committedAt ?? 0)
   )
+}
+
+/**
+ * Keeps what can be removed from each place, and the places with any. Folders
+ * of one repository list the same worktrees, so each goes with the first.
+ */
+export function listRemovable<T extends { worktrees: readonly Worktree[] }>(
+  places: readonly T[]
+): (T & { worktrees: Worktree[] })[] {
+  const seen = new Set<string>()
+  return places.flatMap((place) => {
+    const worktrees = sortWorktrees(place.worktrees).filter((worktree) => {
+      if (!isRemovable(worktree) || seen.has(worktree.path)) return false
+      seen.add(worktree.path)
+      return true
+    })
+    return worktrees.length ? [{ ...place, worktrees }] : []
+  })
 }
 
 /** The other worktree a branch is checked out in. Git allows only one. */
