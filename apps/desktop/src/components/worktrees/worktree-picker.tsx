@@ -15,9 +15,11 @@ interface Props {
   value: Workspace
   onChange: (workspace: Workspace) => void
   triggerClassName: string
+  /** What choosing one does, when it isn't changing this chat's place. */
+  hint?: string
 }
 
-/** Chooses the worktree a new chat works in, by name. */
+/** Chooses the worktree a chat works in, by name. */
 export function WorktreePicker({ triggerClassName, ...list }: Props) {
   const name = workspaceName(list.value)
   const Icon = list.value.kind === "checkout" ? Folder : FolderGit2

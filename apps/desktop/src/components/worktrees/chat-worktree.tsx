@@ -1,18 +1,12 @@
 import { Button } from "@repo/ui/components/button"
 import { Spinner } from "@repo/ui/components/spinner"
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@repo/ui/components/tabs"
-import { ChevronDown, Folder, FolderGit2 } from "lucide-react"
+import { ChevronDown, GitBranch } from "lucide-react"
 import { useMemo } from "react"
 
 import { BaseList } from "@/components/worktrees/base-list"
 import { CheckoutList } from "@/components/worktrees/checkout-list"
 import { MenuPopover } from "@/components/worktrees/menu-popover"
-import { WorktreeList } from "@/components/worktrees/worktree-list"
+import { WorktreePicker } from "@/components/worktrees/worktree-picker"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
@@ -21,14 +15,13 @@ import {
   useWorktreeStatus,
   useWorktrees,
 } from "@/hooks/worktrees/use-worktrees"
-import {
-  chatsIn,
-  checkedOut,
-  findUsed,
-  workspaceName,
-} from "@/lib/worktrees/describe"
+import { chatsIn, checkedOut, findUsed } from "@/lib/worktrees/describe"
 import { toWorkspace } from "@/lib/worktrees/workspace"
 import type { Workspace } from "@/models/chat"
+
+/** The panel's own rows, with the arrow at the end. */
+const row =
+  "h-8 w-full min-w-0 justify-start gap-2 px-2 font-normal [&>svg:last-child]:ml-auto"
 
 interface Props {
   /** The project's folder. */
@@ -41,8 +34,8 @@ interface Props {
 }
 
 /**
- * The worktree a chat works in and the branch it's on, in one row that changes
- * either. In a chat that was sent, another worktree starts a new chat there.
+ * The worktree a chat works in and the branch it's on, a row each, which open a
+ * list to change it. In a chat that was sent, another worktree starts a new chat there.
  */
 export function ChatWorktree({ folder, checkout, workspace, onChoose }: Props) {
   const { data: worktrees } = useWorktrees(folder)
@@ -72,12 +65,15 @@ export function ChatWorktree({ folder, checkout, workspace, onChoose }: Props) {
       ? (workspace.base ?? branches?.main ?? branches?.current ?? undefined)
       : undefined
   const target = change.isPending ? change.variables : undefined
-  const Icon = workspace.kind === "checkout" ? Folder : FolderGit2
   const on = target
     ? target.kind === "pullRequest"
       ? `#${target.number}`
       : target.name
-    : used && checkedOut(used)
+    : used
+      ? checkedOut(used)
+      : workspace.kind === "worktree"
+        ? workspace.branch
+        : undefined
   const notice = isGone
     ? "This worktree was removed. Your next message brings it back."
     : isBusy
@@ -88,55 +84,45 @@ export function ChatWorktree({ folder, checkout, workspace, onChoose }: Props) {
 
   return (
     <div className="flex min-w-0 flex-col">
+      <WorktreePicker
+        folder={folder}
+        hint={onChoose ? undefined : "Start a new chat in…"}
+        onChange={choose}
+        triggerClassName={row}
+        value={workspace}
+        worktrees={worktrees}
+      />
       <MenuPopover
-        content={(close) => (
-          <Tabs className="gap-0" defaultValue="branch">
-            <TabsList className="m-2 mb-0 w-auto">
-              <TabsTrigger value="branch">Branch</TabsTrigger>
-              <TabsTrigger value="worktree">Worktree</TabsTrigger>
-            </TabsList>
-            <TabsContent value="branch">
-              {notice ? (
-                <p className="p-4 text-sm text-muted-foreground">{notice}</p>
-              ) : place ? (
-                <CheckoutList
-                  changed={status?.changed}
-                  current={used?.branch ?? ""}
-                  folder={place}
-                  onBranch={(name) => change.mutate({ kind: "branch", name })}
-                  onCreate={(name) => change.mutate({ kind: "create", name })}
-                  onDone={close}
-                  onHolder={(worktree) => choose(toWorkspace(worktree))}
-                  onPullRequest={({ number }) =>
-                    change.mutate({ kind: "pullRequest", number })
-                  }
-                />
-              ) : (
-                <BaseList
-                  folder={folder}
-                  onChange={(base) => choose({ kind: "new", base })}
-                  onDone={close}
-                  value={base}
-                />
-              )}
-            </TabsContent>
-            <TabsContent value="worktree">
-              <WorktreeList
-                folder={folder}
-                hint={onChoose ? undefined : "Start a new chat in…"}
-                onChange={choose}
-                onDone={close}
-                value={workspace}
-                worktrees={worktrees}
-              />
-            </TabsContent>
-          </Tabs>
-        )}
+        content={(close) =>
+          place ? (
+            <CheckoutList
+              changed={status?.changed}
+              current={used?.branch ?? ""}
+              folder={place}
+              onBranch={(name) => change.mutate({ kind: "branch", name })}
+              onCreate={(name) => change.mutate({ kind: "create", name })}
+              onDone={close}
+              onHolder={(worktree) => choose(toWorkspace(worktree))}
+              onPullRequest={({ number }) =>
+                change.mutate({ kind: "pullRequest", number })
+              }
+            />
+          ) : (
+            <BaseList
+              folder={folder}
+              onChange={(base) => choose({ kind: "new", base })}
+              onDone={close}
+              value={base}
+            />
+          )
+        }
         trigger={
           <Button
-            className="h-auto w-full min-w-0 justify-start gap-2 px-2 py-1.5 text-left font-normal"
-            disabled={change.isPending}
+            aria-label={`Branch: ${on ?? base ?? "new"}`}
+            className={row}
+            disabled={change.isPending || notice !== undefined}
             size="sm"
+            title={notice ?? on}
             variant="ghost"
           />
         }
@@ -144,29 +130,29 @@ export function ChatWorktree({ folder, checkout, workspace, onChoose }: Props) {
         {target ? (
           <Spinner className="shrink-0" />
         ) : (
-          <Icon aria-hidden="true" className="shrink-0" />
+          <GitBranch aria-hidden="true" className="shrink-0" />
         )}
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate">{workspaceName(workspace)}</span>
-          <span className="truncate text-xs text-muted-foreground" title={on}>
-            {isGone ? (
-              "Removed"
-            ) : on ? (
-              <span className="font-mono">{on}</span>
-            ) : base ? (
-              <>
-                New branch from <span className="font-mono">{base}</span>
-              </>
-            ) : (
-              "New branch"
-            )}
-          </span>
+        <span className="truncate">
+          {on ? (
+            <span className="font-mono">{on}</span>
+          ) : base ? (
+            <>
+              From <span className="font-mono">{base}</span>
+            </>
+          ) : (
+            "New branch"
+          )}
         </span>
         <ChevronDown
           aria-hidden="true"
           className="shrink-0 text-muted-foreground"
         />
       </MenuPopover>
+      {isGone && (
+        <p className="px-2 py-1 text-xs text-muted-foreground">
+          Removed. Your next message brings it back.
+        </p>
+      )}
       {change.error && (
         <p
           className="px-2 py-1 text-xs wrap-anywhere text-destructive"
