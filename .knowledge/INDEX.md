@@ -4,6 +4,7 @@
 
 ## General
 
+- 2026-12-25 · feature · **Add worktrees and settled chats** · [\#28](https://github.com/jralvarenga/rcode/pull/28) · open
 - 2026-12-24 · feature · **Merge pull requests into features in the knowledge graph** · [\#23](https://github.com/jralvarenga/rcode/pull/23) · merged
 - 2026-12-24 · feature · **Open tabs like VS Code, with browser keys and a searchable tab menu** · [\#26](https://github.com/jralvarenga/rcode/pull/26) · merged
 - 2026-12-24 · feature · **Warn when the disk is almost full, and free space from Settings → Storage** · [\#24](https://github.com/jralvarenga/rcode/pull/24) · merged
