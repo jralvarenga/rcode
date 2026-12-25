@@ -11,6 +11,8 @@ const pullRequestSchema = z.object({
   url: z.string(),
   baseRef: z.string().nullish(),
   state: z.enum(["open", "draft", "merged", "closed"]),
+  /** When it was merged or closed. */
+  closedAt: z.string().nullish(),
 })
 
 export type PullRequest = z.infer<typeof pullRequestSchema>

@@ -110,12 +110,28 @@ export type ChatRequest =
   | ({ type: "permission" } & AgentPermission)
   | { type: "question"; id: string; questions: AgentQuestion[] }
 
+/** A worktree still to be made, with what was chosen for it. */
+export type NewWorktree = {
+  /** The branch it starts from. Without one, the repository's main branch. */
+  base?: string
+  /** Its own branch. Without one, it's named after the chat. */
+  branch?: string
+}
+
+/** Which checkout of a folder's repository a new chat works in. */
+export type Workspace =
+  | { kind: "checkout" }
+  | { kind: "worktree"; path: string; branch?: string }
+  | ({ kind: "new" } & NewWorktree)
+
 /** What was written but not sent, with the choices made for it. */
 export type Draft = {
   text: string
   attachments: ChatAttachment[]
   /** Where a new chat will work. A chat that exists keeps its own. */
   folder?: string
+  /** Which checkout of the folder. Missing until one is chosen. */
+  workspace?: Workspace
   /** Missing until one is chosen. */
   model?: ChatModel
   effort?: string
@@ -167,14 +183,31 @@ export type ChatSummary = Pick<
   | "pullRequests"
   | "isWatching"
 > & {
-  /** Where the agent works. Missing for a chat without a project. */
+  /** Its place in a project. Missing for a chat without one. */
   folder: string | undefined
+  /** Where the agent works, when that is a git worktree of the folder. */
+  worktree?: string
   /** Missing while it's listed. */
   archivedAt?: Date
+  /** When it was put away as done. Writing in it brings it back. */
+  settledAt?: Date
+  /** When it was brought back by hand, so it doesn't settle on its own. */
+  unsettledAt?: Date
+  /** When the person last wrote in it. */
+  askedAt?: Date
 }
 
 /** A chat as the sidebar lists it, with what decides where. */
-export type ListedChat = Chat & Pick<ChatSummary, "folder" | "archivedAt">
+export type ListedChat = Chat &
+  Pick<
+    ChatSummary,
+    | "folder"
+    | "worktree"
+    | "archivedAt"
+    | "settledAt"
+    | "unsettledAt"
+    | "askedAt"
+  >
 
 /** Which chats a list shows. */
 export type ChatView = "active" | "archived"
@@ -194,6 +227,10 @@ export type Conversation = ChatSummary & {
   /** Follow-ups written while the agent works, in order. */
   queue: Prompt[]
   requests: ChatRequest[]
+  /** The worktree its agent waits for, until it's made. */
+  newWorktree?: NewWorktree
+  /** What is being done before its agent can start. It isn't saved. */
+  preparing?: string
   context?: ContextUsage
   /** Missing until its agent has read what was said. */
   thread?: AgentThread

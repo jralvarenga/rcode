@@ -9,6 +9,7 @@ import {
 import {
   Archive,
   ArchiveRestore,
+  CircleCheck,
   Copy,
   ExternalLink,
   GitPullRequest,
@@ -16,10 +17,13 @@ import {
   Pin,
   PinOff,
   Trash2,
+  Undo2,
 } from "lucide-react"
 
 import { openLinkDialog } from "@/lib/chat/link-dialog"
-import { pinChat, unarchiveChat } from "@/lib/chat/organize"
+import { isSettled } from "@/lib/chat/list"
+import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
+import { workFolder } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
 
 interface Props {
@@ -30,6 +34,7 @@ interface Props {
   /** Opens it in a new tab, without leaving the current one. */
   onOpenInTab: () => void
   onArchive: (ids: readonly string[]) => void
+  onSettle: () => void
   onDelete: () => void
 }
 
@@ -47,9 +52,12 @@ export function ChatMenu({
   onRename,
   onOpenInTab,
   onArchive,
+  onSettle,
   onDelete,
 }: Props) {
   const { id, title, folder, isPinned, isUnsent, archivedAt } = chat
+  const isDone = isSettled(chat)
+  const place = workFolder(chat)
   // Archiving many at once never stops an agent, and drafts have no archive.
   const quiet = below.filter((other) => !other.activity && !other.isUnsent)
 
@@ -62,7 +70,7 @@ export function ChatMenu({
       <ContextMenuSeparator />
       {!isUnsent && (
         <>
-          {!archivedAt && (
+          {!archivedAt && !isDone && (
             <ContextMenuItem onSelect={() => pinChat(id, !isPinned)}>
               {isPinned ? <PinOff /> : <Pin />}
               {isPinned ? "Unpin" : "Pin"}
@@ -86,8 +94,8 @@ export function ChatMenu({
         </ContextMenuSubTrigger>
         <ContextMenuSubContent>
           <ContextMenuItem onSelect={() => copy(title)}>Title</ContextMenuItem>
-          {folder && (
-            <ContextMenuItem onSelect={() => copy(folder)}>
+          {place && (
+            <ContextMenuItem onSelect={() => copy(place)}>
               Folder path
             </ContextMenuItem>
           )}
@@ -105,6 +113,17 @@ export function ChatMenu({
       )}
       {!isUnsent && !archivedAt && (
         <>
+          {isDone ? (
+            <ContextMenuItem onSelect={() => unsettleChat(id)}>
+              <Undo2 />
+              Un-settle
+            </ContextMenuItem>
+          ) : (
+            <ContextMenuItem disabled={!!chat.activity} onSelect={onSettle}>
+              <CircleCheck />
+              Settle
+            </ContextMenuItem>
+          )}
           <ContextMenuItem onSelect={() => onArchive([id])}>
             <Archive />
             {chat.activity ? "Stop and archive" : "Archive"}

@@ -8,7 +8,6 @@ import {
 } from "@repo/ui/components/message-scroller"
 import { cn } from "@repo/ui/lib/utils"
 import { Fragment, type RefObject, useCallback, useState } from "react"
-
 import { ChatOutline } from "@/components/chat/chat-outline"
 import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
@@ -18,6 +17,7 @@ import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { WorkspaceProvider } from "@/contexts/chat/workspace-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
 import { restore, retry, undoTurn } from "@/lib/chat/store"
+import { workFolder } from "@/lib/worktrees/workspace"
 import type { Conversation } from "@/models/chat"
 
 interface Props {
@@ -34,7 +34,7 @@ interface Props {
 export function ChatThread({ chat, originRef }: Props) {
   // The first message is sent just before this mounts.
   const [openedAt] = useState(() => Date.now() - 1000)
-  const { id: chatId, folder, turns } = chat
+  const { id: chatId, turns } = chat
   const last = turns.at(-1)
   const isNew = Boolean(last && last.startedAt >= openedAt)
   const { contentRef, onScroll } = useSendMotion({
@@ -50,7 +50,11 @@ export function ChatThread({ chat, originRef }: Props) {
   )
 
   return (
-    <WorkspaceProvider chatId={chatId} folder={folder}>
+    <WorkspaceProvider
+      chatId={chatId}
+      folder={workFolder(chat)}
+      projectFolder={chat.folder}
+    >
       <ArrivalProvider startsNew={isNew}>
         <MessageScrollerProvider
           autoScroll
@@ -115,8 +119,9 @@ export function ChatThread({ chat, originRef }: Props) {
                         messageId={`${turn.id}-reply`}
                       >
                         <ChatReply
-                          folder={folder}
+                          folder={workFolder(chat)}
                           isBlocked={isLast && chat.requests.length > 0}
+                          preparing={isLast ? chat.preparing : undefined}
                           isBusy={isBusy}
                           isLast={isLast}
                           onRetry={handleRetry}

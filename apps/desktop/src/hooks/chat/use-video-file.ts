@@ -10,7 +10,7 @@ import { useProjectStore } from "@/lib/projects/store"
 export function useVideoFile(src: string) {
   const workspace = useWorkspace()
   const projects = useProjectStore((state) => state.projects)
-  const others = otherFolders(projects, workspace?.folder)
+  const others = otherFolders(projects, workspace?.projectFolder)
   return useQuery({
     queryKey: ["video-file", workspace?.chatId, workspace?.folder, others, src],
     queryFn: () =>

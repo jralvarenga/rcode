@@ -34,9 +34,12 @@ import { filterBranches, normalizeBranchName } from "@/lib/chat/branches"
 interface Props {
   branches: readonly string[]
   value: string
+  /** A word before the branch on the button, like "From". */
+  prefix?: string
   triggerClassName?: string
   onChange: (branch: string) => void
-  onCreate: (branch: string) => void
+  /** Makes a branch. Without it, only the ones there are can be chosen. */
+  onCreate?: (branch: string) => void
 }
 
 const rowHeight = 34
@@ -46,6 +49,7 @@ const countFormat = new Intl.NumberFormat()
 export function BranchPicker({
   branches,
   value,
+  prefix,
   triggerClassName,
   onChange,
   onCreate,
@@ -71,6 +75,7 @@ export function BranchPicker({
     filtered.length === 0 ? -1 : Math.min(activeIndex, filtered.length - 1)
   const candidate = normalizeBranchName(query)
   const canCreateDirectly =
+    onCreate !== undefined &&
     query === deferredQuery &&
     filtered.length === 0 &&
     candidate.length > 0 &&
@@ -132,7 +137,7 @@ export function BranchPicker({
       selectBranch(existing)
       return
     }
-    onCreate(normalized)
+    onCreate?.(normalized)
     setOpen(false)
   }
 
@@ -208,6 +213,7 @@ export function BranchPicker({
         }
       >
         <GitBranch aria-hidden="true" className="size-3 shrink-0" />
+        {prefix && <span className="shrink-0">{prefix}</span>}
         <span className="truncate font-mono">{value}</span>
         <ChevronDown className="size-2.5 shrink-0" />
       </PopoverTrigger>
@@ -365,7 +371,7 @@ export function BranchPicker({
               </Button>
             </div>
           )}
-          <div className="shrink-0 p-1.5">
+          <div className={cn("shrink-0 p-1.5", !onCreate && "hidden")}>
             {creating ? (
               <form
                 className="flex items-center gap-1.5 px-1"

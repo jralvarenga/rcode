@@ -29,9 +29,11 @@ import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
+import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { changeDraft } from "@/lib/chat/drafts"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
+import type { Workspace } from "@/models/chat"
 
 const Diff = lazy(() => import("@/components/chat/workspace/workspace-diff"))
 const loading = (
@@ -67,6 +69,8 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const id = chatId ?? draftId
   const saved = useChatStore(({ chats }) => Boolean(chats[id]))
   const chatFolder = useChatStore(({ chats }) => chats[id]?.folder)
+  const chatWorktree = useChatStore(({ chats }) => chats[id]?.worktree)
+  const isMaking = useChatStore(({ chats }) => Boolean(chats[id]?.newWorktree))
   const chatBranch = useChatStore(({ chats }) => chats[id]?.branch)
   const context = useChatStore(({ chats }) => chats[id]?.context)
   const links = useChatStore(({ chats }) => chats[id]?.pullRequests)
@@ -74,6 +78,19 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const draftFolder = useChatStore(({ drafts }) => drafts[id]?.folder)
   const preferredFolder = usePreferences((state) => state.folder)
   const folder = saved ? chatFolder : hasDraft ? draftFolder : preferredFolder
+  const draft = useWorkspaceChoice(id, folder)
+  const workspace: Workspace = !saved
+    ? draft.workspace
+    : chatWorktree
+      ? { kind: "worktree", path: chatWorktree, branch: chatBranch }
+      : { kind: isMaking ? "new" : "checkout" }
+  // A worktree that isn't made yet has nothing to read.
+  const checkout =
+    workspace.kind === "worktree"
+      ? workspace.path
+      : workspace.kind === "new"
+        ? undefined
+        : folder
   const scope = route && (!chatId || saved || hasDraft) ? id : undefined
   const [selection, setSelection] = useState<{
     scope: string
@@ -113,7 +130,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     ease: [0.32, 0.72, 0, 1] as const,
   }
 
-  const branches = useBranches(scope ? folder : undefined, !!view)
+  const branches = useBranches(scope ? checkout : undefined, !!view)
   const current = branches.branches.data?.current
   const source = {
     folder: scope ? folder : undefined,
@@ -125,7 +142,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     branchPullRequest?.wanted === current
       ? branchPullRequest?.baseRef
       : undefined
-  const changes = useWorkspaceChanges(folder, current, base, view)
+  const changes = useWorkspaceChanges(checkout, current, base, view)
 
   const details = (docked: boolean) => (
     <WorkspaceDetails
@@ -133,6 +150,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       context={context}
       changes={changes}
       docked={docked}
+      checkout={checkout}
       folder={folder}
       key={JSON.stringify([scope, folder])}
       onChanges={() => changeView("changes")}
@@ -145,7 +163,9 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
               if (hasDraft) changeDraft(id, { folder: next })
             }
       }
+      onWorkspaceChange={saved ? undefined : draft.choose}
       pullRequests={pullRequests}
+      workspace={workspace}
     />
   )
   const diff = () => (

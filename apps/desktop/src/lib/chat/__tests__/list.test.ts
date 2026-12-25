@@ -131,3 +131,48 @@ test("a chat waiting for an answer comes before one that works", () => {
   expect(findBusy([idle, running])?.id).toBe("b")
   expect(findBusy([idle])).toBeUndefined()
 })
+
+test("settled chats leave the list, until their agent works again", () => {
+  const chat = (id: string, settled: number | undefined, more = {}) => ({
+    id,
+    title: id,
+    folder: "/work/app",
+    updatedAt: at(1),
+    settledAt: settled === undefined ? undefined : at(settled),
+    ...more,
+  })
+  const chats = [
+    chat("a", undefined),
+    chat("b", 2),
+    chat("c", 3),
+    chat("d", 4, { folder: undefined }),
+    chat("e", 5, { activity: "running" as const }),
+    chat("f", 6, { archivedAt: at(7) }),
+  ]
+  const active = groupChats(chats, [], [])
+  const ids = (list: { id: string }[] | undefined) => list?.map(({ id }) => id)
+  expect(ids(active.projects[0]?.recentChats)).toEqual(["a", "e"])
+  expect(ids(active.projects[0]?.settledChats)).toEqual(["c", "b"])
+  expect(active.chats).toEqual([])
+  expect(ids(active.settled)).toEqual(["d", "c", "b"])
+
+  const archived = groupChats(chats, [], [], "archived")
+  expect(ids(archived.projects[0]?.recentChats)).toEqual(["f"])
+})
+
+test("a project whose chats are all settled is still listed", () => {
+  const { projects } = groupChats(
+    [
+      {
+        id: "a",
+        title: "A",
+        folder: "/work/app",
+        updatedAt: at(1),
+        settledAt: at(2),
+      },
+    ],
+    [],
+    []
+  )
+  expect(projects.map(({ name }) => name)).toEqual(["app"])
+})

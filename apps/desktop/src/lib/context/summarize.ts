@@ -1,6 +1,5 @@
 import { z } from "zod"
 import { create } from "zustand"
-
 import { denyRequests, removeBackgroundSession } from "@/lib/agents/read-only"
 import { openSession, sendTurn } from "@/lib/agents/session"
 import { joinEdits, listEdits } from "@/lib/chat/changes"
@@ -10,6 +9,7 @@ import { createSummaryQueue } from "@/lib/context/summary-queue"
 import { callDesktop } from "@/lib/desktop"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { workFolder } from "@/lib/worktrees/workspace"
 import { parseChangeRecord, redactSecrets } from "@/models/change-record"
 import type { ChatTurn, Conversation } from "@/models/chat"
 
@@ -179,7 +179,7 @@ function summaryPrompt(
     .join("\n")
     .slice(-6000)
   let diffBudget = 6000
-  const changes = joinEdits(listEdits(turn), chat.folder)
+  const changes = joinEdits(listEdits(turn), workFolder(chat))
     .slice(0, 100)
     .map((edit) => {
       const lines = edit.lines

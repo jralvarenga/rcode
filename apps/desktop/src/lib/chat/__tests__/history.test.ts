@@ -414,3 +414,34 @@ test("says when saving fails", async () => {
   expect(chats.has("a")).toBe(true)
   expect(app.useChatStore.getState().historyError).toBeUndefined()
 })
+
+test("a worktree, a settled chat and a draft's checkout outlive a restart", async () => {
+  let app = await launch()
+  app.sendPrompt("a", "/work/app", prompt("Fix it"), "queue", {
+    kind: "worktree",
+    path: "/trees/app/fix",
+    branch: "fix",
+  })
+  await wait()
+  await report(end)
+  app.settleChats(["a"])
+  app.changeDraft("b", {
+    text: "Later",
+    folder: "/work/app",
+    workspace: { kind: "new", base: "dev" },
+  })
+  await until(() => drafts.has("b"))
+  const before = getChat(app)
+
+  app = await launch()
+  const { saved, drafts: kept } = app.useChatStore.getState()
+  expect(saved.a).toMatchObject({ worktree: "/trees/app/fix", branch: "fix" })
+  expect(saved.a?.settledAt).toEqual(before?.settledAt)
+  expect(saved.a?.askedAt).toEqual(before?.askedAt)
+  expect(kept.b?.workspace).toEqual({ kind: "new", base: "dev" })
+  app.unsettleChat("a")
+  await until(() => {
+    const row = chats.get("a") as unknown as Record<string, unknown>
+    return row.settledAt === null && row.unsettledAt !== null
+  })
+})

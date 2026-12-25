@@ -30,7 +30,7 @@ fn read(folder: &str, args: &[&str]) -> Option<String> {
     output.success().then(|| output.text().trim().to_owned())
 }
 
-fn resolve_base(
+pub(crate) fn resolve_base(
     folder: &str,
     branch: Option<&str>,
     pr_base: Option<&str>,
@@ -278,6 +278,7 @@ pub struct ScriptResult {
 pub async fn run_workspace_script(
     app: tauri::AppHandle,
     project_id: String,
+    project_folder: String,
     folder: String,
     script_id: String,
 ) -> Result<ScriptResult, String> {
@@ -287,7 +288,11 @@ pub async fn run_workspace_script(
         if !path.is_absolute() || !path.is_dir() {
             return Err("The checkout folder doesn't exist anymore.".into());
         }
-        let script = crate::history::workspace_script(&app, &project_id, &folder, &script_id)?;
+        let script =
+            crate::history::workspace_script(&app, &project_id, &project_folder, &script_id)?;
+        if folder != project_folder && !crate::worktrees::is_worktree_of(&project_folder, &folder) {
+            return Err("This folder isn't a worktree of the project.".into());
+        }
         let env = environment::get(false);
         let (shell, flag) = if cfg!(windows) {
             ("cmd.exe", "/C")

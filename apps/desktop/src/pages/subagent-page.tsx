@@ -23,7 +23,6 @@ import {
 import { cn } from "@repo/ui/lib/utils"
 import { ArrowLeft, Bot } from "lucide-react"
 import { useMemo, useState } from "react"
-
 import { PieceIn } from "@/components/chat/piece-in"
 import { Markdown } from "@/components/chat/reply/markdown"
 import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
@@ -41,6 +40,7 @@ import {
   type SubagentStep,
   subagentTitle,
 } from "@/lib/chat/subagents"
+import { workFolder } from "@/lib/worktrees/workspace"
 import type { ToolPart } from "@/models/chat"
 
 /** Shared, so a row without calls under it keeps its props. */
@@ -75,11 +75,15 @@ export function SubagentPage({ chatId, agentId }: Props) {
     )
   }
   return (
-    <WorkspaceProvider chatId={chatId} folder={chat.folder}>
+    <WorkspaceProvider
+      chatId={chatId}
+      folder={workFolder(chat)}
+      projectFolder={chat.folder}
+    >
       <SubagentView
         chatId={chatId}
         chatTitle={chat.title}
-        folder={chat.folder}
+        folder={workFolder(chat)}
         subagent={subagent}
       />
     </WorkspaceProvider>

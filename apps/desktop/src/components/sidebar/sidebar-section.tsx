@@ -17,17 +17,28 @@ interface Props {
   /** What remembers whether it's open. */
   id: string
   label: string
+  /** How many it holds, for one that is usually closed. */
+  count?: number
+  /** Whether it's closed until someone opens it. */
+  startsClosed?: boolean
   /** A control at the end of the header. */
   action?: ReactNode
   children: ReactNode
 }
 
 /**
- * Collapsible sidebar group with a quiet header, open until someone closes it.
+ * Collapsible sidebar group with a quiet header.
  * The chevron turns to show the state.
  */
-export function SidebarSection({ id, label, action, children }: Props) {
-  const collapsed = useCollapsed(id)
+export function SidebarSection({
+  id,
+  label,
+  count,
+  startsClosed,
+  action,
+  children,
+}: Props) {
+  const collapsed = useCollapsed(id, startsClosed)
   return (
     <Collapsible {...collapsed} render={<SidebarGroup className="py-1" />}>
       <SidebarGroupLabel
@@ -35,6 +46,9 @@ export function SidebarSection({ id, label, action, children }: Props) {
         className="group/section-trigger h-7 w-full gap-1 rounded-lg text-sm font-normal text-sidebar-foreground/70 transition-colors duration-100 hover:text-sidebar-foreground motion-reduce:transition-none [&>svg]:size-3.5"
       >
         {label}
+        {count !== undefined && (
+          <span className="font-mono text-xs tabular-nums">{count}</span>
+        )}
         <ChevronRight
           aria-hidden="true"
           className="opacity-70 transition-[rotate,opacity] duration-250 ease-panel group-hover/section-trigger:opacity-100 group-data-open/section-trigger:rotate-90 motion-reduce:transition-none"

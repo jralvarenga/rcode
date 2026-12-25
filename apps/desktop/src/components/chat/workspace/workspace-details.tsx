@@ -15,7 +15,6 @@ import {
   Folder,
   GitPullRequest,
   Laptop,
-  Terminal,
   X,
 } from "lucide-react"
 import { useState } from "react"
@@ -25,6 +24,7 @@ import { ChatStorage } from "@/components/chat/workspace/chat-storage"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import { WorkspaceSwitcher } from "@/components/worktrees/workspace-switcher"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import type { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
@@ -32,23 +32,21 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { folderName } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
-import { isMacTauri } from "@/lib/platform"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { pullRequestLink } from "@/lib/pull-requests/links"
+import { openWorkspace, workspaceApps } from "@/lib/workspace-apps"
 import type { ContextUsage } from "@/models/agents/usage"
+import type { Workspace } from "@/models/chat"
 
-const apps = [
-  { id: "cursor", name: "Cursor", icon: Code2 },
-  { id: "vsCode", name: "VS Code", icon: Code2 },
-  { id: "zed", name: "Zed", icon: Code2 },
-  { id: "files", name: isMacTauri ? "Finder" : "File manager", icon: Folder },
-  ...(isMacTauri ? [{ id: "terminal", name: "Terminal", icon: Terminal }] : []),
-]
 const row = "w-full min-w-0 justify-start gap-2 px-2 text-left font-normal"
 
 interface Props {
+  /** The project's folder. */
   folder: string | undefined
+  /** Where the agent works. Missing until its worktree is made. */
+  checkout: string | undefined
+  workspace: Workspace
   chatId: string
   context: ContextUsage | undefined
   pullRequests: ChatPullRequest[]
@@ -57,10 +55,13 @@ interface Props {
   onClose: () => void
   docked: boolean
   onFolderChange?: (folder: string | undefined) => void
+  onWorkspaceChange?: (workspace: Workspace) => void
 }
 
 export function WorkspaceDetails({
   folder,
+  checkout,
+  workspace,
   chatId,
   context,
   pullRequests,
@@ -69,6 +70,7 @@ export function WorkspaceDetails({
   onClose,
   docked,
   onFolderChange,
+  onWorkspaceChange,
 }: Props) {
   const folders = usePreferences((state) => state.folders)
   const { linkClick } = useTabActions()
@@ -84,9 +86,10 @@ export function WorkspaceDetails({
   })
 
   function openIn(target: string) {
+    if (!checkout) return
     setError("")
-    void callDesktop("open_workspace", { folder, target }, z.null()).catch(
-      (error: Error) => setError(error.message)
+    openWorkspace(checkout, target).catch((error: Error) =>
+      setError(error.message)
     )
   }
 
@@ -126,13 +129,17 @@ export function WorkspaceDetails({
               className="size-4 shrink-0 text-muted-foreground"
             />
             <span className="truncate">{folderName(folder)}</span>
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-              Local checkout
-            </span>
           </div>
         )
       )}
       {folder && (
+        <WorkspaceSwitcher
+          folder={folder}
+          onChoose={onWorkspaceChange}
+          workspace={workspace}
+        />
+      )}
+      {folder && checkout && (
         <>
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -142,14 +149,20 @@ export function WorkspaceDetails({
               <ChevronDown className="ml-auto text-muted-foreground" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
-              {apps.map(({ id, name, icon: Icon }) => (
+              {workspaceApps.map(({ id, name, icon: Icon }) => (
                 <DropdownMenuItem key={id} onSelect={() => openIn(id)}>
                   <Icon /> {name}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          {project && <WorkspaceScripts folder={folder} project={project} />}
+          {project && (
+            <WorkspaceScripts
+              checkout={checkout}
+              folder={folder}
+              project={project}
+            />
+          )}
         </>
       )}
       {(pullRequests.length > 0 || changes.data || changes.error) && (

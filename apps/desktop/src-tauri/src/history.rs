@@ -9,7 +9,7 @@ use std::{fs, path::Path, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 7;
+const VERSION: i64 = 8;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -39,6 +39,18 @@ pub struct ChatSummary {
     /// Whether something waits to wake its agent, so it resumes after a restart.
     #[serde(default)]
     is_watching: bool,
+    /// Where its agent works, when that is a git worktree of the folder.
+    #[serde(default)]
+    worktree: Option<String>,
+    /// When it was put away as done, or `None` while it goes on.
+    #[serde(default)]
+    settled_at: Option<i64>,
+    /// When it was last brought back, so it isn't put away again at once.
+    #[serde(default)]
+    unsettled_at: Option<i64>,
+    /// When the person last wrote in it. Its agent can go on for longer.
+    #[serde(default)]
+    asked_at: Option<i64>,
 }
 
 fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
@@ -480,6 +492,19 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                 );",
             )?;
         }
+        if version < 8 {
+            step.execute_batch(
+                "ALTER TABLE chats ADD COLUMN worktree TEXT;
+                ALTER TABLE chats ADD COLUMN settled_at INTEGER;
+                ALTER TABLE chats ADD COLUMN unsettled_at INTEGER;
+                ALTER TABLE chats ADD COLUMN asked_at INTEGER;
+                UPDATE chats SET asked_at = (SELECT MAX(CASE
+                    WHEN json_valid(data) AND json_extract(data, '$.prompt.watch') IS NULL
+                        AND json_extract(data, '$.prompt.id') IS NOT NULL
+                    THEN json_extract(data, '$.startedAt') END)
+                    FROM turns WHERE chat_id = chats.id);",
+            )?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -499,7 +524,8 @@ fn list(db: &Connection) -> rusqlite::Result<History> {
     let chats = db
         .prepare(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
-                status, is_unread, branch, pull_requests, is_watching
+                status, is_unread, branch, pull_requests, is_watching,
+                worktree, settled_at, unsettled_at, asked_at
             FROM chats ORDER BY updated_at DESC",
         )?
         .query_map([], read_summary)?
@@ -543,6 +569,10 @@ fn read_summary(row: &Row) -> rusqlite::Result<ChatSummary> {
         branch: row.get(8)?,
         pull_requests: row.get(9)?,
         is_watching: row.get(10)?,
+        worktree: row.get(11)?,
+        settled_at: row.get(12)?,
+        unsettled_at: row.get(13)?,
+        asked_at: row.get(14)?,
     })
 }
 
@@ -550,13 +580,14 @@ fn read_chat(db: &Connection, id: &str) -> rusqlite::Result<Option<SavedChat>> {
     let chat = db
         .query_row(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
-                status, is_unread, branch, pull_requests, is_watching, data
+                status, is_unread, branch, pull_requests, is_watching,
+                worktree, settled_at, unsettled_at, asked_at, data
             FROM chats WHERE id = ?1",
             [id],
             |row| {
                 Ok(SavedChat {
                     summary: read_summary(row)?,
-                    data: row.get(11)?,
+                    data: row.get(15)?,
                     turns: Vec::new(),
                 })
             },
@@ -578,8 +609,9 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
     let summary = &chat.summary;
     step.execute(
         "INSERT INTO chats (id, folder, title, updated_at, is_pinned, archived_at, data,
-            status, is_unread, branch, pull_requests, is_watching)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            status, is_unread, branch, pull_requests, is_watching,
+            worktree, settled_at, unsettled_at, asked_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
         ON CONFLICT (id) DO UPDATE SET
             folder = excluded.folder,
             title = excluded.title,
@@ -591,7 +623,11 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             is_unread = excluded.is_unread,
             branch = excluded.branch,
             pull_requests = excluded.pull_requests,
-            is_watching = excluded.is_watching",
+            is_watching = excluded.is_watching,
+            worktree = excluded.worktree,
+            settled_at = excluded.settled_at,
+            unsettled_at = excluded.unsettled_at,
+            asked_at = excluded.asked_at",
         params![
             summary.id,
             summary.folder,
@@ -604,7 +640,11 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             summary.is_unread,
             summary.branch,
             summary.pull_requests,
-            summary.is_watching
+            summary.is_watching,
+            summary.worktree,
+            summary.settled_at,
+            summary.unsettled_at,
+            summary.asked_at
         ],
     )?;
     write_turns(&step, chat)?;
@@ -630,7 +670,8 @@ fn write_turns(step: &Transaction, chat: &ChatChange) -> rusqlite::Result<()> {
 fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6,
-            pull_requests = ?7, is_watching = ?8
+            pull_requests = ?7, is_watching = ?8, worktree = ?9, settled_at = ?10,
+            unsettled_at = ?11, asked_at = ?12
         WHERE id = ?1",
         params![
             chat.id,
@@ -640,7 +681,11 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             chat.is_unread,
             chat.branch,
             chat.pull_requests,
-            chat.is_watching
+            chat.is_watching,
+            chat.worktree,
+            chat.settled_at,
+            chat.unsettled_at,
+            chat.asked_at
         ],
     )
     .map(drop)
@@ -729,6 +774,10 @@ mod tests {
                 branch: Some("feat/a".into()),
                 pull_requests: Some(r#"[{"url":"https://github.com/me/app/pull/7"}]"#.into()),
                 is_watching: false,
+                worktree: Some("/trees/app/feat-a".into()),
+                settled_at: Some(5),
+                unsettled_at: Some(4),
+                asked_at: Some(3),
             },
             data: "{}".into(),
             turns: turns
@@ -841,7 +890,8 @@ mod tests {
             CREATE TABLE turns (chat_id TEXT, position INTEGER, data TEXT);
             CREATE TABLE drafts (chat_id TEXT PRIMARY KEY, data TEXT NOT NULL);
             INSERT INTO chats VALUES ('a', '/work/app', 'Fix it', 0, '{}');
-            INSERT INTO turns VALUES ('a', 0, '{\"status\":\"failed\"}'), ('a', 1, '{\"status\":\"completed\"}');
+            INSERT INTO turns VALUES ('a', 0, '{\"status\":\"failed\"}'), ('a', 1, '{\"status\":\"completed\",\"startedAt\":7,\"prompt\":{\"id\":\"p\"}}'),
+                ('a', 2, '{\"status\":\"completed\",\"startedAt\":9,\"prompt\":{\"id\":\"w\",\"watch\":{}}}');
             PRAGMA user_version = 1;",
         )
         .unwrap();
@@ -850,6 +900,10 @@ mod tests {
             is_unread: false,
             branch: None,
             pull_requests: None,
+            worktree: None,
+            settled_at: None,
+            unsettled_at: None,
+            asked_at: Some(7),
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
@@ -865,11 +919,22 @@ mod tests {
             ALTER TABLE chats DROP COLUMN pull_requests;
             ALTER TABLE chats ADD COLUMN pull_request TEXT;
             UPDATE chats SET pull_request = 'https://github.com/me/app/pull/7';
+            ALTER TABLE chats DROP COLUMN worktree;
+            ALTER TABLE chats DROP COLUMN settled_at;
+            ALTER TABLE chats DROP COLUMN unsettled_at;
+            ALTER TABLE chats DROP COLUMN asked_at;
             PRAGMA user_version = 5;",
         )
         .unwrap();
         migrate(&mut db).unwrap();
-        assert_eq!(list(&db).unwrap().chats, [change(&[], 0).summary]);
+        let expected = ChatSummary {
+            worktree: None,
+            settled_at: None,
+            unsettled_at: None,
+            asked_at: None,
+            ..change(&[], 0).summary
+        };
+        assert_eq!(list(&db).unwrap().chats, [expected]);
     }
 
     #[test]

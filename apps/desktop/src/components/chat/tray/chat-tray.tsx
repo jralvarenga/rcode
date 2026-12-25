@@ -5,7 +5,6 @@ import { QueuedPrompt } from "@/components/chat/tray/queued-prompt"
 import { SubagentsWorking } from "@/components/chat/tray/subagents-working"
 import { TrayItem } from "@/components/chat/tray/tray-item"
 import { WatchTray } from "@/components/chat/tray/watch-tray"
-
 import {
   answer,
   editQueued,
@@ -16,6 +15,7 @@ import {
 import { runningSubagents } from "@/lib/chat/subagents"
 import { allowWatch, checkNow, stopWatch } from "@/lib/chat/watches/runner"
 import { activeWatches } from "@/lib/chat/watches/state"
+import { workFolder } from "@/lib/worktrees/workspace"
 import type { SessionAnswer } from "@/models/agents/session"
 import type { Conversation } from "@/models/chat"
 
@@ -29,7 +29,7 @@ interface Props {
  * at a time, and is always in view.
  */
 export function ChatTray({ chat }: Props) {
-  const { id: chatId, folder, queue, requests, turns } = chat
+  const { id: chatId, queue, requests, turns } = chat
   const request = requests[0]
   const last = turns.at(-1)
   const isRunning = last?.status === "running"
@@ -76,7 +76,7 @@ export function ChatTray({ chat }: Props) {
           {request.type === "permission" ? (
             <PermissionCard
               agent={last.model.agent}
-              folder={folder}
+              folder={workFolder(chat)}
               onAnswer={respond}
               request={request}
             />

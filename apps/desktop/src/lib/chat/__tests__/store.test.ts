@@ -12,6 +12,21 @@ let described: unknown
 let contextMap: string | undefined
 let sending: Promise<void> | undefined
 let current = "main"
+/** The worktree git makes, once it's done. */
+let making: Promise<unknown> | undefined
+let isRepository = true
+const made = {
+  path: "/trees/w/rcode-build-it",
+  folder: "/trees/w/rcode-build-it",
+  branch: "rcode/build-it",
+  head: "a1",
+  isMain: false,
+  isCurrent: false,
+  isLocked: false,
+  isMissing: false,
+  committedAt: null,
+  subject: null,
+}
 const callbacks: ((message: unknown) => void)[] = []
 const stubs = {
   isTauri: true,
@@ -28,6 +43,10 @@ const stubs = {
       if (command === "send_turn") return sending
       if (command === "context_for_folder") return contextMap ?? null
       if (command === "project_description") return described
+      if (command === "list_worktrees") return isRepository ? [] : null
+      if (command === "create_worktree") return making ?? made
+      if (command === "run_workspace_script")
+        return { output: "", success: false, timedOut: false }
       if (command === "workspace_branches")
         return { current, main: null, names: [] }
     },
@@ -59,7 +78,7 @@ const {
 } = await import("@/lib/chat/store")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
-const { markChatRead } = await import("@/lib/chat/organize")
+const { markChatRead, settleChats } = await import("@/lib/chat/organize")
 const { useProjectStore } = await import("@/lib/projects/store")
 
 const claude = {
@@ -115,6 +134,8 @@ beforeEach(() => {
   calls.length = 0
   sending = undefined
   contextMap = undefined
+  making = undefined
+  isRepository = true
   chat = crypto.randomUUID()
   useChatStore.setState({ chats: {} })
   usePreferences.setState({ followUps: "queue" })
@@ -554,4 +575,126 @@ test("a reply is unread, and its chat keeps the branch it worked on", async () =
   await report(end("interrupted"))
   await settle()
   expect(getChat()).toMatchObject({ isUnread: false, branch: "feat/a" })
+})
+
+const called = (name: string) =>
+  calls.filter(({ command }) => command === name).map(({ args }) => args)
+
+test("a new worktree is made before its agent starts there", async () => {
+  const text = "Build it"
+  const project = {
+    id: "p",
+    name: "W",
+    icon: { kind: "symbol" as const, name: "box", color: "gray" as const },
+    folders: ["/w", "/lib"],
+    scripts: [
+      { id: "s", name: "Set up", command: "bun i", runsInWorktrees: true },
+      { id: "t", name: "Test", command: "bun test" },
+    ],
+    createdAt: 0,
+  }
+  useProjectStore.setState({ projects: [project] })
+  sendPrompt(chat, "/w", { ...prompt("one"), text }, "queue", {
+    kind: "new",
+    base: "dev",
+  })
+  expect(getChat()).toMatchObject({
+    folder: "/w",
+    newWorktree: { base: "dev" },
+    preparing: "Creating worktree",
+  })
+  await settle()
+  await settle()
+
+  expect(called("create_worktree")).toMatchObject([
+    { worktree: { folder: "/w", branch: "rcode/build-it", base: "dev" } },
+  ])
+  expect(called("run_workspace_script")).toMatchObject([
+    { scriptId: "s", projectFolder: "/w", folder: made.folder },
+  ])
+  expect(called("open_session")).toMatchObject([
+    { folder: made.folder, otherFolders: ["/lib"] },
+  ])
+  expect(sent().at(-1)).toContain("git worktree")
+  expect(sent().at(-1)).toContain("`bun i` failed")
+  const { folder, worktree, branch, newWorktree, preparing } = getChat() ?? {}
+  expect({ folder, worktree, branch, newWorktree, preparing }).toEqual({
+    folder: "/w",
+    worktree: made.folder,
+    branch: made.branch,
+    newWorktree: undefined,
+    preparing: undefined,
+  })
+  useProjectStore.setState({ projects: [] })
+})
+
+test("stopping while the worktree is made doesn't make a second one", async () => {
+  let finish: (worktree: unknown) => void = () => undefined
+  making = new Promise((resolve) => {
+    finish = resolve
+  })
+  sendPrompt(chat, "/w", prompt("one"), "queue", { kind: "new" })
+  await settle()
+  stop(chat)
+  expect(getChat()?.turns.at(-1)?.status).toBe("interrupted")
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  expect(called("open_session")).toEqual([])
+
+  finish(made)
+  await settle()
+  await settle()
+  expect(called("create_worktree")).toHaveLength(1)
+  expect(called("open_session")).toHaveLength(1)
+  expect(sent()).toHaveLength(1)
+  expect(sent()[0]).toContain("two")
+})
+
+test("a worktree that can't be made fails the message, and can be retried", async () => {
+  making = Promise.reject("No space left.")
+  sendPrompt(chat, "/w", prompt("one"), "queue", { kind: "new" })
+  await settle()
+  expect(getChat()?.turns.at(-1)).toMatchObject({
+    status: "failed",
+    error: "No space left.",
+  })
+  expect(getChat()?.newWorktree).toBeDefined()
+  expect(called("open_session")).toEqual([])
+})
+
+test("a folder without git works in the folder itself", async () => {
+  isRepository = false
+  sendPrompt(chat, "/w", prompt("one"), "queue", { kind: "new" })
+  await settle()
+  await settle()
+  expect(called("create_worktree")).toEqual([])
+  expect(called("open_session")).toMatchObject([{ folder: "/w" }])
+  expect(getChat()?.worktree).toBeUndefined()
+})
+
+test("a chat in a worktree brings it back before its agent opens", async () => {
+  sendPrompt(chat, "/w", prompt("one"), "queue", {
+    kind: "worktree",
+    path: "/trees/w/a",
+    branch: "a",
+  })
+  await settle()
+  const commands = calls.map(({ command }) => command)
+  expect(called("restore_worktree")).toEqual([
+    { folder: "/w", worktree: "/trees/w/a", branch: "a" },
+  ])
+  expect(commands.indexOf("restore_worktree")).toBeLessThan(
+    commands.indexOf("open_session")
+  )
+  expect(called("open_session")).toMatchObject([{ folder: "/trees/w/a" }])
+})
+
+test("writing in a settled chat brings it back", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report(end("completed"))
+  settleChats([chat])
+  expect(getChat()?.settledAt).toBeInstanceOf(Date)
+  sendPrompt(chat, undefined, prompt("two"))
+  expect(getChat()?.settledAt).toBeUndefined()
 })

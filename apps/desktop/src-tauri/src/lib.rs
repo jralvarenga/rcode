@@ -15,6 +15,7 @@ mod usage;
 mod watches;
 mod workspace_changes;
 mod workspaces;
+mod worktrees;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -106,6 +107,11 @@ pub fn run() {
             workspaces::workspace_branches,
             workspaces::workspace_branch_at,
             workspaces::switch_branch,
+            worktrees::list_worktrees,
+            worktrees::worktree_status,
+            worktrees::create_worktree,
+            worktrees::remove_worktree,
+            worktrees::restore_worktree,
             watches::watch_snapshot,
             watches::watch_command_risk
         ])

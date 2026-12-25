@@ -105,8 +105,16 @@ function readSummary(
     folder: folder ?? undefined,
     updatedAt: new Date(updatedAt),
     isPinned,
-    archivedAt: archivedAt === null ? undefined : new Date(archivedAt),
+    archivedAt: toDate(archivedAt),
+    worktree: chat.worktree ?? undefined,
+    settledAt: toDate(chat.settledAt),
+    unsettledAt: toDate(chat.unsettledAt),
+    askedAt: toDate(chat.askedAt),
   }
+}
+
+function toDate(time: number | null): Date | undefined {
+  return time === null ? undefined : new Date(time)
 }
 
 function writeSummary(chat: ChatSummary): Record<string, unknown> {
@@ -125,6 +133,10 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
       ? JSON.stringify(chat.pullRequests)
       : null,
     isWatching: chat.isWatching ?? false,
+    worktree: chat.worktree ?? null,
+    settledAt: chat.settledAt?.getTime() ?? null,
+    unsettledAt: chat.unsettledAt?.getTime() ?? null,
+    askedAt: chat.askedAt?.getTime() ?? null,
   }
 }
 
@@ -196,7 +208,7 @@ const chatSaver = createSaver(async (chatId) => {
   }
   const before = written.get(chatId)
   if (chat === before) return
-  const { queue, context, thread, watches } = chat
+  const { queue, context, thread, watches, newWorktree } = chat
   await callDesktop(
     "save_chat",
     {
@@ -204,7 +216,7 @@ const chatSaver = createSaver(async (chatId) => {
         ...writeSummary(chat),
         status: chat.turns.at(-1)?.status ?? null,
         isWatching: hasWatches(chat),
-        data: stringify({ queue, context, thread, watches }),
+        data: stringify({ queue, context, thread, watches, newWorktree }),
         turns: chat.turns.flatMap((turn, position) =>
           turn === before?.turns[position]
             ? []

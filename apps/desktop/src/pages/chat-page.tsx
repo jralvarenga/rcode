@@ -18,6 +18,7 @@ import {
 } from "@/hooks/agents/use-agent-models"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
+import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { takeEntry } from "@/lib/chat/composer-entry"
 import { onFocusComposer } from "@/lib/chat/composer-focus"
 import {
@@ -43,6 +44,7 @@ import {
   offeredSuggestion,
   useSuggestions,
 } from "@/lib/chat/suggestions"
+import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access } from "@/models/chat"
 
 const triggerClass =
@@ -63,6 +65,9 @@ export function ChatPage({ chatId }: Props) {
   const preferences = usePreferences()
   const draft = useChatStore(({ drafts }) => drafts[chatId])
   const folder = chat ? chat.folder : (draft ?? preferences).folder
+  const { workspace, choose } = useWorkspaceChoice(chatId, folder)
+  const isNewWorktree = !chat && workspace.kind === "new"
+  const { worktree, branch } = chat ?? placeOf(workspace)
 
   const text = draft?.text ?? ""
   const [error, setError] = useState("")
@@ -114,8 +119,21 @@ export function ChatPage({ chatId }: Props) {
   // Starting the agent takes about as long as writing a message, so by the
   // time it's sent there is nothing left to wait for.
   useEffect(() => {
-    if (hasDraft && model) warmUp(chatId, folder, { model, effort, access })
-  }, [hasDraft, chatId, folder, model, effort, access])
+    // In a worktree that isn't made yet, there is nowhere to start it.
+    if (!hasDraft || !model || isNewWorktree) return
+    const place = { folder, worktree, branch }
+    warmUp(chatId, place, { model, effort, access })
+  }, [
+    hasDraft,
+    chatId,
+    folder,
+    worktree,
+    branch,
+    isNewWorktree,
+    model,
+    effort,
+    access,
+  ])
 
   /** Attaches files, or says why not. */
   function addFiles(files: File[], hasFolder = false): void {
@@ -167,7 +185,10 @@ export function ChatPage({ chatId }: Props) {
         effort,
         access,
       },
-      isAlternate ? otherFollowUp(preferences.followUps) : preferences.followUps
+      isAlternate
+        ? otherFollowUp(preferences.followUps)
+        : preferences.followUps,
+      workspace
     )
     if (about) linkPullRequest(chatId, about)
     input.focus({ preventScroll: true })
@@ -341,6 +362,8 @@ export function ChatPage({ chatId }: Props) {
               folder={folder}
               hidden={docked}
               onFolderChange={changeFolder}
+              onWorkspaceChange={choose}
+              workspace={workspace}
               onError={setError}
               triggerClassName={triggerClass}
             />

@@ -102,6 +102,8 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - GitHub, Origin, GitLab and Bitbucket sign-in through each host's own CLI (`gh`, `origin`, `glab`, `bkt`). Any git URL and any local path also work.
 - A project can contain several repos (monorepo or multi-repo). A chat starts in one of its folders, and its agent can work in all of them.
 - Each agent task gets its own **git worktree and branch** so parallel agents never edit the same checkout.
+- A chat can start in the current checkout, a new worktree or one that exists, and Settings picks the default. A project's scripts can set up each new worktree.
+- The project page and the workspace panel show the repository's worktrees, with their branch, uncommitted work and chats. Where new ones are saved is a setting (`~/.rcode/worktrees` by default).
 - Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees.
 
 ### FR-PR-3 Workspace views
@@ -118,6 +120,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Attach files and images, and @-mention files, docs, memory and other chats.
 - All chats are kept, searchable, and tagged by project.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed.
+- A chat that is done can be settled: it leaves its project's chats for a Settled section at the bottom of the sidebar and a list on its project's page. Chats settle on their own after a number of quiet days or when their pull requests are over, which Settings can turn off. A new message brings one back.
 
 ### FR-CH-2 Switching agents
 

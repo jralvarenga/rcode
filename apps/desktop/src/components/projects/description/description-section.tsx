@@ -50,7 +50,12 @@ interface Props {
  * write it, and every new chat is pointed to it.
  */
 export function DescriptionSection({ project }: Props) {
-  const { recentChats: _chats, isSaved: _isSaved, ...plain } = project
+  const {
+    recentChats: _chats,
+    settledChats: _settled,
+    isSaved: _isSaved,
+    ...plain
+  } = project
   const navigate = useNavigate()
   const { data, error, refetch } = useQuery(descriptionOptions(project))
   const run = useDescribeStore(({ runs }) => runs[project.id])

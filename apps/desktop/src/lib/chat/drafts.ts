@@ -34,6 +34,11 @@ export function changeDraft(
   chatId: string,
   change: Partial<Omit<Draft, "updatedAt">>
 ): void {
+  // Another folder has worktrees of its own.
+  if ("folder" in change && !change.workspace) {
+    const folder = useChatStore.getState().drafts[chatId]?.folder
+    if (folder !== change.folder) change = { ...change, workspace: undefined }
+  }
   useChatStore.setState(({ drafts }) => {
     const draft = drafts[chatId] ?? {
       text: "",
@@ -104,7 +109,12 @@ export function removeDraftFile(chatId: string, id: string): void {
 /** Empties a draft, handing its files to the message that takes them. */
 export function takeDraft(chatId: string): ChatAttachment[] {
   const files = getFiles(chatId)
-  changeDraft(chatId, { text: "", attachments: [], pullRequest: undefined })
+  changeDraft(chatId, {
+    text: "",
+    attachments: [],
+    pullRequest: undefined,
+    workspace: undefined,
+  })
   return files
 }
 
@@ -127,7 +137,12 @@ export function startNewChat(): void {
     useChatStore.setState({
       drafts: {
         ...drafts,
-        [draftId]: { ...draft, folder, pullRequest: undefined },
+        [draftId]: {
+          ...draft,
+          folder,
+          workspace: undefined,
+          pullRequest: undefined,
+        },
       },
     })
   }

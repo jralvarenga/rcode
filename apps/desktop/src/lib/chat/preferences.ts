@@ -4,6 +4,8 @@ import { persist } from "zustand/middleware"
 import type { Access, ChatModel } from "@/models/chat"
 
 const MAX_FOLDERS = 20
+export const DEFAULT_BRANCH_PREFIX = "rcode/"
+export const DEFAULT_SETTLE_DAYS = 7
 
 export type FollowUps = "steer" | "queue"
 
@@ -37,6 +39,24 @@ type Preferences = {
   effort?: string
   /** Where new projects and clones go. */
   projectsFolder?: string
+  /** Where new worktrees go. Without one, a folder of rcode's own. */
+  worktreesFolder?: string
+  setWorktreesFolder: (folder: string | undefined) => void
+  /** Which checkout new chats start in. */
+  newChatsIn: "checkout" | "worktree"
+  setNewChatsIn: (newChatsIn: Preferences["newChatsIn"]) => void
+  /** Whether a new worktree starts from the remote's latest commit. */
+  worktreesFromRemote: boolean
+  setWorktreesFromRemote: (fromRemote: boolean) => void
+  /** What the branches rcode names start with. */
+  worktreeBranchPrefix: string
+  setWorktreeBranchPrefix: (prefix: string) => void
+  /** The quiet days after which a chat settles, or `null` for never. */
+  settleAfterDays: number | null
+  setSettleAfterDays: (days: number | null) => void
+  /** Whether a chat settles once its pull requests are merged or closed. */
+  settleOnMerge: boolean
+  setSettleOnMerge: (settles: boolean) => void
   /** The projects and sections closed in the sidebar. */
   collapsed: string[]
   setCollapsed: (id: string, isCollapsed: boolean) => void
@@ -57,6 +77,11 @@ export const usePreferences = create<Preferences>()(
       access: "ask",
       followUps: "steer",
       suggestions: true,
+      newChatsIn: "checkout",
+      worktreesFromRemote: false,
+      worktreeBranchPrefix: DEFAULT_BRANCH_PREFIX,
+      settleAfterDays: DEFAULT_SETTLE_DAYS,
+      settleOnMerge: true,
       collapsed: [],
       favoriteModels: [],
       toggleFavoriteModel: (model) =>
@@ -86,6 +111,14 @@ export const usePreferences = create<Preferences>()(
       setAccess: (access) => set({ access }),
       setFollowUps: (followUps) => set({ followUps }),
       setSuggestions: (suggestions) => set({ suggestions }),
+      setWorktreesFolder: (worktreesFolder) => set({ worktreesFolder }),
+      setNewChatsIn: (newChatsIn) => set({ newChatsIn }),
+      setWorktreesFromRemote: (worktreesFromRemote) =>
+        set({ worktreesFromRemote }),
+      setWorktreeBranchPrefix: (worktreeBranchPrefix) =>
+        set({ worktreeBranchPrefix }),
+      setSettleAfterDays: (settleAfterDays) => set({ settleAfterDays }),
+      setSettleOnMerge: (settleOnMerge) => set({ settleOnMerge }),
     }),
     {
       name: "rcode-preferences",

@@ -3,6 +3,7 @@ import { Kbd } from "@repo/ui/components/kbd"
 import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { useId } from "react"
 
+import { Settling } from "@/components/settings/general/settling"
 import { usePreferences } from "@/lib/chat/preferences"
 import { modifierKey } from "@/lib/platform"
 
@@ -101,6 +102,7 @@ export function GeneralPage() {
           </label>
         </div>
       </section>
+      <Settling />
     </div>
   )
 }

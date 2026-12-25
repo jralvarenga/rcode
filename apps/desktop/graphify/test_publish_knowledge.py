@@ -171,6 +171,21 @@ class KnowledgePublicationTest(unittest.TestCase):
             publish(str(area), {"INDEX.md": text})
             self.assertEqual(git("rev-parse", "HEAD"), head)
 
+    def test_files_in_a_worktree_belong_to_the_project_folder(self):
+        with TemporaryDirectory() as base:
+            folder, worktree, other = (
+                str(Path(base) / name) for name in ("app", "trees/app/fix", "lib")
+            )
+            self.assertEqual(
+                affected_paths(
+                    ["src/a.ts", f"{worktree}/src/b.ts", f"{other}/c.ts"],
+                    folder,
+                    [folder, other],
+                    worktree,
+                ),
+                {folder: ["src/a.ts", "src/b.ts"], other: ["c.ts"]},
+            )
+
     def test_multi_folder_paths_choose_the_most_specific_affected_folder(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
