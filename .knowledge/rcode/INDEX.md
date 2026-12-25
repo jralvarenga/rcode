@@ -7,6 +7,7 @@
 - 2026-12-24 · feature · **Merge pull requests into features in the knowledge graph** · [\#23](https://github.com/jralvarenga/rcode/pull/23) · merged
 - 2026-12-24 · feature · **Open tabs like VS Code, with browser keys and a searchable tab menu** · [\#26](https://github.com/jralvarenga/rcode/pull/26) · merged
 - 2026-12-24 · feature · **Warn when the disk is almost full, and free space from Settings → Storage** · [\#24](https://github.com/jralvarenga/rcode/pull/24) · merged
+- 2026-12-24 · feature · **Write project knowledge straight into .knowledge** · [\#27](https://github.com/jralvarenga/rcode/pull/27) · merged
 - 2026-12-24 · feature · **Read Grok Build's limits with its own sign-in** · [\#25](https://github.com/jralvarenga/rcode/pull/25) · merged
 - 2026-12-23 · feature · **Project knowledge: a summarized record of every change** · [\#21](https://github.com/jralvarenga/rcode/pull/21) · merged
 - 2026-12-23 · feature · **Suggest the next message after a reply** · [\#22](https://github.com/jralvarenga/rcode/pull/22) · merged
