@@ -14,7 +14,7 @@ import type { ListedProject, Project } from "@/models/project"
 export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
   const { isPinned, archivedAt, isUnread, branch, pullRequests } = chat
-  const { worktree, settledAt, unsettledAt, askedAt } = chat
+  const { worktree, settledAt, unsettledAt, askedAt, delegation } = chat
   const status = turns.at(-1)?.status
   return {
     id,
@@ -30,6 +30,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     settledAt,
     unsettledAt,
     askedAt,
+    delegation,
     status: status === "running" ? undefined : status,
     activity:
       requests.length ||
@@ -69,20 +70,34 @@ export function listDraft(id: string, draft: Draft): ListedChat | undefined {
  * Sorts chats for the sidebar, the pinned and then the latest first: those of
  * each project under it, and the rest on their own. A chat that was never sent
  * is listed by its draft. Archived chats are only listed in their own view,
- * and settled ones apart from the rest, all together and by project.
+ * and settled ones apart from the rest, all together and by project. Tasks
+ * agents handed out are apart too, since they show in the chat that did.
  */
 export function groupChats(
   chats: readonly ListedChat[],
   drafts: readonly ListedChat[],
   saved: readonly Project[],
   view: ChatView = "active"
-): { projects: ListedProject[]; chats: ListedChat[]; settled: ListedChat[] } {
+): {
+  projects: ListedProject[]
+  chats: ListedChat[]
+  settled: ListedChat[]
+  tasks: ListedChat[]
+} {
   const drafted = new Set(drafts.map(({ id }) => id))
   const sent = new Set(chats.map(({ id }) => id))
+  const tasks = groupTasks(chats)
+  const viewed = chats.filter(
+    ({ archivedAt }) => Boolean(archivedAt) === (view === "archived")
+  )
   const listed = [
-    ...chats
-      .filter(({ archivedAt }) => Boolean(archivedAt) === (view === "archived"))
-      .map((chat) => ({ ...chat, hasDraft: drafted.has(chat.id) })),
+    ...viewed
+      .filter(({ delegation }) => !delegation)
+      .map((chat) => ({
+        ...chat,
+        activity: activityWith(chat, tasks.get(chat.id)),
+        hasDraft: drafted.has(chat.id),
+      })),
     ...drafts.filter(({ id }) => view === "active" && !sent.has(id)),
   ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
 
@@ -127,7 +142,32 @@ export function groupChats(
       })),
     chats: pinnedFirst(alone),
     settled: latestSettled(settled),
+    tasks: viewed.filter(({ delegation }) => delegation),
   }
+}
+
+/** The tasks each chat's agent handed out, by chat. */
+function groupTasks(chats: readonly ListedChat[]): Map<string, ListedChat[]> {
+  const tasks = new Map<string, ListedChat[]>()
+  for (const chat of chats) {
+    if (!chat.delegation || chat.archivedAt) continue
+    const { parentId } = chat.delegation
+    tasks.set(parentId, [...(tasks.get(parentId) ?? []), chat])
+  }
+  return tasks
+}
+
+/**
+ * What goes on in a chat, its tasks included. One of them can need the person
+ * too, who finds it from there.
+ */
+function activityWith(
+  { activity }: ListedChat,
+  tasks: readonly ListedChat[] = []
+): ListedChat["activity"] {
+  if (tasks.some(({ activity }) => activity === "waiting")) return "waiting"
+  if (activity) return activity
+  return tasks.some(({ activity }) => activity) ? "running" : undefined
 }
 
 /** Its chats are sorted, so the first is the latest. */
@@ -163,9 +203,12 @@ export function listActive(
 }
 
 export function listArchived(chats: Record<string, ChatSummary>): ListedChat[] {
-  return Object.values(chats)
-    .filter(({ archivedAt }) => archivedAt)
-    .sort((a, b) => Number(b.archivedAt) - Number(a.archivedAt))
+  return (
+    Object.values(chats)
+      // A task comes back, and goes, with the chat that handed it out.
+      .filter(({ archivedAt, delegation }) => archivedAt && !delegation)
+      .sort((a, b) => Number(b.archivedAt) - Number(a.archivedAt))
+  )
 }
 
 /** The chat that most needs a look: one waiting for an answer, or working. */

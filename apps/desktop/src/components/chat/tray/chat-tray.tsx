@@ -3,8 +3,10 @@ import { PermissionCard } from "@/components/chat/tray/permission-card"
 import { QuestionCard } from "@/components/chat/tray/question-card"
 import { QueuedPrompt } from "@/components/chat/tray/queued-prompt"
 import { SubagentsWorking } from "@/components/chat/tray/subagents-working"
+import { TasksWorking } from "@/components/chat/tray/tasks-working"
 import { TrayItem } from "@/components/chat/tray/tray-item"
 import { WatchTray } from "@/components/chat/tray/watch-tray"
+import { isOver, type TaskRow } from "@/lib/chat/delegates"
 import {
   answer,
   editQueued,
@@ -21,20 +23,24 @@ import type { Conversation } from "@/models/chat"
 
 interface Props {
   chat: Conversation
+  /** What its agent handed to other agents. */
+  tasks: readonly TaskRow[]
 }
 
 /**
- * What waits above the composer: what the agent watches, subagents at work,
+ * What waits above the composer: what the agent watches, subagents
+ * and tasks at work,
  * follow-ups, and whatever the agent needs an answer to. It shows one request
  * at a time, and is always in view.
  */
-export function ChatTray({ chat }: Props) {
+export function ChatTray({ chat, tasks }: Props) {
   const { id: chatId, queue, requests, turns } = chat
   const request = requests[0]
   const last = turns.at(-1)
   const isRunning = last?.status === "running"
   const subagents = useMemo(() => runningSubagents(chat), [chat])
 
+  const working = tasks.filter(({ status }) => !isOver(status))
   const watches = activeWatches(chat)
 
   function respond(reply: SessionAnswer): void {
@@ -56,6 +62,11 @@ export function ChatTray({ chat }: Props) {
       {subagents.length > 0 && (
         <TrayItem key="subagents">
           <SubagentsWorking chatId={chatId} parts={subagents} />
+        </TrayItem>
+      )}
+      {working.length > 0 && (
+        <TrayItem key="tasks">
+          <TasksWorking tasks={working} />
         </TrayItem>
       )}
       {queue.map((prompt) => (

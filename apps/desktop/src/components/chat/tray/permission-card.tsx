@@ -29,6 +29,24 @@ const requests: Record<ToolKind, string> = {
   other: "use a tool",
 }
 
+/** What rcode's own tools do, for the ones that ask. */
+const ownRequests: Record<string, string> = {
+  delegate_task: "hand a task to another agent",
+  task_cancel: "stop a task it handed out",
+  create_chats: "start new chats",
+  send_to_chat: "send a message to another chat",
+  stop_chat: "stop another chat",
+  schedule_task: "schedule a task",
+  run_scheduled_task: "run a scheduled task",
+  delete_scheduled_task: "delete a scheduled task",
+}
+
+/** Says what is asked. The card shows the exact call below it. */
+function describe({ kind, subject }: AgentPermission): string {
+  const tool = /^rcode · (\w+)/.exec(subject)?.[1]
+  return (tool && ownRequests[tool]) || requests[kind]
+}
+
 interface Props {
   request: AgentPermission
   agent: AgentId
@@ -43,7 +61,7 @@ export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
 
   return (
     <Item
-      aria-label={`${agentNames[agent]} asks to ${requests[kind]}`}
+      aria-label={`${agentNames[agent]} asks to ${describe(request)}`}
       className="gap-3 rounded-2xl bg-card shadow-sm"
       role="alertdialog"
       variant="outline"
@@ -53,7 +71,7 @@ export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>
-          {agentNames[agent]} wants to {requests[kind]}
+          {agentNames[agent]} wants to {describe(request)}
         </ItemTitle>
         {reason && (
           <ItemDescription className="line-clamp-none max-h-24 scroll-fade overflow-y-auto">

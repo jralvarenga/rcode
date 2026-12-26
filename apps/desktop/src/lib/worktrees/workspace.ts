@@ -27,8 +27,8 @@ export function placeOf(workspace: Workspace | undefined): {
 } {
   if (!workspace) return {}
   if (workspace.kind === "new") {
-    const { base, branch } = workspace
-    return { newWorktree: { base, branch } }
+    const { base, branch, isLocal } = workspace
+    return { newWorktree: { base, branch, isLocal } }
   }
   // It works on what is checked out there: only the person changes that.
   return workspace.kind === "worktree"

@@ -78,7 +78,10 @@ async function findChat(
   chats: ListedChat[],
   pr: Parameters<typeof pickChat>[1]
 ): Promise<ListedChat | undefined> {
-  const chat = pickChat(chats, pr, [])
+  // A task shares its branch with the chat that handed it out, which is the
+  // one the person sees.
+  const own = chats.filter(({ delegation }) => !delegation)
+  const chat = pickChat(own.length ? own : chats, pr, [])
   if (!chat) return undefined
   // Its messages are read first, or a new one would replace them.
   await openChat(chat.id)?.catch(() => undefined)

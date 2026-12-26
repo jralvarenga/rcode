@@ -7,6 +7,7 @@ import type {
 } from "@/models/agents/session"
 import type { ContextUsage } from "@/models/agents/usage"
 import type { ChangeRecord } from "@/models/change-record"
+import type { Delegation, Sender } from "@/models/orchestration"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
 export type AgentId = "claude" | "openai" | "grok" | "gemini" | "antigravity"
@@ -60,6 +61,8 @@ export type Prompt = {
   access: Access
   /** The watch that sent it, when the person didn't. */
   watch?: WatchOrigin
+  /** The agent or scheduled task that sent it, when the person didn't. */
+  sentBy?: Sender
 }
 
 type Timed = {
@@ -116,6 +119,8 @@ export type NewWorktree = {
   base?: string
   /** Its own branch. Without one, it's named after the chat. */
   branch?: string
+  /** Starts from the branch as it is here, even when the remote is ahead. */
+  isLocal?: boolean
 }
 
 /** Which checkout of a folder's repository a new chat works in. */
@@ -195,6 +200,8 @@ export type ChatSummary = Pick<
   unsettledAt?: Date
   /** When the person last wrote in it. */
   askedAt?: Date
+  /** The task it works on, when another chat's agent started it. */
+  delegation?: Delegation
 }
 
 /** A chat as the sidebar lists it, with what decides where. */
@@ -207,6 +214,7 @@ export type ListedChat = Chat &
     | "settledAt"
     | "unsettledAt"
     | "askedAt"
+    | "delegation"
   >
 
 /** Which chats a list shows. */

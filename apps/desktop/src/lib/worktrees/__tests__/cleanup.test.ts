@@ -200,6 +200,37 @@ test("the last chat to settle takes a shared worktree with it", async () => {
   ])
 })
 
+test("a task settles with the chat that handed it out, once it's told", async () => {
+  const task = (isPending: boolean, more: Partial<ChatSummary> = {}) =>
+    chat("t", {
+      delegation: {
+        parentId: "a",
+        agent: "openai",
+        startedAt: 1,
+        isPending,
+      },
+      ...more,
+    })
+  // It works next to its parent.
+  list(chat("a"), task(true))
+  settleChats(["a"])
+  await wait()
+  expect(called("clean_worktree")).toEqual([])
+  list(chat("a", { settledAt: new Date(1) }), task(false))
+  await cleanWorktrees()
+  expect(called("clean_worktree")).toHaveLength(1)
+
+  // Or in a worktree of its own, with its parent in the main checkout.
+  calls.length = 0
+  const parent = chat("a", { worktree: undefined, branch: undefined })
+  list(parent, task(false))
+  await cleanWorktrees()
+  expect(called("clean_worktree")).toEqual([])
+  settleChats(["a"])
+  await wait()
+  expect(called("clean_worktree")).toHaveLength(1)
+})
+
 test("settling closes its idle terminals, and a later look doesn't", async () => {
   terminals = [terminal()]
   list(chat("a", { settledAt: new Date(1) }))

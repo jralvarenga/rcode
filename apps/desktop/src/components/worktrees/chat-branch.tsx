@@ -53,7 +53,9 @@ export function ChatBranch({
       place !== undefined &&
       chatsIn(
         used?.isCurrent ? folder : place,
-        active.projects.flatMap(({ recentChats }) => recentChats)
+        active.projects
+          .flatMap(({ recentChats }) => recentChats)
+          .concat(active.tasks)
       ).some(({ activity }) => activity),
     [active, folder, place, used]
   )

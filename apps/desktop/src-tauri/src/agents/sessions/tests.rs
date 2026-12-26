@@ -742,6 +742,31 @@ fn acp_only_answers_by_itself_what_the_access_allows() {
     assert_eq!(sent[0]["result"]["outcome"]["optionId"], "no");
 }
 
+#[test]
+fn acp_only_lets_through_calls_that_are_rcodes_own() {
+    let (tools, _calls) = super::super::tools::tests::sample("chat-1");
+    let mut edits = acp(Flavor::Current, Access::Edits).with_tools(tools);
+    let mut is_allowed = |title: &str, input: Value| {
+        let (sent, events) = receive(
+            &mut edits,
+            json!({"jsonrpc": "2.0", "id": 0, "method": "session/request_permission", "params": {
+                "toolCall": {"toolCallId": title, "kind": "other", "title": title, "rawInput": input},
+                "options": [{"optionId": "yes", "kind": "allow_once"}],
+            }}),
+        );
+        assert_eq!(sent.is_empty(), !events.is_empty());
+        !sent.is_empty()
+    };
+    let own = json!({"tool_name": "rcode__delegate_task", "tool_input": {}, "variant": "MCPTool"});
+    assert!(is_allowed("use_tool", own.clone()));
+    // Another server can title its tool like ours, and the agent can add any
+    // input to a call.
+    assert!(!is_allowed("rcode__delegate_task", json!({})));
+    assert!(!is_allowed("drop_tables", own));
+    let disguised = json!({"tool_name": "rcode__delegate_task", "query": "use_tool"});
+    assert!(!is_allowed("run_sql", disguised));
+}
+
 /// What a request with full access gets: an answer, or the reason it's asked.
 fn full_access(adapter: &mut dyn Adapter, message: Value) -> Result<Value, String> {
     let (mut sent, events) = receive(adapter, message);
@@ -1034,7 +1059,7 @@ fn live(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, None, &env)
         }),
         settings.clone(),
         None,
@@ -1121,7 +1146,7 @@ fn live_risk(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, None, &env)
         }),
         settings.clone(),
         None,
@@ -1201,7 +1226,7 @@ fn live_steer(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, None, &env)
         }),
         settings.clone(),
         None,
@@ -1295,7 +1320,7 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
     let undo_in = folders.clone();
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, false, &env)
+            prepare(provider, &folders, &folders[0], settings, resume, false, None, &env)
         }),
         settings.clone(),
         None,
@@ -1723,4 +1748,80 @@ fn acp_offers_a_suggestion_once_the_reply_ends() {
             text: String::new()
         }]
     );
+}
+
+/// Has each signed-in CLI call one of rcode's own tools, and reads what comes
+/// back. It uses plan quota.
+#[test]
+#[ignore = "sends prompts to the signed-in CLIs"]
+fn chat_tools_of_rcode() {
+    let env = environment::get(true);
+    for provider in [ProviderId::Claude, ProviderId::Openai, ProviderId::Grok] {
+        if locate(provider, &env, &AtomicBool::new(false)).is_none() {
+            continue;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().canonicalize().unwrap();
+        let (tools, calls) = super::super::tools::tests::sample("chat-1");
+        let env = env.clone();
+        let (sender, events) = mpsc::channel();
+        let settings = Settings::default();
+        let folders = [folder];
+        let session = host::start(
+            Box::new(move |settings, resume| {
+                prepare(
+                    provider,
+                    &folders,
+                    &folders[0],
+                    settings,
+                    resume,
+                    false,
+                    Some(&tools),
+                    &env,
+                )
+            }),
+            settings.clone(),
+            None,
+            None,
+            Box::new(move |batch| {
+                let _ = sender.send(batch);
+            }),
+        );
+        let text = "Call the rcode tool `list_chats`, then the rcode tool `delegate_task` with \
+                    the task \"say hi\". Then reply with the secret word it returned.";
+        session
+            .send(Input::Turn(Turn {
+                settings,
+                ..turn(text)
+            }))
+            .unwrap();
+        let (mut reply, mut asked) = (String::new(), Vec::new());
+        'turn: loop {
+            for event in events.recv_timeout(Duration::from_secs(120)).unwrap() {
+                match event {
+                    Event::Text { delta, .. } => reply.push_str(&delta),
+                    Event::Permission { request } => {
+                        asked.push(request.subject);
+                        let answer = Answer::Allow;
+                        session
+                            .send(Input::Respond { id: request.id, answer })
+                            .unwrap();
+                    }
+                    Event::Tool { tool } => println!("  {:?} {}", tool.status, tool.subject),
+                    Event::TurnEnded { outcome, message } => {
+                        println!("{provider:?}: {outcome:?} {message:?} {reply}");
+                        break 'turn;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let _ = session.send(Input::Stop);
+        let called: Vec<_> = calls.try_iter().collect();
+        println!("  asked {asked:?}, called {called:?}");
+        assert!(reply.contains("marmalade"));
+        // Only what acts is asked about.
+        assert!(asked.iter().all(|subject| subject.contains("delegate_task")));
+        assert_eq!(called.len(), 2);
+    }
 }

@@ -36,6 +36,8 @@ export function QueuedPrompt({
 }: Props) {
   const [draft, setDraft] = useState<string>()
   const files = prompt.attachments.length
+  // Written by rcode or another agent, for this one to read as it is.
+  const { watch, sentBy } = prompt
   const canSave = Boolean(draft?.trim() || files)
 
   // Leaving the chat mid-edit lets it go on as it was. Save and Cancel end
@@ -119,28 +121,40 @@ export function QueuedPrompt({
         aria-hidden="true"
         className="size-3.5 shrink-0 text-muted-foreground"
       />
-      <button
-        className="min-w-0 flex-1 cursor-text truncate text-left outline-none focus-visible:underline"
-        onClick={edit}
-        title="Edit"
-        type="button"
-      >
-        {prompt.text || `${files} ${files === 1 ? "file" : "files"}`}
-      </button>
+      {watch ? (
+        <span className="min-w-0 flex-1 truncate">
+          {watch.title}
+          <span className="text-muted-foreground"> · {watch.subject}</span>
+        </span>
+      ) : (
+        <button
+          className="min-w-0 flex-1 cursor-text truncate text-left outline-none focus-visible:underline"
+          onClick={edit}
+          title="Edit"
+          type="button"
+        >
+          {sentBy && (
+            <span className="text-muted-foreground">{sentBy.title}: </span>
+          )}
+          {prompt.text || `${files} ${files === 1 ? "file" : "files"}`}
+        </button>
+      )}
       {switchesModel ? (
         <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
           <AgentIcon agent={prompt.model.agent} />
           {prompt.model.name}
         </span>
       ) : null}
-      <Button
-        aria-label="Edit follow-up"
-        onClick={edit}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Pencil />
-      </Button>
+      {!watch && (
+        <Button
+          aria-label="Edit follow-up"
+          onClick={edit}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <Pencil />
+        </Button>
+      )}
       {isRunning ? (
         <Button
           onClick={onSend}

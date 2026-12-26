@@ -202,3 +202,16 @@ test("nothing is sent when it's off, unlinked, clean or someone else's", async (
   await look()
   expect(told("a")).toHaveLength(0)
 })
+
+test("the chat that handed out a task is told, not the task's", async () => {
+  const delegation = {
+    parentId: "parent",
+    agent: "openai",
+    startedAt: 1,
+    isPending: false,
+  } as const
+  open(chat("parent"), chat("task", { delegation, updatedAt: new Date(9) }))
+  await tellConflicts("me")
+  expect(told("parent")).toHaveLength(1)
+  expect(told("task")).toEqual([])
+})

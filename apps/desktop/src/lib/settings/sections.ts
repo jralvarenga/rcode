@@ -1,6 +1,7 @@
 import {
   Archive,
   Brain,
+  CalendarClock,
   CircleUser,
   Cpu,
   FolderGit2,
@@ -23,6 +24,7 @@ export const settingsSectionIds = [
   "storage",
   "providers",
   "models",
+  "schedules",
   "skills",
   "memory",
 ] as const
@@ -126,6 +128,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: Cpu,
         keywords:
           "default reasoning effort new chat star starred favorite favorites access permissions",
+      },
+      {
+        id: "schedules",
+        title: "Scheduled tasks",
+        description:
+          "Prompts rcode sends to an agent at their time, while it’s open. Ask any agent to schedule one.",
+        icon: CalendarClock,
+        keywords:
+          "schedule scheduled recurring repeat daily interval cron automation orchestrator run later",
       },
       {
         id: "skills",

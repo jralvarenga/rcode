@@ -70,6 +70,8 @@ interface NewWorktree {
   base?: string
   /** Picks another name when the branch exists, instead of opening it. */
   isUnique?: boolean
+  /** Whether it starts from the remote's latest commit, unlike in Settings. */
+  fromRemote?: boolean
 }
 
 /** Makes a worktree where Settings says they go. */
@@ -80,6 +82,7 @@ export async function createWorktree({
   branch = "",
   base,
   isUnique = false,
+  fromRemote,
 }: NewWorktree): Promise<Worktree> {
   const { worktreesFolder, worktreesFromRemote } = usePreferences.getState()
   const worktree = await callDesktop(
@@ -91,7 +94,7 @@ export async function createWorktree({
         pullRequest: pullRequest ?? null,
         branch,
         base: base ?? null,
-        fromRemote: worktreesFromRemote,
+        fromRemote: fromRemote ?? worktreesFromRemote,
         location: worktreesFolder || DEFAULT_LOCATION,
         isUnique,
       },

@@ -22,6 +22,7 @@ import {
   savedChatSchema,
   turnSchema,
 } from "@/models/history"
+import { delegationSchema } from "@/models/orchestration"
 import { projectSchema } from "@/models/project"
 
 /** How long a reply that is being written may go without being saved. */
@@ -110,6 +111,10 @@ function readSummary(
     settledAt: toDate(chat.settledAt),
     unsettledAt: toDate(chat.unsettledAt),
     askedAt: toDate(chat.askedAt),
+    delegation: delegationSchema
+      .optional()
+      .catch(undefined)
+      .parse(chat.delegation ? parseRow(chat.delegation) : undefined),
   }
 }
 
@@ -137,6 +142,7 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
     settledAt: chat.settledAt?.getTime() ?? null,
     unsettledAt: chat.unsettledAt?.getTime() ?? null,
     askedAt: chat.askedAt?.getTime() ?? null,
+    delegation: chat.delegation ? JSON.stringify(chat.delegation) : null,
   }
 }
 

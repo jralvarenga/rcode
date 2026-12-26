@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core"
 
 import { changeChats } from "@/lib/chat/change-chats"
+import { withDelegates } from "@/lib/chat/delegates"
 import { isWritten } from "@/lib/chat/drafts"
 import { isSettled, listChats } from "@/lib/chat/list"
 import { endSession, useChatStore } from "@/lib/chat/store"
@@ -28,13 +29,15 @@ interface Options {
  * stays, and the chat's next message brings the worktree back from it.
  */
 export async function cleanWorktrees({
-  ids,
+  ids: chosen,
   isAsked = false,
 }: Options = {}): Promise<void> {
   // Without every chat, one that needs a worktree could go unnoticed.
   if (!isTauri() || useChatStore.getState().historyError) return
+  // The tasks its agent handed out are part of a chat.
+  const ids = chosen && withDelegates(useChatStore.getState(), chosen)
   const wanted = new Map<string, Set<string>>()
-  for (const chat of listChats()) {
+  for (const chat of listWithTasks()) {
     const { id, folder, worktree } = chat
     if (!folder || !worktree || !isSettled(chat)) continue
     if (ids && !ids.includes(id)) continue
@@ -107,12 +110,40 @@ async function clean(
 }
 
 /**
+ * Every chat, with the tasks agents handed out settled along with the chat that
+ * did. Until a task ended and its answer was told, both are at work.
+ */
+function listWithTasks(): ListedChat[] {
+  const chats = listChats()
+  const parents = new Map(chats.map((chat) => [chat.id, chat]))
+  const busy = new Set(
+    chats.flatMap(({ id, activity, delegation, archivedAt }) =>
+      delegation && !archivedAt && (activity || delegation.isPending)
+        ? [id, delegation.parentId]
+        : []
+    )
+  )
+  return chats.map((chat) => {
+    const { id, activity, delegation } = chat
+    return {
+      ...chat,
+      settledAt: delegation
+        ? parents.get(delegation.parentId)?.settledAt
+        : chat.settledAt,
+      activity: activity ?? (busy.has(id) ? "running" : undefined),
+    }
+  })
+}
+
+/**
  * The chats that worked in a worktree, or nothing while one of them, a draft
  * or a project still needs it.
  */
 function findOwners(path: string): ListedChat[] | undefined {
   const { chats, drafts } = useChatStore.getState()
-  const owners = listChats().filter((chat) => isInside(workFolder(chat), path))
+  const owners = listWithTasks().filter((chat) =>
+    isInside(workFolder(chat), path)
+  )
   const isNeeded = owners.some((chat) => {
     const { id, activity, archivedAt, isWatching } = chat
     const opened = chats[id]
