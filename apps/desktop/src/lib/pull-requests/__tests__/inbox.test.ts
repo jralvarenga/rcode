@@ -144,7 +144,9 @@ test("a stack counts up from the one on the default branch", () => {
       })
     )
   )
-  expect([...places.values()]).toEqual([
+  expect(
+    [...places.values()].map(({ position, total }) => ({ position, total }))
+  ).toEqual([
     { position: 1, total: 3 },
     { position: 2, total: 3 },
     { position: 3, total: 3 },
@@ -164,7 +166,7 @@ test("a fork's main and merged branches don't start a stack", () => {
   expect(places.size).toBe(0)
 })
 
-test("two that are on each other don't loop", () => {
+test("a cycle has no base and does not form a stack", () => {
   const places = stackPlaces(
     inboxSections(
       inbox({
@@ -172,5 +174,31 @@ test("two that are on each other don't loop", () => {
       })
     )
   )
-  expect(places.size).toBe(2)
+  expect(places.size).toBe(0)
+})
+
+test("a stack includes sibling branches across inbox sections, with the base first", () => {
+  const base = pr(1)
+  const first = pr(2, { baseRef: base.headRef })
+  const second = pr(3, { baseRef: base.headRef, state: "draft" })
+  const top = pr(4, { baseRef: first.headRef })
+  const places = stackPlaces(
+    inboxSections(inbox({ review: [top, first], mine: [second, base] }))
+  )
+
+  expect(places.get(base.url)?.members.map(({ number }) => number)).toEqual([
+    1, 2, 3, 4,
+  ])
+  expect(places.get(second.url)?.members).toBe(places.get(top.url)?.members)
+})
+
+test("a base with two possible parents does not guess which one to use", () => {
+  const base = pr(1)
+  const other = pr(2, { headRef: base.headRef, baseRef: "release" })
+  const child = pr(3, { baseRef: base.headRef })
+  const places = stackPlaces(
+    inboxSections(inbox({ mine: [base, other, child] }))
+  )
+
+  expect(places.size).toBe(0)
 })
