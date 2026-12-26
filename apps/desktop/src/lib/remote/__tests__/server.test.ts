@@ -579,7 +579,16 @@ test("takes images before the message they go with", async () => {
     value: { attachments: [{ type: "image", name: "a.png", sizeBytes: 3 }] },
   })
   const { attachments } = uploaded.value as { attachments: Row[] }
-  await send(app, "message.dispatch", message("m2", { attachments }))
+  expect(
+    await send(
+      app,
+      "message.dispatch",
+      message("wrong-message", { attachments })
+    )
+  ).toMatchObject({ _tag: "Failure" })
+  expect(
+    await send(app, "message.dispatch", message("m2", { attachments }))
+  ).toMatchObject({ _tag: "Success" })
   expect(getChat()?.turns.at(-1)?.prompt?.attachments).toMatchObject([
     { name: "a.png", kind: "image" },
   ])

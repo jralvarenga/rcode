@@ -11,22 +11,27 @@ import { uploadSchema } from "@/models/remote-protocol"
 /** Images sent ahead of their message that may wait at once. */
 const MOST_WAITING = 40
 
-const waiting = new Map<string, ChatAttachment>()
+const waiting = new Map<
+  string,
+  { attachment: ChatAttachment; messageId: string }
+>()
 
 /** Takes the images of a message a device is about to send. */
 export function takeUploads(payload: unknown): Record<string, unknown> {
   const input = uploadSchema.safeParse(payload)
   if (!input.success) throw failure("Those images can’t be read.")
-  const { threadId, attachments } = input.data
+  const { threadId, messageId, attachments } = input.data
   const files = attachments.map(({ name, mimeType, dataUrl }) => {
     const file = new File([decode(dataUrl)], name, { type: mimeType })
     if (file.size > maxAttachmentBytes) throw failure(`${name} is too large.`)
     return file
   })
   const added = files.map((file) => createAttachment(threadId, file))
-  for (const attachment of added) waiting.set(attachment.id, attachment)
+  for (const attachment of added) {
+    waiting.set(attachment.id, { attachment, messageId })
+  }
   // The oldest belong to messages that were never sent.
-  for (const [id, attachment] of waiting) {
+  for (const [id, { attachment }] of waiting) {
     if (waiting.size <= MOST_WAITING) break
     waiting.delete(id)
     discardAttachment(attachment)
@@ -35,13 +40,23 @@ export function takeUploads(payload: unknown): Record<string, unknown> {
 }
 
 /** Hands over the images of a message that is being sent. */
-export function claimUploads(ids: readonly string[]): ChatAttachment[] {
-  const found = ids.map((id) => waiting.get(id))
-  if (found.some((attachment) => !attachment)) {
-    throw new Error("An image was lost on the way. Attach it again.")
-  }
+export function claimUploads(
+  threadId: string,
+  messageId: string,
+  ids: readonly string[]
+): ChatAttachment[] {
+  const found = ids.map((id) => {
+    const upload = waiting.get(id)
+    if (
+      upload?.attachment.chatId !== threadId ||
+      upload.messageId !== messageId
+    ) {
+      throw new Error("An image was lost on the way. Attach it again.")
+    }
+    return upload.attachment
+  })
   for (const id of ids) waiting.delete(id)
-  return found.filter((attachment) => attachment !== undefined)
+  return found
 }
 
 function decode(dataUrl: string): Uint8Array<ArrayBuffer> {

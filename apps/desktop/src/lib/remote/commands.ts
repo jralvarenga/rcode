@@ -204,7 +204,11 @@ async function dispatchMessage(
       ...choice,
       id: messageId,
       text: requireText(text, attachments),
-      attachments: claimUploads(attachments.map(({ id }) => id)),
+      attachments: claimUploads(
+        threadId,
+        messageId,
+        attachments.map(({ id }) => id)
+      ),
       access,
     },
     followUp
@@ -260,7 +264,11 @@ export async function launchChat(input: LaunchInput): Promise<string> {
       ...choice,
       id: messageId,
       text: requireText(text, attachments),
-      attachments: claimUploads(attachments.map(({ id }) => id)),
+      attachments: claimUploads(
+        threadId,
+        messageId,
+        attachments.map(({ id }) => id)
+      ),
       access,
     },
   })
