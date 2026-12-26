@@ -26,6 +26,8 @@ interface OpenOptions {
   followsChanges?: boolean
   /** Whether to predict what the person writes after each reply. */
   suggests?: boolean
+  /** Whether it may start and follow other chats with rcode's own tools. */
+  hasTools?: boolean
   onEvents: (events: SessionEvent[]) => void
 }
 
@@ -55,6 +57,7 @@ export async function openSession({
   resume,
   followsChanges = true,
   suggests = false,
+  hasTools = false,
   onEvents,
 }: OpenOptions): Promise<void> {
   const events = new Channel<unknown>((batch) => {
@@ -70,6 +73,7 @@ export async function openSession({
     resume: resume ?? null,
     followChanges: followsChanges,
     suggest: suggests,
+    tools: hasTools,
     events,
   })
 }

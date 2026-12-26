@@ -10,6 +10,7 @@ import { ReplyChanges } from "@/components/chat/reply/reply-changes"
 import { ReplySources } from "@/components/chat/reply/reply-sources"
 import { ReplyText } from "@/components/chat/reply/reply-text"
 import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
+import { TaskBranch } from "@/components/chat/reply/task-branch"
 import { TurnOutcome } from "@/components/chat/reply/turn-outcome"
 import { type ReplyBlock, toBlocks, waitBlock } from "@/lib/chat/activity"
 import type { ChatTurn } from "@/models/chat"
@@ -136,6 +137,7 @@ export const ChatReply = memo(function ChatReply({
           </PieceIn>
         )
       )}
+      <TaskBranch turnId={turn.id} />
       <TurnOutcome onRetry={isLast ? onRetry : undefined} turn={turn} />
       <ReplySources turn={turn} />
       <ReplyChanges

@@ -1,6 +1,5 @@
 import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
-import type { UseQueryResult } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import { showError } from "@/lib/errors"
@@ -10,7 +9,7 @@ interface Props {
   children: ReactNode
   /** Titles the toast when trying again fails too. */
   title: string
-  refetch: UseQueryResult["refetch"]
+  refetch: () => Promise<{ error: unknown }>
   className?: string
   /** Other ways out, after "Try again". */
   actions?: ReactNode

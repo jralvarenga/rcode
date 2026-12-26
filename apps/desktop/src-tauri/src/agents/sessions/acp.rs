@@ -1,6 +1,10 @@
 //! The Agent Client Protocol, for Grok Build, Antigravity and Gemini.
 use super::{
-    super::{ProviderId, locate::Flavor},
+    super::{
+        ProviderId,
+        locate::Flavor,
+        tools::{self, ToolAccess},
+    },
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
@@ -61,6 +65,8 @@ pub struct Acp {
     suggests: bool,
     /// A suggestion that came before the reply ended, shown once it has.
     suggestion: Option<String>,
+    /// rcode's own tools, when it may use them.
+    own_tools: Option<ToolAccess>,
 }
 
 struct Subagent {
@@ -145,7 +151,15 @@ impl Acp {
             subagent_texts: 0,
             suggests: false,
             suggestion: None,
+            own_tools: None,
         }
+    }
+
+    /// Connects its session to rcode's own tools, if it can reach a server
+    /// over HTTP.
+    pub fn with_tools(mut self, tools: ToolAccess) -> Self {
+        self.own_tools = Some(tools);
+        self
     }
 
     /// Says rcode shows the CLI's predictions of the next message, through
@@ -257,6 +271,18 @@ impl Acp {
         match id {
             INITIALIZE if error.is_none() => {
                 let mut params = json!({"cwd": self.folders[0], "mcpServers": []});
+                if result["agentCapabilities"]["mcpCapabilities"]["http"] != true {
+                    self.own_tools = None;
+                }
+                if let Some(ToolAccess { url, token, .. }) = &self.own_tools {
+                    let authorization = format!("Bearer {token}");
+                    params["mcpServers"] = json!([{
+                        "type": "http",
+                        "name": tools::SERVER,
+                        "url": url,
+                        "headers": [{"name": "Authorization", "value": authorization}],
+                    }]);
+                }
                 let method = if self.resume {
                     params["sessionId"] = json!(self.session);
                     "session/load"
@@ -492,7 +518,9 @@ impl Acp {
                 if is_working {
                     tool.status = ToolStatus::Running;
                 }
-                out.emit(Event::Tool { tool: tool.clone() });
+                let mut tool = tool.clone();
+                self.title_own(&mut tool, self.inputs.get(&id).unwrap_or(&Value::Null));
+                out.emit(Event::Tool { tool });
             }
             Some("subagent_spawned" | "subagent_state_update" | "subagent_update") => {
                 self.spawned(None, update, out);
@@ -568,7 +596,15 @@ impl Acp {
         let risk = is_full
             .then(|| self.risk(&tool, tool_id.as_deref(), input))
             .flatten();
+        let own = self.own_tools.as_ref().and_then(|tools| {
+            let name = mcp_name(&tool, input)?;
+            tools.allows(self.settings.access, name)
+        });
+        self.title_own(&mut tool, input);
+        // What rcode's own tools start is asked about on its own.
+        let risk = risk.filter(|_| own.is_none());
         let allowed = match self.settings.access {
+            _ if own == Some(true) => true,
             Access::Full => risk.is_none(),
             Access::Edits => tool.kind == ToolKind::Edit && in_folders,
             Access::Ask => false,
@@ -597,6 +633,17 @@ impl Acp {
                 can_always_allow: !is_full && option(params, "allow_always").is_some(),
             },
         });
+    }
+
+    /// Names a call of one of rcode's own tools the way every CLI's shows.
+    fn title_own(&self, tool: &mut Tool, input: &Value) {
+        let title = self
+            .own_tools
+            .as_ref()
+            .and_then(|tools| tools.title(mcp_name(tool, input)?));
+        if let Some(title) = title {
+            tool.subject = title;
+        }
     }
 
     /// Why a call needs an answer even with full access.
@@ -817,6 +864,13 @@ fn is_subagent_call(input: &Value, update: &Value) -> bool {
 }
 
 /// Adds what an update says to what is already known about a tool call.
+/// What a call names the tool of a server, if it's one. Grok Build runs them
+/// all through one tool of its own, whose input says which.
+fn mcp_name<'a>(tool: &'a Tool, input: &'a Value) -> Option<&'a str> {
+    (tool.kind == ToolKind::Other)
+        .then(|| input["tool_name"].as_str().unwrap_or(&tool.subject))
+}
+
 fn merge(tool: &mut Tool, update: &Value) {
     if let Some(kind) = update["kind"].as_str() {
         tool.kind = match kind {

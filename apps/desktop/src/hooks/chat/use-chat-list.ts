@@ -12,6 +12,8 @@ type ChatList = {
   chats: ListedChat[]
   /** Those put away as done, with a project or not. */
   settled: ListedChat[]
+  /** The ones agents handed to other agents. */
+  tasks: ListedChat[]
 }
 
 /**
@@ -54,10 +56,10 @@ type State = ReturnType<typeof useChatStore.getState>
  * Keeps the rows from before while they say the same. Only what they show
  * changes the list, not every word an agent writes.
  */
-function useSameRows(
-  pick: (state: State) => ListedChat[]
-): (state: State) => ListedChat[] {
-  const last = useRef<{ key: string; rows: ListedChat[] }>({
+export function useSameRows<Row>(
+  pick: (state: State) => Row[]
+): (state: State) => Row[] {
+  const last = useRef<{ key: string; rows: Row[] }>({
     key: "[]",
     rows: [],
   })

@@ -9,7 +9,9 @@ T3 Code Cursor usage-limit reader. Finding and starting code editors in
 apps/desktop/src-tauri/src/editors.rs, and the "Open in" control, follow the
 T3 Code editor launcher and picker. The integrated terminal in
 apps/desktop/src/components/terminal and apps/desktop/src/lib/terminal follows
-the T3 Code terminal drawer, its shortcuts and its editing keys.
+the T3 Code terminal drawer, its shortcuts and its editing keys. The tools that
+let agents control rcode in apps/desktop/src/lib/orchestration follow the T3 Code
+orchestrator's MCP tools, and schedule.ts there adapts its schedule rules.
 
 MIT License
 

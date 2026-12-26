@@ -9,6 +9,10 @@ import { Toaster } from "@repo/ui/components/toast"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { startHistory } from "@/lib/chat/history"
 import { startWatches } from "@/lib/chat/watches/runner"
+import { showError } from "@/lib/errors"
+import { startOrchestration } from "@/lib/orchestration/runner"
+import { startSchedules } from "@/lib/orchestration/schedules"
+import { startAgentTools } from "@/lib/orchestration/server"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import { restoreTerminals } from "@/lib/terminal/store"
@@ -20,8 +24,18 @@ if (isMacTauri) {
 
 // Before the chats come back, so their watches go on.
 startWatches()
+startOrchestration()
+// Before any agent starts, which is told the tools there are.
+void startAgentTools()
 // A toast says what went wrong.
-startHistory().catch(() => undefined)
+startHistory()
+  // What is due may go on in a chat that was saved.
+  .then(() =>
+    startSchedules().catch((error: unknown) =>
+      showError(error, "Couldn’t read your scheduled tasks")
+    )
+  )
+  .catch(() => undefined)
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
 

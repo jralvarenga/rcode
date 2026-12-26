@@ -4,6 +4,7 @@ mod models;
 mod probe;
 pub(crate) mod sessions;
 pub(crate) mod tasks;
+pub(crate) mod tools;
 mod usage;
 
 use crate::cli::{environment, process};

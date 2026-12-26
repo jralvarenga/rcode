@@ -1,5 +1,6 @@
 //! Codex over its own `app-server` protocol.
 use super::{
+    super::tools::{self, ToolAccess},
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
@@ -53,6 +54,8 @@ pub struct Codex {
     suggest_after_turn: bool,
     /// The request predicting the next message, while it runs.
     sample: Option<u64>,
+    /// rcode's own tools, when it may use them.
+    own_tools: Option<ToolAccess>,
 }
 
 impl Codex {
@@ -78,7 +81,15 @@ impl Codex {
             suggests: false,
             suggest_after_turn: false,
             sample: None,
+            own_tools: None,
         }
+    }
+
+    /// Connects its thread to rcode's own tools. The CLI reads their token from
+    /// its environment.
+    pub fn with_tools(mut self, tools: ToolAccess) -> Self {
+        self.own_tools = Some(tools);
+        self
     }
 
     /// Predicts the next message after each reply that completed, with a
@@ -186,6 +197,14 @@ impl Codex {
                     params["threadId"] = json!(self.thread);
                     params["excludeTurns"] = json!(true);
                 }
+                if let Some(ToolAccess { url, .. }) = &self.own_tools {
+                    let server = format!("mcp_servers.{}", tools::SERVER);
+                    params["config"] = json!({server: {
+                        "url": url,
+                        "bearer_token_env_var": tools::TOKEN_VARIABLE,
+                        "tool_timeout_sec": tools::CALL_TIMEOUT.as_secs(),
+                    }});
+                }
                 out.send(json!({"id": OPEN_THREAD, "method": method, "params": params}));
             }
             OPEN_THREAD if error.is_none() => {
@@ -238,6 +257,7 @@ impl Codex {
             can_always_allow: false,
         };
         let mut risk = None;
+        let mut is_allowed = false;
         let request = match method {
             "item/commandExecution/requestApproval" => {
                 permission.kind = ToolKind::Command;
@@ -302,7 +322,15 @@ impl Codex {
                 let name = string(params, "message")
                     .or_else(|| string(params, "serverName"))
                     .unwrap_or_default();
-                risk = self.guard.tool(&name, &meta["tool_params"]);
+                // What rcode's own tools start is asked about on its own.
+                let own = self.own_tools.as_ref().and_then(|tools| {
+                    let tool = asked_tool(params)?;
+                    tools.allows(self.access, &tool)
+                });
+                is_allowed = own == Some(true);
+                if own.is_none() {
+                    risk = self.guard.tool(&name, &meta["tool_params"]);
+                }
                 permission.subject = with_input(name, &meta["tool_params"]);
                 Request::Tool
             }
@@ -335,6 +363,10 @@ impl Codex {
         };
         self.requests
             .insert(id.clone(), (message["id"].clone(), request));
+        if is_allowed {
+            self.answer(&id, Answer::Allow, out);
+            return;
+        }
         if self.access == Access::Full {
             let Some(risk) = risk else {
                 self.answer(&id, Answer::Allow, out);
@@ -706,6 +738,14 @@ fn options(value: &Value) -> Vec<QuestionOption> {
 fn paths(diffs: &[FileDiff]) -> String {
     let paths: Vec<_> = diffs.iter().map(|diff| diff.path.as_str()).collect();
     paths.join(", ")
+}
+
+/// The server and tool a request is about. It only names the tool in its
+/// message: `Allow the rcode MCP server to run tool "list_chats"?`.
+fn asked_tool(params: &Value) -> Option<String> {
+    let server = params["serverName"].as_str()?;
+    let tool = params["message"].as_str()?.split('"').nth(1)?;
+    Some(format!("{server}__{tool}"))
 }
 
 fn tool(id: String, kind: &str, item: &Value, finished: bool) -> Option<Tool> {

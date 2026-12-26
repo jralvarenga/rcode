@@ -1,0 +1,448 @@
+//! rcode's own tools for the agents it runs, over MCP (FR-OR-6).
+//!
+//! The window owns the chats, so it also owns the tools: it says which there
+//! are, and answers each call. This only carries them to the CLIs, over HTTP on
+//! this computer, and tells which chat is calling. T3 Code gives its agents
+//! theirs the same way.
+use super::sessions::event::Access;
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    io::Read,
+    sync::{
+        Arc, Mutex, OnceLock, PoisonError, RwLock,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
+};
+use tauri::{AppHandle, Emitter, State};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+/// What the CLIs know the server as, and call its tools after.
+pub const SERVER: &str = "rcode";
+/// Where a CLI finds the token of its chat.
+pub const TOKEN_VARIABLE: &str = "RCODE_TOOLS_TOKEN";
+/// Longest a call may take. Making a worktree is the slowest thing one does.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_BODY: u64 = 1024 * 1024;
+/// The versions of MCP this speaks, the latest first.
+const PROTOCOLS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// What a chat's agent needs to reach the tools.
+#[derive(Clone)]
+pub struct ToolAccess {
+    pub url: String,
+    pub token: String,
+    /// Every tool, and whether it changes nothing.
+    tools: Arc<HashMap<String, bool>>,
+}
+
+impl ToolAccess {
+    /// Whether a call can go ahead without asking, or `None` when it isn't one
+    /// of these tools. Whatever an agent starts gets no more access than it
+    /// has, and asks for the rest itself.
+    pub fn allows(&self, access: Access, name: &str) -> Option<bool> {
+        let reads = *self.tools.get(own_name(name)?)?;
+        Some(reads || access != Access::Ask)
+    }
+
+    /// How rcode writes a call of one of these tools, whatever the CLI does.
+    pub fn title(&self, name: &str) -> Option<String> {
+        let name = own_name(name).filter(|name| self.tools.contains_key(*name))?;
+        Some(format!("{SERVER} · {name}"))
+    }
+}
+
+/// Reads the ways CLIs write a server and its tool: `mcp__rcode__list_chats`,
+/// `rcode__list_chats` or `rcode · list_chats`.
+fn own_name(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("mcp__").unwrap_or(name);
+    let rest = rest.strip_prefix(SERVER)?;
+    let tool = rest.trim_start_matches(|ch: char| !ch.is_ascii_alphanumeric());
+    (tool.len() < rest.len()).then_some(tool)
+}
+
+struct Call {
+    chat: String,
+    tool: String,
+    arguments: Value,
+}
+
+type Handler = dyn Fn(Call) -> Result<String, String> + Send + Sync;
+
+/// What the server and the window share.
+#[derive(Default)]
+struct Shared {
+    /// The tools as the window describes them, and how to use them.
+    offer: RwLock<Offer>,
+    /// Which chat each token belongs to. They are never saved.
+    chats: Mutex<HashMap<String, String>>,
+}
+
+#[derive(Default)]
+struct Offer {
+    instructions: String,
+    tools: Vec<Value>,
+}
+
+#[derive(Default)]
+pub struct AgentTools {
+    shared: Arc<Shared>,
+    /// Where the server listens, once the first agent needed it.
+    port: OnceLock<u16>,
+    calls: Arc<Calls>,
+}
+
+/// The calls the window hasn't answered.
+#[derive(Default)]
+struct Calls {
+    next: AtomicU64,
+    waiting: Mutex<HashMap<u64, mpsc::Sender<Result<String, String>>>>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CallEvent {
+    id: u64,
+    chat_id: String,
+    tool: String,
+    arguments: Value,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl AgentTools {
+    /// Lets a chat's agent use the tools. The token it had stops working.
+    pub fn admit(&self, app: &AppHandle, chat: &str) -> Result<ToolAccess, String> {
+        let port = match self.port.get() {
+            Some(port) => *port,
+            None => {
+                let (app, calls) = (app.clone(), Arc::clone(&self.calls));
+                let handler = Arc::new(move |call| calls.ask_window(&app, call));
+                let port = serve(Arc::clone(&self.shared), handler)?;
+                // Two agents can start at once. Either server will do.
+                *self.port.get_or_init(|| port)
+            }
+        };
+        self.shared.admit(port, chat)
+    }
+
+    /// Stops a chat's agent from using the tools.
+    pub fn dismiss(&self, chat: &str) {
+        lock(&self.shared.chats).retain(|_, owner| owner != chat);
+    }
+
+    pub fn dismiss_all(&self) {
+        lock(&self.shared.chats).clear();
+    }
+}
+
+impl Shared {
+    fn admit(&self, port: u16, chat: &str) -> Result<ToolAccess, String> {
+        let mut bytes = [0_u8; 32];
+        getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+        let token: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        let mut chats = lock(&self.chats);
+        chats.retain(|_, owner| owner != chat);
+        chats.insert(token.clone(), chat.to_owned());
+        let offer = self.offer.read().unwrap_or_else(PoisonError::into_inner);
+        let tools = offer
+            .tools
+            .iter()
+            .filter_map(|tool| {
+                let reads = tool["annotations"]["readOnlyHint"] == true;
+                Some((tool["name"].as_str()?.to_owned(), reads))
+            })
+            .collect();
+        Ok(ToolAccess {
+            url: format!("http://127.0.0.1:{port}/mcp"),
+            token,
+            tools: Arc::new(tools),
+        })
+    }
+}
+
+impl Calls {
+    fn ask_window(&self, app: &AppHandle, call: Call) -> Result<String, String> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (answer, answered) = mpsc::channel();
+        lock(&self.waiting).insert(id, answer);
+        let event = CallEvent {
+            id,
+            chat_id: call.chat,
+            tool: call.tool,
+            arguments: call.arguments,
+        };
+        let result = app
+            .emit("agent-tool-call", event)
+            .map_err(|error| error.to_string())
+            .and_then(|()| {
+                answered
+                    .recv_timeout(CALL_TIMEOUT)
+                    .map_err(|_| "rcode took too long to answer.".to_owned())?
+            });
+        lock(&self.waiting).remove(&id);
+        result
+    }
+}
+
+/// Says which tools agents have. The window does it before it starts any.
+#[tauri::command]
+pub fn offer_agent_tools(state: State<'_, AgentTools>, instructions: String, tools: Vec<Value>) {
+    *state
+        .shared
+        .offer
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = Offer {
+        instructions,
+        tools,
+    };
+}
+
+/// Answers a call an agent made, with what it gets to read.
+#[tauri::command]
+pub fn answer_agent_tool(state: State<'_, AgentTools>, id: u64, text: String, is_error: bool) {
+    if let Some(answer) = lock(&state.calls.waiting).remove(&id) {
+        let _ = answer.send(if is_error { Err(text) } else { Ok(text) });
+    }
+}
+
+/// Listens on a free port that only this computer reaches.
+fn serve(shared: Arc<Shared>, handler: Arc<Handler>) -> Result<u16, String> {
+    let server = Server::http("127.0.0.1:0").map_err(|error| error.to_string())?;
+    let port = server
+        .server_addr()
+        .to_ip()
+        .ok_or("The tools have no address.")?
+        .port();
+    thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let (shared, handler) = (Arc::clone(&shared), Arc::clone(&handler));
+            // A call can wait for another agent, and others go on meanwhile.
+            thread::spawn(move || respond(request, &shared, &*handler));
+        }
+    });
+    Ok(port)
+}
+
+fn respond(mut request: Request, shared: &Shared, handler: &Handler) {
+    let (status, body) = match read(&mut request, shared) {
+        Ok((chat, message)) => match reply(&message, &chat, shared, handler) {
+            Some(body) => (200, Some(body)),
+            None => (202, None),
+        },
+        Err(status) => (status, None),
+    };
+    let text = body.map(|body| body.to_string()).unwrap_or_default();
+    let mut response = Response::from_string(text).with_status_code(status);
+    if let Ok(json) = Header::from_bytes("Content-Type", "application/json") {
+        response.add_header(json);
+    }
+    let _ = request.respond(response);
+}
+
+/// The calling chat and its message, or the status that refuses it.
+fn read(request: &mut Request, shared: &Shared) -> Result<(String, Value), u16> {
+    let header = |name: &'static str| {
+        request
+            .headers()
+            .iter()
+            .find(|header| header.field.equiv(name))
+            .map(|header| header.value.as_str().to_owned())
+    };
+    // Only pages send it, and no page has any business here.
+    if header("Origin").is_some() {
+        return Err(403);
+    }
+    let chat = header("Authorization")
+        .and_then(|value| {
+            let token = value.strip_prefix("Bearer ")?.to_owned();
+            lock(&shared.chats).get(&token).cloned()
+        })
+        .ok_or(401_u16)?;
+    if request.url() != "/mcp" {
+        return Err(404);
+    }
+    // There is nothing to stream or to end: every answer comes with its call.
+    if *request.method() != Method::Post {
+        return Err(405);
+    }
+    let mut body = Vec::new();
+    request
+        .as_reader()
+        .take(MAX_BODY + 1)
+        .read_to_end(&mut body)
+        .map_err(|_| 400_u16)?;
+    if body.len() as u64 > MAX_BODY {
+        return Err(413);
+    }
+    let message = serde_json::from_slice(&body).map_err(|_| 400_u16)?;
+    Ok((chat, message))
+}
+
+/// Answers a message of the protocol, or `None` for one that needs no answer.
+fn reply(message: &Value, chat: &str, shared: &Shared, handler: &Handler) -> Option<Value> {
+    let id = message.get("id").filter(|id| !id.is_null())?;
+    let params = &message["params"];
+    let offer = || shared.offer.read().unwrap_or_else(PoisonError::into_inner);
+    let result = match message["method"].as_str()? {
+        "initialize" => {
+            let asked = params["protocolVersion"].as_str().unwrap_or_default();
+            let version = PROTOCOLS
+                .into_iter()
+                .find(|version| *version == asked)
+                .unwrap_or(PROTOCOLS[0]);
+            Ok(json!({
+                "protocolVersion": version,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": SERVER, "version": env!("CARGO_PKG_VERSION")},
+                "instructions": offer().instructions,
+            }))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({"tools": offer().tools})),
+        "tools/call" => {
+            let tool = params["name"].as_str().unwrap_or_default().to_owned();
+            let is_known = offer().tools.iter().any(|known| known["name"] == *tool);
+            if is_known {
+                let answer = handler(Call {
+                    chat: chat.to_owned(),
+                    tool,
+                    arguments: params.get("arguments").cloned().unwrap_or(json!({})),
+                });
+                let is_error = answer.is_err();
+                let text = answer.unwrap_or_else(|error| error);
+                Ok(json!({"content": [{"type": "text", "text": text}], "isError": is_error}))
+            } else {
+                Err((-32602, "rcode has no tool with that name"))
+            }
+        }
+        _ => Err((-32601, "rcode doesn't support this request")),
+    };
+    Some(match result {
+        Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+        Err((code, message)) => {
+            json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+        }
+    })
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// A server with one tool that reads and one that acts, and the calls that
+    /// reach it.
+    pub fn sample(chat: &str) -> (ToolAccess, mpsc::Receiver<(String, String, Value)>) {
+        let shared = Arc::new(Shared::default());
+        *shared.offer.write().unwrap() = Offer {
+            instructions: "Use them.".into(),
+            tools: ["list_chats", "delegate_task"]
+                .map(|name| {
+                    json!({
+                        "name": name,
+                        "description": format!("Test tool {name}. Call it when asked."),
+                        "inputSchema": {"type": "object", "properties": {"task": {"type": "string"}}},
+                        "annotations": {"readOnlyHint": name == "list_chats"},
+                    })
+                })
+                .into(),
+        };
+        let (sender, calls) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        let handler = Arc::new(move |call: Call| {
+            let _ = lock(&sender).send((call.chat, call.tool, call.arguments));
+            Ok("The secret word is marmalade.".to_owned())
+        });
+        let port = serve(Arc::clone(&shared), handler).unwrap();
+        (shared.admit(port, chat).unwrap(), calls)
+    }
+
+    fn post(tools: &ToolAccess, token: &str, body: &Value) -> (u16, Value) {
+        let response = reqwest::blocking::Client::new()
+            .post(&tools.url)
+            .bearer_auth(token)
+            .json(body)
+            .send()
+            .unwrap();
+        let status = response.status().as_u16();
+        (status, response.json().unwrap_or(Value::Null))
+    }
+
+    #[test]
+    fn answers_the_chat_a_token_belongs_to() {
+        let (tools, calls) = sample("chat-1");
+        let start = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26"}});
+        let (status, answer) = post(&tools, &tools.token, &start);
+        assert_eq!(status, 200);
+        assert_eq!(answer["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(answer["result"]["instructions"], "Use them.");
+        let started = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+        assert_eq!(post(&tools, &tools.token, &started).0, 202);
+        let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "delegate_task", "arguments": {"task": "x"}}});
+        let (_, answer) = post(&tools, &tools.token, &call);
+        assert_eq!(answer["result"]["isError"], false);
+        assert_eq!(
+            calls.try_recv().unwrap(),
+            ("chat-1".into(), "delegate_task".into(), json!({"task": "x"}))
+        );
+    }
+
+    #[test]
+    fn refuses_anyone_else() {
+        let (tools, calls) = sample("chat-1");
+        let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "delegate_task", "arguments": {}}});
+        assert_eq!(post(&tools, "0000", &call).0, 401);
+        let client = reqwest::blocking::Client::new();
+        let page = client
+            .post(&tools.url)
+            .bearer_auth(&tools.token)
+            .header("Origin", "http://localhost:3000")
+            .json(&call)
+            .send()
+            .unwrap();
+        assert_eq!(page.status(), 403);
+        let stream = client.get(&tools.url).bearer_auth(&tools.token).send();
+        assert_eq!(stream.unwrap().status(), 405);
+        let unknown = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "rm", "arguments": {}}});
+        assert_eq!(post(&tools, &tools.token, &unknown).1["error"]["code"], -32602);
+        assert!(calls.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_new_agent_ends_the_token_of_the_one_before() {
+        let state = AgentTools::default();
+        let first = state.shared.admit(1, "a").unwrap();
+        let other = state.shared.admit(1, "b").unwrap();
+        let second = state.shared.admit(1, "a").unwrap();
+        let known = |access: &ToolAccess| lock(&state.shared.chats).contains_key(&access.token);
+        assert_eq!([&first, &other, &second].map(known), [false, true, true]);
+        state.dismiss("a");
+        assert_eq!([&other, &second].map(known), [true, false]);
+    }
+
+    #[test]
+    fn only_asks_about_what_acts() {
+        let (tools, _calls) = sample("a");
+        let ask = |name| tools.allows(Access::Ask, name);
+        assert_eq!(ask("mcp__rcode__list_chats"), Some(true));
+        assert_eq!(ask("rcode__list_chats"), Some(true));
+        assert_eq!(ask("rcode · delegate_task"), Some(false));
+        assert_eq!(
+            tools.allows(Access::Edits, "rcode__delegate_task"),
+            Some(true)
+        );
+        for other in ["mcp__rcode__rm", "rcodelist_chats", "mcp__github__list_chats"] {
+            assert_eq!(ask(other), None);
+        }
+    }
+}

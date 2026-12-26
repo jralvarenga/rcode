@@ -1,5 +1,6 @@
 //! Claude Code over its stream-json protocol.
 use super::{
+    super::tools::{self, ToolAccess},
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
@@ -39,11 +40,24 @@ pub struct Claude {
     subagent_texts: u64,
     /// Whether it offers what the person may write next.
     suggests: bool,
+    /// rcode's own tools, when it was started with them.
+    own_tools: Option<ToolAccess>,
 }
 
 /// Asks the CLI to predict the next message after each reply. Only versions
 /// that list the flag know it, and an unknown flag would stop it starting.
 pub const SUGGESTIONS_FLAG: &str = "--prompt-suggestions";
+
+/// Connects the CLI to rcode's own tools. It fills in the token itself, from
+/// the environment. One argument, since the flag takes any number of values.
+pub fn tools_flag(url: &str) -> String {
+    let config = json!({"mcpServers": {tools::SERVER: {
+        "type": "http",
+        "url": url,
+        "headers": {"Authorization": format!("Bearer ${{{}}}", tools::TOKEN_VARIABLE)},
+    }}});
+    format!("--mcp-config={config}")
+}
 
 /// The flags of a new process. Everything else is set over the protocol.
 pub fn arguments(settings: &Settings, resume: Option<&str>) -> Vec<String> {
@@ -103,7 +117,22 @@ impl Claude {
             background: HashMap::new(),
             subagent_texts: 0,
             suggests: false,
+            own_tools: None,
         }
+    }
+
+    /// Says the CLI was started with [`tools_flag`], so `mcp__rcode__` names
+    /// rcode's own tools and not a server of the project's.
+    pub fn with_tools(mut self, tools: ToolAccess) -> Self {
+        self.own_tools = Some(tools);
+        self
+    }
+
+    /// Whether a call of one of rcode's own tools can go ahead, or `None` for
+    /// any other tool.
+    fn own_tool(&self, name: &str) -> Option<bool> {
+        let tools = self.own_tools.as_ref()?;
+        tools.allows(self.settings.access, name.strip_prefix("mcp__")?)
     }
 
     /// Offers a prediction of the next message after each reply. The CLI must
@@ -337,6 +366,10 @@ impl Claude {
     }
 
     fn risk(&self, name: &str, input: &Value) -> Option<Reason> {
+        // What they start is asked about on its own.
+        if self.own_tool(name).is_some() {
+            return None;
+        }
         let path = || {
             input["file_path"]
                 .as_str()
@@ -419,7 +452,7 @@ impl Claude {
         }
         let is_full = self.settings.access == Access::Full;
         let risk = is_full.then(|| self.risk(name, input)).flatten();
-        if is_full && risk.is_none() {
+        if self.own_tool(name).unwrap_or(is_full && risk.is_none()) {
             self.requests.remove(&id);
             out.send(json!({"type": "control_response", "response": {
                 "subtype": "success", "request_id": id,
