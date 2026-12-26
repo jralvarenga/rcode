@@ -1,5 +1,6 @@
 import { Button } from "@repo/ui/components/button"
 import { Spinner } from "@repo/ui/components/spinner"
+import { MonitorSmartphone, ScanLine } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { PairedDevice } from "@/components/settings/remote/paired-device"
@@ -23,8 +24,8 @@ export function PairedDevices({ status }: Props) {
 
   // Or it would come back once that device is removed.
   useEffect(() => {
-    if (isUsed) reset()
-  }, [isUsed, reset])
+    if (isUsed || !isRunning) reset()
+  }, [isRunning, isUsed, reset])
 
   function start() {
     setKnown(devices.map(({ id }) => id))
@@ -32,22 +33,17 @@ export function PairedDevices({ status }: Props) {
   }
 
   return (
-    <section className="flex flex-col gap-4">
-      <header className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h3 className="text-base font-medium">Devices</h3>
-          <p className="text-muted-foreground">
-            Use the T3 Code app on your phone or another computer.
-          </p>
-        </div>
+    <section className="flex flex-col gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-base font-medium">
+          Paired devices{" "}
+          <span className="ml-1.5 font-mono text-xs text-muted-foreground">
+            {devices.length}
+          </span>
+        </h3>
         {isRunning && !pairing && (
-          <Button
-            disabled={pair.isPending}
-            onClick={start}
-            size="sm"
-            variant="outline"
-          >
-            {pair.isPending && <Spinner />}
+          <Button disabled={pair.isPending} onClick={start} size="sm">
+            {pair.isPending ? <Spinner /> : <ScanLine />}
             Pair a device
           </Button>
         )}
@@ -61,16 +57,26 @@ export function PairedDevices({ status }: Props) {
         />
       )}
       {devices.length ? (
-        <ul className="divide-y">
+        <ul className="divide-y rounded-xl border">
           {devices.map((device) => (
             <PairedDevice device={device} key={device.id} />
           ))}
         </ul>
       ) : (
         !pairing && (
-          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-muted-foreground">
-            No devices paired yet.
-          </p>
+          <div className="flex items-center gap-3 rounded-xl border px-4 py-4">
+            <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+              <MonitorSmartphone aria-hidden="true" className="size-5" />
+            </div>
+            <div>
+              <p className="font-medium">No devices paired</p>
+              <p className="text-muted-foreground">
+                {isRunning
+                  ? "Pair T3 Code on your phone or another computer."
+                  : "Turn on remote access to pair a device."}
+              </p>
+            </div>
+          </div>
         )
       )}
     </section>

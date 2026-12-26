@@ -196,8 +196,12 @@ pub async fn remote_ready(
     let hub = hub(&app, &state).await?;
     hub.disconnect_all(|_| true);
     hub.set_ready();
-    if hub.access(|access| access.saved.is_enabled) {
-        start(&hub, &state).await?;
+    // The page still needs its descriptor if listening fails. It can then
+    // answer clients after the user restarts remote access in Settings.
+    if hub.access(|access| access.saved.is_enabled)
+        && let Err(error) = start(&hub, &state).await
+    {
+        eprintln!("rcode couldn't start remote access: {error}");
     }
     Ok(serde_json::json!({
         "environment": hub.descriptor(),
@@ -243,6 +247,7 @@ pub async fn create_remote_pairing(
     app: AppHandle,
     state: State<'_, Remote>,
 ) -> Result<Pairing, String> {
+    let _turn = state.switch.lock().await;
     let hub = hub(&app, &state).await?;
     let port = lock(&state.server)
         .as_ref()

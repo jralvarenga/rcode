@@ -30,23 +30,28 @@ export function PairedDevice({ device }: Props) {
     deviceType === "mobile" || deviceType === "tablet" ? Smartphone : Laptop
   const details = [
     os,
-    canOperate ? undefined : "Only reads",
-    isConnected ? "Connected" : `Last seen ${formatMoment(lastSeenAt)}`,
+    canOperate ? undefined : "Read only",
+    isConnected ? undefined : `Last seen ${formatMoment(lastSeenAt)}`,
   ].filter(Boolean)
 
   return (
-    <li className="flex min-h-16 items-center gap-3 py-3">
-      <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+    <li className="flex min-h-16 items-center gap-3 px-4 py-3">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+        <Icon aria-hidden="true" className="size-4" />
+      </span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{label}</p>
-        <p className="truncate text-muted-foreground">{details.join(" · ")}</p>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          {isConnected && <span className="text-success">Connected</span>}
+          {details.length > 0 && <span>{details.join(" · ")}</span>}
+        </div>
       </div>
       <Button
         aria-label={`Remove ${label}`}
         disabled={remove.isPending}
         onClick={() => setConfirming(true)}
         size="sm"
-        variant="outline"
+        variant="ghost"
       >
         Remove
       </Button>
@@ -55,8 +60,8 @@ export function PairedDevice({ device }: Props) {
           <AlertDialogHeader className="min-w-0">
             <AlertDialogTitle>Remove this device?</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
-              {label} is disconnected now, and needs a new code to come back.
-              What it started goes on.
+              {label} will need a new pairing code to reconnect. Any agents it
+              started will keep running.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

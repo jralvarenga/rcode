@@ -23,15 +23,13 @@ export function RemotePage() {
         Remote access isn’t available right now.
       </LoadFailed>
     ) : (
-      <Skeleton className="h-16 max-w-xl rounded-xl" />
+      <Skeleton className="h-56 max-w-2xl rounded-xl" />
     )
   }
   return (
-    <div className="flex max-w-xl flex-col gap-8">
+    <div className="@container flex max-w-2xl flex-col gap-7">
       <RemoteToggle status={status} />
-      {(status.isEnabled || status.devices.length > 0) && (
-        <PairedDevices status={status} />
-      )}
+      <PairedDevices status={status} />
     </div>
   )
 }
