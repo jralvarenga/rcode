@@ -1,12 +1,8 @@
-import {
-  GitBranch,
-  GitBranchPlus,
-  GitPullRequest,
-  GitPullRequestDraft,
-} from "lucide-react"
+import { GitBranch, GitBranchPlus } from "lucide-react"
 
 import { useState } from "react"
 
+import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import {
   type MenuGroup,
   type MenuItem,
@@ -142,16 +138,18 @@ export function CheckoutList({
       {
         label: "Open pull requests",
         items: open.map((pullRequest) => {
-          const { number, title, headRefName, isDraft } = pullRequest
+          const { number, title, headRefName, isDraft, mergeable } = pullRequest
           // A fork's branch can be called like one that is here.
           const isHere = !pullRequest.isCrossRepository
           const choose = () => onPullRequest(pullRequest)
           return {
             id: `#${number}`,
-            icon: isDraft ? (
-              <GitPullRequestDraft className="text-muted-foreground" />
-            ) : (
-              <GitPullRequest className="text-success" />
+            icon: (
+              <PullRequestIcon
+                className="size-4"
+                mergeable={mergeable}
+                state={isDraft ? "draft" : "open"}
+              />
             ),
             label: `#${number} ${title}`,
             detail: headRefName,

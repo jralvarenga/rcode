@@ -40,6 +40,7 @@ function pr(
     headRef: `branch-${number}`,
     isFork: false,
     reviewDecision: null,
+    mergeable: null,
     checks: null,
     ...changes,
   }

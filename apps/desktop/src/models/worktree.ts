@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { mergeableSchema } from "@/models/pull-request"
+
 /** A checkout of a project's repository, as git lists it. */
 export const worktreeSchema = z.object({
   /** The root of the checkout, which is what git removes. */
@@ -50,6 +52,7 @@ export const openPullRequestSchema = z.object({
   isDraft: z.boolean(),
   /** Whether its branch is in a fork. */
   isCrossRepository: z.boolean(),
+  mergeable: mergeableSchema,
 })
 
 export type OpenPullRequest = z.infer<typeof openPullRequestSchema>

@@ -16,9 +16,11 @@ import { MergeButton } from "@/components/pull-requests/merge-button"
 import { PullRequestFiles } from "@/components/pull-requests/pull-request-files"
 import { PullRequestMenu } from "@/components/pull-requests/pull-request-menu"
 import { PullRequestOverview } from "@/components/pull-requests/pull-request-overview"
+import { ResolveConflictsButton } from "@/components/pull-requests/resolve-conflicts-button"
 import { ReviewButton } from "@/components/pull-requests/review-button"
 import { useGithubAccount } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { openLink } from "@/lib/external"
+import { hasConflicts } from "@/lib/pull-requests/conflicts"
 import type { PullRequestTab } from "@/lib/pull-requests/links"
 import { preloadDiff } from "@/lib/pull-requests/preload"
 import {
@@ -106,11 +108,6 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
   return (
     <Loaded
       detail={detail.data}
-      hasFailingChecks={
-        detail.data
-          ? detail.data.checks.some(({ status }) => status === "failed")
-          : summary?.checks === "failing"
-      }
       key={JSON.stringify([url, account])}
       onOpen={onOpen}
       onTab={onTab}
@@ -124,17 +121,9 @@ interface LoadedProps extends Omit<Props, "url"> {
   pr: PullRequestPreview
   /** Everything about it, once it's read. */
   detail: PullRequestDetail | undefined
-  hasFailingChecks: boolean
 }
 
-function Loaded({
-  pr,
-  detail,
-  hasFailingChecks,
-  tab,
-  onTab,
-  onOpen,
-}: LoadedProps) {
+function Loaded({ pr, detail, tab, onTab, onOpen }: LoadedProps) {
   const threads = [...threadsByFile(detail?.threads ?? []).values()].flat()
   const isFiles = tab === "files"
   const lineComments = threads.reduce(
@@ -193,7 +182,11 @@ function Loaded({
           ) : null}
           {detail ? (
             <>
-              <MergeButton key={`merge ${pr.url}`} pr={detail} />
+              {hasConflicts(detail) ? (
+                <ResolveConflictsButton pr={detail} />
+              ) : (
+                <MergeButton key={`merge ${pr.url}`} pr={detail} />
+              )}
               <ReviewButton key={pr.url} pr={detail} />
               <PullRequestMenu key={`menu ${pr.url}`} pr={detail} />
             </>
@@ -215,7 +208,6 @@ function Loaded({
       >
         <PullRequestOverview
           detail={detail}
-          hasFailingChecks={hasFailingChecks}
           onOpen={onOpen}
           onOpenFiles={() => onTab("files")}
           pr={pr}

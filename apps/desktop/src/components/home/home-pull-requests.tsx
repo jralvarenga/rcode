@@ -10,7 +10,10 @@ import {
 } from "@/components/home/home-motion"
 import { HomeEmpty, HomeSection } from "@/components/home/home-section"
 import { LoadFailed } from "@/components/load-failed"
-import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import {
+  ConflictsBadge,
+  PullRequestIcon,
+} from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useGithubActivity } from "@/hooks/home/use-github-activity"
 import { keepShape, readShape } from "@/lib/home/placeholder"
@@ -79,10 +82,19 @@ export function HomePullRequests() {
                 title={pullRequest.url}
               >
                 <span className="flex size-4 shrink-0 items-center justify-center">
-                  <PullRequestIcon state={pullRequest.state} />
+                  <PullRequestIcon
+                    mergeable={pullRequest.mergeable}
+                    state={pullRequest.state}
+                  />
                 </span>
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {pullRequest.title}
+                </span>
+                <span className="flex shrink-0 empty:hidden">
+                  <ConflictsBadge
+                    mergeable={pullRequest.mergeable}
+                    state={pullRequest.state}
+                  />
                 </span>
                 <span className="hidden max-w-[40%] truncate font-mono text-xs text-muted-foreground @[560px]:block">
                   {pullRequest.repository}#{pullRequest.number}

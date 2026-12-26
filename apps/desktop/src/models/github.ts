@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { mergeableSchema } from "@/models/pull-request"
+
 export const contributionDaySchema = z.object({
   /** `YYYY-MM-DD`, in the account's time zone. */
   date: z.string(),
@@ -14,6 +16,7 @@ export const authoredPullRequestSchema = z.object({
   url: z.string(),
   state: z.enum(["open", "draft", "merged", "closed"]),
   repository: z.string(),
+  mergeable: mergeableSchema,
   createdAt: z.coerce.date(),
 })
 

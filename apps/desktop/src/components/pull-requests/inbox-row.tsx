@@ -12,7 +12,10 @@ import {
 import type { ReactNode } from "react"
 
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
-import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import {
+  ConflictsBadge,
+  PullRequestIcon,
+} from "@/components/sidebar/pull-request-icon"
 import { WorkingRing } from "@/components/working-ring"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { usePreloadOnPoint } from "@/hooks/pull-requests/use-preload"
@@ -85,12 +88,15 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
             {pr.title}
           </span>
           {/* The number always shows, however long the rest is. */}
-          <span className="flex gap-1 text-sm text-muted-foreground">
+          <span className="flex items-center gap-1 text-sm text-muted-foreground">
             <span className="truncate">
               {pr.author ? `${pr.author.login} · ` : ""}
               {pr.repository}
             </span>
             <span className="shrink-0">#{pr.number}</span>
+            <span className="flex shrink-0 pl-1 empty:hidden">
+              <ConflictsBadge mergeable={pr.mergeable} state={pr.state} />
+            </span>
           </span>
         </Link>
       </TableCell>
@@ -122,7 +128,11 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
       </TableCell>
       <TableCell className="px-1">
         <Centered>
-          <PullRequestIcon className="size-4" state={pr.state} />
+          <PullRequestIcon
+            className="size-4"
+            mergeable={pr.mergeable}
+            state={pr.state}
+          />
         </Centered>
       </TableCell>
       <TableCell className="hidden text-right tabular-nums @[560px]:table-cell">

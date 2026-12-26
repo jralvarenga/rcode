@@ -1031,7 +1031,10 @@ function useTabView(
     return {
       title: pullRequest.title,
       icon: pullRequest.state ? (
-        <PullRequestIcon state={pullRequest.state} />
+        <PullRequestIcon
+          mergeable={pullRequest.mergeable}
+          state={pullRequest.state}
+        />
       ) : (
         <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0" />
       ),
@@ -1074,7 +1077,9 @@ function TabIcon({ chat }: { chat: ListedChat | undefined }) {
 /** For a pull request's tab: its title and state, or its number until read. */
 function usePullRequestTab(
   id: string
-): { title: string; state?: PullRequestState } | undefined {
+):
+  | { title: string; state?: PullRequestState; mergeable?: string | null }
+  | undefined {
   const account = useGithubAccountKey()
   const isPullRequest = isPullRequestTab(id)
   const { data } = useQuery({

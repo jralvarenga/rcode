@@ -15,7 +15,10 @@ import { useQuery } from "@tanstack/react-query"
 import { GitPullRequest } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import {
+  ConflictsBadge,
+  PullRequestIcon,
+} from "@/components/sidebar/pull-request-icon"
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { closeLinkDialog, useLinkDialog } from "@/lib/chat/link-dialog"
 import { linkPullRequest } from "@/lib/chat/organize"
@@ -129,11 +132,17 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
       <div className="flex min-h-11 flex-col justify-center text-sm">
         {found ? (
           <div className="flex animate-appear items-center gap-3 motion-reduce:animate-none">
-            <PullRequestIcon state={found.state} />
+            <PullRequestIcon mergeable={found.mergeable} state={found.state} />
             <div className="min-w-0">
               <p className="truncate font-medium">{found.title}</p>
               <p className="truncate font-mono text-xs text-muted-foreground">
                 {readPullRequestUrl(found.url)?.repository} #{found.number}
+              </p>
+              <p className="mt-1 flex empty:hidden">
+                <ConflictsBadge
+                  mergeable={found.mergeable}
+                  state={found.state}
+                />
               </p>
             </div>
           </div>

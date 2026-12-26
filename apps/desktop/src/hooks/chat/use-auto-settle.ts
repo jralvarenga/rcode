@@ -4,21 +4,16 @@ import { useEffect } from "react"
 
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { isWritten } from "@/lib/chat/drafts"
-import { listOpenChat } from "@/lib/chat/list"
+import { findPullRequests } from "@/lib/chat/find-pull-requests"
+import { listChats } from "@/lib/chat/list"
 import { putAwayChats } from "@/lib/chat/organize"
 import { usePreferences } from "@/lib/chat/preferences"
-import { isSamePullRequest, shownLinks } from "@/lib/chat/pull-request-links"
-import {
-  isPullRequestKey,
-  type PullRequest,
-  pullRequestOptions,
-} from "@/lib/chat/pull-requests"
+import { isPullRequestKey } from "@/lib/chat/pull-requests"
 import {
   canSettle,
   hasSamePullRequests,
   isMerged,
   isQuiet,
-  readAgainAfter,
   type SettleSettings,
 } from "@/lib/chat/settling"
 import { useChatStore } from "@/lib/chat/store"
@@ -113,35 +108,8 @@ async function settleDone(
 }
 
 function findSettleable(): ListedChat[] {
-  const { chats, saved, drafts } = useChatStore.getState()
-  const opened = Object.values(chats).map(listOpenChat)
-  const others = Object.values(saved).filter(({ id }) => !chats[id])
-  return [...opened, ...others].filter((chat) =>
+  const { drafts } = useChatStore.getState()
+  return listChats().filter((chat) =>
     canSettle(chat, isWritten(drafts[chat.id]))
   )
-}
-
-/** The pull requests linked to a chat and its branch's, all of them or none. */
-async function findPullRequests(
-  chat: ListedChat,
-  account: string,
-  freshFor?: number
-): Promise<PullRequest[]> {
-  const { folder, branch, pullRequests = [] } = chat
-  const read = (from: string | undefined, wanted: string) => {
-    const options = pullRequestOptions(from, wanted, account)
-    return queryClient.fetchQuery({
-      ...options,
-      staleTime: ({ state }) => readAgainAfter(state.data, !from, freshFor),
-    })
-  }
-  const [ofBranch, ...linked] = await Promise.all([
-    folder && branch ? read(folder, branch) : null,
-    ...shownLinks(chat).map((url) => read(undefined, url)),
-  ])
-  if (linked.includes(null)) return []
-  const isKnown =
-    ofBranch &&
-    pullRequests.some(({ url }) => isSamePullRequest(url, ofBranch.url))
-  return [...linked, isKnown ? null : ofBranch].flatMap((found) => found ?? [])
 }

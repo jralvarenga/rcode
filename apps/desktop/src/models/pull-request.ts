@@ -7,6 +7,12 @@ export const pullRequestStateSchema = z.enum([
   "closed",
 ])
 
+/**
+ * Whether it merges without conflicts: `mergeable`, `conflicting`, or
+ * `unknown` while GitHub works it out. Lists kept before it was read have none.
+ */
+export const mergeableSchema = z.string().toLowerCase().nullable().default(null)
+
 export const personSchema = z.object({
   login: z.string(),
   avatarUrl: z.string().nullable(),
@@ -42,6 +48,7 @@ export const pullRequestSummarySchema = z.object({
   headSha: z.string(),
   isFork: z.boolean(),
   reviewDecision: z.string().nullable(),
+  mergeable: mergeableSchema,
   checks: z.enum(["passing", "failing", "pending"]).nullable(),
 })
 
@@ -113,7 +120,7 @@ export const pullRequestDetailSchema = z.object({
   headRef: z.string(),
   headSha: z.string(),
   reviewDecision: z.string().nullable(),
-  mergeable: z.string().nullable(),
+  mergeable: mergeableSchema,
   merging: z.object({
     /** GitHub's merge state: `clean`, `unstable`, `blocked`, `dirty`… */
     status: z.string(),
