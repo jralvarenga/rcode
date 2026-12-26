@@ -1,5 +1,5 @@
 import { errorMessage } from "@/lib/errors"
-import { rpcMessageSchema } from "@/models/remote-protocol"
+import { type RequestId, rpcMessageSchema } from "@/models/remote-protocol"
 
 /** An answer the app expects and knows how to show, by its `_tag`. */
 export class RpcFailure extends Error {
@@ -52,9 +52,9 @@ export function createPeer(
   { call, open }: RpcHandlers,
   send: (message: Record<string, unknown>) => void
 ): Peer {
-  const streams = new Map<string, Open>()
+  const streams = new Map<RequestId, Open>()
 
-  const fail = (requestId: string, error: unknown): void => {
+  const fail = (requestId: RequestId, error: unknown): void => {
     const cause =
       error instanceof RpcFailure
         ? { _tag: "Fail", error: error.error }
@@ -66,12 +66,12 @@ export function createPeer(
     })
   }
 
-  const end = (requestId: string): void => {
+  const end = (requestId: RequestId): void => {
     streams.get(requestId)?.close?.()
     streams.delete(requestId)
   }
 
-  const pump = (requestId: string): void => {
+  const pump = (requestId: RequestId): void => {
     const stream = streams.get(requestId)
     if (!stream || stream.isWaiting) return
     try {
@@ -85,7 +85,7 @@ export function createPeer(
     }
   }
 
-  const request = (requestId: string, method: string, payload: unknown) => {
+  const request = (requestId: RequestId, method: string, payload: unknown) => {
     try {
       const stream = open(method, payload)
       if (stream) {

@@ -16,6 +16,19 @@ function connect(handlers: Partial<RpcHandlers>) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+test("sends ids back as they came, which apps match by type", async () => {
+  const { sent, say } = connect({
+    open: (method) => (method === "stream" ? { pull: () => ["a"] } : undefined),
+  })
+  say({ _tag: "Request", id: 0, tag: "stream", payload: {} })
+  say({ _tag: "Request", id: "1", tag: "call", payload: {} })
+  await settle()
+  expect(sent.map(({ requestId }) => requestId)).toEqual([0, "1"])
+
+  say({ _tag: "Ack", requestId: 0 })
+  expect(sent.at(-1)).toEqual({ _tag: "Chunk", requestId: 0, values: ["a"] })
+})
+
 test("answers a call with what it returned", async () => {
   const { sent, say } = connect({
     call: async (method, payload) => ({ method, payload }),

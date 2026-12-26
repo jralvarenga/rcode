@@ -13,6 +13,8 @@ export const remoteEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("changed") }),
 ])
 
+export type RemoteEvent = z.infer<typeof remoteEventSchema>
+
 /** What the server already told a device before it connected. */
 export const remoteHostSchema = z.object({
   environment: z.record(z.string(), z.unknown()),

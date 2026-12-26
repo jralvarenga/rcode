@@ -9,7 +9,11 @@ import { refreshProviders } from "@/lib/remote/config"
 import { createHandlers } from "@/lib/remote/methods"
 import { createPeer, type Peer } from "@/lib/remote/rpc"
 import { readHeads, setHost } from "@/lib/remote/world"
-import { remoteEventSchema, remoteHostSchema } from "@/models/remote"
+import {
+  type RemoteEvent,
+  remoteEventSchema,
+  remoteHostSchema,
+} from "@/models/remote"
 
 /** Long enough to send a burst of changes as one, too short to notice. */
 const TOUCH_EVERY_MS = 120
@@ -100,28 +104,34 @@ function connect(id: number, canOperate: boolean): void {
   }
 }
 
+function handle(event: RemoteEvent): void {
+  if (event.type === "opened") connect(event.id, event.canOperate)
+  else if (event.type === "message") {
+    connections.get(event.id)?.peer.receive(event.text)
+  } else if (event.type === "closed") {
+    connections.get(event.id)?.close()
+    connections.delete(event.id)
+  }
+}
+
 /** Lets T3 Code's apps on other devices use rcode, when it's turned on. */
 export async function startRemote(): Promise<void> {
   if (!isTauri()) return
+  // An app can connect before the desktop said who this is, and waits for it.
+  let early: RemoteEvent[] | undefined = []
   const { ready } = onDesktopEvent(
     "remote-event",
     remoteEventSchema,
-    (event) => {
-      if (event.type === "opened") connect(event.id, event.canOperate)
-      else if (event.type === "message") {
-        connections.get(event.id)?.peer.receive(event.text)
-      } else if (event.type === "closed") {
-        connections.get(event.id)?.close()
-        connections.delete(event.id)
-      }
-    }
+    (event) => (early ? void early.push(event) : handle(event))
   )
   useChatStore.subscribe(touchSoon)
   useProjectStore.subscribe(touchSoon)
   try {
     await ready
     setHost(await callDesktop("remote_ready", {}, remoteHostSchema))
-    touchSoon()
+    const waiting = early
+    early = undefined
+    waiting.forEach(handle)
   } catch (error) {
     showError(error, "Remote access couldn’t start")
   }

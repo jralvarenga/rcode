@@ -28,6 +28,25 @@ const worktree = {
 const frames = new Map<number, Row[]>()
 let onRemoteEvent: ((payload: unknown) => void) | undefined
 
+const EARLY = 1000
+let early: ReturnType<typeof connect> | undefined
+const HOST = {
+  environment: {
+    environmentId: "env",
+    label: "This Mac",
+    platform: { os: "darwin", arch: "arm64" },
+    serverVersion: "0.1.18",
+    capabilities: { repositoryIdentity: false },
+  },
+  auth: {
+    policy: "remote-reachable",
+    bootstrapMethods: ["one-time-token"],
+    sessionMethods: ["bearer-access-token"],
+    sessionCookieName: "t3_session",
+  },
+  home: HOME,
+}
+
 const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   "plugin:event|listen": ({ event, handler }) => {
     if (event === "remote-event") {
@@ -38,22 +57,11 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   load_history: () => ({ chats: [], drafts: [], projects: [] }),
   chat_heads: () => [],
-  remote_ready: () => ({
-    environment: {
-      environmentId: "env",
-      label: "This Mac",
-      platform: { os: "darwin", arch: "arm64" },
-      serverVersion: "0.1.18",
-      capabilities: { repositoryIdentity: false },
-    },
-    auth: {
-      policy: "remote-reachable",
-      bootstrapMethods: ["one-time-token"],
-      sessionMethods: ["bearer-access-token"],
-      sessionCookieName: "t3_session",
-    },
-    home: HOME,
-  }),
+  remote_ready: () => {
+    // As a phone does that was waiting for rcode to open.
+    early = connect(EARLY)
+    return HOST
+  },
   remote_send: ({ connection, frames: batch }) => {
     const id = connection as number
     const sent = (batch as string[]).map((text) => JSON.parse(text) as Row)
@@ -158,11 +166,16 @@ function connect(id: number, canOperate = true) {
       let seen = 0
       return async (): Promise<Row[]> => {
         await settle(TOLD)
-        const all = answersTo(requestId)
-        const chunks = all.slice(seen)
-        seen = all.length
-        if (chunks.length) say({ _tag: "Ack", requestId })
-        return chunks.flatMap(({ values }) => (values as Row[]) ?? [])
+        const news: Row[] = []
+        // What waited for the last to be confirmed comes right after it.
+        for (;;) {
+          const chunks = answersTo(requestId).slice(seen)
+          if (!chunks.length) return news
+          seen += chunks.length
+          news.push(...chunks.flatMap(({ values }) => (values as Row[]) ?? []))
+          say({ _tag: "Ack", requestId })
+          await settle(5)
+        }
       }
     },
   }
@@ -256,6 +269,13 @@ beforeEach(() => {
     ],
   })
   usePreferences.setState({ followUps: "queue" })
+})
+
+test("answers an app that connected while rcode was opening", async () => {
+  expect(await early?.ask("server.getConfig")).toMatchObject({
+    _tag: "Success",
+    value: { homeDirectory: HOME },
+  })
 })
 
 test("lists projects and chats, and says when they change", async () => {

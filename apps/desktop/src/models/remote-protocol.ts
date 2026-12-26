@@ -5,7 +5,10 @@ import { z } from "zod"
  * checked, so a newer app that sends more still works.
  */
 
-const requestId = z.union([z.string(), z.number()]).transform(String)
+/** Apps only know their own by its type too, so it's sent back as it came. */
+const requestId = z.union([z.string(), z.number()])
+
+export type RequestId = z.infer<typeof requestId>
 
 export const rpcMessageSchema = z.discriminatedUnion("_tag", [
   z.object({
