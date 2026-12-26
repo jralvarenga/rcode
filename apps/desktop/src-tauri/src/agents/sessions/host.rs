@@ -201,6 +201,7 @@ impl Host {
             .as_ref()
             .is_some_and(|running| running.adapter.needs_restart(&turn.settings))
         {
+            self.report_lost();
             self.close();
         }
         if self.running.is_none()
@@ -387,7 +388,20 @@ impl Host {
         }
     }
 
+    /// Says that the subagents still at work go with their CLI, or they would
+    /// look like they work forever.
+    fn report_lost(&mut self) {
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|running| running.adapter.has_subagents_working())
+        {
+            self.push(Event::Closed);
+        }
+    }
+
     fn exited(&mut self) {
+        self.report_lost();
         let Some(running) = self.running.take() else {
             return;
         };
@@ -548,6 +562,20 @@ mod tests {
         assert_eq!(all.last(), Some(&ended("resumed s1")));
         // It failed before it said anything, so it isn't resumed once more.
         assert!(all.contains(&Event::Forgotten));
+    }
+
+    #[test]
+    fn a_crash_after_the_reply_says_its_subagents_are_gone() {
+        let (session, events) = session(
+            r#"read a; read b
+            echo '{"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"t","name":"Agent","input":{"description":"Look","prompt":"Look","run_in_background":true}}]}}'
+            echo '{"type":"result","is_error":false}'; sleep 0.2; exit 1"#,
+        );
+        session.send(turn()).unwrap();
+        let mut all = until_end(&events);
+        while !all.contains(&Event::Closed) {
+            all.extend(events.recv_timeout(Duration::from_secs(10)).unwrap());
+        }
     }
 
     #[test]

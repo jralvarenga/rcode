@@ -110,6 +110,8 @@ export const sessionEventSchema = z.discriminatedUnion("type", [
     outcome: z.enum(["completed", "interrupted", "failed"]),
     message: z.string().nullable(),
   }),
+  /** The CLI is gone, with the subagents that went on after its reply. */
+  z.object({ type: z.literal("closed") }),
   /** What the person may write next. Empty takes back the one before. */
   z.object({ type: z.literal("suggestion"), text: z.string() }),
 ])

@@ -368,7 +368,11 @@ fn update_tray(app: &AppHandle, work: Work) {
     let _ = tray.stop.set_enabled(agents > 0);
     let _ = tray.icon.set_tooltip(Some(work.describe()));
     // An empty one, since macOS keeps the last title when it's taken away.
-    let title = (agents > 0).then(|| agents.to_string()).unwrap_or_default();
+    let title = if agents > 0 {
+        agents.to_string()
+    } else {
+        String::new()
+    };
     let _ = tray.icon.set_title(Some(title));
     let _ = tray.icon.set_visible(true);
 }

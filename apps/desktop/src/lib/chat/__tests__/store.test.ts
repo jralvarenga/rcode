@@ -90,6 +90,7 @@ const {
   newAgentNote,
   videoNote,
 } = await import("@/lib/chat/store")
+const { countWork } = await import("@/lib/background/work")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
 const { markChatRead, putAwayChats, settleChats } = await import(
@@ -830,4 +831,41 @@ test("stopping for good ends its commands and leaves what waits unsent", async (
   expect(sent()).toEqual(["first"])
   expect(getChat()?.turns.at(-1)?.status).toBe("interrupted")
   expect(getChat()?.queue.map(({ id }) => id)).toEqual(["later"])
+})
+
+test("a background subagent and its question go with their agent", async () => {
+  const goOn = async () => {
+    sendPrompt(chat, undefined, prompt("first"))
+    await settle()
+    await report(
+      {
+        type: "tool",
+        tool: {
+          id: "s",
+          kind: "agent",
+          subject: "Look around",
+          status: "running",
+          output: null,
+          parentId: null,
+          diffs: [],
+        },
+      },
+      end("completed"),
+      { type: "question", id: "q", questions: [] }
+    )
+    expect(getChat()?.requests).toHaveLength(1)
+    expect(getChat()?.turns.at(-1)?.parts).toHaveLength(1)
+    expect(countWork(useChatStore.getState().chats).waiting).toBe(1)
+  }
+  const nothing = { working: 0, waiting: 0 }
+
+  await goOn()
+  await report({ type: "closed" })
+  expect(countWork(useChatStore.getState().chats)).toEqual(nothing)
+
+  chat = crypto.randomUUID()
+  useChatStore.setState({ chats: {} })
+  await goOn()
+  endSession(chat, true)
+  expect(countWork(useChatStore.getState().chats)).toEqual(nothing)
 })

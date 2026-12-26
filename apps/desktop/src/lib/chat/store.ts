@@ -12,12 +12,7 @@ import {
 } from "@/lib/agents/session"
 import { copyAttachment, discardAttachment } from "@/lib/chat/attachments"
 import { listEdits } from "@/lib/chat/changes"
-import {
-  applyEvents,
-  endTurn,
-  settleSubagents,
-  startTurn,
-} from "@/lib/chat/events"
+import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import {
   findOpenedPullRequest,
@@ -381,6 +376,7 @@ function connect(
     () => undefined
   )
   connections.set(chatId, connection)
+  if (current) update(chatId, (chat) => loseAgent(chat, Date.now()))
   return connection
 }
 
@@ -885,7 +881,7 @@ export function endSession(chatId: string, endsCommands = false): void {
   }
   const now = Date.now()
   update(chatId, (chat) =>
-    settleSubagents(endTurn(chat, "interrupted", undefined, now), now)
+    loseAgent(endTurn(chat, "interrupted", undefined, now), now)
   )
 }
 
