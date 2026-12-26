@@ -16,6 +16,7 @@ import { startSchedules } from "@/lib/orchestration/schedules"
 import { startAgentTools } from "@/lib/orchestration/server"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
+import { startRemote } from "@/lib/remote/server"
 import { restoreTerminals } from "@/lib/terminal/store"
 import { router } from "@/router"
 
@@ -40,6 +41,8 @@ startHistory()
     )
   )
   .catch(() => undefined)
+// It lists the chats once they come back.
+void startRemote()
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
 

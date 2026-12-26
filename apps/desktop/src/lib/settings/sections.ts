@@ -11,6 +11,7 @@ import {
   Palette,
   Plug,
   Settings2,
+  Smartphone,
   Sparkles,
 } from "lucide-react"
 
@@ -22,6 +23,7 @@ export const settingsSectionIds = [
   "worktrees",
   "archived",
   "storage",
+  "remote",
   "providers",
   "models",
   "schedules",
@@ -105,6 +107,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: HardDrive,
         keywords:
           "disk space full free clear cache caches compact delete attachments folders size",
+      },
+      {
+        id: "remote",
+        title: "Remote access",
+        description:
+          "Follow your chats, answer agents and start new ones from the T3 Code app on your phone or another computer.",
+        icon: Smartphone,
+        keywords:
+          "remote mobile phone ios iphone ipad android t3 t3code tailscale network lan wifi pair pairing qr code device devices",
       },
     ],
   },

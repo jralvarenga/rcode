@@ -5,6 +5,8 @@ import { callDesktop } from "@/lib/desktop"
 import { queryClient } from "@/lib/query-client"
 import { DEFAULT_LOCATION } from "@/lib/worktrees/location"
 import {
+  type CleanedWorktree,
+  cleanedWorktreeSchema,
   type OpenPullRequest,
   openPullRequestSchema,
   type Worktree,
@@ -114,14 +116,49 @@ export async function removeWorktree(
   await callDesktop("remove_worktree", args, z.null()).finally(refreshWorktrees)
 }
 
-/** Brings back a chat's worktree, if its folder was removed. */
+/** The worktrees being deleted, so no agent starts in one that is going. */
+const cleaning = new Map<string, Promise<unknown>>()
+
+/**
+ * Deletes the worktree of settled chats, only if rcode made it and nothing is
+ * lost with it. `branches` are the ones its chats would come back on.
+ */
+export async function cleanWorktree(
+  folder: string,
+  worktree: string,
+  { branches, force }: { branches: string[]; force: boolean }
+): Promise<CleanedWorktree> {
+  const { worktreesFolder } = usePreferences.getState()
+  // Those made before another place was chosen are still in the default one.
+  const locations = [DEFAULT_LOCATION, worktreesFolder ?? DEFAULT_LOCATION]
+  const cleaned = callDesktop(
+    "clean_worktree",
+    { folder, worktree, branches, locations, force },
+    cleanedWorktreeSchema
+  )
+  cleaning.set(worktree, cleaned)
+  try {
+    return await cleaned
+  } finally {
+    if (cleaning.get(worktree) === cleaned) cleaning.delete(worktree)
+    refreshWorktrees()
+  }
+}
+
+/**
+ * Brings back a chat's worktree, if its folder was removed. Returns whether it
+ * had to, since a new one isn't set up.
+ */
 export async function restoreWorktree(
   folder: string,
   worktree: string,
   branch: string | undefined
-): Promise<void> {
+): Promise<boolean> {
+  await cleaning.get(worktree)?.catch(() => undefined)
   const args = { folder, worktree, branch: branch ?? null }
-  await callDesktop("restore_worktree", args, z.unknown())
+  const isRestored = await callDesktop("restore_worktree", args, z.boolean())
+  if (isRestored) refreshWorktrees()
+  return isRestored
 }
 
 /** Reads the lists again. Every folder of a repository shares them. */

@@ -6,11 +6,13 @@ import {
   SidebarGroupContent,
   SidebarMenu,
 } from "@repo/ui/components/sidebar"
+import { useMatch, useParams } from "@tanstack/react-router"
 import {
   BookOpen,
   Folders,
   GitPullRequest,
   House,
+  Smartphone,
   SquareTerminal,
 } from "lucide-react"
 
@@ -26,7 +28,8 @@ import { SettledSection } from "@/components/sidebar/settled-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatStore } from "@/lib/chat/store"
-import { DOCS_TAB } from "@/lib/chat/tabs"
+import { DEVICES_TAB, DOCS_TAB } from "@/lib/chat/tabs"
+import { useWorkspacePanel } from "@/lib/chat/workspace-panel"
 import { routes } from "@/lib/routes"
 
 const primaryNav = [
@@ -66,7 +69,19 @@ export function AppSidebar() {
   const { active, archived } = useChatList()
   // Showing the lists once they are read keeps old rows from animating in.
   const isListed = useChatStore((state) => state.isListed)
-  const { linkClick, keep } = useTabActions()
+  const { linkClick, keep, goTo } = useTabActions()
+  const chatRoute = useMatch({ from: "/_chat", shouldThrow: false })
+  const { chatId } = useParams({ strict: false })
+  const draftId = useChatStore((state) => state.draftId)
+  const exists = useChatStore(
+    ({ chats, drafts }) =>
+      !chatId || Object.hasOwn(chats, chatId) || Object.hasOwn(drafts, chatId)
+  )
+  const scope = chatRoute && exists ? (chatId ?? draftId) : undefined
+  const devicesOpen = useWorkspacePanel(
+    ({ selection }) =>
+      !!scope && selection?.scope === scope && selection.view === "devices"
+  )
 
   return (
     <Sidebar className="group-data-[side=left]:border-r-0 [&>[data-slot=sidebar-inner]]:bg-transparent">
@@ -90,6 +105,30 @@ export function AppSidebar() {
                   />
                 )
               )}
+              <NavItem
+                link={{ to: routes.devices.path }}
+                label={routes.devices.title}
+                icon={Smartphone}
+                iconClassName="text-nav-projects"
+                active={devicesOpen}
+                onClick={(event) => {
+                  linkClick(DEVICES_TAB)(event)
+                  if (
+                    scope &&
+                    !event.defaultPrevented &&
+                    event.button === 0 &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  ) {
+                    event.preventDefault()
+                    useWorkspacePanel.getState().select(scope, "devices")
+                  }
+                }}
+                onDoubleClick={() => {
+                  keep(DEVICES_TAB)
+                  if (scope) void goTo(DEVICES_TAB)
+                }}
+              />
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

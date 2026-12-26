@@ -13,6 +13,7 @@ import { useChatStore } from "@/lib/chat/store"
 import { parseTab, subagentTab } from "@/lib/chat/subagents"
 import {
   closeTabs,
+  DEVICES_TAB,
   DOCS_TAB,
   followTabs,
   isPullRequestTab,
@@ -48,6 +49,7 @@ export function useCurrentTab(): string | undefined {
   const matchRoute = useMatchRoute()
   const draftId = useChatStore((state) => state.draftId)
   if (matchRoute({ to: "/new" })) return draftId
+  if (matchRoute({ to: "/devices" })) return DEVICES_TAB
   if (matchRoute({ to: "/docs" })) return DOCS_TAB
   const project = matchRoute({ to: "/projects/$projectId" })
   if (project) return projectTab(project.projectId)
@@ -120,6 +122,12 @@ export function useTabActions(): TabActions {
     (id: string) => {
       const { chatId, agentId } = parseTab(id)
       const page = readPageTab(id)
+      if (page?.kind === "devices") {
+        return navigate({
+          to: "/devices",
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
       if (page?.kind === "docs") {
         return navigate({
           to: "/docs",

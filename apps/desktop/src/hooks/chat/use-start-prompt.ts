@@ -5,7 +5,8 @@ import {
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
 import { usePreferences } from "@/lib/chat/preferences"
-import { sendPrompt } from "@/lib/chat/store"
+import { sendPrompt, useChatStore } from "@/lib/chat/store"
+import { draftWorkspace } from "@/lib/worktrees/workspace"
 
 interface NewPrompt {
   text: string
@@ -24,7 +25,7 @@ interface StartPrompt {
 
 /**
  * Starts a new chat from anywhere, with the default model and access, and
- * stays on the page. What is written in New chat isn't touched.
+ * stays on the page. It works where Settings says new chats do. What is written in New chat isn't touched.
  */
 export function useStartPrompt(): StartPrompt {
   const agents = useAgentModels()
@@ -39,15 +40,23 @@ export function useStartPrompt(): StartPrompt {
   const start = useCallback(
     ({ text, folder, chatId = crypto.randomUUID() }: NewPrompt) => {
       if (!model) return undefined
-      usePreferences.getState().rememberModel(model, effort)
-      sendPrompt(chatId, folder, {
-        id: crypto.randomUUID(),
-        text,
-        attachments: [],
-        model,
-        effort,
-        access,
-      })
+      const { rememberModel, newChatsIn } = usePreferences.getState()
+      rememberModel(model, effort)
+      const chosen = useChatStore.getState().drafts[chatId]?.workspace
+      sendPrompt(
+        chatId,
+        folder,
+        {
+          id: crypto.randomUUID(),
+          text,
+          attachments: [],
+          model,
+          effort,
+          access,
+        },
+        undefined,
+        draftWorkspace(folder, chosen, newChatsIn)
+      )
       return chatId
     },
     [model, effort, access]

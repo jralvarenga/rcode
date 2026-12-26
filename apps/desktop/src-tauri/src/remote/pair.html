@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Pair with rcode</title>
+    <style>
+      body {
+        font: 16px/1.5 system-ui, sans-serif;
+        display: grid;
+        place-content: center;
+        gap: 1rem;
+        min-height: 90vh;
+        max-width: 28rem;
+        margin: 0 auto;
+        padding: 1rem;
+      }
+      h1 {
+        font-size: 1.25rem;
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Pair with rcode</h1>
+    <p>rcode works with the T3 Code app. Open it to finish pairing.</p>
+    <p><a id="open" href="t3code://pair">Open in T3 Code</a></p>
+    <script>
+      // The code is after the #, so it never reaches the server or its logs.
+      document.getElementById("open").href =
+        `t3code://pair?pairingUrl=${encodeURIComponent(location.href)}`
+    </script>
+  </body>
+</html>

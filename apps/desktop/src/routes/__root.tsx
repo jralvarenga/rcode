@@ -22,6 +22,7 @@ import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
 import { useSidebarResize } from "@/hooks/use-sidebar-resize"
+import { useWorktreeCleanup } from "@/hooks/worktrees/use-worktree-cleanup"
 import { settingsSectionIds } from "@/lib/settings/sections"
 
 export const Route = createRootRoute({
@@ -44,6 +45,7 @@ function RootLayout() {
   useAccountTaskEvents()
   useChatTabs()
   useAutoSettle()
+  useWorktreeCleanup()
   useConflictMessages()
   useChatErrorToasts()
   usePreloadInbox()
