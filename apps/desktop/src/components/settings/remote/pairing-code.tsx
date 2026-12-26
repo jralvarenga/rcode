@@ -1,16 +1,23 @@
 import { Button } from "@repo/ui/components/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@repo/ui/components/dialog"
 import { Spinner } from "@repo/ui/components/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group"
+import { cn } from "@repo/ui/lib/utils"
 import {
   Check,
+  ChevronDown,
   Clock,
   Copy,
-  ScanLine,
   Shield,
   TriangleAlert,
-  X,
 } from "lucide-react"
-import { useEffect, useId, useRef, useState } from "react"
+import { type RefObject, useState } from "react"
 
 import { useHasPassed } from "@/hooks/remote/use-has-passed"
 import { showError } from "@/lib/errors"
@@ -18,34 +25,35 @@ import type { RemotePairing } from "@/models/remote"
 
 interface Props {
   pairing: RemotePairing
+  isOpen: boolean
   isRenewing: boolean
   onRenew: () => void
   onClose: () => void
+  returnFocus: RefObject<HTMLButtonElement | null>
 }
 
 const kinds = {
   tailscale: {
     name: "Tailscale",
-    detail: "Use this address when both devices are on your Tailscale network.",
+    detail: "Both devices need to be on your Tailscale network.",
     Icon: Shield,
   },
   local: {
     name: "Local network",
-    detail:
-      "Use a trusted Wi-Fi or wired network. This connection is unencrypted.",
+    detail: "This connection is unencrypted. Use a trusted local network.",
     Icon: TriangleAlert,
   },
 }
 
-/** Pairs one device over the selected connection, by QR code or manual setup. */
-export function PairingCode({ pairing, isRenewing, onRenew, onClose }: Props) {
-  const title = useId()
-  const panel = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    panel.current?.focus({ preventScroll: true })
-    panel.current?.scrollIntoView({ block: "nearest" })
-  }, [])
+/** Shows the QR code first, with manual connection details below it. */
+export function PairingCode({
+  pairing,
+  isOpen,
+  isRenewing,
+  onRenew,
+  onClose,
+  returnFocus,
+}: Props) {
   const { code, expiresAt, links } = pairing
   const [host, setHost] = useState<string>()
   const [copied, setCopied] = useState<string>()
@@ -68,128 +76,151 @@ export function PairingCode({ pairing, isRenewing, onRenew, onClose }: Props) {
   })
 
   return (
-    <section
-      aria-labelledby={title}
-      className="scroll-my-5 overflow-hidden rounded-2xl border outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      ref={panel}
-      tabIndex={-1}
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
     >
-      <header className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2.5">
-        <ScanLine aria-hidden="true" className="size-4 text-muted-foreground" />
-        <h4 className="flex-1 font-medium" id={title}>
-          Pair with T3 Code
-        </h4>
-        <Button
-          aria-label="Close pairing"
-          onClick={onClose}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <X />
-        </Button>
-      </header>
-      {link && network ? (
-        <>
-          <div className="flex flex-col gap-4 p-4 @min-[28rem]:flex-row @min-[28rem]:items-start">
-            <div className="flex shrink-0 flex-col items-center gap-2">
-              <div className="grid size-36 place-items-center rounded-xl border bg-muted/40 p-1.5">
-                {isExpired ? (
-                  <Clock
-                    aria-hidden="true"
-                    className="size-8 text-muted-foreground"
-                  />
-                ) : (
-                  <svg
-                    aria-label="Pairing QR code"
-                    className="size-full rounded-lg bg-white p-2 text-black"
-                    role="img"
-                    shapeRendering="crispEdges"
-                    viewBox={`0 0 ${link.qrSize} ${link.qrSize}`}
+      <DialogContent
+        className="max-h-[calc(100svh-3rem)] gap-0 overflow-hidden rounded-2xl p-0 shadow-xl sm:max-w-[28rem]"
+        finalFocus={() => returnFocus.current}
+        initialFocus="content"
+      >
+        <div className="min-h-0 scroll-fade overflow-y-auto overscroll-contain">
+          <DialogHeader className="items-center gap-2 px-11 pt-6 pb-4 text-center">
+            <DialogTitle className="text-xl tracking-tight">
+              Pair with T3 Code
+            </DialogTitle>
+            <DialogDescription>
+              {link
+                ? "Scan with your phone’s camera to open T3 Code."
+                : "Connect this computer to a network to pair a device."}
+            </DialogDescription>
+          </DialogHeader>
+          {link && network ? (
+            <>
+              <div className="mx-4 flex flex-col items-center gap-3 rounded-xl border bg-muted/45 px-3 py-4">
+                {links.length > 1 && (
+                  <ToggleGroup
+                    aria-label="Connection"
+                    className="flex-wrap justify-center"
+                    onValueChange={([next]) => next && setHost(next)}
+                    size="sm"
+                    value={[link.host]}
+                    variant="outline"
                   >
-                    <path d={link.qrPath} fill="currentColor" />
-                  </svg>
+                    {links.map(({ kind, host }) => (
+                      <ToggleGroupItem key={host} value={host}>
+                        {links.filter((item) => item.kind === kind).length > 1
+                          ? new URL(host).hostname
+                          : kinds[kind].name}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                )}
+                <div
+                  className={cn(
+                    "grid aspect-square w-full max-w-64 place-items-center overflow-hidden rounded-lg ring-1 ring-foreground/10",
+                    isExpired
+                      ? "bg-card text-card-foreground"
+                      : "bg-white text-black shadow-sm"
+                  )}
+                >
+                  {isExpired ? (
+                    <div className="flex flex-col items-center gap-3">
+                      <Clock aria-hidden="true" className="size-7" />
+                      <p role="status" className="font-medium">
+                        Code expired
+                      </p>
+                      <Button
+                        disabled={isRenewing}
+                        onClick={onRenew}
+                        size="sm"
+                        variant="outline"
+                      >
+                        {isRenewing && <Spinner />}
+                        New code
+                      </Button>
+                    </div>
+                  ) : (
+                    <svg
+                      aria-label="Pairing QR code"
+                      className="size-full"
+                      role="img"
+                      shapeRendering="crispEdges"
+                      viewBox={`-4 -4 ${link.qrSize + 8} ${link.qrSize + 8}`}
+                    >
+                      <path d={link.qrPath} fill="currentColor" />
+                    </svg>
+                  )}
+                </div>
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <network.Icon
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0"
+                  />
+                  {network.detail}
+                </p>
+                {!isExpired && (
+                  <p
+                    className="font-mono text-xs text-muted-foreground"
+                    role="status"
+                  >
+                    One use · Expires at {until}
+                  </p>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground" role="status">
-                {isExpired ? "Code expired" : `Valid until ${until}`}
-              </p>
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-3">
-              <p className="leading-snug text-muted-foreground">
-                Scan with your phone or enter the address and one-time code when
-                adding an environment in T3 Code.
-              </p>
-              {links.length > 1 && (
-                <ToggleGroup
-                  aria-label="Connection"
-                  className="flex-wrap"
-                  onValueChange={([next]) => next && setHost(next)}
-                  size="sm"
-                  value={[link.host]}
-                  variant="outline"
-                >
-                  {links.map(({ kind, host }) => (
-                    <ToggleGroupItem key={host} value={host}>
-                      {links.filter((item) => item.kind === kind).length > 1
-                        ? new URL(host).hostname
-                        : kinds[kind].name}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              )}
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-muted/60 px-3 py-2.5 text-xs">
-                <dt className="text-muted-foreground">Address</dt>
-                <dd className="font-mono wrap-anywhere select-text">
-                  {link.host}
-                </dd>
-                <dt className="text-muted-foreground">Code</dt>
-                <dd className="font-mono wrap-anywhere select-text">
-                  {isExpired ? "Expired" : code}
-                </dd>
-              </dl>
-            </div>
-          </div>
-          <footer className="flex flex-wrap items-center gap-3 border-t px-4 py-3">
-            <p className="flex flex-1 basis-48 items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-              <network.Icon
-                aria-hidden="true"
-                className="mt-0.5 size-3.5 shrink-0"
-              />
-              {network.detail}
-            </p>
-            {isExpired ? (
-              <Button disabled={isRenewing} onClick={onRenew} size="sm">
-                {isRenewing && <Spinner />}
-                New code
-              </Button>
-            ) : (
+              <details className="group mx-4 mt-2 mb-3">
+                <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                  Enter details manually
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="size-4 text-muted-foreground group-open:rotate-180"
+                  />
+                </summary>
+                <div className="flex flex-col items-start gap-3 px-3 pt-2 pb-1">
+                  <p className="text-xs text-muted-foreground">
+                    Add an environment in T3 Code using this address and code.
+                  </p>
+                  <dl className="grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-muted px-3 py-2.5 text-xs">
+                    <dt className="text-muted-foreground">Address</dt>
+                    <dd className="font-mono wrap-anywhere select-text">
+                      {link.host}
+                    </dd>
+                    <dt className="text-muted-foreground">Code</dt>
+                    <dd className="font-mono wrap-anywhere select-text">
+                      {isExpired ? "Expired" : code}
+                    </dd>
+                  </dl>
+                  {!isExpired && (
+                    <Button
+                      onClick={() => void copy(link.url)}
+                      size="sm"
+                      variant="outline"
+                    >
+                      {copied === link.url ? <Check /> : <Copy />}
+                      {copied === link.url ? "Link copied" : "Copy link"}
+                    </Button>
+                  )}
+                </div>
+              </details>
+            </>
+          ) : (
+            <div className="flex justify-center px-4 pb-6">
               <Button
-                onClick={() => void copy(link.url)}
+                disabled={isRenewing}
+                onClick={onRenew}
                 size="sm"
                 variant="outline"
               >
-                {copied === link.url ? <Check /> : <Copy />}
-                {copied === link.url ? "Link copied" : "Copy link"}
+                {isRenewing && <Spinner />}
+                Try again
               </Button>
-            )}
-          </footer>
-        </>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <p className="text-muted-foreground" role="status">
-            Connect this computer to a network to pair a device.
-          </p>
-          <Button
-            disabled={isRenewing}
-            onClick={onRenew}
-            size="sm"
-            variant="outline"
-          >
-            {isRenewing && <Spinner />}
-            Try again
-          </Button>
+            </div>
+          )}
         </div>
-      )}
-    </section>
+      </DialogContent>
+    </Dialog>
   )
 }
