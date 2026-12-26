@@ -92,6 +92,12 @@ pub struct Live {
     pub stderr: Option<ChildStderr>,
 }
 
+impl Live {
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+}
+
 impl Drop for Live {
     fn drop(&mut self) {
         let pid = self.child.id();

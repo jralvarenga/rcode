@@ -157,6 +157,8 @@ function applyEvent(
       const changed = { ...turn, changes: event.diffs }
       return { ...chat, turns: [...chat.turns.slice(0, -1), changed] }
     }
+    case "closed":
+      return loseAgent(chat, now)
     case "turnEnded":
       return endTurn(chat, event.outcome, event.message ?? undefined, now)
   }
@@ -236,6 +238,15 @@ export function settleSubagents(chat: Conversation, now: number): Conversation {
     return { ...turn, parts }
   })
   return { ...chat, turns }
+}
+
+/**
+ * Ends what outlived its reply when the agent is gone: its subagents, and what
+ * they asked. Nobody would close those requests anymore.
+ */
+export function loseAgent(chat: Conversation, now: number): Conversation {
+  const settled = settleSubagents(chat, now)
+  return settled.requests.length ? { ...settled, requests: [] } : settled
 }
 
 /**

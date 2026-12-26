@@ -21,6 +21,11 @@ struct Work {
     error: Option<String>,
 }
 
+/// Whether a map is being built, or is about to be.
+pub fn is_running(app: &AppHandle) -> bool {
+    app.state::<ContextMaps>().0.lock().unwrap().running
+}
+
 /// Coalesce saves, and rerun after a save that landed during a build.
 pub fn schedule(app: &AppHandle) {
     let state = app.state::<ContextMaps>();

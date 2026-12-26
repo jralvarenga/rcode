@@ -7,6 +7,7 @@ import "@repo/ui/globals.css"
 import { Toaster } from "@repo/ui/components/toast"
 
 import { ThemeProvider } from "@/components/theme-provider.tsx"
+import { startBackground } from "@/lib/background/runner"
 import { startHistory } from "@/lib/chat/history"
 import { startWatches } from "@/lib/chat/watches/runner"
 import { showError } from "@/lib/errors"
@@ -24,6 +25,9 @@ if (isMacTauri) {
 
 // Before the chats come back, so their watches go on.
 startWatches()
+startBackground((chatId) => {
+  void router.navigate({ to: "/chats/$chatId", params: { chatId } })
+})
 startOrchestration()
 // Before any agent starts, which is told the tools there are.
 void startAgentTools()
