@@ -120,6 +120,32 @@ pub async fn load_history(
     Ok(history)
 }
 
+/// What a list needs to know about a chat's messages without reading them.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatHead {
+    chat_id: String,
+    /// When its first message was sent.
+    created_at: Option<i64>,
+    /// Its last message.
+    turn_id: Option<String>,
+    started_at: Option<i64>,
+    ended_at: Option<i64>,
+    /// JSON of the model that answered it.
+    model: Option<String>,
+    effort: Option<String>,
+    access: Option<String>,
+}
+
+/// Reads the first and last message of every chat, for devices that list them.
+#[tauri::command]
+pub async fn chat_heads(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+) -> Result<Vec<ChatHead>, String> {
+    with(&app, &state, |db| read_heads(db))
+}
+
 #[tauri::command]
 pub async fn load_chat(
     app: AppHandle,
@@ -441,6 +467,37 @@ fn with<T>(
         }
     };
     work(db).map_err(|error| error.to_string())
+}
+
+fn read_heads(db: &Connection) -> rusqlite::Result<Vec<ChatHead>> {
+    let mut query = db.prepare(
+        "WITH ends AS (
+            SELECT chat_id, MIN(position) AS first, MAX(position) AS last
+            FROM turns GROUP BY chat_id
+        )
+        SELECT ends.chat_id, json_extract(a.data, '$.startedAt'),
+            json_extract(b.data, '$.id'), json_extract(b.data, '$.startedAt'),
+            json_extract(b.data, '$.endedAt'), json_extract(b.data, '$.model'),
+            json_extract(b.data, '$.prompt.effort'), json_extract(b.data, '$.prompt.access')
+        FROM ends
+        JOIN turns a ON a.chat_id = ends.chat_id AND a.position = ends.first
+        JOIN turns b ON b.chat_id = ends.chat_id AND b.position = ends.last
+        WHERE json_valid(a.data) AND json_valid(b.data)",
+    )?;
+    query
+        .query_map([], |row| {
+            Ok(ChatHead {
+                chat_id: row.get(0)?,
+                created_at: row.get(1)?,
+                turn_id: row.get(2)?,
+                started_at: row.get(3)?,
+                ended_at: row.get(4)?,
+                model: row.get(5)?,
+                effort: row.get(6)?,
+                access: row.get(7)?,
+            })
+        })?
+        .collect()
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
@@ -853,6 +910,32 @@ mod tests {
 
     fn turns(db: &Connection) -> Vec<String> {
         read_chat(db, "a").unwrap().unwrap().turns
+    }
+
+    #[test]
+    fn reads_how_chats_end_without_their_messages() {
+        let mut db = memory();
+        let first = r#"{"id":"t1","startedAt":10,"endedAt":20}"#;
+        let last = r#"{"id":"t2","startedAt":30,"model":{"agent":"claude","cliId":"opus"},"prompt":{"effort":"high","access":"ask"}}"#;
+        write_chat(&mut db, &change(&[(0, first), (1, last)], 2)).unwrap();
+        let heads = read_heads(&db).unwrap();
+        let [head] = heads.as_slice() else {
+            panic!("one chat was saved");
+        };
+        assert_eq!(head.chat_id, "a");
+        assert_eq!(head.created_at, Some(10));
+        assert_eq!(head.turn_id.as_deref(), Some("t2"));
+        assert_eq!((head.started_at, head.ended_at), (Some(30), None));
+        assert_eq!(
+            head.model.as_deref(),
+            Some(r#"{"agent":"claude","cliId":"opus"}"#)
+        );
+        assert_eq!(head.effort.as_deref(), Some("high"));
+        assert_eq!(head.access.as_deref(), Some("ask"));
+
+        // One that can't be read doesn't hide the rest.
+        write_chat(&mut db, &change(&[(1, "broken")], 2)).unwrap();
+        assert!(read_heads(&db).unwrap().is_empty());
     }
 
     #[test]

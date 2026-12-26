@@ -1,0 +1,128 @@
+import { isTauri } from "@tauri-apps/api/core"
+import { z } from "zod"
+
+import { useChatStore } from "@/lib/chat/store"
+import { callDesktop, onDesktopEvent } from "@/lib/desktop"
+import { showError } from "@/lib/errors"
+import { useProjectStore } from "@/lib/projects/store"
+import { refreshProviders } from "@/lib/remote/config"
+import { createHandlers } from "@/lib/remote/methods"
+import { createPeer, type Peer } from "@/lib/remote/rpc"
+import { readHeads, setHost } from "@/lib/remote/world"
+import { remoteEventSchema, remoteHostSchema } from "@/models/remote"
+
+/** Long enough to send a burst of changes as one, too short to notice. */
+const TOUCH_EVERY_MS = 120
+const REFRESH_PROVIDERS_AFTER_MS = 10 * 60_000
+
+type Connection = { peer: Peer; close: () => void }
+
+const connections = new Map<number, Connection>()
+let touching: ReturnType<typeof setTimeout> | undefined
+let refreshedAt = 0
+
+/** Sends every connection what changed, a moment later so changes add up. */
+function touchSoon(): void {
+  if (touching || !connections.size) return
+  touching = setTimeout(touchAll, TOUCH_EVERY_MS)
+}
+
+function touchAll(): void {
+  clearTimeout(touching)
+  touching = undefined
+  for (const { peer } of connections.values()) peer.touch()
+}
+
+/**
+ * Sends one batch at a time, since the desktop's commands can overtake each
+ * other. What is said meanwhile goes together in the next one.
+ */
+function createOutbox(connection: number): {
+  send: (message: Record<string, unknown>) => void
+  close: () => void
+} {
+  let frames: string[] = []
+  let isSending = false
+  let isClosed = false
+
+  const flush = async (): Promise<void> => {
+    if (isSending) return
+    isSending = true
+    while (frames.length && !isClosed) {
+      const batch = frames
+      frames = []
+      await callDesktop(
+        "remote_send",
+        { connection, frames: batch },
+        z.null()
+      ).catch(() => {
+        // An app that missed something has to start over.
+        isClosed = true
+        void callDesktop("remote_close", { connection }, z.null()).catch(
+          () => undefined
+        )
+      })
+    }
+    isSending = false
+  }
+
+  return {
+    send: (message) => {
+      if (isClosed) return
+      frames.push(JSON.stringify(message))
+      void flush()
+    },
+    close: () => {
+      isClosed = true
+      frames = []
+    },
+  }
+}
+
+function connect(id: number, canOperate: boolean): void {
+  const { send, close } = createOutbox(id)
+  const peer: Peer = createPeer(
+    createHandlers({
+      canOperate,
+      touch: () => {
+        peer.touch()
+        // What it chose for a chat shows in the other apps too.
+        touchSoon()
+      },
+    }),
+    send
+  )
+  connections.set(id, { peer, close })
+  void readHeads().then(touchSoon)
+  if (Date.now() - refreshedAt > REFRESH_PROVIDERS_AFTER_MS) {
+    refreshedAt = Date.now()
+    void refreshProviders().then(touchSoon)
+  }
+}
+
+/** Lets T3 Code's apps on other devices use rcode, when it's turned on. */
+export async function startRemote(): Promise<void> {
+  if (!isTauri()) return
+  const { ready } = onDesktopEvent(
+    "remote-event",
+    remoteEventSchema,
+    (event) => {
+      if (event.type === "opened") connect(event.id, event.canOperate)
+      else if (event.type === "message") {
+        connections.get(event.id)?.peer.receive(event.text)
+      } else if (event.type === "closed") {
+        connections.get(event.id)?.close()
+        connections.delete(event.id)
+      }
+    }
+  )
+  useChatStore.subscribe(touchSoon)
+  useProjectStore.subscribe(touchSoon)
+  try {
+    await ready
+    setHost(await callDesktop("remote_ready", {}, remoteHostSchema))
+    touchSoon()
+  } catch (error) {
+    showError(error, "Remote access couldn’t start")
+  }
+}
