@@ -117,6 +117,7 @@ pub fn run() {
             worktrees::repository_pull_requests,
             worktrees::checkout_pull_request,
             worktrees::create_worktree,
+            worktrees::clean_worktree,
             worktrees::remove_worktree,
             worktrees::restore_worktree,
             terminals::open_terminal,

@@ -142,15 +142,11 @@ const newWorktree = {
 }
 
 const workspaceSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("checkout"),
-    keepsBranch: z.boolean().optional(),
-  }),
+  z.object({ kind: z.literal("checkout") }),
   z.object({
     kind: z.literal("worktree"),
     path: z.string(),
     branch: z.string().optional(),
-    keepsBranch: z.boolean().optional(),
   }),
   z.object({ kind: z.literal("new"), ...newWorktree }),
 ]) satisfies z.ZodType<Workspace>
@@ -161,7 +157,6 @@ export const chatDataSchema = z.object({
   newWorktree: z.object(newWorktree).optional() satisfies z.ZodType<
     NewWorktree | undefined
   >,
-  newBranch: z.boolean().optional(),
   context: z
     .object({
       usedTokens: z.number(),

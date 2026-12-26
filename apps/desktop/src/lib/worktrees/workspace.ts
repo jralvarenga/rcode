@@ -24,29 +24,21 @@ export function placeOf(workspace: Workspace | undefined): {
   worktree?: string
   branch?: string
   newWorktree?: NewWorktree
-  newBranch?: boolean
 } {
   if (!workspace) return {}
   if (workspace.kind === "new") {
     const { base, branch } = workspace
     return { newWorktree: { base, branch } }
   }
-  // A new chat gets a branch of its own unless the person chose one.
-  const newBranch = workspace.keepsBranch ? undefined : true
+  // It works on what is checked out there: only the person changes that.
   return workspace.kind === "worktree"
-    ? { worktree: workspace.path, branch: workspace.branch, newBranch }
-    : { newBranch }
+    ? { worktree: workspace.path, branch: workspace.branch }
+    : {}
 }
 
-/**
- * The place of a worktree, as a chat keeps it. With `keepsBranch`, a new chat
- * works on the branch that is there instead of a new one.
- */
-export function toWorkspace(
-  worktree: Worktree,
-  keepsBranch?: boolean
-): Workspace {
-  if (worktree.isCurrent) return { kind: "checkout", keepsBranch }
+/** The place of a worktree, as a chat keeps it. */
+export function toWorkspace(worktree: Worktree): Workspace {
+  if (worktree.isCurrent) return { kind: "checkout" }
   const branch = worktree.branch ?? undefined
-  return { kind: "worktree", path: worktree.folder, branch, keepsBranch }
+  return { kind: "worktree", path: worktree.folder, branch }
 }

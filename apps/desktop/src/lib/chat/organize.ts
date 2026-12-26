@@ -1,39 +1,11 @@
 import { discardAttachment } from "@/lib/chat/attachments"
+import { changeChats } from "@/lib/chat/change-chats"
 import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
 import { closeScope } from "@/lib/terminal/store"
-import type { ChatSummary, PullRequestLink } from "@/models/chat"
-
-/** Changes how chats are listed, whether they were opened or not. */
-function changeChats(
-  ids: readonly string[],
-  change: Partial<
-    Pick<
-      ChatSummary,
-      | "title"
-      | "isPinned"
-      | "archivedAt"
-      | "isUnread"
-      | "branch"
-      | "pullRequests"
-      | "settledAt"
-      | "unsettledAt"
-    >
-  >
-): void {
-  useChatStore.setState((state) => {
-    const chats = { ...state.chats }
-    const saved = { ...state.saved }
-    for (const id of ids) {
-      const opened = chats[id]
-      const listed = saved[id]
-      if (opened) chats[id] = { ...opened, ...change }
-      if (listed) saved[id] = { ...listed, ...change }
-    }
-    return { chats, saved }
-  })
-}
+import { cleanWorktrees } from "@/lib/worktrees/cleanup"
+import type { PullRequestLink } from "@/models/chat"
 
 export function renameChat(id: string, title: string): void {
   const name = title.trim()
@@ -86,9 +58,13 @@ export function unarchiveChat(id: string): void {
   changeChats([id], { archivedAt: undefined })
 }
 
-/** Puts chats away as done. A new message in one brings it back. */
+/**
+ * Puts chats away as done, and deletes their worktrees. A new message in one
+ * brings both back.
+ */
 export function settleChats(ids: readonly string[]): void {
   changeChats(ids, { settledAt: new Date(), isPinned: false, isUnread: false })
+  void cleanWorktrees({ ids, isAsked: true })
 }
 
 /**
@@ -102,6 +78,7 @@ export function putAwayChats(ids: readonly string[]): void {
     const settledAt = (chats[id] ?? saved[id])?.updatedAt
     if (settledAt) changeChats([id], { settledAt, isPinned: false })
   }
+  void cleanWorktrees({ ids })
 }
 
 /** Brings a chat back by hand, so it doesn't settle on its own again. */

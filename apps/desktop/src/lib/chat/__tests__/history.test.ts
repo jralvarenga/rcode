@@ -73,6 +73,8 @@ function run(command: string, args: Record<string, unknown>): unknown {
       chats.delete(args.chatId as string)
       drafts.delete(args.chatId as string)
       return null
+    case "restore_worktree":
+      return false
     case "close_session":
       closed.push(args.chatId as string)
       return null

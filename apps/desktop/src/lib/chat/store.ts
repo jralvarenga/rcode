@@ -43,11 +43,7 @@ import {
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
 import { restoreWorktree } from "@/lib/worktrees/commands"
-import {
-  makeWorktree,
-  setUpWorktree,
-  startBranch,
-} from "@/lib/worktrees/prepare"
+import { makeWorktree, setUpWorktree } from "@/lib/worktrees/prepare"
 import { placeOf, workFolder } from "@/lib/worktrees/workspace"
 import type {
   SessionAnswer,
@@ -351,7 +347,8 @@ function connect(
     hasUndone: known?.hasUndone,
     opened: before.then(async () => {
       if (folder && worktree) {
-        await restoreWorktree(folder, worktree, branch)
+        const isRestored = await restoreWorktree(folder, worktree, branch)
+        if (isRestored) await setUp(chatId, folder, worktree)
       }
       await openSession({
         chatId,
@@ -562,11 +559,8 @@ function ensureWorktree(chatId: string): Promise<void> | undefined {
         newWorktree: undefined,
         worktree: worktree?.folder,
         branch: worktree?.branch ?? chat.branch,
-        preparing: "Setting up worktree",
       }))
-      if (!worktree) return
-      const note = await setUpWorktree(folder, worktree.folder)
-      if (note) setupNotes.set(chatId, note)
+      if (worktree) await setUp(chatId, folder, worktree.folder)
     })
     .finally(() => {
       making.delete(chatId)
@@ -576,43 +570,20 @@ function ensureWorktree(chatId: string): Promise<void> | undefined {
   return made
 }
 
-/** Starts the branch of a new chat that works in a checkout there already is. */
-function ensureBranch(chatId: string): Promise<void> | undefined {
-  const known = making.get(chatId)
-  if (known) return known
-  const chat = getChat(chatId)
-  const folder = chat && workFolder(chat)
-  if (!folder || !chat.newBranch) return undefined
-  // Another agent at work there would have its branch changed under it.
-  const isShared = Object.values(useChatStore.getState().chats).some(
-    (other) =>
-      other.id !== chatId && isRunning(other) && workFolder(other) === folder
-  )
-  if (isShared) {
-    update(chatId, (chat) => ({ ...chat, newBranch: undefined }))
-    return undefined
-  }
-  update(chatId, (chat) => ({ ...chat, preparing: "Creating branch" }))
-  const made = (async () => {
-    if (chat.folder && chat.worktree) {
-      await restoreWorktree(chat.folder, chat.worktree, chat.branch)
-    }
-    const branch = await startBranch(folder, chat.title)
-    update(chatId, (chat) => ({
-      ...chat,
-      newBranch: undefined,
-      branch: branch ?? chat.branch,
-    }))
-  })().finally(() => {
-    making.delete(chatId)
-    update(chatId, (chat) => ({ ...chat, preparing: undefined }))
-  })
-  making.set(chatId, made)
-  return made
+/** Runs what the project sets a worktree up with, and notes what failed. */
+async function setUp(
+  chatId: string,
+  folder: string,
+  worktree: string
+): Promise<void> {
+  update(chatId, (chat) => ({ ...chat, preparing: "Setting up worktree" }))
+  const note = await setUpWorktree(folder, worktree)
+  if (note) setupNotes.set(chatId, note)
+  update(chatId, (chat) => ({ ...chat, preparing: undefined }))
 }
 
 async function deliver(chatId: string, prompt: Prompt): Promise<void> {
-  const place = ensureWorktree(chatId) ?? ensureBranch(chatId)
+  const place = ensureWorktree(chatId)
   if (place) {
     await place
     // It was stopped on the way.
@@ -683,7 +654,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   else if (!connection.watchInstructions) notes.push(watchNote)
   if (chat.worktree && !informed) {
     notes.push(
-      `[You're working in a git worktree, not in the project's main checkout at ${JSON.stringify(chat.folder)}. Make your changes here, and leave that checkout alone. When the work needs more branches or pull requests, make them all in this worktree.]`
+      `[You're working in a git worktree, not in the project's main checkout at ${JSON.stringify(chat.folder)}. Make your changes here, and leave that checkout alone. Stay on the branch that is checked out here unless I ask for another one, and then make it in this worktree.]`
     )
   }
   // It may have started while the message was written, on the branch before.

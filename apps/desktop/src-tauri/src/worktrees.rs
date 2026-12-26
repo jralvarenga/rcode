@@ -60,6 +60,17 @@ pub struct WorktreeStatus {
     base: Option<String>,
 }
 
+/// What became of the worktree of chats that settled.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cleaned {
+    is_removed: bool,
+    /// The branch that was checked out, which stays.
+    branch: Option<String>,
+    /// The files that aren't committed, when it was kept for them.
+    changed: usize,
+}
+
 /// A branch that was checked out in a worktree and can be again.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,6 +148,23 @@ pub async fn remove_worktree(
     blocking(move || remove(&folder, &path, force, delete_branch)).await
 }
 
+/// Deletes the worktree of chats that settled, when nothing can be lost with
+/// it. Its branch stays, so it can come back. `locations` are where rcode makes
+/// worktrees: one anywhere else isn't its to delete. `force` gives up the files
+/// that aren't committed, and nothing else.
+#[tauri::command]
+pub async fn clean_worktree(
+    app: AppHandle,
+    folder: String,
+    worktree: String,
+    branches: Vec<String>,
+    locations: Vec<String>,
+    force: bool,
+) -> Result<Cleaned, String> {
+    let home = app.path().home_dir().map_err(|error| error.to_string())?;
+    blocking(move || clean(&home, &folder, &worktree, &branches, &locations, force)).await
+}
+
 /// The branches a worktree has had checked out, the latest first.
 #[tauri::command]
 pub async fn worktree_branches(folder: String) -> Result<Vec<WorktreeBranch>, String> {
@@ -161,13 +189,14 @@ pub async fn checkout_pull_request(folder: String, number: u32) -> Result<(), St
     blocking(move || open_pull_request(&folder, number)).await
 }
 
-/// Brings back a chat's worktree that was removed, from its branch.
+/// Brings back a chat's worktree that was removed, from its branch. Returns
+/// whether it had to.
 #[tauri::command]
 pub async fn restore_worktree(
     folder: String,
     worktree: String,
     branch: Option<String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     blocking(move || restore(&folder, &worktree, branch.as_deref())).await
 }
 
@@ -641,9 +670,122 @@ fn remove(folder: &str, path: &str, force: bool, delete_branch: bool) -> Result<
     Ok(())
 }
 
-fn restore(folder: &str, worktree: &str, branch: Option<&str>) -> Result<(), String> {
+/// What git keeps in its folder while an operation is paused. The files can
+/// look clean meanwhile.
+const PAUSED: [&str; 8] = [
+    "rebase-merge",
+    "rebase-apply",
+    "MERGE_HEAD",
+    "MERGE_AUTOSTASH",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "sequencer",
+    "BISECT_LOG",
+];
+
+/// The rules follow T3 Code's: what isn't sure to be safe is kept.
+fn clean(
+    home: &Path,
+    folder: &str,
+    worktree: &str,
+    branches: &[String],
+    locations: &[String],
+    force: bool,
+) -> Result<Cleaned, String> {
+    let kept = Cleaned::default();
+    let all = list(folder)?.unwrap_or_default();
+    let Some(tree) = all.iter().find(|tree| tree.folder == worktree) else {
+        return Ok(kept);
+    };
+    // Commits made without a branch would have nothing left to hold them.
+    let Some(branch) = tree.branch.clone() else {
+        return Ok(kept);
+    };
+    if tree.is_main || tree.is_current || tree.is_locked || tree.is_missing {
+        return Ok(kept);
+    }
+    let path = real(Path::new(&tree.path));
+    let is_ours = locations
+        .iter()
+        .filter_map(|setting| location(home, setting).ok())
+        .map(|root| real(&root))
+        .any(|root| path != root && path.starts_with(&root));
+    let holds_another = all
+        .iter()
+        .any(|other| other.path != tree.path && real(Path::new(&other.path)).starts_with(&path));
+    if !is_ours || holds_another {
+        return Ok(kept);
+    }
+    // A chat comes back on its own branch, so that has to be there.
+    for name in branches {
+        let reference = format!("refs/heads/{name}");
+        if !git(folder, &["show-ref", "--verify", "--quiet", &reference])?.success() {
+            return Ok(kept);
+        }
+    }
+    let git_folder = git(&tree.path, &["rev-parse", "--absolute-git-dir"])?;
+    if !git_folder.success() {
+        return Err(git_error(&git_folder));
+    }
+    let git_folder = git_folder.text();
+    let git_folder = Path::new(git_folder.trim_end_matches(['\r', '\n']));
+    if PAUSED.iter().any(|state| git_folder.join(state).exists()) || hides_repository(&tree.path)? {
+        return Ok(kept);
+    }
+    let changed = status(&tree.path)?.changed;
+    if changed > 0 && !force {
+        return Ok(Cleaned { changed, ..kept });
+    }
+    // Without `force`, git itself refuses when a file changed since.
+    remove(folder, &tree.path, force, false)?;
+    Ok(Cleaned {
+        is_removed: true,
+        branch: Some(branch),
+        changed: 0,
+    })
+}
+
+/// Whether a folder git ignores holds a repository of its own, which git would
+/// delete without a word.
+fn hides_repository(path: &str) -> Result<bool, String> {
+    let ignored = git(
+        path,
+        &[
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ],
+    )?;
+    if !ignored.success() {
+        return Err(git_error(&ignored));
+    }
+    Ok(ignored
+        .text()
+        .split('\0')
+        .filter(|entry| entry.ends_with('/') && !entry.ends_with("node_modules/"))
+        .any(|entry| holds_repository(&Path::new(path).join(entry), 2)))
+}
+
+/// Looks for a repository in a folder and `depth` levels under it.
+fn holds_repository(folder: &Path, depth: usize) -> bool {
+    if folder.join(".git").exists() {
+        return true;
+    }
+    depth > 0
+        && fs::read_dir(folder).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .any(|entry| holds_repository(&entry.path(), depth - 1))
+        })
+}
+
+fn restore(folder: &str, worktree: &str, branch: Option<&str>) -> Result<bool, String> {
     if Path::new(worktree).is_dir() {
-        return Ok(());
+        return Ok(false);
     }
     let gone =
         "This chat's worktree was removed, and its branch is gone too. Start a new chat to go on.";
@@ -670,7 +812,7 @@ fn restore(folder: &str, worktree: &str, branch: Option<&str>) -> Result<(), Str
     }
     // Forced, since git can still list the folder that is gone.
     checkout(folder, &["worktree", "add", "--force", "--", root, branch])?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(all(test, unix))]
@@ -844,6 +986,73 @@ mod tests {
         assert!(Path::new(&made.path).join("b.txt").exists());
         remove(&folder, &made.path, false, true).unwrap();
         assert!(restore(&folder, &made.folder, Some("feat/a")).is_err());
+    }
+
+    #[test]
+    fn a_settled_worktree_goes_only_when_nothing_is_lost() {
+        let Fixture {
+            _root,
+            home,
+            folder,
+        } = fixture();
+        let made = create(&home, &new(&folder, "feat/a")).unwrap();
+        let tree = Path::new(&made.path);
+        let ours = ["~/trees".to_owned()];
+        let branches = ["feat/a".to_owned()];
+        let clean = |force| clean(&home, &folder, &made.folder, &branches, &ours, force).unwrap();
+        let kept = Cleaned::default();
+
+        // One the person made somewhere else is theirs.
+        let elsewhere = ["~/other".to_owned()];
+        let theirs = super::clean(&home, &folder, &made.folder, &branches, &elsewhere, true);
+        assert_eq!(theirs.unwrap(), kept);
+        let gone = ["gone".to_owned()];
+        let unnamed = super::clean(&home, &folder, &made.folder, &gone, &ours, true);
+        assert_eq!(unnamed.unwrap(), kept);
+        assert_eq!(
+            super::clean(&home, &folder, &folder, &[], &["~/".into()], true).unwrap(),
+            kept
+        );
+
+        fs::write(tree.join("new.txt"), "new\n").unwrap();
+        assert_eq!(clean(false).changed, 1);
+        fs::write(tree.join(".gitignore"), "clones/\nout/\n").unwrap();
+        commit(&made.path, "Second");
+
+        run(&made.path, &["switch", "-q", "--detach"]);
+        assert_eq!(clean(true), kept);
+        run(&made.path, &["switch", "-q", "feat/a"]);
+
+        run(&folder, &["worktree", "lock", &made.path]);
+        assert_eq!(clean(true), kept);
+        run(&folder, &["worktree", "unlock", &made.path]);
+
+        let clone = tree.join("clones/me/app");
+        fs::create_dir_all(&clone).unwrap();
+        run(clone.to_str().unwrap(), &["init", "-q"]);
+        assert_eq!(clean(true), kept);
+        fs::remove_dir_all(tree.join("clones")).unwrap();
+
+        run(&made.path, &["bisect", "start"]);
+        assert_eq!(clean(true), kept);
+        run(&made.path, &["bisect", "reset"]);
+        assert!(tree.join("new.txt").exists());
+
+        // What git ignores can be made again.
+        fs::create_dir(tree.join("out")).unwrap();
+        fs::write(tree.join("out/a.js"), "a\n").unwrap();
+        let removed = clean(false);
+        assert!(removed.is_removed);
+        assert_eq!(removed.branch.as_deref(), Some("feat/a"));
+        assert!(!tree.exists());
+
+        // Its commits stayed on the branch, so its chat can go on.
+        assert!(restore(&folder, &made.folder, Some("feat/a")).unwrap());
+        assert!(!restore(&folder, &made.folder, Some("feat/a")).unwrap());
+        assert!(tree.join("new.txt").exists());
+
+        fs::write(tree.join("new.txt"), "edited\n").unwrap();
+        assert!(clean(true).is_removed);
     }
 
     #[test]

@@ -15,7 +15,8 @@ let current = "main"
 /** The worktree git makes, once it's done. */
 let making: Promise<unknown> | undefined
 let isRepository = true
-let names: string[] = []
+/** Whether the worktree was gone, so it had to be made again. */
+let isRestored = false
 /** The pull requests GitHub has for the branches asked about. */
 let found: unknown[] = []
 const made = {
@@ -48,6 +49,7 @@ const stubs = {
       if (command === "project_description") return described
       if (command === "list_worktrees") return isRepository ? [] : null
       if (command === "create_worktree") return making ?? made
+      if (command === "restore_worktree") return isRestored
       if (command === "run_workspace_script")
         return { output: "", success: false, timedOut: false }
       if (command === "pull_requests") return found
@@ -60,7 +62,7 @@ const stubs = {
         return {
           current: args.folder === made.folder ? made.branch : current,
           main: null,
-          names,
+          names: [],
         }
     },
   },
@@ -151,6 +153,7 @@ beforeEach(() => {
   contextMap = undefined
   making = undefined
   isRepository = true
+  isRestored = false
   chat = crypto.randomUUID()
   useChatStore.setState({ chats: {} })
   usePreferences.setState({ followUps: "queue" })
@@ -639,7 +642,6 @@ test("a branch left before the first message isn't part of the chat", async () =
     kind: "worktree",
     path: "/t",
     branch: "feat/a",
-    keepsBranch: true,
   })
   await settle()
   await Bun.sleep(40)
@@ -700,37 +702,50 @@ test("a new worktree is made before its agent starts there", async () => {
   useProjectStore.setState({ projects: [] })
 })
 
-test("a new chat in a checkout there is starts a branch of its own", async () => {
-  names = ["main", "rcode/build-it"]
-  const first = { ...prompt("one"), text: "Build it" }
-  sendPrompt(chat, "/w", first, "queue", { kind: "checkout" })
-  expect(getChat()?.preparing).toBe("Creating branch")
+test("a new chat works on the branch that is there", async () => {
+  sendPrompt(chat, "/w", prompt("one"), "queue", { kind: "checkout" })
   await settle()
-  await settle()
-  expect(called("switch_branch")).toEqual([
-    { folder: "/w", name: "rcode/build-it-2", create: true },
-  ])
-  expect(getChat()).toMatchObject({ branch: "rcode/build-it-2" })
-  expect(getChat()?.newBranch).toBeUndefined()
-  expect(JSON.stringify(sent())).toContain("was just made for this chat")
-  expect(sent()).toHaveLength(1)
-
-  // Another chat there would change the branch under the agent at work.
-  sendPrompt("beside", "/w", prompt("two"), "queue", { kind: "checkout" })
-  await settle()
-  expect(called("switch_branch")).toHaveLength(1)
-  names = []
-  current = "main"
-})
-
-test("a new chat can work on the branch that is there", async () => {
-  sendPrompt(chat, "/w", prompt("one"), "queue", {
-    kind: "checkout",
-    keepsBranch: true,
+  sendPrompt("beside", "/w", prompt("two"), "queue", {
+    kind: "worktree",
+    path: "/trees/w/a",
+    branch: "a",
   })
   await settle()
   expect(called("switch_branch")).toEqual([])
-  expect(sent()).toHaveLength(1)
+  expect(called("create_worktree")).toEqual([])
+  expect(sent()).toHaveLength(2)
+})
+
+test("a worktree that comes back is set up again", async () => {
+  const project = {
+    id: "p",
+    name: "W",
+    icon: { kind: "symbol" as const, name: "box", color: "gray" as const },
+    folders: ["/w"],
+    scripts: [
+      { id: "s", name: "Set up", command: "bun i", runsInWorktrees: true },
+    ],
+    createdAt: 0,
+  }
+  useProjectStore.setState({ projects: [project] })
+  isRestored = true
+  sendPrompt(chat, "/w", prompt("one"), "queue", {
+    kind: "worktree",
+    path: "/trees/w/a",
+    branch: "a",
+  })
+  await settle()
+  await settle()
+  const commands = calls.map(({ command }) => command)
+  expect(called("run_workspace_script")).toMatchObject([
+    { scriptId: "s", projectFolder: "/w", folder: "/trees/w/a" },
+  ])
+  expect(commands.indexOf("run_workspace_script")).toBeLessThan(
+    commands.indexOf("open_session")
+  )
+  expect(sent()[0]).toContain("`bun i` failed")
+  expect(getChat()?.preparing).toBeUndefined()
+  useProjectStore.setState({ projects: [] })
 })
 
 test("stopping while the worktree is made doesn't make a second one", async () => {
@@ -782,7 +797,6 @@ test("a chat in a worktree brings it back before its agent opens", async () => {
     kind: "worktree",
     path: "/trees/w/a",
     branch: "a",
-    keepsBranch: true,
   })
   await settle()
   const commands = calls.map(({ command }) => command)
