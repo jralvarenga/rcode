@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
+import { AppUpdateButton } from "@/components/sidebar/footer/app-update-button"
 import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
@@ -113,6 +114,7 @@ export function AppSidebar() {
           <div className="flex items-center gap-1">
             <DiskWarning />
             <UpdatesButton />
+            <AppUpdateButton />
           </div>
         </div>
       </SidebarFooter>

@@ -23,7 +23,7 @@ export function UpdatesButton() {
   const label =
     outdated.length > 0
       ? `Update ${outdated.map(({ cli }) => cli).join(", ")}`
-      : "No updates found"
+      : "No agent CLI updates found"
 
   return (
     <Tooltip>
