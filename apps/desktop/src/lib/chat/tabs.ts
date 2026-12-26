@@ -75,6 +75,7 @@ export function isPullRequestTab(id: string): boolean {
 
 /** The Knowledge page's tab. It shows the map that was open last. */
 export const DOCS_TAB = "/docs"
+export const DEVICES_TAB = "/devices"
 
 /** A project page's tab. */
 export function projectTab(projectId: string): string {
@@ -90,11 +91,13 @@ export function terminalTab(terminalId: string): string {
 /** A page that isn't a chat or a pull request, known by its path. */
 export type PageTab =
   | { kind: "docs" }
+  | { kind: "devices" }
   | { kind: "project"; projectId: string }
   | { kind: "terminal"; terminalId: string }
 
 /** Reads a page's tab, or nothing for a chat, subagent or pull request. */
 export function readPageTab(id: string): PageTab | undefined {
+  if (id === DEVICES_TAB) return { kind: "devices" }
   if (id === DOCS_TAB) return { kind: "docs" }
   const terminal = /^\/terminals\/([^/]+)$/.exec(id)
   if (terminal?.[1]) {

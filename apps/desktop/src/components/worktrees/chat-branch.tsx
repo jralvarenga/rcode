@@ -29,8 +29,8 @@ interface Props {
 }
 
 /**
- * The branch a chat works on. A new chat gets one of its own, unless the
- * person chooses one that exists.
+ * The branch a chat works on. A new worktree gets one of its own, and anywhere
+ * else a chat works on what is checked out until the person changes it.
  */
 export function ChatBranch({
   folder,
@@ -77,20 +77,15 @@ export function ChatBranch({
       : workspace.kind === "worktree"
         ? workspace.branch
         : undefined
-  // Beside an agent at work, a chat shares its branch.
-  const startsBranch =
-    isNew || (!isSent && !isBusy && !target && !workspace.keepsBranch)
   const base = isNew
     ? (workspace.base ?? branches?.main ?? branches?.current ?? undefined)
-    : current
+    : undefined
   const name = isNew ? workspace.branch : undefined
-  const label = startsBranch ? (name ?? "New branch") : (current ?? "No branch")
-  const Icon = startsBranch ? GitBranchPlus : GitBranch
+  const label = isNew ? (name ?? "New branch") : (current ?? "No branch")
+  const Icon = isNew ? GitBranchPlus : GitBranch
 
-  /** Checks something out for real, and has a new chat work on it. */
+  /** Checks something out for real. */
   function check(next: Checkout): void {
-    if (!isSent && workspace.kind !== "new")
-      onChoose({ ...workspace, keepsBranch: true })
     if (next.kind === "branch" && next.name === used?.branch) return
     change.mutate(next)
   }
@@ -114,18 +109,9 @@ export function ChatBranch({
             onBranch={(name) => check({ kind: "branch", name })}
             onCreate={(name) => check({ kind: "create", name })}
             onDone={close}
-            onHolder={(worktree) => onChoose(toWorkspace(worktree, true))}
+            onHolder={(worktree) => onChoose(toWorkspace(worktree))}
             onPullRequest={({ number }) =>
               check({ kind: "pullRequest", number })
-            }
-            ownBranch={
-              isSent
-                ? undefined
-                : {
-                    isSelected: startsBranch,
-                    onSelect: () =>
-                      onChoose({ ...workspace, keepsBranch: false }),
-                  }
             }
           />
         )
@@ -136,7 +122,7 @@ export function ChatBranch({
           className={cn("min-w-0", triggerClassName)}
           disabled={change.isPending || notice !== undefined}
           size="sm"
-          title={notice ?? (startsBranch && base ? `From ${base}` : label)}
+          title={notice ?? (base ? `From ${base}` : label)}
           variant="ghost"
         />
       }
@@ -151,7 +137,7 @@ export function ChatBranch({
       >
         {label}
       </span>
-      {startsBranch && base && (
+      {base && (
         <span className="min-w-0 truncate text-muted-foreground">
           from <span className="font-mono">{base}</span>
         </span>

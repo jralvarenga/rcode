@@ -4,6 +4,7 @@ mod background;
 mod cli;
 mod context_maps;
 mod descriptions;
+mod devices;
 mod editors;
 mod github_activity;
 mod history;
@@ -12,6 +13,7 @@ mod menu;
 mod projects;
 mod pull_request_view;
 mod pull_requests;
+mod remote;
 mod storage;
 mod terminals;
 mod usage;
@@ -65,6 +67,7 @@ pub fn run() {
         .manage(projects::CloneState::default())
         .manage(usage::UsageState::default())
         .manage(terminals::Terminals::default())
+        .manage(remote::Remote::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             can_update_app,
@@ -107,6 +110,7 @@ pub fn run() {
             context_maps::reveal_context,
             history::load_history,
             history::load_chat,
+            history::chat_heads,
             history::chat_storage,
             storage::disk_space,
             storage::storage_usage,
@@ -149,8 +153,15 @@ pub fn run() {
             worktrees::repository_pull_requests,
             worktrees::checkout_pull_request,
             worktrees::create_worktree,
+            worktrees::clean_worktree,
             worktrees::remove_worktree,
             worktrees::restore_worktree,
+            devices::list_devices,
+            devices::start_device,
+            devices::stop_device,
+            devices::device_frame,
+            devices::save_device_screenshot,
+            devices::android_input,
             terminals::open_terminal,
             terminals::write_terminal,
             terminals::read_terminal,
@@ -162,6 +173,13 @@ pub fn run() {
             terminals::stop_terminal,
             terminals::kill_terminal,
             terminals::app_icon,
+            remote::remote_ready,
+            remote::remote_status,
+            remote::set_remote_enabled,
+            remote::create_remote_pairing,
+            remote::revoke_remote_device,
+            remote::remote_send,
+            remote::remote_close,
             watches::watch_snapshot,
             watches::watch_command_risk
         ])

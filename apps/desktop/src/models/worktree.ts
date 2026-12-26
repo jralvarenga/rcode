@@ -34,6 +34,17 @@ export const worktreeStatusSchema = z.object({
 
 export type WorktreeStatus = z.infer<typeof worktreeStatusSchema>
 
+/** What became of the worktree of chats that settled. */
+export const cleanedWorktreeSchema = z.object({
+  isRemoved: z.boolean(),
+  /** The branch that was checked out in it, which stays. */
+  branch: z.string().nullable(),
+  /** The files that aren't committed, when it was kept for them. */
+  changed: z.number(),
+})
+
+export type CleanedWorktree = z.infer<typeof cleanedWorktreeSchema>
+
 /** A branch that was checked out in a worktree and can be again. */
 export const worktreeBranchSchema = z.object({
   name: z.string(),

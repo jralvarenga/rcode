@@ -32,8 +32,10 @@ export function Settling() {
       <header className="flex flex-col gap-1">
         <h3 className="text-base font-medium">Settling</h3>
         <p className="text-muted-foreground">
-          Chats that are done move to Settled, at the bottom of the sidebar. A
-          new message brings one back. Pinned chats never settle on their own.
+          Chats that are done move to Settled, at the bottom of the sidebar, and
+          their worktrees are deleted. Branches and uncommitted files stay. A
+          new message brings a chat back. Pinned chats never settle on their
+          own.
         </p>
       </header>
       <div className="flex items-center justify-between gap-4 py-1">

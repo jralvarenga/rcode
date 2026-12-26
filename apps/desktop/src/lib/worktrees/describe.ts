@@ -81,6 +81,16 @@ export function findHolder(
   )
 }
 
+/** Whether a folder is another one, or somewhere in it. */
+export function isInside(
+  folder: string | null | undefined,
+  root: string
+): boolean {
+  if (!folder?.startsWith(root)) return false
+  const next = folder[root.length]
+  return next === undefined || next === "/" || next === "\\"
+}
+
 /** Keeps the chats whose agent works in a folder. */
 export function chatsIn<T extends Pick<ChatSummary, "folder" | "worktree">>(
   folder: string,

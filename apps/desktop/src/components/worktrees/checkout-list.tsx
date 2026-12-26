@@ -29,8 +29,6 @@ interface Props {
   onBranch: (name: string) => void
   onPullRequest: (pullRequest: OpenPullRequest) => void
   onCreate?: (name: string) => void
-  /** For a new chat, whose own branch is made and named when it's sent. */
-  ownBranch?: { isSelected: boolean; onSelect: () => void }
   /** Goes to the worktree that has the branch, since only one can. */
   onHolder?: (worktree: Worktree) => void
   /** Uncommitted files, which git takes along. */
@@ -45,7 +43,6 @@ export function CheckoutList({
   onBranch,
   onPullRequest,
   onCreate,
-  ownBranch,
   onHolder,
   changed = 0,
   onDone,
@@ -88,7 +85,7 @@ export function CheckoutList({
       icon: <GitBranch className="text-muted-foreground" />,
       label: name,
       isMono: true,
-      isSelected: name === current && !ownBranch?.isSelected,
+      isSelected: name === current,
       ...placed,
       hint: placed.hint ?? (pullRequest && `#${pullRequest.number}`),
     }
@@ -130,7 +127,8 @@ export function CheckoutList({
           <span className="font-sans">from</span> {current}
         </>
       ) : undefined,
-      ...(ownBranch ?? { staysOpen: true, onSelect: () => setNaming(true) }),
+      staysOpen: true,
+      onSelect: () => setNaming(true),
     }
     return [
       { items: onCreate && "new branch".includes(query) ? [fresh] : [] },
@@ -153,8 +151,7 @@ export function CheckoutList({
             ),
             label: `#${number} ${title}`,
             detail: headRefName,
-            isSelected:
-              isHere && headRefName === current && !ownBranch?.isSelected,
+            isSelected: isHere && headRefName === current,
             ...(isHere ? place(headRefName, choose) : { onSelect: choose }),
           }
         }),

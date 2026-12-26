@@ -11,6 +11,7 @@ import { ArchivedPage } from "@/components/settings/archived/archived-page"
 import { GeneralPage } from "@/components/settings/general/general-page"
 import { ModelsPage } from "@/components/settings/models/models-page"
 import { ProvidersPage } from "@/components/settings/providers/providers-page"
+import { RemotePage } from "@/components/settings/remote/remote-page"
 import { SchedulesPage } from "@/components/settings/schedules/schedules-page"
 import { SectionPlaceholder } from "@/components/settings/section-placeholder"
 import { SettingsNav } from "@/components/settings/settings-nav"
@@ -69,6 +70,8 @@ export function SettingsDialog() {
             <WorktreesPage />
           ) : sectionId === "storage" ? (
             <StoragePage />
+          ) : sectionId === "remote" ? (
+            <RemotePage />
           ) : (
             <SectionPlaceholder />
           )}
