@@ -16,6 +16,7 @@ import { fetchBranches } from "@/lib/chat/workspaces"
 import {
   cancelTask,
   changeDelegation,
+  followTask,
   MAX_DELEGATES,
   markReported,
   startTask,
@@ -202,7 +203,7 @@ export const agentTools: readonly AgentTool[] = [
         workspace: await taskWorkspace(chat, input.workspace),
       })
       if (input.mode === "async") return taskResult(await readChat(taskId))
-      return follow(taskId, input.waitSeconds, chat.id)
+      return follow(taskId, input.waitSeconds, { chat, turnId })
     },
   }),
   tool({
@@ -258,6 +259,15 @@ export const agentTools: readonly AgentTool[] = [
         .max(MAX_NEW_CHATS),
     }),
     run: async ({ chats }, { chat, own }) => {
+      // Or chats could go on starting chats, with nobody asking.
+      const asked = chat.turns.findLast(
+        ({ prompt }) => prompt && !prompt.watch
+      )?.prompt
+      if (asked?.sentBy?.kind === "chat") {
+        throw new Error(
+          "Another agent wrote to you last. Only the person can ask for new chats."
+        )
+      }
       // All of them are checked before any starts.
       const planned = await Promise.all(
         chats.map(async (wanted) => ({
@@ -404,10 +414,10 @@ export const agentTools: readonly AgentTool[] = [
       "Waits a little for a chat's agent to finish, or to need the person. Not for your own tasks, which wake you.",
     isReadOnly: true,
     schema: z.object({ chatId: id, waitSeconds }),
-    run: async ({ chatId, waitSeconds }, { chat }) => {
+    run: async ({ chatId, waitSeconds }, { chat, turnId }) => {
       if (chatId === chat.id) throw new Error("That's this chat.")
       await readChat(chatId)
-      return follow(chatId, waitSeconds, chat.id)
+      return follow(chatId, waitSeconds, { chat, turnId })
     },
   }),
   tool({
@@ -588,18 +598,16 @@ async function readTask(
 async function follow(
   chatId: string,
   seconds: number,
-  callerId: string
+  caller: Pick<Caller, "chat" | "turnId">
 ): Promise<unknown> {
-  // While its own agent waits, the answer goes to the call, not in a message.
   const { delegation } = await readChat(chatId)
-  const isPending =
-    delegation?.isPending === true && delegation.parentId === callerId
-  if (isPending) changeDelegation(chatId, { isPending: false })
-  await waitForChat(chatId, seconds * 1000)
+  if (delegation?.parentId === caller.chat.id) {
+    await followTask(chatId, seconds * 1000, () => {
+      const last = useChatStore.getState().chats[caller.chat.id]?.turns.at(-1)
+      return last?.id === caller.turnId && last?.status === "running"
+    })
+  } else await waitForChat(chatId, seconds * 1000)
   const chat = await readChat(chatId)
-  if (isPending && !isOver(taskStatus(chat))) {
-    changeDelegation(chatId, { isPending: true })
-  }
   if (delegation) return taskResult(chat)
   return {
     chatId,

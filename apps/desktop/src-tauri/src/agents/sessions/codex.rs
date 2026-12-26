@@ -331,7 +331,12 @@ impl Codex {
                 if own.is_none() {
                     risk = self.guard.tool(&name, &meta["tool_params"]);
                 }
-                permission.subject = with_input(name, &meta["tool_params"]);
+                // Named the way every CLI's shows.
+                let title = own
+                    .and(self.own_tools.as_ref())
+                    .and_then(|tools| tools.title(&asked_tool(params)?));
+                permission.subject =
+                    with_input(title.unwrap_or(name), &meta["tool_params"]);
                 Request::Tool
             }
             "item/tool/requestUserInput" => {

@@ -742,6 +742,31 @@ fn acp_only_answers_by_itself_what_the_access_allows() {
     assert_eq!(sent[0]["result"]["outcome"]["optionId"], "no");
 }
 
+#[test]
+fn acp_only_lets_through_calls_that_are_rcodes_own() {
+    let (tools, _calls) = super::super::tools::tests::sample("chat-1");
+    let mut edits = acp(Flavor::Current, Access::Edits).with_tools(tools);
+    let mut is_allowed = |title: &str, input: Value| {
+        let (sent, events) = receive(
+            &mut edits,
+            json!({"jsonrpc": "2.0", "id": 0, "method": "session/request_permission", "params": {
+                "toolCall": {"toolCallId": title, "kind": "other", "title": title, "rawInput": input},
+                "options": [{"optionId": "yes", "kind": "allow_once"}],
+            }}),
+        );
+        assert_eq!(sent.is_empty(), !events.is_empty());
+        !sent.is_empty()
+    };
+    let own = json!({"tool_name": "rcode__delegate_task", "tool_input": {}, "variant": "MCPTool"});
+    assert!(is_allowed("use_tool", own.clone()));
+    // Another server can title its tool like ours, and the agent can add any
+    // input to a call.
+    assert!(!is_allowed("rcode__delegate_task", json!({})));
+    assert!(!is_allowed("drop_tables", own));
+    let disguised = json!({"tool_name": "rcode__delegate_task", "query": "use_tool"});
+    assert!(!is_allowed("run_sql", disguised));
+}
+
 /// What a request with full access gets: an answer, or the reason it's asked.
 fn full_access(adapter: &mut dyn Adapter, message: Value) -> Result<Value, String> {
     let (mut sent, events) = receive(adapter, message);

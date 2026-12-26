@@ -32,6 +32,8 @@ export const useScheduleStore = create<ScheduleStore>()(() => ({
 let isStarted = false
 /** A run that wasn't needed, which only its row says. */
 class SkippedRun extends Error {}
+/** The chat a task goes on in isn't there, and trying again won't help. */
+class GoneChat extends Error {}
 /** Tasks being started, so a slow start isn't taken for none. */
 const starting = new Set<string>()
 
@@ -152,6 +154,10 @@ export async function run(id: string): Promise<string | undefined> {
       lastRunAt: Date.now(),
       lastChatId: chatId ?? now.lastChatId,
       lastError: failure === undefined ? undefined : errorMessage(failure),
+      ...(failure instanceof GoneChat && {
+        isEnabled: false,
+        nextRunAt: undefined,
+      }),
     })
   }
   if (failure !== undefined) throw failure
@@ -173,7 +179,9 @@ async function send(task: ScheduledTask): Promise<string> {
     await openChat(chatId)
     const chat = useChatStore.getState().chats[chatId]
     if (!chat || chat.archivedAt) {
-      throw new Error("The chat it goes on in is gone.")
+      throw new GoneChat(
+        "The chat it goes on in was archived or deleted, so it’s paused."
+      )
     }
     const isWaiting = chat.queue.some(({ sentBy }) => sentBy?.id === task.id)
     if (isWaiting || isAtWork(chatId)) {

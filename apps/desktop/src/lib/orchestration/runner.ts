@@ -11,6 +11,7 @@ import { openChat } from "@/lib/chat/history"
 import { agentNames } from "@/lib/chat/options"
 import { startChat, stop, useChatStore } from "@/lib/chat/store"
 import { stopWatches, wakeAgent } from "@/lib/chat/watches/runner"
+import { showError } from "@/lib/errors"
 import type { Choice } from "@/lib/orchestration/targets"
 import type { ChatSummary, Conversation, Workspace } from "@/models/chat"
 import type { Delegation, TaskStatus } from "@/models/orchestration"
@@ -21,6 +22,8 @@ export const MAX_DELEGATES = 8
 const MAX_FILES = 50
 
 let isStarted = false
+/** Tasks a call waits for, so their answer goes there and not in a message. */
+const followed = new Set<string>()
 
 /** Tells agents how the tasks they handed out ended, from now on. */
 export function startOrchestration(): void {
@@ -50,7 +53,10 @@ function isPending(chat: ChatSummary | Conversation): boolean {
 /** Reads the tasks rcode was closed in the middle of, which reports them. */
 function reportCutOff(): void {
   for (const chat of Object.values(useChatStore.getState().saved)) {
-    if (chat.delegation?.isPending && !chat.archivedAt) void openChat(chat.id)
+    if (!chat.delegation?.isPending || chat.archivedAt) continue
+    openChat(chat.id)?.catch((error: unknown) =>
+      showError(error, `Couldn’t read “${chat.title}”`)
+    )
   }
 }
 
@@ -77,11 +83,19 @@ const outcomes: Partial<Record<TaskStatus, string>> = {
 /** Wakes the agent that handed out a task, once, with how it ended. */
 async function report(id: string): Promise<void> {
   const chat = getChat(id)
-  if (!chat?.delegation || !isPending(chat)) return
+  if (!chat?.delegation || !isPending(chat) || followed.has(id)) return
   const { parentId, agent } = chat.delegation
-  changeDelegation(id, { isPending: false })
   // After a restart, only what is needed was read.
-  await openChat(parentId)
+  try {
+    await openChat(parentId)
+  } catch (error) {
+    // It's still owed, so the next launch tries again.
+    showError(error, `Couldn’t tell how “${chat.title}” ended`)
+    return
+  }
+  // Another look can have told it, or a message sent it on, meanwhile.
+  if (getChat(id) !== chat || followed.has(id)) return
+  changeDelegation(id, { isPending: false })
   const parent = getChat(parentId)
   if (!parent) return
   const status = taskStatus(chat)
@@ -252,6 +266,28 @@ export function waitForChat(id: string, ms: number): Promise<void> {
     const timer = setTimeout(finish, ms)
     if (isReady()) finish()
   })
+}
+
+/**
+ * Waits for a task on behalf of the call that asked, which gets its answer
+ * instead of a message. When nobody hears the call anymore, such as after a
+ * steer, the message is sent after all.
+ */
+export async function followTask(
+  id: string,
+  ms: number,
+  isHeard: () => boolean
+): Promise<void> {
+  followed.add(id)
+  try {
+    await waitForChat(id, ms)
+  } finally {
+    followed.delete(id)
+  }
+  const chat = getChat(id)
+  if (!chat || !isPending(chat)) return
+  if (isHeard()) changeDelegation(id, { isPending: false })
+  else await report(id)
 }
 
 /**

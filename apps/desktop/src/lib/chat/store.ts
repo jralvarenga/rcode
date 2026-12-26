@@ -517,6 +517,8 @@ function start(chatId: string, prompt: Prompt): void {
     settledAt: undefined,
     unsettledAt: undefined,
     askedAt: prompt.watch || prompt.sentBy ? chat.askedAt : new Date(now),
+    // Going on with a task that was called off takes that back.
+    delegation: chat.delegation && { ...chat.delegation, isCanceled: false },
     // Another agent starts with a context of its own.
     context:
       chat.turns.at(-1)?.model.agent === prompt.model.agent

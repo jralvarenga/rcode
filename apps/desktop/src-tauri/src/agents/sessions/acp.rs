@@ -863,14 +863,19 @@ fn is_subagent_call(input: &Value, update: &Value) -> bool {
         || string(update, "title").is_some_and(|title| title.starts_with("Task: "))
 }
 
-/// Adds what an update says to what is already known about a tool call.
-/// What a call names the tool of a server, if it's one. Grok Build runs them
-/// all through one tool of its own, whose input says which.
-fn mcp_name<'a>(tool: &'a Tool, input: &'a Value) -> Option<&'a str> {
-    (tool.kind == ToolKind::Other)
-        .then(|| input["tool_name"].as_str().unwrap_or(&tool.subject))
+/// The tool of an MCP server a call names. Grok Build runs them all through
+/// `use_tool`, whose input says which. Nothing else is trusted to: another
+/// server chooses its tools' titles, and the agent any input they take.
+fn mcp_name<'a>(tool: &Tool, input: &'a Value) -> Option<&'a str> {
+    let is_wrapper = tool.kind == ToolKind::Other
+        && tool.subject == "use_tool"
+        && input.as_object()?.keys().all(|key| {
+            matches!(key.as_str(), "tool_name" | "tool_input" | "variant")
+        });
+    is_wrapper.then(|| input["tool_name"].as_str()).flatten()
 }
 
+/// Adds what an update says to what is already known about a tool call.
 fn merge(tool: &mut Tool, update: &Value) {
     if let Some(kind) = update["kind"].as_str() {
         tool.kind = match kind {

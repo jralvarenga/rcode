@@ -213,6 +213,21 @@ test("waiting returns the answer in the call and tells it nowhere else", async (
   expect(getChat(parent)?.queue).toEqual([])
 })
 
+test("an answer nobody waits for anymore wakes the agent instead", async () => {
+  const waiting = call(parent, "delegate_task", { task: "One", mode: "wait" })
+  await settle()
+  const task = Object.values(useChatStore.getState().chats).find(
+    ({ delegation }) => delegation
+  )
+  // The reply that waited is over, as after a steer.
+  await report(parent, end("interrupted"))
+  await report(task?.id ?? "", say("Late answer"), end())
+  await waiting
+  await settle()
+  expect(getChat(parent)?.turns.at(-1)?.prompt?.text).toContain("Late answer")
+  expect(getChat(task?.id ?? "")?.delegation?.isPending).toBe(false)
+})
+
 test("reading a result takes back the message that would tell it", async () => {
   const { taskId } = await call(parent, "delegate_task", { task: "One" })
   await settle()
@@ -309,6 +324,10 @@ test("new chats are the person's own", async () => {
   for (const { chatId } of chats) {
     expect(getChat(chatId)?.delegation).toBeUndefined()
     expect(getChat(chatId)?.turns[0]?.prompt?.sentBy?.id).toBe(parent)
+    // Or they could go on starting others forever.
+    expect(
+      call(chatId, "create_chats", { chats: [{ prompt: "More" }] })
+    ).rejects.toThrow("Only the person")
   }
 })
 
@@ -348,6 +367,21 @@ test("a schedule is saved, changed in part, run and deleted", async () => {
   await settle()
   await call(parent, "delete_scheduled_task", { scheduleId })
   expect(useScheduleStore.getState().tasks).toEqual([])
+})
+
+test("a schedule whose chat is gone pauses instead of failing forever", async () => {
+  const { scheduleId } = await call(parent, "schedule_task", {
+    title: "Check",
+    prompt: "Check it",
+    schedule: { type: "interval", everySeconds: 60 },
+    runsIn: "thisChat",
+  })
+  useChatStore.setState({ chats: {} })
+  expect(run(scheduleId as string)).rejects.toThrow("paused")
+  await settle()
+  const [task] = useScheduleStore.getState().tasks
+  expect(task?.isEnabled).toBe(false)
+  expect(task?.nextRunAt).toBeUndefined()
 })
 
 test("every tool is described, and only the ones that read say so", () => {
