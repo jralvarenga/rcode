@@ -291,4 +291,4 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Should the memory pass run on a cheap model (for example, Haiku) or on the project's own agent?
 - Should orchestrator approvals be per task or per plan?
 - License: MIT or Apache 2.0?
-- In the background (FR-AG-5), should an agent waiting for approval keep the app alive indefinitely, or time out and stop after a while?
+- In the background (FR-AG-5), should an agent waiting for approval time out and stop after a while? For now it keeps the app alive indefinitely, without keeping the computer awake.

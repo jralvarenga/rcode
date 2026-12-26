@@ -78,6 +78,7 @@ afterAll(() => {
 const {
   continueChat,
   editQueued,
+  endSession,
   finishQueued,
   restore,
   resumeWork,
@@ -803,4 +804,19 @@ test("writing in a settled chat brings it back", async () => {
   expect(getChat()?.settledAt).toBeInstanceOf(Date)
   sendPrompt(chat, undefined, prompt("two"))
   expect(getChat()?.settledAt).toBeUndefined()
+})
+
+test("stopping for good ends its commands and leaves what waits unsent", async () => {
+  sendPrompt(chat, undefined, prompt("first"))
+  await settle()
+  sendPrompt(chat, undefined, prompt("later"), "queue")
+  endSession(chat, true)
+  await settle()
+  expect(calls.at(-1)).toMatchObject({
+    command: "close_session",
+    args: { chatId: chat, endsCommands: true },
+  })
+  expect(sent()).toEqual(["first"])
+  expect(getChat()?.turns.at(-1)?.status).toBe("interrupted")
+  expect(getChat()?.queue.map(({ id }) => id)).toEqual(["later"])
 })

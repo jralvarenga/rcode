@@ -7,11 +7,17 @@ use super::{
     snapshot::Snapshots,
 };
 use crate::cli::{process, stream::strip_ansi};
+#[cfg(unix)]
+use crate::terminals;
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader, Write},
     process::Command,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -34,8 +40,35 @@ pub enum Input {
     Interrupt,
     Respond { id: String, answer: Answer },
     Stop,
+    /// Stops, and ends the commands the agent left running as well.
+    End(Ending),
     Line { process: u64, message: Value },
     Exited { process: u64 },
+}
+
+/// Counts a session that is being ended until it's dropped, so quitting can
+/// wait for its commands.
+pub struct Ending(());
+
+static ENDING: AtomicUsize = AtomicUsize::new(0);
+
+impl Default for Ending {
+    fn default() -> Self {
+        ENDING.fetch_add(1, Ordering::SeqCst);
+        Self(())
+    }
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        ENDING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Ending {
+    pub fn is_any() -> bool {
+        ENDING.load(Ordering::SeqCst) > 0
+    }
 }
 
 struct Running {
@@ -108,6 +141,10 @@ impl Host {
             let wait = wake.map_or(IDLE, |at| at.saturating_duration_since(now));
             match receiver.recv_timeout(wait) {
                 Ok(Input::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(Input::End(_ending)) => {
+                    self.end();
+                    return;
+                }
                 Ok(input) => self.handle(input),
                 Err(mpsc::RecvTimeoutError::Timeout) if wake.is_none() => {
                     if self
@@ -154,7 +191,7 @@ impl Host {
                 self.adapt(|adapter, out| adapter.receive(&message, out));
             }
             Input::Exited { process } if process == self.process_id => self.exited(),
-            Input::Line { .. } | Input::Exited { .. } | Input::Stop => {}
+            Input::Line { .. } | Input::Exited { .. } | Input::Stop | Input::End(_) => {}
         }
     }
 
@@ -370,6 +407,24 @@ impl Host {
         }
     }
 
+    /// Closes the CLI and what it still runs. Codex starts commands in groups
+    /// of their own, so closing it alone leaves them behind. What an agent
+    /// detached on purpose isn't the CLI's anymore, and goes on.
+    fn end(&mut self) {
+        #[cfg(unix)]
+        {
+            let Some(cli) = self.running.as_ref().map(|running| running.process.id()) else {
+                return;
+            };
+            // Read first, since closing it gives them another parent.
+            let commands = terminals::descendants(cli);
+            self.close();
+            terminals::end(&commands);
+        }
+        #[cfg(not(unix))]
+        self.close();
+    }
+
     fn close(&mut self) {
         self.running = None;
         // Late lines from the old process must not reach a new one.
@@ -417,6 +472,36 @@ mod tests {
             all.extend(events.recv_timeout(Duration::from_secs(10)).unwrap());
         }
         all
+    }
+
+    #[test]
+    fn ending_a_session_ends_commands_in_groups_of_their_own() {
+        // Job control gives each command its own group, as Codex does.
+        let (session, events) = session(
+            r#"set -m; sleep 300 &
+            echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}'
+            echo "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"$!\"}}}"
+            wait"#,
+        );
+        session.send(turn()).unwrap();
+        let mut text = String::new();
+        while text.is_empty() {
+            for event in events.recv_timeout(Duration::from_secs(10)).unwrap() {
+                if let Event::Text { delta, .. } = event {
+                    text.push_str(&delta);
+                }
+            }
+        }
+        let command: i32 = text.trim().parse().unwrap();
+        // SAFETY: signal 0 only asks whether the process is there.
+        let is_there = || unsafe { libc::kill(command, 0) } == 0;
+        assert!(is_there());
+        session.send(Input::End(Ending::default())).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while is_there() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!is_there());
     }
 
     #[test]

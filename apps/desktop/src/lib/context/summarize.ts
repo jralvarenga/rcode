@@ -28,7 +28,11 @@ type Progress = {
   running: boolean
 }
 
-export const useSummaryProgress = create<{ backfill?: Progress }>(() => ({}))
+export const useSummaryProgress = create<{
+  backfill?: Progress
+  /** Turns that wait for their summary or are getting it. */
+  pending: number
+}>(() => ({ pending: 0 }))
 const queue: ReturnType<typeof createSummaryQueue> = createSummaryQueue()
 let backfill: AbortController | undefined
 const effortOrder = [
@@ -58,11 +62,18 @@ export function summarizeTurn(
   ref: SummaryRef,
   signal?: AbortSignal
 ): Promise<boolean> {
-  return queue.enqueue({
-    key: JSON.stringify([ref.chatId, ref.turnId]),
-    signal,
-    run: () => summarize(ref, signal),
-  })
+  countPending(1)
+  return queue
+    .enqueue({
+      key: JSON.stringify([ref.chatId, ref.turnId]),
+      signal,
+      run: () => summarize(ref, signal),
+    })
+    .finally(() => countPending(-1))
+}
+
+function countPending(change: number): void {
+  useSummaryProgress.setState(({ pending }) => ({ pending: pending + change }))
 }
 
 /** Processes a selected map's older turns in order and shares the live queue. */

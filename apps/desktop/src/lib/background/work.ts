@@ -1,0 +1,80 @@
+import { runningSubagents } from "@/lib/chat/subagents"
+import type { Conversation } from "@/models/chat"
+
+type Chats = Record<string, Conversation>
+
+/** What would be lost if rcode quit now, by chat. */
+export type AgentWork = { working: number; waiting: number }
+
+/** Something to tell a person who closed the window. */
+export type Notice = { chatId: string; title: string; body: string }
+
+type Activity = "working" | "waiting" | undefined
+
+/** Replies grow many times a second, so each version is only read once. */
+const known = new WeakMap<Conversation, { activity: Activity }>()
+
+/**
+ * What a chat's agent is doing. A watch doesn't count: it's saved, and goes on
+ * when rcode opens again.
+ */
+function activityOf(chat: Conversation): Activity {
+  const read = known.get(chat)
+  if (read) return read.activity
+  const isBusy =
+    chat.turns.at(-1)?.status === "running" || runningSubagents(chat).length > 0
+  const activity = chat.requests.length
+    ? "waiting"
+    : isBusy
+      ? "working"
+      : undefined
+  known.set(chat, { activity })
+  return activity
+}
+
+/** The chats whose agent is at work, or waits for an answer. */
+export function listBusy(chats: Chats): Conversation[] {
+  return Object.values(chats).filter(activityOf)
+}
+
+export function countWork(chats: Chats): AgentWork {
+  const busy = listBusy(chats)
+  const waiting = busy.filter((chat) => activityOf(chat) === "waiting").length
+  return { working: busy.length - waiting, waiting }
+}
+
+/** What happened between two looks that a person who is away should know. */
+export function findNotices(before: Chats, now: Chats): Notice[] {
+  if (before === now) return []
+  return Object.values(now).flatMap((chat) => {
+    const was = before[chat.id]
+    if (chat === was) return []
+    const body = findRequest(was, chat) ?? findEnd(was, chat)
+    return body ? [{ chatId: chat.id, title: chat.title, body }] : []
+  })
+}
+
+function findRequest(
+  was: Conversation | undefined,
+  { requests }: Conversation
+): string | undefined {
+  const asked = requests.find(
+    ({ id }) => !was?.requests.some((request) => request.id === id)
+  )
+  if (!asked) return undefined
+  return asked.type === "question"
+    ? "The agent has a question for you."
+    : "The agent needs your approval to go on."
+}
+
+function findEnd(
+  was: Conversation | undefined,
+  chat: Conversation
+): string | undefined {
+  if (!was || !activityOf(was) || activityOf(chat)) return undefined
+  const status = chat.turns.at(-1)?.status
+  if (status === "completed") return "The agent finished."
+  if (status === "failed") return "The agent stopped because of an error."
+  // Someone stopped it, and knows.
+  return undefined
+}
