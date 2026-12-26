@@ -12,6 +12,7 @@ mod projects;
 mod pull_request_view;
 mod pull_requests;
 mod storage;
+mod terminals;
 mod usage;
 mod watches;
 mod workspace_changes;
@@ -39,6 +40,7 @@ pub fn run() {
         .manage(context_maps::ContextMaps::default())
         .manage(projects::CloneState::default())
         .manage(usage::UsageState::default())
+        .manage(terminals::Terminals::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             accounts::account_status,
@@ -117,13 +119,26 @@ pub fn run() {
             worktrees::create_worktree,
             worktrees::remove_worktree,
             worktrees::restore_worktree,
+            terminals::open_terminal,
+            terminals::write_terminal,
+            terminals::read_terminal,
+            terminals::resize_terminal,
+            terminals::close_terminal,
+            terminals::list_terminals,
+            terminals::show_terminal_app,
+            terminals::plan_takeover,
+            terminals::stop_terminal,
+            terminals::kill_terminal,
+            terminals::app_icon,
             watches::watch_snapshot,
             watches::watch_command_risk
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_, event| {
+        .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                // First, because this reads the processes with a command of its own.
+                terminals::shutdown(app);
                 agents::shutdown();
             }
         });

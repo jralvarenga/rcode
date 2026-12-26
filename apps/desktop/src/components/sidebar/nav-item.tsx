@@ -15,6 +15,8 @@ interface Props {
   /** Whether the pages under it make it current too. */
   hasPages?: boolean
   className?: string
+  /** Shown at the row's end. */
+  trailing?: ReactNode
   onClick?: (event: MouseEvent) => void
   onDoubleClick?: () => void
 }
@@ -41,6 +43,7 @@ export function NavButton({
   quiet = false,
   hasPages = false,
   className,
+  trailing,
   onClick,
   onDoubleClick,
 }: Props) {
@@ -81,6 +84,7 @@ export function NavButton({
         />
       )}
       <span>{label}</span>
+      {trailing}
     </SidebarMenuButton>
   )
 }

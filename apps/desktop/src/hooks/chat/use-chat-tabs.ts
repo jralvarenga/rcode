@@ -22,6 +22,7 @@ import {
   pruneTabs,
   readPageTab,
   takeClosedTab,
+  terminalTab,
   useTabStore,
 } from "@/lib/chat/tabs"
 import { hasModifier } from "@/lib/platform"
@@ -30,6 +31,13 @@ import {
   pullRequestUrl,
   readInnerTab,
 } from "@/lib/pull-requests/links"
+import { focusedTerminal } from "@/lib/terminal/focus"
+import { findGroup } from "@/lib/terminal/groups"
+import {
+  isOwnTerminal,
+  requestClose,
+  useTerminalStore,
+} from "@/lib/terminal/store"
 
 /** The Knowledge page's map and project, so its tab opens it again. */
 type DocsSearch = { map?: string; project?: string }
@@ -43,6 +51,8 @@ export function useCurrentTab(): string | undefined {
   if (matchRoute({ to: "/docs" })) return DOCS_TAB
   const project = matchRoute({ to: "/projects/$projectId" })
   if (project) return projectTab(project.projectId)
+  const terminal = matchRoute({ to: "/terminals/$terminalId" })
+  if (terminal) return terminalTab(terminal.terminalId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
   if (pr) return pullRequestUrl(pr)
   const agent = matchRoute({ to: "/agents/$chatId/$agentId" })
@@ -57,8 +67,12 @@ export function useCurrentTab(): string | undefined {
  * closed.
  */
 function tabExists(tab: string): boolean {
-  // A project page says itself when its project is gone.
-  if (readPageTab(tab)) return true
+  const page = readPageTab(tab)
+  if (page?.kind === "terminal" && isOwnTerminal(page.terminalId)) {
+    return findGroup(useTerminalStore.getState(), page.terminalId) !== undefined
+  }
+  // The other pages say themselves when what they show is gone.
+  if (page) return true
   if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
   const { chats, saved, drafts, draftId } = useChatStore.getState()
   const id = parseTab(tab).chatId
@@ -116,6 +130,13 @@ export function useTabActions(): TabActions {
         return navigate({
           to: "/projects/$projectId",
           params: { projectId: page.projectId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
+      if (page?.kind === "terminal") {
+        return navigate({
+          to: "/terminals/$terminalId",
+          params: { terminalId: page.terminalId },
           search: ({ settings, usage }) => ({ settings, usage }),
         })
       }
@@ -283,6 +304,22 @@ export function useChatTabs(): void {
   const latest = useRef(actions)
   latest.current = actions
 
+  // A terminal that ended, or was closed anywhere, takes its tab with it.
+  useEffect(
+    () =>
+      useTerminalStore.subscribe((state, before) => {
+        if (state.groups === before.groups) return
+        const ended = before.groups
+          .flatMap(({ panes }) => panes)
+          .filter(({ id }) => !findGroup(state, id))
+          .map(({ id }) => terminalTab(id))
+        const { ids } = useTabStore.getState()
+        const closing = ended.filter((id) => ids.includes(id))
+        if (closing.length > 0) void latest.current.close(closing)
+      }),
+    []
+  )
+
   useEffect(() => {
     function closeCurrent(): void {
       const { current: id, close } = latest.current
@@ -361,7 +398,13 @@ export function useChatTabs(): void {
     const stopListening = isTauri()
       ? [
           listen("close-tab", () => {
-            if (!hasDialog()) closeCurrent()
+            if (hasDialog()) return
+            const terminal = focusedTerminal()
+            // In a tab of its own, the tab closes and it goes on.
+            const isTab =
+              terminal && latest.current.current === terminalTab(terminal)
+            if (terminal && !isTab) void requestClose(terminal)
+            else closeCurrent()
           }),
           listen("reopen-tab", () => {
             if (!hasDialog()) latest.current.reopen()

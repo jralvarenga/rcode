@@ -3,7 +3,7 @@ import { create } from "zustand"
 /**
  * The open tabs in the topbar, in order, like VS Code's editor tabs. A tab is
  * a chat id, a subagent's `chatId/agentId`, a pull request's link, or a page's
- * path (`/docs`, `/projects/<id>`). What the page shows decides which one is
+ * path (`/docs`, `/projects/<id>`, `/terminals/<id>`). What the page shows decides which one is
  * current, so tabs and navigation never disagree.
  *
  * A plain click opens what it points at in the preview tab: there is at most
@@ -81,12 +81,25 @@ export function projectTab(projectId: string): string {
   return `/projects/${projectId}`
 }
 
+/** A terminal's tab. Closing it leaves the terminal running. */
+export function terminalTab(terminalId: string): string {
+  // The ones outside rcode are named after their device, like `pts/3`.
+  return `/terminals/${encodeURIComponent(terminalId)}`
+}
+
 /** A page that isn't a chat or a pull request, known by its path. */
-export type PageTab = { kind: "docs" } | { kind: "project"; projectId: string }
+export type PageTab =
+  | { kind: "docs" }
+  | { kind: "project"; projectId: string }
+  | { kind: "terminal"; terminalId: string }
 
 /** Reads a page's tab, or nothing for a chat, subagent or pull request. */
 export function readPageTab(id: string): PageTab | undefined {
   if (id === DOCS_TAB) return { kind: "docs" }
+  const terminal = /^\/terminals\/([^/]+)$/.exec(id)
+  if (terminal?.[1]) {
+    return { kind: "terminal", terminalId: decodeURIComponent(terminal[1]) }
+  }
   const project = /^\/projects\/([^/]+)$/.exec(id)
   return project?.[1] ? { kind: "project", projectId: project[1] } : undefined
 }

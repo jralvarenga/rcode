@@ -27,6 +27,8 @@ import {
 import { AppTopbar } from "@/components/app-topbar"
 import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
 import { LoadFailed } from "@/components/load-failed"
+import { TerminalButton } from "@/components/terminal/terminal-button"
+import { TerminalDrawer } from "@/components/terminal/terminal-drawer"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
@@ -34,6 +36,9 @@ import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { changeDraft } from "@/lib/chat/drafts"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
+import { useProjectStore } from "@/lib/projects/store"
+import { APP_SCOPE, projectScope } from "@/lib/terminal/store"
+import { workFolder } from "@/lib/worktrees/workspace"
 import type { Workspace } from "@/models/chat"
 
 const Diff = lazy(() => import("@/components/chat/workspace/workspace-diff"))
@@ -65,7 +70,7 @@ const panel = {
 
 export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const route = useMatch({ from: "/_chat", shouldThrow: false })
-  const { chatId } = useParams({ strict: false })
+  const { chatId, projectId } = useParams({ strict: false })
   const draftId = useChatStore((state) => state.draftId)
   const id = chatId ?? draftId
   const saved = useChatStore(({ chats }) => Boolean(chats[id]))
@@ -93,6 +98,23 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         ? undefined
         : folder
   const scope = route && (!chatId || saved || hasDraft) ? id : undefined
+  const projectFolder = useProjectStore(
+    ({ projects }) =>
+      projects.find((project) => project.id === projectId)?.folders[0] ??
+      // One that was never added goes by its folder.
+      projectId
+  )
+  // The list knows it before the chat's messages are read.
+  const listedFolder = useChatStore((state) => {
+    const chat = state.chats[id] ?? state.saved[id]
+    return chat && workFolder(chat)
+  })
+  const terminal = route
+    ? // A worktree that isn't made yet leaves the project's own folder.
+      { scope: id, folder: listedFolder ?? checkout ?? folder, chatId: scope }
+    : projectId
+      ? { scope: projectScope(projectId), folder: projectFolder }
+      : { scope: APP_SCOPE }
   const [selection, setSelection] = useState<{
     scope: string
     view: Selection
@@ -208,6 +230,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   return (
     <>
       <AppTopbar
+        terminal={<TerminalButton {...terminal} />}
         workspace={
           scope && (
             <Popover
@@ -336,6 +359,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
           )}
         </AnimatePresence>
       </div>
+      <TerminalDrawer {...terminal} />
       <Sheet
         open={view === "changes" && !dockDiff}
         onOpenChange={(open) => {
