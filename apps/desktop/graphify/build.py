@@ -19,6 +19,7 @@ out = here.parent / "src-tauri" / "graphify"
 name = "rcode-graphify"
 executable = out / (name + (".exe" if os.name == "nt" else ""))
 stamp = here / "build" / "stamp"
+signing_identity = os.environ.get("RCODE_GRAPHIFY_SIGNING_IDENTITY", "")
 inputs = [
     "uv.lock",
     "build.py",
@@ -27,7 +28,7 @@ inputs = [
     "pyproject.toml",
 ]
 version = hashlib.sha256(
-    f"{sys.platform}:{machine}:{platform.python_version()}".encode()
+    f"{sys.platform}:{machine}:{platform.python_version()}:{signing_identity}".encode()
     + b"".join((here / path).read_bytes() for path in inputs)
 ).hexdigest()
 if not executable.is_file() or not stamp.is_file() or stamp.read_text() != version:
@@ -38,6 +39,7 @@ if not executable.is_file() or not stamp.is_file() or stamp.read_text() != versi
             "PyInstaller",
             "--noconfirm",
             "--onefile",
+            *(["--codesign-identity", signing_identity] if signing_identity else []),
             "--name",
             name,
             "--collect-all",

@@ -31,6 +31,8 @@ const callbacks: ((message: unknown) => void)[] = []
 const closing: (() => void)[] = []
 let isFailing = false
 let summariesEnabled = false
+let chatWrite: Promise<void> | undefined
+let draftWrite: Promise<void> | undefined
 
 function run(command: string, args: Record<string, unknown>): unknown {
   switch (command) {
@@ -112,8 +114,11 @@ const stubs = {
     transformCallback: (callback: (message: unknown) => void) =>
       callbacks.push(callback) - 1,
     unregisterCallback: () => undefined,
-    invoke: async (command: string, args: Record<string, unknown>) =>
-      run(command, args),
+    invoke: async (command: string, args: Record<string, unknown>) => {
+      if (command === "save_chat" && chatWrite) await chatWrite
+      if (command === "save_draft" && draftWrite) await draftWrite
+      return run(command, args)
+    },
   },
 }
 const originals = Object.keys(stubs).map(
@@ -324,6 +329,44 @@ test("New chat leaves what was written as a draft", async () => {
   const state = app.useChatStore.getState()
   expect(state.draftId).not.toBe(draftId)
   expect(state.drafts[draftId]?.text).toBe("Later")
+})
+
+test("restarting waits for the latest draft behind an in-flight write", async () => {
+  const app = await launch()
+  const write = Promise.withResolvers<void>()
+  draftWrite = write.promise
+  try {
+    app.changeDraft("a", { text: "Before" })
+    const firstFlush = app.flushHistory()
+    app.changeDraft("a", { text: "Latest draft" })
+    const restart = app.flushHistory()
+    write.resolve()
+    await Promise.all([firstFlush, restart])
+    expect(JSON.parse(drafts.get("a") ?? "{}").text).toBe("Latest draft")
+  } finally {
+    write.resolve()
+    draftWrite = undefined
+  }
+})
+
+test("restarting saves drafts written while chat history is flushing", async () => {
+  const app = await launch()
+  const write = Promise.withResolvers<void>()
+  chatWrite = write.promise
+  try {
+    app.sendPrompt("a", "/work/app", prompt("Save this chat"))
+    const restart = app.flushHistory()
+    await Promise.resolve()
+    app.changeDraft("other", { text: "Save this draft too" })
+    write.resolve()
+    await restart
+    expect(JSON.parse(drafts.get("other") ?? "{}").text).toBe(
+      "Save this draft too"
+    )
+  } finally {
+    write.resolve()
+    chatWrite = undefined
+  }
 })
 
 test("an emptied New chat is reused in the folder chosen since", async () => {
