@@ -158,6 +158,18 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Never merge or push to protected branches without my approval.
 - A global stop button interrupts all running agents.
 
+### FR-OR-6 Tools that control rcode
+
+- Every chat's agent gets rcode's own tools over a local MCP server. With them it hands tasks to agents of any provider, starts chats, and reads, messages and stops other chats.
+- A task runs in a chat of its own, in the same folder or in a worktree. When it ends, its answer goes back to the agent that asked, which never has to poll.
+- An agent can't give more access than it has, a task can't hand out other tasks, and a provider or model that isn't available is an error.
+- The server only listens on this computer, and each session has its own token, which is never saved.
+
+### FR-OR-7 Scheduled tasks
+
+- An agent can schedule a prompt when I ask: once, at an interval, or daily on chosen days. It runs in a new chat each time or goes on in one chat.
+- They run while rcode is open. Settings lists them with their next and last run, to pause, run now or delete.
+
 ## 8. rstack skills
 
 ### FR-RS-1 Auto-install
@@ -237,7 +249,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
 - A mobile companion for watching and approving tasks.
-- Scheduled orchestrator runs and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
+- Scheduled tasks (FR-OR-7) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
 - MCP server management in the UI.
 
 ## 13. Mascot and look and feel

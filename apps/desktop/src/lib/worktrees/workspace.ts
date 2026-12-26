@@ -28,8 +28,8 @@ export function placeOf(workspace: Workspace | undefined): {
 } {
   if (!workspace) return {}
   if (workspace.kind === "new") {
-    const { base, branch } = workspace
-    return { newWorktree: { base, branch } }
+    const { base, branch, isLocal } = workspace
+    return { newWorktree: { base, branch, isLocal } }
   }
   // A new chat gets a branch of its own unless the person chose one.
   const newBranch = workspace.keepsBranch ? undefined : true

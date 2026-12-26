@@ -18,6 +18,7 @@ pub fn suggestion(text: &str) -> Option<String> {
         && text.chars().count() <= MAX_SUGGESTION
         && !text.contains("rcode-watch")
         && !text.starts_with("[Watch update")
+        && !text.starts_with("[Task update")
         && !text.starts_with("Attached files:");
     is_offered.then(|| text.to_owned())
 }

@@ -58,6 +58,7 @@ import type {
   Prompt,
   Workspace,
 } from "@/models/chat"
+import type { Delegation } from "@/models/orchestration"
 
 type ChatStore = {
   /** The chats opened since rcode started, with their messages. */
@@ -356,6 +357,8 @@ function connect(
         settings: toSettings(choice),
         resume: known?.id,
         suggests,
+        // One that was handed a task does it itself.
+        hasTools: !getChat(chatId)?.delegation,
         onEvents: (events) => {
           if (connections.get(chatId) !== connection) return
           const ready = events.findLast(({ type }) => type === "ready")
@@ -416,22 +419,46 @@ export function sendPrompt(
   }
   // What a failure held back waits its turn, instead of stopping this one.
   for (const { id } of chat?.queue ?? []) steering.delete(id)
-  if (!chat) {
-    const created: Conversation = {
-      id: chatId,
-      title: toTitle(prompt),
-      updatedAt: new Date(),
-      folder,
-      ...placeOf(folder ? workspace : undefined),
-      turns: [],
-      queue: [],
-      requests: [],
-    }
-    useChatStore.setState(({ chats }) => ({
-      chats: { ...chats, [chatId]: created },
-    }))
+  if (chat) start(chatId, prompt)
+  else startChat({ chatId, folder, prompt, workspace })
+}
+
+interface NewChat {
+  chatId?: string
+  /** Without one, it's named after its first message. */
+  title?: string
+  folder: string | undefined
+  workspace?: Workspace
+  /** The task it was handed, for a chat another one's agent starts. */
+  delegation?: Delegation
+  prompt: Prompt
+}
+
+/** Starts a chat with its first message, and returns its id. */
+export function startChat({
+  chatId = crypto.randomUUID(),
+  title,
+  folder,
+  workspace,
+  delegation,
+  prompt,
+}: NewChat): string {
+  const created: Conversation = {
+    id: chatId,
+    title: title?.trim() || toTitle(prompt),
+    updatedAt: new Date(),
+    folder,
+    ...placeOf(folder ? workspace : undefined),
+    delegation,
+    turns: [],
+    queue: [],
+    requests: [],
   }
+  useChatStore.setState(({ chats }) => ({
+    chats: { ...chats, [chatId]: created },
+  }))
   start(chatId, prompt)
+  return chatId
 }
 
 /** Continues a stopped turn with the choices currently in the composer. */
@@ -485,7 +512,9 @@ function start(chatId: string, prompt: Prompt): void {
     archivedAt: undefined,
     settledAt: undefined,
     unsettledAt: undefined,
-    askedAt: prompt.watch ? chat.askedAt : new Date(now),
+    askedAt: prompt.watch || prompt.sentBy ? chat.askedAt : new Date(now),
+    // Going on with a task that was called off takes that back.
+    delegation: chat.delegation && { ...chat.delegation, isCanceled: false },
     // Another agent starts with a context of its own.
     context:
       chat.turns.at(-1)?.model.agent === prompt.model.agent
@@ -676,7 +705,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   }
   // An agent that goes on with its own conversation was told already.
   if (!informed) notes.push(newAgentNote)
-  else if (!connection.watchInstructions) notes.push(watchNote)
+  if (!informed && chat.delegation) notes.push(delegateNote)
+  if (informed && !connection.watchInstructions) notes.push(watchNote)
   if (chat.worktree && !informed) {
     notes.push(
       `[You're working in a git worktree, not in the project's main checkout at ${JSON.stringify(chat.folder)}. Make your changes here, and leave that checkout alone. When the work needs more branches or pull requests, make them all in this worktree.]`
@@ -730,7 +760,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     [...notes, text].join("\n\n"),
     names,
     toSettings(prompt),
-    !prompt.watch
+    !prompt.watch && !prompt.sentBy
   )
   setupNotes.delete(chatId)
   if (connections.get(chatId) === connection) {
@@ -754,6 +784,10 @@ export const watchNote = `[To wait for something, don't poll or sleep: end your 
 - {"kind":"url","url":"http://localhost:3000","status":200}: it answers, with any 2xx or 3xx without status.
 - {"kind":"timer","after":20}: minutes from now.
 I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket" or "origin") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
+
+/** Tells an agent that another one waits for what it answers. */
+export const delegateNote =
+  "[Another agent handed you this task, in a chat of your own. Do the work yourself, and nothing outside the task. Your last message goes back to that agent, which sees nothing else of this chat, so make it complete: what you found or changed, in which files, the checks you ran, and what you couldn't verify.]"
 
 /** What a new agent is told before its first message. */
 export const newAgentNote = `${videoNote}\n\n${watchNote}`

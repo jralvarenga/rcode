@@ -38,7 +38,8 @@ export function noteSuggestion(
     event.text.trim() &&
     turn?.status === "completed" &&
     turn.prompt &&
-    !turn.prompt.watch
+    !turn.prompt.watch &&
+    !turn.prompt.sentBy
   if (!canOffer) {
     clearSuggestion(chatId)
     return

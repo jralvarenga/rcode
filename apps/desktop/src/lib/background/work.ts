@@ -49,7 +49,7 @@ export function findNotices(before: Chats, now: Chats): Notice[] {
   return Object.values(now).flatMap((chat) => {
     const was = before[chat.id]
     if (chat === was) return []
-    const body = findRequest(was, chat) ?? findEnd(was, chat)
+    const body = findRequest(was, chat) ?? findEnd(was, chat, now)
     return body ? [{ chatId: chat.id, title: chat.title, body }] : []
   })
 }
@@ -69,12 +69,23 @@ function findRequest(
 
 function findEnd(
   was: Conversation | undefined,
-  chat: Conversation
+  chat: Conversation,
+  now: Chats
 ): string | undefined {
   if (!was || !activityOf(was) || activityOf(chat)) return undefined
+  // The agent that handed it out is told, and goes on.
+  if (chat.delegation) return undefined
   const status = chat.turns.at(-1)?.status
-  if (status === "completed") return "The agent finished."
+  if (status === "completed") {
+    // Its tasks wake it when they end.
+    return hasTasks(chat, now) ? undefined : "The agent finished."
+  }
   if (status === "failed") return "The agent stopped because of an error."
   // Someone stopped it, and knows.
   return undefined
+}
+
+/** Whether agents still work on tasks this chat handed out. */
+function hasTasks({ id }: Conversation, chats: Chats): boolean {
+  return listBusy(chats).some(({ delegation }) => delegation?.parentId === id)
 }

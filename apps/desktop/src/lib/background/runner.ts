@@ -11,6 +11,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { useSummaryProgress } from "@/lib/context/summarize"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
+import { dropTask, holdReports } from "@/lib/orchestration/runner"
 
 type Work = AgentWork & { isFinishing: boolean; keepsAwake: boolean }
 
@@ -60,16 +61,23 @@ export function startBackground(openChat: (chatId: string) => void): void {
   })
   useSummaryProgress.subscribe(plan)
   usePreferences.subscribe(plan)
-  onDesktopEvent("stop-everything", z.null(), stopEverything).ready.catch(warn)
+  onDesktopEvent("stop-everything", z.boolean(), stopEverything).ready.catch(
+    warn
+  )
   onDesktopEvent("open-chat", z.string(), openChat).ready.catch(warn)
   plan()
 }
 
-/** Stops every agent. Messages that wait stay in their chats, unsent. */
-function stopEverything(): void {
-  for (const { id } of listBusy(useChatStore.getState().chats)) {
-    endSession(id, true)
-  }
+/**
+ * Stops every agent. Messages that wait stay in their chats, unsent. The end
+ * of a task would wake the agent that handed it out, so tasks are called off,
+ * or told at the next launch when rcode quits.
+ */
+export function stopEverything(quits: boolean): void {
+  const busy = listBusy(useChatStore.getState().chats)
+  if (quits) holdReports()
+  else for (const { id } of busy) dropTask(id)
+  for (const { id } of busy) endSession(id, true)
 }
 
 /** Nobody may be looking, and the agents go on without it. */

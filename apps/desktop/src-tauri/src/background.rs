@@ -224,7 +224,7 @@ pub fn handle_menu(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         SHOW => show(app),
         STOP => {
-            let _ = app.emit(STOP, ());
+            let _ = app.emit(STOP, false);
         }
         QUIT => quit(app),
         _ => {}
@@ -292,7 +292,8 @@ fn stop_and_exit(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
     }
-    let _ = app.emit(STOP, ());
+    // Tasks it cuts off are told at the next launch, not now.
+    let _ = app.emit(STOP, true);
     let state = app.state::<Background>();
     let deadline = Instant::now() + STOP_PATIENCE;
     while Instant::now() < deadline

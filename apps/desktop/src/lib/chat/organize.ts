@@ -1,4 +1,5 @@
 import { discardAttachment } from "@/lib/chat/attachments"
+import { delegatesOf, withDelegates } from "@/lib/chat/delegates"
 import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
@@ -77,13 +78,16 @@ export async function findMissingBranches(): Promise<void> {
 }
 
 /** Takes chats off the list, and stops the agents that work in them. */
-export function archiveChats(ids: readonly string[]): void {
+export function archiveChats(chats: readonly string[]): void {
+  // The tasks its agent handed out are part of a chat.
+  const ids = withDelegates(useChatStore.getState(), chats)
   for (const id of ids) endSession(id)
   changeChats(ids, { archivedAt: new Date(), isPinned: false })
 }
 
 export function unarchiveChat(id: string): void {
-  changeChats([id], { archivedAt: undefined })
+  const ids = withDelegates(useChatStore.getState(), [id])
+  changeChats(ids, { archivedAt: undefined })
 }
 
 /** Puts chats away as done. A new message in one brings it back. */
@@ -111,6 +115,9 @@ export function unsettleChat(id: string): void {
 
 /** Deletes a chat or a draft for good, along with its files. */
 export function deleteChat(id: string): void {
+  for (const task of delegatesOf(useChatStore.getState(), id)) {
+    deleteChat(task.id)
+  }
   endSession(id)
   closeScope(id)
   const { chats, drafts } = useChatStore.getState()

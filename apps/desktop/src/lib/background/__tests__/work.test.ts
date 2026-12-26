@@ -96,3 +96,15 @@ test("a chat read from disk or changed after its reply says nothing", () => {
   const renamed = chat("a", "completed", { title: "New" })
   expect(bodies(chat("a", "completed"), renamed)).toEqual([])
 })
+
+test("only the chat that handed out a task says it finished", () => {
+  const delegation = { parentId: "a" } as Conversation["delegation"]
+  const task = (status: Status) => chat("t", status, { delegation })
+  const working = chats(chat("a", "running"), task("running"))
+  const waits = chats(chat("a", "completed"), task("running"))
+  expect(findNotices(working, waits)).toEqual([])
+  const told = chats(chat("a", "completed"), task("completed"))
+  expect(findNotices(waits, told)).toEqual([])
+  const woken = chats(chat("a", "running"), task("completed"))
+  expect(findNotices(woken, told).map(({ chatId }) => chatId)).toEqual(["a"])
+})

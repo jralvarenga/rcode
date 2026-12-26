@@ -44,6 +44,7 @@ pub fn run() {
         .manage(background::Background::default())
         .manage(agents::TaskState::default())
         .manage(agents::sessions::SessionState::default())
+        .manage(agents::tools::AgentTools::default())
         .manage(accounts::TaskState::default())
         .manage(history::HistoryState::default())
         .manage(context_maps::ContextMaps::default())
@@ -66,6 +67,8 @@ pub fn run() {
             agents::tasks::start_agent_task,
             agents::tasks::cancel_agent_task,
             agents::test_agent_connection,
+            agents::tools::offer_agent_tools,
+            agents::tools::answer_agent_tool,
             agents::sessions::open_session,
             agents::sessions::send_turn,
             agents::sessions::interrupt_turn,
@@ -100,6 +103,9 @@ pub fn run() {
             history::delete_draft,
             history::save_project,
             history::delete_project,
+            history::load_schedules,
+            history::save_schedule,
+            history::delete_schedule,
             descriptions::project_description,
             descriptions::save_project_description,
             projects::project_icons,

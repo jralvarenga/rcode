@@ -1,13 +1,15 @@
+import { Button } from "@repo/ui/components/button"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@repo/ui/components/collapsible"
 import { Message, MessageContent } from "@repo/ui/components/message"
-import { ChevronDown } from "lucide-react"
+import { ArrowUpRight, ChevronDown } from "lucide-react"
 import { memo } from "react"
 
 import { WatchGlyph } from "@/components/chat/watch/watch-glyph"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ChatTurn, Prompt } from "@/models/chat"
 import type { WatchOrigin } from "@/models/watch"
 
@@ -25,6 +27,7 @@ export const WatchMessage = memo(function WatchMessage({
   turn,
 }: Props) {
   const { watch, text } = prompt
+  const { goTo } = useTabActions()
   const time = new Date(watch.at ?? turn.startedAt).toLocaleTimeString(
     undefined,
     {
@@ -61,6 +64,17 @@ export const WatchMessage = memo(function WatchMessage({
             </div>
           </CollapsibleContent>
         </Collapsible>
+        {watch.kind === "task" && (
+          <Button
+            className="text-muted-foreground"
+            onClick={() => void goTo(watch.id)}
+            size="xs"
+            variant="ghost"
+          >
+            Open the task
+            <ArrowUpRight />
+          </Button>
+        )}
       </MessageContent>
     </Message>
   )

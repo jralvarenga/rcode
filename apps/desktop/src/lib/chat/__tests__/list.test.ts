@@ -176,3 +176,25 @@ test("a project whose chats are all settled is still listed", () => {
   )
   expect(projects.map(({ name }) => name)).toEqual(["app"])
 })
+
+test("a task shows in the chat that handed it out, and what it needs", () => {
+  const row = (id: string, more = {}) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(1),
+    ...more,
+  })
+  const delegation = {
+    parentId: "a",
+    agent: "openai",
+    startedAt: 0,
+    isPending: true,
+  } as const
+  const running = row("task", { delegation, activity: "running" })
+  const list = (task: typeof running) => groupChats([row("a"), task], [], [])
+  expect(list(running).chats).toMatchObject([{ id: "a", activity: "running" }])
+  expect(list(running).tasks.map(({ id }) => id)).toEqual(["task"])
+  const waiting = { ...running, activity: "waiting" }
+  expect(list(waiting).chats).toMatchObject([{ activity: "waiting" }])
+})

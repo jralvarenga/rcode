@@ -18,7 +18,7 @@ import type { Worktree } from "@/models/worktree"
  */
 export async function makeWorktree(
   folder: string,
-  { base, branch }: NewWorktree,
+  { base, branch, isLocal }: NewWorktree,
   title: string
 ): Promise<Worktree | undefined> {
   if (!(await fetchWorktrees(folder))) return undefined
@@ -29,6 +29,7 @@ export async function makeWorktree(
     base,
     branch: branch || branchName(title, worktreeBranchPrefix),
     isUnique: !branch,
+    fromRemote: isLocal ? false : undefined,
   })
 }
 

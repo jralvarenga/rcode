@@ -178,7 +178,11 @@ export function toolSubject(
   { kind, subject }: Pick<AgentTool, "kind" | "subject">,
   folder: string | undefined
 ): string {
-  if (kind !== "edit" && kind !== "read") return subject.split("\n")[0] ?? ""
+  if (kind !== "edit" && kind !== "read") {
+    const line = subject.split("\n")[0] ?? ""
+    // rcode's own tools, such as "rcode · delegate_task".
+    return line.startsWith("rcode · ") ? line.replaceAll("_", " ") : line
+  }
   return subject
     .split(", ")
     .map((path) => relativePath(path, folder))

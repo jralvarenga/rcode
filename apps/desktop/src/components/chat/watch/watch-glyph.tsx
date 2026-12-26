@@ -8,13 +8,14 @@ import {
   type LucideIcon,
   Microchip,
   ShieldQuestionMark,
+  Split,
   SquareTerminal,
   Timer,
 } from "lucide-react"
 
-import type { WatchKind, WatchStatus } from "@/models/watch"
+import type { WatchOrigin, WatchStatus } from "@/models/watch"
 
-export const watchIcons: Record<WatchKind | "invalid", LucideIcon> = {
+export const watchIcons: Record<WatchOrigin["kind"], LucideIcon> = {
   pullRequest: GitPullRequest,
   checks: ListChecks,
   command: SquareTerminal,
@@ -23,10 +24,11 @@ export const watchIcons: Record<WatchKind | "invalid", LucideIcon> = {
   url: Globe,
   timer: Timer,
   invalid: CircleExclamationPoint,
+  task: Split,
 }
 
 interface Props {
-  kind: WatchKind | "invalid"
+  kind: WatchOrigin["kind"]
   status?: WatchStatus
   className?: string
 }

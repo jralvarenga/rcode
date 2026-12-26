@@ -12,10 +12,12 @@ import { ChatThread } from "@/components/chat/chat-thread"
 import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
 import { UsageControl } from "@/components/chat/usage-control"
+import { TasksProvider } from "@/contexts/chat/tasks-context"
 import {
   newChatModelChoice,
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
+import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
@@ -32,19 +34,14 @@ import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
-import {
-  resumeWork,
-  sendPrompt,
-  stop,
-  useChatStore,
-  warmUp,
-} from "@/lib/chat/store"
+import { resumeWork, sendPrompt, useChatStore, warmUp } from "@/lib/chat/store"
 import {
   clearSuggestion,
   offeredSuggestion,
   useSuggestions,
 } from "@/lib/chat/suggestions"
 import { showError } from "@/lib/errors"
+import { stopWork } from "@/lib/orchestration/runner"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access } from "@/models/chat"
 
@@ -88,6 +85,7 @@ export function ChatPage({ chatId }: Props) {
     lastPrompt?.access ?? preferences.access
   )
 
+  const tasks = useChatTasks(chatId)
   useMarkRead(chatId)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -289,7 +287,9 @@ export function ChatPage({ chatId }: Props) {
       {...dropEvents}
     >
       {chat ? (
-        <ChatThread chat={chat} originRef={originRef} />
+        <TasksProvider tasks={tasks}>
+          <ChatThread chat={chat} originRef={originRef} />
+        </TasksProvider>
       ) : (
         <div className="min-h-4 flex-[2]" />
       )}
@@ -301,7 +301,7 @@ export function ChatPage({ chatId }: Props) {
         ref={dockRef}
       >
         <ChatGreeting hidden={docked} />
-        {chat && <ChatTray chat={chat} />}
+        {chat && <ChatTray chat={chat} tasks={tasks} />}
         {status === "interrupted" && (
           <div className="pb-2">
             <Button
@@ -337,7 +337,7 @@ export function ChatPage({ chatId }: Props) {
           }
           onRemove={(id) => removeDraftFile(chatId, id)}
           onSend={send}
-          onStop={() => stop(chatId)}
+          onStop={() => stopWork(chatId)}
           onSuggestionDismiss={() => clearSuggestion(chatId)}
           suggestion={suggestion}
           onTextChange={(text) => {

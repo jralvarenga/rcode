@@ -4,7 +4,7 @@ mod adapter;
 mod claude;
 mod codex;
 mod diff;
-mod event;
+pub(super) mod event;
 mod host;
 pub(crate) mod risk;
 mod shell;
@@ -12,7 +12,12 @@ pub mod snapshot;
 mod text;
 mod undo;
 
-use super::{ProviderId, environment, locate::locate, probe::run};
+use super::{
+    ProviderId, environment,
+    locate::locate,
+    probe::run,
+    tools::{AgentTools, TOKEN_VARIABLE, ToolAccess},
+};
 use crate::{cli::environment::Environment, workspaces};
 use base64::Engine;
 use event::{Answer, Attachment, Event, Settings, Turn};
@@ -77,12 +82,14 @@ impl SessionState {
 /// the agent may work in too (FR-PR-2). `follow_changes` lists the files each turn
 /// changed, which one that only reads doesn't need. `suggest` offers what the
 /// person may write next after each reply, which a session nobody types in
-/// doesn't need.
+/// doesn't need. `tools` lets the agent start and follow other chats through
+/// rcode's own tools (FR-OR-6).
 #[tauri::command]
 #[expect(clippy::too_many_arguments, reason = "each is part of the command")]
 pub async fn open_session(
     app: AppHandle,
     state: State<'_, SessionState>,
+    agent_tools: State<'_, AgentTools>,
     chat_id: String,
     provider: ProviderId,
     folder: Option<String>,
@@ -91,6 +98,7 @@ pub async fn open_session(
     resume: Option<String>,
     follow_changes: bool,
     suggest: bool,
+    tools: bool,
     events: ipc::Channel<Vec<Event>>,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
@@ -98,6 +106,10 @@ pub async fn open_session(
     let snapshots = follow_changes.then(|| Snapshots::new(&folders));
     // It becomes an argument of the CLI, so it can't look like an option.
     let resume = resume.filter(|id| is_session_id(id));
+    // Without them the agent still works, it just works alone.
+    let tools = tools
+        .then(|| agent_tools.admit(&app, &chat_id).ok())
+        .flatten();
     let launch: Launch = Box::new(move |settings, resume| {
         prepare(
             provider,
@@ -106,6 +118,7 @@ pub async fn open_session(
             settings,
             resume,
             suggest,
+            tools.as_ref(),
             &environment::get(false),
         )
     });
@@ -170,7 +183,13 @@ pub fn answer_request(
 }
 
 #[tauri::command]
-pub fn close_session(state: State<'_, SessionState>, chat_id: String, ends_commands: bool) {
+pub fn close_session(
+    state: State<'_, SessionState>,
+    agent_tools: State<'_, AgentTools>,
+    chat_id: String,
+    ends_commands: bool,
+) {
+    agent_tools.dismiss(&chat_id);
     if ends_commands {
         state.end(&chat_id);
     } else {
@@ -185,7 +204,8 @@ pub fn is_ending() -> bool {
 
 /// Ends the sessions of a page that is gone, such as after a reload.
 #[tauri::command]
-pub fn close_all_sessions(state: State<'_, SessionState>) {
+pub fn close_all_sessions(state: State<'_, SessionState>, agent_tools: State<'_, AgentTools>) {
+    agent_tools.dismiss_all();
     state.stop_all();
 }
 
@@ -586,6 +606,7 @@ fn existing_folder(folder: &str) -> Result<PathBuf, String> {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "each decides how the CLI starts")]
 fn prepare(
     provider: ProviderId,
     folders: &[PathBuf],
@@ -593,6 +614,7 @@ fn prepare(
     settings: &Settings,
     resume: Option<String>,
     suggest: bool,
+    tools: Option<&ToolAccess>,
     env: &Environment,
 ) -> Result<(Command, Box<dyn adapter::Adapter>), String> {
     let cli = locate(provider, env, &AtomicBool::new(false))
@@ -604,17 +626,28 @@ fn prepare(
     };
     let mut command = env.command(&cli.path);
     command.current_dir(cwd);
+    if let Some(tools) = tools {
+        // Not an argument, since every user of the computer can read those.
+        command.env(TOKEN_VARIABLE, &tools.token);
+    }
     let adapter: Box<dyn adapter::Adapter> = match provider {
         ProviderId::Openai => {
             command.args(cli.handshake(provider));
-            let codex = codex::Codex::new(names(), resume);
+            let mut codex = codex::Codex::new(names(), resume);
+            if let Some(tools) = tools {
+                codex = codex.with_tools(tools.clone());
+            }
             Box::new(if suggest { codex.suggesting() } else { codex })
         }
         ProviderId::Claude => {
             command.args(claude::arguments(settings, resume.as_deref()));
             // Lets it open what was attached without asking.
             command.arg("--add-dir").arg(uploads).args(others);
-            let claude = claude::Claude::new(names(), settings.clone(), resume);
+            let mut claude = claude::Claude::new(names(), settings.clone(), resume);
+            if let Some(tools) = tools {
+                command.arg(claude::tools_flag(&tools.url));
+                claude = claude.with_tools(tools.clone());
+            }
             if suggest && knows_flag(env, &cli.path, claude::SUGGESTIONS_FLAG) {
                 command.args([claude::SUGGESTIONS_FLAG, "true"]);
                 Box::new(claude.suggesting())
@@ -639,7 +672,10 @@ fn prepare(
                 command.arg(flag.name).arg(folder);
             }
             command.args(last);
-            let acp = acp::Acp::new(provider, cli.flavor, names(), settings.clone(), resume);
+            let mut acp = acp::Acp::new(provider, cli.flavor, names(), settings.clone(), resume);
+            if let Some(tools) = tools {
+                acp = acp.with_tools(tools.clone());
+            }
             Box::new(if suggest { acp.suggesting() } else { acp })
         }
     };
