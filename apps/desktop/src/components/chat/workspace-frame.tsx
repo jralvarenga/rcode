@@ -33,11 +33,13 @@ import { useBranches } from "@/hooks/chat/use-branches"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
+import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { changeDraft } from "@/lib/chat/drafts"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { useProjectStore } from "@/lib/projects/store"
 import { APP_SCOPE, projectScope } from "@/lib/terminal/store"
+import { findUsed } from "@/lib/worktrees/describe"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { Workspace } from "@/models/chat"
 
@@ -90,14 +92,22 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     : chatWorktree
       ? { kind: "worktree", path: chatWorktree, branch: chatBranch }
       : { kind: isMaking ? "new" : "checkout" }
-  // A worktree that isn't made yet has nothing to read.
-  const checkout =
-    workspace.kind === "worktree"
-      ? workspace.path
-      : workspace.kind === "new"
-        ? undefined
-        : folder
   const scope = route && (!chatId || saved || hasDraft) ? id : undefined
+  const inWorktree = workspace.kind === "worktree"
+  const trees = useWorktrees(folder, Boolean(scope) && inWorktree)
+  const used = trees.data && findUsed(trees.data, workspace)
+  // Settling deletes a chat's worktree. When the list can't be read, it may
+  // still be there.
+  const isThere = trees.isLoadingError || (used && !used.isMissing)
+  const isGone = inWorktree && Boolean(trees.data) && !isThere
+  // One that is gone or isn't made yet has nothing to read.
+  const checkout = inWorktree
+    ? isThere
+      ? workspace.path
+      : undefined
+    : workspace.kind === "new"
+      ? undefined
+      : folder
   const projectFolder = useProjectStore(
     ({ projects }) =>
       projects.find((project) => project.id === projectId)?.folders[0] ??
@@ -110,8 +120,12 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     return chat && workFolder(chat)
   })
   const terminal = route
-    ? // A worktree that isn't made yet leaves the project's own folder.
-      { scope: id, folder: listedFolder ?? checkout ?? folder, chatId: scope }
+    ? // A worktree that is gone or isn't made yet leaves the project's own folder.
+      {
+        scope: id,
+        folder: isGone ? folder : (listedFolder ?? checkout ?? folder),
+        chatId: scope,
+      }
     : projectId
       ? { scope: projectScope(projectId), folder: projectFolder }
       : { scope: APP_SCOPE }
@@ -193,7 +207,11 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   )
   const diff = () => (
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-      {changes.data ? (
+      {isGone ? (
+        <p className="p-4 text-sm text-muted-foreground">
+          This worktree was removed. Your next message brings it back.
+        </p>
+      ) : changes.data ? (
         <Suspense fallback={loading}>
           <Diff changes={changes.data} />
         </Suspense>

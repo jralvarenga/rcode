@@ -625,13 +625,8 @@ async function taskWorkspace(
 ): Promise<Workspace> {
   if (wanted === "shared") {
     return chat.worktree
-      ? {
-          kind: "worktree",
-          path: chat.worktree,
-          branch: chat.branch,
-          keepsBranch: true,
-        }
-      : { kind: "checkout", keepsBranch: true }
+      ? { kind: "worktree", path: chat.worktree, branch: chat.branch }
+      : { kind: "checkout" }
   }
   const folder = workFolder(chat)
   const branches = folder && (await fetchBranches(folder).catch(() => null))

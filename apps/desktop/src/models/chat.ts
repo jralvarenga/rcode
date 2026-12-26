@@ -125,14 +125,8 @@ export type NewWorktree = {
 
 /** Which checkout of a folder's repository a new chat works in. */
 export type Workspace =
-  | { kind: "checkout"; keepsBranch?: boolean }
-  | {
-      kind: "worktree"
-      path: string
-      branch?: string
-      /** Works on the branch that is there, instead of a new one. */
-      keepsBranch?: boolean
-    }
+  | { kind: "checkout" }
+  | { kind: "worktree"; path: string; branch?: string }
   | ({ kind: "new" } & NewWorktree)
 
 /** What was written but not sent, with the choices made for it. */
@@ -243,8 +237,6 @@ export type Conversation = ChatSummary & {
   requests: ChatRequest[]
   /** The worktree its agent waits for, until it's made. */
   newWorktree?: NewWorktree
-  /** Whether its first message starts a branch where it works. */
-  newBranch?: boolean
   /** What is being done before its agent can start. It isn't saved. */
   preparing?: string
   context?: ContextUsage

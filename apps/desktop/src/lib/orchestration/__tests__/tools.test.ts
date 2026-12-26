@@ -106,7 +106,7 @@ function startParent(access: Access = "edits"): string {
   return startChat({
     title: "Parent",
     folder: "/work/app",
-    workspace: { kind: "checkout", keepsBranch: true },
+    workspace: { kind: "checkout" },
     prompt: {
       id: crypto.randomUUID(),
       text: "Go",

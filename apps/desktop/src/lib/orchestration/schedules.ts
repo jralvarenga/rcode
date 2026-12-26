@@ -196,9 +196,7 @@ async function send(task: ScheduledTask): Promise<string> {
   return startChat({
     title: task.title,
     folder,
-    workspace: task.inWorktree
-      ? { kind: "new" }
-      : { kind: "checkout", keepsBranch: true },
+    workspace: { kind: task.inWorktree ? "new" : "checkout" },
     prompt,
   })
 }

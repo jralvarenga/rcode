@@ -1,14 +1,9 @@
 import { usePreferences } from "@/lib/chat/preferences"
-import { fetchBranches, switchBranch } from "@/lib/chat/workspaces"
 import { findProject } from "@/lib/projects/projects"
 import { runScript } from "@/lib/projects/scripts"
 import { useProjectStore } from "@/lib/projects/store"
 import { branchName } from "@/lib/worktrees/branch-name"
-import {
-  createWorktree,
-  fetchWorktrees,
-  refreshWorktrees,
-} from "@/lib/worktrees/commands"
+import { createWorktree, fetchWorktrees } from "@/lib/worktrees/commands"
 import type { NewWorktree } from "@/models/chat"
 import type { Worktree } from "@/models/worktree"
 
@@ -31,27 +26,6 @@ export async function makeWorktree(
     isUnique: !branch,
     fromRemote: isLocal ? false : undefined,
   })
-}
-
-/**
- * Starts a branch named after a new chat where it works, from what is there,
- * and returns its name, or nothing when git doesn't track the folder.
- */
-export async function startBranch(
-  folder: string,
-  title: string
-): Promise<string | undefined> {
-  const branches = await fetchBranches(folder)
-  if (!branches) return undefined
-  const { worktreeBranchPrefix } = usePreferences.getState()
-  const wanted = branchName(title, worktreeBranchPrefix)
-  let name = wanted
-  for (let count = 2; branches.names.includes(name); count += 1) {
-    name = `${wanted}-${count}`
-  }
-  await switchBranch(folder, name, true)
-  refreshWorktrees()
-  return name
 }
 
 /**
