@@ -1,0 +1,273 @@
+//! What the server, the page and Settings share: who may connect, and who is
+//! connected now.
+use super::auth::{Access, Device, Introduction, PairError};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::sync::mpsc::{self, Receiver, Sender};
+
+/// Messages that may wait for a slow connection. The page waits past that.
+const MOST_WAITING: usize = 32;
+const SLOWEST_SEND: Duration = Duration::from_secs(40);
+/// Far more than one person's devices, and few enough to not run out.
+const MOST_CONNECTIONS: usize = 24;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Notice {
+    Opened {
+        id: u64,
+        can_operate: bool,
+    },
+    Closed {
+        id: u64,
+    },
+    Message {
+        id: u64,
+        text: String,
+    },
+    /// Something Settings shows is different.
+    Changed,
+}
+
+/// Who ended a connection.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Closed {
+    ByDevice,
+    ByRcode,
+}
+
+struct Connection {
+    device: String,
+    outgoing: Sender<String>,
+}
+
+pub struct Hub {
+    access: Mutex<Access>,
+    path: PathBuf,
+    label: String,
+    connections: Mutex<HashMap<u64, Connection>>,
+    next: AtomicU64,
+    is_ready: AtomicBool,
+    notify: Box<dyn Fn(Notice) + Send + Sync>,
+}
+
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Milliseconds since 1970.
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_millis()).ok())
+        .unwrap_or_default()
+}
+
+impl Hub {
+    pub fn new(
+        access: Access,
+        path: PathBuf,
+        label: String,
+        notify: impl Fn(Notice) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            access: Mutex::new(access),
+            path,
+            label,
+            connections: Mutex::default(),
+            next: AtomicU64::new(1),
+            is_ready: AtomicBool::new(false),
+            notify: Box::new(notify),
+        }
+    }
+
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// Reads or changes who may connect, without saving it.
+    pub fn access<T>(&self, work: impl FnOnce(&mut Access) -> T) -> T {
+        work(&mut lock(&self.access))
+    }
+
+    /// Changes who may connect and saves it. Nothing changes when it can't be saved.
+    pub fn change<T, E: From<String>>(
+        &self,
+        work: impl FnOnce(&mut Access) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut access = lock(&self.access);
+        let before = access.saved.clone();
+        let result = work(&mut access)?;
+        if access.saved != before
+            && let Err(message) = access.saved.write(&self.path)
+        {
+            access.saved = before;
+            return Err(message.into());
+        }
+        drop(access);
+        (self.notify)(Notice::Changed);
+        Ok(result)
+    }
+
+    /// What T3 Code's apps read before they pair or connect.
+    pub fn descriptor(&self) -> Value {
+        let os = match std::env::consts::OS {
+            "macos" => "darwin",
+            "linux" => "linux",
+            "windows" => "windows",
+            _ => "unknown",
+        };
+        let arch = match std::env::consts::ARCH {
+            "aarch64" => "arm64",
+            "x86_64" => "x64",
+            _ => "other",
+        };
+        json!({
+            "environmentId": self.access(|access| access.saved.environment_id.clone()),
+            "label": self.label,
+            "platform": { "os": os, "arch": arch },
+            "serverVersion": env!("CARGO_PKG_VERSION"),
+            "orchestrationProtocolVersion": 2,
+            "capabilities": {
+                "repositoryIdentity": false,
+                "connectionProbe": true,
+                "threadPinning": true,
+                "threadSettlement": true,
+                "threadStop": true,
+                "threadVisitedTracking": true,
+            },
+        })
+    }
+
+    pub fn pair(&self, code: &str, device: Introduction) -> Result<(String, Device), PairError> {
+        self.change(|access| access.pair(code, device, now()))
+    }
+
+    pub fn device(&self, token: &str) -> Option<Device> {
+        let mut access = lock(&self.access);
+        let (device, is_news) = access.device(token, now())?;
+        // Only says when it was last here, which can wait for the next time.
+        if is_news && let Err(message) = access.saved.write(&self.path) {
+            eprintln!("rcode couldn't save when a device was last here: {message}");
+        }
+        Some(device)
+    }
+
+    pub fn create_ticket(&self, device: &str) -> Result<(String, i64), String> {
+        self.access(|access| access.create_ticket(device, now()))
+    }
+
+    pub fn take_ticket(&self, ticket: &str) -> Option<Device> {
+        self.access(|access| access.take_ticket(ticket, now()))
+    }
+
+    /// Whether the page is there to answer.
+    pub fn is_ready(&self) -> bool {
+        self.is_ready.load(Ordering::Acquire)
+    }
+
+    pub fn set_ready(&self) {
+        self.is_ready.store(true, Ordering::Release);
+    }
+
+    pub fn connected_devices(&self) -> Vec<String> {
+        lock(&self.connections)
+            .values()
+            .map(|connection| connection.device.clone())
+            .collect()
+    }
+
+    /// Adds a connection, unless there are too many or its device was just
+    /// removed.
+    pub fn connect(&self, device: &Device) -> Option<(u64, Receiver<String>)> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (outgoing, receiver) = mpsc::channel(MOST_WAITING);
+        {
+            let access = lock(&self.access);
+            let mut connections = lock(&self.connections);
+            let is_known = access
+                .saved
+                .devices
+                .iter()
+                .any(|known| known.id == device.id);
+            if !is_known || !access.saved.is_enabled || connections.len() >= MOST_CONNECTIONS {
+                return None;
+            }
+            connections.insert(
+                id,
+                Connection {
+                    device: device.id.clone(),
+                    outgoing,
+                },
+            );
+        }
+        (self.notify)(Notice::Opened {
+            id,
+            can_operate: device.can_operate,
+        });
+        (self.notify)(Notice::Changed);
+        Some((id, receiver))
+    }
+
+    pub fn receive(&self, id: u64, text: &str) {
+        // One that was just closed has nothing more to say.
+        if lock(&self.connections).contains_key(&id) {
+            (self.notify)(Notice::Message {
+                id,
+                text: text.to_owned(),
+            });
+        }
+    }
+
+    pub fn disconnect(&self, id: u64, by: Closed) {
+        // Dropping the sender ends the socket's own loop.
+        if lock(&self.connections).remove(&id).is_some() {
+            (self.notify)(Notice::Closed { id });
+            (self.notify)(Notice::Changed);
+        } else if by == Closed::ByRcode {
+            // The page asked about one it should no longer have.
+            (self.notify)(Notice::Closed { id });
+        }
+    }
+
+    pub fn disconnect_all(&self, is_theirs: impl Fn(&str) -> bool) {
+        let ids: Vec<u64> = lock(&self.connections)
+            .iter()
+            .filter(|(_, connection)| is_theirs(&connection.device))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            self.disconnect(id, Closed::ByRcode);
+        }
+    }
+
+    /// Sends messages in order, waiting for a slow connection. One that stays
+    /// slow is closed, since it would miss what comes next.
+    pub async fn send(&self, id: u64, frames: Vec<String>) {
+        let outgoing = lock(&self.connections)
+            .get(&id)
+            .map(|connection| connection.outgoing.clone());
+        let Some(outgoing) = outgoing else { return };
+        for frame in frames {
+            let sent = outgoing.send_timeout(frame, SLOWEST_SEND).await;
+            if sent.is_err() {
+                self.disconnect(id, Closed::ByRcode);
+                return;
+            }
+        }
+    }
+}

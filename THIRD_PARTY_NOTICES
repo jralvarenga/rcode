@@ -12,6 +12,9 @@ apps/desktop/src/components/terminal and apps/desktop/src/lib/terminal follows
 the T3 Code terminal drawer, its shortcuts and its editing keys. The tools that
 let agents control rcode in apps/desktop/src/lib/orchestration follow the T3 Code
 orchestrator's MCP tools, and schedule.ts there adapts its schedule rules.
+Remote access in apps/desktop/src-tauri/src/remote and
+apps/desktop/src/lib/remote implements the T3 Code server protocol, following
+its contracts, so that the T3 Code apps can connect.
 
 MIT License
 

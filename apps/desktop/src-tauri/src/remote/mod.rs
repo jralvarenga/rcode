@@ -1,0 +1,342 @@
+//! Lets T3 Code's apps reach rcode from other devices (FR-RM-1), by answering
+//! T3 Code's own server protocol. Chats live in the page, so this holds only
+//! the network: pairing, sessions and sockets. The page answers what comes
+//! through them.
+mod auth;
+mod hub;
+mod network;
+mod server;
+
+use auth::{Access, Saved};
+use hub::{Closed, Hub, Notice, lock, now};
+use network::{Address, AddressKind, addresses};
+use qrcode::{Color, EcLevel, QrCode};
+use serde::Serialize;
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    sync::{Arc, Mutex},
+};
+use tauri::{AppHandle, Emitter, Manager, State, async_runtime::JoinHandle};
+use tokio::net::TcpListener;
+
+#[derive(Default)]
+pub struct Remote {
+    hub: tokio::sync::OnceCell<Arc<Hub>>,
+    server: Mutex<Option<Running>>,
+    /// Starting and stopping one at a time.
+    switch: tokio::sync::Mutex<()>,
+}
+
+struct Running {
+    port: u16,
+    task: JoinHandle<()>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteDevice {
+    id: String,
+    label: String,
+    device_type: String,
+    os: Option<String>,
+    can_operate: bool,
+    created_at: i64,
+    last_seen_at: i64,
+    is_connected: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteStatus {
+    is_enabled: bool,
+    is_running: bool,
+    name: String,
+    port: u16,
+    /// Whether another app has the port that paired devices know.
+    has_moved: bool,
+    addresses: Vec<Address>,
+    devices: Vec<RemoteDevice>,
+}
+
+/// A way to pair, over one of this computer's addresses.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingLink {
+    kind: AddressKind,
+    host: String,
+    url: String,
+    /// The QR code of the link that opens the app, as an SVG path.
+    qr_path: String,
+    /// How many squares wide the QR code is.
+    qr_size: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pairing {
+    code: String,
+    expires_at: i64,
+    links: Vec<PairingLink>,
+}
+
+async fn hub(app: &AppHandle, state: &Remote) -> Result<Arc<Hub>, String> {
+    state
+        .hub
+        .get_or_try_init(|| async {
+            let path = app
+                .path()
+                .app_data_dir()
+                .map_err(|error| error.to_string())?
+                .join("remote.json");
+            let saved = Saved::read(&path)?;
+            let label = crate::workspace_changes::workspace_machine().await;
+            let app = app.clone();
+            Ok(Arc::new(Hub::new(
+                Access::new(saved),
+                path,
+                label,
+                move |notice| {
+                    // Settings only wants to know that it has to read again.
+                    let sent = if notice == Notice::Changed {
+                        app.emit("remote-changed", ())
+                    } else {
+                        app.emit("remote-event", notice)
+                    };
+                    if let Err(error) = sent {
+                        eprintln!("rcode couldn't pass on a remote event: {error}");
+                    }
+                },
+            )))
+        })
+        .await
+        .cloned()
+}
+
+/// Starts listening, on the usual port when it's free.
+async fn start(hub: &Arc<Hub>, state: &Remote) -> Result<(), String> {
+    if lock(&state.server).is_some() {
+        return Ok(());
+    }
+    let wanted = hub.access(|access| access.saved.port);
+    let listener = match listen(wanted).await {
+        Ok(listener) => listener,
+        Err(_) => listen(0)
+            .await
+            .map_err(|error| format!("rcode can't listen for devices: {error}"))?,
+    };
+    let port = listener
+        .local_addr()
+        .map_err(|error| error.to_string())?
+        .port();
+    // Paired devices only find the port they know, so another one is kept only
+    // while there are none. Otherwise the usual one is tried again next time.
+    hub.change::<_, String>(|access| {
+        if access.saved.devices.is_empty() {
+            access.saved.port = port;
+        }
+        Ok(())
+    })?;
+    let app = server::router(hub.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let task = tauri::async_runtime::spawn(async move {
+        if let Err(error) = axum::serve(listener, app).await {
+            eprintln!("rcode stopped listening for devices: {error}");
+        }
+    });
+    *lock(&state.server) = Some(Running { port, task });
+    Ok(())
+}
+
+async fn listen(port: u16) -> std::io::Result<TcpListener> {
+    TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await
+}
+
+fn halt(hub: &Hub, state: &Remote) {
+    if let Some(running) = lock(&state.server).take() {
+        running.task.abort();
+    }
+    hub.disconnect_all(|_| true);
+}
+
+fn status(hub: &Hub, state: &Remote) -> RemoteStatus {
+    let running = lock(&state.server).as_ref().map(|running| running.port);
+    let saved = hub.access(|access| access.saved.clone());
+    let connected = hub.connected_devices();
+    RemoteStatus {
+        is_enabled: saved.is_enabled,
+        is_running: running.is_some(),
+        name: hub.label().to_owned(),
+        port: running.unwrap_or(saved.port),
+        has_moved: running.is_some_and(|port| port != saved.port),
+        addresses: addresses(),
+        devices: saved
+            .devices
+            .into_iter()
+            .map(|device| RemoteDevice {
+                is_connected: connected.contains(&device.id),
+                id: device.id,
+                label: device.label,
+                device_type: device.device_type,
+                os: device.os,
+                can_operate: device.can_operate,
+                created_at: device.created_at,
+                last_seen_at: device.last_seen_at,
+            })
+            .collect(),
+    }
+}
+
+/// The page is ready to answer. It calls this each time it loads, so sockets
+/// that an earlier page served are closed and their apps connect again.
+#[tauri::command]
+pub async fn remote_ready(
+    app: AppHandle,
+    state: State<'_, Remote>,
+) -> Result<serde_json::Value, String> {
+    let _turn = state.switch.lock().await;
+    let hub = hub(&app, &state).await?;
+    hub.disconnect_all(|_| true);
+    hub.set_ready();
+    // The page still needs its descriptor if listening fails. It can then
+    // answer clients after the user restarts remote access in Settings.
+    if hub.access(|access| access.saved.is_enabled)
+        && let Err(error) = start(&hub, &state).await
+    {
+        eprintln!("rcode couldn't start remote access: {error}");
+    }
+    Ok(serde_json::json!({
+        "environment": hub.descriptor(),
+        "auth": server::auth_descriptor(),
+        "home": app.path().home_dir().map_err(|error| error.to_string())?,
+    }))
+}
+
+#[tauri::command]
+pub async fn remote_status(
+    app: AppHandle,
+    state: State<'_, Remote>,
+) -> Result<RemoteStatus, String> {
+    let hub = hub(&app, &state).await?;
+    Ok(status(&hub, &state))
+}
+
+#[tauri::command]
+pub async fn set_remote_enabled(
+    app: AppHandle,
+    state: State<'_, Remote>,
+    is_enabled: bool,
+) -> Result<RemoteStatus, String> {
+    let _turn = state.switch.lock().await;
+    let hub = hub(&app, &state).await?;
+    if is_enabled {
+        start(&hub, &state).await?;
+    }
+    let saved = hub.change::<_, String>(|access| {
+        access.saved.is_enabled = is_enabled;
+        access.drop_code();
+        Ok(())
+    });
+    if !is_enabled || saved.is_err() {
+        halt(&hub, &state);
+    }
+    saved?;
+    Ok(status(&hub, &state))
+}
+
+#[tauri::command]
+pub async fn create_remote_pairing(
+    app: AppHandle,
+    state: State<'_, Remote>,
+) -> Result<Pairing, String> {
+    let _turn = state.switch.lock().await;
+    let hub = hub(&app, &state).await?;
+    let port = lock(&state.server)
+        .as_ref()
+        .map(|running| running.port)
+        .ok_or("Turn on remote access first.")?;
+    let (code, expires_at) = hub.access(|access| access.create_code(now()))?;
+    let links = addresses()
+        .into_iter()
+        .map(|found| pairing_link(&found, port, &code))
+        .collect::<Result<_, _>>()?;
+    Ok(Pairing {
+        code,
+        expires_at,
+        links,
+    })
+}
+
+fn pairing_link(found: &Address, port: u16, code: &str) -> Result<PairingLink, String> {
+    let host = format!("http://{}:{port}", found.address);
+    let url = format!("{host}/pair#token={code}");
+    // Only these need escaping, since the rest of the link is made here.
+    let escaped = url
+        .replace(':', "%3A")
+        .replace('/', "%2F")
+        .replace('#', "%23")
+        .replace('=', "%3D");
+    let (qr_path, qr_size) = draw_qr(&format!("t3code://pair?pairingUrl={escaped}"))?;
+    Ok(PairingLink {
+        kind: found.kind,
+        host,
+        url,
+        qr_path,
+        qr_size,
+    })
+}
+
+/// Draws a QR code as one path, a row of squares at a time.
+fn draw_qr(text: &str) -> Result<(String, usize), String> {
+    let code =
+        QrCode::with_error_correction_level(text, EcLevel::M).map_err(|error| error.to_string())?;
+    let size = code.width();
+    let mut path = String::new();
+    for (index, color) in code.to_colors().into_iter().enumerate() {
+        if color == Color::Dark {
+            path += &format!("M{} {}h1v1h-1z", index % size, index / size);
+        }
+    }
+    Ok((path, size))
+}
+
+#[tauri::command]
+pub async fn revoke_remote_device(
+    app: AppHandle,
+    state: State<'_, Remote>,
+    device_id: String,
+) -> Result<RemoteStatus, String> {
+    let hub = hub(&app, &state).await?;
+    hub.change::<_, String>(|access| {
+        access.revoke(&device_id);
+        Ok(())
+    })?;
+    hub.disconnect_all(|device| device == device_id);
+    Ok(status(&hub, &state))
+}
+
+/// Sends the page's messages to a connection, in order. The page waits for
+/// this before it sends more.
+#[tauri::command]
+pub async fn remote_send(
+    app: AppHandle,
+    state: State<'_, Remote>,
+    connection: u64,
+    frames: Vec<String>,
+) -> Result<(), String> {
+    hub(&app, &state).await?.send(connection, frames).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remote_close(
+    app: AppHandle,
+    state: State<'_, Remote>,
+    connection: u64,
+) -> Result<(), String> {
+    hub(&app, &state)
+        .await?
+        .disconnect(connection, Closed::ByRcode);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

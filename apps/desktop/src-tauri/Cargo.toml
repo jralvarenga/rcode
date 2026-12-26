@@ -34,6 +34,16 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 portable-pty = "0.9"
 tiny_http = "0.12"
 getrandom = "0.4"
+axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
+tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
+if-addrs = "0.16"
+sha2 = "0.11"
+qrcode = { version = "0.15", default-features = false }
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio-tungstenite = "0.29"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

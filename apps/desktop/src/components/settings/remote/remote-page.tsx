@@ -1,0 +1,78 @@
+import { Skeleton } from "@repo/ui/components/skeleton"
+import { isTauri } from "@tauri-apps/api/core"
+import { useEffect, useRef, useState } from "react"
+
+import { LoadFailed } from "@/components/load-failed"
+import { PairedDevices } from "@/components/settings/remote/paired-devices"
+import { PairingCode } from "@/components/settings/remote/pairing-code"
+import { RemoteToggle } from "@/components/settings/remote/remote-toggle"
+import { usePairDevice, useRemoteStatus } from "@/hooks/remote/use-remote"
+import type { RemotePairing } from "@/models/remote"
+
+/** Lets T3 Code's apps on other devices use this rcode (FR-RM-1). */
+export function RemotePage() {
+  const { data: status, isError, refetch } = useRemoteStatus()
+
+  const pair = usePairDevice()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [known, setKnown] = useState<readonly string[]>([])
+  const isUsed = status?.devices.some(({ id }) => !known.includes(id))
+  const { reset } = pair
+  const [pairing, setPairing] = useState<RemotePairing>()
+
+  useEffect(() => {
+    if (isUsed || status?.isRunning === false) {
+      setPairing(undefined)
+      reset()
+    }
+  }, [isUsed, reset, status?.isRunning])
+
+  function closePairing(): void {
+    setPairing(undefined)
+    reset()
+  }
+
+  function startPairing(): void {
+    if (!status?.isRunning) return
+    setKnown(status.devices.map(({ id }) => id))
+    pair.mutate(undefined, { onSuccess: setPairing })
+  }
+
+  if (!isTauri()) {
+    return (
+      <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+        Remote access only works in the desktop app.
+      </p>
+    )
+  }
+  if (!status) {
+    return isError ? (
+      <LoadFailed refetch={refetch} title="Couldn’t read remote access">
+        Remote access isn’t available right now.
+      </LoadFailed>
+    ) : (
+      <Skeleton className="h-56 max-w-2xl rounded-xl" />
+    )
+  }
+  return (
+    <div className="@container flex max-w-2xl flex-col gap-7">
+      <RemoteToggle
+        isPairing={pair.isPending}
+        onPair={startPairing}
+        pairButton={trigger}
+        status={status}
+      />
+      <PairedDevices devices={status.devices} />
+      {pairing && (
+        <PairingCode
+          isOpen={status.isRunning && !isUsed}
+          isRenewing={pair.isPending}
+          onClose={closePairing}
+          onRenew={startPairing}
+          pairing={pairing}
+          returnFocus={trigger}
+        />
+      )}
+    </div>
+  )
+}

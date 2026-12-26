@@ -32,7 +32,7 @@ Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over AC
 - Building a new agent runtime or model.
 - Multiplayer or team collaboration.
 - A full IDE. rcode has an editor, but it is not trying to replace VS Code or Zed.
-- Mobile apps. Remote and web access come later (see §12).
+- Mobile apps of its own. T3 Code's apps connect to rcode instead (FR-RM-1), and web access comes later (see §12).
 
 ## 3. Platforms and stack
 
@@ -247,8 +247,17 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 ## 12. Later (post-v1)
 
+### FR-RM-1 Remote access from T3 Code's apps
+
+- rcode speaks T3 Code's server protocol (orchestration version 2), so the T3 Code mobile and desktop apps work with it unchanged, on the local network or over Tailscale.
+- It's off by default. Each device pairs with a one-time code, shown as a QR code, and can be removed at any time.
+- From a paired device I can see projects and chats, follow replies live, start chats, send, queue and steer messages, attach images, answer permissions and questions, stop agents, and rename, pin, settle, archive or delete chats.
+- A device never gets more than rcode has: only known projects, worktrees and models, and no credentials, scripts or terminals.
+- It works while rcode is open. Terminals, git actions, diffs of a whole branch, plan mode and T3 Connect aren't covered yet.
+
+### Still to come
+
 - Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
-- A mobile companion for watching and approving tasks.
 - Scheduled tasks (FR-OR-7) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
 - MCP server management in the UI.
 
