@@ -17,6 +17,7 @@ import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
 import { useAutoSettle } from "@/hooks/chat/use-auto-settle"
 import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
+import { useConflictMessages } from "@/hooks/chat/use-conflict-messages"
 import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
@@ -43,6 +44,7 @@ function RootLayout() {
   useAccountTaskEvents()
   useChatTabs()
   useAutoSettle()
+  useConflictMessages()
   useChatErrorToasts()
   usePreloadInbox()
   useBlockFileDrops()

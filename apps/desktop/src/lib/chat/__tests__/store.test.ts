@@ -599,7 +599,18 @@ test("a chat goes over several branches and keeps their pull requests", async ()
   await report(end("completed"))
   await settle()
   const url = "https://github.com/me/w/pull/7"
-  found = [{ wanted: "feat/a", number: 7, title: "A", url, state: "open" }]
+  found = [
+    {
+      wanted: "feat/a",
+      number: 7,
+      title: "A",
+      url,
+      state: "open",
+      headRef: "feat/a",
+      headSha: "a1",
+      isMine: true,
+    },
+  ]
 
   // The person checks out another one between messages.
   current = "feat/b"

@@ -9,7 +9,10 @@ import { ChatStorage } from "@/components/chat/workspace/chat-storage"
 import { OpenIn } from "@/components/chat/workspace/open-in"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
-import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import {
+  ConflictsBadge,
+  PullRequestIcon,
+} from "@/components/sidebar/pull-request-icon"
 import { ChatWorktree } from "@/components/worktrees/chat-worktree"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
@@ -149,7 +152,10 @@ export function WorkspaceDetails({
                 title={found?.title ?? address.repository}
               >
                 {found ? (
-                  <PullRequestIcon state={found.state} />
+                  <PullRequestIcon
+                    mergeable={found.mergeable}
+                    state={found.state}
+                  />
                 ) : (
                   <GitPullRequest
                     aria-hidden="true"
@@ -159,6 +165,14 @@ export function WorkspaceDetails({
                 <span className="truncate">
                   #{address.number} {found?.title ?? address.repository}
                 </span>
+                {found && (
+                  <span className="ml-auto flex shrink-0 empty:hidden">
+                    <ConflictsBadge
+                      mergeable={found.mergeable}
+                      state={found.state}
+                    />
+                  </span>
+                )}
               </Link>
             )
           })}

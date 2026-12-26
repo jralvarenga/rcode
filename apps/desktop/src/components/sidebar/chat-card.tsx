@@ -9,7 +9,10 @@ import {
 } from "lucide-react"
 
 import { ProjectGlyph } from "@/components/projects/project-glyph"
-import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import {
+  ConflictsBadge,
+  PullRequestIcon,
+} from "@/components/sidebar/pull-request-icon"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { relativePath } from "@/lib/chat/workspaces"
 import { findProject, workplaceName } from "@/lib/projects/projects"
@@ -63,9 +66,16 @@ export function ChatCard({ chat }: Props) {
               ({ url, found }) =>
                 found && (
                   <p className="flex gap-2" key={url}>
-                    <PullRequestIcon state={found.state} />
+                    <PullRequestIcon
+                      mergeable={found.mergeable}
+                      state={found.state}
+                    />
                     <span className="min-w-0 wrap-anywhere">
-                      #{found.number} {found.title}
+                      #{found.number} {found.title}{" "}
+                      <ConflictsBadge
+                        mergeable={found.mergeable}
+                        state={found.state}
+                      />
                     </span>
                   </p>
                 )

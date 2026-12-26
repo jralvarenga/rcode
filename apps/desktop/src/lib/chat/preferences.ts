@@ -60,6 +60,9 @@ type Preferences = {
   /** Whether a chat settles once its pull requests are merged or closed. */
   settleOnMerge: boolean
   setSettleOnMerge: (settles: boolean) => void
+  /** Whether a chat is told when its pull request gets merge conflicts. */
+  resolveConflicts: boolean
+  setResolveConflicts: (resolves: boolean) => void
   /** The projects and sections closed in the sidebar. */
   collapsed: string[]
   setCollapsed: (id: string, isCollapsed: boolean) => void
@@ -85,6 +88,7 @@ export const usePreferences = create<Preferences>()(
       worktreeBranchPrefix: DEFAULT_BRANCH_PREFIX,
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
+      resolveConflicts: true,
       collapsed: [],
       favoriteModels: [],
       toggleFavoriteModel: (model) =>
@@ -123,6 +127,7 @@ export const usePreferences = create<Preferences>()(
         set({ worktreeBranchPrefix }),
       setSettleAfterDays: (settleAfterDays) => set({ settleAfterDays }),
       setSettleOnMerge: (settleOnMerge) => set({ settleOnMerge }),
+      setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
     }),
     {
       name: "rcode-preferences",

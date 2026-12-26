@@ -4,6 +4,7 @@ import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { useId } from "react"
 
 import { DefaultEditor } from "@/components/settings/general/default-editor"
+import { MergeConflicts } from "@/components/settings/general/merge-conflicts"
 import { Settling } from "@/components/settings/general/settling"
 import { usePreferences } from "@/lib/chat/preferences"
 import { modifierKey } from "@/lib/platform"
@@ -105,6 +106,7 @@ export function GeneralPage() {
       </section>
       <DefaultEditor />
       <Settling />
+      <MergeConflicts />
     </div>
   )
 }

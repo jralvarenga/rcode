@@ -13,7 +13,7 @@ use std::{
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// What one request asks for at most.
 const MAX_WANTED: usize = 50;
-const FIELDS: &str = "number title url state closedAt baseRefName isDraft isCrossRepository headRepositoryOwner { login }";
+const FIELDS: &str = "number title url state closedAt baseRefName headRefName headRefOid isDraft mergeable viewerDidAuthor isCrossRepository headRepositoryOwner { login }";
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +25,12 @@ pub struct PullRequest {
     url: String,
     state: &'static str,
     base_ref: Option<String>,
+    head_ref: String,
+    head_sha: String,
+    /// `mergeable`, `conflicting`, or `unknown` while GitHub works it out.
+    mergeable: Option<String>,
+    /// Whether this account opened it.
+    is_mine: bool,
     /// When it was merged or closed.
     closed_at: Option<String>,
 }
@@ -187,6 +193,10 @@ fn describe(wanted: &str, node: &Value) -> Option<PullRequest> {
         title: node["title"].as_str()?.to_owned(),
         url: url.to_owned(),
         base_ref: node["baseRefName"].as_str().map(str::to_owned),
+        head_ref: node["headRefName"].as_str().unwrap_or_default().to_owned(),
+        head_sha: node["headRefOid"].as_str().unwrap_or_default().to_owned(),
+        mergeable: node["mergeable"].as_str().map(str::to_lowercase),
+        is_mine: node["viewerDidAuthor"] == true,
         closed_at: node["closedAt"].as_str().map(str::to_owned),
         state: match node["state"].as_str()? {
             "MERGED" => "merged",
@@ -245,6 +255,25 @@ mod tests {
         );
         assert!(parse("not signed in", &wanted).is_none());
         assert!(parse(r#"{"data":null}"#, &wanted).is_none());
+    }
+
+    #[test]
+    fn tells_which_ones_have_conflicts() {
+        let mut pr = node(2, "OPEN", "org");
+        pr["mergeable"] = json!("CONFLICTING");
+        pr["viewerDidAuthor"] = json!(true);
+        pr["headRefName"] = json!("feat/a");
+        pr["headRefOid"] = json!("abc");
+        let found = describe("#2", &pr).unwrap();
+        assert_eq!(found.mergeable.as_deref(), Some("conflicting"));
+        assert!(found.is_mine);
+        assert_eq!(
+            (found.head_ref.as_str(), found.head_sha.as_str()),
+            ("feat/a", "abc")
+        );
+        // Without an answer, nothing is said about either.
+        let bare = describe("#3", &node(3, "OPEN", "org")).unwrap();
+        assert!(bare.mergeable.is_none() && !bare.is_mine);
     }
 
     #[test]

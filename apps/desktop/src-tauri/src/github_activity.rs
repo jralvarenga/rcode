@@ -38,6 +38,8 @@ pub struct AuthoredPullRequest {
     url: String,
     state: &'static str,
     repository: String,
+    /// `mergeable`, `conflicting`, or `unknown` while GitHub works it out.
+    mergeable: Option<String>,
     created_at: String,
 }
 
@@ -107,7 +109,7 @@ fn query() -> String {
          contributionsCollection {{ contributionCalendar {{ totalContributions \
          weeks {{ contributionDays {{ date contributionCount contributionLevel }} }} }} }} \
          pullRequests(first: {PULL_REQUESTS}, orderBy: {{ field: CREATED_AT, direction: DESC }}) \
-         {{ nodes {{ number title url state isDraft createdAt repository {{ nameWithOwner }} }} }} }} }}"
+         {{ nodes {{ number title url state isDraft mergeable createdAt repository {{ nameWithOwner }} }} }} }} }}"
     )
 }
 
@@ -165,6 +167,7 @@ fn describe(node: &Value) -> Option<AuthoredPullRequest> {
             _ => "open",
         },
         repository: node["repository"]["nameWithOwner"].as_str()?.to_owned(),
+        mergeable: node["mergeable"].as_str().map(str::to_lowercase),
         created_at: node["createdAt"].as_str()?.to_owned(),
     })
 }
@@ -201,7 +204,7 @@ mod tests {
             }},
             "pullRequests": { "nodes": [
                 { "number": 3, "title": "Home", "url": "https://github.com/me/app/pull/3",
-                  "state": "OPEN", "isDraft": true, "createdAt": "2026-12-21T10:00:00Z",
+                  "state": "OPEN", "isDraft": true, "mergeable": "CONFLICTING", "createdAt": "2026-12-21T10:00:00Z",
                   "repository": { "nameWithOwner": "me/app" } },
                 { "number": 2, "title": "Bad link", "url": "javascript:alert(1)",
                   "state": "OPEN", "isDraft": false, "createdAt": "2026-12-20T10:00:00Z",
@@ -221,6 +224,10 @@ mod tests {
         );
         assert_eq!(activity.pull_requests.len(), 1);
         assert_eq!(activity.pull_requests[0].state, "draft");
+        assert_eq!(
+            activity.pull_requests[0].mergeable.as_deref(),
+            Some("conflicting")
+        );
         assert!(parse("not signed in").is_none());
         assert!(parse(r#"{"data":null}"#).is_none());
     }

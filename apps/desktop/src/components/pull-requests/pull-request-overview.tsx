@@ -4,7 +4,6 @@ import { cn } from "@repo/ui/lib/utils"
 import { ArrowRight, ArrowUpRight, Check, Copy, Link2 } from "lucide-react"
 import { useState } from "react"
 
-import { AskAgentBar } from "@/components/pull-requests/ask-agent-bar"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { PullRequestCommits } from "@/components/pull-requests/pull-request-commits"
 import { PullRequestDescription } from "@/components/pull-requests/pull-request-description"
@@ -15,7 +14,10 @@ import {
   PullRequestStack,
   stackSize,
 } from "@/components/pull-requests/pull-request-stack"
-import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import {
+  ConflictsBadge,
+  PullRequestIcon,
+} from "@/components/sidebar/pull-request-icon"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { openLink } from "@/lib/external"
 import { formatRelativeTime } from "@/lib/utils"
@@ -28,7 +30,6 @@ interface Props {
   pr: PullRequestPreview
   /** The rest of it, which shows as it comes in. */
   detail: PullRequestDetail | undefined
-  hasFailingChecks: boolean
   onOpenFiles: () => void
   /** Opens another pull request here, one of its stack. */
   onOpen: (url: string) => void
@@ -42,7 +43,6 @@ interface Props {
 export function PullRequestOverview({
   pr,
   detail,
-  hasFailingChecks,
   onOpenFiles,
   onOpen,
 }: Props) {
@@ -60,7 +60,6 @@ export function PullRequestOverview({
       <div className="grid grid-cols-1 gap-x-10 gap-y-6 @[880px]:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="flex min-w-0 flex-col gap-5">
           <Header pr={pr} />
-          <AskAgentBar hasFailingChecks={hasFailingChecks} onAsk={ask} />
 
           <PullRequestSection
             actions={
@@ -207,6 +206,11 @@ function Header({ pr }: { pr: PullRequestPreview }) {
     <header className="flex animate-appear flex-col gap-2 motion-reduce:animate-none">
       <div className="flex min-w-0 items-center gap-2.5">
         <StateBadge state={pr.state} />
+        <ConflictsBadge
+          className="h-6 px-2.5 text-sm"
+          mergeable={pr.mergeable}
+          state={pr.state}
+        />
         <Button
           className="group/link h-auto gap-1.5 p-0 text-base font-normal text-muted-foreground hover:text-foreground"
           onClick={() => openLink(pr.url)}

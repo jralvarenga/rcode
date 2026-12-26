@@ -42,6 +42,21 @@ export function reviewRequest(url: string): string {
   return `Review this pull request: ${url}\n`
 }
 
+/**
+ * Whether a chat is only there to review a pull request. Only the last one of
+ * each is kept, so older ones are known by the message they began with.
+ */
+export function isReviewChat(
+  { id, turns }: Pick<Conversation, "id" | "turns">,
+  url: string
+): boolean {
+  const kept = useAgentReviews
+    .getState()
+    .reviews.find(({ chatId }) => chatId === id)
+  if (kept) return !kept.isShared
+  return turns[0]?.prompt?.text.startsWith(reviewRequest(url)) ?? false
+}
+
 export interface FoundReview {
   chatId: string
   startedAt: number

@@ -9,7 +9,10 @@ import { Link } from "@tanstack/react-router"
 import { GitPullRequest, Plus, X } from "lucide-react"
 import { useState } from "react"
 
-import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
+import {
+  ConflictsBadge,
+  PullRequestIcon,
+} from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
@@ -60,7 +63,7 @@ export function ChatPullRequests({ chat, triggerClassName }: Props) {
         }
       >
         {main ? (
-          <PullRequestIcon state={main.state} />
+          <PullRequestIcon mergeable={main.mergeable} state={main.state} />
         ) : (
           <GitPullRequest aria-hidden="true" className="size-3.5" />
         )}
@@ -86,7 +89,10 @@ export function ChatPullRequests({ chat, triggerClassName }: Props) {
                   }}
                 >
                   {found ? (
-                    <PullRequestIcon state={found.state} />
+                    <PullRequestIcon
+                      mergeable={found.mergeable}
+                      state={found.state}
+                    />
                   ) : (
                     <GitPullRequest
                       aria-hidden="true"
@@ -98,8 +104,14 @@ export function ChatPullRequests({ chat, triggerClassName }: Props) {
                       {found?.title ?? name}
                     </span>
                     {found && (
-                      <span className="block truncate font-mono text-xs text-muted-foreground">
-                        {name}
+                      <span className="flex items-center gap-2 text-xs">
+                        <span className="truncate font-mono text-muted-foreground">
+                          {name}
+                        </span>
+                        <ConflictsBadge
+                          mergeable={found.mergeable}
+                          state={found.state}
+                        />
                       </span>
                     )}
                   </span>

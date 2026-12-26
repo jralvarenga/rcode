@@ -16,12 +16,13 @@ import {
   reviewRequest,
 } from "@/lib/pull-requests/agent-reviews"
 import { addPrompt } from "@/lib/pull-requests/chats"
+import { conflictsPrompt } from "@/lib/pull-requests/conflicts"
 import type { ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
 import type { PullRequestPreview } from "@/models/pull-request"
 
 export type AgentAsk =
-  "review" | "improve" | "fixChecks" | "fixComments" | "question"
+  "review" | "fixChecks" | "fixComments" | "fixConflicts" | "question"
 
 interface AskAgent {
   /** The chat that gets what is asked, unless it's the first thing asked. */
@@ -133,11 +134,10 @@ const read = (pr: PullRequestPreview) =>
 const prompts: Record<AgentAsk, (pr: PullRequestPreview) => string> = {
   review: (pr) =>
     `${reviewRequest(pr.url)}\n${read(pr)} Tell me what could break, what's wrong or missing, and what you'd change before it merges. Don't push anything.`,
-  improve: (pr) =>
-    `Suggest concrete improvements to the code in this pull request: ${pr.url}\n\n${read(pr)} Point at the files and lines, and show the change you'd make. Don't push anything until I say so.`,
   question: (pr) => `About this pull request: ${pr.url}\n\n`,
   fixChecks: (pr) =>
     `The checks on this pull request are failing: ${pr.url}\n\nFind out why with \`gh pr checks ${pr.number} --repo ${pr.repository}\` and the failing runs' logs, then fix them on the \`${pr.headRef}\` branch.`,
+  fixConflicts: conflictsPrompt,
   fixComments: (pr) =>
     `This pull request has review comments that aren't resolved: ${pr.url}\n\n${read(pr)} Read the open review threads with \`gh api graphql\` (\`reviewThreads\`), check whether each one is right, and fix those that are on the \`${pr.headRef}\` branch. Tell me which ones you left and why. Don't push anything until I say so.`,
 }
