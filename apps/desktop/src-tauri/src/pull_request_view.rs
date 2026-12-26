@@ -69,7 +69,7 @@ const LISTED_CLOSED: usize = 50;
 /// A diff past this is cut, so a vendored folder can't freeze the page.
 const MAX_DIFF_BYTES: usize = 12 * 1024 * 1024;
 
-const SUMMARY_FIELDS: &str = "... on PullRequest { number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles baseRefName headRefName headRefOid isCrossRepository reviewDecision \
+const SUMMARY_FIELDS: &str = "... on PullRequest { number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles baseRefName headRefName headRefOid isCrossRepository reviewDecision mergeable \
      author { login avatarUrl } repository { nameWithOwner } \
      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }";
 
@@ -107,6 +107,8 @@ pub struct PullRequestSummary {
     /// Whether its branch is in a fork, whose names say nothing about stacks.
     is_fork: bool,
     review_decision: Option<String>,
+    /// `mergeable`, `conflicting`, or `unknown` while GitHub works it out.
+    mergeable: Option<String>,
     /// `passing`, `failing` or `pending`, when the last commit has checks.
     checks: Option<&'static str>,
 }
@@ -1113,6 +1115,7 @@ fn summary(node: &Value) -> Option<PullRequestSummary> {
         head_sha: text(&node["headRefOid"]),
         is_fork: node["isCrossRepository"].as_bool().unwrap_or(false),
         review_decision: optional(&node["reviewDecision"]).map(|value| value.to_lowercase()),
+        mergeable: optional(&node["mergeable"]).map(|value| value.to_lowercase()),
         checks: match node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str() {
             Some("SUCCESS") => Some("passing"),
             Some("FAILURE" | "ERROR") => Some("failing"),

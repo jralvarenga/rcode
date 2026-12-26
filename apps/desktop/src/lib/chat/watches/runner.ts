@@ -166,7 +166,7 @@ async function adopt(chatId: string, turn: ChatTurn): Promise<void> {
   if (created.length)
     changeWatches(chatId, (watches) => [...watches, ...created])
   if (broken.length) {
-    send(
+    wakeAgent(
       chatId,
       {
         id: created.find(({ status }) => status === "failed")?.id ?? "",
@@ -308,7 +308,7 @@ function report(chatId: string, watch: Watch, finding: Finding): void {
       ? endWatch({ ...current, events }, "done", now)
       : { ...current, events }
   })
-  send(
+  wakeAgent(
     chatId,
     {
       id: watch.id,
@@ -341,7 +341,7 @@ function giveUp(chatId: string, watch: Watch, why: "expired" | "failed"): void {
       now
     )
   )
-  send(
+  wakeAgent(
     chatId,
     {
       id: watch.id,
@@ -360,12 +360,17 @@ function lastPrompt(chat: Conversation | undefined): Prompt | undefined {
 
 /**
  * Wakes the agent with the choices of the last message. One that works gets
- * it when it's done, so a watch never interrupts it.
+ * it when it's done, so a watch never interrupts it. Returns whether there
+ * was a chat to wake.
  */
-function send(chatId: string, origin: Prompt["watch"], text: string): void {
+export function wakeAgent(
+  chatId: string,
+  origin: Prompt["watch"],
+  text: string
+): boolean {
   const chat = getChat(chatId)
   const base = lastPrompt(chat)
-  if (!chat || !base || chat.archivedAt) return
+  if (!chat || !base || chat.archivedAt) return false
   sendPrompt(
     chatId,
     chat.folder,
@@ -380,6 +385,7 @@ function send(chatId: string, origin: Prompt["watch"], text: string): void {
     },
     "queue"
   )
+  return true
 }
 
 /** Lets a command the agent wants to repeat run. */

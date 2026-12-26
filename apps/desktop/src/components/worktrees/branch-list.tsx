@@ -9,6 +9,7 @@ import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { pullRequestOptions } from "@/lib/chat/pull-requests"
+import { hasConflicts } from "@/lib/pull-requests/conflicts"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 import { formatRelativeTime } from "@/lib/utils"
 import type { WorktreeBranch } from "@/models/worktree"
@@ -84,9 +85,12 @@ export function BranchList({
                 {...pullRequestLink(pullRequest.url)}
                 className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
                 onClick={linkClick(pullRequest.url)}
-                title={pullRequest.title}
+                title={`${pullRequest.title}${hasConflicts(pullRequest) ? "\nMerge conflicts" : ""}`}
               >
-                <PullRequestIcon state={pullRequest.state} />
+                <PullRequestIcon
+                  mergeable={pullRequest.mergeable}
+                  state={pullRequest.state}
+                />
                 <span className="tabular-nums">#{pullRequest.number}</span>
                 <span className="sr-only">{pullRequest.title}</span>
               </Link>

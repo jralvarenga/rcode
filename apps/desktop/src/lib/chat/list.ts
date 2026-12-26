@@ -1,5 +1,5 @@
 import { isWritten } from "@/lib/chat/drafts"
-import { toTitle } from "@/lib/chat/store"
+import { toTitle, useChatStore } from "@/lib/chat/store"
 import { isWatching } from "@/lib/chat/watches/state"
 import { findProject, folderProject } from "@/lib/projects/projects"
 import type {
@@ -41,6 +41,15 @@ export function listOpenChat(chat: Conversation): ListedChat {
             ? "watching"
             : undefined,
   }
+}
+
+/** Every chat that was sent, open or only listed. */
+export function listChats(): ListedChat[] {
+  const { chats, saved } = useChatStore.getState()
+  return [
+    ...Object.values(chats).map(listOpenChat),
+    ...Object.values(saved).filter(({ id }) => !chats[id]),
+  ]
 }
 
 /** Lists what was written in a chat, when there is anything. */

@@ -63,6 +63,9 @@ type Preferences = {
   /** Whether the computer stays awake while agents work. */
   keepAwake: boolean
   setKeepAwake: (keepAwake: boolean) => void
+  /** Whether a chat is told when its pull request gets merge conflicts. */
+  resolveConflicts: boolean
+  setResolveConflicts: (resolves: boolean) => void
   /** The projects and sections closed in the sidebar. */
   collapsed: string[]
   setCollapsed: (id: string, isCollapsed: boolean) => void
@@ -89,6 +92,7 @@ export const usePreferences = create<Preferences>()(
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
       keepAwake: true,
+      resolveConflicts: true,
       collapsed: [],
       favoriteModels: [],
       toggleFavoriteModel: (model) =>
@@ -128,6 +132,7 @@ export const usePreferences = create<Preferences>()(
       setSettleAfterDays: (settleAfterDays) => set({ settleAfterDays }),
       setSettleOnMerge: (settleOnMerge) => set({ settleOnMerge }),
       setKeepAwake: (keepAwake) => set({ keepAwake }),
+      setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
     }),
     {
       name: "rcode-preferences",

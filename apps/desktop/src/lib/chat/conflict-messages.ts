@@ -1,0 +1,132 @@
+import { findPullRequests } from "@/lib/chat/find-pull-requests"
+import { openChat } from "@/lib/chat/history"
+import { listChats } from "@/lib/chat/list"
+import { usePreferences } from "@/lib/chat/preferences"
+import {
+  isSamePullRequest,
+  readPullRequestUrl,
+} from "@/lib/chat/pull-request-links"
+import type { PullRequest } from "@/lib/chat/pull-requests"
+import { hasSamePullRequests } from "@/lib/chat/settling"
+import { useChatStore } from "@/lib/chat/store"
+import { wakeAgent } from "@/lib/chat/watches/runner"
+import { isReviewChat } from "@/lib/pull-requests/agent-reviews"
+import { pickChat } from "@/lib/pull-requests/chats"
+import {
+  canBeTold,
+  conflictsPrompt,
+  isNews,
+} from "@/lib/pull-requests/conflicts"
+import { markTold, useToldConflicts } from "@/lib/pull-requests/told-conflicts"
+import type { ListedChat } from "@/models/chat"
+
+/** Someone may have just resolved them. */
+const JUST_NOW_MS = 10_000
+
+let isLooking = false
+
+/**
+ * Looks for conflicts in the pull requests of every chat, and asks the agent
+ * of one chat of each to resolve them, there.
+ */
+export async function tellConflicts(account: string): Promise<void> {
+  // Two at once could both tell the same chat.
+  if (isLooking) return
+  isLooking = true
+  try {
+    for (const { pr, chats } of await findNews(account)) {
+      await tell(pr, chats, account)
+    }
+  } finally {
+    isLooking = false
+  }
+}
+
+const isStillNews = (pr: PullRequest) =>
+  isNews(pr, useToldConflicts.getState().told)
+
+/** The pull requests with conflicts nobody was told about, and their chats. */
+async function findNews(
+  account: string
+): Promise<{ pr: PullRequest; chats: ListedChat[] }[]> {
+  const found = new Map<string, { pr: PullRequest; chats: ListedChat[] }>()
+  await Promise.all(
+    listChats()
+      .filter(({ archivedAt }) => !archivedAt)
+      .map(async (chat) => {
+        const all = await findPullRequests(asSource(chat), account).catch(
+          () => []
+        )
+        for (const pr of all.filter(isStillNews)) {
+          const key = pr.url.toLowerCase()
+          const known = found.get(key)
+          if (known) known.chats.push(chat)
+          else found.set(key, { pr, chats: [chat] })
+        }
+      })
+  )
+  return [...found.values()]
+}
+
+/** There can be many settled chats, so only their links are read. */
+function asSource(chat: ListedChat): ListedChat {
+  return chat.settledAt ? { ...chat, branch: undefined } : chat
+}
+
+/** The chat that works on it, with its messages read. */
+async function findChat(
+  chats: ListedChat[],
+  pr: Parameters<typeof pickChat>[1]
+): Promise<ListedChat | undefined> {
+  const chat = pickChat(chats, pr, [])
+  if (!chat) return undefined
+  // Its messages are read first, or a new one would replace them.
+  await openChat(chat.id)?.catch(() => undefined)
+  const opened = useChatStore.getState().chats[chat.id]
+  if (!opened) return undefined
+  // One that only reviews it was asked not to change anything.
+  if (!isReviewChat(opened, pr.url)) return chat
+  return findChat(
+    chats.filter(({ id }) => id !== chat.id),
+    pr
+  )
+}
+
+/** Sends the message to one of the chats, unless it has to wait. */
+async function tell(
+  pr: PullRequest,
+  chats: ListedChat[],
+  account: string
+): Promise<void> {
+  const address = readPullRequestUrl(pr.url)
+  if (!address) return
+  const chat = await findChat(chats, {
+    url: pr.url,
+    headRef: pr.headRef,
+    repository: address.repository,
+  })
+  if (!chat || !canBeTold(chat)) return
+  const latest = await findPullRequests(
+    asSource(chat),
+    account,
+    JUST_NOW_MS
+  ).catch(() => [])
+  const current = latest.find(({ url }) => isSamePullRequest(url, pr.url))
+  if (!current || !isStillNews(current)) return
+  // It can be written in, unlinked or archived while GitHub answers.
+  const now = listChats().find(({ id }) => id === chat.id)
+  if (!now || !canBeTold(now) || !hasSamePullRequests(now, chat)) return
+  if (!usePreferences.getState().resolveConflicts) return
+  const wasSent = wakeAgent(
+    chat.id,
+    {
+      id: crypto.randomUUID(),
+      kind: "pullRequest",
+      subject: `Pull request #${current.number}`,
+      title: `Merge conflicts with ${current.baseRef ?? "its base branch"}`,
+      at: Date.now(),
+    },
+    conflictsPrompt(current)
+  )
+  if (wasSent) markTold(current.url, current.headSha)
+}

@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
 import { queryClient } from "@/lib/query-client"
+import { mergeableSchema } from "@/models/pull-request"
 
 const pullRequestSchema = z.object({
   wanted: z.string(),
@@ -10,6 +11,11 @@ const pullRequestSchema = z.object({
   title: z.string(),
   url: z.string(),
   baseRef: z.string().nullish(),
+  headRef: z.string(),
+  headSha: z.string(),
+  mergeable: mergeableSchema,
+  /** Whether the GitHub account signed in here opened it. */
+  isMine: z.boolean(),
   state: z.enum(["open", "draft", "merged", "closed"]),
   /** When it was merged or closed. */
   closedAt: z.string().nullish(),
@@ -20,6 +26,8 @@ export type PullRequestState = PullRequest["state"]
 
 const FRESH_FOR_MS = 60_000
 const REFRESH_MS = 5 * 60_000
+/** GitHub works out whether it has conflicts only once someone asks. */
+const CONFLICT_CHECK_MS = 30_000
 
 /** What is asked for in the same moment, by folder, goes in one request. */
 const waiting = new Map<
@@ -64,7 +72,11 @@ export function pullRequestOptions(
     queryKey: ["pull-request", folder ?? "", wanted, account],
     queryFn: () => fetchPullRequest(folder, wanted, account),
     staleTime: FRESH_FOR_MS,
-    refetchInterval: REFRESH_MS,
+    refetchInterval: ({ state: { data } }) =>
+      (data?.state === "open" || data?.state === "draft") &&
+      data.mergeable === "unknown"
+        ? CONFLICT_CHECK_MS
+        : REFRESH_MS,
   })
 }
 

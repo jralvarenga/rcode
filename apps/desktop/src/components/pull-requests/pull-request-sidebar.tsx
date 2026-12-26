@@ -7,16 +7,16 @@ import {
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation } from "@tanstack/react-query"
 import { ArrowUpRight, RotateCw } from "lucide-react"
-
 import { ChoicePicker } from "@/components/pull-requests/choice-picker"
-
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import {
   CheckIcon,
   ReviewerIcon,
 } from "@/components/pull-requests/status-icons"
+import { ConflictsBadge } from "@/components/sidebar/pull-request-icon"
 import type { AgentAsk } from "@/hooks/pull-requests/use-ask-agent"
 import { openLink } from "@/lib/external"
+import { hasConflicts } from "@/lib/pull-requests/conflicts"
 import { changePullRequest } from "@/lib/pull-requests/queries"
 import {
   findLinearIssues,
@@ -122,9 +122,9 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
 
       <Checks pr={pr} />
 
-      {pr.mergeable === "conflicting" && !isFinished ? (
+      {hasConflicts(pr) ? (
         <Group
-          action={<span className="text-destructive">Has conflicts</span>}
+          action={<ConflictsBadge mergeable={pr.mergeable} state={pr.state} />}
           index={2}
           title="Merge"
         />

@@ -5,6 +5,7 @@ import { useId } from "react"
 
 import { DefaultEditor } from "@/components/settings/general/default-editor"
 import { KeepAwake } from "@/components/settings/general/keep-awake"
+import { MergeConflicts } from "@/components/settings/general/merge-conflicts"
 import { Settling } from "@/components/settings/general/settling"
 import { usePreferences } from "@/lib/chat/preferences"
 import { isMacTauri, modifierKey } from "@/lib/platform"
@@ -107,6 +108,7 @@ export function GeneralPage() {
       <DefaultEditor />
       <Settling />
       {isMacTauri && <KeepAwake />}
+      <MergeConflicts />
     </div>
   )
 }

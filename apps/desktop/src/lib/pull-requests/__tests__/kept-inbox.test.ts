@@ -22,6 +22,7 @@ const pr = {
   headSha: "abc",
   isFork: false,
   reviewDecision: null,
+  mergeable: null,
   checks: null,
 }
 const kept = {

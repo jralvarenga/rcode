@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
+import { hasConflicts } from "@/lib/pull-requests/conflicts"
 import { formatRelativeTime } from "@/lib/utils"
 import type { ListedChat } from "@/models/chat"
 
@@ -28,7 +29,7 @@ export function ChatStatus({ chat, isActive }: Props) {
   const isDraft = chat.hasDraft && !isActive
   const kind =
     pullRequest || chat.isUnread
-      ? `${pullRequest?.state ?? "none"}-${chat.isUnread ?? false}`
+      ? `${pullRequest?.state ?? "none"}-${pullRequest ? hasConflicts(pullRequest) : false}-${chat.isUnread ?? false}`
       : isDraft
         ? "draft"
         : "time"
@@ -48,7 +49,12 @@ export function ChatStatus({ chat, isActive }: Props) {
             ease: [0.32, 0.72, 0, 1],
           }}
         >
-          {pullRequest && <PullRequestIcon state={pullRequest.state} />}
+          {pullRequest && (
+            <PullRequestIcon
+              mergeable={pullRequest.mergeable}
+              state={pullRequest.state}
+            />
+          )}
           {chat.isUnread && <UnreadDot />}
           {kind === "draft" && (
             <span className="text-xs text-sidebar-foreground/65">Draft</span>
