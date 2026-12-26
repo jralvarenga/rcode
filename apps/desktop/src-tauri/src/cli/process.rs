@@ -173,10 +173,21 @@ fn drain(
 /// The callback can finish an interactive exchange early. All other commands
 /// have closed stdin. Captures are bounded independently of streaming output.
 pub fn run(
+    command: Command,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    input: Option<&str>,
+    on_chunk: impl FnMut(bool, &[u8], &mut Option<ChildStdin>) -> bool,
+) -> Option<Capture> {
+    run_with_stdout_limit(command, timeout, cancel, input, 8 * 1024 * 1024, on_chunk)
+}
+
+pub fn run_with_stdout_limit(
     mut command: Command,
     timeout: Duration,
     cancel: &AtomicBool,
     input: Option<&str>,
+    stdout_limit: usize,
     mut on_chunk: impl FnMut(bool, &[u8], &mut Option<ChildStdin>) -> bool,
 ) -> Option<Capture> {
     detach(&mut command);
@@ -219,9 +230,13 @@ pub fn run(
         } else {
             &mut capture.stderr
         };
-        if buffer.len() < 8 * 1024 * 1024 {
-            buffer.extend_from_slice(&data);
-        }
+        let limit = if stdout {
+            stdout_limit
+        } else {
+            8 * 1024 * 1024
+        };
+        let remaining = limit.saturating_sub(buffer.len());
+        buffer.extend_from_slice(&data[..data.len().min(remaining)]);
         capture.matched |= on_chunk(stdout, &data, &mut stdin);
     };
     loop {
@@ -333,6 +348,24 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         done.store(true, Ordering::SeqCst);
         thread.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn larger_stdout_limit_preserves_output_past_the_default_limit() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "head -c 9000000 /dev/zero"]);
+        let result = run_with_stdout_limit(
+            command,
+            Duration::from_secs(5),
+            &AtomicBool::new(false),
+            None,
+            10_000_000,
+            |_, _, _| false,
+        )
+        .unwrap();
+        assert!(result.success());
+        assert_eq!(result.stdout.len(), 9_000_000);
     }
 
     #[cfg(unix)]

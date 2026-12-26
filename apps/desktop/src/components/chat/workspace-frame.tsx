@@ -13,7 +13,14 @@ import {
   SheetTitle,
 } from "@repo/ui/components/sheet"
 import { useMatch, useParams } from "@tanstack/react-router"
-import { ArrowLeft, List, RotateCw, X } from "lucide-react"
+import {
+  ArrowLeft,
+  ExternalLink,
+  List,
+  RotateCw,
+  Smartphone,
+  X,
+} from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import {
   lazy,
@@ -26,10 +33,13 @@ import {
 
 import { AppTopbar } from "@/components/app-topbar"
 import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
+import { DevicesView } from "@/components/devices/devices-view"
 import { LoadFailed } from "@/components/load-failed"
 import { TerminalButton } from "@/components/terminal/terminal-button"
 import { TerminalDrawer } from "@/components/terminal/terminal-drawer"
+import { TopbarAction } from "@/components/topbar-action"
 import { useBranches } from "@/hooks/chat/use-branches"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
@@ -37,6 +47,11 @@ import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { changeDraft } from "@/lib/chat/drafts"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
+import { DEVICES_TAB } from "@/lib/chat/tabs"
+import {
+  useWorkspacePanel,
+  type WorkspaceView,
+} from "@/lib/chat/workspace-panel"
 import { useProjectStore } from "@/lib/projects/store"
 import { APP_SCOPE, projectScope } from "@/lib/terminal/store"
 import { findUsed } from "@/lib/worktrees/describe"
@@ -49,8 +64,6 @@ const loading = (
     Reading changes…
   </p>
 )
-type View = "details" | "changes"
-type Selection = View | "closed"
 
 /** The docked details card's width, and the gap it keeps from the edges. */
 const DETAILS_WIDTH = 320
@@ -129,10 +142,9 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     : projectId
       ? { scope: projectScope(projectId), folder: projectFolder }
       : { scope: APP_SCOPE }
-  const [selection, setSelection] = useState<{
-    scope: string
-    view: Selection
-  }>()
+  const selection = useWorkspacePanel((state) => state.selection)
+  const select = useWorkspacePanel((state) => state.select)
+  const { keep, goTo } = useTabActions()
 
   const body = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -148,14 +160,17 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   }, [])
   const dockDetails = width >= 900
   const dockDiff = width >= 1040
+  const dockDevices = width >= 640
+  const deviceWidth = Math.min(340, Math.round(width * 0.42))
   const requested = selection?.scope === scope ? selection?.view : undefined
   const view =
     !scope || requested === "closed"
       ? undefined
       : (requested ?? (dockDetails ? "details" : undefined))
-  const changeView = (next: Selection = "closed") => {
-    if (scope) setSelection({ scope, view: next })
+  const changeView = (next: WorkspaceView | "closed" = "closed") => {
+    if (scope) select(scope, next)
   }
+  const workspaceView = view === "devices" ? undefined : view
   const reduceMotion = useReducedMotion()
   const transition = {
     duration: reduceMotion ? 0 : 0.2,
@@ -167,7 +182,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     ease: [0.32, 0.72, 0, 1] as const,
   }
 
-  const branches = useBranches(scope ? checkout : undefined, !!view)
+  const branches = useBranches(
+    scope ? checkout : undefined,
+    Boolean(workspaceView)
+  )
   const current = branches.branches.data?.current
   const source = {
     folder: scope ? folder : undefined,
@@ -179,7 +197,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     branchPullRequest?.wanted === current
       ? branchPullRequest?.baseRef
       : undefined
-  const changes = useWorkspaceChanges(checkout, current, base, view)
+  const changes = useWorkspaceChanges(checkout, current, base, workspaceView)
 
   const details = (docked: boolean) => (
     <WorkspaceDetails
@@ -245,10 +263,49 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     </Button>
   )
 
+  const devicePanel = () => (
+    <DevicesView
+      compact
+      actions={
+        <>
+          <TopbarAction
+            label="Open Devices in a tab"
+            onClick={() => {
+              keep(DEVICES_TAB)
+              void goTo(DEVICES_TAB)
+            }}
+          >
+            <ExternalLink />
+          </TopbarAction>
+          <TopbarAction
+            label="Close Devices panel"
+            onClick={() => changeView()}
+          >
+            <X />
+          </TopbarAction>
+        </>
+      }
+    />
+  )
+
   return (
     <>
       <AppTopbar
         terminal={<TerminalButton {...terminal} />}
+        devices={
+          scope && (
+            <TopbarAction
+              label={view === "devices" ? "Hide devices" : "Show devices"}
+              aria-expanded={view === "devices"}
+              className="aria-expanded:bg-accent aria-expanded:text-foreground"
+              onClick={() =>
+                changeView(view === "devices" ? "closed" : "devices")
+              }
+            >
+              <Smartphone />
+            </TopbarAction>
+          )
+        }
         workspace={
           scope && (
             <Popover
@@ -260,24 +317,24 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
             >
               <PopoverTrigger
                 aria-label="Workspace details"
-                aria-expanded={!!view}
+                aria-expanded={!!workspaceView}
                 render={
                   <Button
                     className="text-muted-foreground data-[active=true]:bg-accent data-[active=true]:text-foreground"
-                    data-active={Boolean(view)}
+                    data-active={Boolean(workspaceView)}
                     size="icon-sm"
                     title="Workspace details"
                     variant="ghost"
                     onClick={() => {
                       if (dockDetails || view === "changes")
-                        changeView(view ? undefined : "details")
+                        changeView(workspaceView ? "closed" : "details")
                     }}
                   />
                 }
               >
                 <motion.span
                   className="inline-flex"
-                  animate={{ scale: view ? 0.9 : 1 }}
+                  animate={{ scale: workspaceView ? 0.9 : 1 }}
                   transition={transition}
                 >
                   <List className="size-4" />
@@ -325,6 +382,30 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
                 <div className="scroll-fade overflow-y-auto p-1.5">
                   {details(true)}
                 </div>
+              </motion.aside>
+            </motion.div>
+          )}
+          {view === "devices" && dockDevices && (
+            <motion.div
+              animate="open"
+              className="relative shrink-0 overflow-hidden"
+              exit="closed"
+              initial="closed"
+              key="devices"
+              transition={slide}
+              variants={{
+                open: { width: deviceWidth },
+                closed: { width: 0 },
+              }}
+            >
+              <motion.aside
+                aria-label="Chat device panel"
+                className="absolute inset-y-0 right-0 flex min-w-0 flex-col overflow-hidden border-l bg-background will-change-[transform,opacity]"
+                style={{ width: deviceWidth }}
+                transition={slide}
+                variants={panel}
+              >
+                {devicePanel()}
               </motion.aside>
             </motion.div>
           )}
@@ -378,6 +459,20 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         </AnimatePresence>
       </div>
       <TerminalDrawer {...terminal} />
+      <Sheet
+        open={view === "devices" && !dockDevices}
+        onOpenChange={(open) => {
+          if (!open && view === "devices" && !dockDevices) changeView()
+        }}
+      >
+        <SheetContent
+          className="w-[min(100%,22rem)] gap-0 sm:max-w-none"
+          showCloseButton={false}
+        >
+          <SheetTitle className="sr-only">Devices</SheetTitle>
+          {devicePanel()}
+        </SheetContent>
+      </Sheet>
       <Sheet
         open={view === "changes" && !dockDiff}
         onOpenChange={(open) => {

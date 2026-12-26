@@ -12,6 +12,7 @@ interface Props {
   terminal?: ReactNode
   /** Opens the chat's workspace details. */
   workspace?: ReactNode
+  devices?: ReactNode
 }
 
 /**
@@ -20,7 +21,7 @@ interface Props {
  * double-click zooms it. The left cluster lives in `TopbarNav` so it stays put
  * when the sidebar collapses under it, and the tabs make room for it then.
  */
-export function AppTopbar({ terminal, workspace }: Props) {
+export function AppTopbar({ terminal, workspace, devices }: Props) {
   const { state, isMobile } = useSidebar()
 
   return (
@@ -38,6 +39,7 @@ export function AppTopbar({ terminal, workspace }: Props) {
       </TopbarAction>
       {terminal}
       {workspace}
+      {devices}
       <GithubAvatar />
     </header>
   )
