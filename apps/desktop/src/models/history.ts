@@ -14,6 +14,11 @@ import type {
   ReplyPart,
   Workspace,
 } from "@/models/chat"
+import {
+  type ScheduledTask,
+  scheduleSchema,
+  senderSchema,
+} from "@/models/orchestration"
 import { watchOriginSchema, watchSchema } from "@/models/watch"
 
 /** What the desktop side returns. The `data` in it is JSON of its own. */
@@ -41,6 +46,8 @@ export const historySchema = z.object({
       settledAt: z.number().nullable().catch(null),
       unsettledAt: z.number().nullable().catch(null),
       askedAt: z.number().nullable().catch(null),
+      /** JSON of who started it, since only the window reads it. */
+      delegation: z.string().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
@@ -97,6 +104,7 @@ const promptSchema = z.object({
   effort: z.string().optional(),
   access: z.enum(["ask", "edits", "full"]),
   watch: watchOriginSchema.optional(),
+  sentBy: senderSchema.optional(),
 }) satisfies z.ZodType<Prompt>
 
 const timed = {
@@ -139,6 +147,7 @@ export const turnSchema = z.object({
 const newWorktree = {
   base: z.string().optional(),
   branch: z.string().optional(),
+  isLocal: z.boolean().optional(),
 }
 
 const workspaceSchema = z.discriminatedUnion("kind", [
@@ -192,6 +201,25 @@ export const chatDataSchema = z.object({
 export const pullRequestLinksSchema = z.array(
   z.object({ url: z.string(), isHidden: z.boolean().optional() })
 ) satisfies z.ZodType<PullRequestLink[]>
+
+export const scheduledTaskSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  prompt: z.string(),
+  schedule: scheduleSchema,
+  chatId: z.string().optional(),
+  folder: z.string().optional(),
+  inWorktree: z.boolean(),
+  model: modelSchema,
+  effort: z.string().optional(),
+  access: z.enum(["ask", "edits", "full"]),
+  isEnabled: z.boolean(),
+  createdAt: z.number(),
+  nextRunAt: z.number().optional(),
+  lastRunAt: z.number().optional(),
+  lastChatId: z.string().optional(),
+  lastError: z.string().optional(),
+}) satisfies z.ZodType<ScheduledTask>
 
 export const draftSchema = z.object({
   text: z.string(),

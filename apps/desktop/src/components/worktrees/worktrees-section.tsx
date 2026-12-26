@@ -7,6 +7,7 @@ import { useState } from "react"
 import { LoadFailed } from "@/components/load-failed"
 import { NewWorktreeDialog } from "@/components/worktrees/new-worktree-dialog"
 import { RepositoryWorktrees } from "@/components/worktrees/repository-worktrees"
+import { useChatList } from "@/hooks/chat/use-chat-list"
 import { worktreesOptions } from "@/hooks/worktrees/use-worktrees"
 import { folderName } from "@/lib/chat/workspaces"
 import type { ListedProject } from "@/models/project"
@@ -26,9 +27,10 @@ export function WorktreesSection({ project }: Props) {
   const answers = useQueries({
     queries: folders.map((folder) => worktreesOptions(folder)),
   })
-  const chats = [...recentChats, ...settledChats].filter(
-    ({ isUnsent }) => !isUnsent
-  )
+  const { active } = useChatList()
+  const chats = [...recentChats, ...settledChats]
+    .filter(({ isUnsent }) => !isUnsent)
+    .concat(active.tasks)
   const tracked = folders.flatMap((folder, index) => {
     const answer = answers[index]
     // Outside of the desktop app nothing is ever read.

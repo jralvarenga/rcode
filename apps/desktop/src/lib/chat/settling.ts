@@ -20,6 +20,8 @@ export function canSettle(
   hasDraft: boolean
 ): boolean {
   return !(
+    // It goes with the chat that handed it out.
+    chat.delegation ||
     chat.settledAt ||
     chat.archivedAt ||
     chat.unsettledAt ||

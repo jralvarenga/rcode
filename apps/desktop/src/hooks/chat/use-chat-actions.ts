@@ -1,5 +1,7 @@
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
+import { withDelegates } from "@/lib/chat/delegates"
 import { archiveChats, deleteChat, settleChats } from "@/lib/chat/organize"
+import { useChatStore } from "@/lib/chat/store"
 import { tabsOf } from "@/lib/chat/subagents"
 import { useTabStore } from "@/lib/chat/tabs"
 
@@ -18,8 +20,8 @@ export function useChatActions(): ChatActions {
   const { close } = useTabActions()
 
   /**
-   * Leaves first, so the page never shows a chat that is gone. Its subagents'
-   * tabs close with it.
+   * Leaves first, so the page never shows a chat that is gone. The tabs of its
+   * subagents and of the given chats close with it.
    */
   function leave(ids: readonly string[]): Promise<void> {
     return close(tabsOf(useTabStore.getState().ids, ids))
@@ -27,7 +29,7 @@ export function useChatActions(): ChatActions {
 
   return {
     archive: async (ids) => {
-      await leave(ids)
+      await leave(withDelegates(useChatStore.getState(), ids))
       archiveChats(ids)
     },
     settle: async (ids) => {
@@ -35,7 +37,7 @@ export function useChatActions(): ChatActions {
       settleChats(ids)
     },
     remove: async (id) => {
-      await leave([id])
+      await leave(withDelegates(useChatStore.getState(), [id]))
       deleteChat(id)
     },
   }

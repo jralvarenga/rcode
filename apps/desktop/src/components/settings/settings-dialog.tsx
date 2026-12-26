@@ -11,6 +11,7 @@ import { ArchivedPage } from "@/components/settings/archived/archived-page"
 import { GeneralPage } from "@/components/settings/general/general-page"
 import { ModelsPage } from "@/components/settings/models/models-page"
 import { ProvidersPage } from "@/components/settings/providers/providers-page"
+import { SchedulesPage } from "@/components/settings/schedules/schedules-page"
 import { SectionPlaceholder } from "@/components/settings/section-placeholder"
 import { SettingsNav } from "@/components/settings/settings-nav"
 import { StoragePage } from "@/components/settings/storage/storage-page"
@@ -60,6 +61,8 @@ export function SettingsDialog() {
             <GeneralPage />
           ) : sectionId === "models" ? (
             <ModelsPage />
+          ) : sectionId === "schedules" ? (
+            <SchedulesPage />
           ) : sectionId === "archived" ? (
             <ArchivedPage />
           ) : sectionId === "worktrees" ? (

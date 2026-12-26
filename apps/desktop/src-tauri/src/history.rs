@@ -9,7 +9,7 @@ use std::{fs, path::Path, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 8;
+const VERSION: i64 = 9;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -51,6 +51,9 @@ pub struct ChatSummary {
     /// When the person last wrote in it. Its agent can go on for longer.
     #[serde(default)]
     asked_at: Option<i64>,
+    /// JSON of who started it, for a chat an agent handed a task to.
+    #[serde(default)]
+    delegation: Option<String>,
 }
 
 fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
@@ -321,6 +324,37 @@ fn read_workspace_script(
     })())
 }
 
+/// Lists what agents scheduled, the oldest first (FR-OR-7).
+#[tauri::command]
+pub async fn load_schedules(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+) -> Result<Vec<String>, String> {
+    with(&app, &state, |db| list_schedules(db))
+}
+
+#[tauri::command]
+pub async fn save_schedule(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+    data: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| write_schedule(db, &id, &data))
+}
+
+#[tauri::command]
+pub async fn delete_schedule(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        db.execute("DELETE FROM schedules WHERE id = ?1", [&id])
+            .map(drop)
+    })
+}
+
 /// Forgets a project. Its folders and chats stay as they are.
 #[tauri::command]
 pub async fn delete_project(
@@ -505,6 +539,12 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                     FROM turns WHERE chat_id = chats.id);",
             )?;
         }
+        if version < 9 {
+            step.execute_batch(
+                "ALTER TABLE chats ADD COLUMN delegation TEXT;
+                CREATE TABLE schedules (id TEXT PRIMARY KEY, data TEXT NOT NULL);",
+            )?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -525,7 +565,7 @@ fn list(db: &Connection) -> rusqlite::Result<History> {
         .prepare(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
-                worktree, settled_at, unsettled_at, asked_at
+                worktree, settled_at, unsettled_at, asked_at, delegation
             FROM chats ORDER BY updated_at DESC",
         )?
         .query_map([], read_summary)?
@@ -573,6 +613,7 @@ fn read_summary(row: &Row) -> rusqlite::Result<ChatSummary> {
         settled_at: row.get(12)?,
         unsettled_at: row.get(13)?,
         asked_at: row.get(14)?,
+        delegation: row.get(15)?,
     })
 }
 
@@ -581,13 +622,13 @@ fn read_chat(db: &Connection, id: &str) -> rusqlite::Result<Option<SavedChat>> {
         .query_row(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
-                worktree, settled_at, unsettled_at, asked_at, data
+                worktree, settled_at, unsettled_at, asked_at, delegation, data
             FROM chats WHERE id = ?1",
             [id],
             |row| {
                 Ok(SavedChat {
                     summary: read_summary(row)?,
-                    data: row.get(15)?,
+                    data: row.get(16)?,
                     turns: Vec::new(),
                 })
             },
@@ -610,8 +651,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
     step.execute(
         "INSERT INTO chats (id, folder, title, updated_at, is_pinned, archived_at, data,
             status, is_unread, branch, pull_requests, is_watching,
-            worktree, settled_at, unsettled_at, asked_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            worktree, settled_at, unsettled_at, asked_at, delegation)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
         ON CONFLICT (id) DO UPDATE SET
             folder = excluded.folder,
             title = excluded.title,
@@ -627,7 +668,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             worktree = excluded.worktree,
             settled_at = excluded.settled_at,
             unsettled_at = excluded.unsettled_at,
-            asked_at = excluded.asked_at",
+            asked_at = excluded.asked_at,
+            delegation = excluded.delegation",
         params![
             summary.id,
             summary.folder,
@@ -644,7 +686,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             summary.worktree,
             summary.settled_at,
             summary.unsettled_at,
-            summary.asked_at
+            summary.asked_at,
+            summary.delegation
         ],
     )?;
     write_turns(&step, chat)?;
@@ -671,7 +714,7 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6,
             pull_requests = ?7, is_watching = ?8, worktree = ?9, settled_at = ?10,
-            unsettled_at = ?11, asked_at = ?12
+            unsettled_at = ?11, asked_at = ?12, delegation = ?13
         WHERE id = ?1",
         params![
             chat.id,
@@ -685,7 +728,8 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             chat.worktree,
             chat.settled_at,
             chat.unsettled_at,
-            chat.asked_at
+            chat.asked_at,
+            chat.delegation
         ],
     )
     .map(drop)
@@ -704,6 +748,21 @@ fn write_project(db: &Connection, project: &SavedProject) -> rusqlite::Result<()
         "INSERT INTO projects (id, data) VALUES (?1, ?2)
         ON CONFLICT (id) DO UPDATE SET data = excluded.data",
         params![project.id, project.data],
+    )
+    .map(drop)
+}
+
+fn list_schedules(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    db.prepare("SELECT data FROM schedules ORDER BY rowid")?
+        .query_map([], |row| row.get(0))?
+        .collect()
+}
+
+fn write_schedule(db: &Connection, id: &str, data: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO schedules (id, data) VALUES (?1, ?2)
+        ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+        params![id, data],
     )
     .map(drop)
 }
@@ -778,6 +837,7 @@ mod tests {
                 settled_at: Some(5),
                 unsettled_at: Some(4),
                 asked_at: Some(3),
+                delegation: Some(r#"{"parentId":"b"}"#.into()),
             },
             data: "{}".into(),
             turns: turns
@@ -904,6 +964,7 @@ mod tests {
             settled_at: None,
             unsettled_at: None,
             asked_at: Some(7),
+            delegation: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
@@ -923,6 +984,8 @@ mod tests {
             ALTER TABLE chats DROP COLUMN settled_at;
             ALTER TABLE chats DROP COLUMN unsettled_at;
             ALTER TABLE chats DROP COLUMN asked_at;
+            ALTER TABLE chats DROP COLUMN delegation;
+            DROP TABLE schedules;
             PRAGMA user_version = 5;",
         )
         .unwrap();
@@ -932,6 +995,7 @@ mod tests {
             settled_at: None,
             unsettled_at: None,
             asked_at: None,
+            delegation: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
@@ -975,6 +1039,15 @@ mod tests {
         }
         drop(db);
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn keeps_what_was_scheduled_in_order() {
+        let db = memory();
+        for (id, data) in [("b", "one"), ("a", "two"), ("b", "three")] {
+            write_schedule(&db, id, data).unwrap();
+        }
+        assert_eq!(list_schedules(&db).unwrap(), ["three", "two"]);
     }
 
     #[test]

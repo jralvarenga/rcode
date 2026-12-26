@@ -22,6 +22,7 @@ export function SavedWorktrees() {
       ...settledChats,
     ])
     .filter(({ isUnsent }) => !isUnsent)
+    .concat(active.tasks)
   const groups = listRemovable(
     places.map((place, index) => ({
       ...place,
