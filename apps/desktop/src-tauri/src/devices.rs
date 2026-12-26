@@ -36,12 +36,17 @@ pub struct Device {
 static ANDROID_STARTS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
 fn run(command: Command) -> Result<process::Capture, String> {
+    run_with_stdout_limit(command, 8 * 1024 * 1024)
+}
+
+fn run_with_stdout_limit(command: Command, limit: usize) -> Result<process::Capture, String> {
     let program = command.get_program().to_string_lossy().into_owned();
-    let result = process::run(
+    let result = process::run_with_stdout_limit(
         command,
         Duration::from_secs(10),
         &AtomicBool::new(false),
         None,
+        limit,
         |_, _, _| false,
     )
     .ok_or_else(|| format!("Couldn’t start {program}."))?;
@@ -345,7 +350,8 @@ fn screenshot(platform: Platform, id: &str) -> Result<Vec<u8>, String> {
         Platform::Android => {
             let mut command = android_target(&env, id)?;
             command.args(["exec-out", "screencap", "-p"]);
-            run(command)?.stdout
+            // A high-resolution PNG can exceed the ordinary CLI capture limit.
+            run_with_stdout_limit(command, 32 * 1024 * 1024)?.stdout
         }
     };
     if !png.starts_with(b"\x89PNG\r\n\x1a\n") || !png.ends_with(b"IEND\xaeB\x60\x82") {

@@ -435,7 +435,7 @@ export function DevicesView({
               openSimulator
             )}
           </div>
-          <div className="relative flex min-h-0 flex-1 flex-col items-center gap-4 overflow-auto bg-muted/30 [background-image:radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:18px_18px] p-4">
+          <div className="relative flex min-h-0 flex-1 scroll-fade flex-col items-center gap-4 overflow-auto bg-muted/30 [background-image:radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:18px_18px] p-4">
             <div className="[container-type:size] grid min-h-80 w-full min-w-0 flex-1 place-items-center">
               <div className="w-full max-w-[min(19rem,46.8cqh)]">
                 <DeviceFrame android={android} showCamera={!running}>
