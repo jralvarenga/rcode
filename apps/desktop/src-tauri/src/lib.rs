@@ -3,6 +3,7 @@ mod agents;
 mod cli;
 mod context_maps;
 mod descriptions;
+mod devices;
 mod editors;
 mod github_activity;
 mod history;
@@ -126,6 +127,12 @@ pub fn run() {
             worktrees::clean_worktree,
             worktrees::remove_worktree,
             worktrees::restore_worktree,
+            devices::list_devices,
+            devices::start_device,
+            devices::stop_device,
+            devices::device_frame,
+            devices::save_device_screenshot,
+            devices::android_input,
             terminals::open_terminal,
             terminals::write_terminal,
             terminals::read_terminal,

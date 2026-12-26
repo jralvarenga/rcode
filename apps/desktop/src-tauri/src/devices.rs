@@ -1,0 +1,478 @@
+use crate::cli::{environment, process};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{LazyLock, Mutex, atomic::AtomicBool},
+    time::Duration,
+};
+use tauri::{AppHandle, ipc::Response};
+use tauri_plugin_dialog::DialogExt;
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Ios,
+    Android,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Status {
+    Stopped,
+    Starting,
+    Running,
+}
+
+#[derive(Serialize)]
+pub struct Device {
+    id: String,
+    name: String,
+    runtime: Option<String>,
+    status: Status,
+}
+
+static ANDROID_STARTS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
+fn run(command: Command) -> Result<process::Capture, String> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let result = process::run(
+        command,
+        Duration::from_secs(10),
+        &AtomicBool::new(false),
+        None,
+        |_, _, _| false,
+    )
+    .ok_or_else(|| format!("Couldn’t start {program}."))?;
+    if result.success() {
+        return Ok(result);
+    }
+    let detail = result.combined();
+    let detail = detail.trim();
+    Err(if result.status.is_none() {
+        format!("{program} didn’t respond in time.")
+    } else if detail.is_empty() {
+        format!("{program} exited with an error.")
+    } else {
+        detail.to_owned()
+    })
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn xcode(env: &environment::Environment) -> Result<Command, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("iOS Simulator requires Xcode on macOS.".into());
+    }
+    Ok(env.command(Path::new("/usr/bin/xcrun")))
+}
+
+fn android_command(
+    env: &environment::Environment,
+    tool: &str,
+    directory: &str,
+) -> Result<Command, String> {
+    let executable = if cfg!(windows) {
+        format!("{tool}.exe")
+    } else {
+        tool.to_owned()
+    };
+    let sdk_fallback = if cfg!(target_os = "macos") {
+        "Library/Android/sdk"
+    } else if cfg!(windows) {
+        "AppData/Local/Android/Sdk"
+    } else {
+        "Android/Sdk"
+    };
+    let path = env.resolve(&executable).or_else(|| {
+        [
+            env.data_home("ANDROID_HOME", sdk_fallback),
+            env.data_home("ANDROID_SDK_ROOT", sdk_fallback),
+        ]
+        .into_iter()
+        .map(|sdk| sdk.join(directory).join(&executable))
+        .find(|path| environment::executable(path))
+    });
+    path.map(|path| env.command(&path))
+        .ok_or_else(|| format!("Install {tool} through Android Studio’s SDK Manager."))
+}
+
+fn adb(env: &environment::Environment) -> Result<Command, String> {
+    android_command(env, "adb", "platform-tools")
+}
+
+fn emulator(env: &environment::Environment) -> Result<Command, String> {
+    android_command(env, "emulator", "emulator")
+}
+
+#[derive(Deserialize)]
+struct Simulators {
+    devices: BTreeMap<String, Vec<Simulator>>,
+}
+
+#[derive(Deserialize)]
+struct Simulator {
+    udid: String,
+    name: String,
+    state: String,
+}
+
+fn ios_devices(env: &environment::Environment) -> Result<Vec<Device>, String> {
+    let mut command = xcode(env)?;
+    command.args(["simctl", "list", "devices", "available", "--json"]);
+    let simulators: Simulators =
+        serde_json::from_slice(&run(command)?.stdout).map_err(|e| e.to_string())?;
+    Ok(simulators
+        .devices
+        .into_iter()
+        .filter_map(|(runtime, devices)| {
+            let version = runtime.strip_prefix("com.apple.CoreSimulator.SimRuntime.iOS-")?;
+            let runtime = format!("iOS {}", version.replace('-', "."));
+            Some(devices.into_iter().map(move |device| Device {
+                id: device.udid,
+                name: device.name,
+                runtime: Some(runtime.clone()),
+                status: match device.state.as_str() {
+                    "Booted" => Status::Running,
+                    "Booting" => Status::Starting,
+                    _ => Status::Stopped,
+                },
+            }))
+        })
+        .flatten()
+        .collect())
+}
+
+fn emulator_serial(serial: &str) -> bool {
+    serial
+        .strip_prefix("emulator-")
+        .is_some_and(|port| port.parse::<u16>().is_ok())
+}
+
+fn avd_name(env: &environment::Environment, serial: &str) -> Result<String, String> {
+    let mut command = adb(env)?;
+    command.args(["-s", serial, "emu", "avd", "name"]);
+    let output = run(command)?.text();
+    if let Some(name) = output
+        .lines()
+        .next()
+        .filter(|_| output.lines().last() == Some("OK"))
+    {
+        return Ok(name.to_owned());
+    }
+    Err("The Android emulator did not report its virtual device name.".into())
+}
+
+fn running_avds(env: &environment::Environment) -> Result<HashMap<String, String>, String> {
+    let mut command = adb(env)?;
+    command.arg("devices");
+    let output = run(command)?.text();
+    Ok(output
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let serial = fields.next()?;
+            if !emulator_serial(serial) || fields.next() != Some("device") {
+                return None;
+            }
+            Some((avd_name(env, serial).ok()?, serial.to_owned()))
+        })
+        .collect())
+}
+
+fn android_devices(env: &environment::Environment) -> Result<Vec<Device>, String> {
+    let mut command = emulator(env)?;
+    command.arg("-list-avds");
+    let output = run(command)?.text();
+    let running = running_avds(env)?;
+    let starts = ANDROID_STARTS.lock().unwrap();
+    Ok(output
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| Device {
+            id: name.to_owned(),
+            name: name.replace('_', " "),
+            runtime: None,
+            status: if running.contains_key(name) {
+                Status::Running
+            } else if starts.contains(name) {
+                Status::Starting
+            } else {
+                Status::Stopped
+            },
+        })
+        .collect())
+}
+
+fn sim_command(
+    env: &environment::Environment,
+    operation: &str,
+    id: &str,
+) -> Result<Command, String> {
+    let mut command = xcode(env)?;
+    if id.len() != 36
+        || !id.bytes().enumerate().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                c == b'-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
+    {
+        return Err("Invalid iOS simulator identifier.".into());
+    }
+    command.args(["simctl", operation, id]);
+    Ok(command)
+}
+
+fn open_simulator(env: &environment::Environment, id: &str) -> Result<(), String> {
+    let mut find = xcode(env)?;
+    find.args(["--find", "simctl"]);
+    let output = run(find)?.text();
+    let developer = Path::new(output.trim())
+        .ancestors()
+        .find(|path| path.file_name().is_some_and(|name| name == "Developer"))
+        .ok_or("Select a full Xcode installation to open the simulator.")?;
+    let hub = developer
+        .with_file_name("Applications")
+        .join("DeviceHub.app");
+    let mut command = env.command(Path::new("/usr/bin/open"));
+    if hub.is_dir() {
+        command.args(["-a"]).arg(hub);
+    } else {
+        command
+            .arg("-a")
+            .arg(developer.join("Applications/Simulator.app"))
+            .args(["--args", "-CurrentDeviceUDID", id]);
+    }
+    run(command).map(|_| ())
+}
+
+fn start_android(
+    env: &environment::Environment,
+    id: String,
+    show_window: bool,
+) -> Result<(), String> {
+    let mut command = emulator(env)?;
+    let devices = android_devices(env)?;
+    let device = devices
+        .iter()
+        .find(|device| device.id == id)
+        .ok_or("This Android virtual device no longer exists.")?;
+    if !matches!(device.status, Status::Stopped) {
+        return Ok(());
+    }
+    let mut active = ANDROID_STARTS.lock().unwrap();
+    if active.contains(&id) {
+        return Ok(());
+    }
+    if !show_window {
+        command.arg("-no-window");
+    }
+    let log = tempfile::tempfile().map_err(|e| e.to_string())?;
+    command
+        .args(["-avd", &id])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log.try_clone().map_err(|e| e.to_string())?);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    active.insert(id.clone());
+    drop(active);
+
+    // Report immediate configuration failures and reap longer-lived emulators.
+    std::thread::sleep(Duration::from_millis(450));
+    if let Ok(Some(status)) = child.try_wait() {
+        forget_android_start(&id);
+        if !status.success() {
+            use std::io::{Read, Seek};
+            let mut log = log;
+            let _ = log.rewind();
+            let mut error = String::new();
+            let _ = log.take(4096).read_to_string(&mut error);
+            return Err(if error.trim().is_empty() {
+                format!("The Android emulator exited with {status}.")
+            } else {
+                error.trim().to_owned()
+            });
+        }
+    } else {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+            forget_android_start(&id);
+        });
+    }
+    Ok(())
+}
+
+fn forget_android_start(id: &str) {
+    ANDROID_STARTS.lock().unwrap().remove(id);
+}
+
+fn android_target(env: &environment::Environment, id: &str) -> Result<Command, String> {
+    let serial = running_avds(env)?
+        .remove(id)
+        .ok_or("This Android emulator is not ready.")?;
+    let mut command = adb(env)?;
+    command.args(["-s", &serial]);
+    Ok(command)
+}
+
+fn screenshot(platform: Platform, id: &str) -> Result<Vec<u8>, String> {
+    let env = environment::get(false);
+    let png = match platform {
+        Platform::Ios => {
+            // Xcode 27 can treat "-" as a filename even though help advertises stdout.
+            let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let path = directory.path().join("screen.png");
+            let mut command = sim_command(&env, "io", id)?;
+            command.args(["screenshot", "--type=png"]).arg(&path);
+            run(command)?;
+            std::fs::read(path).map_err(|e| e.to_string())?
+        }
+        Platform::Android => {
+            let mut command = android_target(&env, id)?;
+            command.args(["exec-out", "screencap", "-p"]);
+            run(command)?.stdout
+        }
+    };
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") || !png.ends_with(b"IEND\xaeB\x60\x82") {
+        return Err("The emulator did not return a complete screenshot.".into());
+    }
+    Ok(png)
+}
+
+#[tauri::command]
+pub async fn list_devices(platform: Platform, refresh: bool) -> Result<Vec<Device>, String> {
+    blocking(move || {
+        let env = environment::get(refresh);
+        match platform {
+            Platform::Ios => ios_devices(&env),
+            Platform::Android => android_devices(&env),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn start_device(platform: Platform, id: String, show_window: bool) -> Result<(), String> {
+    blocking(move || {
+        let env = environment::get(false);
+        match platform {
+            Platform::Ios => {
+                let command = sim_command(&env, "boot", &id)?;
+                let state = ios_devices(&env)?
+                    .into_iter()
+                    .find(|device| device.id == id)
+                    .ok_or("This iOS simulator no longer exists.")?;
+                if matches!(state.status, Status::Stopped) {
+                    run(command)?;
+                }
+                if show_window {
+                    open_simulator(&env, &id)?;
+                }
+                Ok(())
+            }
+            Platform::Android => start_android(&env, id, show_window),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn stop_device(platform: Platform, id: String) -> Result<(), String> {
+    blocking(move || {
+        let env = environment::get(false);
+        let command = match platform {
+            Platform::Ios => sim_command(&env, "shutdown", &id)?,
+            Platform::Android => {
+                let mut command = android_target(&env, &id)?;
+                command.args(["emu", "kill"]);
+                command
+            }
+        };
+        run(command).map(|_| ())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn device_frame(platform: Platform, id: String) -> Result<Response, String> {
+    blocking(move || screenshot(platform, &id).map(Response::new)).await
+}
+
+#[tauri::command]
+pub async fn save_device_screenshot(
+    app: AppHandle,
+    platform: Platform,
+    id: String,
+) -> Result<(), String> {
+    blocking(move || {
+        let image = screenshot(platform, &id)?;
+        let Some(path) = app
+            .dialog()
+            .file()
+            .add_filter("PNG image", &["png"])
+            .set_file_name("simulator-screenshot.png")
+            .blocking_save_file()
+        else {
+            return Ok(());
+        };
+        let path: PathBuf = path.into_path().map_err(|e| e.to_string())?;
+        std::fs::write(path, image).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum AndroidInput {
+    Home,
+    Back,
+    Tap {
+        x: u16,
+        y: u16,
+    },
+    Swipe {
+        x: u16,
+        y: u16,
+        to_x: u16,
+        to_y: u16,
+    },
+}
+
+#[tauri::command]
+pub async fn android_input(id: String, input: AndroidInput) -> Result<(), String> {
+    blocking(move || {
+        let env = environment::get(false);
+        let mut command = android_target(&env, &id)?;
+        command.args(["shell", "input"]);
+        match input {
+            AndroidInput::Home => command.args(["keyevent", "KEYCODE_HOME"]),
+            AndroidInput::Back => command.args(["keyevent", "KEYCODE_BACK"]),
+            AndroidInput::Tap { x, y } => command.args(["tap", &x.to_string(), &y.to_string()]),
+            AndroidInput::Swipe { x, y, to_x, to_y } => command.args([
+                "swipe",
+                &x.to_string(),
+                &y.to_string(),
+                &to_x.to_string(),
+                &to_y.to_string(),
+                "300",
+            ]),
+        };
+        run(command).map(|_| ())
+    })
+    .await
+}
