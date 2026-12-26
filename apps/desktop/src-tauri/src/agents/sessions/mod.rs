@@ -54,6 +54,13 @@ impl SessionState {
         }
     }
 
+    /// Stops a session along with the commands its agent still runs.
+    fn end(&self, chat: &str) {
+        if let Some(session) = self.0.lock().unwrap().remove(chat) {
+            let _ = session.send(Input::End(host::Ending::default()));
+        }
+    }
+
     /// A session holds its own sender, so dropping ours wouldn't end it.
     fn insert(&self, chat: String, session: mpsc::Sender<Input>) {
         if let Some(replaced) = self.0.lock().unwrap().insert(chat, session) {
@@ -180,9 +187,19 @@ pub fn close_session(
     state: State<'_, SessionState>,
     agent_tools: State<'_, AgentTools>,
     chat_id: String,
+    ends_commands: bool,
 ) {
     agent_tools.dismiss(&chat_id);
-    state.stop(&chat_id);
+    if ends_commands {
+        state.end(&chat_id);
+    } else {
+        state.stop(&chat_id);
+    }
+}
+
+/// Whether the commands of closed sessions are still being ended.
+pub fn is_ending() -> bool {
+    host::Ending::is_any()
 }
 
 /// Ends the sessions of a page that is gone, such as after a reload.

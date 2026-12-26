@@ -51,6 +51,7 @@ afterAll(() => {
 const { queryClient } = await import("@/lib/query-client")
 const { agentModelsKey } = await import("@/hooks/agents/use-agent-models")
 const { agentStatusOptions } = await import("@/hooks/agents/use-agent-status")
+const { stopEverything } = await import("@/lib/background/runner")
 const { startChat, useChatStore } = await import("@/lib/chat/store")
 const { startOrchestration, stopWork } = await import(
   "@/lib/orchestration/runner"
@@ -399,4 +400,39 @@ test("every tool is described, and only the ones that read say so", () => {
   for (const { inputSchema } of describeTools()) {
     expect(inputSchema).toMatchObject({ type: "object" })
   }
+})
+
+async function startBusyPair(): Promise<string> {
+  const { taskId } = await call(parent, "delegate_task", {
+    task: "Review the diff",
+    target: { provider: "openai" },
+  })
+  await settle()
+  return taskId
+}
+
+test("stopping everything calls tasks off without waking their agent", async () => {
+  const taskId = await startBusyPair()
+  stopEverything(false)
+  await settle()
+  expect(getChat(parent)).toMatchObject({
+    turns: [{ status: "interrupted" }],
+    queue: [],
+  })
+  expect(getChat(taskId)).toMatchObject({
+    turns: [{ status: "interrupted" }],
+    delegation: { isCanceled: true, isPending: false },
+  })
+})
+
+// Last, since nothing is told anymore once rcode quits.
+test("quitting leaves tasks to be told at the next launch", async () => {
+  const taskId = await startBusyPair()
+  stopEverything(true)
+  await settle()
+  expect(getChat(parent)).toMatchObject({
+    turns: [{ status: "interrupted" }],
+    queue: [],
+  })
+  expect(getChat(taskId)?.delegation?.isPending).toBe(true)
 })

@@ -2,7 +2,9 @@
 //! browser's tab items: ⌘T opens a new chat tab, ⌘⇧T reopens the last closed
 //! one, ⌘W closes the current one and ⌘⇧W closes the window. The page handles
 //! those keys itself when it can; otherwise the menu tells it with an event.
+//! Quit is rcode's own item, because macOS's can't be asked to wait.
 
+use crate::background;
 use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -35,7 +37,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &PredefinedMenuItem::hide(app, None)?,
                     &PredefinedMenuItem::hide_others(app, None)?,
                     &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::quit(app, None)?,
+                    &MenuItem::with_id(
+                        app,
+                        background::QUIT,
+                        format!("Quit {}", info.name),
+                        true,
+                        Some("CmdOrCtrl+Q"),
+                    )?,
                 ],
             )?,
             &Submenu::with_items(
