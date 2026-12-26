@@ -317,7 +317,9 @@ function watch(): void {
 
 /** Waits for pending writes before the app relaunches. */
 export async function flushHistory(): Promise<void> {
-  await Promise.all([chatSaver.flush(), draftSaver.flush()])
+  do {
+    await Promise.all([chatSaver.flush(), draftSaver.flush()])
+  } while (chatSaver.hasPending() || draftSaver.hasPending())
 }
 
 /**
@@ -373,6 +375,7 @@ function createSaver(save: (chatId: string) => Promise<void>) {
 
   return {
     schedule,
+    hasPending: () => due.size > 0 || running.size > 0,
     flush: async () => {
       while (due.size || running.size) {
         for (const chatId of [...due.keys()]) run(chatId)

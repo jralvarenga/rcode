@@ -31,6 +31,7 @@ const callbacks: ((message: unknown) => void)[] = []
 const closing: (() => void)[] = []
 let isFailing = false
 let summariesEnabled = false
+let chatWrite: Promise<void> | undefined
 let draftWrite: Promise<void> | undefined
 
 function run(command: string, args: Record<string, unknown>): unknown {
@@ -112,6 +113,7 @@ const stubs = {
       callbacks.push(callback) - 1,
     unregisterCallback: () => undefined,
     invoke: async (command: string, args: Record<string, unknown>) => {
+      if (command === "save_chat" && chatWrite) await chatWrite
       if (command === "save_draft" && draftWrite) await draftWrite
       return run(command, args)
     },
@@ -342,6 +344,26 @@ test("restarting waits for the latest draft behind an in-flight write", async ()
   } finally {
     write.resolve()
     draftWrite = undefined
+  }
+})
+
+test("restarting saves drafts written while chat history is flushing", async () => {
+  const app = await launch()
+  const write = Promise.withResolvers<void>()
+  chatWrite = write.promise
+  try {
+    app.sendPrompt("a", "/work/app", prompt("Save this chat"))
+    const restart = app.flushHistory()
+    await Promise.resolve()
+    app.changeDraft("other", { text: "Save this draft too" })
+    write.resolve()
+    await restart
+    expect(JSON.parse(drafts.get("other") ?? "{}").text).toBe(
+      "Save this draft too"
+    )
+  } finally {
+    write.resolve()
+    chatWrite = undefined
   }
 })
 
