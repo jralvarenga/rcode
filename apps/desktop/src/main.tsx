@@ -7,6 +7,7 @@ import "@repo/ui/globals.css"
 import { Toaster } from "@repo/ui/components/toast"
 
 import { ThemeProvider } from "@/components/theme-provider.tsx"
+import { startAppUpdates } from "@/lib/app-updates"
 import { startBackground } from "@/lib/background/runner"
 import { startHistory } from "@/lib/chat/history"
 import { startWatches } from "@/lib/chat/watches/runner"
@@ -42,6 +43,9 @@ startHistory()
   .catch(() => undefined)
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
+void startAppUpdates().catch((error: unknown) => {
+  console.warn("Couldn’t start app updates:", error)
+})
 
 const root = document.getElementById("root")
 if (!root) {

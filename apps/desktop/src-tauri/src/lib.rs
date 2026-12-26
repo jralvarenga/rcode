@@ -26,6 +26,15 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+fn app_updates_enabled(app: &tauri::AppHandle) -> bool {
+    cfg!(target_os = "macos") && !tauri::is_dev() && app.config().plugins.0.contains_key("updater")
+}
+
+#[tauri::command]
+fn can_update_app(app: tauri::AppHandle) -> bool {
+    app_updates_enabled(&app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -37,7 +46,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            if app_updates_enabled(app.handle()) {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             background::set_up(app.handle());
             Ok(())
         })
@@ -53,6 +67,7 @@ pub fn run() {
         .manage(terminals::Terminals::default())
         .invoke_handler(tauri::generate_handler![
             greet,
+            can_update_app,
             accounts::account_status,
             accounts::switch_account,
             accounts::sign_out_account,

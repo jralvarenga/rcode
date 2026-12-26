@@ -1,6 +1,9 @@
 import { Checkbox } from "@repo/ui/components/checkbox"
 import { Kbd } from "@repo/ui/components/kbd"
 import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
+import { useQuery } from "@tanstack/react-query"
+import { getVersion } from "@tauri-apps/api/app"
+import { isTauri } from "@tauri-apps/api/core"
 import { useId } from "react"
 
 import { DefaultEditor } from "@/components/settings/general/default-editor"
@@ -32,9 +35,24 @@ export function GeneralPage() {
   const setFollowUps = usePreferences((state) => state.setFollowUps)
   const suggestions = usePreferences((state) => state.suggestions)
   const setSuggestions = usePreferences((state) => state.setSuggestions)
+  const isDesktop = isTauri()
+  const version = useQuery({
+    queryKey: ["app-version"],
+    queryFn: getVersion,
+    enabled: isDesktop,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
 
   return (
     <div className="flex max-w-xl flex-col gap-8">
+      {isDesktop && (
+        <dl className="flex items-center justify-between gap-4">
+          <dt className="font-medium">App version</dt>
+          <dd className="font-mono text-muted-foreground">
+            {version.data ?? (version.isError ? "Unavailable" : "Loading…")}
+          </dd>
+        </dl>
+      )}
       <section className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
           <h3 className="text-base font-medium" id={id}>

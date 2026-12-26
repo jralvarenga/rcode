@@ -311,9 +311,13 @@ function watch(): void {
     }
   })
   window.addEventListener("pagehide", () => {
-    chatSaver.flush()
-    draftSaver.flush()
+    void flushHistory().catch(() => undefined)
   })
+}
+
+/** Waits for pending writes before the app relaunches. */
+export async function flushHistory(): Promise<void> {
+  await Promise.all([chatSaver.flush(), draftSaver.flush()])
 }
 
 /**
@@ -322,7 +326,7 @@ function watch(): void {
  */
 function createSaver(save: (chatId: string) => Promise<void>) {
   const due = new Map<string, { at: number; timer: number }>()
-  const running = new Set<string>()
+  const running = new Map<string, Promise<void>>()
   const waiting = new Set<string>()
   const failing = new Set<string>()
   failures.push(failing)
@@ -336,36 +340,50 @@ function createSaver(save: (chatId: string) => Promise<void>) {
     due.set(chatId, { at, timer })
   }
 
-  async function run(chatId: string): Promise<void> {
+  function run(chatId: string): void {
     window.clearTimeout(due.get(chatId)?.timer)
     due.delete(chatId)
     if (running.has(chatId)) {
       waiting.add(chatId)
       return
     }
-    running.add(chatId)
-    try {
-      await save(chatId)
-      failing.delete(chatId)
-      if (
-        useChatStore.getState().historyError &&
-        failures.every(({ size }) => size === 0)
-      ) {
-        useChatStore.setState({ historyError: undefined })
-      }
-    } catch (error) {
-      failing.add(chatId)
-      useChatStore.setState({ historyError: describe(error) })
-      schedule(chatId, RETRY_DELAY_MS)
-    }
-    running.delete(chatId)
-    if (waiting.delete(chatId)) schedule(chatId, 0)
+    running.set(
+      chatId,
+      save(chatId)
+        .then(() => {
+          failing.delete(chatId)
+          if (
+            useChatStore.getState().historyError &&
+            failures.every(({ size }) => size === 0)
+          ) {
+            useChatStore.setState({ historyError: undefined })
+          }
+        })
+        .catch((error: unknown) => {
+          failing.add(chatId)
+          useChatStore.setState({ historyError: describe(error) })
+          schedule(chatId, RETRY_DELAY_MS)
+        })
+        .finally(() => {
+          running.delete(chatId)
+          if (waiting.delete(chatId)) schedule(chatId, 0)
+        })
+    )
   }
 
   return {
     schedule,
-    flush: () => {
-      for (const chatId of [...due.keys()]) void run(chatId)
+    flush: async () => {
+      while (due.size || running.size) {
+        for (const chatId of [...due.keys()]) run(chatId)
+        await Promise.all(running.values())
+        if (failing.size) {
+          throw new Error(
+            useChatStore.getState().historyError ??
+              "Couldn’t save chat history."
+          )
+        }
+      }
     },
   }
 }
