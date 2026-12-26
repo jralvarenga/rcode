@@ -149,7 +149,14 @@ pub fn set_background_work(app: AppHandle, state: State<'_, Background>, work: W
     };
     activity::hold(&app, work);
     if is_hidden {
-        update_tray(&app, work);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let state = handle.state::<Background>();
+            let status = lock(&state.status);
+            if status.is_hidden {
+                update_tray(&handle, status.work);
+            }
+        });
     }
 }
 
@@ -182,19 +189,22 @@ pub fn handle_window(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     let indexes = context_maps::is_running(app);
     let state = app.state::<Background>();
-    let (work, hides) = {
+    let hides = {
         let mut status = lock(&state.status);
         let has_work = status.work.agents() > 0 || status.work.is_finishing || indexes;
         if status.is_quitting || !has_work {
             return;
         }
+        api.prevent_close();
+        // Keep the window accessible when the desktop cannot show a tray.
+        if !update_tray(app, status.work) {
+            return;
+        }
         status.is_hidden = true;
         status.hides += 1;
-        (status.work, status.hides)
+        status.hides
     };
-    api.prevent_close();
     hide(window);
-    update_tray(app, work);
     let app = app.clone();
     thread::spawn(move || {
         introduce(&app);
@@ -233,16 +243,19 @@ pub fn handle_menu(app: &AppHandle, event: MenuEvent) {
 
 /// Shows the window again, from the tray, the Dock or a notification.
 pub fn show(app: &AppHandle) {
-    let state = app.state::<Background>();
-    lock(&state.status).is_hidden = false;
-    if let Some(tray) = &*lock(&state.tray) {
-        let _ = tray.icon.set_visible(false);
-    }
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<Background>();
+        lock(&state.status).is_hidden = false;
+        if let Some(tray) = &*lock(&state.tray) {
+            let _ = tray.icon.set_visible(false);
+        }
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    });
 }
 
 /// Quits, after asking when that would stop an agent.
@@ -346,23 +359,25 @@ fn hide(window: &Window) {
         }
         // The space's own animation ends a moment later.
         thread::sleep(Duration::from_millis(500));
-        if lock(&window.state::<Background>().status).is_hidden {
-            let _ = window.hide();
-        }
+        let handle = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if lock(&handle.state::<Background>().status).is_hidden {
+                let _ = handle.hide();
+            }
+        });
     });
 }
 
 /// Shows the tray icon with what is going on, making it the first time.
-fn update_tray(app: &AppHandle, work: Work) {
+fn update_tray(app: &AppHandle, work: Work) -> bool {
     let state = app.state::<Background>();
     let mut tray = lock(&state.tray);
     if tray.is_none() {
         *tray = build_tray(app).ok();
     }
     let Some(tray) = &*tray else {
-        // The Dock icon still opens the window.
         eprintln!("The menu bar icon couldn't be shown.");
-        return;
+        return false;
     };
     let agents = work.agents();
     let _ = tray.status.set_text(work.describe());
@@ -375,7 +390,7 @@ fn update_tray(app: &AppHandle, work: Work) {
         String::new()
     };
     let _ = tray.icon.set_title(Some(title));
-    let _ = tray.icon.set_visible(true);
+    tray.icon.set_visible(true).is_ok()
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
