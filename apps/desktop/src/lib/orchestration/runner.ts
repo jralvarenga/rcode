@@ -22,6 +22,8 @@ export const MAX_DELEGATES = 8
 const MAX_FILES = 50
 
 let isStarted = false
+/** While rcode quits, how tasks ended is kept for the next launch. */
+let isHeld = false
 /** Tasks a call waits for, so their answer goes there and not in a message. */
 const followed = new Set<string>()
 
@@ -83,7 +85,8 @@ const outcomes: Partial<Record<TaskStatus, string>> = {
 /** Wakes the agent that handed out a task, once, with how it ended. */
 async function report(id: string): Promise<void> {
   const chat = getChat(id)
-  if (!chat?.delegation || !isPending(chat) || followed.has(id)) return
+  if (isHeld || !chat?.delegation) return
+  if (!isPending(chat) || followed.has(id)) return
   const { parentId, agent } = chat.delegation
   // After a restart, only what is needed was read.
   try {
@@ -94,7 +97,7 @@ async function report(id: string): Promise<void> {
     return
   }
   // Another look can have told it, or a message sent it on, meanwhile.
-  if (getChat(id) !== chat || followed.has(id)) return
+  if (isHeld || getChat(id) !== chat || followed.has(id)) return
   changeDelegation(id, { isPending: false })
   const parent = getChat(parentId)
   if (!parent) return
@@ -222,11 +225,21 @@ export function startTask({
   })
 }
 
+/** Wakes no agent anymore, because rcode is about to quit. */
+export function holdReports(): void {
+  isHeld = true
+}
+
+/** Marks a task as called off, so nobody is told how it ended. */
+export function dropTask(id: string): void {
+  changeDelegation(id, { isCanceled: true, isPending: false })
+}
+
 /** Calls a task off. Its agent stops, and nobody is told. */
 export function cancelTask(id: string): void {
   const chat = getChat(id)
   if (!chat || !isDelegate(chat) || isOver(taskStatus(chat))) return
-  changeDelegation(id, { isCanceled: true, isPending: false })
+  dropTask(id)
   // Or what waits would start it again.
   useChatStore.setState(({ chats }) => {
     const chat = chats[id]

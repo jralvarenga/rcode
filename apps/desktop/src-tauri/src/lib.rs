@@ -1,5 +1,6 @@
 mod accounts;
 mod agents;
+mod background;
 mod cli;
 mod context_maps;
 mod descriptions;
@@ -31,8 +32,16 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::build).on_menu_event(menu::handle);
     builder
+        .on_menu_event(background::handle_menu)
+        .on_window_event(background::handle_window)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            background::set_up(app.handle());
+            Ok(())
+        })
+        .manage(background::Background::default())
         .manage(agents::TaskState::default())
         .manage(agents::sessions::SessionState::default())
         .manage(agents::tools::AgentTools::default())
@@ -73,6 +82,8 @@ pub fn run() {
             agents::sessions::show_file,
             agents::sessions::find_file,
             agents::sessions::video_file,
+            background::set_background_work,
+            background::notify_in_background,
             context_maps::context_index,
             context_maps::context_graph,
             context_maps::context_note,
@@ -142,11 +153,18 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| {
-            if matches!(event, tauri::RunEvent::Exit) {
+        .run(|app, event| match event {
+            tauri::RunEvent::Exit => {
                 // First, because this reads the processes with a command of its own.
                 terminals::shutdown(app);
                 agents::shutdown();
             }
+            // A click on the Dock icon, or opening rcode again.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => background::show(app),
+            _ => {}
         });
 }

@@ -314,6 +314,8 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 
 Custom components the spec calls for (to be built on shadcn primitives): the cat mascot, agent status badge, tool-call card, permission prompt, task board card, diff hunk with accept/reject, and the ⌘K palette (shadcn `command`).
 
+- **Menu bar icon** (macOS, only while the window is closed and there is work): a solid cat head, a template image so macOS colors it, with the number of agents beside it. Its menu has one disabled line saying what goes on ("2 agents working, 1 waiting for you", or "Finishing up"), then Open rcode, Stop Everything and Quit rcode. Menus use title case, as macOS does.
+
 ## States
 
 Every interactive component has default, hover, focus, active, disabled, loading, error and success states. The Button already shows the pattern: `focus-visible:ring-3 ring-ring/50`, `aria-invalid` turns it destructive, and `disabled` sets `opacity-50` and turns off pointer events. Standalone inputs use a focus ring; textareas and input groups use the caret.

@@ -102,8 +102,11 @@ export async function answerRequest(
 }
 
 /** Ends a chat's session. Its next message starts another. */
-export async function closeSession(chatId: string): Promise<void> {
-  if (isTauri()) await call("close_session", { chatId })
+export async function closeSession(
+  chatId: string,
+  endsCommands = false
+): Promise<void> {
+  if (isTauri()) await call("close_session", { chatId, endsCommands })
 }
 
 /** Ends the sessions a page left behind when it reloaded. */

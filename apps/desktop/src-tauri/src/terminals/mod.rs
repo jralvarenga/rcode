@@ -291,6 +291,20 @@ fn end_job(processes: &[list::Process], running: u32) -> Result<(), String> {
     end_all(&list::job(processes, running))
 }
 
+/// Everything a process started that is still its own. What was detached
+/// from it isn't.
+#[cfg(unix)]
+pub fn descendants(pid: u32) -> Vec<u32> {
+    let processes = processes::read_processes().unwrap_or_default();
+    list::with_children(&processes, vec![pid]).split_off(1)
+}
+
+/// Ends processes, by force when they take over a second.
+#[cfg(unix)]
+pub fn end(pids: &[u32]) {
+    processes::end(pids, PATIENCE);
+}
+
 #[cfg(unix)]
 fn end_all(pids: &[u32]) -> Result<(), String> {
     if processes::end(pids, STOP_PATIENCE) {
