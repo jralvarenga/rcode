@@ -51,6 +51,24 @@ export type ChatAttachment = {
 /** How much an agent may do without asking (FR-AG-4). */
 export type Access = "ask" | "edits" | "full"
 
+/** What a message is for, when it isn't plain work. */
+export type PromptMode = "plan" | "ask" | "goal"
+
+/** Something picked in the composer's menu and named in the text. */
+export type Mention = {
+  kind: "mode" | "skill" | "plugin" | "server" | "chat" | "file" | "command"
+  /** A mode, a plugin's id, a chat's id, or the name its CLI knows it by. */
+  id: string
+  /** What the text shows. */
+  name: string
+  /** Whose skill, plugin or server it is. Others don't have it. */
+  agent?: AgentId
+  /** The skill's file, for the CLIs that ask for it. */
+  path?: string
+  icon?: string
+  iconDark?: string
+}
+
 /** A message as it was sent, with everything needed to send it again. */
 export type Prompt = {
   id: string
@@ -59,6 +77,9 @@ export type Prompt = {
   model: ChatModel
   effort?: string
   access: Access
+  mode?: PromptMode
+  /** What was picked, written in the text as `@name` or `/skill`. */
+  mentions?: Mention[]
   /** The watch that sent it, when the person didn't. */
   watch?: WatchOrigin
   /** The agent or scheduled task that sent it, when the person didn't. */
@@ -87,9 +108,17 @@ export type PlanPart = Timed & {
   /** Why the agent made the plan, when it says. */
   explanation?: string
 }
+/** A plan the agent wrote for the person to read before any work starts. */
+export type PlanDocumentPart = Timed & { type: "planDocument"; text: string }
 export type NoticePart = Timed & { type: "notice"; text: string }
 export type ReplyPart =
-  TextPart | ThinkingPart | ToolPart | SubagentTextPart | PlanPart | NoticePart
+  | TextPart
+  | ThinkingPart
+  | ToolPart
+  | SubagentTextPart
+  | PlanPart
+  | PlanDocumentPart
+  | NoticePart
 
 export type TurnStatus = "running" | "completed" | "interrupted" | "failed"
 
@@ -132,6 +161,8 @@ export type Workspace =
 /** What was written but not sent, with the choices made for it. */
 export type Draft = {
   text: string
+  /** What was picked for it. The ones not in the text anymore don't count. */
+  mentions?: Mention[]
   attachments: ChatAttachment[]
   /** Where a new chat will work. A chat that exists keeps its own. */
   folder?: string

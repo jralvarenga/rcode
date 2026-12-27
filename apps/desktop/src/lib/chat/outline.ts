@@ -1,3 +1,4 @@
+import { isWriting } from "@/lib/chat/written"
 import type { ChatTurn } from "@/models/chat"
 
 /** One message of a chat, as the outline beside the thread shows it. */
@@ -49,7 +50,7 @@ function titleOf(turn: ChatTurn): string {
 
 function previewOf(turn: ChatTurn): string {
   const text = turn.parts
-    .filter((part) => part.type === "text")
+    .filter(isWriting)
     .map((part) => part.text)
     .join(" ")
   const plain = plainText(text)

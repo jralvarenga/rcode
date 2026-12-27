@@ -21,18 +21,34 @@ import {
 } from "react"
 
 import { AttachmentTile } from "@/components/chat/attachment-tile"
+import {
+  ComposerPicker,
+  type PickerAction,
+  useComposerRows,
+} from "@/components/chat/composer-picker"
+import { ReferenceIcon } from "@/components/chat/composer-reference"
 import { DictationControl } from "@/components/chat/dictation-control"
 import { ModelPicker } from "@/components/chat/model-picker"
 import { SendControl } from "@/components/chat/send-control"
 import type { AgentModels } from "@/hooks/agents/use-agent-models"
+import { useComposerPicker } from "@/hooks/chat/use-composer-picker"
 import type { ComposerMetrics } from "@/lib/chat/composer-entry"
+import {
+  ICON_SPACE,
+  normalizeIconSpace,
+  readTokens,
+  splitTokens,
+  storeIconSpace,
+  toReference,
+} from "@/lib/chat/mentions"
 import {
   morphTiming,
   prefersReducedMotion,
   sendTiming,
 } from "@/lib/chat/motion"
 import { hasModifier } from "@/lib/platform"
-import type { ChatAttachment, ChatModel } from "@/models/chat"
+import type { AgentCommand } from "@/models/agents/extras"
+import type { ChatAttachment, ChatModel, Mention } from "@/models/chat"
 
 interface Props {
   docked: boolean
@@ -44,7 +60,13 @@ interface Props {
   attachments: ChatAttachment[]
   isDragging: boolean
   inputRef: Ref<HTMLTextAreaElement>
-  onTextChange: (text: string) => void
+  mentions?: Mention[]
+  folder?: string
+  commands?: AgentCommand[]
+  chats?: { id: string; title: string }[]
+  onTextChange: (text: string, mentions?: Mention[]) => void
+  onArchive?: () => void
+  onNewChat?: () => void
   onModelChange: (model: ChatModel) => void
   onEffortChange: (effort: string) => void
   onAdd: (files: File[]) => void
@@ -196,11 +218,17 @@ export function PromptComposer({
   agents,
   model,
   effort,
-  text,
+  text: draftText,
   attachments,
   isDragging,
   inputRef,
+  mentions = [],
+  folder,
+  commands,
+  chats = [],
   onTextChange,
+  onArchive,
+  onNewChat,
   onModelChange,
   onEffortChange,
   onAdd,
@@ -212,6 +240,7 @@ export function PromptComposer({
   onSuggestionDismiss,
   enterFrom,
 }: Props) {
+  const text = mentions.length ? normalizeIconSpace(draftText) : draftText
   const formRef = useRef<HTMLFormElement>(null)
   const pickerRef = useRef<HTMLInputElement>(null)
   const groupRef = useRef<HTMLDivElement>(null)
@@ -224,7 +253,38 @@ export function PromptComposer({
   const [groupWidth, setGroupWidth] = useState(0)
   const [endWidth, setEndWidth] = useState(212)
   const [font, setFont] = useState("")
-  const canSend = Boolean(text.trim() || attachments.length)
+  const [modelRequest, setModelRequest] = useState(0)
+  const [scrollTop, setScrollTop] = useState(0)
+  const picker = useComposerPicker({
+    input: textareaRef,
+    text,
+    mentions,
+    onChange: (next, picked) => onTextChange(storeIconSpace(next), picked),
+    onAction: runAction,
+  })
+  const { rows, empty, retry } = useComposerRows({
+    agent: model?.agent,
+    folder,
+    commands,
+    chats,
+    view: picker.view,
+    query: picker.query,
+    canArchive: Boolean(onArchive),
+  })
+  const active = picker.activeIndex(rows)
+  const pieces = splitTokens(text, mentions)
+  const hasReferences = pieces.some((piece) => piece.mention)
+  const written = readTokens(text, mentions)
+  const canSend = Boolean(
+    written.text || (attachments.length && written.mode !== "goal")
+  )
+
+  function runAction(action: PickerAction): void {
+    if (action === "attach") pickerRef.current?.click()
+    if (action === "model") setModelRequest((request) => request + 1)
+    if (action === "archive") onArchive?.()
+    if (action === "newChat") onNewChat?.()
+  }
   const endInset = endWidth + compactEndGap
   const availableCompactWidth = groupWidth - compactStartInset - endInset
   const fitsSingleLine =
@@ -403,7 +463,10 @@ export function PromptComposer({
   /** Submits the form from the keyboard or the send button. */
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (canSend) onSend(false)
+    if (canSend) {
+      picker.close()
+      onSend(false)
+    }
   }
 
   /**
@@ -412,6 +475,7 @@ export function PromptComposer({
    * breaks and IME candidate confirmation.
    */
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (picker.navigateList(event, rows) || picker.editReference(event)) return
     if (event.key === "Escape" && isBusy && !event.nativeEvent.isComposing) {
       event.preventDefault()
       onStop()
@@ -453,6 +517,28 @@ export function PromptComposer({
   }
 
   /** Attaches pasted files without inserting their clipboard text. */
+  function copyReferences(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    const input = event.currentTarget
+    const selected = splitTokens(
+      text.slice(input.selectionStart, input.selectionEnd),
+      mentions
+    )
+    if (!selected.some((piece) => piece.mention)) return
+    event.preventDefault()
+    event.clipboardData.setData(
+      "text/plain",
+      selected
+        .map((piece) =>
+          piece.mention
+            ? piece.mention.kind === "mode"
+              ? piece.mention.name
+              : toReference(piece.mention)
+            : piece.text
+        )
+        .join("")
+    )
+  }
+
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
     const files = Array.from(event.clipboardData.files)
     if (!files.length) return
@@ -513,21 +599,79 @@ export function PromptComposer({
           )}
         </div>
         <div className="relative w-full">
+          {hasReferences && (
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-0 overflow-hidden text-sm leading-6",
+                compact ? "pt-2.5 pb-2.5" : "pt-2.5 pb-1"
+              )}
+              style={{
+                paddingLeft: compact ? compactStartInset : expandedPaddingX,
+                paddingRight: compact ? endInset : expandedPaddingX,
+              }}
+            >
+              <div
+                className="wrap-break-word whitespace-pre-wrap"
+                style={{ translate: `0 -${scrollTop}px` }}
+              >
+                {pieces.map(({ text, mention, offset }) =>
+                  mention ? (
+                    <span className="text-link" key={`${offset}-${mention.id}`}>
+                      <span className="relative inline-block whitespace-pre">
+                        <span className="invisible">{ICON_SPACE}</span>
+                        <span className="absolute inset-y-0 left-0.5 flex items-center">
+                          <ReferenceIcon
+                            className="size-3.5"
+                            mention={mention}
+                          />
+                        </span>
+                      </span>
+                      {text.slice(ICON_SPACE.length)}
+                    </span>
+                  ) : (
+                    <span key={`text-${offset}`}>{text}</span>
+                  )
+                )}
+              </div>
+            </div>
+          )}
           <InputGroupTextarea
             aria-describedby={offered ? suggestionId : undefined}
             aria-label="Message"
+            aria-activedescendant={
+              !picker.menu && picker.view && rows[active]
+                ? `${picker.id}-${active}`
+                : undefined
+            }
+            aria-autocomplete="list"
+            aria-controls={!picker.menu && picker.view ? picker.id : undefined}
+            aria-expanded={Boolean(!picker.menu && picker.view)}
+            role="combobox"
             className={cn(
               "relative z-0 max-h-[28svh] w-full overflow-y-auto text-sm leading-6 scroll-fade-4",
               compact
                 ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5 scroll-fade-none"
                 : "mb-0 min-h-16 pt-2.5 pb-1",
-              offered && "placeholder:text-transparent"
+              offered && "placeholder:text-transparent",
+              hasReferences &&
+                "text-transparent caret-foreground selection:bg-link/25"
             )}
-            onChange={(event) => onTextChange(event.target.value)}
+            onChange={(event) => picker.change(event.currentTarget)}
+            onFocus={(event) => picker.track(event.currentTarget)}
+            onBlur={() => {
+              if (!picker.menu) picker.close()
+            }}
+            onSelect={(event) => picker.track(event.currentTarget)}
+            onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
             onKeyDown={handleKeyDown}
+            onCopy={copyReferences}
             onPaste={handlePaste}
             placeholder={
-              placeholder ?? (docked ? "Send follow-up" : "Ask anything")
+              placeholder ??
+              (compact
+                ? "Send follow-up"
+                : "Ask anything. @ files, $ skills, / commands")
             }
             ref={setTextarea}
             rows={1}
@@ -571,9 +715,10 @@ export function PromptComposer({
         >
           <div className="pointer-events-auto flex items-center">
             <InputGroupButton
-              aria-label="Attach files"
+              aria-label="Add to message"
+              aria-expanded={Boolean(picker.menu)}
               className="size-7 shrink-0 rounded-full"
-              onClick={() => pickerRef.current?.click()}
+              onClick={picker.openMenu}
               size="icon-sm"
               variant={compact ? "ghost" : "secondary"}
             >
@@ -588,6 +733,7 @@ export function PromptComposer({
               agents={agents}
               effort={effort}
               model={model}
+              openRequest={modelRequest}
               onEffortChange={onEffortChange}
               onModelChange={onModelChange}
             />
@@ -607,6 +753,23 @@ export function PromptComposer({
           </div>
         )}
       </InputGroup>
+      <ComposerPicker
+        active={active}
+        anchor={groupRef}
+        empty={empty}
+        id={picker.id}
+        onBack={picker.goBack}
+        onClose={picker.close}
+        onHover={picker.hover}
+        onKeyDown={(event) => picker.navigateList(event, rows)}
+        onPick={picker.pick}
+        onQuery={picker.setSearch}
+        query={picker.query}
+        retry={retry}
+        rows={rows}
+        search={Boolean(picker.menu)}
+        view={picker.view}
+      />
     </form>
   )
 }

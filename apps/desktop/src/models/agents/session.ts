@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { agentCommandSchema } from "@/models/agents/extras"
 
 import type { Access } from "@/models/chat"
 
@@ -71,6 +72,10 @@ export const sessionEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), nativeId: z.string() }),
   z.object({ type: z.literal("forgotten") }),
   z.object({ type: z.literal("turnStarted") }),
+  z.object({
+    type: z.literal("commands"),
+    commands: z.array(agentCommandSchema),
+  }),
   z.object({ type: z.literal("text"), id: z.string(), delta: z.string() }),
   z.object({ type: z.literal("thinking"), id: z.string(), delta: z.string() }),
   z.object({
@@ -89,6 +94,12 @@ export const sessionEventSchema = z.discriminatedUnion("type", [
     type: z.literal("plan"),
     steps: z.array(planStepSchema),
     explanation: z.string().optional(),
+  }),
+  /** A plan to read before any work starts, whole or in pieces. */
+  z.object({
+    type: z.literal("planDocument"),
+    id: z.string(),
+    delta: z.string(),
   }),
   z.object({ type: z.literal("permission"), request: permissionSchema }),
   z.object({
@@ -134,6 +145,17 @@ export type SessionSettings = {
   model: string
   effort: string | null
   access: Access
+  /** Neither one changes files, whatever the access. */
+  mode?: "plan" | "ask"
+}
+
+/** What goes with a message besides its text. */
+export type TurnExtras = {
+  /** Skills and plugins for the CLIs that take them apart from the text. */
+  mentions?: { kind: "skill" | "plugin"; name: string; path: string }[]
+  /** What the agent keeps working toward until it's done. */
+  goal?: string
+  command?: string
 }
 
 export type SessionAnswer =

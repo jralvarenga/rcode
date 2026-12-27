@@ -327,6 +327,20 @@ pub(super) fn exchange(
     timeout: Duration,
     cancel: &AtomicBool,
 ) -> Option<Value> {
+    exchange_in(None, id, env, cli, follow_up, timeout, cancel)
+}
+
+/// The same, with the CLI started in a folder, since what it offers can
+/// depend on the project.
+pub(super) fn exchange_in(
+    folder: Option<&Path>,
+    id: ProviderId,
+    env: &Environment,
+    cli: &Cli,
+    follow_up: Option<(&str, Value)>,
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> Option<Value> {
     let initial = match id {
         ProviderId::Openai => {
             json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"rcode","title":"rcode","version":"0.1.0"}}})
@@ -354,6 +368,9 @@ pub(super) fn exchange(
     });
     let mut command = env.command(&cli.path);
     command.args(cli.handshake(id));
+    if let Some(folder) = folder {
+        command.current_dir(folder);
+    }
     let mut pending = Vec::new();
     let mut request_id = 1;
     let mut result = None;

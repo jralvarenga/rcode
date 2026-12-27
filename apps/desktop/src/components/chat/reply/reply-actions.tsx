@@ -1,8 +1,8 @@
 import { CodeBlockCopyButton } from "@repo/ui/components/code-block"
 import { cn } from "@repo/ui/lib/utils"
-
 import { PieceIn } from "@/components/chat/piece-in"
 import { formatDuration } from "@/lib/chat/activity"
+import { isWriting } from "@/lib/chat/written"
 import type { ChatTurn } from "@/models/chat"
 
 interface Props {
@@ -13,7 +13,7 @@ interface Props {
 /** Copies a finished reply. Older ones show it when pointed at. */
 export function ReplyActions({ turn, isLast }: Props) {
   const text = turn.parts
-    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .flatMap((part) => (isWriting(part) ? [part.text] : []))
     .join("\n\n")
   if (!text || turn.status === "running") return null
 

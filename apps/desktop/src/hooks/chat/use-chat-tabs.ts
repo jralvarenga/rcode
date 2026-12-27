@@ -19,6 +19,7 @@ import {
   isPullRequestTab,
   keepTab,
   openTab,
+  planTab,
   projectTab,
   pruneTabs,
   readPageTab,
@@ -55,6 +56,8 @@ export function useCurrentTab(): string | undefined {
   if (project) return projectTab(project.projectId)
   const terminal = matchRoute({ to: "/terminals/$terminalId" })
   if (terminal) return terminalTab(terminal.terminalId)
+  const plan = matchRoute({ to: "/plans/$chatId/$planId" })
+  if (plan) return planTab(plan.chatId, plan.planId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
   if (pr) return pullRequestUrl(pr)
   const agent = matchRoute({ to: "/agents/$chatId/$agentId" })
@@ -74,10 +77,10 @@ function tabExists(tab: string): boolean {
     return findGroup(useTerminalStore.getState(), page.terminalId) !== undefined
   }
   // The other pages say themselves when what they show is gone.
-  if (page) return true
+  if (page && page.kind !== "plan") return true
   if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
   const { chats, saved, drafts, draftId } = useChatStore.getState()
-  const id = parseTab(tab).chatId
+  const id = page?.chatId ?? parseTab(tab).chatId
   return id === draftId || id in chats || id in saved || id in drafts
 }
 
@@ -145,6 +148,13 @@ export function useTabActions(): TabActions {
         return navigate({
           to: "/terminals/$terminalId",
           params: { terminalId: page.terminalId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
+      if (page?.kind === "plan") {
+        return navigate({
+          to: "/plans/$chatId/$planId",
+          params: { chatId: page.chatId, planId: page.planId },
           search: ({ settings, usage }) => ({ settings, usage }),
         })
       }

@@ -479,6 +479,7 @@ mod tests {
             suggest: false,
             attachments: Vec::new(),
             settings: Settings::default(),
+            ..Turn::default()
         })
     }
 

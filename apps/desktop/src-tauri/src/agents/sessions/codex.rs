@@ -4,8 +4,8 @@ use super::{
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
-        Access, Answer, Event, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
-        Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
+        Access, Answer, Event, MentionKind, Mode, Outcome, Permission, PlanStep, Question,
+        QuestionOption, Segment, Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::Guard,
     text::{SUGGESTION_PROMPT, clean, count, string, suggestion, with_input},
@@ -30,6 +30,18 @@ pub struct Codex {
     guard: Guard,
     /// What the turn that is running may do.
     access: Access,
+    mode: Option<Mode>,
+    /// The thread's own model, which a mode has to name.
+    model: Option<String>,
+    /// Whether the thread may still be planning. Codex keeps the mode of the
+    /// turn before, one from before a restart too.
+    may_plan: bool,
+    /// What to work toward, set once the turn it came with has started.
+    goal: Option<String>,
+    goal_request: Option<u64>,
+    compact_request: Option<u64>,
+    /// Whether it goes on by itself toward a goal after each turn.
+    has_goal: bool,
     thread: Option<String>,
     resume: bool,
     open: bool,
@@ -63,6 +75,13 @@ impl Codex {
         Self {
             guard: Guard::new(&folders),
             access: Access::default(),
+            mode: None,
+            model: None,
+            may_plan: resume.is_some(),
+            goal: None,
+            goal_request: None,
+            compact_request: None,
+            has_goal: false,
             folders,
             resume: resume.is_some(),
             thread: resume,
@@ -120,7 +139,23 @@ impl Codex {
     }
 
     fn start(&mut self, turn: &Turn, out: &mut Output) {
+        if turn.command.as_deref() == Some("/compact") {
+            self.interrupting = false;
+            self.compact_request = Some(self.request(
+                "thread/compact/start",
+                json!({"threadId": self.thread}),
+                out,
+            ));
+            return;
+        }
         let mut input = vec![json!({"type": "text", "text": turn.prompt()})];
+        input.extend(turn.mentions.iter().map(|mention| {
+            let kind = match mention.kind {
+                MentionKind::Skill => "skill",
+                MentionKind::Plugin => "mention",
+            };
+            json!({"type": kind, "name": mention.name, "path": mention.path})
+        }));
         input.extend(
             turn.attachments
                 .iter()
@@ -135,6 +170,8 @@ impl Codex {
             Access::Full => ("untrusted", "dangerFullAccess"),
         };
         self.access = turn.settings.access;
+        self.mode = turn.settings.mode;
+        self.goal.clone_from(&turn.goal);
         let mut params = json!({
             "threadId": self.thread,
             "input": input,
@@ -151,6 +188,20 @@ impl Codex {
         if let Some(effort) = &turn.settings.effort {
             params["effort"] = json!(effort);
         }
+        let is_planning = self.mode == Some(Mode::Plan);
+        if let Some(model) = turn.settings.model.as_ref().or(self.model.as_ref())
+            && (is_planning || self.may_plan)
+        {
+            params["collaborationMode"] = json!({
+                "mode": if is_planning { "plan" } else { "default" },
+                "settings": {
+                    "model": model,
+                    "reasoning_effort": turn.settings.effort,
+                    "developer_instructions": null,
+                },
+            });
+            self.may_plan = is_planning;
+        }
         self.interrupting = false;
         // A prediction about the turn before would come too late.
         if let Some(request_id) = self.sample.take() {
@@ -165,6 +216,11 @@ impl Codex {
     }
 
     fn stop_turn(&mut self, out: &mut Output) {
+        // It would start the next turn toward its goal by itself.
+        if std::mem::take(&mut self.has_goal) {
+            let params = json!({"threadId": self.thread, "status": "paused"});
+            self.request("thread/goal/set", params, out);
+        }
         if let Some(turn) = self.turn.clone() {
             let params = json!({"threadId": self.thread, "turnId": turn});
             self.request("turn/interrupt", params, out);
@@ -174,7 +230,9 @@ impl Codex {
     fn end(&mut self, outcome: Outcome, message: Option<String>, out: &mut Output) {
         self.turn = None;
         self.turn_request = None;
+        self.compact_request = None;
         self.queued = None;
+        self.goal = None;
         self.suggest_after_turn = false;
         self.interrupting = false;
         self.requests.clear();
@@ -209,6 +267,7 @@ impl Codex {
             }
             OPEN_THREAD if error.is_none() => {
                 self.thread = string(&message["result"]["thread"], "id");
+                self.model = string(&message["result"], "model");
                 self.open = true;
                 if let Some(native_id) = self.thread.clone() {
                     out.emit(Event::Ready { native_id });
@@ -230,12 +289,35 @@ impl Codex {
                     out.emit(Event::Suggestion { text });
                 }
             }
+            _ if Some(id) == self.compact_request => {
+                if let Some(error) = error {
+                    self.end(Outcome::Failed, Some(error.to_owned()), out);
+                }
+            }
+            _ if Some(id) == self.goal_request => {
+                self.goal_request = None;
+                if let Some(error) = error {
+                    self.has_goal = false;
+                    out.emit(Event::Notice {
+                        message: format!("Codex couldn't set the goal. {error}"),
+                    });
+                }
+            }
             _ if Some(id) == self.turn_request => match error {
                 Some(error) => self.end(Outcome::Failed, Some(error.to_owned()), out),
                 None => {
                     self.turn = string(&message["result"]["turn"], "id");
                     if self.interrupting {
                         self.stop_turn(out);
+                    } else if let Some(objective) = self.goal.take() {
+                        let params = json!({
+                            "threadId": self.thread,
+                            "objective": objective,
+                            "status": "active",
+                            "origin": "user",
+                        });
+                        self.goal_request = Some(self.request("thread/goal/set", params, out));
+                        self.has_goal = true;
                     }
                 }
             },
@@ -335,8 +417,7 @@ impl Codex {
                 let title = own
                     .and(self.own_tools.as_ref())
                     .and_then(|tools| tools.title(&asked_tool(params)?));
-                permission.subject =
-                    with_input(title.unwrap_or(name), &meta["tool_params"]);
+                permission.subject = with_input(title.unwrap_or(name), &meta["tool_params"]);
                 Request::Tool
             }
             "item/tool/requestUserInput" => {
@@ -368,6 +449,11 @@ impl Codex {
         };
         self.requests
             .insert(id.clone(), (message["id"].clone(), request));
+        // Neither a plan nor an answer changes files.
+        if self.mode.is_some() && permission.kind == ToolKind::Edit {
+            self.answer(&id, Answer::Deny, out);
+            return;
+        }
         if is_allowed {
             self.answer(&id, Answer::Allow, out);
             return;
@@ -428,7 +514,11 @@ impl Codex {
                     && !self.streamed.contains(&id)
                     && let Some(delta) = string(item, "text")
                 {
-                    out.emit(Event::Text { id, delta });
+                    out.emit(if kind == "plan" {
+                        Event::PlanDocument { id, delta }
+                    } else {
+                        Event::Text { id, delta }
+                    });
                 }
             }
             "reasoning" => {
@@ -459,7 +549,9 @@ impl Codex {
         if tool.kind != ToolKind::Agent {
             return tool;
         }
-        let threads = item["receiverThreadIds"].as_array().map_or(&[][..], Vec::as_slice);
+        let threads = item["receiverThreadIds"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice);
         for thread in threads.iter().filter_map(Value::as_str) {
             let known = self.agents.get(thread).map(|agent| agent.status);
             if tool.status == ToolStatus::Done {
@@ -476,7 +568,8 @@ impl Codex {
         // Their edits are asked about here all the same.
         if method == "item/started"
             && item["type"] == "fileChange"
-            && let Some(edit) = string(item, "id").and_then(|id| tool(id, "fileChange", item, false))
+            && let Some(edit) =
+                string(item, "id").and_then(|id| tool(id, "fileChange", item, false))
         {
             self.edits.insert(edit.id, edit.diffs);
         }
@@ -502,7 +595,9 @@ impl Codex {
                 });
             }
             "item/agentMessage/delta" => {
-                let Some(id) = string(params, "itemId") else { return };
+                let Some(id) = string(params, "itemId") else {
+                    return;
+                };
                 let text = self.subagent_texts.entry(id.clone()).or_default();
                 text.push_str(&string(params, "delta").unwrap_or_default());
                 out.emit(Event::SubagentText {
@@ -532,7 +627,9 @@ impl Codex {
                 }
             }
             "item/commandExecution/outputDelta" => {
-                let Some(id) = string(params, "itemId") else { return };
+                let Some(id) = string(params, "itemId") else {
+                    return;
+                };
                 let delta = clean(&string(params, "delta").unwrap_or_default());
                 out.emit(Event::ToolOutput { id, delta });
             }
@@ -558,13 +655,24 @@ impl Codex {
                     self.stop_turn(out);
                 }
             }
-            "item/agentMessage/delta" | "item/plan/delta" => {
+            "item/agentMessage/delta" => {
                 self.streamed.insert(id());
                 out.emit(Event::Text {
                     id: id(),
                     delta: delta(),
                 });
             }
+            "item/plan/delta" => {
+                self.streamed.insert(id());
+                out.emit(Event::PlanDocument {
+                    id: id(),
+                    delta: delta(),
+                });
+            }
+            "thread/goal/updated" => {
+                self.has_goal = params["goal"]["status"] == "active";
+            }
+            "thread/goal/cleared" => self.has_goal = false,
             "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
                 out.emit(Event::Thinking {
                     id: id(),
@@ -650,13 +758,11 @@ impl Codex {
 
 impl Adapter for Codex {
     fn open(&mut self, out: &mut Output) {
-        let mut params = json!({
+        // `thread/sample` and planning are still experimental.
+        let params = json!({
             "clientInfo": {"name": "rcode", "title": "rcode", "version": env!("CARGO_PKG_VERSION")},
+            "capabilities": {"experimentalApi": true},
         });
-        // `thread/sample` is still experimental.
-        if self.suggests {
-            params["capabilities"] = json!({"experimentalApi": true});
-        }
         out.send(json!({"id": INITIALIZE, "method": "initialize", "params": params}));
     }
 
@@ -697,7 +803,10 @@ impl Adapter for Codex {
     }
 
     fn is_busy(&self) -> bool {
-        self.turn.is_some() || self.turn_request.is_some() || self.queued.is_some()
+        self.turn.is_some()
+            || self.turn_request.is_some()
+            || self.compact_request.is_some()
+            || self.queued.is_some()
     }
 
     fn has_subagents_working(&self) -> bool {

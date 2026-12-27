@@ -1,4 +1,5 @@
 import { folderName } from "@/lib/chat/workspaces"
+import { isWriting } from "@/lib/chat/written"
 import { findProject } from "@/lib/projects/projects"
 import {
   iso,
@@ -231,8 +232,8 @@ function runTimes(
 function latestMessage(chat: Conversation): Record<string, unknown> | null {
   const turn = chat.turns.at(-1)
   if (!turn) return null
-  const part = turn.parts.findLast((part) => part.type === "text")
-  if (part?.type === "text" && part.text.trim()) {
+  const part = turn.parts.findLast(isWriting)
+  if (part?.text.trim()) {
     return {
       id: messageId(turn.id, part.id),
       role: "assistant",

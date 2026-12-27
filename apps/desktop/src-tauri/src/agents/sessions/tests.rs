@@ -14,6 +14,7 @@ fn turn(text: &str) -> Turn {
         suggest: true,
         attachments: Vec::new(),
         settings: Settings::default(),
+        ..Turn::default()
     }
 }
 
@@ -245,7 +246,10 @@ fn codex_follows_a_subagent_in_its_own_thread() {
             "prompt": "Find the bug\nLook in src", "model": "gpt-5.5", "senderThreadId": "t",
             "receiverThreadIds": ["sub"], "agentsStates": {}})
     };
-    receive(&mut codex, json!({"method": "item/started", "params": {"threadId": "t", "item": spawn("inProgress")}}));
+    receive(
+        &mut codex,
+        json!({"method": "item/started", "params": {"threadId": "t", "item": spawn("inProgress")}}),
+    );
     let (_, events) = receive(
         &mut codex,
         json!({"method": "item/completed", "params": {"threadId": "t", "item": spawn("completed")}}),
@@ -254,7 +258,10 @@ fn codex_follows_a_subagent_in_its_own_thread() {
         panic!("{events:?}");
     };
     // Spawning it is done, but it still works.
-    assert_eq!((tool.kind, tool.status), (ToolKind::Agent, ToolStatus::Running));
+    assert_eq!(
+        (tool.kind, tool.status),
+        (ToolKind::Agent, ToolStatus::Running)
+    );
     assert_eq!(tool.subject, "Find the bug");
     assert_eq!(tool.prompt.as_deref(), Some("Find the bug\nLook in src"));
     let read = json!({"type": "commandExecution", "id": "c", "command": "cat a.rs", "status": "inProgress"});
@@ -289,11 +296,17 @@ fn codex_follows_a_subagent_in_its_own_thread() {
     assert_eq!((tool.id.as_str(), tool.status), ("a", ToolStatus::Done));
     let wait = json!({"type": "collabAgentToolCall", "id": "w", "tool": "wait", "status": "inProgress",
         "senderThreadId": "t", "receiverThreadIds": ["sub"], "agentsStates": {}});
-    let (_, events) = receive(&mut codex, json!({"method": "item/started", "params": {"threadId": "t", "item": wait}}));
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/started", "params": {"threadId": "t", "item": wait}}),
+    );
     let Event::Tool { tool } = &events[0] else {
         panic!("{events:?}");
     };
-    assert_eq!((tool.kind, tool.subject.as_str()), (ToolKind::Other, "Waiting for 1 agent"));
+    assert_eq!(
+        (tool.kind, tool.subject.as_str()),
+        (ToolKind::Other, "Waiting for 1 agent")
+    );
 }
 
 fn claude() -> claude::Claude {
@@ -411,9 +424,12 @@ fn claude_shows_what_a_subagent_does_inside_its_call() {
         "{events:?}"
     );
     // One in the background goes on after its call returns.
-    receive(&mut claude, json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m3", "content": [
-        {"type": "tool_use", "id": "b", "name": "Agent", "input": {"description": "Later", "prompt": "p", "run_in_background": true}},
-    ]}}));
+    receive(
+        &mut claude,
+        json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m3", "content": [
+            {"type": "tool_use", "id": "b", "name": "Agent", "input": {"description": "Later", "prompt": "p", "run_in_background": true}},
+        ]}}),
+    );
     let returned = json!({"type": "user", "message": {"content": [
         {"type": "tool_result", "tool_use_id": "b", "content": "Started"},
     ]}});
@@ -429,7 +445,10 @@ fn claude_shows_what_a_subagent_does_inside_its_call() {
     let Event::Tool { tool } = &events[0] else {
         panic!("{events:?}");
     };
-    assert_eq!((tool.status, tool.output.as_deref()), (ToolStatus::Done, Some("Done it")));
+    assert_eq!(
+        (tool.status, tool.output.as_deref()),
+        (ToolStatus::Done, Some("Done it"))
+    );
 }
 
 #[test]
@@ -644,13 +663,17 @@ fn acp_follows_a_subagent_in_its_own_session() {
     let mut acp = acp(Flavor::Current, Access::Ask);
     receive(
         &mut acp,
-        update(json!({"sessionUpdate": "tool_call", "toolCallId": "a", "title": "Task: Find the bug", "kind": "other",
-            "status": "in_progress", "rawInput": {"_toolName": "task", "description": "Find the bug", "prompt": "Look in src", "subagentType": "explore"}})),
+        update(
+            json!({"sessionUpdate": "tool_call", "toolCallId": "a", "title": "Task: Find the bug", "kind": "other",
+            "status": "in_progress", "rawInput": {"_toolName": "task", "description": "Find the bug", "prompt": "Look in src", "subagentType": "explore"}}),
+        ),
     );
     let (_, events) = receive(
         &mut acp,
-        update(json!({"sessionUpdate": "subagent_spawned", "subagentSessionId": "child", "name": "explore",
-            "task": "Find the bug", "capabilities": {}, "_meta": {"cursor": {"toolCallId": "a", "agentId": "child"}}})),
+        update(
+            json!({"sessionUpdate": "subagent_spawned", "subagentSessionId": "child", "name": "explore",
+            "task": "Find the bug", "capabilities": {}, "_meta": {"cursor": {"toolCallId": "a", "agentId": "child"}}}),
+        ),
     );
     let Event::Tool { tool } = &events[0] else {
         panic!("{events:?}");
@@ -658,10 +681,12 @@ fn acp_follows_a_subagent_in_its_own_session() {
     assert_eq!((tool.id.as_str(), tool.kind), ("a", ToolKind::Agent));
     assert_eq!(tool.prompt.as_deref(), Some("Look in src"));
     assert_eq!(tool.subject, "Find the bug");
-    let child = |update: Value| {
-        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child", "update": update}})
+    let child = |update: Value| json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child", "update": update}});
+    let chunk = |text: &str| {
+        child(
+            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}),
+        )
     };
-    let chunk = |text: &str| child(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}));
     receive(&mut acp, chunk("Found "));
     let (_, events) = receive(&mut acp, chunk("it"));
     assert!(
@@ -670,7 +695,9 @@ fn acp_follows_a_subagent_in_its_own_session() {
     );
     let (_, events) = receive(
         &mut acp,
-        child(json!({"sessionUpdate": "tool_call", "toolCallId": "r", "kind": "read", "status": "pending", "rawInput": {"path": "/w/a.rs"}})),
+        child(
+            json!({"sessionUpdate": "tool_call", "toolCallId": "r", "kind": "read", "status": "pending", "rawInput": {"path": "/w/a.rs"}}),
+        ),
     );
     let Event::Tool { tool } = &events[0] else {
         panic!("{events:?}");
@@ -678,7 +705,9 @@ fn acp_follows_a_subagent_in_its_own_session() {
     assert_eq!(tool.parent_id.as_deref(), Some("a"));
     let (_, events) = receive(
         &mut acp,
-        update(json!({"sessionUpdate": "subagent_state_update", "subagentSessionId": "child", "state": "completed"})),
+        update(
+            json!({"sessionUpdate": "subagent_state_update", "subagentSessionId": "child", "state": "completed"}),
+        ),
     );
     let Event::Tool { tool } = &events[0] else {
         panic!("{events:?}");
@@ -691,13 +720,17 @@ fn acp_follows_a_subagent_by_its_standard_update() {
     let mut acp = acp(Flavor::Current, Access::Ask);
     receive(
         &mut acp,
-        update(json!({"sessionUpdate": "tool_call", "toolCallId": "a", "title": "Delegate", "kind": "other",
-            "status": "in_progress", "content": [{"type": "session", "sessionId": "child"}]})),
+        update(
+            json!({"sessionUpdate": "tool_call", "toolCallId": "a", "title": "Delegate", "kind": "other",
+            "status": "in_progress", "content": [{"type": "session", "sessionId": "child"}]}),
+        ),
     );
     let (_, events) = receive(
         &mut acp,
-        update(json!({"sessionUpdate": "subagent_update", "sessionId": "child", "title": "Find the bug",
-            "description": "Look in src", "state": {"state": "running"}})),
+        update(
+            json!({"sessionUpdate": "subagent_update", "sessionId": "child", "title": "Find the bug",
+            "description": "Look in src", "state": {"state": "running"}}),
+        ),
     );
     let Event::Tool { tool } = &events[0] else {
         panic!("{events:?}");
@@ -712,19 +745,32 @@ fn acp_follows_a_subagent_by_its_standard_update() {
     let Event::Tool { tool } = &events[0] else {
         panic!("{events:?}");
     };
-    assert_eq!((tool.id.as_str(), tool.parent_id.as_deref()), ("child/a", Some("a")));
+    assert_eq!(
+        (tool.id.as_str(), tool.parent_id.as_deref()),
+        ("child/a", Some("a"))
+    );
     // The call ending doesn't end the subagent.
     let (_, events) = receive(
         &mut acp,
-        update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "a", "status": "completed"})),
+        update(
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": "a", "status": "completed"}),
+        ),
     );
-    assert!(matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Running), "{events:?}");
+    assert!(
+        matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Running),
+        "{events:?}"
+    );
     let (_, events) = receive(
         &mut acp,
-        update(json!({"sessionUpdate": "subagent_update", "sessionId": "child",
-            "state": {"state": "idle", "stopReason": "end_turn"}})),
+        update(
+            json!({"sessionUpdate": "subagent_update", "sessionId": "child",
+            "state": {"state": "idle", "stopReason": "end_turn"}}),
+        ),
     );
-    assert!(matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Done), "{events:?}");
+    assert!(
+        matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Done),
+        "{events:?}"
+    );
     assert!(!acp.has_subagents_working());
 }
 
@@ -733,32 +779,44 @@ fn acp_follows_a_subagent_that_a_subagent_started() {
     let mut acp = acp(Flavor::Current, Access::Ask);
     receive(
         &mut acp,
-        update(json!({"sessionUpdate": "subagent_update", "sessionId": "child", "title": "Look around",
-            "state": {"state": "running"}})),
+        update(
+            json!({"sessionUpdate": "subagent_update", "sessionId": "child", "title": "Look around",
+            "state": {"state": "running"}}),
+        ),
     );
-    let child = |update: Value| {
-        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child", "update": update}})
-    };
+    let child = |update: Value| json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child", "update": update}});
     receive(
         &mut acp,
-        child(json!({"sessionUpdate": "tool_call", "toolCallId": "t", "kind": "other", "status": "in_progress",
-            "content": [{"type": "session", "sessionId": "grandchild"}]})),
+        child(
+            json!({"sessionUpdate": "tool_call", "toolCallId": "t", "kind": "other", "status": "in_progress",
+            "content": [{"type": "session", "sessionId": "grandchild"}]}),
+        ),
     );
     let (_, events) = receive(
         &mut acp,
-        child(json!({"sessionUpdate": "subagent_update", "sessionId": "grandchild", "title": "Read a file",
-            "state": {"state": "running"}})),
+        child(
+            json!({"sessionUpdate": "subagent_update", "sessionId": "grandchild", "title": "Read a file",
+            "state": {"state": "running"}}),
+        ),
     );
     let Event::Tool { tool } = &events[0] else {
         panic!("{events:?}");
     };
-    assert_eq!((tool.id.as_str(), tool.parent_id.as_deref()), ("child/t", Some("child")));
+    assert_eq!(
+        (tool.id.as_str(), tool.parent_id.as_deref()),
+        ("child/t", Some("child"))
+    );
     // Idle with no reason given is done, not failed.
     let (_, events) = receive(
         &mut acp,
-        child(json!({"sessionUpdate": "subagent_update", "sessionId": "grandchild", "state": {"state": "idle"}})),
+        child(
+            json!({"sessionUpdate": "subagent_update", "sessionId": "grandchild", "state": {"state": "idle"}}),
+        ),
     );
-    assert!(matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Done), "{events:?}");
+    assert!(
+        matches!(&events[0], Event::Tool { tool } if tool.status == ToolStatus::Done),
+        "{events:?}"
+    );
 }
 
 #[test]
@@ -1111,7 +1169,16 @@ fn live(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, false, None, &env)
+            prepare(
+                provider,
+                &folders,
+                &folders[0],
+                settings,
+                resume,
+                false,
+                None,
+                &env,
+            )
         }),
         settings.clone(),
         None,
@@ -1198,7 +1265,16 @@ fn live_risk(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, false, None, &env)
+            prepare(
+                provider,
+                &folders,
+                &folders[0],
+                settings,
+                resume,
+                false,
+                None,
+                &env,
+            )
         }),
         settings.clone(),
         None,
@@ -1278,7 +1354,16 @@ fn live_steer(provider: ProviderId, model: Option<&str>) {
     let folders = [root.clone()];
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, false, None, &env)
+            prepare(
+                provider,
+                &folders,
+                &folders[0],
+                settings,
+                resume,
+                false,
+                None,
+                &env,
+            )
         }),
         settings.clone(),
         None,
@@ -1372,7 +1457,16 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
     let undo_in = folders.clone();
     let session = host::start(
         Box::new(move |settings, resume| {
-            prepare(provider, &folders, &folders[0], settings, resume, false, None, &env)
+            prepare(
+                provider,
+                &folders,
+                &folders[0],
+                settings,
+                resume,
+                false,
+                None,
+                &env,
+            )
         }),
         settings.clone(),
         None,
@@ -1622,7 +1716,6 @@ fn videos_are_found_by_path_or_address_and_nothing_else() {
     fs::remove_dir_all(root).unwrap();
 }
 
-
 #[test]
 fn claude_offers_the_next_message_only_when_asked() {
     let suggestion = json!({"type": "prompt_suggestion", "suggestion": "yes, ship it"});
@@ -1856,7 +1949,10 @@ fn chat_tools_of_rcode() {
                         asked.push(request.subject);
                         let answer = Answer::Allow;
                         session
-                            .send(Input::Respond { id: request.id, answer })
+                            .send(Input::Respond {
+                                id: request.id,
+                                answer,
+                            })
                             .unwrap();
                     }
                     Event::Tool { tool } => println!("  {:?} {}", tool.status, tool.subject),
@@ -1873,7 +1969,289 @@ fn chat_tools_of_rcode() {
         println!("  asked {asked:?}, called {called:?}");
         assert!(reply.contains("marmalade"));
         // Only what acts is asked about.
-        assert!(asked.iter().all(|subject| subject.contains("delegate_task")));
+        assert!(
+            asked
+                .iter()
+                .all(|subject| subject.contains("delegate_task"))
+        );
         assert_eq!(called.len(), 2);
     }
+}
+
+fn in_mode(mode: Mode) -> Turn {
+    Turn {
+        settings: Settings {
+            mode: Some(mode),
+            ..Settings::default()
+        },
+        ..turn("hi")
+    }
+}
+
+fn claude_asks(tool: &str, input: Value) -> Value {
+    json!({"type": "control_request", "request_id": "r", "request": {
+        "subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": "p",
+    }})
+}
+
+#[test]
+fn modes_never_get_more_than_asking_first() {
+    let full = Settings {
+        access: Access::Full,
+        ..Settings::default()
+    };
+    assert_eq!(full.clone().restricted().access, Access::Full);
+    let planning = Settings {
+        mode: Some(Mode::Plan),
+        ..full
+    };
+    assert_eq!(planning.restricted().access, Access::Ask);
+}
+
+#[test]
+fn claude_shows_its_plan_and_waits() {
+    let mut claude = claude::Claude::new(vec!["/w".into()], Settings::default(), None);
+    let (sent, _) = step(|out| claude.send_turn(in_mode(Mode::Plan), out));
+    assert_eq!(sent[0]["request"]["mode"], "plan");
+    let call = |input: Value| {
+        json!({"type": "assistant", "message": {"id": "m", "content": [
+            {"type": "tool_use", "id": "p", "name": "ExitPlanMode", "input": input},
+        ]}})
+    };
+    let (_, events) = receive(&mut claude, call(json!({"plan": "# Plan"})));
+    assert_eq!(
+        events,
+        [Event::PlanDocument {
+            id: "p".into(),
+            delta: "# Plan".into()
+        }]
+    );
+    // The turn ends by itself, without asking the person anything.
+    let (sent, events) = receive(
+        &mut claude,
+        claude_asks("ExitPlanMode", json!({"plan": "# Plan"})),
+    );
+    assert_eq!(sent[0]["response"]["response"]["behavior"], "deny");
+    assert_eq!(events, []);
+    receive(&mut claude, json!({"type": "result"}));
+    // Work goes on in the chat's own mode.
+    let (sent, _) = step(|out| claude.send_turn(turn("go"), out));
+    assert_eq!(sent[0]["request"]["mode"], "default");
+}
+
+#[test]
+fn claude_answers_without_editing() {
+    let mut claude = claude::Claude::new(vec!["/w".into()], Settings::default(), None);
+    step(|out| claude.send_turn(in_mode(Mode::Ask), out));
+    let (sent, events) = receive(
+        &mut claude,
+        claude_asks("Write", json!({"file_path": "/w/a", "content": ""})),
+    );
+    assert_eq!(sent[0]["response"]["response"]["behavior"], "deny");
+    assert_eq!(events, []);
+    // The user's own rules skip that request, but not the hook.
+    let (sent, _) = receive(
+        &mut claude,
+        json!({"type": "control_request", "request_id": "h", "request": {
+            "subtype": "hook_callback",
+            "input": {"tool_name": "Edit", "tool_input": {"file_path": "/w/a"}},
+        }}),
+    );
+    let output = &sent[0]["response"]["response"]["hookSpecificOutput"];
+    assert_eq!(output["permissionDecision"], "deny");
+    let (_, events) = receive(&mut claude, claude_asks("Bash", json!({"command": "ls"})));
+    assert!(matches!(&events[0], Event::Permission { .. }));
+}
+
+#[test]
+fn claude_takes_a_goal_as_its_last_block() {
+    let mut claude = claude::Claude::new(vec!["/w".into()], Settings::default(), None);
+    let goal = Turn {
+        goal: Some("Ship it".into()),
+        ..turn("Notes")
+    };
+    let (sent, _) = step(|out| claude.send_turn(goal, out));
+    let content = &sent.last().unwrap()["message"]["content"];
+    assert_eq!(content[0]["text"], "Notes");
+    assert_eq!(content[1]["text"], "/goal Ship it");
+}
+
+/// Ends the turn `codex()` left running.
+fn idle_codex() -> codex::Codex {
+    let mut codex = codex();
+    receive(
+        &mut codex,
+        json!({"method": "turn/completed", "params": {
+            "threadId": "t", "turn": {"id": "u", "status": "completed"},
+        }}),
+    );
+    codex
+}
+
+#[test]
+fn codex_plans_in_its_own_mode_and_leaves_it() {
+    let mut codex = idle_codex();
+    let with_model = |mode| Turn {
+        settings: Settings {
+            model: Some("m".into()),
+            mode,
+            ..Settings::default()
+        },
+        ..turn("hi")
+    };
+    let start = |codex: &mut codex::Codex, mode| {
+        let (sent, _) = step(|out| codex.send_turn(with_model(mode), out));
+        sent.last().unwrap()["params"]["collaborationMode"]["mode"].clone()
+    };
+    assert_eq!(start(&mut codex, Some(Mode::Plan)), "plan");
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/plan/delta", "params": {
+            "threadId": "t", "itemId": "p", "delta": "# Plan",
+        }}),
+    );
+    assert!(matches!(&events[0], Event::PlanDocument { delta, .. } if delta == "# Plan"));
+    let (sent, events) = receive(
+        &mut codex,
+        json!({"id": 90, "method": "item/fileChange/requestApproval", "params": {"itemId": "f"}}),
+    );
+    assert_eq!(sent[0]["result"]["decision"], "decline");
+    assert_eq!(events, []);
+    // It would go on planning, since Codex keeps the mode.
+    assert_eq!(start(&mut codex, None), "default");
+    assert_eq!(start(&mut codex, None), Value::Null);
+}
+
+#[test]
+fn codex_gets_what_was_picked_and_the_goal() {
+    let mut codex = idle_codex();
+    let picked = Turn {
+        mentions: vec![Mention {
+            kind: MentionKind::Plugin,
+            name: "GitHub".into(),
+            path: "plugin://github@m".into(),
+        }],
+        goal: Some("Ship it".into()),
+        ..turn("hi")
+    };
+    let (sent, _) = step(|out| codex.send_turn(picked, out));
+    let started = sent.last().unwrap();
+    assert_eq!(
+        started["params"]["input"][1],
+        json!({"type": "mention", "name": "GitHub", "path": "plugin://github@m"})
+    );
+    let (sent, _) = receive(
+        &mut codex,
+        json!({"id": started["id"], "result": {"turn": {"id": "v"}}}),
+    );
+    assert_eq!(sent[0]["method"], "thread/goal/set");
+    assert_eq!(sent[0]["params"]["objective"], "Ship it");
+    // Stopping also keeps it from starting the next turn by itself.
+    let (sent, _) = step(|out| codex.interrupt(out));
+    assert_eq!(sent[0]["params"]["status"], "paused");
+    assert_eq!(sent[1]["method"], "turn/interrupt");
+}
+
+#[test]
+fn acp_plans_in_the_clis_mode_and_shows_the_plan_once() {
+    let mut acp = acp::Acp::new(
+        ProviderId::Grok,
+        Flavor::Current,
+        vec!["/w".into()],
+        Settings::default(),
+        None,
+    );
+    step(|out| acp.open(out));
+    receive(&mut acp, json!({"id": 1, "result": {}}));
+    receive(
+        &mut acp,
+        json!({"id": 2, "result": {"sessionId": "s", "modes": {
+            "currentModeId": "default",
+            "availableModes": [{"id": "default"}, {"id": "plan"}, {"id": "ask"}],
+        }}}),
+    );
+    let (sent, _) = step(|out| acp.send_turn(in_mode(Mode::Plan), out));
+    assert_eq!(sent[0]["method"], "session/set_mode");
+    assert_eq!(sent[0]["params"]["modeId"], "plan");
+    let (_, events) = receive(
+        &mut acp,
+        json!({"id": 0, "method": "_x.ai/exit_plan_mode", "params": {
+            "toolCallId": "c", "planContent": "---\nname: A\n---\n\n# A\n",
+        }}),
+    );
+    assert_eq!(
+        events,
+        [Event::PlanDocument {
+            id: "c".into(),
+            delta: "# A\n".into()
+        }]
+    );
+    let (sent, events) = receive(
+        &mut acp,
+        json!({"id": 1, "method": "cursor/create_plan", "params": {
+            "toolCallId": "c", "plan": "# A\n",
+        }}),
+    );
+    assert!(sent[0]["error"].is_object());
+    assert_eq!(events, []);
+    receive(
+        &mut acp,
+        json!({"id": 4, "result": {"stopReason": "end_turn"}}),
+    );
+    let (sent, _) = step(|out| acp.send_turn(turn("go"), out));
+    assert_eq!(sent[0]["params"]["modeId"], "default");
+}
+
+#[test]
+fn codex_compacts_the_open_thread_through_its_native_endpoint() {
+    let mut codex = codex();
+    receive(
+        &mut codex,
+        json!({"method": "turn/completed", "params": {
+            "threadId": "t", "turn": {"id": "u", "status": "completed"},
+        }}),
+    );
+    let message = Turn {
+        command: Some("/compact".into()),
+        ..turn("")
+    };
+    let (messages, _) = step(|out| codex.send_turn(message, out));
+    assert_eq!(messages[0]["method"], "thread/compact/start");
+    assert_eq!(messages[0]["params"]["threadId"], "t");
+    assert!(codex.is_busy());
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "turn/completed", "params": {
+            "threadId": "t", "turn": {"id": "compact", "status": "completed"},
+        }}),
+    );
+    assert_eq!(events, ended(Outcome::Completed));
+    assert!(!codex.is_busy());
+}
+
+#[test]
+fn acp_reports_commands_before_the_first_message() {
+    let mut acp = acp::Acp::new(
+        ProviderId::Grok,
+        Flavor::Current,
+        vec!["/w".into()],
+        Settings::default(),
+        None,
+    );
+    let (_, events) = receive(
+        &mut acp,
+        update(json!({
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [{"name": "compact", "description": "Compact the context"}],
+        })),
+    );
+    assert_eq!(
+        events,
+        [Event::Commands {
+            commands: vec![CommandOption {
+                name: "compact".into(),
+                description: "Compact the context".into()
+            }],
+        }]
+    );
 }

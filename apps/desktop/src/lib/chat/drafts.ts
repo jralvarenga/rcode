@@ -113,6 +113,7 @@ export function takeDraft(chatId: string): ChatAttachment[] {
   changeDraft(chatId, {
     text: "",
     attachments: [],
+    mentions: undefined,
     pullRequest: undefined,
     workspace: undefined,
   })

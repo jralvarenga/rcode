@@ -2,7 +2,14 @@ import { Button } from "@repo/ui/components/button"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
-import { FileDiff, Folder, GitPullRequest, Laptop, X } from "lucide-react"
+import {
+  FileDiff,
+  FileText,
+  Folder,
+  GitPullRequest,
+  Laptop,
+  X,
+} from "lucide-react"
 import { z } from "zod"
 import { ContextMeter } from "@/components/chat/context-meter"
 import { ChatStorage } from "@/components/chat/workspace/chat-storage"
@@ -40,6 +47,7 @@ interface Props {
   context: ContextUsage | undefined
   pullRequests: ChatPullRequest[]
   changes: ReturnType<typeof useWorkspaceChanges>
+  onPlans?: () => void
   onChanges: () => void
   onClose: () => void
   docked: boolean
@@ -55,6 +63,7 @@ export function WorkspaceDetails({
   context,
   pullRequests,
   changes,
+  onPlans,
   onChanges,
   onClose,
   docked,
@@ -128,7 +137,8 @@ export function WorkspaceDetails({
       {(worktrees ||
         pullRequests.length > 0 ||
         changes.data ||
-        changes.error) && (
+        changes.error ||
+        onPlans) && (
         <div className="mt-1 flex flex-col border-t pt-1">
           {folder && (
             <ChatWorktree
@@ -176,6 +186,11 @@ export function WorkspaceDetails({
               </Link>
             )
           })}
+          {onPlans && (
+            <Button className={row} onClick={onPlans} size="sm" variant="ghost">
+              <FileText /> Plans
+            </Button>
+          )}
           {(changes.data || changes.error) && (
             <Button
               className={row}

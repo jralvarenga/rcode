@@ -5,7 +5,7 @@ import { useCallback, useEffect } from "react"
 
 import { hasDialog, useCurrentTab } from "@/hooks/chat/use-chat-tabs"
 import { focusComposer } from "@/lib/chat/composer-focus"
-import { startNewChat } from "@/lib/chat/drafts"
+import { changeDraft, startNewChat } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
 import { openTab } from "@/lib/chat/tabs"
 import { hasModifier } from "@/lib/platform"
@@ -16,17 +16,25 @@ import { hasModifier } from "@/lib/platform"
  * menu bar's New Tab sends `new-tab`. An empty one that is open already is
  * reused.
  */
-export function useNewChat(): () => void {
+export function useOpenNewChat(): (folder?: string) => void {
   const navigate = useNavigate()
   const current = useCurrentTab()
-  const open = useCallback(() => {
-    startNewChat()
-    openTab(useChatStore.getState().draftId, current)
-    void navigate({ to: "/new", search: (search) => search }).then(
-      focusComposer
-    )
-  }, [navigate, current])
+  return useCallback(
+    (folder?: string) => {
+      startNewChat()
+      const id = useChatStore.getState().draftId
+      if (folder) changeDraft(id, { folder })
+      openTab(id, current)
+      void navigate({ to: "/new", search: (search) => search }).then(
+        focusComposer
+      )
+    },
+    [navigate, current]
+  )
+}
 
+export function useNewChat(): () => void {
+  const open = useOpenNewChat()
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
       const key = event.key.toLowerCase()
@@ -48,5 +56,5 @@ export function useNewChat(): () => void {
     }
   }, [open])
 
-  return open
+  return useCallback(() => open(), [open])
 }

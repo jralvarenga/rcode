@@ -20,6 +20,7 @@ import {
   isMainBranch,
 } from "@/lib/chat/opened-pull-request"
 import { resolveEffort } from "@/lib/chat/options"
+import { toOutgoing } from "@/lib/chat/outgoing"
 import { usePreferences } from "@/lib/chat/preferences"
 import { addLink, isSamePullRequest } from "@/lib/chat/pull-request-links"
 import {
@@ -81,6 +82,30 @@ export const useChatStore = create<ChatStore>()(() => ({
   draftId: crypto.randomUUID(),
   isListed: false,
 }))
+
+type LiveCommands = {
+  agent: AgentId
+  items: import("@/models/agents/extras").AgentCommand[]
+}
+const useCommandCatalog = create<Record<string, LiveCommands | undefined>>()(
+  () => ({})
+)
+
+/** Reads only commands advertised by the CLI selected for this composer. */
+export function useSessionCommands(chatId: string, agent: AgentId | undefined) {
+  return useCommandCatalog((state) =>
+    state[chatId]?.agent === agent ? state[chatId]?.items : undefined
+  )
+}
+
+/** Discards a command catalog when its native session is replaced. */
+function clearSessionCommands(chatId: string): void {
+  useCommandCatalog.setState((state) => {
+    if (!state[chatId]) return state
+    const { [chatId]: _, ...remaining } = state
+    return remaining
+  }, true)
+}
 
 type Connection = {
   agent: AgentId
@@ -162,6 +187,15 @@ function flush(): void {
     if (events.some(({ type }) => type === "forgotten")) {
       forgetAgent(chatId)
     }
+    const commands = events.findLast((event) => event.type === "commands")
+    const agent = connections.get(chatId)?.agent
+    if (commands && agent) {
+      useCommandCatalog.setState({
+        [chatId]: { agent, items: commands.commands },
+      })
+    }
+    if (events.some(({ type }) => type === "closed"))
+      clearSessionCommands(chatId)
     update(chatId, (chat) => applyEvents(chat, events, now))
     if (events.some(({ type }) => type === "turnStarted")) {
       clearSuggestion(chatId)
@@ -247,6 +281,7 @@ async function keepPullRequest(chatId: string, branch: string): Promise<void> {
 /** Makes the next message start a new session, told what was said so far. */
 function forgetAgent(chatId: string): void {
   connections.delete(chatId)
+  clearSessionCommands(chatId)
   update(chatId, (chat) =>
     chat.thread ? { ...chat, thread: undefined } : chat
   )
@@ -294,13 +329,16 @@ export function toSettings({
   model,
   effort,
   access,
-}: SessionChoice): SessionSettings {
+  mode,
+}: SessionChoice & Pick<Prompt, "mode">): SessionSettings {
   const option = model.efforts.find(({ id }) => id === effort)
   return {
     // Some CLIs have a model id per effort instead of a setting.
     model: option?.modelId ?? model.cliId,
     effort: option && !option.modelId ? option.id : null,
     access,
+    // A goal is work like any other.
+    mode: mode === "goal" ? undefined : mode,
   }
 }
 
@@ -376,6 +414,7 @@ function connect(
     },
     () => undefined
   )
+  clearSessionCommands(chatId)
   connections.set(chatId, connection)
   if (current) update(chatId, (chat) => loseAgent(chat, Date.now()))
   return connection
@@ -466,6 +505,12 @@ export function startChat({
 
 const RESUME_TEXT = "Resume work from where you left off."
 
+/** Going on never turns a message that asked for no changes into work. */
+function resumeMode(chat: Conversation): Prompt["mode"] {
+  const mode = chat.turns.findLast(({ prompt }) => prompt)?.prompt?.mode
+  return mode === "goal" ? undefined : mode
+}
+
 /**
  * Goes on with a chat that a plan limit stopped, with the choices of its last
  * message unless there are others. A message the agent never got to work on is
@@ -487,6 +532,7 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
     model,
     effort,
     access,
+    mode: resumeMode(chat),
     id: crypto.randomUUID(),
     text: RESUME_TEXT,
     attachments: [],
@@ -500,6 +546,7 @@ export function resumeWork(chatId: string, choice: SessionChoice): void {
 
   sendPrompt(chatId, chat.folder, {
     ...choice,
+    mode: resumeMode(chat),
     id: crypto.randomUUID(),
     text: RESUME_TEXT,
     attachments: [],
@@ -661,8 +708,9 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
         previous.findLastIndex(({ status }) => status !== "interrupted") + 1
       )
     : previous
+  const outgoing = toOutgoing(prompt)
   const { text, attachments } = withHandoff(
-    prompt.text,
+    outgoing.text,
     earlier,
     workFolder(chat)
   )
@@ -759,15 +807,17 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       `[The local context map is at ${JSON.stringify(context)}. Use it to find relevant prior work records across the project.]`
     )
   }
+  notes.push(...outgoing.notes)
   connection.knowsProject = true
   connection.hasUndone = false
   rememberAgent(chatId, connection)
   await sendTurn(
     chatId,
-    [...notes, text].join("\n\n"),
+    [...notes, text].filter(Boolean).join("\n\n"),
     names,
     toSettings(prompt),
-    !prompt.watch && !prompt.sentBy
+    !prompt.watch && !prompt.sentBy,
+    outgoing
   )
   setupNotes.delete(chatId)
   if (connections.get(chatId) === connection) {
@@ -904,6 +954,7 @@ export function endSession(chatId: string, endsCommands = false): void {
   }
   steered.delete(chatId)
   pending.delete(chatId)
+  clearSessionCommands(chatId)
   const connection = connections.get(chatId)
   if (connection) {
     connections.delete(chatId)

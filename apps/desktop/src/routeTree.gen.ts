@@ -21,6 +21,7 @@ import { Route as TerminalsIndexRouteImport } from './routes/terminals.index'
 import { Route as TerminalsTerminalIdRouteImport } from './routes/terminals.$terminalId'
 import { Route as ChatChatsChatIdRouteImport } from './routes/_chat.chats.$chatId'
 import { Route as AgentsChatIdAgentIdRouteImport } from './routes/agents.$chatId.$agentId'
+import { Route as PlansChatIdPlanIdRouteImport } from './routes/plans.$chatId.$planId'
 import { Route as PullRequestsOwnerRepoNumberRouteImport } from './routes/pull-requests.$owner.$repo.$number'
 
 const IndexRoute = IndexRouteImport.update({
@@ -82,6 +83,11 @@ const AgentsChatIdAgentIdRoute = AgentsChatIdAgentIdRouteImport.update({
   path: '/agents/$chatId/$agentId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlansChatIdPlanIdRoute = PlansChatIdPlanIdRouteImport.update({
+  id: '/plans/$chatId/$planId',
+  path: '/plans/$chatId/$planId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PullRequestsOwnerRepoNumberRoute =
   PullRequestsOwnerRepoNumberRouteImport.update({
     id: '/pull-requests/$owner/$repo/$number',
@@ -101,6 +107,7 @@ export interface FileRoutesByFullPath {
   '/terminals/': typeof TerminalsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
+  '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRoutesByTo {
@@ -115,6 +122,7 @@ export interface FileRoutesByTo {
   '/terminals': typeof TerminalsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
+  '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRoutesById {
@@ -131,6 +139,7 @@ export interface FileRoutesById {
   '/terminals/': typeof TerminalsIndexRoute
   '/_chat/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
+  '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRouteTypes {
@@ -147,6 +156,7 @@ export interface FileRouteTypes {
     | '/terminals/'
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
+    | '/plans/$chatId/$planId'
     | '/pull-requests/$owner/$repo/$number'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -161,6 +171,7 @@ export interface FileRouteTypes {
     | '/terminals'
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
+    | '/plans/$chatId/$planId'
     | '/pull-requests/$owner/$repo/$number'
   id:
     | '__root__'
@@ -176,6 +187,7 @@ export interface FileRouteTypes {
     | '/terminals/'
     | '/_chat/chats/$chatId'
     | '/agents/$chatId/$agentId'
+    | '/plans/$chatId/$planId'
     | '/pull-requests/$owner/$repo/$number'
   fileRoutesById: FileRoutesById
 }
@@ -190,6 +202,7 @@ export interface RootRouteChildren {
   PullRequestsIndexRoute: typeof PullRequestsIndexRoute
   TerminalsIndexRoute: typeof TerminalsIndexRoute
   AgentsChatIdAgentIdRoute: typeof AgentsChatIdAgentIdRoute
+  PlansChatIdPlanIdRoute: typeof PlansChatIdPlanIdRoute
   PullRequestsOwnerRepoNumberRoute: typeof PullRequestsOwnerRepoNumberRoute
 }
 
@@ -279,6 +292,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AgentsChatIdAgentIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/plans/$chatId/$planId': {
+      id: '/plans/$chatId/$planId'
+      path: '/plans/$chatId/$planId'
+      fullPath: '/plans/$chatId/$planId'
+      preLoaderRoute: typeof PlansChatIdPlanIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pull-requests/$owner/$repo/$number': {
       id: '/pull-requests/$owner/$repo/$number'
       path: '/pull-requests/$owner/$repo/$number'
@@ -312,6 +332,7 @@ const rootRouteChildren: RootRouteChildren = {
   PullRequestsIndexRoute: PullRequestsIndexRoute,
   TerminalsIndexRoute: TerminalsIndexRoute,
   AgentsChatIdAgentIdRoute: AgentsChatIdAgentIdRoute,
+  PlansChatIdPlanIdRoute: PlansChatIdPlanIdRoute,
   PullRequestsOwnerRepoNumberRoute: PullRequestsOwnerRepoNumberRoute,
 }
 export const routeTree = rootRouteImport

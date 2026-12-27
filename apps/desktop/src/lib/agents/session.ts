@@ -7,6 +7,7 @@ import {
   type SessionEvent,
   type SessionSettings,
   sessionEventSchema,
+  type TurnExtras,
 } from "@/models/agents/session"
 import type { AgentId } from "@/models/chat"
 
@@ -84,9 +85,19 @@ export async function sendTurn(
   text: string,
   attachments: string[],
   settings: SessionSettings,
-  suggest = false
+  suggest = false,
+  { mentions = [], goal, command }: TurnExtras = {}
 ): Promise<void> {
-  await call("send_turn", { chatId, text, attachments, settings, suggest })
+  await call("send_turn", {
+    chatId,
+    text,
+    attachments,
+    settings,
+    suggest,
+    mentions,
+    goal: goal ?? null,
+    command: command ?? null,
+  })
 }
 
 export async function interruptTurn(chatId: string): Promise<void> {
