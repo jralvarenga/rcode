@@ -1,12 +1,5 @@
 export type RouteInfo = {
-  path:
-    | "/"
-    | "/new"
-    | "/projects"
-    | "/docs"
-    | "/pull-requests"
-    | "/terminals"
-    | "/devices"
+  path: "/" | "/new" | "/projects" | "/docs" | "/pull-requests" | "/terminals"
   title: string
   description: string
 }
@@ -36,11 +29,6 @@ export const routes = {
     path: "/pull-requests",
     title: "Pull requests",
     description: "Pull requests opened by you and your agents.",
-  },
-  devices: {
-    path: "/devices",
-    title: "Devices",
-    description: "Open local iOS and Android virtual devices.",
   },
   terminals: {
     path: "/terminals",
