@@ -6,6 +6,7 @@ import {
   countWork,
   findNotices,
   listBusy,
+  pendingNotices,
 } from "@/lib/background/work"
 import { usePreferences } from "@/lib/chat/preferences"
 import { endSession, useChatStore } from "@/lib/chat/store"
@@ -37,15 +38,17 @@ export function startBackground(openChat: (chatId: string) => void): void {
       isFinishing: useSummaryProgress.getState().pending > 0,
       keepsAwake: usePreferences.getState().keepAwake,
     }
-    // First, so the last notice is out before rcode may quit.
-    for (const notice of findNotices(seen, chats)) {
-      callDesktop("notify_in_background", notice, z.null()).catch(warn)
-    }
+    const finished = findNotices(seen, chats)
     seen = chats
-    const words = JSON.stringify(work)
-    if (words === told) return
+    const pending = pendingNotices(chats)
+    const words = JSON.stringify({ work, pending })
+    if (words === told && finished.length === 0) return
     told = words
-    callDesktop("set_background_work", { work }, z.null()).catch(warn)
+    callDesktop(
+      "set_background_work",
+      { work, pending, finished },
+      z.null()
+    ).catch(warn)
   }
 
   // After the change that is going on. A waiting message starts in the same

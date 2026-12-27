@@ -105,14 +105,49 @@ struct Tray {
     stop: MenuItem<Wry>,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notice {
+    chat_id: String,
+    title: String,
+    body: String,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingNotice {
+    request_id: String,
+    #[serde(flatten)]
+    notice: Notice,
+}
+
 #[derive(Default)]
 struct Status {
     work: Work,
+    pending: Vec<PendingNotice>,
     is_hidden: bool,
     /// Counts the times the window was hidden, so an old wait ends.
     hides: u64,
     is_asking: bool,
     is_quitting: bool,
+}
+
+impl Status {
+    fn replace_pending(&mut self, pending: Vec<PendingNotice>) -> Vec<Notice> {
+        let previous = std::mem::replace(&mut self.pending, pending);
+        if !self.is_hidden || self.is_quitting {
+            return Vec::new();
+        }
+        self.pending
+            .iter()
+            .filter(|next| {
+                !previous.iter().any(|old| {
+                    old.notice.chat_id == next.notice.chat_id && old.request_id == next.request_id
+                })
+            })
+            .map(|pending| pending.notice.clone())
+            .collect()
+    }
 }
 
 #[derive(Default)]
@@ -141,14 +176,24 @@ pub fn set_up(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn set_background_work(app: AppHandle, state: State<'_, Background>, work: Work) {
-    let is_hidden = {
+pub fn set_background_work(
+    app: AppHandle,
+    state: State<'_, Background>,
+    work: Work,
+    pending: Vec<PendingNotice>,
+    finished: Vec<Notice>,
+) {
+    let (is_hidden, new_requests) = {
         let mut status = lock(&state.status);
         status.work = work;
-        status.is_hidden
+        let new_requests = status.replace_pending(pending);
+        (status.is_hidden && !status.is_quitting, new_requests)
     };
     activity::hold(&app, work);
     if is_hidden {
+        for notice in new_requests.into_iter().chain(finished) {
+            notify(&app, notice);
+        }
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             let state = handle.state::<Background>();
@@ -160,25 +205,17 @@ pub fn set_background_work(app: AppHandle, state: State<'_, Background>, work: W
     }
 }
 
-/// Tells the person about a chat, only while the window is closed.
-#[tauri::command]
-pub fn notify_in_background(
-    app: AppHandle,
-    state: State<'_, Background>,
-    chat_id: String,
-    title: String,
-    body: String,
-) -> Result<(), String> {
-    if !lock(&state.status).is_hidden {
-        return Ok(());
-    }
-    app.notification()
+fn notify(app: &AppHandle, notice: Notice) {
+    if let Err(error) = app
+        .notification()
         .builder()
-        .title(title)
-        .body(body)
-        .extra("chatId", chat_id)
+        .title(notice.title)
+        .body(notice.body)
+        .extra("chatId", notice.chat_id)
         .show()
-        .map_err(|error| format!("The notification couldn't be shown. {error}"))
+    {
+        eprintln!("The notification couldn't be shown. {error}");
+    }
 }
 
 /// Hides the window instead of closing it while there is work.
@@ -189,7 +226,7 @@ pub fn handle_window(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     let indexes = context_maps::is_running(app);
     let state = app.state::<Background>();
-    let hides = {
+    let (hides, pending) = {
         let mut status = lock(&state.status);
         let has_work = status.work.agents() > 0 || status.work.is_finishing || indexes;
         if status.is_quitting || !has_work {
@@ -202,14 +239,15 @@ pub fn handle_window(window: &Window, event: &WindowEvent) {
         }
         status.is_hidden = true;
         status.hides += 1;
-        status.hides
+        (status.hides, status.pending.clone())
     };
     hide(window);
+    introduce(app);
+    for pending in pending {
+        notify(app, pending.notice);
+    }
     let app = app.clone();
-    thread::spawn(move || {
-        introduce(&app);
-        quit_when_done(&app, hides);
-    });
+    thread::spawn(move || quit_when_done(&app, hides));
 }
 
 /// Says where rcode went, the first time only. macOS asks whether rcode may
@@ -519,6 +557,29 @@ mod tests {
         assert!(work(0, 1).quit_warning().is_some());
         let (title, _) = work(2, 1).quit_warning().unwrap();
         assert_eq!(title, "3 agents are still working");
+    }
+
+    #[test]
+    fn remembers_outstanding_requests_and_reports_new_ones_while_hidden() {
+        let request = |chat_id: &str| PendingNotice {
+            request_id: "r".into(),
+            notice: Notice {
+                chat_id: chat_id.into(),
+                title: "Chat".into(),
+                body: "The agent needs your approval to go on.".into(),
+            },
+        };
+        let mut status = Status::default();
+        assert!(status.replace_pending(vec![request("a")]).is_empty());
+        assert_eq!(status.pending[0].notice.chat_id, "a");
+
+        status.is_hidden = true;
+        let new = status.replace_pending(vec![request("a"), request("b")]);
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0].chat_id, "b");
+        assert!(status.replace_pending(vec![request("b")]).is_empty());
+        assert_eq!(status.pending.len(), 1);
+        assert_eq!(status.pending[0].notice.chat_id, "b");
     }
 
     #[test]
