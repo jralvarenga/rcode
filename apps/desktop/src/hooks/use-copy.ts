@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { showError } from "@/lib/errors"
+
 const COPIED_MS = 1500
 
 /** Copies a text, and says so for a moment. */
@@ -14,7 +16,7 @@ export function useCopy(): [boolean, (text: string) => void] {
         window.clearTimeout(timer.current)
         timer.current = window.setTimeout(() => setCopied(false), COPIED_MS)
       },
-      () => undefined
+      (error: unknown) => showError(error, "Couldn’t copy it")
     )
   }, [])
   return [isCopied, copy]

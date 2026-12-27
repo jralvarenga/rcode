@@ -58,6 +58,7 @@ import type {
   Workspace,
 } from "@/models/chat"
 import type { Delegation } from "@/models/orchestration"
+import type { Watch } from "@/models/watch"
 
 type ChatStore = {
   /** The chats opened since rcode started, with their messages. */
@@ -1074,7 +1075,10 @@ export function resendEdited(
   })
 }
 
-/** Drops the turns from one on, with their files except the ones in `kept`. */
+/**
+ * Drops the turns from one on, with their files except the ones in `kept`, and
+ * what they watch for, which would wake an agent that never asked for it.
+ */
 function dropTurns(
   chatId: string,
   index: number,
@@ -1084,7 +1088,13 @@ function dropTurns(
   const connection = connections.get(chatId)
   if (connection) connections.set(chatId, { ...connection, isStale: true })
   update(chatId, (chat) => {
-    for (const { prompt } of chat.turns.slice(index)) {
+    const dropped = chat.turns.slice(index)
+    const isDropped = (watch: Watch) =>
+      dropped.some(({ id }) => id === watch.turnId)
+    const ended = new Set(
+      chat.watches?.filter(isDropped).map(({ id }) => id) ?? []
+    )
+    for (const { prompt } of dropped) {
       for (const file of prompt?.attachments ?? []) {
         if (!kept.includes(file)) discardAttachment(file)
       }
@@ -1092,6 +1102,8 @@ function dropTurns(
     return {
       ...chat,
       turns: chat.turns.slice(0, index),
+      watches: chat.watches?.filter(({ id }) => !ended.has(id)),
+      queue: chat.queue.filter(({ watch }) => !watch || !ended.has(watch.id)),
       context: undefined,
       limit: undefined,
       thread: undefined,

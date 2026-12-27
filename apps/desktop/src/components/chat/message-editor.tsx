@@ -8,7 +8,7 @@ interface Props {
   text: string
   /** The size of the bubble it takes the place of, to grow out of it. */
   from: { width: number; height: number } | undefined
-  /** Whether it can be sent without any text, for its files or its mode. */
+  /** Whether it can be sent without any text, for its files. */
   allowsEmpty: boolean
   /** Whether the agent works, so what it's doing can't be replaced. */
   isBusy: boolean

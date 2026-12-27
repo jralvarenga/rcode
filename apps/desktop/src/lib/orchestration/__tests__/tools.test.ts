@@ -1,7 +1,13 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
 
 import type { SessionEvent } from "@/models/agents/session"
-import type { Access, ChatModel, Conversation, HtmlPart } from "@/models/chat"
+import type {
+  Access,
+  ChatModel,
+  Conversation,
+  HtmlPart,
+  Prompt,
+} from "@/models/chat"
 
 type Call = { command: string; args: Record<string, unknown> }
 
@@ -56,8 +62,8 @@ const { agentStatusOptions } = await import("@/hooks/agents/use-agent-status")
 const { stopEverything } = await import("@/lib/background/runner")
 const { appendHtml } = await import("@/lib/chat/events")
 const { turnSchema } = await import("@/models/history")
-const { startChat, useChatStore } = await import("@/lib/chat/store")
-const { startOrchestration, stopWork } = await import(
+const { sendPrompt, startChat, useChatStore } = await import("@/lib/chat/store")
+const { cancelTasksFrom, startOrchestration, stopWork } = await import(
   "@/lib/orchestration/runner"
 )
 const { agentTools, runTool } = await import("@/lib/orchestration/tools")
@@ -273,6 +279,25 @@ test("stopping a chat stops the tasks it handed out", async () => {
   expect(
     calls.filter(({ command }) => command === "interrupt_turn")
   ).toHaveLength(2)
+})
+
+test("replacing a message calls off only the tasks handed out from it on", async () => {
+  const first = await call(parent, "delegate_task", { task: "One" })
+  await settle()
+  await report(parent, end())
+  sendPrompt(parent, "/work/app", {
+    ...(getChat(parent)?.turns[0]?.prompt as Prompt),
+    id: "second",
+  })
+  await settle()
+  const second = await call(parent, "delegate_task", { task: "Two" })
+  await settle()
+  cancelTasksFrom(parent, "second")
+  expect(getChat(first.taskId)?.delegation?.isCanceled).toBeFalsy()
+  expect(getChat(second.taskId)?.delegation).toMatchObject({
+    isCanceled: true,
+    isPending: false,
+  })
 })
 
 test("nobody hands out more access than they have", async () => {

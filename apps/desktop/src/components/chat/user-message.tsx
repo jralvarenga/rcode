@@ -58,7 +58,7 @@ export const UserMessage = memo(function UserMessage({
         )}
         {isEditing && (
           <MessageEditor
-            allowsEmpty={attachments.length > 0 || mode !== undefined}
+            allowsEmpty={attachments.length > 0 && mode !== "goal"}
             from={bubbleSize}
             isBusy={isBusy}
             onCancel={() => setIsEditing(false)}

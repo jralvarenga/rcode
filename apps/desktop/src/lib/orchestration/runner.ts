@@ -249,6 +249,20 @@ export function cancelTask(id: string): void {
   stop(id)
 }
 
+/** Calls off the tasks handed out from a message on, before it's replaced. */
+export function cancelTasksFrom(chatId: string, turnId: string): void {
+  const turns = getChat(chatId)?.turns ?? []
+  const index = turns.findIndex(({ id }) => id === turnId)
+  if (index < 0) return
+  const dropped = new Set(turns.slice(index).map(({ id }) => id))
+  for (const { id, delegation } of delegatesOf(
+    useChatStore.getState(),
+    chatId
+  )) {
+    if (delegation.turnId && dropped.has(delegation.turnId)) cancelTask(id)
+  }
+}
+
 /** Stops a chat's agent, and the tasks it handed out along with it. */
 export function stopWork(id: string): void {
   for (const task of delegatesOf(useChatStore.getState(), id)) {

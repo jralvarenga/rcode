@@ -59,10 +59,11 @@ import {
   useSuggestions,
 } from "@/lib/chat/suggestions"
 import { showError } from "@/lib/errors"
-import { stopWork } from "@/lib/orchestration/runner"
+import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
 import { placeOf } from "@/lib/worktrees/workspace"
-import type { Access } from "@/models/chat"
+import type { Access, ChatModel } from "@/models/chat"
 
+const NO_GOAL = "This provider hasn’t advertised a native Goal command."
 const triggerClass =
   "h-6 min-w-0 gap-1 px-2 text-xs font-normal text-muted-foreground"
 
@@ -179,6 +180,14 @@ export function ChatPage({ chatId }: Props) {
   const sendRef = useRef(send)
   sendRef.current = send
 
+  function canTakeGoal({ agent }: ChatModel): boolean {
+    return (
+      agent === "openai" ||
+      agent === "claude" ||
+      Boolean(commands?.some(({ name }) => name.replace(/^\//, "") === "goal"))
+    )
+  }
+
   function send(isAlternate = false): void {
     const written = readTokens(text, draft?.mentions)
     const input = inputRef.current
@@ -196,13 +205,8 @@ export function ChatPage({ chatId }: Props) {
       return
     }
 
-    if (
-      written.mode === "goal" &&
-      model.agent !== "openai" &&
-      model.agent !== "claude" &&
-      !commands?.some(({ name }) => name.replace(/^\//, "") === "goal")
-    ) {
-      showError("This provider hasn’t advertised a native Goal command.")
+    if (written.mode === "goal" && !canTakeGoal(model)) {
+      showError(NO_GOAL)
       return
     }
 
@@ -242,6 +246,14 @@ export function ChatPage({ chatId }: Props) {
       showError("Connect a provider in Settings to choose a model.")
       return
     }
+    const sent = chat?.turns.find(({ id }) => id === turnId)?.prompt
+    if (sent?.mode === "goal" && !canTakeGoal(model)) {
+      showError(NO_GOAL)
+      return
+    }
+    if (isBusy) return
+    // Their answers would wake an agent that never handed them out.
+    cancelTasksFrom(chatId, turnId)
     resendEdited(chatId, turnId, next, { model, effort, access })
     inputRef.current?.focus({ preventScroll: true })
   }
