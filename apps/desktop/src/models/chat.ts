@@ -111,7 +111,16 @@ export type PlanPart = Timed & {
 /** A plan the agent wrote for the person to read before any work starts. */
 export type PlanDocumentPart = Timed & { type: "planDocument"; text: string }
 export type NoticePart = Timed & { type: "notice"; text: string }
+export type HtmlPart = Timed & {
+  type: "html"
+  title: string
+  html: string
+  height: number
+  text: string
+}
+
 export type ReplyPart =
+  | HtmlPart
   | TextPart
   | ThinkingPart
   | ToolPart

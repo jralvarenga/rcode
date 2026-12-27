@@ -38,6 +38,7 @@ import {
   lowestAccess,
   readProviders,
 } from "@/lib/orchestration/targets"
+import { publishPage } from "@/lib/pages/publish"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { workFolder } from "@/lib/worktrees/workspace"
@@ -112,8 +113,35 @@ function tool<Schema extends z.ZodType>(
   }
 }
 
+const pageSource = z.object({
+  html: z.string().min(1).max(512_000).optional().describe("Inline HTML."),
+  path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4096)
+    .optional()
+    .describe("HTML file in this chat's workspace."),
+})
+
 /** Every tool rcode's agents have, after T3 Code's orchestrator tools. */
 export const agentTools: readonly AgentTool[] = [
+  tool({
+    name: "html_preview",
+    description:
+      "Check a self-contained HTML page at chat widths before publishing it. Returns its height, visible text, and diagnostics.",
+    isReadOnly: true,
+    schema: pageSource,
+    run: (input, { chat, turnId }) => publishPage(input, chat, turnId),
+  }),
+  tool({
+    name: "html_render",
+    description:
+      "Publish an interactive page inline in the current reply. Supply html or path. Use inline CSS and JavaScript, with no external dependencies. Images can be embedded as data URLs or quoted absolute paths in this chat's workspace. Let content size itself and wrap on narrow screens. Use theme variables such as --background, --foreground, --border, --primary, and --chart-1.",
+    isReadOnly: true,
+    schema: pageSource.extend({ title }),
+    run: (input, { chat, turnId }) => publishPage(input, chat, turnId),
+  }),
   tool({
     name: "orchestrator_capabilities",
     description:

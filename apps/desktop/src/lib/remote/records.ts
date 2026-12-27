@@ -283,14 +283,15 @@ function addPart(
   const isStreaming = !part.endedAt && turn.status === "running"
   const base = itemBase(
     place,
-    // A text can turn into the plan it is, and stays the same item.
+    // Written parts share an item shape. A text that becomes a plan keeps its id.
     `${isWriting(part) ? "text" : part.type}:${turn.id}:${part.id}`,
     ordinal,
     part
   )
   switch (part.type) {
     case "text":
-    case "planDocument": {
+    case "planDocument":
+    case "html": {
       const id = messageId(turn.id, part.id)
       records.messages.push({
         createdBy: "agent",

@@ -13,6 +13,7 @@ import { isSubagentCall } from "@/lib/chat/subagents"
 import { relativePath } from "@/lib/chat/workspaces"
 import type { AgentTool, ToolKind } from "@/models/agents/session"
 import type {
+  HtmlPart,
   NoticePart,
   PlanDocumentPart,
   PlanPart,
@@ -26,6 +27,7 @@ export type ActivityPart = ThinkingPart | ToolPart
 
 /** A stretch of a reply: something to read, or work done between texts. */
 export type ReplyBlock =
+  | HtmlPart
   | TextPart
   | PlanPart
   | PlanDocumentPart
