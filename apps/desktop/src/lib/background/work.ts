@@ -47,17 +47,25 @@ export function countWork(chats: Chats): AgentWork {
 
 /** Conversations that still need an answer when the window is closed. */
 export function pendingNotices(chats: Chats): PendingNotice[] {
-  return Object.values(chats).flatMap(({ id, title, requests }) =>
-    requests.map((request) => ({
-      chatId: id,
-      requestId: request.id,
-      title,
-      body:
-        request.type === "question"
-          ? "The agent has a question for you."
-          : "The agent needs your approval to go on.",
-    }))
-  )
+  const notices: PendingNotice[] = []
+  for (const { id, title, requests } of Object.values(chats)) {
+    if (requests.length === 0) continue
+    const seen = new Set<string>()
+    for (const request of requests) {
+      if (seen.has(request.id)) continue
+      seen.add(request.id)
+      notices.push({
+        chatId: id,
+        requestId: request.id,
+        title,
+        body:
+          request.type === "question"
+            ? "The agent has a question for you."
+            : "The agent needs your approval to go on.",
+      })
+    }
+  }
+  return notices
 }
 
 /** Work that ended between two looks. */

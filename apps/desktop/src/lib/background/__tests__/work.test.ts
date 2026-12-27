@@ -114,6 +114,15 @@ test("reports outstanding requests for both chats and delegated tasks", () => {
   expect(pendingNotices(chats(chat("a", "running")))).toEqual([])
 })
 
+test("reports a repeated request once per chat", () => {
+  const alpha = chat("a", "running", { requests: [request("r"), request("r")] })
+  const beta = chat("b", "running", { requests: [request("r")] })
+
+  expect(
+    pendingNotices(chats(alpha, beta)).map(({ chatId }) => chatId)
+  ).toEqual(["a", "b"])
+})
+
 test("a chat read from disk or changed after its reply says nothing", () => {
   expect(findNotices({}, chats(chat("a", "completed")))).toEqual([])
   const renamed = chat("a", "completed", { title: "New" })
