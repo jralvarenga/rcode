@@ -13,6 +13,8 @@ import type { ListedChat } from "@/models/chat"
 interface Props {
   chat: ListedChat
   isActive: boolean
+  /** Adds the button that opens its stack. Never inside a link. */
+  showsStack?: boolean
 }
 
 /**
@@ -20,10 +22,11 @@ interface Props {
  * seen. One stopped by a plan limit counts down to its reset. Without any of
  * them it says when it was last used, or that it has a draft.
  */
-export function ChatStatus({ chat, isActive }: Props) {
+export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
   const { main: pullRequest, isLoading } = useChatPullRequests(chat)
   const stack = usePullRequestStack(
-    pullRequest?.state === "open" || pullRequest?.state === "draft"
+    showsStack &&
+      (pullRequest?.state === "open" || pullRequest?.state === "draft")
       ? pullRequest.url
       : undefined
   )
@@ -65,6 +68,11 @@ export function ChatStatus({ chat, isActive }: Props) {
             <PullRequestIcon
               mergeable={pullRequest.mergeable}
               state={pullRequest.state}
+              // The stack's list shows it too, and the title needs the room.
+              className={
+                stack &&
+                "group-focus-within/chat-row:hidden group-hover/chat-row:hidden group-data-menu-open/chat-row:hidden"
+              }
             />
           )}
           {kind === "limit" && resetsAt && (

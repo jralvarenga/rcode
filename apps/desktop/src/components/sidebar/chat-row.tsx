@@ -64,7 +64,10 @@ export function ChatRow({ chat, below }: Props) {
   return (
     <SidebarRow>
       <ContextMenu onOpenChange={setMenuOpen} open={isMenuOpen}>
-        <ContextMenuTrigger className="group/chat-row relative pb-0.5">
+        <ContextMenuTrigger
+          className="group/chat-row relative pb-0.5"
+          data-menu-open={isMenuOpen || undefined}
+        >
           <HoverCard
             closeDelay={0}
             delay={500}
@@ -88,9 +91,9 @@ export function ChatRow({ chat, below }: Props) {
               className={cn(
                 "relative gap-3 rounded-lg pr-12 pl-8 text-sidebar-foreground/85 transition-colors duration-100 group-focus-within/chat-row:pr-24 group-hover/chat-row:bg-sidebar-accent/60 group-hover/chat-row:pr-24 motion-reduce:transition-none data-active:bg-sidebar-accent data-active:group-hover/chat-row:bg-sidebar-accent",
                 isPinned && "pr-16",
-                "group-has-[[data-slot=chat-pr-stack]]/chat-row:pr-24 group-has-[[data-slot=chat-pr-stack]]/chat-row:group-focus-within/chat-row:pr-36 group-has-[[data-slot=chat-pr-stack]]/chat-row:group-hover/chat-row:pr-36",
+                "group-has-[[data-slot=chat-pr-stack]]/chat-row:pr-24 group-has-[[data-slot=chat-pr-stack]]/chat-row:group-focus-within/chat-row:pr-26 group-has-[[data-slot=chat-pr-stack]]/chat-row:group-hover/chat-row:pr-26",
                 isMenuOpen &&
-                  "bg-sidebar-accent/60 pr-24 group-has-[[data-slot=chat-pr-stack]]/chat-row:pr-36"
+                  "bg-sidebar-accent/60 pr-24 group-has-[[data-slot=chat-pr-stack]]/chat-row:pr-26"
               )}
             >
               <span className="absolute left-2 flex size-4 items-center justify-center">
@@ -121,7 +124,7 @@ export function ChatRow({ chat, below }: Props) {
                 onDelete={() => setDeleting(true)}
               />
             </div>
-            <ChatStatus chat={chat} isActive={isActive} />
+            <ChatStatus chat={chat} isActive={isActive} showsStack />
           </div>
         </ContextMenuTrigger>
         <ChatMenu

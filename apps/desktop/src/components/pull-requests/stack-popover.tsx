@@ -43,11 +43,19 @@ export function StackPopover({ stack, url, compact = false }: Props) {
         }
       >
         <Layers aria-hidden="true" />
-        {compact ? stack.total : `${stack.position}/${stack.total}`}
+        {compact ? (
+          // Makes room for the row's quick actions.
+          <span className="group-focus-within/chat-row:hidden group-hover/chat-row:hidden group-data-menu-open/chat-row:hidden">
+            {stack.total}
+          </span>
+        ) : (
+          `${stack.position}/${stack.total}`
+        )}
       </PopoverTrigger>
       <PopoverContent
         align={compact ? "start" : "end"}
-        className="w-80 gap-2 p-2"
+        // A chat row's status area, which it's drawn in, ignores the pointer.
+        className="pointer-events-auto w-80 gap-2 p-2"
         // A right-click here would open the menu of the chat row it's in.
         onContextMenu={(event) => event.stopPropagation()}
         side={compact ? "right" : "bottom"}
