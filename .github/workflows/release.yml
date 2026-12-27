@@ -1,4 +1,4 @@
-name: Release rcode for macOS
+name: Release rcode desktop
 
 on:
   push:
@@ -19,9 +19,17 @@ jobs:
       matrix:
         include:
           - runner: macos-15
-            arch: aarch64
+            target: aarch64-apple-darwin
+            bundles: app,dmg
           - runner: macos-15-intel
-            arch: x86_64
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,16 +42,25 @@ jobs:
           node-version: "24"
       - uses: astral-sh/setup-uv@v7
       - run: rustup update stable && rustup default stable
+      - if: runner.os == 'Linux'
+        name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf
       - run: bun install --frozen-lockfile
-      - uses: apple-actions/import-codesign-certs@v7
+      - if: runner.os == 'macOS'
+        uses: apple-actions/import-codesign-certs@v7
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
           p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
 
       - name: Build and sign
         working-directory: apps/desktop
+        shell: bash
         env:
-          ARCH: ${{ matrix.arch }}
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
           UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -52,7 +69,12 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
-          for name in UPDATER_PUBLIC_KEY TAURI_SIGNING_PRIVATE_KEY APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+          required=(UPDATER_PUBLIC_KEY TAURI_SIGNING_PRIVATE_KEY)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            required+=(APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
+            export RCODE_GRAPHIFY_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY"
+          fi
+          for name in "${required[@]}"; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing release configuration for $name"
               exit 1
@@ -62,27 +84,49 @@ jobs:
             echo "::error::A stable release tag must be vMAJOR.MINOR.PATCH"
             exit 1
           fi
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/rcode-target"
-          export RCODE_GRAPHIFY_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # linuxdeploy is itself an AppImage. Extract it on runners without FUSE.
+            export APPIMAGE_EXTRACT_AND_RUN=1
+          fi
           version="${GITHUB_REF_NAME#v}"
-          config=$(jq -n --arg version "$version" --arg key "$UPDATER_PUBLIC_KEY" \
+          jq -n --arg version "$version" --arg key "$UPDATER_PUBLIC_KEY" \
             --arg feed "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json" \
             '{version: $version, bundle: {createUpdaterArtifacts: true},
-              plugins: {updater: {pubkey: $key, endpoints: [$feed], requireSignedVersion: true}}}')
-          target="$ARCH-apple-darwin"
-          bun run build:app --target "$target" --bundles app,dmg --config "$config"
+              plugins: {updater: {pubkey: $key, endpoints: [$feed], requireSignedVersion: true}}}' \
+            > release-config.json
+          config="$PWD/release-config.json"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            config=$(cygpath -m "$config")
+          fi
+          bun run build:app --target "$TARGET" --bundles "$BUNDLES" --config "$config"
 
-          bundle="$CARGO_TARGET_DIR/$target/release/bundle"
-          codesign --verify --deep --strict "$bundle/macos/rcode.app"
-          xcrun stapler validate "$bundle/macos/rcode.app"
+          bundle="src-tauri/target/$TARGET/release/bundle"
           mkdir release-assets
-          cp "$bundle/dmg/"*.dmg release-assets/
-          cp "$bundle/macos/rcode.app.tar.gz" "release-assets/rcode-$ARCH.app.tar.gz"
-          cp "$bundle/macos/rcode.app.tar.gz.sig" "release-assets/rcode-$ARCH.app.tar.gz.sig"
+          case "$RUNNER_OS" in
+            macOS)
+              codesign --verify --deep --strict "$bundle/macos/rcode.app"
+              xcrun stapler validate "$bundle/macos/rcode.app"
+              cp "$bundle/dmg/"*.dmg release-assets/
+              package="$bundle/macos/rcode.app.tar.gz"
+              asset="rcode-${TARGET%%-*}.app.tar.gz"
+              ;;
+            Windows)
+              packages=("$bundle/nsis/"*-setup.exe)
+              package="${packages[0]}"
+              asset="rcode-windows-x64-setup.exe"
+              ;;
+            Linux)
+              packages=("$bundle/appimage/"*.AppImage)
+              package="${packages[0]}"
+              asset="rcode-linux-x86_64.AppImage"
+              ;;
+          esac
+          cp "$package" "release-assets/$asset"
+          cp "$package.sig" "release-assets/$asset.sig"
 
       - uses: actions/upload-artifact@v6
         with:
-          name: macos-${{ matrix.arch }}
+          name: desktop-${{ matrix.target }}
           path: apps/desktop/release-assets/
           if-no-files-found: error
 
@@ -94,7 +138,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
-          pattern: macos-*
+          pattern: desktop-*
           path: release-assets
           merge-multiple: true
       - name: Assemble the update feed and draft the release
@@ -107,9 +151,13 @@ jobs:
           jq -n --arg version "${GITHUB_REF_NAME#v}" --arg base "$base" \
             --rawfile arm rcode-aarch64.app.tar.gz.sig \
             --rawfile intel rcode-x86_64.app.tar.gz.sig \
+            --rawfile windows rcode-windows-x64-setup.exe.sig \
+            --rawfile linux rcode-linux-x86_64.AppImage.sig \
             '{version: $version, platforms: {
               "darwin-aarch64": {url: ($base + "/rcode-aarch64.app.tar.gz"), signature: ($arm | rtrimstr("\n"))},
-              "darwin-x86_64": {url: ($base + "/rcode-x86_64.app.tar.gz"), signature: ($intel | rtrimstr("\n"))}
+              "darwin-x86_64": {url: ($base + "/rcode-x86_64.app.tar.gz"), signature: ($intel | rtrimstr("\n"))},
+              "windows-x86_64-nsis": {url: ($base + "/rcode-windows-x64-setup.exe"), signature: ($windows | rtrimstr("\n"))},
+              "linux-x86_64-appimage": {url: ($base + "/rcode-linux-x86_64.AppImage"), signature: ($linux | rtrimstr("\n"))}
             }}' > latest.json
           if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             if [ "$draft" != true ]; then

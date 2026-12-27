@@ -413,11 +413,34 @@ fn read_process(pid: u32) -> Result<Snapshot, String> {
     if pid <= 1 || pid > i32::MAX as u32 {
         return Err("That isn't a process id.".into());
     }
-    // Signal 0 checks that the process exists without touching it.
+    Ok(Snapshot::Process {
+        running: is_running(pid)?,
+    })
+}
+
+#[cfg(unix)]
+fn is_running(pid: u32) -> Result<bool, String> {
+    // SAFETY: signal 0 checks that the process exists without touching it.
     let result = unsafe { libc::kill(pid as i32, 0) };
-    let running =
-        result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
-    Ok(Snapshot::Process { running })
+    Ok(result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// Windows has no signal to check with, so this asks its own process list.
+#[cfg(not(unix))]
+fn is_running(pid: u32) -> Result<bool, String> {
+    let mut command = std::process::Command::new("tasklist");
+    command.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
+    let result = process::run(
+        command,
+        CLI_TIMEOUT,
+        &AtomicBool::new(false),
+        None,
+        |_, _, _| false,
+    )
+    .filter(process::Capture::success)
+    .ok_or("The running processes couldn't be read.")?;
+    // Without a match it prints a sentence, in the language of the system.
+    Ok(result.text().contains(&format!("\"{pid}\"")))
 }
 
 fn read_url(url: &str) -> Result<Snapshot, String> {

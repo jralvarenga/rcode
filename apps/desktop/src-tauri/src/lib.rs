@@ -30,7 +30,19 @@ fn greet(name: &str) -> String {
 }
 
 fn app_updates_enabled(app: &tauri::AppHandle) -> bool {
-    cfg!(target_os = "macos") && !tauri::is_dev() && app.config().plugins.0.contains_key("updater")
+    if tauri::is_dev() || !app.config().plugins.0.contains_key("updater") {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        // The updater replaces the AppImage that launched the process.
+        app.env().appimage.is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        cfg!(any(target_os = "macos", target_os = "windows"))
+    }
 }
 
 #[tauri::command]
