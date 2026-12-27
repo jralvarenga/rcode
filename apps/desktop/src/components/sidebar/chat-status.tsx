@@ -76,13 +76,12 @@ export function ChatStatus({ chat, isActive }: Props) {
               {formatWait(resetsAt, now.getTime())}
             </time>
           )}
-          {chat.isUnread && kind !== "limit" && <UnreadDot />}
           {stack && pullRequest && (
             <span data-slot="chat-pr-stack">
               <StackPopover compact stack={stack} url={pullRequest.url} />
             </span>
           )}
-          {chat.isUnread && <UnreadDot />}
+          {chat.isUnread && kind !== "limit" && <UnreadDot />}
           {kind === "draft" && (
             <span className="text-xs text-sidebar-foreground/65">Draft</span>
           )}
