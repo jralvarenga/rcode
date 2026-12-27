@@ -347,6 +347,12 @@ span[data-sd-animate] {
   body {
     @apply bg-sidebar text-foreground;
   }
+  /* The window stays still when a scroll goes past the end of what's in it.
+     macOS would pull the whole page along. */
+  html,
+  body {
+    overscroll-behavior: none;
+  }
   /* Not on the root, which would paint over the window's vibrancy. */
   body {
     color-scheme: light;

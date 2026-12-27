@@ -45,6 +45,7 @@ import { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { changeDraft } from "@/lib/chat/drafts"
+import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { DEVICES_TAB } from "@/lib/chat/tabs"
@@ -219,6 +220,14 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       folder={folder}
       key={JSON.stringify([scope, folder])}
       onChanges={() => changeView("changes")}
+      onLinkPullRequest={
+        saved
+          ? () => {
+              if (!docked) changeView()
+              openLinkDialog({ id, folder })
+            }
+          : undefined
+      }
       onPlans={saved ? () => changeView("plan") : undefined}
       onClose={() => changeView()}
       onFolderChange={

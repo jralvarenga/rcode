@@ -1,3 +1,5 @@
+import { cn } from "@repo/ui/lib/utils"
+
 import { ChatBranch } from "@/components/worktrees/chat-branch"
 import { WorktreePicker } from "@/components/worktrees/worktree-picker"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
@@ -8,6 +10,8 @@ import type { Workspace } from "@/models/chat"
 /** The panel's own rows, with the arrow at the end. */
 const row =
   "h-8 w-full min-w-0 justify-start gap-2 px-2 font-normal [&>svg:last-child]:ml-auto"
+const worktreeRow = cn(row, "[&>svg:first-child]:text-nav-projects")
+const branchRow = cn(row, "[&>svg:first-child]:text-nav-new-chat")
 
 interface Props {
   /** The project's folder. */
@@ -40,7 +44,7 @@ export function ChatWorktree({ folder, workspace, onChoose }: Props) {
         folder={folder}
         hint={onChoose ? undefined : "Start a new chat in…"}
         onChange={choose}
-        triggerClassName={row}
+        triggerClassName={worktreeRow}
         value={workspace}
         worktrees={worktrees}
       />
@@ -48,7 +52,7 @@ export function ChatWorktree({ folder, workspace, onChoose }: Props) {
         folder={folder}
         isSent={!onChoose}
         onChoose={choose}
-        triggerClassName={row}
+        triggerClassName={branchRow}
         workspace={workspace}
         worktrees={worktrees}
       />

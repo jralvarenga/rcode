@@ -65,7 +65,7 @@ export function WorkspaceScripts({ folder, checkout, project }: Props) {
     <>
       {project.scripts?.map(({ id, name, command }) => (
         <Button
-          className="w-full justify-start font-normal"
+          className="w-full justify-start gap-2 px-2 font-normal"
           disabled={run.isPending}
           key={id}
           onClick={() => run.mutate(id)}
@@ -73,7 +73,8 @@ export function WorkspaceScripts({ folder, checkout, project }: Props) {
           title={command}
           variant="ghost"
         >
-          <Play /> <span className="truncate">{name}</span>
+          <Play className="text-nav-docs" />{" "}
+          <span className="truncate">{name}</span>
         </Button>
       ))}
       {run.isPending && (
@@ -135,12 +136,12 @@ export function WorkspaceScripts({ folder, checkout, project }: Props) {
         </form>
       ) : (
         <Button
-          className="w-full justify-start font-normal"
+          className="w-full justify-start gap-2 px-2 font-normal"
           onClick={() => setEditing(true)}
           size="sm"
           variant="ghost"
         >
-          <Plus /> Add project script
+          <Plus className="text-nav-docs" /> Add project script
         </Button>
       )}
     </>

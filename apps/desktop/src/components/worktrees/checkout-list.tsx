@@ -49,6 +49,8 @@ export function CheckoutList({
 }: Props) {
   const [isNaming, setNaming] = useState(false)
   const { data: branches } = useBranches(folder, true).branches
+  // A new worktree says elsewhere what its branch starts from.
+  const start = current === undefined ? undefined : (branches?.main ?? current)
   const pullRequests = useOpenPullRequests(folder)
   const { data: worktrees } = useWorktrees(folder)
   const { data: used = [] } = useWorktreeBranches(
@@ -122,9 +124,9 @@ export function CheckoutList({
       id: "new",
       icon: <GitBranchPlus className="text-muted-foreground" />,
       label: "New branch",
-      detail: current ? (
+      detail: start ? (
         <>
-          <span className="font-sans">from</span> {current}
+          <span className="font-sans">from</span> {start}
         </>
       ) : undefined,
       staysOpen: true,

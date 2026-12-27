@@ -72,7 +72,8 @@ export function AppSidebar() {
   return (
     <Sidebar className="group-data-[side=left]:border-r-0 [&>[data-slot=sidebar-inner]]:bg-transparent">
       <div data-tauri-drag-region className="h-10 shrink-0" />
-      <SidebarContent className="gap-0 pt-1 pb-4">
+      {/* The fade is whole after 16px, before a row's text reaches the edge. */}
+      <SidebarContent className="gap-0 pt-1 pb-4 [--scroll-fade-reveal:--spacing(4)]">
         <SidebarGroup className="pb-1">
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">

@@ -13,7 +13,6 @@ import {
 import { AccessPicker } from "@/components/chat/access-picker"
 import { ChatContext } from "@/components/chat/chat-context"
 import { ChatGreeting } from "@/components/chat/chat-greeting"
-import { ChatPullRequests } from "@/components/chat/chat-pull-requests"
 import { ChatThread } from "@/components/chat/chat-thread"
 import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
@@ -445,20 +444,14 @@ export function ChatPage({ chatId }: Props) {
           className="flex items-center justify-between gap-2 pt-1.5"
           ref={setupRef}
         >
-          {/* Both share one place: a new chat's setup, then what it's about. */}
-          <div className="grid min-w-0 items-center *:col-start-1 *:row-start-1">
-            <ChatContext
-              folder={folder}
-              hidden={docked}
-              onFolderChange={changeFolder}
-              onWorkspaceChange={choose}
-              workspace={workspace}
-              triggerClassName={triggerClass}
-            />
-            {chat && (
-              <ChatPullRequests chat={chat} triggerClassName={triggerClass} />
-            )}
-          </div>
+          <ChatContext
+            folder={folder}
+            hidden={docked}
+            onFolderChange={changeFolder}
+            onWorkspaceChange={choose}
+            workspace={workspace}
+            triggerClassName={triggerClass}
+          />
           <div className="flex shrink-0 items-center gap-0.5">
             <AccessPicker
               agent={model?.agent}

@@ -19,16 +19,16 @@ import {
 
 const places = [
   {
-    value: "worktree",
-    title: "New worktree",
-    icon: FolderGit2,
-    description: "Each has its own folder and branch.",
-  },
-  {
     value: "checkout",
     title: "Main checkout",
     icon: Folder,
-    description: "They share the project’s folder.",
+    description: "They share the project’s folder and its current branch.",
+  },
+  {
+    value: "worktree",
+    title: "New worktree",
+    icon: FolderGit2,
+    description: "Each has its own folder and a new branch.",
   },
 ] as const
 
