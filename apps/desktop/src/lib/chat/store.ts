@@ -15,6 +15,7 @@ import { listEdits } from "@/lib/chat/changes"
 import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import { isLimited } from "@/lib/chat/limits"
+import { keptMentions } from "@/lib/chat/mentions"
 import {
   findOpenedPullRequest,
   isMainBranch,
@@ -57,6 +58,7 @@ import type {
   Workspace,
 } from "@/models/chat"
 import type { Delegation } from "@/models/orchestration"
+import type { Watch } from "@/models/watch"
 
 type ChatStore = {
   /** The chats opened since rcode started, with their messages. */
@@ -322,7 +324,7 @@ function receive(chatId: string, events: SessionEvent[]): void {
 
 /** A project's folder, and the worktree of it that is worked in, if any. */
 type Workplace = Pick<ChatSummary, "folder" | "worktree" | "branch">
-type SessionChoice = Pick<Prompt, "model" | "effort" | "access">
+export type SessionChoice = Pick<Prompt, "model" | "effort" | "access">
 
 /** What a CLI is told about a model and how to use it. */
 export function toSettings({
@@ -1046,16 +1048,62 @@ export function restore(chatId: string, turnId: string): void {
   const chat = getChat(chatId)
   const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
   if (index < 1 || isRunning(chat)) return
+  dropTurns(chatId, index)
+}
+
+/**
+ * Sends a message again with another text, in place of it and everything after
+ * it. Changed files stay as they are.
+ */
+export function resendEdited(
+  chatId: string,
+  turnId: string,
+  text: string,
+  choice: SessionChoice
+): void {
+  const chat = getChat(chatId)
+  const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
+  const prompt = chat?.turns[index]?.prompt
+  if (!chat || !prompt || isRunning(chat)) return
+  dropTurns(chatId, index, prompt.attachments)
+  sendPrompt(chatId, chat.folder, {
+    ...prompt,
+    ...choice,
+    id: crypto.randomUUID(),
+    text,
+    mentions: keptMentions(text, prompt.mentions),
+  })
+}
+
+/**
+ * Drops the turns from one on, with their files except the ones in `kept`, and
+ * what they watch for, which would wake an agent that never asked for it.
+ */
+function dropTurns(
+  chatId: string,
+  index: number,
+  kept: readonly ChatAttachment[] = []
+): void {
   // The agent still remembers what was dropped, so a new one takes its place.
   const connection = connections.get(chatId)
   if (connection) connections.set(chatId, { ...connection, isStale: true })
   update(chatId, (chat) => {
-    for (const { prompt } of chat.turns.slice(index)) {
-      prompt?.attachments.forEach(discardAttachment)
+    const dropped = chat.turns.slice(index)
+    const isDropped = (watch: Watch) =>
+      dropped.some(({ id }) => id === watch.turnId)
+    const ended = new Set(
+      chat.watches?.filter(isDropped).map(({ id }) => id) ?? []
+    )
+    for (const { prompt } of dropped) {
+      for (const file of prompt?.attachments ?? []) {
+        if (!kept.includes(file)) discardAttachment(file)
+      }
     }
     return {
       ...chat,
       turns: chat.turns.slice(0, index),
+      watches: chat.watches?.filter(({ id }) => !ended.has(id)),
+      queue: chat.queue.filter(({ watch }) => !watch || !ended.has(watch.id)),
       context: undefined,
       limit: undefined,
       thread: undefined,

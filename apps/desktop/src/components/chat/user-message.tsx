@@ -1,21 +1,52 @@
 import { Bubble, BubbleContent } from "@repo/ui/components/bubble"
 import { Message, MessageContent } from "@repo/ui/components/message"
-import { memo } from "react"
+import { Pencil } from "lucide-react"
+import { memo, useRef, useState } from "react"
 import { AttachmentTile } from "@/components/chat/attachment-tile"
 import { ReferenceIcon } from "@/components/chat/composer-reference"
+import {
+  CopyAction,
+  MessageAction,
+  MessageActions,
+  MessageTime,
+} from "@/components/chat/message-action"
+import { MessageEditor } from "@/components/chat/message-editor"
 import { SentBy } from "@/components/chat/sent-by"
 import { modeMentions, splitReferences } from "@/lib/chat/mentions"
 import type { Prompt } from "@/models/chat"
 
 interface Props {
   prompt: Prompt
+  sentAt: number
+  /** Whether the agent is working, so the chat can't change under it. */
+  isBusy: boolean
+  /** Sends it again with another text, in place of what came after it. */
+  onEdit: (turnId: string, text: string) => void
 }
 
-/** A message that was sent to the agent, with its files above the text. */
-export const UserMessage = memo(function UserMessage({ prompt }: Props) {
+/**
+ * A message that was sent to the agent, with its files above the text. Pointing
+ * at it shows when it was sent, and copies or edits it.
+ */
+export const UserMessage = memo(function UserMessage({
+  prompt,
+  sentAt,
+  isBusy,
+  onEdit,
+}: Props) {
   const { attachments, text, sentBy, mode, mentions } = prompt
+  // False after a cancel, when the pencil takes the focus back.
+  const [isEditing, setIsEditing] = useState<boolean>()
+  const bubbleRef = useRef<HTMLDivElement>(null)
+  const [bubbleSize, setBubbleSize] = useState<DOMRect>()
+
+  function edit(): void {
+    setBubbleSize(bubbleRef.current?.getBoundingClientRect())
+    setIsEditing(true)
+  }
+
   return (
-    <Message align="end" data-sent={prompt.id}>
+    <Message align="end" className="group/actions" data-sent={prompt.id}>
       <MessageContent className="items-end">
         {sentBy && <SentBy sender={sentBy} />}
         {attachments.length > 0 && (
@@ -25,8 +56,18 @@ export const UserMessage = memo(function UserMessage({ prompt }: Props) {
             ))}
           </div>
         )}
-        {(text || mode) && (
-          <Bubble align="end" variant="muted">
+        {isEditing && (
+          <MessageEditor
+            allowsEmpty={attachments.length > 0 && mode !== "goal"}
+            from={bubbleSize}
+            isBusy={isBusy}
+            onCancel={() => setIsEditing(false)}
+            onSend={(next) => onEdit(prompt.id, next)}
+            text={text}
+          />
+        )}
+        {!isEditing && (text || mode) && (
+          <Bubble align="end" ref={bubbleRef} variant="muted">
             <BubbleContent className="rounded-2xl px-3.5 text-sm leading-relaxed whitespace-pre-wrap">
               {mode && (
                 <span className="mr-2 inline-flex items-center gap-1 align-middle text-link">
@@ -54,6 +95,22 @@ export const UserMessage = memo(function UserMessage({ prompt }: Props) {
               )}
             </BubbleContent>
           </Bubble>
+        )}
+        {!isEditing && (
+          <MessageActions className="-mt-1.5 -mr-1">
+            <MessageTime at={sentAt} />
+            {text && <CopyAction label="Copy message" text={text} />}
+            {/* Another agent's words aren't the person's to change. */}
+            {!sentBy && (
+              <MessageAction
+                autoFocus={isEditing === false}
+                label="Edit message"
+                onClick={edit}
+              >
+                <Pencil />
+              </MessageAction>
+            )}
+          </MessageActions>
         )}
       </MessageContent>
     </Message>

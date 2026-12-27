@@ -124,7 +124,7 @@ export const ChatReply = memo(function ChatReply({
   return (
     <div
       aria-busy={isRunning}
-      className="group/reply flex min-w-0 flex-col gap-4 px-1"
+      className="group/actions flex min-w-0 flex-col gap-4 px-1"
     >
       {showsModel && (
         <PieceIn
@@ -164,7 +164,7 @@ export const ChatReply = memo(function ChatReply({
         onUndo={onUndo}
         turn={turn}
       />
-      <ReplyActions isLast={isLast} turn={turn} />
+      <ReplyActions chatId={chatId} isLast={isLast} turn={turn} />
     </div>
   )
 })
