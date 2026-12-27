@@ -77,6 +77,19 @@ type Preferences = {
   setSuggestions: (suggestions: boolean) => void
 }
 
+/** Brings what an earlier version of rcode saved up to date. */
+export function migratePreferences(
+  persisted: unknown,
+  version: number
+): Partial<Preferences> {
+  const state = { ...(persisted as Partial<Preferences> | null) }
+  // Version 1 starred model ids, which can't show a model on their own.
+  if (version < 2) state.favoriteModels = []
+  // Earlier versions kept the default of then, which nobody had to choose.
+  if (version < 4) delete state.newChatsIn
+  return state
+}
+
 /** Choices that carry over to the next chat, kept on this computer. */
 export const usePreferences = create<Preferences>()(
   persist(
@@ -137,14 +150,7 @@ export const usePreferences = create<Preferences>()(
     {
       name: "rcode-preferences",
       version: 4,
-      migrate: (persisted, version) => {
-        const state = (persisted ?? {}) as Partial<Preferences>
-        // Version 1 starred model ids, which can't show a model on their own.
-        if (version < 2) state.favoriteModels = []
-        // Earlier versions kept the default of then, which nobody had to choose.
-        if (version < 4) delete state.newChatsIn
-        return state
-      },
+      migrate: migratePreferences,
     }
   )
 )

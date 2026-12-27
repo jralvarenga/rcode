@@ -153,13 +153,27 @@ pub(crate) fn default_branch(folder: &str) -> Result<Option<String>, String> {
         folder,
         &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
     )?;
-    if let Some(main) = head.text().trim().strip_prefix("refs/remotes/origin/") {
+    // It can still name a branch that was renamed since.
+    if let Some(main) = head.text().trim().strip_prefix("refs/remotes/origin/")
+        && find_branch(folder, main).is_some()
+    {
         return Ok(Some(main.to_owned()));
     }
     Ok(["main", "master"]
         .into_iter()
         .find(|name| exists(folder, &format!("refs/heads/{name}")))
         .map(str::to_owned))
+}
+
+/// A branch here or else on the remote, as a full reference, so a tag with the
+/// same name can't take its place.
+fn find_branch(folder: &str, name: &str) -> Option<String> {
+    [
+        format!("refs/heads/{name}"),
+        format!("refs/remotes/origin/{name}"),
+    ]
+    .into_iter()
+    .find(|reference| exists(folder, reference))
 }
 
 fn exists(folder: &str, reference: &str) -> bool {
@@ -208,16 +222,8 @@ fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
     if name.is_empty() || name.starts_with('-') {
         return Err("That isn't a valid branch name.".into());
     }
-    // A full reference, so a tag with the same name can't take its place.
     let start = if create {
-        default_branch(folder)?.and_then(|main| {
-            [
-                format!("refs/heads/{main}"),
-                format!("refs/remotes/origin/{main}"),
-            ]
-            .into_iter()
-            .find(|reference| exists(folder, reference))
-        })
+        default_branch(folder)?.and_then(|main| find_branch(folder, &main))
     } else {
         None
     };
@@ -321,6 +327,15 @@ mod tests {
             read(&["config", "branch.feat/b.rcode-base"]),
             "refs/heads/main"
         );
+        // The remote's default branch wins, unless it was renamed since.
+        let head = ["symbolic-ref", "refs/remotes/origin/HEAD"];
+        let point = |name: &str| {
+            let remote = format!("refs/remotes/origin/{name}");
+            assert!(git(folder, &[head[0], head[1], &remote]).unwrap().success());
+            default_branch(folder).unwrap()
+        };
+        assert_eq!(point("feat/a").as_deref(), Some("feat/a"));
+        assert_eq!(point("gone").as_deref(), Some("main"));
         // A tag with the same name must not change what the branch is called.
         assert!(git(folder, &["tag", "feat/a"]).unwrap().success());
         switch(folder, "main", false).unwrap();
