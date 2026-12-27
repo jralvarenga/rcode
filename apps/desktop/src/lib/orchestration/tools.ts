@@ -395,9 +395,7 @@ export const agentTools: readonly AgentTool[] = [
           status: turn.status,
           answer: clip(
             turn.parts
-              .flatMap((part) =>
-                part.type === "text" || part.type === "html" ? [part.text] : []
-              )
+              .flatMap((part) => (isWriting(part) ? [part.text] : []))
               .join("\n\n")
           ),
           error: turn.error,

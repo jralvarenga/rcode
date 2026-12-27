@@ -328,6 +328,39 @@ test("sends a plan as the message it is", async () => {
   })
 })
 
+test("exposes an interactive page as readable text to remote clients", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  const { appendHtml } = await import("@/lib/chat/events")
+  useChatStore.setState(({ chats }) => {
+    const current = chats[chat]
+    const turn = current?.turns.at(-1)
+    if (!current || !turn) throw new Error("Expected a live reply")
+    const withPage = appendHtml(current, turn.id, {
+      type: "html",
+      id: "page",
+      title: "Counter",
+      text: "Count: 0",
+      html: "<p>Count: 0</p><script>console.log('interactive')</script>",
+      height: 50,
+      startedAt: 1,
+      endedAt: 1,
+    })
+    return { chats: { ...chats, [chat]: withPage } }
+  })
+  await report(done)
+  const thread = nextApp().follow("orchestration.subscribeThread", {
+    threadId: chat,
+  })
+  const [snapshot] = await thread()
+  expect(snapshot).toMatchObject({
+    projection: {
+      messages: [{ role: "user" }, { role: "assistant", text: "Count: 0" }],
+    },
+  })
+  expect(JSON.stringify(snapshot)).not.toContain("<script>")
+})
+
 test("follows a reply as only what was added to it", async () => {
   sendPrompt(chat, FOLDER, prompt("m1"))
   await settle()

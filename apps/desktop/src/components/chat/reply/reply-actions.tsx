@@ -13,9 +13,7 @@ interface Props {
 /** Copies a finished reply. Older ones show it when pointed at. */
 export function ReplyActions({ turn, isLast }: Props) {
   const text = turn.parts
-    .flatMap((part) =>
-      part.type === "text" || part.type === "html" ? [part.text] : []
-    )
+    .flatMap((part) => (isWriting(part) ? [part.text] : []))
     .join("\n\n")
   if (!text || turn.status === "running") return null
 
