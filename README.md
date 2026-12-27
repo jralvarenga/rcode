@@ -26,9 +26,13 @@ bun run format        # apply biome formatting and safe fixes
 
 Build the release desktop app with `bun run --cwd apps/desktop build:app`.
 
-## macOS releases and updates
+## Desktop releases and updates
 
-Signed macOS builds check GitHub for stable releases at startup and hourly while rcode is open (NFR-5). The sidebar’s App updates control shows download progress and lets you restart once the update is ready. The first updater-enabled version is installed from its DMG.
+Release builds check GitHub for stable releases at startup and hourly while rcode is open (NFR-5). The sidebar’s App updates control shows download progress and lets you restart once the update is ready. Download the first updater-enabled build from GitHub.
+
+- **macOS** uses the DMG for Apple Silicon or Intel. Install it in Applications.
+- **Windows** uses the x64 NSIS setup executable. The installer relaunches rcode after replacing it. Tauri verifies updates with the updater key. Authenticode signing is a separate Windows distribution setup.
+- **Linux** uses the x86-64 AppImage. Make it executable and launch it from a folder you can write to. In-app updates are enabled when rcode launches as an AppImage.
 
 Set these GitHub Actions repository variables before cutting the first release.
 
@@ -40,7 +44,7 @@ Generate the updater key with `bun run --cwd apps/desktop tauri signer generate 
 
 Add `APPLE_CERTIFICATE` (the base64-encoded Developer ID Application .p12), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, and `APPLE_PASSWORD` (an app-specific password for notarization) as Actions secrets.
 
-Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the bundled app version. Once the workflow uploads both macOS builds and `latest.json`, publish the draft as the latest GitHub release. To verify the full flow, install an older signed build in Applications, publish a newer one, and check that App updates downloads it and relaunches into the new version.
+Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the bundled app version. Once the workflow uploads all four builds and `latest.json`, publish the draft as the latest GitHub release. To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
 
 ## Adding components
 

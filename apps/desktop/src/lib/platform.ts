@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core"
 export const isMacTauri = isTauri() && /Mac/i.test(navigator.userAgent)
 
 export const isMac = /Mac/i.test(navigator.userAgent)
+export const isWindows = /Windows/i.test(navigator.userAgent)
 
 /** The key shortcuts are held with: ⌘ on macOS, Ctrl elsewhere. */
 export const modifierKey = isMac ? "⌘" : "Ctrl+"

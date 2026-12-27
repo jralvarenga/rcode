@@ -1,5 +1,6 @@
 import { toast } from "@repo/ui/components/toast"
 import { getVersion } from "@tauri-apps/api/app"
+import { isTauri } from "@tauri-apps/api/core"
 import { relaunch } from "@tauri-apps/plugin-process"
 import { check, type Update } from "@tauri-apps/plugin-updater"
 import { z } from "zod"
@@ -11,7 +12,7 @@ import { useChatStore } from "@/lib/chat/store"
 import { useSummaryProgress } from "@/lib/context/summarize"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
-import { isMacTauri } from "@/lib/platform"
+import { isWindows } from "@/lib/platform"
 
 const STARTUP_DELAY = 15_000
 const POLL_INTERVAL = 60 * 60_000
@@ -36,7 +37,7 @@ let ready: Update | undefined
 
 /** Release builds use Tauri's configured GitHub feed and embedded public key. */
 export async function startAppUpdates(): Promise<void> {
-  if (!isMacTauri || started) return
+  if (!isTauri() || started) return
   started = true
   if (!(await callDesktop("can_update_app", {}, z.boolean()))) return
 
@@ -134,7 +135,9 @@ export async function restartForAppUpdate(): Promise<void> {
     await flushHistory()
     ensureIdle()
     if (!installed && ready) {
-      await ready.install()
+      await ready.install({ restartAfterInstall: true })
+      // On Windows the installer takes over and relaunches rcode after replacing it.
+      if (isWindows) return
       installed = true
       const update = ready
       ready = undefined
