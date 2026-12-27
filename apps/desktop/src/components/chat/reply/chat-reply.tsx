@@ -3,6 +3,7 @@ import { cn } from "@repo/ui/lib/utils"
 import { memo, useMemo } from "react"
 import { AgentIcon } from "@/components/agent-icon"
 import { PieceIn } from "@/components/chat/piece-in"
+import { PlanCard } from "@/components/chat/plan-document"
 import { ActivityBlock } from "@/components/chat/reply/activity-block"
 import { PlanBlock } from "@/components/chat/reply/plan-block"
 import { ReplyActions } from "@/components/chat/reply/reply-actions"
@@ -13,12 +14,14 @@ import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
 import { TaskBranch } from "@/components/chat/reply/task-branch"
 import { TurnOutcome } from "@/components/chat/reply/turn-outcome"
 import { type ReplyBlock, toBlocks, waitBlock } from "@/lib/chat/activity"
+import { toPlan } from "@/lib/chat/plans"
 import type { ChatTurn } from "@/models/chat"
 
 /** Lets the sent message leave the composer first. */
 const afterSending = "[--appear-delay:180ms]"
 
 interface Props {
+  chatId: string
   turn: ChatTurn
   folder: string | undefined
   /** Names the model. A checkpoint names the ones that take over later. */
@@ -30,12 +33,15 @@ interface Props {
   preparing?: string
   /** Whether the chat's agent is working, on this or on a later message. */
   isBusy: boolean
+  /** Whether a plan limit ended it, and the chat still waits for it. */
+  isLimited: boolean
   onRetry: () => void
   onUndo: (turnId: string) => Promise<void>
 }
 
 /** Everything an agent did and said to answer one message, in order. */
 export const ChatReply = memo(function ChatReply({
+  chatId,
   turn,
   folder,
   showsModel,
@@ -43,6 +49,7 @@ export const ChatReply = memo(function ChatReply({
   isBlocked,
   preparing,
   isBusy,
+  isLimited,
   onRetry,
   onUndo,
 }: Props) {
@@ -98,6 +105,10 @@ export const ChatReply = memo(function ChatReply({
             steps={block.steps}
           />
         )
+      case "planDocument":
+        return block.text.trim() ? (
+          <PlanCard chatId={chatId} plan={toPlan(turn, block)} />
+        ) : null
       case "notice":
         return (
           <Marker>
@@ -138,7 +149,11 @@ export const ChatReply = memo(function ChatReply({
         )
       )}
       <TaskBranch turnId={turn.id} />
-      <TurnOutcome onRetry={isLast ? onRetry : undefined} turn={turn} />
+      <TurnOutcome
+        isLimited={isLimited}
+        onRetry={isLast ? onRetry : undefined}
+        turn={turn}
+      />
       <ReplySources turn={turn} />
       <ReplyChanges
         folder={folder}

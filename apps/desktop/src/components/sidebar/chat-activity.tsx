@@ -8,7 +8,7 @@ import {
 
 import { WatchSignal } from "@/components/chat/watch/watch-glyph"
 import { WorkingRing } from "@/components/working-ring"
-import type { Chat } from "@/models/chat"
+import type { Chat, ReachedLimit } from "@/models/chat"
 
 interface Props {
   chat: Chat
@@ -22,7 +22,7 @@ interface Badge {
   hasDot?: boolean
 }
 
-type BadgeId = "waiting" | NonNullable<Chat["status"]>
+type BadgeId = "waiting" | "limited" | "resuming" | NonNullable<Chat["status"]>
 
 const cross = ["M3.3 3.3 6.7 6.7", "M6.7 3.3 3.3 6.7"]
 
@@ -32,6 +32,17 @@ const badges: Partial<Record<BadgeId, Badge>> = {
     className: "bg-question",
     strokes: ["M3.4 3.7a1.6 1.6 0 1 1 2.5 1.3c-.6.4-.9.6-.9 1.2"],
     hasDot: true,
+  },
+  limited: {
+    label: "Usage limit reached",
+    className: "bg-warning",
+    strokes: ["M5 2.4V5.5"],
+    hasDot: true,
+  },
+  resuming: {
+    label: "Goes on when the usage limit resets",
+    className: "bg-warning",
+    strokes: ["M5 2.5V5.2L6.8 6.4"],
   },
   completed: {
     label: "Finished",
@@ -61,6 +72,10 @@ const sign: Variants = {
 const stroke: Variants = { hidden: { pathLength: 0 }, shown: { pathLength: 1 } }
 const dot: Variants = { hidden: { scale: 0 }, shown: { scale: 1 } }
 
+function limitBadge({ resumes }: ReachedLimit): BadgeId {
+  return resumes ? "resuming" : "limited"
+}
+
 /**
  * How the work in a chat stands: going on, waiting for an answer, or over.
  * Its parts stay the same elements from one state to the next: the ring and
@@ -68,11 +83,14 @@ const dot: Variants = { hidden: { scale: 0 }, shown: { scale: 1 } }
  * stops, changes color between results, and then has its sign drawn on it.
  * What is there from the start doesn't animate.
  */
-export function ChatActivity({ chat: { activity, status } }: Props) {
+export function ChatActivity({ chat: { activity, status, limit } }: Props) {
   const isReduced = useReducedMotion()
   const isRunning = activity === "running"
   const isWatching = activity === "watching"
-  const id = isRunning || isWatching ? undefined : (activity ?? status)
+  const id =
+    isRunning || isWatching
+      ? undefined
+      : (activity ?? (limit ? limitBadge(limit) : status))
   const badge = id && badges[id]
   const label = isRunning ? "Working" : isWatching ? "Watching" : badge?.label
   const move = (duration: number, delay = 0) =>

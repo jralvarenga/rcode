@@ -30,8 +30,8 @@ import {
   useRef,
   useState,
 } from "react"
-
 import { AppTopbar } from "@/components/app-topbar"
+import { PlanDocument } from "@/components/chat/plan-document"
 import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
 import { DevicesView } from "@/components/devices/devices-view"
 import { LoadFailed } from "@/components/load-failed"
@@ -170,7 +170,17 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const changeView = (next: WorkspaceView | "closed" = "closed") => {
     if (scope) select(scope, next)
   }
-  const workspaceView = view === "devices" ? undefined : view
+  const workspaceView =
+    view === "details" || view === "changes" ? view : undefined
+  const dockPlans = width >= 640
+  const planWidth = Math.min(480, Math.round(width * 0.45))
+  const planPanel = () => (
+    <PlanDocument
+      chatId={id}
+      planId={selection?.planId}
+      onClose={() => changeView()}
+    />
+  )
   const reduceMotion = useReducedMotion()
   const transition = {
     duration: reduceMotion ? 0 : 0.2,
@@ -209,6 +219,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       folder={folder}
       key={JSON.stringify([scope, folder])}
       onChanges={() => changeView("changes")}
+      onPlans={saved ? () => changeView("plan") : undefined}
       onClose={() => changeView()}
       onFolderChange={
         saved
@@ -409,6 +420,20 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
               </motion.aside>
             </motion.div>
           )}
+          {view === "plan" && dockPlans && (
+            <motion.aside
+              animate="open"
+              aria-label="Chat plans"
+              className="relative flex min-h-0 shrink-0 flex-col overflow-hidden border-l"
+              exit="closed"
+              initial="closed"
+              key="plans"
+              transition={slide}
+              variants={{ open: { width: planWidth }, closed: { width: 0 } }}
+            >
+              {planPanel()}
+            </motion.aside>
+          )}
           {view === "changes" && dockDiff && (
             <motion.div
               animate="open"
@@ -471,6 +496,20 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         >
           <SheetTitle className="sr-only">Devices</SheetTitle>
           {devicePanel()}
+        </SheetContent>
+      </Sheet>
+      <Sheet
+        open={view === "plan" && !dockPlans}
+        onOpenChange={(open) => {
+          if (!open && view === "plan" && !dockPlans) changeView()
+        }}
+      >
+        <SheetContent
+          className="w-[min(100%,32rem)] gap-0 sm:max-w-none"
+          showCloseButton={false}
+        >
+          <SheetTitle className="sr-only">Plans</SheetTitle>
+          {planPanel()}
         </SheetContent>
       </Sheet>
       <Sheet

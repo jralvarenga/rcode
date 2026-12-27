@@ -28,6 +28,7 @@ import {
   Bot,
   Box,
   ChevronDown,
+  FileText,
   GitPullRequest,
   MessageCircle,
   Plus,
@@ -55,7 +56,6 @@ import {
   useState,
 } from "react"
 import { useShallow } from "zustand/react/shallow"
-
 import { MatchHighlight } from "@/components/chat/match-highlight"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
@@ -72,6 +72,7 @@ import { useNewChat } from "@/hooks/chat/use-new-chat"
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useTerminals } from "@/hooks/terminal/use-terminals"
 import { renameChat } from "@/lib/chat/organize"
+import { listPlans } from "@/lib/chat/plans"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import {
   type PullRequestState,
@@ -944,6 +945,16 @@ function useTabTitles(
   const subagents = useChatStore(
     useShallow(({ chats: open }) =>
       ids.map((id) => {
+        const page = readPageTab(id)
+        if (page?.kind === "plan") {
+          const chat = open[page.chatId]
+          return (
+            (chat &&
+              listPlans(chat.turns).find(({ id }) => id === page.planId)
+                ?.title) ??
+            "Plan"
+          )
+        }
         const { chatId, agentId } = parseTab(id)
         if (agentId === undefined || isPullRequestTab(id)) return undefined
         const chat = open[chatId]
@@ -959,7 +970,7 @@ function useTabTitles(
   ids.forEach((id, index) => {
     const page = readPageTab(id)
     if (page?.kind === "docs") titles.set(id, "Knowledge")
-    if (page?.kind === "devices") titles.set(id, "Devices")
+    else if (page?.kind === "devices") titles.set(id, "Devices")
     else if (page?.kind === "project") {
       titles.set(id, projects.get(page.projectId)?.name ?? "Project")
     } else if (page?.kind === "terminal") {
@@ -1000,6 +1011,19 @@ function useTabView(
   const page = readPageTab(id)
   const { terminals } = useTerminals("none")
 
+  const planTitle = useChatStore(({ chats }) => {
+    if (page?.kind !== "plan") return undefined
+    const chat = chats[page.chatId]
+    return (
+      chat && listPlans(chat.turns).find(({ id }) => id === page.planId)?.title
+    )
+  })
+  if (page?.kind === "plan") {
+    return {
+      title: planTitle ?? "Plan",
+      icon: <FileText aria-hidden="true" className="size-3.5 text-link" />,
+    }
+  }
   if (page?.kind === "terminal") {
     const terminal = terminals.find((one) => one.id === page.terminalId)
     return {

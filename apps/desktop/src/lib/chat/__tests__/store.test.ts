@@ -83,6 +83,7 @@ const {
   endSession,
   finishQueued,
   restore,
+  resumeLimited,
   resumeWork,
   sendPrompt,
   steer,
@@ -93,11 +94,12 @@ const {
   videoNote,
 } = await import("@/lib/chat/store")
 const { countWork } = await import("@/lib/background/work")
+const { finalAnswer } = await import("@/lib/chat/delegates")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
-const { markChatRead, putAwayChats, settleChats } = await import(
-  "@/lib/chat/organize"
-)
+const { changeLimit, markChatRead, putAwayChats, settleChats, snoozeChat } =
+  await import("@/lib/chat/organize")
+const { checkLimits } = await import("@/lib/chat/limit-resets")
 const { useProjectStore } = await import("@/lib/projects/store")
 
 const claude = {
@@ -882,4 +884,107 @@ test("a background subagent and its question go with their agent", async () => {
   await goOn()
   endSession(chat, true)
   expect(countWork(useChatStore.getState().chats)).toEqual(nothing)
+})
+
+const HOUR_MS = 60 * 60_000
+
+/** Ends the reply at a plan limit that resets in an hour. */
+async function hitLimit(...before: SessionEvent[]): Promise<number> {
+  const resetsAt = Date.now() + HOUR_MS
+  await report(
+    ...before,
+    { type: "limitReached", resetsAt, windowMinutes: 300 },
+    { type: "turnEnded", outcome: "failed", message: "Limit" }
+  )
+  return resetsAt
+}
+
+test("a chat goes on by itself once its limit resets, only once", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  const resetsAt = await hitLimit({ type: "text", id: "a", delta: "Half" })
+  changeLimit(chat, { resumes: true })
+
+  await checkLimits(resetsAt)
+  expect(sent()).toHaveLength(1)
+
+  await checkLimits(resetsAt + HOUR_MS)
+  await checkLimits(resetsAt + HOUR_MS)
+  await settle()
+  expect(sent()).toEqual(["build it", "Resume work from where you left off."])
+  expect(getChat()?.limit).toBeUndefined()
+})
+
+test("a message the limit refused is sent again as it was", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  await hitLimit()
+  resumeLimited(chat, { model: codex, access: "edits" })
+  await settle()
+
+  expect(getChat()?.turns).toHaveLength(1)
+  expect(getChat()?.turns[0]?.prompt).toMatchObject({
+    text: "build it",
+    model: { agent: "openai" },
+    access: "edits",
+  })
+})
+
+test("going on after a limit or a stop still plans when that was asked", async () => {
+  sendPrompt(chat, undefined, { ...prompt("build it"), mode: "plan" })
+  await settle()
+  await hitLimit({ type: "text", id: "a", delta: "Reading" })
+  resumeLimited(chat)
+  await settle()
+  const mode = () => {
+    const call = calls.findLast(({ command }) => command === "send_turn")
+    return (call?.args.settings as { mode?: string } | undefined)?.mode
+  }
+  expect(mode()).toBe("plan")
+
+  stop(chat)
+  await report(end("interrupted"))
+  resumeWork(chat, prompt("continue"))
+  await settle()
+  expect(sent()).toHaveLength(3)
+  expect(mode()).toBe("plan")
+})
+
+test("a plan written as text is still what the agent answered", async () => {
+  sendPrompt(chat, undefined, { ...prompt("build it"), mode: "plan" })
+  await settle()
+  await report(
+    { type: "text", id: "a", delta: "# The plan\n\n1. Do it" },
+    end("completed")
+  )
+  const turn = getChat()?.turns.at(-1)
+  expect(turn?.parts.at(-1)?.type).toBe("planDocument")
+  expect(finalAnswer(turn)).toBe("# The plan\n\n1. Do it")
+})
+
+test("a snoozed chat comes back unread, and waits for the person", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  const resetsAt = await hitLimit()
+  snoozeChat(chat)
+  expect(getChat()?.settledAt).toBeDefined()
+  expect(getChat()?.isUnread).toBe(false)
+
+  await checkLimits(resetsAt + HOUR_MS)
+  expect(getChat()?.settledAt).toBeUndefined()
+  expect(getChat()).toMatchObject({ isUnread: true, limit: { isOver: true } })
+  expect(sent()).toHaveLength(1)
+})
+
+test("what a watch sends waits for the limit, and keeps the plan to resume", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  await hitLimit()
+  changeLimit(chat, { resumes: true })
+  const watch = { id: "w" } as unknown as Prompt["watch"]
+  sendPrompt(chat, undefined, { ...prompt("checks passed"), watch })
+
+  expect(getChat()?.queue.map(({ id }) => id)).toEqual(["checks passed"])
+  expect(getChat()?.limit?.resumes).toBe(true)
+  expect(sent()).toHaveLength(1)
 })

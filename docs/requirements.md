@@ -79,6 +79,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Interrupt, resume and fork a session.
 - A message sent while the agent works steers it by default: the agent stops and gets it right away. A setting makes these messages wait for the agent to finish instead.
 - Show token and usage numbers when the CLI reports them.
+- When a plan limit stops an agent, say which one and when it resets, and offer to resume the work by itself at the reset or to put the chat away until then.
 
 ### FR-AG-5 Background execution
 

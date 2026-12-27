@@ -1,9 +1,10 @@
 import { useRouter } from "@tanstack/react-router"
 import { useEffect } from "react"
 
+import { describeLimit } from "@/lib/chat/limits"
 import { useChatStore } from "@/lib/chat/store"
 import { watchErrorTitle } from "@/lib/chat/watches/state"
-import { clearError, showError } from "@/lib/errors"
+import { clearError, showError, showWarning } from "@/lib/errors"
 
 const HISTORY_ID = "chat-history"
 
@@ -51,21 +52,24 @@ export function useChatErrorToasts(): void {
         if (turn.id !== last.id) continue
         const path = `/chats/${chatId}`
         const isOpen = router.state.location.pathname === path
+        const onAction = () =>
+          void router.navigate({ to: "/chats/$chatId", params: { chatId } })
+        if (chat.limit) {
+          // An open chat says so over its composer.
+          if (isOpen) continue
+          showWarning(
+            `“${chat.title}” stopped`,
+            turn.error ?? describeLimit(chat.limit),
+            { id: `chat:${chatId}`, action: { label: "Open", onAction } }
+          )
+          continue
+        }
         showError(
           turn.error ?? "The agent stopped before it finished.",
           `“${chat.title}” didn’t finish`,
           {
             id: `chat:${chatId}`,
-            action: isOpen
-              ? undefined
-              : {
-                  label: "Open",
-                  onAction: () =>
-                    void router.navigate({
-                      to: "/chats/$chatId",
-                      params: { chatId },
-                    }),
-                },
+            action: isOpen ? undefined : { label: "Open", onAction },
           }
         )
       }

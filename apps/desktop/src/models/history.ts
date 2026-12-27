@@ -8,9 +8,11 @@ import type {
   ChatModel,
   ChatTurn,
   Draft,
+  Mention,
   NewWorktree,
   Prompt,
   PullRequestLink,
+  ReachedLimit,
   ReplyPart,
   Workspace,
 } from "@/models/chat"
@@ -48,6 +50,8 @@ export const historySchema = z.object({
       askedAt: z.number().nullable().catch(null),
       /** JSON of who started it, since only the window reads it. */
       delegation: z.string().nullable().catch(null),
+      /** JSON of the plan limit that stopped it, for the same reason. */
+      limit: z.string().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
@@ -96,6 +100,29 @@ const attachmentSchema = z.object({
   saved: z.string().optional(),
 }) satisfies z.ZodType<ChatAttachment>
 
+const mentionsSchema = z
+  .array(
+    z.object({
+      kind: z.enum([
+        "mode",
+        "skill",
+        "plugin",
+        "server",
+        "chat",
+        "file",
+        "command",
+      ]),
+      id: z.string(),
+      name: z.string(),
+      agent: agentSchema.optional(),
+      path: z.string().optional(),
+      icon: z.string().optional(),
+      iconDark: z.string().optional(),
+    }) satisfies z.ZodType<Mention>
+  )
+  .optional()
+  .catch(undefined)
+
 const promptSchema = z.object({
   id: z.string(),
   text: z.string(),
@@ -103,6 +130,8 @@ const promptSchema = z.object({
   model: modelSchema,
   effort: z.string().optional(),
   access: z.enum(["ask", "edits", "full"]),
+  mode: z.enum(["plan", "ask", "goal"]).optional().catch(undefined),
+  mentions: mentionsSchema,
   watch: watchOriginSchema.optional(),
   sentBy: senderSchema.optional(),
 }) satisfies z.ZodType<Prompt>
@@ -129,6 +158,7 @@ const partSchema = z.discriminatedUnion("type", [
     steps: z.array(planStepSchema),
     explanation: z.string().optional(),
   }),
+  z.object({ ...timed, type: z.literal("planDocument"), text: z.string() }),
   z.object({ ...timed, type: z.literal("notice"), text: z.string() }),
 ]) satisfies z.ZodType<ReplyPart>
 
@@ -197,6 +227,14 @@ export const pullRequestLinksSchema = z.array(
   z.object({ url: z.string(), isHidden: z.boolean().optional() })
 ) satisfies z.ZodType<PullRequestLink[]>
 
+export const reachedLimitSchema = z.object({
+  resetsAt: z.number().optional(),
+  windowMinutes: z.number().optional(),
+  resumes: z.boolean().optional(),
+  isSnoozed: z.boolean().optional(),
+  isOver: z.boolean().optional(),
+}) satisfies z.ZodType<ReachedLimit>
+
 export const scheduledTaskSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -218,6 +256,7 @@ export const scheduledTaskSchema = z.object({
 
 export const draftSchema = z.object({
   text: z.string(),
+  mentions: mentionsSchema,
   attachments: z.array(attachmentSchema),
   folder: z.string().optional(),
   workspace: workspaceSchema.optional().catch(undefined),

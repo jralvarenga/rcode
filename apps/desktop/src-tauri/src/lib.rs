@@ -19,6 +19,7 @@ mod terminals;
 mod usage;
 mod watches;
 mod workspace_changes;
+mod workspace_files;
 mod workspaces;
 mod worktrees;
 
@@ -90,7 +91,9 @@ pub fn run() {
             accounts::tasks::start_account_task,
             accounts::tasks::cancel_account_task,
             agents::agent_status,
+            agents::agent_extras,
             agents::agent_models,
+            agents::agent_servers,
             agents::agent_usage,
             usage::token_usage,
             agents::tasks::agent_tasks,
@@ -156,6 +159,7 @@ pub fn run() {
             editors::open_workspace,
             workspace_changes::workspace_machine,
             workspace_changes::run_workspace_script,
+            workspace_files::workspace_files,
             workspaces::workspace_branches,
             workspaces::workspace_branch_at,
             workspaces::switch_branch,

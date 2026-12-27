@@ -17,6 +17,9 @@ pub enum Event {
     /// session, told what was said before.
     Forgotten,
     TurnStarted,
+    Commands {
+        commands: Vec<CommandOption>,
+    },
     Text {
         id: String,
         delta: String,
@@ -46,6 +49,12 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         explanation: Option<String>,
     },
+    /// A plan the agent wrote for the person to read before any work starts.
+    /// It can come whole or in pieces.
+    PlanDocument {
+        id: String,
+        delta: String,
+    },
     Permission {
         request: Permission,
     },
@@ -73,6 +82,14 @@ pub enum Event {
     TurnEnded {
         outcome: Outcome,
         message: Option<String>,
+    },
+    /// The plan has no use left, which is why the turn fails. It comes right
+    /// before the end.
+    LimitReached {
+        /// When there is use again, in milliseconds, if the CLI says.
+        resets_at: Option<i64>,
+        /// How long the limit's window is, if the CLI says.
+        window_minutes: Option<u64>,
     },
     /// The CLI is gone after its reply ended, along with the subagents that went
     /// on in the background and what they asked.
@@ -206,6 +223,16 @@ pub enum Access {
     Full,
 }
 
+/// What a message is for, when it isn't work. Neither changes any file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    /// Write a plan, and wait for the person.
+    Plan,
+    /// Answer a question.
+    Ask,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -213,6 +240,40 @@ pub struct Settings {
     pub effort: Option<String>,
     #[serde(default)]
     pub access: Access,
+    #[serde(default)]
+    pub mode: Option<Mode>,
+}
+
+impl Settings {
+    /// Planning and asking never get more than asking first.
+    pub fn restricted(self) -> Self {
+        Self {
+            access: if self.mode.is_some() {
+                Access::Ask
+            } else {
+                self.access
+            },
+            ..self
+        }
+    }
+}
+
+/// A skill or plugin the person picked, for the CLIs that take them apart
+/// from the text.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mention {
+    pub kind: MentionKind,
+    pub name: String,
+    /// The skill's file, or the plugin's `plugin://` address.
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MentionKind {
+    Skill,
+    Plugin,
 }
 
 /// A file sent with a message, already saved where the agent can read it.
@@ -223,12 +284,22 @@ pub struct Attachment {
     pub image: Option<(String, String)>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CommandOption {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Turn {
     pub text: String,
     pub attachments: Vec<Attachment>,
     pub settings: Settings,
     pub suggest: bool,
+    pub mentions: Vec<Mention>,
+    /// What the agent keeps working toward, turn after turn, until it's done.
+    pub goal: Option<String>,
+    pub command: Option<String>,
 }
 
 impl Turn {

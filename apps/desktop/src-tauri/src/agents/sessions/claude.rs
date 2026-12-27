@@ -4,11 +4,11 @@ use super::{
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
-        Access, Answer, Event, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
+        Access, Answer, Event, Mode, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
         Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
-    text::{clean, count, string, suggestion, with_input},
+    text::{clean, count, is_usage_limit, string, suggestion, with_input},
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -17,6 +17,10 @@ use std::collections::{HashMap, HashSet};
 const CONTEXT_REQUEST: &str = "context";
 /// The hook that sees every tool before it runs.
 const BEFORE_TOOL: &str = "before-tool";
+/// Answers the tool that ends planning, so the turn ends with the plan and the
+/// person's next message says what happens with it.
+const PLAN_SHOWN: &str = "The user is reading the plan now and will answer in their next message. End your turn with at most one short sentence. Don't repeat the plan and don't start on it.";
+const NO_EDITS: &str = "The user asked for no changes with this message. Don't edit files.";
 
 pub struct Claude {
     guard: Guard,
@@ -38,6 +42,9 @@ pub struct Claude {
     background: HashMap<String, Tool>,
     /// How many messages subagents wrote, so each has its own id.
     subagent_texts: u64,
+    /// The plan limit that has no use left. The CLI only reports a change, so
+    /// it's kept from one turn to the next.
+    limit: Option<Value>,
     /// Whether it offers what the person may write next.
     suggests: bool,
     /// rcode's own tools, when it was started with them.
@@ -74,7 +81,7 @@ pub fn arguments(settings: &Settings, resume: Option<&str>) -> Vec<String> {
         "--permission-prompt-tool",
         "stdio",
         "--permission-mode",
-        mode(settings.access),
+        mode(settings),
     ]
     .map(str::to_owned)
     .into();
@@ -87,11 +94,33 @@ pub fn arguments(settings: &Settings, resume: Option<&str>) -> Vec<String> {
     args
 }
 
-fn mode(access: Access) -> &'static str {
-    match access {
+fn mode(settings: &Settings) -> &'static str {
+    if settings.mode == Some(Mode::Plan) {
+        return "plan";
+    }
+    match settings.access {
         // With full access rcode answers itself, except for what is risky.
         Access::Ask | Access::Full => "default",
         Access::Edits => "acceptEdits",
+    }
+}
+
+/// Whether an error says the plan ran out: "You've hit your 5-hour limit".
+fn is_plan_limit(message: &str) -> bool {
+    is_usage_limit(message)
+        || (message.starts_with("You've hit your") && message.contains("limit"))
+}
+
+fn limit_reached(info: Option<&Value>) -> Event {
+    let info = info.unwrap_or(&Value::Null);
+    let window_minutes = match info["rateLimitType"].as_str() {
+        Some("five_hour") => Some(5 * 60),
+        Some(kind) if kind.starts_with("seven_day") => Some(7 * 24 * 60),
+        _ => None,
+    };
+    Event::LimitReached {
+        resets_at: info["resetsAt"].as_i64().map(|seconds| seconds * 1000),
+        window_minutes,
     }
 }
 
@@ -116,6 +145,7 @@ impl Claude {
             tasks: Vec::new(),
             background: HashMap::new(),
             subagent_texts: 0,
+            limit: None,
             suggests: false,
             own_tools: None,
         }
@@ -164,8 +194,8 @@ impl Claude {
             });
             self.control(request, out);
         }
-        let mode = mode(settings.access);
-        if mode != self::mode(self.settings.access) {
+        let mode = mode(settings);
+        if mode != self::mode(&self.settings) {
             self.control(json!({"subtype": "set_permission_mode", "mode": mode}), out);
         }
         self.settings = settings.clone();
@@ -231,23 +261,40 @@ impl Claude {
             }
             return;
         }
+        if name == "ExitPlanMode"
+            && parent_id.is_none()
+            && let Some(plan) = string(input, "plan").filter(|plan| !plan.trim().is_empty())
+            && !self.inputs.get(&id).is_some_and(|input| input["plan"].is_string())
+        {
+            out.emit(Event::PlanDocument {
+                id: id.clone(),
+                delta: plan,
+            });
+        }
         // These answer through a question or the plan instead of a row.
         if matches!(
             name.as_str(),
-            "AskUserQuestion" | "TaskCreate" | "TaskUpdate"
+            "AskUserQuestion" | "TaskCreate" | "TaskUpdate" | "ExitPlanMode"
         ) {
             let mut input = input.clone();
             input["_tool"] = json!(name);
             self.inputs.insert(id, input);
             return;
         }
-        let (kind, subject) = describe(&name, input);
+        let (mut kind, mut subject) = describe(&name, input);
+        let mut diffs = diffs(&name, input);
+        // Planning only writes the CLI's own copy of the plan, which isn't a
+        // change to the project.
+        if self.settings.mode == Some(Mode::Plan) && kind == ToolKind::Edit {
+            (kind, subject) = (ToolKind::Other, "Plan file".into());
+            diffs.clear();
+        }
         let is_agent = kind == ToolKind::Agent;
         let tool = Tool {
             id: id.clone(),
             kind,
             subject,
-            diffs: diffs(&name, input),
+            diffs,
             parent_id,
             prompt: string(input, "prompt").filter(|_| is_agent),
             agent: string(input, "subagent_type")
@@ -280,7 +327,9 @@ impl Claude {
             (_, true) => ToolStatus::Failed,
             _ => ToolStatus::Done,
         };
-        if let Some(diff) = exact_diff(&tool.subject, details) {
+        if tool.kind != ToolKind::Edit {
+            // Only edits report files that changed.
+        } else if let Some(diff) = exact_diff(&tool.subject, details) {
             tool.diffs = vec![diff];
         } else if let Some(hunks) = details["structuredPatch"]
             .as_array()
@@ -389,6 +438,15 @@ impl Claude {
     /// with full access a risky one is made to ask.
     fn before_tool(&self, call: &Value) -> Value {
         let name = call["tool_name"].as_str().unwrap_or_default();
+        // The user's own rules can't let a question change files either. In
+        // plan mode the CLI sees to it itself, except for its plan file.
+        if self.settings.mode == Some(Mode::Ask) && is_edit(name) {
+            return json!({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": NO_EDITS,
+            }});
+        }
         let risk = (self.settings.access == Access::Full)
             .then(|| self.risk(name, &call["tool_input"]))
             .flatten();
@@ -426,6 +484,18 @@ impl Claude {
         }
         let name = request["tool_name"].as_str().unwrap_or_default();
         let input = &request["input"];
+        let refusal = match self.settings.mode {
+            Some(Mode::Plan) if name == "ExitPlanMode" => Some(PLAN_SHOWN),
+            Some(_) if is_edit(name) => Some(NO_EDITS),
+            _ => None,
+        };
+        if let Some(message) = refusal {
+            out.send(json!({"type": "control_response", "response": {
+                "subtype": "success", "request_id": id,
+                "response": {"behavior": "deny", "message": message},
+            }}));
+            return;
+        }
         self.requests.insert(id.clone(), request.clone());
         if name == "AskUserQuestion" {
             let questions = input["questions"].as_array().map_or(&[][..], Vec::as_slice);
@@ -461,7 +531,10 @@ impl Claude {
             return;
         }
         let (kind, mut subject) = describe(name, input);
-        if kind == ToolKind::Other {
+        if name == "ExitPlanMode" {
+            // It planned on its own, and the plan is already shown.
+            subject = "Start on the plan".into();
+        } else if kind == ToolKind::Other {
             subject = with_input(subject, input);
         }
         out.emit(Event::Permission {
@@ -500,6 +573,9 @@ impl Claude {
         self.busy = false;
         self.interrupting = false;
         self.requests.clear();
+        if outcome == Outcome::Failed && text.as_deref().is_some_and(is_plan_limit) {
+            out.emit(limit_reached(self.limit.as_ref()));
+        }
         out.emit(Event::TurnEnded {
             outcome,
             message: text,
@@ -619,6 +695,10 @@ impl Adapter for Claude {
                     out.emit(Event::Notice { message: error });
                 }
             }
+            Some("rate_limit_event") => {
+                let info = &message["rate_limit_info"];
+                self.limit = (info["status"] == "rejected").then(|| info.clone());
+            }
             Some("result") => self.finish(message, out),
             // It comes after the result, and is stale once another turn began.
             Some("prompt_suggestion") if self.suggests && !self.busy => {
@@ -643,6 +723,12 @@ impl Adapter for Claude {
         let prompt = turn.prompt();
         if !prompt.is_empty() {
             content.push(json!({"type": "text", "text": prompt}));
+        }
+        // The CLI reads a command from the last block, and the rest as context.
+        if let Some(goal) = &turn.goal {
+            content.push(json!({"type": "text", "text": format!("/goal {goal}")}));
+        } else if let Some(command) = &turn.command {
+            content.push(json!({"type": "text", "text": command}));
         }
         self.work(out);
         out.send(json!({
@@ -706,6 +792,10 @@ impl Adapter for Claude {
     fn native_id(&self) -> Option<&str> {
         self.session.as_deref()
     }
+}
+
+fn is_edit(name: &str) -> bool {
+    matches!(name, "Edit" | "MultiEdit" | "Write" | "NotebookEdit")
 }
 
 fn describe(name: &str, input: &Value) -> (ToolKind, String) {

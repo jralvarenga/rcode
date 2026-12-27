@@ -314,6 +314,20 @@ test("lists projects and chats, and says when they change", async () => {
   ])
 })
 
+test("sends a plan as the message it is", async () => {
+  sendPrompt(chat, FOLDER, { ...prompt("m1"), mode: "plan" })
+  await settle()
+  await report({ type: "text", id: "a", delta: "# The plan" }, done)
+  const thread = nextApp().follow("orchestration.subscribeThread", {
+    threadId: chat,
+  })
+  expect((await thread())[0]).toMatchObject({
+    projection: {
+      messages: [{ role: "user" }, { role: "assistant", text: "# The plan" }],
+    },
+  })
+})
+
 test("follows a reply as only what was added to it", async () => {
   sendPrompt(chat, FOLDER, prompt("m1"))
   await settle()

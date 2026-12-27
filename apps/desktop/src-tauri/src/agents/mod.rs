@@ -1,4 +1,5 @@
 //! CLI-owned agent connections (FR-AG-1, FR-AG-3, NFR-6).
+mod extras;
 mod locate;
 mod models;
 mod probe;
@@ -187,6 +188,30 @@ pub async fn agent_usage(id: ProviderId) -> Result<Option<Vec<usage::UsageLimit>
     tauri::async_runtime::spawn_blocking(move || usage::read(id))
         .await
         .map_err(|_| "Could not read the limits. Try again.".to_owned())?
+}
+
+/// Lists the skills, plugins and MCP servers the provider's CLI has in a
+/// folder, for the composer's menu.
+#[tauri::command]
+pub async fn agent_extras(
+    id: ProviderId,
+    folder: Option<String>,
+) -> Result<extras::Extras, String> {
+    tauri::async_runtime::spawn_blocking(move || extras::list(id, folder.as_deref()))
+        .await
+        .map_err(|_| "Could not read the skills and plugins. Try again.".to_owned())?
+}
+
+/// Lists the MCP servers of the provider's CLI. It's apart from the rest
+/// because some CLIs connect to every server first.
+#[tauri::command]
+pub async fn agent_servers(
+    id: ProviderId,
+    folder: Option<String>,
+) -> Result<Vec<extras::Server>, String> {
+    tauri::async_runtime::spawn_blocking(move || extras::servers(id, folder.as_deref()))
+        .await
+        .map_err(|_| "Could not read the MCP servers. Try again.".to_owned())?
 }
 
 pub fn shutdown() {

@@ -9,7 +9,7 @@ use std::{fs, path::Path, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 9;
+const VERSION: i64 = 10;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -54,6 +54,9 @@ pub struct ChatSummary {
     /// JSON of who started it, for a chat an agent handed a task to.
     #[serde(default)]
     delegation: Option<String>,
+    /// JSON of the plan limit that stopped its agent, until it goes on.
+    #[serde(default)]
+    limit: Option<String>,
 }
 
 fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
@@ -602,6 +605,9 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                 CREATE TABLE schedules (id TEXT PRIMARY KEY, data TEXT NOT NULL);",
             )?;
         }
+        if version < 10 {
+            step.execute_batch("ALTER TABLE chats ADD COLUMN usage_limit TEXT;")?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -622,7 +628,7 @@ fn list(db: &Connection) -> rusqlite::Result<History> {
         .prepare(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
-                worktree, settled_at, unsettled_at, asked_at, delegation
+                worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit
             FROM chats ORDER BY updated_at DESC",
         )?
         .query_map([], read_summary)?
@@ -671,6 +677,7 @@ fn read_summary(row: &Row) -> rusqlite::Result<ChatSummary> {
         unsettled_at: row.get(13)?,
         asked_at: row.get(14)?,
         delegation: row.get(15)?,
+        limit: row.get(16)?,
     })
 }
 
@@ -679,13 +686,13 @@ fn read_chat(db: &Connection, id: &str) -> rusqlite::Result<Option<SavedChat>> {
         .query_row(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
-                worktree, settled_at, unsettled_at, asked_at, delegation, data
+                worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit, data
             FROM chats WHERE id = ?1",
             [id],
             |row| {
                 Ok(SavedChat {
                     summary: read_summary(row)?,
-                    data: row.get(16)?,
+                    data: row.get(17)?,
                     turns: Vec::new(),
                 })
             },
@@ -708,8 +715,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
     step.execute(
         "INSERT INTO chats (id, folder, title, updated_at, is_pinned, archived_at, data,
             status, is_unread, branch, pull_requests, is_watching,
-            worktree, settled_at, unsettled_at, asked_at, delegation)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
         ON CONFLICT (id) DO UPDATE SET
             folder = excluded.folder,
             title = excluded.title,
@@ -726,7 +733,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             settled_at = excluded.settled_at,
             unsettled_at = excluded.unsettled_at,
             asked_at = excluded.asked_at,
-            delegation = excluded.delegation",
+            delegation = excluded.delegation,
+            usage_limit = excluded.usage_limit",
         params![
             summary.id,
             summary.folder,
@@ -744,7 +752,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             summary.settled_at,
             summary.unsettled_at,
             summary.asked_at,
-            summary.delegation
+            summary.delegation,
+            summary.limit
         ],
     )?;
     write_turns(&step, chat)?;
@@ -771,7 +780,7 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6,
             pull_requests = ?7, is_watching = ?8, worktree = ?9, settled_at = ?10,
-            unsettled_at = ?11, asked_at = ?12, delegation = ?13
+            unsettled_at = ?11, asked_at = ?12, delegation = ?13, usage_limit = ?14
         WHERE id = ?1",
         params![
             chat.id,
@@ -786,7 +795,8 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             chat.settled_at,
             chat.unsettled_at,
             chat.asked_at,
-            chat.delegation
+            chat.delegation,
+            chat.limit
         ],
     )
     .map(drop)
@@ -895,6 +905,7 @@ mod tests {
                 unsettled_at: Some(4),
                 asked_at: Some(3),
                 delegation: Some(r#"{"parentId":"b"}"#.into()),
+                limit: Some(r#"{"resetsAt":9}"#.into()),
             },
             data: "{}".into(),
             turns: turns
@@ -1048,6 +1059,7 @@ mod tests {
             unsettled_at: None,
             asked_at: Some(7),
             delegation: None,
+            limit: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
@@ -1068,6 +1080,7 @@ mod tests {
             ALTER TABLE chats DROP COLUMN unsettled_at;
             ALTER TABLE chats DROP COLUMN asked_at;
             ALTER TABLE chats DROP COLUMN delegation;
+            ALTER TABLE chats DROP COLUMN usage_limit;
             DROP TABLE schedules;
             PRAGMA user_version = 5;",
         )
@@ -1079,6 +1092,7 @@ mod tests {
             unsettled_at: None,
             asked_at: None,
             delegation: None,
+            limit: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);

@@ -14,7 +14,7 @@ import type { ListedProject, Project } from "@/models/project"
 export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
   const { isPinned, archivedAt, isUnread, branch, pullRequests } = chat
-  const { worktree, settledAt, unsettledAt, askedAt, delegation } = chat
+  const { worktree, settledAt, unsettledAt, askedAt, delegation, limit } = chat
   const status = turns.at(-1)?.status
   return {
     id,
@@ -31,6 +31,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     unsettledAt,
     askedAt,
     delegation,
+    limit,
     status: status === "running" ? undefined : status,
     activity:
       requests.length ||

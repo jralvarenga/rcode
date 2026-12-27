@@ -9,6 +9,7 @@ import { ChatContext } from "@/components/chat/chat-context"
 import { ChatGreeting } from "@/components/chat/chat-greeting"
 import { ChatPullRequests } from "@/components/chat/chat-pull-requests"
 import { ChatThread } from "@/components/chat/chat-thread"
+import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
 import { UsageControl } from "@/components/chat/usage-control"
@@ -17,9 +18,11 @@ import {
   newChatModelChoice,
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
+import { useChatActions } from "@/hooks/chat/use-chat-actions"
 import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
+import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { takeEntry } from "@/lib/chat/composer-entry"
 import { onFocusComposer } from "@/lib/chat/composer-focus"
@@ -30,11 +33,19 @@ import {
   removeDraftFile,
   takeDraft,
 } from "@/lib/chat/drafts"
+import { readTokens } from "@/lib/chat/mentions"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
-import { linkPullRequest } from "@/lib/chat/organize"
+import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
-import { resumeWork, sendPrompt, useChatStore, warmUp } from "@/lib/chat/store"
+import {
+  resumeLimited,
+  resumeWork,
+  sendPrompt,
+  useChatStore,
+  useSessionCommands,
+  warmUp,
+} from "@/lib/chat/store"
 import {
   clearSuggestion,
   offeredSuggestion,
@@ -80,12 +91,16 @@ export function ChatPage({ chatId }: Props) {
     : (lastPrompt ??
       newChatModelChoice(agents, preferences.newChatDefault, preferences))
   const model = choice.model
+  const commands = useSessionCommands(chatId, model?.agent)
   const effort = model && resolveEffort(model, draft?.effort ?? choice.effort)
   const [access, setAccess] = useState<Access>(
     lastPrompt?.access ?? preferences.access
   )
 
   const tasks = useChatTasks(chatId)
+  const { snooze, archive } = useChatActions()
+  const openNewChat = useOpenNewChat()
+  const saved = useChatStore((state) => state.saved)
   useMarkRead(chatId)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -153,13 +168,29 @@ export function ChatPage({ chatId }: Props) {
   sendRef.current = send
 
   function send(isAlternate = false): void {
-    const body = text.trim()
+    const written = readTokens(text, draft?.mentions)
     const input = inputRef.current
-    if (!input || !isWritten(draft)) return
+    if (
+      !input ||
+      !isWritten(draft) ||
+      (!written.text && !draft.attachments.length)
+    )
+      return
+    if (written.mode === "goal" && !written.text) return
     // Sent by hand during the handoff: nothing is left to send on arrival.
     sendsOnArrival.current = false
     if (!model) {
       showError("Connect a provider in Settings to choose a model.")
+      return
+    }
+
+    if (
+      written.mode === "goal" &&
+      model.agent !== "openai" &&
+      model.agent !== "claude" &&
+      !commands?.some(({ name }) => name.replace(/^\//, "") === "goal")
+    ) {
+      showError("This provider hasn’t advertised a native Goal command.")
       return
     }
 
@@ -175,7 +206,7 @@ export function ChatPage({ chatId }: Props) {
       folder,
       {
         id: crypto.randomUUID(),
-        text: body,
+        ...written,
         attachments: takeDraft(chatId),
         model,
         effort,
@@ -198,6 +229,14 @@ export function ChatPage({ chatId }: Props) {
     if (!model) return
     preferences.rememberModel(model, effort)
     resumeWork(chatId, { model, effort, access })
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
+  /** Goes on after a plan limit, also leaving the draft where it is. */
+  function resumeAfterLimit(): void {
+    if (!model) return
+    preferences.rememberModel(model, effort)
+    resumeLimited(chatId, { model, effort, access })
     inputRef.current?.focus({ preventScroll: true })
   }
 
@@ -302,6 +341,14 @@ export function ChatPage({ chatId }: Props) {
       >
         <ChatGreeting hidden={docked} />
         {chat && <ChatTray chat={chat} tasks={tasks} />}
+        {chat?.limit && (
+          <LimitNotice
+            limit={chat.limit}
+            onResume={resumeAfterLimit}
+            onResumeAtReset={(resumes) => changeLimit(chatId, { resumes })}
+            onSnooze={() => void snooze(chatId)}
+          />
+        )}
         {status === "interrupted" && (
           <div className="pb-2">
             <Button
@@ -327,6 +374,14 @@ export function ChatPage({ chatId }: Props) {
           isBusy={isBusy}
           isDragging={isDragging}
           model={model}
+          folder={worktree ?? folder}
+          commands={commands}
+          mentions={draft?.mentions}
+          chats={Object.values(saved).filter(
+            (item) => item.id !== chatId && !item.archivedAt
+          )}
+          onArchive={chat ? () => void archive([chatId]) : undefined}
+          onNewChat={() => openNewChat(folder)}
           onAdd={addFiles}
           onEffortChange={(effort) => changeDraft(chatId, { model, effort })}
           onModelChange={(next) =>
@@ -340,9 +395,9 @@ export function ChatPage({ chatId }: Props) {
           onStop={() => stopWork(chatId)}
           onSuggestionDismiss={() => clearSuggestion(chatId)}
           suggestion={suggestion}
-          onTextChange={(text) => {
+          onTextChange={(text, mentions) => {
             setWriting(true)
-            changeDraft(chatId, { text })
+            changeDraft(chatId, { text, mentions })
           }}
           text={text}
         />

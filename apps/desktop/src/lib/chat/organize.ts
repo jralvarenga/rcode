@@ -6,7 +6,7 @@ import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
 import { closeScope } from "@/lib/terminal/store"
 import { cleanWorktrees } from "@/lib/worktrees/cleanup"
-import type { PullRequestLink } from "@/models/chat"
+import type { PullRequestLink, ReachedLimit } from "@/models/chat"
 
 export function renameChat(id: string, title: string): void {
   const name = title.trim()
@@ -54,7 +54,12 @@ export function archiveChats(chats: readonly string[]): void {
   // The tasks its agent handed out are part of a chat.
   const ids = withDelegates(useChatStore.getState(), chats)
   for (const id of ids) endSession(id)
-  changeChats(ids, { archivedAt: new Date(), isPinned: false })
+  // Out of sight, nothing should start by itself.
+  changeChats(ids, {
+    archivedAt: new Date(),
+    isPinned: false,
+    limit: undefined,
+  })
 }
 
 export function unarchiveChat(id: string): void {
@@ -85,9 +90,39 @@ export function putAwayChats(ids: readonly string[]): void {
   void cleanWorktrees({ ids })
 }
 
+function findLimit(id: string): ReachedLimit | undefined {
+  const { chats, saved } = useChatStore.getState()
+  return (chats[id] ?? saved[id])?.limit
+}
+
+/** Changes what happens with a chat that a plan limit stopped. */
+export function changeLimit(id: string, change: Partial<ReachedLimit>): void {
+  const limit = findLimit(id)
+  if (limit) changeChats([id], { limit: { ...limit, ...change } })
+}
+
+/** Puts a chat away until the plan limit that stopped it resets. */
+export function snoozeChat(id: string): void {
+  // Noted first, so settling it keeps the worktree it goes on in.
+  changeLimit(id, { isSnoozed: true })
+  settleChats([id])
+}
+
+/** Notes that a limit reset, and brings its chat back to be seen. */
+export function endLimit(id: string): void {
+  const limit = findLimit(id)
+  if (!limit) return
+  if (limit.isSnoozed) unsettleChat(id)
+  changeChats([id], {
+    isUnread: true,
+    limit: { ...limit, isOver: true, resumes: false, isSnoozed: false },
+  })
+}
+
 /** Brings a chat back by hand, so it doesn't settle on its own again. */
 export function unsettleChat(id: string): void {
   changeChats([id], { settledAt: undefined, unsettledAt: new Date() })
+  changeLimit(id, { isSnoozed: false })
 }
 
 /** Deletes a chat or a draft for good, along with its files. */

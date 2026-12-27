@@ -1,6 +1,11 @@
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { withDelegates } from "@/lib/chat/delegates"
-import { archiveChats, deleteChat, settleChats } from "@/lib/chat/organize"
+import {
+  archiveChats,
+  deleteChat,
+  settleChats,
+  snoozeChat,
+} from "@/lib/chat/organize"
 import { useChatStore } from "@/lib/chat/store"
 import { tabsOf } from "@/lib/chat/subagents"
 import { useTabStore } from "@/lib/chat/tabs"
@@ -9,6 +14,8 @@ type ChatActions = {
   archive: (ids: readonly string[]) => Promise<void>
   /** Puts them away as done. A new message brings one back. */
   settle: (ids: readonly string[]) => Promise<void>
+  /** Puts one away until the plan limit that stopped it resets. */
+  snooze: (id: string) => Promise<void>
   remove: (id: string) => Promise<void>
 }
 
@@ -35,6 +42,10 @@ export function useChatActions(): ChatActions {
     settle: async (ids) => {
       await leave(ids)
       settleChats(ids)
+    },
+    snooze: async (id) => {
+      await leave([id])
+      snoozeChat(id)
     },
     remove: async (id) => {
       await leave(withDelegates(useChatStore.getState(), [id]))
