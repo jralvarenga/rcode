@@ -1,9 +1,11 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useEffect, useState } from "react"
 
+import { StackPopover } from "@/components/pull-requests/stack-popover"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { formatWait, isLimited } from "@/lib/chat/limits"
+import { usePullRequestStack } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { hasConflicts } from "@/lib/pull-requests/conflicts"
 import { formatRelativeTime } from "@/lib/utils"
 import type { ListedChat } from "@/models/chat"
@@ -20,6 +22,11 @@ interface Props {
  */
 export function ChatStatus({ chat, isActive }: Props) {
   const { main: pullRequest, isLoading } = useChatPullRequests(chat)
+  const stack = usePullRequestStack(
+    pullRequest?.state === "open" || pullRequest?.state === "draft"
+      ? pullRequest.url
+      : undefined
+  )
   const isReduced = useReducedMotion()
   const [now, setNow] = useState(() => new Date())
 
@@ -70,6 +77,12 @@ export function ChatStatus({ chat, isActive }: Props) {
             </time>
           )}
           {chat.isUnread && kind !== "limit" && <UnreadDot />}
+          {stack && pullRequest && (
+            <span data-slot="chat-pr-stack">
+              <StackPopover compact stack={stack} url={pullRequest.url} />
+            </span>
+          )}
+          {chat.isUnread && <UnreadDot />}
           {kind === "draft" && (
             <span className="text-xs text-sidebar-foreground/65">Draft</span>
           )}

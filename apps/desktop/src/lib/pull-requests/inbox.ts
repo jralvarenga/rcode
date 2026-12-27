@@ -129,54 +129,75 @@ export function sortRows(
 }
 
 export interface StackPlace {
-  /** 1 is the one based on a branch without a pull request. */
+  /** The numbered place in the list, with parents before their dependents. */
   position: number
   total: number
+  members: readonly PullRequestSummary[]
 }
 
-/**
- * Where each open pull request is in its stack, by link: one is on top of the
- * one whose branch is its base. Those that stand alone aren't in it. Only
- * what was read counts, so someone else's part of a stack can be missing.
- */
+/** Groups open and draft PRs that target one another in the same repository. */
 export function stackPlaces(sections: InboxSection[]): Map<string, StackPlace> {
-  const open = sections
-    .flatMap(({ rows }) => rows)
-    .filter(({ state }) => state === "open" || state === "draft")
-  const branch = (repository: string, name: string) => `${repository}\n${name}`
-  const byHead = new Map(
-    open
-      .filter(({ isFork }) => !isFork)
-      .map((pr) => [branch(pr.repository, pr.headRef), pr])
-  )
-  const parentOf = (pr: PullRequestSummary) =>
-    byHead.get(branch(pr.repository, pr.baseRef))
-
-  /** From one down to the first of its stack. Two can't be on each other. */
-  const chainOf = (pr: PullRequestSummary) => {
-    const chain = [pr]
-    let parent = parentOf(pr)
-    while (parent && !chain.includes(parent)) {
-      chain.push(parent)
-      parent = parentOf(parent)
-    }
-    return chain
-  }
-
-  const totals = new Map<string, number>()
-  const chains = open.map(chainOf)
-  for (const chain of chains) {
-    for (const { url } of chain) {
-      totals.set(url, Math.max(totals.get(url) ?? 0, chain.length))
+  const open = new Map<string, PullRequestSummary>()
+  for (const { rows } of sections) {
+    for (const pr of rows) {
+      if (pr.state === "open" || pr.state === "draft") {
+        open.set(pr.url.toLowerCase(), pr)
+      }
     }
   }
-  return new Map(
-    chains.flatMap((chain) => {
-      const url = chain[0]?.url
-      const total = url ? totals.get(url) : undefined
-      return url && total && total > 1
-        ? [[url, { position: chain.length, total }] as const]
-        : []
+
+  const branch = (repository: string, name: string) =>
+    `${repository.toLowerCase()}\n${name}`
+  const byHead = new Map<string, PullRequestSummary | null>()
+  for (const pr of open.values()) {
+    if (pr.isFork) continue
+    const head = branch(pr.repository, pr.headRef)
+    // Two PRs can use the same head with different bases.
+    byHead.set(head, byHead.has(head) ? null : pr)
+  }
+
+  const roots: PullRequestSummary[] = []
+  const children = new Map<PullRequestSummary, PullRequestSummary[]>()
+  for (const pr of open.values()) {
+    const parent = byHead.get(branch(pr.repository, pr.baseRef))
+    if (!parent || parent === pr) {
+      roots.push(pr)
+      continue
+    }
+    const siblings = children.get(parent) ?? []
+    siblings.push(pr)
+    children.set(parent, siblings)
+  }
+
+  const places = new Map<string, StackPlace>()
+  for (const root of roots) {
+    if (!children.has(root)) continue
+    // Walking from the root also leaves out cycles, which have no base.
+    const members = [root]
+    for (const parent of members) {
+      const dependents = children.get(parent) ?? []
+      members.push(...dependents.sort((a, b) => a.number - b.number))
+    }
+    members.forEach((pr, index) => {
+      places.set(pr.url.toLowerCase(), {
+        position: index + 1,
+        total: members.length,
+        members,
+      })
     })
-  )
+  }
+  return places
+}
+
+const stackIndexes = new WeakMap<PullRequestInbox, Map<string, StackPlace>>()
+
+/** Shares one stack index per inbox response across the inbox and chat rows. */
+export function inboxStackPlaces(
+  inbox: PullRequestInbox
+): Map<string, StackPlace> {
+  const cached = stackIndexes.get(inbox)
+  if (cached) return cached
+  const places = stackPlaces(inboxSections(inbox))
+  stackIndexes.set(inbox, places)
+  return places
 }
