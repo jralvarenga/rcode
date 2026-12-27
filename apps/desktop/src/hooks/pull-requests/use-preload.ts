@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { isTauri } from "@tauri-apps/api/core"
+import { useEffect, useRef, useState } from "react"
 
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
 import type { InboxSection } from "@/lib/pull-requests/inbox"
@@ -7,7 +9,6 @@ import {
   preloadPullRequests,
 } from "@/lib/pull-requests/preload"
 import { pullRequestInboxOptions } from "@/lib/pull-requests/queries"
-import { queryClient } from "@/lib/query-client"
 import type { PullRequestSummary } from "@/models/pull-request"
 
 /** How many of the open ones are read before anyone points at them. */
@@ -58,15 +59,17 @@ export function usePreloadOnPoint(pr: PullRequestSummary) {
   }
 }
 
-/** Reads the list shortly after launch, so the page opens with it. */
+/** Keeps one inbox refresh running for sidebar stacks after startup. */
 export function usePreloadInbox(): void {
-  const key = useGithubAccountKey()
+  const account = useGithubAccountKey()
+  const [ready, setReady] = useState(false)
   useEffect(() => {
-    if (!key) return
-    const timer = window.setTimeout(
-      () => void queryClient.prefetchQuery(pullRequestInboxOptions(key)),
-      LAUNCH_MS
-    )
+    const timer = window.setTimeout(() => setReady(true), LAUNCH_MS)
     return () => window.clearTimeout(timer)
-  }, [key])
+  }, [])
+  useQuery({
+    ...pullRequestInboxOptions(account),
+    enabled: ready && isTauri() && Boolean(account),
+    notifyOnChangeProps: [],
+  })
 }

@@ -1,7 +1,9 @@
+import { Button } from "@repo/ui/components/button"
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { cn } from "@repo/ui/lib/utils"
 
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
+import type { StackPlace } from "@/lib/pull-requests/inbox"
 import { formatRelativeTime } from "@/lib/utils"
 import type {
   PullRequestDetail,
@@ -12,6 +14,7 @@ interface Props {
   pr: PullRequestPreview
   /** What it sits on, once it's read. */
   detail: PullRequestDetail | undefined
+  stack: StackPlace | undefined
   /** Opens another pull request of the stack here. */
   onOpen: (url: string) => void
 }
@@ -23,61 +26,18 @@ const stateWords: Record<PullRequestPreview["state"], string> = {
   closed: "Closed",
 }
 
-/** How many pull requests the stack shows, for its title. */
-export function stackSize(pr: PullRequestDetail): number {
-  return pr.stackedOn ? 2 : 1
-}
-
-/**
- * Where it sits: this pull request on top, the one it's based on below it
- * when it's stacked, then the branch everything lands in.
- */
-export function PullRequestStack({ pr, detail, onOpen }: Props) {
-  const trunk = detail?.trunk ?? pr.baseRef
+/** Shows the stack base first and marks the pull request being viewed. */
+export function PullRequestStack({ pr, detail, stack, onOpen }: Props) {
+  const trunk = detail ? (detail.trunk ?? pr.baseRef) : undefined
   const stackedOn = detail?.stackedOn
-  // A base that's neither trunk nor another pull request's branch.
-  const looseBase = !stackedOn && pr.baseRef !== trunk ? pr.baseRef : undefined
+  const members = stack?.members ?? (stackedOn ? [stackedOn, pr] : [pr])
+  const base = stack?.members[0]?.baseRef ?? pr.baseRef
+  const looseBase = trunk && base !== trunk && (stack || !stackedOn)
 
   return (
-    <ol className="relative flex flex-col">
-      {/* The stack's spine, through every dot. */}
-      <span
-        aria-hidden="true"
-        className="absolute top-5 bottom-5 left-[17px] w-0.5 rounded-full bg-primary/50"
-      />
-      <Item isCurrent>
-        <PersonAvatar person={pr.author} />
-        <span className="min-w-0 flex-1 truncate">
-          <span className="text-muted-foreground">#{pr.number}</span> {pr.title}
-        </span>
-        <StatePill state={pr.state} />
-        <span className="w-8 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
-          {formatRelativeTime(pr.createdAt, new Date())}
-        </span>
-      </Item>
-      {stackedOn ? (
-        <Item>
-          <button
-            className="-my-1 flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-            onClick={() => onOpen(stackedOn.url)}
-            type="button"
-          >
-            <span className="min-w-0 flex-1 truncate">
-              <span className="text-muted-foreground">#{stackedOn.number}</span>{" "}
-              {stackedOn.title}
-            </span>
-          </button>
-          <StatePill state={stackedOn.state} />
-          <span className="w-8 shrink-0" />
-        </Item>
-      ) : null}
-      {looseBase ? (
-        <Item>
-          <span className="font-mono text-sm">{looseBase}</span>
-        </Item>
-      ) : null}
+    <ol className="relative flex flex-col before:absolute before:inset-y-5 before:left-[17px] before:w-0.5 before:rounded-full before:bg-primary/50">
       <Item>
-        {detail ? (
+        {trunk ? (
           <span className="font-mono text-sm">
             {trunk}
             <span className="font-sans text-muted-foreground"> (trunk)</span>
@@ -86,6 +46,43 @@ export function PullRequestStack({ pr, detail, onOpen }: Props) {
           <Skeleton className="h-4 w-28" />
         )}
       </Item>
+      {looseBase ? (
+        <Item>
+          <span className="font-mono text-sm">{base}</span>
+        </Item>
+      ) : null}
+      {members.map((member) => {
+        const isCurrent = member.url.toLowerCase() === pr.url.toLowerCase()
+        const entry = isCurrent ? pr : member
+        const title = (
+          <span className="min-w-0 flex-1 truncate" title={entry.title}>
+            <span className="text-muted-foreground">#{entry.number}</span>{" "}
+            {entry.title}
+          </span>
+        )
+        return (
+          <Item isCurrent={isCurrent} key={entry.url}>
+            {isCurrent ? (
+              <>
+                <PersonAvatar person={pr.author} />
+                {title}
+              </>
+            ) : (
+              <Button
+                className="-my-1 h-auto min-w-0 flex-1 justify-start px-0 py-1 text-left font-normal hover:bg-transparent hover:underline dark:hover:bg-transparent"
+                onClick={() => onOpen(entry.url)}
+                variant="ghost"
+              >
+                {title}
+              </Button>
+            )}
+            <StatePill state={entry.state} />
+            <span className="w-8 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
+              {isCurrent && formatRelativeTime(pr.createdAt, new Date())}
+            </span>
+          </Item>
+        )
+      })}
     </ol>
   )
 }
