@@ -48,6 +48,8 @@ export function StackPopover({ stack, url, compact = false }: Props) {
       <PopoverContent
         align={compact ? "start" : "end"}
         className="w-80 gap-2 p-2"
+        // A right-click here would open the menu of the chat row it's in.
+        onContextMenu={(event) => event.stopPropagation()}
         side={compact ? "right" : "bottom"}
         sideOffset={8}
       >
