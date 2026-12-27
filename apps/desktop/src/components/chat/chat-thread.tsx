@@ -8,6 +8,7 @@ import {
 } from "@repo/ui/components/message-scroller"
 import { cn } from "@repo/ui/lib/utils"
 import { Fragment, type RefObject, useCallback, useState } from "react"
+import { BranchMarker } from "@/components/chat/branch-marker"
 import { ChatOutline } from "@/components/chat/chat-outline"
 import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
@@ -24,6 +25,8 @@ interface Props {
   chat: Conversation
   /** The top of the draft in the viewport when it was sent. */
   originRef: RefObject<number | undefined>
+  /** Sends a message again with another text. It must stay the same function. */
+  onEdit: (turnId: string, text: string) => void
 }
 
 /**
@@ -31,7 +34,7 @@ interface Props {
  * below it, so nothing moves while reading. Past the bottom edge the view
  * follows the reply, until the reader scrolls away.
  */
-export function ChatThread({ chat, originRef }: Props) {
+export function ChatThread({ chat, originRef, onEdit }: Props) {
   // The first message is sent just before this mounts.
   const [openedAt] = useState(() => Date.now() - 1000)
   const { id: chatId, turns } = chat
@@ -110,7 +113,12 @@ export function ChatThread({ chat, originRef }: Props) {
                               turn={turn}
                             />
                           ) : (
-                            <UserMessage prompt={turn.prompt} />
+                            <UserMessage
+                              isBusy={isBusy}
+                              onEdit={onEdit}
+                              prompt={turn.prompt}
+                              sentAt={turn.startedAt}
+                            />
                           )}
                         </MessageScrollerItem>
                       )}
@@ -132,6 +140,14 @@ export function ChatThread({ chat, originRef }: Props) {
                           turn={turn}
                         />
                       </MessageScrollerItem>
+                      {chat.branchedFrom?.turnId === turn.id && (
+                        <MessageScrollerItem
+                          className={row}
+                          messageId={`${turn.id}-branch`}
+                        >
+                          <BranchMarker origin={chat.branchedFrom} />
+                        </MessageScrollerItem>
+                      )}
                     </Fragment>
                   )
                 })}

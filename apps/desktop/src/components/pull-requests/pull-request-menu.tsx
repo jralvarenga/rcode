@@ -35,11 +35,12 @@ import {
   ScanSearch,
   Wrench,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 
 import { LinkedChatsDialog } from "@/components/pull-requests/linked-chats-dialog"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { usePullRequestChats } from "@/hooks/pull-requests/use-pull-request-chats"
+import { useCopy } from "@/hooks/use-copy"
 import { openLink } from "@/lib/external"
 import {
   changePullRequest,
@@ -49,8 +50,6 @@ import type {
   PullRequestChange,
   PullRequestDetail,
 } from "@/models/pull-request"
-
-const COPIED_MS = 1500
 
 interface Props {
   pr: PullRequestDetail
@@ -298,22 +297,4 @@ function Described({
       </span>
     </span>
   )
-}
-
-/** Copies a text, and says so for a moment. */
-function useCopy(): [boolean, (text: string) => void] {
-  const [isCopied, setCopied] = useState(false)
-  const timer = useRef(0)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  const [copy] = useState(() => (text: string) => {
-    navigator.clipboard.writeText(text).then(
-      () => {
-        setCopied(true)
-        window.clearTimeout(timer.current)
-        timer.current = window.setTimeout(() => setCopied(false), COPIED_MS)
-      },
-      () => undefined
-    )
-  })
-  return [isCopied, copy]
 }

@@ -45,6 +45,8 @@ const stubs = {
     invoke: async (command: string, args: Record<string, unknown>) => {
       calls.push({ command, args })
       if (command === "send_turn") return sending
+      if (command === "read_attachment") return new ArrayBuffer(1)
+      if (command === "save_attachment") return "copy.txt"
       if (command === "context_for_folder") return contextMap ?? null
       if (command === "project_description") return described
       if (command === "list_worktrees") return isRepository ? [] : null
@@ -82,6 +84,7 @@ const {
   editQueued,
   endSession,
   finishQueued,
+  resendEdited,
   restore,
   resumeLimited,
   resumeWork,
@@ -93,6 +96,7 @@ const {
   newAgentNote,
   videoNote,
 } = await import("@/lib/chat/store")
+const { branchOff } = await import("@/lib/chat/branch-off")
 const { countWork } = await import("@/lib/background/work")
 const { finalAnswer } = await import("@/lib/chat/delegates")
 const { changeDraft } = await import("@/lib/chat/drafts")
@@ -987,4 +991,80 @@ test("what a watch sends waits for the limit, and keeps the plan to resume", asy
   expect(getChat()?.queue.map(({ id }) => id)).toEqual(["checks passed"])
   expect(getChat()?.limit?.resumes).toBe(true)
   expect(sent()).toHaveLength(1)
+})
+
+const file = {
+  id: "file",
+  name: "a.txt",
+  size: 1,
+  type: "text/plain",
+  kind: "text" as const,
+  saved: "a.txt",
+}
+
+test("an edited message takes the place of itself and what came after", async () => {
+  const kept = { ...file, chatId: chat }
+  const dropped = { ...kept, id: "later", saved: "later.txt" }
+  sendPrompt(chat, "/w", { ...prompt("one"), attachments: [kept] })
+  await settle()
+  await report({ type: "turnStarted" }, end("completed"))
+  sendPrompt(chat, "/w", { ...prompt("two"), attachments: [dropped] })
+  await settle()
+
+  // Not while the agent works.
+  resendEdited(chat, "one", "uno", { model: claude, access: "ask" })
+  expect(getChat()?.turns).toHaveLength(2)
+  await report({ type: "turnStarted" }, end("completed"))
+
+  resendEdited(chat, "one", "uno", { model: codex, access: "edits" })
+  await settle()
+  expect(getChat()?.turns).toHaveLength(1)
+  expect(getChat()?.turns[0]?.prompt).toMatchObject({
+    text: "uno",
+    attachments: [kept],
+    model: codex,
+    access: "edits",
+  })
+  expect(called("delete_attachment")).toMatchObject([{ name: "later.txt" }])
+  // A new session, which never read what was dropped.
+  expect(called("open_session").at(-1)?.resume ?? null).toBeNull()
+  expect(sent().at(-1)).toContain("uno")
+  expect(sent().at(-1)).not.toContain("earlier_conversation")
+})
+
+test("branching off copies a chat up to a reply and leaves it alone", async () => {
+  sendPrompt(chat, "/w", {
+    ...prompt("one"),
+    attachments: [{ ...file, chatId: chat }],
+  })
+  await settle()
+  await report({ type: "turnStarted" }, end("completed"))
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  expect(await branchOff(chat, "two")).toBeUndefined()
+
+  const before = getChat()
+  const id = (await branchOff(chat, "one")) ?? ""
+  expect(getChat()).toBe(before)
+  const branched = useChatStore.getState().chats[id]
+  expect(branched).toMatchObject({
+    title: "Branch: one",
+    folder: "/w",
+    branchedFrom: { chatId: chat, title: "one" },
+    turns: [{ status: "completed", record: { skip: true } }],
+  })
+  const turn = branched?.turns[0]
+  expect(turn?.id).not.toBe("one")
+  expect(branched?.branchedFrom?.turnId).toBe(turn?.id)
+  expect(turn?.prompt?.attachments).toMatchObject([
+    { chatId: id, saved: "copy.txt" },
+  ])
+  expect(branched?.thread).toBeUndefined()
+
+  sendPrompt(id, "/w", prompt("three"))
+  await settle()
+  expect(sent().at(-1)).toContain("earlier_conversation")
+  expect(sent().at(-1)).toContain("User: one")
+  expect(sent().at(-1)).not.toContain("User: two")
+  endSession(id)
 })

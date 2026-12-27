@@ -2,7 +2,13 @@ import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
 import { useNavigate } from "@tanstack/react-router"
 import { Play } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 
 import { AccessPicker } from "@/components/chat/access-picker"
 import { ChatContext } from "@/components/chat/chat-context"
@@ -39,6 +45,7 @@ import { resolveEffort } from "@/lib/chat/options"
 import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
 import {
+  resendEdited,
   resumeLimited,
   resumeWork,
   sendPrompt,
@@ -116,7 +123,12 @@ export function ChatPage({ chatId }: Props) {
   // and again when New chat is asked for while it's already open.
   useEffect(() => {
     const focus = () => inputRef.current?.focus({ preventScroll: true })
-    if (!useChatStore.getState().chats[chatId]) focus()
+    const { [chatId]: opened } = useChatStore.getState().chats
+    // So is one just branched off, until something is asked in it.
+    const branchedAt = opened?.branchedFrom?.turnId
+    if (!opened || (branchedAt && branchedAt === opened.turns.at(-1)?.id)) {
+      focus()
+    }
     return onFocusComposer(() => {
       if (!useChatStore.getState().chats[chatId]) focus()
     })
@@ -224,6 +236,22 @@ export function ChatPage({ chatId }: Props) {
     }
   }
 
+  /** Sends a message again with another text and the composer's choices. */
+  function edit(turnId: string, next: string): void {
+    if (!model) {
+      showError("Connect a provider in Settings to choose a model.")
+      return
+    }
+    resendEdited(chatId, turnId, next, { model, effort, access })
+    inputRef.current?.focus({ preventScroll: true })
+  }
+  const editRef = useRef(edit)
+  editRef.current = edit
+  const handleEdit = useCallback(
+    (turnId: string, next: string) => editRef.current(turnId, next),
+    []
+  )
+
   /** Sends a continuation while leaving the draft in the composer. */
   function resume(): void {
     if (!model) return
@@ -327,7 +355,7 @@ export function ChatPage({ chatId }: Props) {
     >
       {chat ? (
         <TasksProvider tasks={tasks}>
-          <ChatThread chat={chat} originRef={originRef} />
+          <ChatThread chat={chat} onEdit={handleEdit} originRef={originRef} />
         </TasksProvider>
       ) : (
         <div className="min-h-4 flex-[2]" />

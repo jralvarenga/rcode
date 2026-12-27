@@ -287,7 +287,17 @@ export type AgentThread = {
   watchInstructions?: boolean
 }
 
+/** The chat another one was branched off from. */
+export type BranchOrigin = {
+  chatId: string
+  /** What it was called then. */
+  title: string
+  /** The last turn that was copied. What follows is the new chat's own. */
+  turnId: string
+}
+
 export type Conversation = ChatSummary & {
+  branchedFrom?: BranchOrigin
   turns: ChatTurn[]
   /** Follow-ups written while the agent works, in order. */
   queue: Prompt[]

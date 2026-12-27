@@ -237,6 +237,22 @@ test("a chat comes back whole and its agent goes on with it", async () => {
   expect(sent.at(-1)).toBe("More")
 })
 
+test("a chat remembers which one it was branched off from", async () => {
+  let app = await launch()
+  app.sendPrompt("a", "/work/app", prompt("Fix it"))
+  await wait()
+  await report(end)
+  const branchedFrom = { chatId: "b", title: "First", turnId: "Fix it" }
+  const chat = getChat(app)
+  if (!chat) throw new Error("The chat isn't open")
+  app.useChatStore.setState({ chats: { a: { ...chat, branchedFrom } } })
+  await wait()
+
+  app = await launch()
+  await app.openChat("a")
+  expect(getChat(app)?.branchedFrom).toEqual(branchedFrom)
+})
+
 test("summarizes a finished turn in a separate session and saves its record", async () => {
   const app = await launch()
   summariesEnabled = true

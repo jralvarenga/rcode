@@ -4,6 +4,7 @@ import { diffSchema, planStepSchema, toolSchema } from "@/models/agents/session"
 import { changeRecordSchema } from "@/models/change-record"
 import type {
   AgentThread,
+  BranchOrigin,
   ChatAttachment,
   ChatModel,
   ChatTurn,
@@ -204,6 +205,10 @@ export const chatDataSchema = z.object({
   newWorktree: z.object(newWorktree).optional() satisfies z.ZodType<
     NewWorktree | undefined
   >,
+  branchedFrom: z
+    .object({ chatId: z.string(), title: z.string(), turnId: z.string() })
+    .optional()
+    .catch(undefined) satisfies z.ZodType<BranchOrigin | undefined>,
   context: z
     .object({
       usedTokens: z.number(),
