@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 
-import { countWork, findNotices, listBusy } from "@/lib/background/work"
+import {
+  countWork,
+  findNotices,
+  listBusy,
+  pendingNotices,
+} from "@/lib/background/work"
 import type { ChatTurn, Conversation } from "@/models/chat"
 
 type Status = ChatTurn["status"]
@@ -78,17 +83,44 @@ test("an agent isn't finished while its subagents work", () => {
   expect(bodies(busy, done)).toEqual(["The agent finished."])
 })
 
-test("says once that an agent waits for the person", () => {
-  const asks = chat("a", "running", { requests: [request("r")] })
-  expect(bodies(chat("a", "running"), asks)).toEqual([
-    "The agent needs your approval to go on.",
-  ])
-  const wrote = chat("a", "running", { requests: [request("r")] })
-  expect(bodies(asks, wrote)).toEqual([])
-  const asksMore = chat("a", "running", {
+test("reports outstanding requests for both chats and delegated tasks", () => {
+  const waiting = chat("a", "running", {
     requests: [request("r"), request("q", "question")],
   })
-  expect(bodies(asks, asksMore)).toEqual(["The agent has a question for you."])
+  const task = chat("t", "running", {
+    delegation: { parentId: "a" } as Conversation["delegation"],
+    requests: [request("r")],
+  })
+  expect(pendingNotices(chats(waiting, task))).toEqual([
+    {
+      chatId: "a",
+      requestId: "r",
+      title: "Chat a",
+      body: "The agent needs your approval to go on.",
+    },
+    {
+      chatId: "a",
+      requestId: "q",
+      title: "Chat a",
+      body: "The agent has a question for you.",
+    },
+    {
+      chatId: "t",
+      requestId: "r",
+      title: "Chat t",
+      body: "The agent needs your approval to go on.",
+    },
+  ])
+  expect(pendingNotices(chats(chat("a", "running")))).toEqual([])
+})
+
+test("reports a repeated request once per chat", () => {
+  const alpha = chat("a", "running", { requests: [request("r"), request("r")] })
+  const beta = chat("b", "running", { requests: [request("r")] })
+
+  expect(
+    pendingNotices(chats(alpha, beta)).map(({ chatId }) => chatId)
+  ).toEqual(["a", "b"])
 })
 
 test("a chat read from disk or changed after its reply says nothing", () => {

@@ -9,6 +9,7 @@ export type AgentWork = { working: number; waiting: number }
 
 /** Something to tell a person who closed the window. */
 export type Notice = { chatId: string; title: string; body: string }
+type PendingNotice = Notice & { requestId: string }
 
 type Activity = "working" | "waiting" | undefined
 
@@ -44,28 +45,38 @@ export function countWork(chats: Chats): AgentWork {
   return { working: busy.length - waiting, waiting }
 }
 
-/** What happened between two looks that a person who is away should know. */
+/** Conversations that still need an answer when the window is closed. */
+export function pendingNotices(chats: Chats): PendingNotice[] {
+  const notices: PendingNotice[] = []
+  for (const { id, title, requests } of Object.values(chats)) {
+    if (requests.length === 0) continue
+    const seen = new Set<string>()
+    for (const request of requests) {
+      if (seen.has(request.id)) continue
+      seen.add(request.id)
+      notices.push({
+        chatId: id,
+        requestId: request.id,
+        title,
+        body:
+          request.type === "question"
+            ? "The agent has a question for you."
+            : "The agent needs your approval to go on.",
+      })
+    }
+  }
+  return notices
+}
+
+/** Work that ended between two looks. */
 export function findNotices(before: Chats, now: Chats): Notice[] {
   if (before === now) return []
   return Object.values(now).flatMap((chat) => {
     const was = before[chat.id]
     if (chat === was) return []
-    const body = findRequest(was, chat) ?? findEnd(was, chat, now)
+    const body = findEnd(was, chat, now)
     return body ? [{ chatId: chat.id, title: chat.title, body }] : []
   })
-}
-
-function findRequest(
-  was: Conversation | undefined,
-  { requests }: Conversation
-): string | undefined {
-  const asked = requests.find(
-    ({ id }) => !was?.requests.some((request) => request.id === id)
-  )
-  if (!asked) return undefined
-  return asked.type === "question"
-    ? "The agent has a question for you."
-    : "The agent needs your approval to go on."
 }
 
 function findEnd(
