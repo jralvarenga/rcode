@@ -6,7 +6,7 @@ use crate::{
         process::{self, Capture},
     },
     workspace_changes::resolve_base,
-    workspaces::{blocking, git, git_error, run_git},
+    workspaces::{blocking, default_branch, git, git_error, run_git},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -568,19 +568,13 @@ fn start_point(
 ) -> Result<String, String> {
     let base = match new.base.as_deref().filter(|base| !base.is_empty()) {
         Some(base) => base.to_owned(),
-        None => {
-            let main = git(
-                folder,
-                &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
-            )?;
-            match main.text().trim().strip_prefix("refs/remotes/origin/") {
-                Some(main) => main.to_owned(),
-                None => git(folder, &["branch", "--show-current"])?
-                    .text()
-                    .trim()
-                    .to_owned(),
-            }
-        }
+        None => match default_branch(folder)? {
+            Some(main) => main,
+            None => git(folder, &["branch", "--show-current"])?
+                .text()
+                .trim()
+                .to_owned(),
+        },
     };
     if base.is_empty() {
         return Ok("HEAD".into());

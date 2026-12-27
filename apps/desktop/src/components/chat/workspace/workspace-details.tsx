@@ -1,37 +1,23 @@
 import { Button } from "@repo/ui/components/button"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
-import {
-  FileDiff,
-  FileText,
-  Folder,
-  GitPullRequest,
-  Laptop,
-  X,
-} from "lucide-react"
+import { FileDiff, FileText, Folder, Laptop, X } from "lucide-react"
 import { z } from "zod"
-import { ContextMeter } from "@/components/chat/context-meter"
-import { ChatStorage } from "@/components/chat/workspace/chat-storage"
+import { ChatPullRequests } from "@/components/chat/workspace/chat-pull-requests"
+import { MoreDetails } from "@/components/chat/workspace/more-details"
 import { OpenIn } from "@/components/chat/workspace/open-in"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
-import {
-  ConflictsBadge,
-  PullRequestIcon,
-} from "@/components/sidebar/pull-request-icon"
+import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatWorktree } from "@/components/worktrees/chat-worktree"
-import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import type { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
 import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
-import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { folderName } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
-import { pullRequestLink } from "@/lib/pull-requests/links"
 import type { ContextUsage } from "@/models/agents/usage"
 import type { Workspace } from "@/models/chat"
 
@@ -47,6 +33,8 @@ interface Props {
   context: ContextUsage | undefined
   pullRequests: ChatPullRequest[]
   changes: ReturnType<typeof useWorkspaceChanges>
+  /** Asks for a pull request to link. Missing until the chat is sent. */
+  onLinkPullRequest?: () => void
   onPlans?: () => void
   onChanges: () => void
   onClose: () => void
@@ -63,6 +51,7 @@ export function WorkspaceDetails({
   context,
   pullRequests,
   changes,
+  onLinkPullRequest,
   onPlans,
   onChanges,
   onClose,
@@ -71,7 +60,6 @@ export function WorkspaceDetails({
   onWorkspaceChange,
 }: Props) {
   const folders = usePreferences((state) => state.folders)
-  const { linkClick } = useTabActions()
   const { data: worktrees } = useWorktrees(folder)
   const project = useProjectStore(({ projects }) =>
     findProject(projects, folder)
@@ -86,7 +74,10 @@ export function WorkspaceDetails({
   return (
     <>
       <div className="flex items-center gap-2 px-2 py-1 text-sm text-muted-foreground">
-        <Laptop aria-hidden="true" className="size-4 shrink-0" />
+        <Laptop
+          aria-hidden="true"
+          className="size-4 shrink-0 text-nav-terminals"
+        />
         <span className="flex-1 truncate">
           {machine.data || "This computer"}
         </span>
@@ -114,10 +105,14 @@ export function WorkspaceDetails({
             className="flex items-center gap-2 px-2 py-1.5 text-sm"
             title={folder}
           >
-            <Folder
-              aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground"
-            />
+            {project ? (
+              <ProjectGlyph className="size-4 shrink-0" icon={project.icon} />
+            ) : (
+              <Folder
+                aria-hidden="true"
+                className="size-4 shrink-0 text-nav-projects"
+              />
+            )}
             <span className="truncate">{folderName(folder)}</span>
           </div>
         )
@@ -138,6 +133,7 @@ export function WorkspaceDetails({
         pullRequests.length > 0 ||
         changes.data ||
         changes.error ||
+        onLinkPullRequest ||
         onPlans) && (
         <div className="mt-1 flex flex-col border-t pt-1">
           {folder && (
@@ -147,48 +143,16 @@ export function WorkspaceDetails({
               workspace={workspace}
             />
           )}
-          {pullRequests.map(({ url, found }) => {
-            const address = readPullRequestUrl(url)
-            if (!address) return null
-            return (
-              <Link
-                className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50"
-                key={url}
-                {...pullRequestLink(url)}
-                onClick={(event) => {
-                  linkClick(url)(event)
-                  onClose()
-                }}
-                title={found?.title ?? address.repository}
-              >
-                {found ? (
-                  <PullRequestIcon
-                    mergeable={found.mergeable}
-                    state={found.state}
-                  />
-                ) : (
-                  <GitPullRequest
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground"
-                  />
-                )}
-                <span className="truncate">
-                  #{address.number} {found?.title ?? address.repository}
-                </span>
-                {found && (
-                  <span className="ml-auto flex shrink-0 empty:hidden">
-                    <ConflictsBadge
-                      mergeable={found.mergeable}
-                      state={found.state}
-                    />
-                  </span>
-                )}
-              </Link>
-            )
-          })}
+          <ChatPullRequests
+            chatId={chatId}
+            onLink={onLinkPullRequest}
+            onOpen={onClose}
+            pullRequests={pullRequests}
+            rowClassName={row}
+          />
           {onPlans && (
             <Button className={row} onClick={onPlans} size="sm" variant="ghost">
-              <FileText /> Plans
+              <FileText className="text-nav-docs" /> Plans
             </Button>
           )}
           {(changes.data || changes.error) && (
@@ -198,7 +162,7 @@ export function WorkspaceDetails({
               size="sm"
               variant="ghost"
             >
-              <FileDiff /> Changes
+              <FileDiff className="text-nav-terminals" /> Changes
               {changes.data && (
                 <>
                   <span
@@ -231,10 +195,7 @@ export function WorkspaceDetails({
           Reading changes…
         </p>
       )}
-      <section aria-label="Context" className="mt-2 border-t px-2 py-3">
-        <ContextMeter context={context} showBreakdown />
-      </section>
-      <ChatStorage chatId={chatId} />
+      <MoreDetails chatId={chatId} context={context} />
     </>
   )
 }

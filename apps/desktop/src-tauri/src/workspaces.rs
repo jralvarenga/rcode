@@ -13,7 +13,7 @@ const SWITCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub struct Branches {
     /// `None` when it isn't on a branch.
     current: Option<String>,
-    /// The main one, when its remote says which.
+    /// The default one, which new branches start from.
     main: Option<String>,
     /// The ones with the latest commits first.
     names: Vec<String>,
@@ -26,7 +26,8 @@ pub async fn workspace_branches(folder: String) -> Result<Option<Branches>, Stri
 }
 
 /// Switches branches the way `git switch` does. Git refuses when that would
-/// lose changes, and its reason is returned.
+/// lose changes, and its reason is returned. A new branch starts from the
+/// default one, whatever is checked out.
 #[tauri::command]
 pub async fn switch_branch(folder: String, name: String, create: bool) -> Result<(), String> {
     blocking(move || switch(&folder, &name, create)).await
@@ -138,20 +139,32 @@ fn branches(folder: &str) -> Result<Option<Branches>, String> {
     if let Some(current) = current.as_ref().filter(|name| !names.contains(name)) {
         names.insert(0, current.clone());
     }
+    Ok(Some(Branches {
+        current,
+        main: default_branch(folder)?,
+        names,
+    }))
+}
+
+/// The repository's default branch: the one its remote says, or else a local
+/// `main` or `master`.
+pub(crate) fn default_branch(folder: &str) -> Result<Option<String>, String> {
     let head = git(
         folder,
         &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
     )?;
-    let main = head
-        .text()
-        .trim()
-        .strip_prefix("refs/remotes/origin/")
-        .map(str::to_owned);
-    Ok(Some(Branches {
-        current,
-        main,
-        names,
-    }))
+    if let Some(main) = head.text().trim().strip_prefix("refs/remotes/origin/") {
+        return Ok(Some(main.to_owned()));
+    }
+    Ok(["main", "master"]
+        .into_iter()
+        .find(|name| exists(folder, &format!("refs/heads/{name}")))
+        .map(str::to_owned))
+}
+
+fn exists(folder: &str, reference: &str) -> bool {
+    let args = ["show-ref", "--verify", "--quiet", reference];
+    git(folder, &args).is_ok_and(|found| found.success())
 }
 
 fn branch_at(folder: &str, at: i64) -> Result<Option<String>, String> {
@@ -195,18 +208,34 @@ fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
     if name.is_empty() || name.starts_with('-') {
         return Err("That isn't a valid branch name.".into());
     }
-    let args: &[&str] = if create {
-        &["switch", "-c", name]
-    } else {
-        &["switch", "--no-guess", name]
-    };
-    let parent = if create {
-        let result = git(folder, &["symbolic-ref", "--quiet", "HEAD"])?;
-        result.success().then(|| result.text().trim().to_owned())
+    // A full reference, so a tag with the same name can't take its place.
+    let start = if create {
+        default_branch(folder)?.and_then(|main| {
+            [
+                format!("refs/heads/{main}"),
+                format!("refs/remotes/origin/{main}"),
+            ]
+            .into_iter()
+            .find(|reference| exists(folder, reference))
+        })
     } else {
         None
     };
-    let result = git_for(SWITCH_TIMEOUT, folder, args)?;
+    let mut args = vec!["switch"];
+    if create {
+        args.extend(["--no-track", "-c", name]);
+        args.extend(start.as_deref());
+    } else {
+        args.extend(["--no-guess", name]);
+    }
+    // Without a default branch, it starts from what is checked out.
+    let parent = if create && start.is_none() {
+        let result = git(folder, &["symbolic-ref", "--quiet", "HEAD"])?;
+        result.success().then(|| result.text().trim().to_owned())
+    } else {
+        start.clone()
+    };
+    let result = git_for(SWITCH_TIMEOUT, folder, &args)?;
     if result.success() {
         if let Some(parent) = parent {
             // The checkout succeeded even if the repository config is read-only.
@@ -280,6 +309,18 @@ mod tests {
             branches(folder).unwrap().unwrap().current.as_deref(),
             Some("feat/a")
         );
+        // A new branch starts from the default one, not from what is there.
+        assert!(git(folder, &commit).unwrap().success());
+        switch(folder, "feat/b", true).unwrap();
+        let read = |args: &[&str]| git(folder, args).unwrap().text().trim().to_owned();
+        assert_eq!(
+            read(&["rev-parse", "HEAD"]),
+            read(&["rev-parse", "refs/heads/main"])
+        );
+        assert_eq!(
+            read(&["config", "branch.feat/b.rcode-base"]),
+            "refs/heads/main"
+        );
         // A tag with the same name must not change what the branch is called.
         assert!(git(folder, &["tag", "feat/a"]).unwrap().success());
         switch(folder, "main", false).unwrap();
@@ -294,7 +335,7 @@ mod tests {
                 .names
                 .contains(&"feat/a".into())
         );
-        assert_eq!(branches(folder).unwrap().unwrap().names.len(), 2);
+        assert_eq!(branches(folder).unwrap().unwrap().names.len(), 3);
         assert!(switch(folder, "missing", false).is_err());
         assert!(switch(folder, "--detach", false).is_err());
         std::fs::remove_dir_all(root).unwrap();
