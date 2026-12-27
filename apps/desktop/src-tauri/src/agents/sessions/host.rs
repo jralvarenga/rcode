@@ -343,7 +343,9 @@ impl Host {
             Event::Text { .. }
             | Event::Thinking { .. }
             | Event::SubagentText { .. }
-            | Event::Tool { .. } => {
+            | Event::Tool { .. }
+            // The conversation is fine, and goes on when there is use again.
+            | Event::LimitReached { .. } => {
                 self.resuming = false;
             }
             Event::TurnEnded { outcome, .. } => {

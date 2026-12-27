@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
+import { formatWait, isLimited } from "@/lib/chat/limits"
 import { hasConflicts } from "@/lib/pull-requests/conflicts"
 import { formatRelativeTime } from "@/lib/utils"
 import type { ListedChat } from "@/models/chat"
@@ -14,7 +15,8 @@ interface Props {
 
 /**
  * What came out of a chat: its pull request, and a dot for a reply nobody has
- * seen. Without either it says when it was last used, or that it has a draft.
+ * seen. One stopped by a plan limit counts down to its reset. Without any of
+ * them it says when it was last used, or that it has a draft.
  */
 export function ChatStatus({ chat, isActive }: Props) {
   const { main: pullRequest, isLoading } = useChatPullRequests(chat)
@@ -27,12 +29,15 @@ export function ChatStatus({ chat, isActive }: Props) {
   }, [])
 
   const isDraft = chat.hasDraft && !isActive
+  const resetsAt = isLimited(chat.limit) ? chat.limit.resetsAt : undefined
   const kind =
-    pullRequest || chat.isUnread
-      ? `${pullRequest?.state ?? "none"}-${pullRequest ? hasConflicts(pullRequest) : false}-${chat.isUnread ?? false}`
-      : isDraft
-        ? "draft"
-        : "time"
+    resetsAt && !pullRequest
+      ? "limit"
+      : pullRequest || chat.isUnread
+        ? `${pullRequest?.state ?? "none"}-${pullRequest ? hasConflicts(pullRequest) : false}-${chat.isUnread ?? false}`
+        : isDraft
+          ? "draft"
+          : "time"
 
   return (
     // Both share one cell while they trade places, so neither moves.
@@ -55,7 +60,16 @@ export function ChatStatus({ chat, isActive }: Props) {
               state={pullRequest.state}
             />
           )}
-          {chat.isUnread && <UnreadDot />}
+          {kind === "limit" && resetsAt && (
+            <time
+              className="font-mono text-xs text-warning tabular-nums"
+              dateTime={new Date(resetsAt).toISOString()}
+            >
+              <span className="sr-only">Usage limit resets in </span>
+              {formatWait(resetsAt, now.getTime())}
+            </time>
+          )}
+          {chat.isUnread && kind !== "limit" && <UnreadDot />}
           {kind === "draft" && (
             <span className="text-xs text-sidebar-foreground/65">Draft</span>
           )}

@@ -9,6 +9,7 @@ import { ChatContext } from "@/components/chat/chat-context"
 import { ChatGreeting } from "@/components/chat/chat-greeting"
 import { ChatPullRequests } from "@/components/chat/chat-pull-requests"
 import { ChatThread } from "@/components/chat/chat-thread"
+import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
 import { UsageControl } from "@/components/chat/usage-control"
@@ -17,6 +18,7 @@ import {
   newChatModelChoice,
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
+import { useChatActions } from "@/hooks/chat/use-chat-actions"
 import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
@@ -32,9 +34,15 @@ import {
 } from "@/lib/chat/drafts"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
-import { linkPullRequest } from "@/lib/chat/organize"
+import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
-import { resumeWork, sendPrompt, useChatStore, warmUp } from "@/lib/chat/store"
+import {
+  resumeLimited,
+  resumeWork,
+  sendPrompt,
+  useChatStore,
+  warmUp,
+} from "@/lib/chat/store"
 import {
   clearSuggestion,
   offeredSuggestion,
@@ -86,6 +94,7 @@ export function ChatPage({ chatId }: Props) {
   )
 
   const tasks = useChatTasks(chatId)
+  const { snooze } = useChatActions()
   useMarkRead(chatId)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -201,6 +210,14 @@ export function ChatPage({ chatId }: Props) {
     inputRef.current?.focus({ preventScroll: true })
   }
 
+  /** Goes on after a plan limit, also leaving the draft where it is. */
+  function resumeAfterLimit(): void {
+    if (!model) return
+    preferences.rememberModel(model, effort)
+    resumeLimited(chatId, { model, effort, access })
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
   // The first send moves the composer to the bottom. It is the same element,
   // so it can start from where it was and stay usable on the way.
   useLayoutEffect(() => {
@@ -302,6 +319,14 @@ export function ChatPage({ chatId }: Props) {
       >
         <ChatGreeting hidden={docked} />
         {chat && <ChatTray chat={chat} tasks={tasks} />}
+        {chat?.limit && (
+          <LimitNotice
+            limit={chat.limit}
+            onResume={resumeAfterLimit}
+            onResumeAtReset={(resumes) => changeLimit(chatId, { resumes })}
+            onSnooze={() => void snooze(chatId)}
+          />
+        )}
         {status === "interrupted" && (
           <div className="pb-2">
             <Button

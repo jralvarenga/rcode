@@ -515,6 +515,58 @@ fn claude_reports_a_stop_as_a_stop() {
     assert_eq!(events, ended(Outcome::Interrupted));
 }
 
+#[test]
+fn claude_says_which_limit_was_reached() {
+    let mut claude = claude();
+    let limited = |claude: &mut claude::Claude| {
+        let (_, events) = receive(
+            claude,
+            json!({"type": "result", "is_error": true, "result": "You've hit your 5-hour limit · resets 3:50am"}),
+        );
+        events[0].clone()
+    };
+    let unknown = Event::LimitReached {
+        resets_at: None,
+        window_minutes: None,
+    };
+    assert_eq!(limited(&mut claude), unknown);
+    let event = |status: &str| {
+        json!({"type": "rate_limit_event", "rate_limit_info": {
+            "status": status, "resetsAt": 1_797_933_000, "rateLimitType": "five_hour",
+        }})
+    };
+    receive(&mut claude, event("rejected"));
+    let known = Event::LimitReached {
+        resets_at: Some(1_797_933_000_000),
+        window_minutes: Some(300),
+    };
+    // The CLI doesn't repeat it for the next try.
+    assert_eq!(limited(&mut claude), known);
+    assert_eq!(limited(&mut claude), known);
+    receive(&mut claude, event("allowed"));
+    assert_eq!(limited(&mut claude), unknown);
+    let (_, events) = receive(
+        &mut claude,
+        json!({"type": "result", "is_error": true, "result": "API Error: 529 Overloaded"}),
+    );
+    assert!(matches!(events[0], Event::TurnEnded { .. }));
+}
+
+#[test]
+fn codex_tells_a_usage_limit_from_other_errors() {
+    let fail = |info: &str| {
+        let (_, events) = receive(
+            &mut codex(),
+            json!({"method": "turn/completed", "params": {"threadId": "t", "turn": {
+                "id": "u", "status": "failed", "error": {"message": "No", "codexErrorInfo": info},
+            }}}),
+        );
+        matches!(events[0], Event::LimitReached { .. })
+    };
+    assert!(fail("usageLimitExceeded"));
+    assert!(!fail("rateLimitExceeded"));
+}
+
 fn acp(flavor: Flavor, access: Access) -> acp::Acp {
     let settings = Settings {
         model: Some("m1".into()),

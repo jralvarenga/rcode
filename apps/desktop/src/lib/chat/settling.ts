@@ -28,6 +28,8 @@ export function canSettle(
     chat.isPinned ||
     chat.activity ||
     chat.isWatching ||
+    // Its work was cut short, and goes on after the limit resets.
+    (chat.limit && !chat.limit.isOver) ||
     hasDraft
   )
 }

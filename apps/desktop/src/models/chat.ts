@@ -145,6 +145,20 @@ export type Draft = {
   updatedAt: number
 }
 
+/** The plan limit that stopped a chat's agent, until it goes on. */
+export type ReachedLimit = {
+  /** When there is use again. Missing while nothing says. */
+  resetsAt?: number
+  /** How long its window is, such as five hours. */
+  windowMinutes?: number
+  /** Whether the agent goes on by itself then. */
+  resumes?: boolean
+  /** Whether the chat was put away until then. */
+  isSnoozed?: boolean
+  /** Whether it reset and the agent hasn't gone on. */
+  isOver?: boolean
+}
+
 /** A pull request linked to a chat, by its agent or by the person. */
 export type PullRequestLink = {
   url: string
@@ -173,6 +187,8 @@ export type Chat = {
   activity?: "running" | "waiting" | "watching"
   /** Whether a watch will wake its agent. */
   isWatching?: boolean
+  /** The plan limit that stopped its agent. */
+  limit?: ReachedLimit
 }
 
 /** What the list needs to know about a chat. */
@@ -187,6 +203,7 @@ export type ChatSummary = Pick<
   | "branch"
   | "pullRequests"
   | "isWatching"
+  | "limit"
 > & {
   /** Its place in a project. Missing for a chat without one. */
   folder: string | undefined

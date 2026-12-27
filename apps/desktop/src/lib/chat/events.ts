@@ -35,6 +35,7 @@ function applyEvent(
       if (!last || last.status === "running") return chat
       return {
         ...chat,
+        limit: undefined,
         turns: [...chat.turns, startTurn(last.model, now)],
       }
     }
@@ -156,6 +157,17 @@ function applyEvent(
       if (turn?.status !== "running") return chat
       const changed = { ...turn, changes: event.diffs }
       return { ...chat, turns: [...chat.turns.slice(0, -1), changed] }
+    }
+    case "limitReached": {
+      const { resetsAt, windowMinutes } = event
+      return {
+        ...chat,
+        limit: {
+          // One that passed says nothing about when to try again.
+          resetsAt: resetsAt && resetsAt > now ? resetsAt : undefined,
+          windowMinutes: windowMinutes ?? undefined,
+        },
+      }
     }
     case "closed":
       return loseAgent(chat, now)

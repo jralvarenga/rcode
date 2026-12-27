@@ -14,6 +14,7 @@ import { copyAttachment, discardAttachment } from "@/lib/chat/attachments"
 import { listEdits } from "@/lib/chat/changes"
 import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
+import { isLimited } from "@/lib/chat/limits"
 import {
   findOpenedPullRequest,
   isMainBranch,
@@ -406,6 +407,11 @@ export function sendPrompt(
   // A chat being worked in is kept, like an edited file in VS Code.
   keepTab(chatId)
   const chat = getChat(chatId)
+  // It would only hit the limit again, and call off what was planned for it.
+  if (chat && isLimited(chat.limit) && (prompt.watch || prompt.sentBy)) {
+    update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
+    return
+  }
   if (isRunning(chat)) {
     update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
     if (followUp === "steer") {
@@ -458,6 +464,35 @@ export function startChat({
   return chatId
 }
 
+const RESUME_TEXT = "Resume work from where you left off."
+
+/**
+ * Goes on with a chat that a plan limit stopped, with the choices of its last
+ * message unless there are others. A message the agent never got to work on is
+ * sent again instead.
+ */
+export function resumeLimited(chatId: string, choice?: SessionChoice): void {
+  const chat = getChat(chatId)
+  const turn = chat?.turns.at(-1)
+  if (!chat?.limit || turn?.status !== "failed") return
+  if (turn.prompt && !turn.parts.length) {
+    retry(chatId, choice)
+    return
+  }
+  const last = chat.turns.findLast(({ prompt }) => prompt)?.prompt
+  const chosen = choice ?? last
+  if (!chosen) return
+  const { model, effort, access } = chosen
+  sendPrompt(chatId, chat.folder, {
+    model,
+    effort,
+    access,
+    id: crypto.randomUUID(),
+    text: RESUME_TEXT,
+    attachments: [],
+  })
+}
+
 /** Continues a stopped turn with the choices currently in the composer. */
 export function resumeWork(chatId: string, choice: SessionChoice): void {
   const chat = getChat(chatId)
@@ -466,7 +501,7 @@ export function resumeWork(chatId: string, choice: SessionChoice): void {
   sendPrompt(chatId, chat.folder, {
     ...choice,
     id: crypto.randomUUID(),
-    text: "Resume work from where you left off.",
+    text: RESUME_TEXT,
     attachments: [],
   })
 }
@@ -509,6 +544,7 @@ function start(chatId: string, prompt: Prompt): void {
     archivedAt: undefined,
     settledAt: undefined,
     unsettledAt: undefined,
+    limit: undefined,
     askedAt: prompt.watch || prompt.sentBy ? chat.askedAt : new Date(now),
     // Going on with a task that was called off takes that back.
     delegation: chat.delegation && { ...chat.delegation, isCanceled: false },
@@ -821,12 +857,12 @@ export function removeQueued(chatId: string, promptId: string): void {
 }
 
 /** Sends the last message again, in place of the try that failed. */
-export function retry(chatId: string): void {
+export function retry(chatId: string, choice?: SessionChoice): void {
   const chat = getChat(chatId)
   const last = chat?.turns.at(-1)
   if (!last?.prompt || last.status === "running") return
   for (const { id } of chat?.queue ?? []) steering.delete(id)
-  const prompt = { ...last.prompt, id: crypto.randomUUID() }
+  const prompt = { ...last.prompt, ...choice, id: crypto.randomUUID() }
   update(chatId, (chat) => ({ ...chat, turns: chat.turns.slice(0, -1) }))
   start(chatId, prompt)
 }
@@ -965,6 +1001,7 @@ export function restore(chatId: string, turnId: string): void {
       ...chat,
       turns: chat.turns.slice(0, index),
       context: undefined,
+      limit: undefined,
       thread: undefined,
       updatedAt: new Date(),
     }

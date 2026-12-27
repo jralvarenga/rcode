@@ -54,7 +54,9 @@ afterAll(async () => {
     else Reflect.deleteProperty(globalThis, name)
   }
 })
-const { putAwayChats, settleChats } = await import("@/lib/chat/organize")
+const { putAwayChats, settleChats, snoozeChat } = await import(
+  "@/lib/chat/organize"
+)
 const { useChatStore } = await import("@/lib/chat/store")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { cleanWorktrees } = await import("@/lib/worktrees/cleanup")
@@ -129,6 +131,22 @@ test("a chat without a branch keeps the one to come back on", async () => {
   settleChats(["a"])
   await wait()
   expect(useChatStore.getState().saved.a?.branch).toBe("rcode/a")
+})
+
+test("a chat put away until its plan limit resets keeps its worktree", async () => {
+  const resetsAt = Date.now() + 60_000
+  list(chat("a", { limit: { resetsAt } }))
+  snoozeChat("a")
+  await wait()
+  expect(useChatStore.getState().saved.a?.settledAt).toBeDefined()
+  await cleanWorktrees()
+  expect(called("clean_worktree")).toEqual([])
+
+  // Settled by hand instead, nothing goes on there.
+  list(chat("a", { limit: { resetsAt } }))
+  settleChats(["a"])
+  await wait()
+  expect(called("clean_worktree")).toHaveLength(1)
 })
 
 test("a worktree something else needs is kept", async () => {

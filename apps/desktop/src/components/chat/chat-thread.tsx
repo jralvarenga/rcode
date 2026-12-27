@@ -124,6 +124,7 @@ export function ChatThread({ chat, originRef }: Props) {
                           preparing={isLast ? chat.preparing : undefined}
                           isBusy={isBusy}
                           isLast={isLast}
+                          isLimited={isLast && chat.limit !== undefined}
                           onRetry={handleRetry}
                           onUndo={handleUndo}
                           showsModel={index === 0}

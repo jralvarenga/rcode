@@ -14,10 +14,12 @@ interface Props {
   turn: ChatTurn
   /** Only the last message can be sent again. */
   onRetry: (() => void) | undefined
+  /** Whether a plan limit ended it, and the chat still waits for it. */
+  isLimited: boolean
 }
 
 /** Says that a reply ended early, and what to do about it. */
-export function TurnOutcome({ turn, onRetry }: Props) {
+export function TurnOutcome({ turn, onRetry, isLimited }: Props) {
   const settings = useSettings()
   if (turn.status === "interrupted") {
     return (
@@ -27,12 +29,12 @@ export function TurnOutcome({ turn, onRetry }: Props) {
     )
   }
   if (turn.status !== "failed") return null
-  const isSetup = setupPattern.test(turn.error ?? "")
+  const isSetup = !isLimited && setupPattern.test(turn.error ?? "")
 
   return (
     <PieceIn className="flex flex-col items-start gap-2 text-sm">
       <p className="flex items-center gap-1.5 text-muted-foreground">
-        Didn’t finish
+        {isLimited ? "Paused at the usage limit" : "Didn’t finish"}
         <ErrorDetails
           message={turn.error ?? "The agent stopped before it finished."}
           title="The reply didn’t finish"
