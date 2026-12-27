@@ -105,6 +105,12 @@ export const sessionEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("notice"), message: z.string() }),
   z.object({ type: z.literal("changes"), diffs: z.array(diffSchema) }),
+  /** The plan has no use left, which is why the turn is about to fail. */
+  z.object({
+    type: z.literal("limitReached"),
+    resetsAt: z.number().nullable(),
+    windowMinutes: z.number().nullable(),
+  }),
   z.object({
     type: z.literal("turnEnded"),
     outcome: z.enum(["completed", "interrupted", "failed"]),

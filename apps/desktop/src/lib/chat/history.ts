@@ -19,6 +19,7 @@ import {
   draftSchema,
   historySchema,
   pullRequestLinksSchema,
+  reachedLimitSchema,
   savedChatSchema,
   turnSchema,
 } from "@/models/history"
@@ -115,6 +116,10 @@ function readSummary(
       .optional()
       .catch(undefined)
       .parse(chat.delegation ? parseRow(chat.delegation) : undefined),
+    limit: reachedLimitSchema
+      .optional()
+      .catch(undefined)
+      .parse(chat.limit ? parseRow(chat.limit) : undefined),
   }
 }
 
@@ -143,6 +148,7 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
     unsettledAt: chat.unsettledAt?.getTime() ?? null,
     askedAt: chat.askedAt?.getTime() ?? null,
     delegation: chat.delegation ? JSON.stringify(chat.delegation) : null,
+    limit: chat.limit ? JSON.stringify(chat.limit) : null,
   }
 }
 

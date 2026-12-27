@@ -23,6 +23,13 @@ pub fn suggestion(text: &str) -> Option<String> {
     is_offered.then(|| text.to_owned())
 }
 
+/// Whether an error says the plan's use ran out, for CLIs that only say it in
+/// words. A rate limit alone isn't one: it passes within a minute.
+pub fn is_usage_limit(message: &str) -> bool {
+    let message = message.to_lowercase();
+    message.contains("usage limit") || message.contains("hit your limit")
+}
+
 /// A field's text, unless it is missing or empty.
 pub fn string(value: &Value, key: &str) -> Option<String> {
     value[key]

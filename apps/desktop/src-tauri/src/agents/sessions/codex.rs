@@ -626,6 +626,15 @@ impl Codex {
                     _ => Outcome::Completed,
                 };
                 let suggest = self.suggest_after_turn;
+                // It names neither the limit nor when it resets.
+                if outcome == Outcome::Failed
+                    && turn["error"]["codexErrorInfo"] == "usageLimitExceeded"
+                {
+                    out.emit(Event::LimitReached {
+                        resets_at: None,
+                        window_minutes: None,
+                    });
+                }
                 self.end(outcome, string(&turn["error"], "message"), out);
                 if suggest
                     && outcome == Outcome::Completed

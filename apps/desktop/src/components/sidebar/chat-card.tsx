@@ -4,6 +4,7 @@ import {
   Clock,
   Folder,
   FolderGit,
+  Gauge,
   MessageCircle,
   PencilLine,
 } from "lucide-react"
@@ -14,6 +15,7 @@ import {
   PullRequestIcon,
 } from "@/components/sidebar/pull-request-icon"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
+import { describeLimit } from "@/lib/chat/limits"
 import { relativePath } from "@/lib/chat/workspaces"
 import { findProject, workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
@@ -82,6 +84,12 @@ export function ChatCard({ chat }: Props) {
             )}
           </div>
         ) : null}
+        {chat.limit && (
+          <p className="flex gap-2 text-warning">
+            <Gauge aria-hidden="true" />
+            {describeLimit(chat.limit)}
+          </p>
+        )}
         {chat.hasDraft && (
           <p className="flex gap-2">
             <PencilLine aria-hidden="true" />

@@ -12,7 +12,7 @@ use super::{
         ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
-    text::{clean, count, string, suggestion, with_input},
+    text::{clean, count, is_usage_limit, string, suggestion, with_input},
 };
 use serde_json::{Value, json};
 use std::{
@@ -252,6 +252,12 @@ impl Acp {
         self.part = (' ', self.part.1);
         let suggestion = self.suggestion.take();
         let is_completed = outcome == Outcome::Completed;
+        if outcome == Outcome::Failed && message.as_deref().is_some_and(is_usage_limit) {
+            out.emit(Event::LimitReached {
+                resets_at: None,
+                window_minutes: None,
+            });
+        }
         out.emit(Event::TurnEnded { outcome, message });
         if let Some(text) = suggestion.filter(|_| is_completed) {
             out.emit(Event::Suggestion { text });

@@ -74,6 +74,14 @@ pub enum Event {
         outcome: Outcome,
         message: Option<String>,
     },
+    /// The plan has no use left, which is why the turn fails. It comes right
+    /// before the end.
+    LimitReached {
+        /// When there is use again, in milliseconds, if the CLI says.
+        resets_at: Option<i64>,
+        /// How long the limit's window is, if the CLI says.
+        window_minutes: Option<u64>,
+    },
     /// The CLI is gone after its reply ended, along with the subagents that went
     /// on in the background and what they asked.
     Closed,

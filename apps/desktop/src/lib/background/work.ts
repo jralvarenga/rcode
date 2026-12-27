@@ -1,3 +1,4 @@
+import { describeLimit } from "@/lib/chat/limits"
 import { runningSubagents } from "@/lib/chat/subagents"
 import type { Conversation } from "@/models/chat"
 
@@ -80,6 +81,7 @@ function findEnd(
     // Its tasks wake it when they end.
     return hasTasks(chat, now) ? undefined : "The agent finished."
   }
+  if (chat.limit) return `The agent stopped: ${describeLimit(chat.limit)}.`
   if (status === "failed") return "The agent stopped because of an error."
   // Someone stopped it, and knows.
   return undefined

@@ -11,6 +11,7 @@ import type {
   NewWorktree,
   Prompt,
   PullRequestLink,
+  ReachedLimit,
   ReplyPart,
   Workspace,
 } from "@/models/chat"
@@ -48,6 +49,8 @@ export const historySchema = z.object({
       askedAt: z.number().nullable().catch(null),
       /** JSON of who started it, since only the window reads it. */
       delegation: z.string().nullable().catch(null),
+      /** JSON of the plan limit that stopped it, for the same reason. */
+      limit: z.string().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
@@ -196,6 +199,14 @@ export const chatDataSchema = z.object({
 export const pullRequestLinksSchema = z.array(
   z.object({ url: z.string(), isHidden: z.boolean().optional() })
 ) satisfies z.ZodType<PullRequestLink[]>
+
+export const reachedLimitSchema = z.object({
+  resetsAt: z.number().optional(),
+  windowMinutes: z.number().optional(),
+  resumes: z.boolean().optional(),
+  isSnoozed: z.boolean().optional(),
+  isOver: z.boolean().optional(),
+}) satisfies z.ZodType<ReachedLimit>
 
 export const scheduledTaskSchema = z.object({
   id: z.string(),

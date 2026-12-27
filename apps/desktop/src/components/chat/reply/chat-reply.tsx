@@ -30,6 +30,8 @@ interface Props {
   preparing?: string
   /** Whether the chat's agent is working, on this or on a later message. */
   isBusy: boolean
+  /** Whether a plan limit ended it, and the chat still waits for it. */
+  isLimited: boolean
   onRetry: () => void
   onUndo: (turnId: string) => Promise<void>
 }
@@ -43,6 +45,7 @@ export const ChatReply = memo(function ChatReply({
   isBlocked,
   preparing,
   isBusy,
+  isLimited,
   onRetry,
   onUndo,
 }: Props) {
@@ -138,7 +141,11 @@ export const ChatReply = memo(function ChatReply({
         )
       )}
       <TaskBranch turnId={turn.id} />
-      <TurnOutcome onRetry={isLast ? onRetry : undefined} turn={turn} />
+      <TurnOutcome
+        isLimited={isLimited}
+        onRetry={isLast ? onRetry : undefined}
+        turn={turn}
+      />
       <ReplySources turn={turn} />
       <ReplyChanges
         folder={folder}

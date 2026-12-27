@@ -8,7 +8,7 @@ use super::{
         Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
-    text::{clean, count, string, suggestion, with_input},
+    text::{clean, count, is_usage_limit, string, suggestion, with_input},
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -38,6 +38,9 @@ pub struct Claude {
     background: HashMap<String, Tool>,
     /// How many messages subagents wrote, so each has its own id.
     subagent_texts: u64,
+    /// The plan limit that has no use left. The CLI only reports a change, so
+    /// it's kept from one turn to the next.
+    limit: Option<Value>,
     /// Whether it offers what the person may write next.
     suggests: bool,
     /// rcode's own tools, when it was started with them.
@@ -95,6 +98,25 @@ fn mode(access: Access) -> &'static str {
     }
 }
 
+/// Whether an error says the plan ran out: "You've hit your 5-hour limit".
+fn is_plan_limit(message: &str) -> bool {
+    is_usage_limit(message)
+        || (message.starts_with("You've hit your") && message.contains("limit"))
+}
+
+fn limit_reached(info: Option<&Value>) -> Event {
+    let info = info.unwrap_or(&Value::Null);
+    let window_minutes = match info["rateLimitType"].as_str() {
+        Some("five_hour") => Some(5 * 60),
+        Some(kind) if kind.starts_with("seven_day") => Some(7 * 24 * 60),
+        _ => None,
+    };
+    Event::LimitReached {
+        resets_at: info["resetsAt"].as_i64().map(|seconds| seconds * 1000),
+        window_minutes,
+    }
+}
+
 impl Claude {
     pub fn new(folders: Vec<String>, settings: Settings, resume: Option<String>) -> Self {
         Self {
@@ -116,6 +138,7 @@ impl Claude {
             tasks: Vec::new(),
             background: HashMap::new(),
             subagent_texts: 0,
+            limit: None,
             suggests: false,
             own_tools: None,
         }
@@ -500,6 +523,9 @@ impl Claude {
         self.busy = false;
         self.interrupting = false;
         self.requests.clear();
+        if outcome == Outcome::Failed && text.as_deref().is_some_and(is_plan_limit) {
+            out.emit(limit_reached(self.limit.as_ref()));
+        }
         out.emit(Event::TurnEnded {
             outcome,
             message: text,
@@ -618,6 +644,10 @@ impl Adapter for Claude {
                 {
                     out.emit(Event::Notice { message: error });
                 }
+            }
+            Some("rate_limit_event") => {
+                let info = &message["rate_limit_info"];
+                self.limit = (info["status"] == "rejected").then(|| info.clone());
             }
             Some("result") => self.finish(message, out),
             // It comes after the result, and is stale once another turn began.

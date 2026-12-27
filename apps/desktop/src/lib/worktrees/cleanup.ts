@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { changeChats } from "@/lib/chat/change-chats"
 import { withDelegates } from "@/lib/chat/delegates"
 import { isWritten } from "@/lib/chat/drafts"
+import { isDueBack } from "@/lib/chat/limits"
 import { isSettled, listChats } from "@/lib/chat/list"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { runningSubagents } from "@/lib/chat/subagents"
@@ -145,11 +146,12 @@ function findOwners(path: string): ListedChat[] | undefined {
     isInside(workFolder(chat), path)
   )
   const isNeeded = owners.some((chat) => {
-    const { id, activity, archivedAt, isWatching } = chat
+    const { id, activity, archivedAt, isWatching, limit } = chat
     const opened = chats[id]
     return (
       !(isSettled(chat) || (archivedAt && !activity)) ||
       isWatching ||
+      isDueBack(limit) ||
       isWritten(drafts[id]) ||
       // One can go on after the reply that started it.
       (opened !== undefined && runningSubagents(opened).length > 0)

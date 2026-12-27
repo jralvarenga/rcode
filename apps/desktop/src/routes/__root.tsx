@@ -18,6 +18,7 @@ import { useAutoSettle } from "@/hooks/chat/use-auto-settle"
 import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
 import { useConflictMessages } from "@/hooks/chat/use-conflict-messages"
+import { useLimitResets } from "@/hooks/chat/use-limit-resets"
 import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
@@ -47,6 +48,7 @@ function RootLayout() {
   useAutoSettle()
   useWorktreeCleanup()
   useConflictMessages()
+  useLimitResets()
   useChatErrorToasts()
   usePreloadInbox()
   useBlockFileDrops()
