@@ -1681,38 +1681,64 @@ fn videos_are_found_by_path_or_address_and_nothing_else() {
     let folders = [folder.canonicalize().unwrap()];
     let clip = folders[0].join("out/demo clip.mp4");
 
-    assert_eq!(find_video(&folders, "out/demo clip.mp4"), Ok(clip.clone()));
     assert_eq!(
-        find_video(&folders, &clip.to_string_lossy()),
+        find_media(&folders, "out/demo clip.mp4", &VIDEO),
+        Ok(clip.clone())
+    );
+    assert_eq!(
+        find_media(&folders, &clip.to_string_lossy(), &VIDEO),
         Ok(clip.clone())
     );
     let address = format!("file://{}", clip.to_string_lossy().replace(' ', "%20"));
-    assert_eq!(find_video(&folders, &address), Ok(clip.clone()));
+    assert_eq!(find_media(&folders, &address, &VIDEO), Ok(clip.clone()));
     assert_eq!(
-        find_video(&folders, &format!("{address}?t=3#start")),
+        find_media(&folders, &format!("{address}?t=3#start"), &VIDEO),
         Ok(clip.clone())
     );
-    assert_eq!(find_video(&folders, "out/demo clip.mp4#t=0.5"), Ok(clip));
+    assert_eq!(
+        find_media(&folders, "out/demo clip.mp4#t=0.5", &VIDEO),
+        Ok(clip)
+    );
     // A video the agent saved elsewhere on this computer, such as a temporary folder.
     let outside = root.join("outside.MOV").canonicalize().unwrap();
     assert_eq!(
-        find_video(&folders, &outside.to_string_lossy()),
+        find_media(&folders, &outside.to_string_lossy(), &VIDEO),
         Ok(outside)
     );
 
     assert_eq!(
-        find_video(&folders, "notes.txt"),
+        find_media(&folders, "notes.txt", &VIDEO),
         Err("notes.txt isn't a video.".into())
     );
     assert_eq!(
-        find_video(&folders, "missing.webm"),
+        find_media(&folders, "missing.webm", &VIDEO),
         Err("missing.webm isn't there anymore.".into())
     );
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(folder.join("notes.txt"), folder.join("fake.mp4")).unwrap();
-        assert!(find_video(&folders, &folder.join("fake.mp4").to_string_lossy()).is_err());
+        assert!(find_media(&folders, &folder.join("fake.mp4").to_string_lossy(), &VIDEO).is_err());
     }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn page_files_stay_in_the_chat_workspace() {
+    let root = std::env::temp_dir().join(format!("rcode-pages-{}", std::process::id()));
+    let folder = root.join("workspace");
+    fs::create_dir_all(&folder).unwrap();
+    let page = b"<p>Example</p>";
+    fs::write(folder.join("example.html"), page).unwrap();
+    let outside = root.join("outside.html");
+    fs::write(&outside, page).unwrap();
+
+    let folders = [folder];
+    assert_eq!(
+        read_page_file(&folders, "example.html", &PAGE).unwrap(),
+        page
+    );
+    assert!(read_page_file(&folders, &outside.to_string_lossy(), &PAGE).is_err());
+    assert!(read_page_file(&folders, "example.html", &IMAGE).is_err());
     fs::remove_dir_all(root).unwrap();
 }
 

@@ -8,6 +8,7 @@ import { ActivityBlock } from "@/components/chat/reply/activity-block"
 import { PlanBlock } from "@/components/chat/reply/plan-block"
 import { ReplyActions } from "@/components/chat/reply/reply-actions"
 import { ReplyChanges } from "@/components/chat/reply/reply-changes"
+import { ReplyHtml } from "@/components/chat/reply/reply-html"
 import { ReplySources } from "@/components/chat/reply/reply-sources"
 import { ReplyText } from "@/components/chat/reply/reply-text"
 import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
@@ -75,6 +76,8 @@ export const ChatReply = memo(function ChatReply({
   function renderBlock(block: ReplyBlock) {
     const isActive = isRunning && block === last
     switch (block.type) {
+      case "html":
+        return <ReplyHtml part={block} />
       case "text":
         return (
           <ReplyText

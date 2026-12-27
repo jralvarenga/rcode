@@ -64,6 +64,8 @@ function describePart(
   folder: string | undefined
 ): string | undefined {
   if (part.type === "text") return part.text.trim() || undefined
+  if (part.type === "html")
+    return `[Interactive page: ${part.title}]\n${part.text}`
   if (part.type === "plan") {
     const steps = part.steps.map(({ text, status }) => `${status}: ${text}`)
     return `[Plan: ${steps.join("; ")}]`

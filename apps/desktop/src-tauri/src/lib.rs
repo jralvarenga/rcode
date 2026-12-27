@@ -115,6 +115,7 @@ pub fn run() {
             agents::sessions::show_file,
             agents::sessions::find_file,
             agents::sessions::video_file,
+            agents::sessions::page_file,
             background::set_background_work,
             context_maps::context_index,
             context_maps::context_graph,

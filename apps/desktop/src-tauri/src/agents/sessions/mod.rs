@@ -436,7 +436,7 @@ pub async fn video_file(
     path: String,
 ) -> Result<PathBuf, String> {
     let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
-    let found = tauri::async_runtime::spawn_blocking(move || find_video(&folders, &path))
+    let found = tauri::async_runtime::spawn_blocking(move || find_media(&folders, &path, &VIDEO))
         .await
         .map_err(|_| "The video couldn't be looked up. Try again.".to_owned())??;
     app.asset_protocol_scope()
@@ -445,17 +445,83 @@ pub async fn video_file(
     Ok(found)
 }
 
-fn is_video(path: &Path) -> bool {
-    path.extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|extension| {
-            VIDEO_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
-        })
+/// Reads an HTML page or image from the chat's workspace for an inline reply.
+#[tauri::command]
+pub async fn page_file(
+    app: AppHandle,
+    chat_id: String,
+    folder: Option<String>,
+    other_folders: Vec<String>,
+    path: String,
+    is_image: bool,
+) -> Result<ipc::Response, String> {
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        read_page_file(&folders, &path, if is_image { &IMAGE } else { &PAGE })
+    })
+    .await
+    .map_err(|_| "The file couldn't be read. Try again.".to_owned())?
+    .map(ipc::Response::new)
 }
 
-/// A video by its absolute path, its `file://` address, or a path in the
+fn read_page_file(folders: &[PathBuf], path: &str, media: &Media) -> Result<Vec<u8>, String> {
+    let found = find_media(folders, path, media)?;
+    let found = inside(folders, &found.to_string_lossy())?;
+    let size = found.metadata().map_err(|error| error.to_string())?.len();
+    if size > MAX_PAGE_FILE {
+        return Err(format!("{path} is larger than 10 MB."));
+    }
+    use io::Read as _;
+
+    let mut bytes = Vec::new();
+    io::Read::take(
+        fs::File::open(found).map_err(|error| format!("{path} couldn't be opened. {error}"))?,
+        MAX_PAGE_FILE + 1,
+    )
+    .read_to_end(&mut bytes)
+    .map_err(|error| format!("{path} couldn't be read. {error}"))?;
+    if bytes.len() as u64 > MAX_PAGE_FILE {
+        return Err(format!("{path} is larger than 10 MB."));
+    }
+    Ok(bytes)
+}
+
+/// Largest file a page is made from.
+const MAX_PAGE_FILE: u64 = 10 * 1024 * 1024;
+
+/// A kind of file that can be shown in a reply, by its extensions.
+struct Media {
+    name: &'static str,
+    extensions: &'static [&'static str],
+}
+
+const VIDEO: Media = Media {
+    name: "a video",
+    extensions: &VIDEO_EXTENSIONS,
+};
+const PAGE: Media = Media {
+    name: "an HTML file",
+    extensions: &["html", "htm"],
+};
+const IMAGE: Media = Media {
+    name: "an image",
+    extensions: &["png", "jpg", "jpeg", "gif", "webp", "avif", "svg"],
+};
+
+impl Media {
+    fn has(&self, path: &Path) -> bool {
+        path.extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|extension| {
+                self.extensions
+                    .contains(&extension.to_ascii_lowercase().as_str())
+            })
+    }
+}
+
+/// A file of a kind by its absolute path, its `file://` address, or a path in the
 /// chat's folders. A link that leads to something else isn't one.
-fn find_video(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
+fn find_media(folders: &[PathBuf], path: &str, media: &Media) -> Result<PathBuf, String> {
     // An address's query and fragment aren't part of the file. A path keeps
     // them when the file's own name has `?` or `#` in it.
     let without_suffix = |text: &str| text.split(['?', '#']).next().unwrap_or(text).to_owned();
@@ -463,17 +529,17 @@ fn find_video(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
         Some(rest) => {
             let rest = without_suffix(rest.strip_prefix("localhost").unwrap_or(rest));
             let decoded = percent_decode(&rest)
-                .ok_or_else(|| "The video's address can't be read.".to_owned())?;
+                .ok_or_else(|| "The file's address can't be read.".to_owned())?;
             windows_drive(decoded)
         }
-        None if is_video(Path::new(path)) => path.to_owned(),
+        None if media.has(Path::new(path)) => path.to_owned(),
         None => without_suffix(path),
     };
     let name = Path::new(&path)
         .file_name()
         .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-    if !is_video(Path::new(&path)) {
-        return Err(format!("{name} isn't a video."));
+    if !media.has(Path::new(&path)) {
+        return Err(format!("{name} isn't {}.", media.name));
     }
     let found = if Path::new(&path).is_absolute() {
         Path::new(&path)
@@ -484,7 +550,7 @@ fn find_video(folders: &[PathBuf], path: &str) -> Result<PathBuf, String> {
         find(folders, &path)
     };
     found
-        .filter(|found| is_video(found))
+        .filter(|found| media.has(found))
         .ok_or_else(|| format!("{name} isn't there anymore."))
 }
 

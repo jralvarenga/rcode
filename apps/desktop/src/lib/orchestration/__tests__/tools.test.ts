@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
 
 import type { SessionEvent } from "@/models/agents/session"
-import type { Access, ChatModel, Conversation } from "@/models/chat"
+import type { Access, ChatModel, Conversation, HtmlPart } from "@/models/chat"
 
 type Call = { command: string; args: Record<string, unknown> }
 
@@ -29,6 +29,8 @@ const stubs = {
       if (command === "save_schedule" || command === "delete_schedule") {
         return null
       }
+      if (command === "load_history")
+        return { chats: [], projects: [], drafts: [] }
       if (command === "context_for_folder") return null
       if (command === "list_worktrees") return []
       if (command === "workspace_branches") {
@@ -52,6 +54,8 @@ const { queryClient } = await import("@/lib/query-client")
 const { agentModelsKey } = await import("@/hooks/agents/use-agent-models")
 const { agentStatusOptions } = await import("@/hooks/agents/use-agent-status")
 const { stopEverything } = await import("@/lib/background/runner")
+const { appendHtml } = await import("@/lib/chat/events")
+const { turnSchema } = await import("@/models/history")
 const { startChat, useChatStore } = await import("@/lib/chat/store")
 const { startOrchestration, stopWork } = await import(
   "@/lib/orchestration/runner"
@@ -68,6 +72,8 @@ const claude = {
   cliId: "opus",
   name: "Opus",
   isDefault: true,
+  note: null,
+  defaultEffort: null,
   efforts: [{ id: "high", label: "High", modelId: null }],
 } as unknown as ChatModel
 const codex = {
@@ -390,6 +396,8 @@ test("every tool is described, and only the ones that read say so", () => {
   expect(
     agentTools.filter(({ isReadOnly }) => isReadOnly).map(({ name }) => name)
   ).toEqual([
+    "html_preview",
+    "html_render",
     "orchestrator_capabilities",
     "task_status",
     "list_chats",
@@ -400,6 +408,42 @@ test("every tool is described, and only the ones that read say so", () => {
   for (const { inputSchema } of describeTools()) {
     expect(inputSchema).toMatchObject({ type: "object" })
   }
+})
+
+test("HTML tools require one source and an active reply", async () => {
+  await expect(call(parent, "html_preview", {})).rejects.toThrow("exactly one")
+  await expect(
+    call(parent, "html_render", {
+      html: "<p>Example</p>",
+      path: "example.html",
+      title: "Example",
+    })
+  ).rejects.toThrow("exactly one")
+  await report(parent, end())
+  await expect(
+    call(parent, "html_render", { html: "<p>Example</p>", title: "Example" })
+  ).rejects.toThrow("no active reply")
+})
+
+test("an inline page survives history validation and stays with its requesting turn", () => {
+  const chat = getChat(parent)
+  const turn = chat?.turns.at(-1)
+  if (!chat || !turn) throw new Error("Expected a running reply")
+  const page: HtmlPart = {
+    id: "page",
+    type: "html",
+    title: "Example",
+    html: "<p>Example</p>",
+    text: "Example",
+    startedAt: 10,
+    endedAt: 10,
+    height: 75,
+  }
+  expect(appendHtml(chat, "old-turn", page)).toBe(chat)
+  const published = appendHtml(chat, turn.id, page).turns.at(-1)
+  expect(turnSchema.parse(JSON.parse(JSON.stringify(published))).parts).toEqual(
+    [page]
+  )
 })
 
 async function startBusyPair(): Promise<string> {

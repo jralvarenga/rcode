@@ -4,6 +4,7 @@ import type {
   ChatModel,
   ChatTurn,
   Conversation,
+  HtmlPart,
   ReplyPart,
 } from "@/models/chat"
 
@@ -306,6 +307,16 @@ function updateHolding(
   const turns = [...chat.turns]
   turns[at] = { ...turn, parts }
   return { ...chat, turns }
+}
+
+/** Publishes a checked page only to the turn that requested it. */
+export function appendHtml(
+  chat: Conversation,
+  turnId: string,
+  part: HtmlPart
+): Conversation {
+  if (chat.turns.at(-1)?.id !== turnId) return chat
+  return updateParts(chat, (parts) => [...settle(parts, part.startedAt), part])
 }
 
 function updateParts(

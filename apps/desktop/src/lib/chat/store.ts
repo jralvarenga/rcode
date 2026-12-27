@@ -759,7 +759,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     )
   }
   // An agent that goes on with its own conversation was told already.
-  if (!informed) notes.push(newAgentNote)
+  if (!informed)
+    notes.push(chat.delegation ? `${videoNote}\n\n${watchNote}` : newAgentNote)
   if (!informed && chat.delegation) notes.push(delegateNote)
   if (informed && !connection.watchInstructions) notes.push(watchNote)
   if (chat.worktree && !informed) {
@@ -847,7 +848,11 @@ export const delegateNote =
   "[Another agent handed you this task, in a chat of your own. Do the work yourself, and nothing outside the task. Your last message goes back to that agent, which sees nothing else of this chat, so make it complete: what you found or changed, in which files, the checks you ran, and what you couldn't verify.]"
 
 /** What a new agent is told before its first message. */
-export const newAgentNote = `${videoNote}\n\n${watchNote}`
+export const newAgentNote = `${videoNote}
+
+[When a chart, diagram, or interactive demo would make the answer clearer, prefer publishing it inline with html_preview and html_render.]
+
+${watchNote}`
 
 /** Sends the next held message, unless the last one went wrong. */
 function sendNext(chatId: string): void {

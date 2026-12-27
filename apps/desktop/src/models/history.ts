@@ -159,6 +159,14 @@ const partSchema = z.discriminatedUnion("type", [
     explanation: z.string().optional(),
   }),
   z.object({ ...timed, type: z.literal("planDocument"), text: z.string() }),
+  z.object({
+    ...timed,
+    type: z.literal("html"),
+    title: z.string(),
+    html: z.string(),
+    height: z.number().positive(),
+    text: z.string(),
+  }),
   z.object({ ...timed, type: z.literal("notice"), text: z.string() }),
 ]) satisfies z.ZodType<ReplyPart>
 

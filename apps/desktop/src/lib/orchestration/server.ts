@@ -13,7 +13,8 @@ const callSchema = z.object({
 })
 
 /** How agents should use the tools, which they read when they connect. */
-export const instructions = `rcode runs you in one of its chats, and these tools control rcode itself. Everyday coding needs none of them.
+export const instructions = `rcode runs you in one of its chats, and these tools control rcode itself. Use them when they fit the request.
+- Prefer interactive HTML for visual explanations, data with trends or comparisons, and interactive demos. Check it with html_preview, then show it inline with html_render. Use Markdown for straightforward replies and keep any text after a visual brief.
 - To hand work to an agent of another provider or model, or to one with a checkout of its own, use delegate_task. For a subagent of your own provider and model, use your native tool. Call orchestrator_capabilities once before.
 - Only use a provider, model or effort the person asked for or that capabilities lists. When it isn't there, say so instead of switching.
 - A task's agent sees nothing of this chat: put the goal, the files, the decisions and what to answer with in the task.
