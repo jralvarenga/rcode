@@ -10,15 +10,13 @@ import { PullRequestDescription } from "@/components/pull-requests/pull-request-
 import { PullRequestDiscussion } from "@/components/pull-requests/pull-request-discussion"
 import { PullRequestSection } from "@/components/pull-requests/pull-request-section"
 import { PullRequestSidebar } from "@/components/pull-requests/pull-request-sidebar"
-import {
-  PullRequestStack,
-  stackSize,
-} from "@/components/pull-requests/pull-request-stack"
+import { PullRequestStack } from "@/components/pull-requests/pull-request-stack"
 import {
   ConflictsBadge,
   PullRequestIcon,
 } from "@/components/sidebar/pull-request-icon"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
+import { usePullRequestStack } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { openLink } from "@/lib/external"
 import { formatRelativeTime } from "@/lib/utils"
 import type {
@@ -47,6 +45,14 @@ export function PullRequestOverview({
   onOpen,
 }: Props) {
   const { ask } = useAskAgent(pr)
+  const listedStack = usePullRequestStack(pr.url)
+  const listedMember = listedStack?.members[listedStack.position - 1]
+  const stack =
+    listedMember?.baseRef === pr.baseRef &&
+    listedMember?.headRef === pr.headRef &&
+    (pr.state === "open" || pr.state === "draft")
+      ? listedStack
+      : undefined
   const [isCopied, setCopied] = useState(false)
 
   const status = detail ? (
@@ -86,10 +92,21 @@ export function PullRequestOverview({
                 {isCopied ? "Copied" : "Share"}
               </Button>
             }
-            meta={detail ? `1 of ${stackSize(detail)}` : undefined}
+            meta={
+              stack
+                ? `${stack.position} of ${stack.total}`
+                : detail?.stackedOn
+                  ? "2 of 2"
+                  : undefined
+            }
             title="Stack"
           >
-            <PullRequestStack detail={detail} onOpen={onOpen} pr={pr} />
+            <PullRequestStack
+              detail={detail}
+              onOpen={onOpen}
+              pr={pr}
+              stack={stack}
+            />
           </PullRequestSection>
 
           <PullRequestDescription

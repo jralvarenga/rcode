@@ -1,17 +1,11 @@
 import { TableCell, TableRow } from "@repo/ui/components/table"
 import { cn } from "@repo/ui/lib/utils"
 import { Link } from "@tanstack/react-router"
-import {
-  CircleCheck,
-  CircleX,
-  Clock,
-  Layers,
-  Minus,
-  SquarePen,
-} from "lucide-react"
+import { CircleCheck, CircleX, Clock, Minus, SquarePen } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
+import { StackPopover } from "@/components/pull-requests/stack-popover"
 import {
   ConflictsBadge,
   PullRequestIcon,
@@ -102,18 +96,7 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
       </TableCell>
       {hasStacks ? (
         <TableCell className="hidden @[720px]:table-cell">
-          {stack ? (
-            <span
-              className="flex items-center justify-end gap-1.5 tabular-nums"
-              title={`${stack.position} of ${stack.total} in its stack`}
-            >
-              <Layers
-                aria-hidden="true"
-                className="size-4 text-muted-foreground"
-              />
-              {stack.position}/{stack.total}
-            </span>
-          ) : null}
+          {stack && <StackPopover stack={stack} url={pr.url} />}
         </TableCell>
       ) : null}
       <TableCell className="hidden @[560px]:table-cell">

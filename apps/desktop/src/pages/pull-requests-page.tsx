@@ -28,8 +28,9 @@ import {
   type InboxSectionId,
   inboxRepositories,
   inboxSections,
+  inboxStackPlaces,
   isInScope,
-  stackPlaces,
+  type StackPlace,
 } from "@/lib/pull-requests/inbox"
 import {
   inboxScroll,
@@ -57,7 +58,11 @@ export function PullRequestsPage() {
     [inbox.data]
   )
   const repositories = useMemo(() => inboxRepositories(all), [all])
-  const stacks = useMemo(() => stackPlaces(all), [all])
+  const stacks = useMemo(
+    () =>
+      inbox.data ? inboxStackPlaces(inbox.data) : new Map<string, StackPlace>(),
+    [inbox.data]
+  )
   // One without pull requests anymore would leave the page empty.
   const scope =
     chosen && repositories.some((name) => isInScope(name, chosen))

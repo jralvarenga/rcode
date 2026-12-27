@@ -76,7 +76,7 @@ export function InboxCard({ section, isFiltered, stacks, now }: Props) {
   const isEmpty = rows.length === 0
   const shown = isFiltered ? rows.length : asked
   // Its column only takes room from the titles when there is a stack to show.
-  const hasStacks = rows.some(({ url }) => stacks.has(url))
+  const hasStacks = rows.some(({ url }) => stacks.has(url.toLowerCase()))
 
   return (
     <Collapsible
@@ -200,7 +200,7 @@ export function InboxCard({ section, isFiltered, stacks, now }: Props) {
                     now={now}
                     hasStacks={hasStacks}
                     pr={pr}
-                    stack={stacks.get(pr.url)}
+                    stack={stacks.get(pr.url.toLowerCase())}
                   />
                 ))}
             </TableBody>
