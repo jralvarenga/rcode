@@ -33,6 +33,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Smartphone,
   SquarePen,
   X,
 } from "lucide-react"
@@ -958,6 +959,7 @@ function useTabTitles(
   ids.forEach((id, index) => {
     const page = readPageTab(id)
     if (page?.kind === "docs") titles.set(id, "Knowledge")
+    if (page?.kind === "devices") titles.set(id, "Devices")
     else if (page?.kind === "project") {
       titles.set(id, projects.get(page.projectId)?.name ?? "Project")
     } else if (page?.kind === "terminal") {
@@ -1003,6 +1005,17 @@ function useTabView(
     return {
       title: terminal ? terminalName(terminal) : "Terminal",
       icon: <TerminalGlyph className="size-3.5" terminal={terminal} />,
+    }
+  }
+  if (page?.kind === "devices") {
+    return {
+      title: "Devices",
+      icon: (
+        <Smartphone
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-nav-projects"
+        />
+      ),
     }
   }
   if (page?.kind === "docs") {

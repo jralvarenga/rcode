@@ -74,6 +74,9 @@ pub enum Event {
         outcome: Outcome,
         message: Option<String>,
     },
+    /// The CLI is gone after its reply ended, along with the subagents that went
+    /// on in the background and what they asked.
+    Closed,
     /// What the person will likely write next, offered after a reply. Empty
     /// takes back the one before.
     Suggestion {

@@ -1,0 +1,315 @@
+//! The part of T3 Code's server protocol that needs no chats: who this computer
+//! is, pairing, and the sockets. What goes through a socket is up to the page.
+use super::{
+    auth::{Device, Introduction, PairError},
+    hub::{Closed, Hub, now},
+    network::is_nearby,
+};
+use axum::{
+    Json, Router,
+    extract::{
+        ConnectInfo, DefaultBodyLimit, Form, Path, Query, Request, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::{get, post},
+};
+use chrono::{SecondsFormat, TimeZone, Utc};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tokio::time::timeout;
+
+/// Enough for a message with a few photos, which arrive as text.
+const LARGEST_MESSAGE: usize = 48 * 1024 * 1024;
+const LARGEST_FORM: usize = 16 * 1024;
+/// Apps send a ping after five quiet seconds, so a silent one is gone.
+const SILENCE: Duration = Duration::from_secs(60);
+/// A connection that takes this long to accept a message is dropped.
+const SLOWEST_WRITE: Duration = Duration::from_secs(30);
+
+const TOKEN_EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
+const PAIRING_CODE: &str = "urn:t3:params:oauth:token-type:environment-bootstrap";
+const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
+const READ: &str = "orchestration:read";
+const OPERATE: &str = "orchestration:operate";
+
+pub fn router(hub: Arc<Hub>) -> Router {
+    Router::new()
+        .route("/.well-known/t3/environment", get(environment))
+        .route("/pair", get(pair_page))
+        .route("/oauth/token", post(pair))
+        .route("/api/auth/session", get(session))
+        .route("/api/auth/websocket-ticket", post(ticket))
+        .route("/api/auth/websocket-ticket/{use}", post(ticket_for))
+        .route("/ws", get(socket))
+        .layer(DefaultBodyLimit::max(LARGEST_FORM))
+        .layer(middleware::from_fn(guard))
+        .with_state(hub)
+}
+
+/// Turns away the open internet, and lets apps that run in a web view read the
+/// answers. Nothing here trusts cookies, so any origin may ask.
+async fn guard(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if !is_nearby(peer.ip()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let mut response = if request.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(request).await
+    };
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+        (header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS"),
+        (header::ACCESS_CONTROL_ALLOW_HEADERS, "*, Authorization"),
+        (header::ACCESS_CONTROL_MAX_AGE, "600"),
+        (header::CACHE_CONTROL, "no-store"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+pub fn iso(ms: i64) -> String {
+    Utc.timestamp_millis_opt(ms)
+        .single()
+        .unwrap_or_default()
+        .to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+async fn environment(State(hub): State<Arc<Hub>>) -> Json<Value> {
+    Json(hub.descriptor())
+}
+
+/// For a camera that opens the link in a browser instead of the app.
+async fn pair_page() -> Html<&'static str> {
+    Html(include_str!("pair.html"))
+}
+
+#[derive(Deserialize)]
+struct TokenRequest {
+    grant_type: String,
+    subject_token: String,
+    subject_token_type: String,
+    requested_token_type: Option<String>,
+    scope: Option<String>,
+    client_label: Option<String>,
+    client_device_type: Option<String>,
+    client_os: Option<String>,
+}
+
+async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) -> Response {
+    if request.grant_type != TOKEN_EXCHANGE
+        || request.subject_token_type != PAIRING_CODE
+        || request
+            .requested_token_type
+            .is_some_and(|kind| kind != ACCESS_TOKEN)
+    {
+        return invalid_request("invalid_scope");
+    }
+    let asked: Option<Vec<&str>> = request
+        .scope
+        .as_deref()
+        .map(|scope| scope.split_whitespace().collect());
+    // An app that names what it needs is refused here, not later one by one.
+    let can_operate = asked.as_ref().is_none_or(|asked| asked.contains(&OPERATE));
+    let introduction = Introduction {
+        label: request.client_label,
+        device_type: request.client_device_type,
+        os: request.client_os,
+        can_operate,
+    };
+    match hub.pair(&request.subject_token, introduction) {
+        Ok((token, device)) => Json(json!({
+            "access_token": token,
+            "issued_token_type": ACCESS_TOKEN,
+            "token_type": "Bearer",
+            "expires_in": super::auth::IDLE_MS / 1000,
+            "scope": scopes(&device).join(" "),
+        }))
+        .into_response(),
+        Err(PairError::Invalid) => unauthorized("invalid_credential"),
+        Err(PairError::TooManyTries) => StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(PairError::Failed(message)) => {
+            eprintln!("rcode couldn't pair a device: {message}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+fn scopes(device: &Device) -> Vec<&'static str> {
+    if device.can_operate {
+        vec![READ, OPERATE]
+    } else {
+        vec![READ]
+    }
+}
+
+/// How apps sign in, which they read along with the settings of the computer.
+pub fn auth_descriptor() -> Value {
+    json!({
+        "policy": "remote-reachable",
+        "bootstrapMethods": ["one-time-token"],
+        "sessionMethods": ["bearer-access-token"],
+        "sessionCookieName": "rcode_session",
+    })
+}
+
+async fn session(State(hub): State<Arc<Hub>>, headers: HeaderMap) -> Response {
+    let device = bearer(&headers).and_then(|token| hub.device(token));
+    let Some(device) = device else {
+        // A token that no longer works has to be told apart from none at all.
+        if headers.contains_key(header::AUTHORIZATION) {
+            return unauthorized("invalid_credential");
+        }
+        return Json(json!({ "authenticated": false, "auth": auth_descriptor() })).into_response();
+    };
+    Json(json!({
+        "authenticated": true,
+        "auth": auth_descriptor(),
+        "scopes": scopes(&device),
+        "permissions": scopes(&device),
+        "sessionMethod": "bearer-access-token",
+        "sessionId": device.id,
+        "expiresAt": iso(device.expires_at()),
+    }))
+    .into_response()
+}
+
+async fn ticket_for(
+    state: State<Arc<Hub>>,
+    Path(purpose): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if purpose != "rpc" {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    ticket(state, headers).await
+}
+
+async fn ticket(State(hub): State<Arc<Hub>>, headers: HeaderMap) -> Response {
+    let Some(token) = bearer(&headers) else {
+        return unauthorized("missing_credential");
+    };
+    let Some(device) = hub.device(token) else {
+        return unauthorized("invalid_credential");
+    };
+    match hub.create_ticket(&device.id) {
+        Ok((ticket, expires_at)) => {
+            Json(json!({ "ticket": ticket, "expiresAt": iso(expires_at) })).into_response()
+        }
+        Err(message) => {
+            eprintln!("rcode couldn't let a device connect: {message}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+}
+
+fn trace_id() -> String {
+    format!("{:x}", now())
+}
+
+fn unauthorized(reason: &str) -> Response {
+    let body = json!({
+        "_tag": "EnvironmentAuthInvalidError",
+        "code": "auth_invalid",
+        "reason": reason,
+        "traceId": trace_id(),
+    });
+    (StatusCode::UNAUTHORIZED, Json(body)).into_response()
+}
+
+fn invalid_request(reason: &str) -> Response {
+    let body = json!({
+        "_tag": "EnvironmentRequestInvalidError",
+        "code": "invalid_request",
+        "reason": reason,
+        "traceId": trace_id(),
+    });
+    (StatusCode::BAD_REQUEST, Json(body)).into_response()
+}
+
+#[derive(Deserialize)]
+struct SocketQuery {
+    #[serde(rename = "wsTicket")]
+    ticket: Option<String>,
+}
+
+async fn socket(
+    State(hub): State<Arc<Hub>>,
+    Query(query): Query<SocketQuery>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let device = match (&query.ticket, bearer(&headers)) {
+        (Some(ticket), _) => hub.take_ticket(ticket),
+        (None, Some(token)) => hub.device(token),
+        (None, None) => return unauthorized("missing_credential"),
+    };
+    let Some(device) = device else {
+        return unauthorized("invalid_credential");
+    };
+    if !hub.is_ready() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    upgrade
+        .max_message_size(LARGEST_MESSAGE)
+        .max_frame_size(LARGEST_MESSAGE)
+        .on_upgrade(move |socket| serve(hub, device, socket))
+}
+
+/// Passes messages between a socket and the page until either is gone.
+async fn serve(hub: Arc<Hub>, device: Device, mut socket: WebSocket) {
+    let Some((id, mut outgoing)) = hub.connect(&device) else {
+        return;
+    };
+    loop {
+        tokio::select! {
+            message = outgoing.recv() => {
+                // The page or the person closed it.
+                let Some(text) = message else { break };
+                let sent = timeout(SLOWEST_WRITE, socket.send(Message::Text(text.into()))).await;
+                if !matches!(sent, Ok(Ok(()))) {
+                    break;
+                }
+            }
+            message = timeout(SILENCE, socket.recv()) => {
+                let Ok(Some(Ok(message))) = message else { break };
+                match message {
+                    // Answered here, so a busy page doesn't look like a lost connection.
+                    Message::Text(text) if is_ping(&text) => {
+                        let pong = Message::Text(r#"{"_tag":"Pong"}"#.into());
+                        if !matches!(timeout(SLOWEST_WRITE, socket.send(pong)).await, Ok(Ok(()))) {
+                            break;
+                        }
+                    }
+                    Message::Text(text) => hub.receive(id, text.as_str()),
+                    Message::Close(_) => break,
+                    // Apps only send text, and answering pings is up to axum.
+                    Message::Binary(_) | Message::Ping(_) | Message::Pong(_) => {}
+                }
+            }
+        }
+    }
+    hub.disconnect(id, Closed::ByDevice);
+    let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(None))).await;
+}
+
+fn is_ping(text: &str) -> bool {
+    text.len() < 64
+        && serde_json::from_str::<Value>(text).is_ok_and(|message| message["_tag"] == "Ping")
+}

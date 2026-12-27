@@ -7,6 +7,8 @@ import "@repo/ui/globals.css"
 import { Toaster } from "@repo/ui/components/toast"
 
 import { ThemeProvider } from "@/components/theme-provider.tsx"
+import { startAppUpdates } from "@/lib/app-updates"
+import { startBackground } from "@/lib/background/runner"
 import { startHistory } from "@/lib/chat/history"
 import { startWatches } from "@/lib/chat/watches/runner"
 import { showError } from "@/lib/errors"
@@ -15,6 +17,7 @@ import { startSchedules } from "@/lib/orchestration/schedules"
 import { startAgentTools } from "@/lib/orchestration/server"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
+import { startRemote } from "@/lib/remote/server"
 import { restoreTerminals } from "@/lib/terminal/store"
 import { router } from "@/router"
 
@@ -24,6 +27,9 @@ if (isMacTauri) {
 
 // Before the chats come back, so their watches go on.
 startWatches()
+startBackground((chatId) => {
+  void router.navigate({ to: "/chats/$chatId", params: { chatId } })
+})
 startOrchestration()
 // Before any agent starts, which is told the tools there are.
 void startAgentTools()
@@ -36,8 +42,13 @@ startHistory()
     )
   )
   .catch(() => undefined)
+// It lists the chats once they come back.
+void startRemote()
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
+void startAppUpdates().catch((error: unknown) => {
+  console.warn("Couldn’t start app updates:", error)
+})
 
 const root = document.getElementById("root")
 if (!root) {

@@ -12,12 +12,7 @@ import {
 } from "@/lib/agents/session"
 import { copyAttachment, discardAttachment } from "@/lib/chat/attachments"
 import { listEdits } from "@/lib/chat/changes"
-import {
-  applyEvents,
-  endTurn,
-  settleSubagents,
-  startTurn,
-} from "@/lib/chat/events"
+import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import {
   findOpenedPullRequest,
@@ -381,6 +376,7 @@ function connect(
     () => undefined
   )
   connections.set(chatId, connection)
+  if (current) update(chatId, (chat) => loseAgent(chat, Date.now()))
   return connection
 }
 
@@ -861,9 +857,10 @@ export function stop(chatId: string): void {
 
 /**
  * Closes a chat's agent at once, in the middle of a reply too. Unlike `stop`,
- * nothing that waits is sent after it.
+ * nothing that waits is sent after it. `endsCommands` also ends what the agent
+ * still runs, which some CLIs leave behind.
  */
-export function endSession(chatId: string): void {
+export function endSession(chatId: string, endsCommands = false): void {
   const last = getChat(chatId)?.turns.at(-1)
   if (last) {
     undelivered.delete(last.id)
@@ -874,7 +871,8 @@ export function endSession(chatId: string): void {
   const connection = connections.get(chatId)
   if (connection) {
     connections.delete(chatId)
-    const close = () => closeSession(chatId).catch(() => undefined)
+    const close = () =>
+      closeSession(chatId, endsCommands).catch(() => undefined)
     void close()
     // One that was still starting would stay behind.
     if (!connection.isOpen) {
@@ -888,7 +886,7 @@ export function endSession(chatId: string): void {
   }
   const now = Date.now()
   update(chatId, (chat) =>
-    settleSubagents(endTurn(chat, "interrupted", undefined, now), now)
+    loseAgent(endTurn(chat, "interrupted", undefined, now), now)
   )
 }
 

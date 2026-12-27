@@ -1,8 +1,10 @@
 mod accounts;
 mod agents;
+mod background;
 mod cli;
 mod context_maps;
 mod descriptions;
+mod devices;
 mod editors;
 mod github_activity;
 mod history;
@@ -11,6 +13,7 @@ mod menu;
 mod projects;
 mod pull_request_view;
 mod pull_requests;
+mod remote;
 mod storage;
 mod terminals;
 mod usage;
@@ -25,14 +28,36 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+fn app_updates_enabled(app: &tauri::AppHandle) -> bool {
+    cfg!(target_os = "macos") && !tauri::is_dev() && app.config().plugins.0.contains_key("updater")
+}
+
+#[tauri::command]
+fn can_update_app(app: tauri::AppHandle) -> bool {
+    app_updates_enabled(&app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::build).on_menu_event(menu::handle);
     builder
+        .on_menu_event(background::handle_menu)
+        .on_window_event(background::handle_window)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            if app_updates_enabled(app.handle()) {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+            background::set_up(app.handle());
+            Ok(())
+        })
+        .manage(background::Background::default())
         .manage(agents::TaskState::default())
         .manage(agents::sessions::SessionState::default())
         .manage(agents::tools::AgentTools::default())
@@ -42,8 +67,10 @@ pub fn run() {
         .manage(projects::CloneState::default())
         .manage(usage::UsageState::default())
         .manage(terminals::Terminals::default())
+        .manage(remote::Remote::default())
         .invoke_handler(tauri::generate_handler![
             greet,
+            can_update_app,
             accounts::account_status,
             accounts::switch_account,
             accounts::sign_out_account,
@@ -73,6 +100,8 @@ pub fn run() {
             agents::sessions::show_file,
             agents::sessions::find_file,
             agents::sessions::video_file,
+            background::set_background_work,
+            background::notify_in_background,
             context_maps::context_index,
             context_maps::context_graph,
             context_maps::context_note,
@@ -81,6 +110,7 @@ pub fn run() {
             context_maps::reveal_context,
             history::load_history,
             history::load_chat,
+            history::chat_heads,
             history::chat_storage,
             storage::disk_space,
             storage::storage_usage,
@@ -126,6 +156,12 @@ pub fn run() {
             worktrees::clean_worktree,
             worktrees::remove_worktree,
             worktrees::restore_worktree,
+            devices::list_devices,
+            devices::start_device,
+            devices::stop_device,
+            devices::device_frame,
+            devices::save_device_screenshot,
+            devices::android_input,
             terminals::open_terminal,
             terminals::write_terminal,
             terminals::read_terminal,
@@ -137,16 +173,30 @@ pub fn run() {
             terminals::stop_terminal,
             terminals::kill_terminal,
             terminals::app_icon,
+            remote::remote_ready,
+            remote::remote_status,
+            remote::set_remote_enabled,
+            remote::create_remote_pairing,
+            remote::revoke_remote_device,
+            remote::remote_send,
+            remote::remote_close,
             watches::watch_snapshot,
             watches::watch_command_risk
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| {
-            if matches!(event, tauri::RunEvent::Exit) {
+        .run(|app, event| match event {
+            tauri::RunEvent::Exit => {
                 // First, because this reads the processes with a command of its own.
                 terminals::shutdown(app);
                 agents::shutdown();
             }
+            // A click on the Dock icon, or opening rcode again.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => background::show(app),
+            _ => {}
         });
 }

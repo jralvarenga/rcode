@@ -1,0 +1,122 @@
+name: Release rcode for macOS
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: aarch64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.23"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: astral-sh/setup-uv@v7
+      - run: rustup update stable && rustup default stable
+      - run: bun install --frozen-lockfile
+      - uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      - name: Build and sign
+        working-directory: apps/desktop
+        env:
+          ARCH: ${{ matrix.arch }}
+          UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          for name in UPDATER_PUBLIC_KEY TAURI_SIGNING_PRIVATE_KEY APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing release configuration for $name"
+              exit 1
+            fi
+          done
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::A stable release tag must be vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/rcode-target"
+          export RCODE_GRAPHIFY_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY"
+          version="${GITHUB_REF_NAME#v}"
+          config=$(jq -n --arg version "$version" --arg key "$UPDATER_PUBLIC_KEY" \
+            --arg feed "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json" \
+            '{version: $version, bundle: {createUpdaterArtifacts: true},
+              plugins: {updater: {pubkey: $key, endpoints: [$feed], requireSignedVersion: true}}}')
+          target="$ARCH-apple-darwin"
+          bun run build:app --target "$target" --bundles app,dmg --config "$config"
+
+          bundle="$CARGO_TARGET_DIR/$target/release/bundle"
+          codesign --verify --deep --strict "$bundle/macos/rcode.app"
+          xcrun stapler validate "$bundle/macos/rcode.app"
+          mkdir release-assets
+          cp "$bundle/dmg/"*.dmg release-assets/
+          cp "$bundle/macos/rcode.app.tar.gz" "release-assets/rcode-$ARCH.app.tar.gz"
+          cp "$bundle/macos/rcode.app.tar.gz.sig" "release-assets/rcode-$ARCH.app.tar.gz.sig"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos-${{ matrix.arch }}
+          path: apps/desktop/release-assets/
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: macos-*
+          path: release-assets
+          merge-multiple: true
+      - name: Assemble the update feed and draft the release
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          base="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME"
+          jq -n --arg version "${GITHUB_REF_NAME#v}" --arg base "$base" \
+            --rawfile arm rcode-aarch64.app.tar.gz.sig \
+            --rawfile intel rcode-x86_64.app.tar.gz.sig \
+            '{version: $version, platforms: {
+              "darwin-aarch64": {url: ($base + "/rcode-aarch64.app.tar.gz"), signature: ($arm | rtrimstr("\n"))},
+              "darwin-x86_64": {url: ($base + "/rcode-x86_64.app.tar.gz"), signature: ($intel | rtrimstr("\n"))}
+            }}' > latest.json
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+            if [ "$draft" != true ]; then
+              echo "::error::This release is already published"
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" ./* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" ./* --verify-tag --draft --generate-notes
+          fi

@@ -60,6 +60,9 @@ type Preferences = {
   /** Whether a chat settles once its pull requests are merged or closed. */
   settleOnMerge: boolean
   setSettleOnMerge: (settles: boolean) => void
+  /** Whether the computer stays awake while agents work. */
+  keepAwake: boolean
+  setKeepAwake: (keepAwake: boolean) => void
   /** Whether a chat is told when its pull request gets merge conflicts. */
   resolveConflicts: boolean
   setResolveConflicts: (resolves: boolean) => void
@@ -88,6 +91,7 @@ export const usePreferences = create<Preferences>()(
       worktreeBranchPrefix: DEFAULT_BRANCH_PREFIX,
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
+      keepAwake: true,
       resolveConflicts: true,
       collapsed: [],
       favoriteModels: [],
@@ -127,6 +131,7 @@ export const usePreferences = create<Preferences>()(
         set({ worktreeBranchPrefix }),
       setSettleAfterDays: (settleAfterDays) => set({ settleAfterDays }),
       setSettleOnMerge: (settleOnMerge) => set({ settleOnMerge }),
+      setKeepAwake: (keepAwake) => set({ keepAwake }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
     }),
     {
