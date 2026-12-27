@@ -1,6 +1,7 @@
 import { toolSubject, toolVerb } from "@/lib/chat/activity"
 import { listEdits } from "@/lib/chat/changes"
 import { isWatching } from "@/lib/chat/watches/state"
+import { isWriting } from "@/lib/chat/written"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type {
   AgentId,
@@ -91,7 +92,7 @@ export function isOver(status: TaskStatus): boolean {
 export function finalAnswer(turn: ChatTurn | undefined): string {
   const texts: string[] = []
   for (const part of turn?.parts.toReversed() ?? []) {
-    if (part.type === "text") texts.unshift(part.text.trim())
+    if (isWriting(part)) texts.unshift(part.text.trim())
     // Notices and thoughts can come between, but not work.
     else if (part.type === "tool" && texts.some(Boolean)) break
   }

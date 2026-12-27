@@ -1,4 +1,5 @@
 import { isSubagentCall, subagentTitle } from "@/lib/chat/subagents"
+import { isWriting } from "@/lib/chat/written"
 import { iso, named, toDriver, toRunId, toSelection } from "@/lib/remote/names"
 import { toPatch } from "@/lib/remote/patch"
 import type { RemoteContext } from "@/lib/remote/threads"
@@ -282,12 +283,14 @@ function addPart(
   const isStreaming = !part.endedAt && turn.status === "running"
   const base = itemBase(
     place,
-    `${part.type}:${turn.id}:${part.id}`,
+    // A text can turn into the plan it is, and stays the same item.
+    `${isWriting(part) ? "text" : part.type}:${turn.id}:${part.id}`,
     ordinal,
     part
   )
   switch (part.type) {
-    case "text": {
+    case "text":
+    case "planDocument": {
       const id = messageId(turn.id, part.id)
       records.messages.push({
         createdBy: "agent",

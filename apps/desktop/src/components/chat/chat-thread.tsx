@@ -119,6 +119,7 @@ export function ChatThread({ chat, originRef }: Props) {
                         messageId={`${turn.id}-reply`}
                       >
                         <ChatReply
+                          chatId={chatId}
                           folder={workFolder(chat)}
                           isBlocked={isLast && chat.requests.length > 0}
                           preparing={isLast ? chat.preparing : undefined}

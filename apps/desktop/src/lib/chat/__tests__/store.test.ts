@@ -94,6 +94,7 @@ const {
   videoNote,
 } = await import("@/lib/chat/store")
 const { countWork } = await import("@/lib/background/work")
+const { finalAnswer } = await import("@/lib/chat/delegates")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
 const { changeLimit, markChatRead, putAwayChats, settleChats, snoozeChat } =
@@ -927,6 +928,38 @@ test("a message the limit refused is sent again as it was", async () => {
     model: { agent: "openai" },
     access: "edits",
   })
+})
+
+test("going on after a limit or a stop still plans when that was asked", async () => {
+  sendPrompt(chat, undefined, { ...prompt("build it"), mode: "plan" })
+  await settle()
+  await hitLimit({ type: "text", id: "a", delta: "Reading" })
+  resumeLimited(chat)
+  await settle()
+  const mode = () => {
+    const call = calls.findLast(({ command }) => command === "send_turn")
+    return (call?.args.settings as { mode?: string } | undefined)?.mode
+  }
+  expect(mode()).toBe("plan")
+
+  stop(chat)
+  await report(end("interrupted"))
+  resumeWork(chat, prompt("continue"))
+  await settle()
+  expect(sent()).toHaveLength(3)
+  expect(mode()).toBe("plan")
+})
+
+test("a plan written as text is still what the agent answered", async () => {
+  sendPrompt(chat, undefined, { ...prompt("build it"), mode: "plan" })
+  await settle()
+  await report(
+    { type: "text", id: "a", delta: "# The plan\n\n1. Do it" },
+    end("completed")
+  )
+  const turn = getChat()?.turns.at(-1)
+  expect(turn?.parts.at(-1)?.type).toBe("planDocument")
+  expect(finalAnswer(turn)).toBe("# The plan\n\n1. Do it")
 })
 
 test("a snoozed chat comes back unread, and waits for the person", async () => {

@@ -10,8 +10,10 @@ import {
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
+import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { handOver } from "@/lib/chat/composer-entry"
 import { addDraftFiles, changeDraft, removeDraftFile } from "@/lib/chat/drafts"
+import { composerTrigger } from "@/lib/chat/mentions"
 import { prefersReducedMotion } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
@@ -32,6 +34,7 @@ interface Props {
  */
 export function HomeComposer({ onLeave }: Props) {
   const navigate = useNavigate()
+  const openNewChat = useOpenNewChat()
   const chatId = useChatStore((state) => state.draftId)
   const draft = useChatStore(({ drafts }) => drafts[chatId])
   const preferences = usePreferences()
@@ -94,6 +97,9 @@ export function HomeComposer({ onLeave }: Props) {
         isBusy={false}
         isDragging={isDragging}
         model={model}
+        folder={draft ? draft.folder : preferences.folder}
+        mentions={draft?.mentions}
+        onNewChat={() => openNewChat(draft ? draft.folder : preferences.folder)}
         onAdd={addFiles}
         onEffortChange={(next) => changeDraft(chatId, { model, effort: next })}
         onModelChange={(next) =>
@@ -108,11 +114,18 @@ export function HomeComposer({ onLeave }: Props) {
           leave()
         }}
         onStop={() => undefined}
-        onTextChange={(text) => {
-          changeDraft(chatId, { text })
-          if (text.trim()) leave()
+        onTextChange={(text, mentions) => {
+          changeDraft(chatId, { text, mentions })
+          if (
+            text.trim() &&
+            !composerTrigger(
+              text,
+              inputRef.current?.selectionEnd ?? text.length
+            )
+          )
+            leave()
         }}
-        placeholder="Start a conversation"
+        placeholder="Start a conversation. @ files, $ skills, / commands"
         text={draft?.text ?? ""}
       />
     </div>

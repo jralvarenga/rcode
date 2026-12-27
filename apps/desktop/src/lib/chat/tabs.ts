@@ -88,12 +88,18 @@ export function terminalTab(terminalId: string): string {
   return `/terminals/${encodeURIComponent(terminalId)}`
 }
 
+/** A plan's tab, which lasts as long as its chat. */
+export function planTab(chatId: string, planId: string): string {
+  return `/plans/${chatId}/${encodeURIComponent(planId)}`
+}
+
 /** A page that isn't a chat or a pull request, known by its path. */
 export type PageTab =
   | { kind: "docs" }
   | { kind: "devices" }
   | { kind: "project"; projectId: string }
   | { kind: "terminal"; terminalId: string }
+  | { kind: "plan"; chatId: string; planId: string }
 
 /** Reads a page's tab, or nothing for a chat, subagent or pull request. */
 export function readPageTab(id: string): PageTab | undefined {
@@ -102,6 +108,14 @@ export function readPageTab(id: string): PageTab | undefined {
   const terminal = /^\/terminals\/([^/]+)$/.exec(id)
   if (terminal?.[1]) {
     return { kind: "terminal", terminalId: decodeURIComponent(terminal[1]) }
+  }
+  const plan = /^\/plans\/([^/]+)\/([^/]+)$/.exec(id)
+  if (plan?.[1] && plan[2]) {
+    return {
+      kind: "plan",
+      chatId: plan[1],
+      planId: decodeURIComponent(plan[2]),
+    }
   }
   const project = /^\/projects\/([^/]+)$/.exec(id)
   return project?.[1] ? { kind: "project", projectId: project[1] } : undefined

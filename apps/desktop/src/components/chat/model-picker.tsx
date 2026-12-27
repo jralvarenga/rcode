@@ -25,6 +25,7 @@ interface Props {
   agents: AgentModels[]
   model: ChatModel | undefined
   effort: string | undefined
+  openRequest?: number
   onModelChange: (model: ChatModel) => void
   onEffortChange: (effort: string) => void
 }
@@ -34,10 +35,16 @@ export function ModelPicker({
   agents,
   model,
   effort,
+  openRequest,
   onModelChange,
   onEffortChange,
 }: Props) {
   const [open, setOpen] = useState(false)
+  const previousRequest = useRef(openRequest)
+  useEffect(() => {
+    if (openRequest !== previousRequest.current) setOpen(true)
+    previousRequest.current = openRequest
+  }, [openRequest])
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<Filter>("all")
   const favoriteModels = usePreferences((state) => state.favoriteModels)

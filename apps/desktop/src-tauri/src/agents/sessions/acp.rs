@@ -8,8 +8,8 @@ use super::{
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
-        Access, Answer, Event, Outcome, Permission, PlanStep, Segment, Settings, StepStatus, Tool,
-        ToolKind, ToolStatus, Turn,
+        Access, Answer, Event, Mode, Outcome, Permission, PlanStep, Segment, Settings, StepStatus,
+        Tool, ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
     text::{clean, count, is_usage_limit, string, suggestion, with_input},
@@ -40,6 +40,11 @@ pub struct Acp {
     switch: ModelSwitch,
     settings: Settings,
     applied: (Option<String>, Option<String>),
+    /// The session's own modes, and the one it's in.
+    modes: Vec<String>,
+    native_mode: Option<String>,
+    /// Calls whose plan was shown. A CLI can ask about one plan twice.
+    plans: Vec<String>,
     session: Option<String>,
     resume: bool,
     open: bool,
@@ -133,6 +138,9 @@ impl Acp {
             },
             settings,
             applied: (None, None),
+            modes: Vec::new(),
+            native_mode: None,
+            plans: Vec::new(),
             resume: resume.is_some(),
             session: resume,
             open: false,
@@ -225,8 +233,58 @@ impl Acp {
         self.applied = wanted;
     }
 
+    /// Puts the session in the CLI's own mode for the message, when it has
+    /// one, and back in its first for work.
+    fn select_mode(&mut self, mode: Option<Mode>, out: &mut Output) {
+        let wanted = match mode {
+            Some(Mode::Plan) => self.modes.iter().find(|id| *id == "plan"),
+            Some(Mode::Ask) => self.modes.iter().find(|id| *id == "ask"),
+            None => None,
+        };
+        // Only what rcode changed is put back.
+        let is_changed = matches!(self.native_mode.as_deref(), Some("plan" | "ask"));
+        let wanted = wanted.or_else(|| {
+            let is_work = |id: &&String| !matches!(id.as_str(), "plan" | "ask");
+            self.modes.iter().find(is_work).filter(|_| is_changed)
+        });
+        let Some(wanted) = wanted
+            .filter(|id| self.native_mode.as_ref() != Some(*id))
+            .cloned()
+        else {
+            return;
+        };
+        let params = json!({"sessionId": self.session, "modeId": wanted});
+        self.request("session/set_mode", params, out);
+        self.native_mode = Some(wanted);
+    }
+
+    /// Shows the plan a CLI asks about. Refusing the request leaves the plan
+    /// where it is and ends the turn, so the next message decides.
+    fn plan(&mut self, params: &Value, out: &mut Output) {
+        let text = string(params, "plan").or_else(|| {
+            let text = string(params, "planContent")?;
+            // Its properties are for the CLI.
+            let body = text
+                .strip_prefix("---\n")
+                .and_then(|rest| rest.split_once("\n---\n"))
+                .map(|(_, body)| body.trim_start().to_owned());
+            body.or(Some(text))
+        });
+        let Some(delta) = text.filter(|text| !text.trim().is_empty()) else {
+            return;
+        };
+        let id =
+            string(params, "toolCallId").unwrap_or_else(|| format!("plan-{}", self.plans.len()));
+        if !self.plans.contains(&id) {
+            self.plans.push(id.clone());
+            self.part.0 = ' ';
+            out.emit(Event::PlanDocument { id, delta });
+        }
+    }
+
     fn start(&mut self, turn: &Turn, out: &mut Output) {
         self.select_model(&turn.settings, out);
+        self.select_mode(turn.settings.mode, out);
         let mut prompt: Vec<_> = turn
             .attachments
             .iter()
@@ -235,7 +293,18 @@ impl Acp {
                 Some(json!({"type": "image", "mimeType": mime, "data": data}))
             })
             .collect();
-        prompt.push(json!({"type": "text", "text": turn.prompt()}));
+        let text = turn.command.as_ref().map_or_else(
+            || turn.prompt(),
+            |command| {
+                let context = turn.prompt();
+                if context.is_empty() {
+                    command.clone()
+                } else {
+                    format!("{command}\n\n{context}")
+                }
+            },
+        );
+        prompt.push(json!({"type": "text", "text": text}));
         let params = json!({"sessionId": self.session, "prompt": prompt});
         self.suggestion = None;
         self.prompt = Some(self.request("session/prompt", params, out));
@@ -304,6 +373,14 @@ impl Acp {
                 if let Some(session) = string(result, "sessionId") {
                     self.session = Some(session);
                 }
+                let modes = &result["modes"];
+                self.modes = modes["availableModes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|mode| string(mode, "id"))
+                    .collect();
+                self.native_mode = string(modes, "currentModeId");
                 if let Some(native_id) = self.session.clone() {
                     out.emit(Event::Ready { native_id });
                 }
@@ -441,7 +518,10 @@ impl Acp {
                 // Two subagents can number their calls the same.
                 let id = format!("{session}/{id}");
                 let contents = update["content"].as_array().map_or(&[][..], Vec::as_slice);
-                for content in contents.iter().filter(|content| content["type"] == "session") {
+                for content in contents
+                    .iter()
+                    .filter(|content| content["type"] == "session")
+                {
                     if let Some(child) = string(content, "sessionId") {
                         self.calls.insert(child, id.clone());
                     }
@@ -487,6 +567,20 @@ impl Acp {
     fn update(&mut self, update: &Value, out: &mut Output) {
         let delta = || string(&update["content"], "text").unwrap_or_default();
         match update["sessionUpdate"].as_str() {
+            Some("available_commands_update") => {
+                let commands = update["availableCommands"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|command| {
+                        Some(super::event::CommandOption {
+                            name: string(command, "name")?,
+                            description: string(command, "description").unwrap_or_default(),
+                        })
+                    })
+                    .collect();
+                out.emit(Event::Commands { commands });
+            }
             Some("agent_message_chunk") => {
                 let id = self.part('t');
                 out.emit(Event::Text { id, delta: delta() });
@@ -506,7 +600,10 @@ impl Acp {
                 }
                 // A call can name the subagent session it started.
                 let contents = update["content"].as_array().map_or(&[][..], Vec::as_slice);
-                for content in contents.iter().filter(|content| content["type"] == "session") {
+                for content in contents
+                    .iter()
+                    .filter(|content| content["type"] == "session")
+                {
                     if let Some(session) = string(content, "sessionId") {
                         self.calls.insert(session, id.clone());
                     }
@@ -516,6 +613,10 @@ impl Acp {
                     ..Tool::default()
                 });
                 merge(tool, update);
+                // The plan itself is shown instead.
+                if tool.subject == "CreatePlan" {
+                    return;
+                }
                 // The call ends before the subagent it started, which says
                 // itself when it's done.
                 let is_working = self.subagents.values().any(|subagent| {
@@ -530,6 +631,9 @@ impl Acp {
             }
             Some("subagent_spawned" | "subagent_state_update" | "subagent_update") => {
                 self.spawned(None, update, out);
+            }
+            Some("current_mode_update") => {
+                self.native_mode = string(update, "currentModeId");
             }
             Some("plan") => {
                 let entries = update["entries"].as_array().map_or(&[][..], Vec::as_slice);
@@ -563,6 +667,12 @@ impl Acp {
 
     fn ask(&mut self, message: &Value, out: &mut Output) {
         if message["method"] != "session/request_permission" {
+            if matches!(
+                message["method"].as_str(),
+                Some("cursor/create_plan" | "_x.ai/exit_plan_mode")
+            ) {
+                self.plan(&message["params"], out);
+            }
             out.send(json!({
                 "jsonrpc": "2.0", "id": message["id"],
                 "error": {"code": -32601, "message": "rcode doesn't support this request"},
@@ -598,6 +708,11 @@ impl Acp {
         let in_folders = tool_id.as_ref().is_some_and(|id| self.stays_in_folders(id));
         let id = message["id"].to_string();
         self.requests.insert(id.clone(), message.clone());
+        // Neither a plan nor an answer changes files.
+        if self.settings.mode.is_some() && tool.kind == ToolKind::Edit {
+            self.answer(&id, &["reject_once", "reject_always"], out);
+            return;
+        }
         let is_full = self.settings.access == Access::Full;
         let risk = is_full
             .then(|| self.risk(&tool, tool_id.as_deref(), input))
@@ -785,6 +900,12 @@ impl Adapter for Acp {
                             self.suggest(&update["suggestions"], out);
                         }
                     }
+                    Some(session)
+                        if update["sessionUpdate"] == "available_commands_update"
+                            && self.session.as_deref().is_none_or(|id| id == session) =>
+                    {
+                        self.update(update, out);
+                    }
                     // A subagent can go on after the prompt that started it.
                     Some(session) if self.subagents.contains_key(session) => {
                         self.subagent(session, update, out);
@@ -875,9 +996,10 @@ fn is_subagent_call(input: &Value, update: &Value) -> bool {
 fn mcp_name<'a>(tool: &Tool, input: &'a Value) -> Option<&'a str> {
     let is_wrapper = tool.kind == ToolKind::Other
         && tool.subject == "use_tool"
-        && input.as_object()?.keys().all(|key| {
-            matches!(key.as_str(), "tool_name" | "tool_input" | "variant")
-        });
+        && input
+            .as_object()?
+            .keys()
+            .all(|key| matches!(key.as_str(), "tool_name" | "tool_input" | "variant"));
     is_wrapper.then(|| input["tool_name"].as_str()).flatten()
 }
 

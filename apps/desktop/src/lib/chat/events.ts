@@ -25,6 +25,8 @@ function applyEvent(
   now: number
 ): Conversation {
   switch (event.type) {
+    case "commands":
+      return chat
     case "ready":
     case "forgotten":
     // Offered by the composer, never kept with the chat.
@@ -41,6 +43,7 @@ function applyEvent(
     }
     case "text":
     case "thinking":
+    case "planDocument":
       return updateParts(chat, (parts) => {
         const index = findPart(parts, event.type, event.id)
         const part = parts[index]
@@ -211,7 +214,11 @@ export function endTurn(
       working.add(part.id)
     }
   }
-  const parts = settle(turn.parts, now).map((part): ReplyPart => {
+  const written =
+    isDone && turn.prompt?.mode === "plan"
+      ? promotePlan(turn.parts)
+      : turn.parts
+  const parts = settle(written, now).map((part): ReplyPart => {
     if (part.type !== "tool" || part.tool.status !== "running") return part
     if (working.has(part.id)) return part
     const tool = {
@@ -229,6 +236,18 @@ export function endTurn(
   }
   // A reply that failed or was stopped took its session's subagents along.
   return isDone ? next : settleSubagents(next, now)
+}
+
+/**
+ * Some agents answer with the plan as plain text. The last text with a heading
+ * is the plan then; one without is a question or a short answer.
+ */
+function promotePlan(parts: ReplyPart[]): ReplyPart[] {
+  if (parts.some(({ type }) => type === "planDocument")) return parts
+  const index = parts.findLastIndex(({ type }) => type === "text")
+  const part = parts[index]
+  if (part?.type !== "text" || !/^#{1,3} \S/m.test(part.text)) return parts
+  return replace(parts, index, { ...part, type: "planDocument" })
 }
 
 function isRunning(part: ReplyPart): boolean {

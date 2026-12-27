@@ -68,6 +68,9 @@ function describePart(
     const steps = part.steps.map(({ text, status }) => `${status}: ${text}`)
     return `[Plan: ${steps.join("; ")}]`
   }
+  if (part.type === "planDocument") {
+    return `[Plan it wrote for the user to read:]\n${part.text.trim()}`
+  }
   // What a subagent did is in the answer of the call that started it.
   if (part.type !== "tool" || part.tool.parentId) return undefined
   const { tool } = part

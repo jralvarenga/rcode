@@ -1,5 +1,4 @@
 import { z } from "zod"
-
 import {
   clip,
   delegatesOf,
@@ -13,6 +12,7 @@ import { listChats } from "@/lib/chat/list"
 import { usePreferences } from "@/lib/chat/preferences"
 import { sendPrompt, startChat, stop, useChatStore } from "@/lib/chat/store"
 import { fetchBranches } from "@/lib/chat/workspaces"
+import { isWriting } from "@/lib/chat/written"
 import {
   cancelTask,
   changeDelegation,
@@ -367,7 +367,7 @@ export const agentTools: readonly AgentTool[] = [
           status: turn.status,
           answer: clip(
             turn.parts
-              .flatMap((part) => (part.type === "text" ? [part.text] : []))
+              .flatMap((part) => (isWriting(part) ? [part.text] : []))
               .join("\n\n")
           ),
           error: turn.error,

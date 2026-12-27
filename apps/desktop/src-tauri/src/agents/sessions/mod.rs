@@ -5,6 +5,7 @@ mod claude;
 mod codex;
 mod diff;
 pub(super) mod event;
+pub(super) use event::CommandOption;
 mod host;
 pub(crate) mod risk;
 mod shell;
@@ -20,7 +21,7 @@ use super::{
 };
 use crate::{cli::environment::Environment, workspaces};
 use base64::Engine;
-use event::{Answer, Attachment, Event, Settings, Turn};
+use event::{Answer, Attachment, Event, Mention, Settings, Turn};
 use host::{Input, Launch};
 use snapshot::Snapshots;
 use std::{
@@ -126,7 +127,7 @@ pub async fn open_session(
         let _ = events.send(batch);
     });
     state.stop(&chat_id);
-    let session = host::start(launch, settings, resume, snapshots, sink);
+    let session = host::start(launch, settings.restricted(), resume, snapshots, sink);
     state.insert(chat_id, session);
     Ok(())
 }
@@ -140,6 +141,7 @@ fn is_session_id(id: &str) -> bool {
 }
 
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "each is part of the command")]
 pub async fn send_turn(
     app: AppHandle,
     state: State<'_, SessionState>,
@@ -148,6 +150,9 @@ pub async fn send_turn(
     attachments: Vec<String>,
     settings: Settings,
     suggest: bool,
+    mentions: Vec<Mention>,
+    goal: Option<String>,
+    command: Option<String>,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
     let attachments = attachments
@@ -157,8 +162,11 @@ pub async fn send_turn(
     let turn = Turn {
         text,
         attachments,
-        settings,
+        settings: settings.restricted(),
         suggest,
+        mentions,
+        command: command.filter(|command| command.starts_with('/')),
+        goal: goal.filter(|goal| !goal.trim().is_empty()),
     };
     state.send(&chat_id, Input::Turn(turn))
 }

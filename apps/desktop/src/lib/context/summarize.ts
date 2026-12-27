@@ -5,6 +5,7 @@ import { openSession, sendTurn } from "@/lib/agents/session"
 import { joinEdits, listEdits } from "@/lib/chat/changes"
 import { openChat } from "@/lib/chat/history"
 import { toSettings, useChatStore } from "@/lib/chat/store"
+import { isWriting } from "@/lib/chat/written"
 import { createSummaryQueue } from "@/lib/context/summary-queue"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
@@ -192,7 +193,7 @@ function summaryPrompt(
   areas: string[]
 ): string {
   const reply = turn.parts
-    .filter((part) => part.type === "text")
+    .filter(isWriting)
     .map(({ text }) => clean(text, 6000))
     .join("\n")
     .slice(-6000)
