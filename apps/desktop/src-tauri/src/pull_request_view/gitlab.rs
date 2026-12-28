@@ -75,7 +75,11 @@ impl Request {
             self.method.to_owned(),
         ];
         if self.body.is_some() {
-            args.extend(["--input".to_owned(), "-".to_owned()]);
+            // GitLab only reads a body it's told is JSON, and one it doesn't
+            // read would merge or approve without the commit it names.
+            args.extend(
+                ["--input", "-", "--header", "Content-Type: application/json"].map(str::to_owned),
+            );
         }
         args
     }
@@ -1622,7 +1626,9 @@ mod tests {
                 "--method",
                 "PUT",
                 "--input",
-                "-"
+                "-",
+                "--header",
+                "Content-Type: application/json"
             ]
         );
         assert_eq!(

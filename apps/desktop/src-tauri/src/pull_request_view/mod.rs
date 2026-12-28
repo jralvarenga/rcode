@@ -934,29 +934,16 @@ fn pick(candidates: Vec<(Found, bool)>) -> Option<Found> {
     (open < mine.len()).then(|| mine.swap_remove(open))
 }
 
-/// What each wanted one answered: an error only when every one failed.
+/// What each wanted one answered. One that failed fails them all: left out, it
+/// would read as a branch without a pull request, and hide the one a chat has.
 fn collect_found(
     answers: Vec<Option<Result<Option<Found>, String>>>,
 ) -> Result<Vec<Found>, String> {
     let mut found = Vec::new();
-    let mut failure = None;
-    let mut answered = false;
     for answer in answers {
-        match answer {
-            Some(Ok(one)) => {
-                answered = true;
-                found.extend(one);
-            }
-            Some(Err(error)) => {
-                failure.get_or_insert(error);
-            }
-            None => {}
-        }
+        found.extend(answer.unwrap_or_else(|| Err("The host didn't answer.".into()))?);
     }
-    match failure {
-        Some(error) if !answered => Err(error),
-        _ => Ok(found),
-    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -1136,19 +1123,18 @@ mod tests {
     }
 
     #[test]
-    fn keeps_what_answered_when_some_fail() {
+    fn a_failed_lookup_never_reads_as_no_pull_request() {
         let answers = vec![
             Some(Ok(Some(found("https://h/1", "open")))),
             Some(Err("down".into())),
             Some(Ok(None)),
-            None,
         ];
+        assert_eq!(collect_found(answers).err().as_deref(), Some("down"));
+        let answers = vec![Some(Ok(Some(found("https://h/1", "open")))), Some(Ok(None))];
         assert_eq!(collect_found(answers).unwrap().len(), 1);
         assert_eq!(
-            collect_found(vec![Some(Err("down".into())), None])
-                .err()
-                .as_deref(),
-            Some("down")
+            collect_found(vec![None]).err().as_deref(),
+            Some("The host didn't answer.")
         );
         assert!(collect_found(Vec::new()).unwrap().is_empty());
     }

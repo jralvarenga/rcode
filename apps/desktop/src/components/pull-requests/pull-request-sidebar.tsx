@@ -64,7 +64,11 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
     <aside aria-label="Status" className="flex flex-col gap-5 text-sm">
       <Group
         action={
-          pr.canManage && pr.supports.reviewers && !isFinished ? (
+          // Origin can't list who can review, only be asked again.
+          pr.canManage &&
+          pr.supports.reviewers &&
+          pr.host !== "origin" &&
+          !isFinished ? (
             <ChoicePicker
               choices={({ people }) =>
                 people

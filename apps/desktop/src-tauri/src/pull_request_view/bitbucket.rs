@@ -104,15 +104,9 @@ struct Account {
 
 impl Account {
     fn new() -> Result<Self, String> {
-        let status = CLI.read_json(&["auth".into(), "status".into(), "--json".into()])?;
-        match pick_context(&status) {
-            Some(context) => Ok(Self { context }),
-            None if has_cloud_login(&status) => Err(
-                "bkt needs a context for Bitbucket Cloud first: run `bkt context create cloud --host api.bitbucket.org --workspace <your workspace>`."
-                    .into(),
-            ),
-            None => Err("Sign in to Bitbucket in Settings → Accounts.".into()),
-        }
+        Ok(Self {
+            context: crate::cli::bitbucket::context()?,
+        })
     }
 
     fn get(&self, request: Request) -> Result<Value, String> {
@@ -141,51 +135,6 @@ impl Account {
     fn write(&self, request: &Request) -> Result<(), String> {
         CLI.write(&request.args(&self.context), None).map(|_| ())
     }
-}
-
-/// The Cloud context to use: the active one when it's for Cloud, else the
-/// first that is.
-fn pick_context(status: &Value) -> Option<String> {
-    let cloud: HashSet<&str> = status["hosts"]
-        .as_array()?
-        .iter()
-        .filter(|host| is_cloud(host))
-        .filter_map(|host| host["key"].as_str())
-        .collect();
-    let mut contexts: Vec<&Value> = status["contexts"]
-        .as_array()?
-        .iter()
-        .filter(|context| {
-            context["host"]
-                .as_str()
-                .is_some_and(|host| cloud.contains(host))
-        })
-        .filter(|context| context["name"].as_str().is_some_and(is_context_name))
-        .collect();
-    contexts.sort_by_key(|context| context["active"] != true);
-    contexts.first()?["name"].as_str().map(str::to_owned)
-}
-
-fn has_cloud_login(status: &Value) -> bool {
-    status["hosts"]
-        .as_array()
-        .is_some_and(|hosts| hosts.iter().any(is_cloud))
-}
-
-fn is_cloud(host: &Value) -> bool {
-    host["kind"] == "cloud"
-        || host["base_url"]
-            .as_str()
-            .is_some_and(|url| url.starts_with("https://api.bitbucket.org/"))
-}
-
-fn is_context_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 100
-        && !name.starts_with('-')
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
 }
 
 /// `{0f…}`: the only form of id rcode passes on.
@@ -1023,6 +972,11 @@ fn writes(path: &str, change: &Change, pr: &Value, checks: &Value) -> Result<Vec
             "description": text(&pr["description"]),
             "reviewers": reviewer_ids(pr),
         });
+        for field in ["draft", "close_source_branch"] {
+            if pr[field].is_boolean() {
+                body[field] = pr[field].clone();
+            }
+        }
         if let (Some(body), Some(changes)) = (body.as_object_mut(), changes.as_object()) {
             body.extend(changes.clone());
         }
@@ -1481,24 +1435,6 @@ mod tests {
     }
 
     #[test]
-    fn picks_a_cloud_context() {
-        let status = json!({
-            "hosts": [
-                { "key": "bitbucket.example.com", "kind": "dc", "base_url": "https://bitbucket.example.com" },
-                { "key": "api.bitbucket.org", "kind": "cloud", "base_url": "https://api.bitbucket.org/2.0" },
-            ],
-            "contexts": [
-                { "name": "work", "host": "bitbucket.example.com", "active": true },
-                { "name": "-x", "host": "api.bitbucket.org" },
-                { "name": "cloud", "host": "api.bitbucket.org", "active": false },
-            ],
-        });
-        assert_eq!(pick_context(&status).as_deref(), Some("cloud"));
-        assert!(has_cloud_login(&status));
-        assert_eq!(pick_context(&json!({ "hosts": [], "contexts": [] })), None);
-    }
-
-    #[test]
     fn joins_every_flag_to_its_value() {
         let request = Request::get("/repositories/ws/app/pullrequests".into())
             .param("q", "reviewers.uuid=\"{0}\"")
@@ -1560,7 +1496,7 @@ mod tests {
         assert_eq!(
             body[0].2,
             format!(
-                r#"{{"description":"New","reviewers":{reviewers},"title":"[Renovate] Update dependency pre-commit to v2 [NO-CODEOWNERS] (master)"}}"#
+                r#"{{"close_source_branch":true,"description":"New","draft":false,"reviewers":{reviewers},"title":"[Renovate] Update dependency pre-commit to v2 [NO-CODEOWNERS] (master)"}}"#
             )
         );
         assert!(

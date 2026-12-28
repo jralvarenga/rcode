@@ -166,6 +166,10 @@ fn run_call(root: &str, call: &Call) -> Result<Value, String> {
         .env("NO_PROMPT", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(&call.args);
+    if binary == "bkt" {
+        // Never whatever context is active, which can be a company's server.
+        command.arg(format!("--context={}", crate::cli::bitbucket::context()?));
+    }
     let result = run_command(command, call.input.as_deref(), CLI_TIMEOUT)
         .ok_or_else(|| format!("{label}'s CLI couldn't start."))?;
     let answer: Option<Value> = serde_json::from_slice(&result.stdout).ok();
@@ -413,7 +417,16 @@ pub mod gitlab {
         let endpoint = format!("{}/merge_requests", project(place));
         call(
             place,
-            &["--method", "POST", &endpoint, "--input", "-"],
+            &[
+                "--method",
+                "POST",
+                &endpoint,
+                "--input",
+                "-",
+                // GitLab only reads a body it's told is JSON.
+                "--header",
+                "Content-Type: application/json",
+            ],
             Some(body),
         )
     }

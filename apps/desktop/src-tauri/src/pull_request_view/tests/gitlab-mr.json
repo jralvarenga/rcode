@@ -42,10 +42,7 @@
   ],
   "source_project_id": 34675721,
   "target_project_id": 34675721,
-  "labels": [
-    "type::feature",
-    "section::sec"
-  ],
+  "labels": ["type::feature", "section::sec"],
   "draft": false,
   "work_in_progress": false,
   "detailed_merge_status": "not_approved",

@@ -532,11 +532,12 @@ fn run_gh(args: &[&str]) -> Result<process::Capture, String> {
     if let Some(home) = std::env::var_os("HOME") {
         command.current_dir(home);
     }
-    process::run(
+    process::run_with_stdout_limit(
         command,
         TIMEOUT,
         &AtomicBool::new(false),
         None,
+        super::MAX_ANSWER_BYTES,
         |_, _, _| false,
     )
     .ok_or_else(|| "GitHub's CLI couldn't start.".into())
