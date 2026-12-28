@@ -35,6 +35,9 @@ import type { AgentId, ChatModel } from "@/models/chat"
 
 type Filter = "all" | "favorites" | AgentId
 
+const countModels = (count: number) =>
+  `${count} ${count === 1 ? "model" : "models"}`
+
 interface Props {
   agents: AgentModels[]
   model: ChatModel | undefined
@@ -105,7 +108,7 @@ export function ModelPicker({
     : "Choose a model"
   const effortLabel = model?.efforts.find(({ id }) => id === effort)?.label
   const triggerLabel = chosen
-    ? `${chosen.length} models: ${chosen.map((choice) => choice.model.name).join(", ")}`
+    ? `${countModels(chosen.length)}: ${chosen.map((choice) => choice.model.name).join(", ")}`
     : model
       ? `Model: ${agentNames[model.agent]}, ${model.name}${effortLabel ? `, ${effortLabel}` : ""}`
       : emptyLabel
@@ -184,7 +187,7 @@ export function ModelPicker({
                 <AgentIcon agent={agent} key={agent} />
               ))}
             </span>
-            <span className="truncate">{chosen.length} models</span>
+            <span className="truncate">{countModels(chosen.length)}</span>
           </>
         ) : (
           <>
