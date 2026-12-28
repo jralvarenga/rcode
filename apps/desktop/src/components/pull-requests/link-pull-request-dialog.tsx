@@ -19,7 +19,7 @@ import {
   ConflictsBadge,
   PullRequestIcon,
 } from "@/components/sidebar/pull-request-icon"
-import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { usePullRequestAccounts } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { closeLinkDialog, useLinkDialog } from "@/lib/chat/link-dialog"
 import { linkPullRequest } from "@/lib/chat/organize"
 import {
@@ -28,9 +28,11 @@ import {
 } from "@/lib/chat/pull-request-links"
 import { pullRequestOptions } from "@/lib/chat/pull-requests"
 import { showError } from "@/lib/errors"
+import { lookupAccount } from "@/lib/pull-requests/accounts"
+import { formatNumber, hostName, hostOf } from "@/lib/pull-requests/hosts"
 import type { ListedChat } from "@/models/chat"
 
-/** How long typing has to rest before GitHub is asked. */
+/** How long typing has to rest before the host is asked. */
 const SETTLE_MS = 300
 
 /** Links a pull request to a chat, over whatever page asked for it. */
@@ -55,7 +57,7 @@ export function LinkPullRequestDialog() {
 }
 
 function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
-  const account = useGithubAccountKey()
+  const { accounts } = usePullRequestAccounts()
   const { id, folder } = chat
   const [text, setText] = useState("")
   const reference = readReference(text)
@@ -67,6 +69,10 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
 
   const isNumber = reference?.startsWith("#") ?? false
   const needsLink = isNumber && !folder
+  const host = reference && !isNumber ? hostOf(reference) : undefined
+  const account = reference
+    ? lookupAccount(accounts, isNumber ? folder : undefined, reference)
+    : undefined
   const { data, error } = useQuery({
     ...pullRequestOptions(
       isNumber ? folder : undefined,
@@ -75,7 +81,7 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
     ),
     enabled: Boolean(account && settled) && settled === reference && !needsLink,
     retry: false,
-    meta: { errorTitle: "Couldn’t look up the pull request" },
+    meta: { errorTitle: "Couldn’t look it up" },
   })
   const found = settled === reference ? data : undefined
   const isReading =
@@ -84,11 +90,13 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
   const problem = needsLink
     ? "This chat has no repository, so paste the whole link."
     : reference && !account
-      ? "Sign in to GitHub to look up this pull request."
+      ? host
+        ? `Connect ${hostName(host)} in Settings → Accounts to look it up.`
+        : "Connect an account in Settings → Accounts to look it up."
       : text.trim() && !reference
-        ? "Paste a GitHub pull request link, or type its number."
+        ? "Paste a link to a pull request or merge request, or type its number."
         : found === null
-          ? "GitHub doesn’t know that pull request, or this account can’t see it."
+          ? "Its host doesn’t know it, or this account can’t see it."
           : undefined
 
   return (
@@ -122,7 +130,7 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
           autoFocus
           onChange={(event) => setText(event.target.value)}
           placeholder={
-            folder ? "Link or #42" : "https://github.com/owner/name/pull/42"
+            folder ? "Link or number" : "https://github.com/owner/name/pull/42"
           }
           spellCheck={false}
           value={text}
@@ -136,7 +144,8 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
             <div className="min-w-0">
               <p className="truncate font-medium">{found.title}</p>
               <p className="truncate font-mono text-xs text-muted-foreground">
-                {readPullRequestUrl(found.url)?.repository} #{found.number}
+                {readPullRequestUrl(found.url)?.repository}{" "}
+                {formatNumber(hostOf(found.url), found.number)}
               </p>
               <p className="mt-1 flex empty:hidden">
                 <ConflictsBadge
@@ -148,7 +157,7 @@ function LinkForm({ chat }: { chat: Pick<ListedChat, "id" | "folder"> }) {
           </div>
         ) : isReading && account ? (
           <p className="flex items-center gap-2 text-muted-foreground">
-            <Spinner /> Reading GitHub
+            <Spinner /> Reading {host ? hostName(host) : "its host"}
           </p>
         ) : null}
       </div>

@@ -39,6 +39,7 @@ import {
 import { fetchBranchCommits, fetchUpstream } from "@/lib/git/commands"
 import { closeGitDialog, type GitTarget } from "@/lib/git/dialogs"
 import { hasModifier } from "@/lib/platform"
+import { hostWords, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import { branchName } from "@/lib/worktrees/branch-name"
 import type { GitStatus } from "@/models/git"
 
@@ -54,7 +55,7 @@ interface Props {
  */
 export function PullRequestDialog({ target, open }: Props) {
   const { data } = useGitStatus(target.checkout, true)
-  const noun = data?.host === "gitlab" ? "merge request" : "pull request"
+  const noun = pullRequestTerm(data?.host ?? undefined)
   const create = useCreatePullRequest(target, noun)
   return (
     <Dialog
@@ -181,10 +182,7 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
       }}
     >
       <DialogHeader>
-        <DialogTitle>
-          Create{" "}
-          {noun === "merge request" ? "a merge request" : "a pull request"}
-        </DialogTitle>
+        <DialogTitle>Create a {noun}</DialogTitle>
         <DialogDescription className="wrap-anywhere">
           From {head}
           {pushesFirst ? `, pushed to ${status.remote} first` : ""}.
@@ -306,8 +304,8 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
               ? "Pushing and opening…"
               : "Opening…"
             : pushesFirst
-              ? `Push and create ${noun === "merge request" ? "MR" : "PR"}`
-              : `Create ${noun === "merge request" ? "MR" : "PR"}`}
+              ? `Push and create ${hostWords(status.host ?? undefined).short}`
+              : `Create ${hostWords(status.host ?? undefined).short}`}
         </Button>
       </DialogFooter>
     </form>

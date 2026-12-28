@@ -1,12 +1,13 @@
 import { useQueries } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 
-import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { usePullRequestAccounts } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { isSamePullRequest, shownLinks } from "@/lib/chat/pull-request-links"
 import { type PullRequest, pullRequestOptions } from "@/lib/chat/pull-requests"
+import { lookupAccount } from "@/lib/pull-requests/accounts"
 import type { ListedChat } from "@/models/chat"
 
-/** A pull request of a chat. Only its link is known until GitHub answers. */
+/** A pull request of a chat. Only its link is known until its host answers. */
 export interface ChatPullRequest {
   url: string
   found: PullRequest | undefined
@@ -24,16 +25,23 @@ type Source = Pick<ListedChat, "folder" | "branch" | "pullRequests">
 
 /** The pull requests linked to a chat, and the one of its branch. */
 export function useChatPullRequests(chat: Source): ChatPullRequests {
-  const account = useGithubAccountKey()
+  const { accounts } = usePullRequestAccounts()
   const { folder, branch, pullRequests: links = [] } = chat
   const urls = shownLinks(chat)
-  const wanted = urls.map((url) => pullRequestOptions(undefined, url, account))
-  if (folder && branch) wanted.push(pullRequestOptions(folder, branch, account))
+  // Each link is read with its host's account, a branch with the folder's.
+  const wanted: [string | undefined, string][] = urls.map((url) => [
+    undefined,
+    url,
+  ])
+  if (folder && branch) wanted.push([folder, branch])
   const answers = useQueries({
-    queries: wanted.map((options) => ({
-      ...options,
-      enabled: isTauri() && Boolean(account),
-    })),
+    queries: wanted.map(([from, what]) => {
+      const account = lookupAccount(accounts, from, what)
+      return {
+        ...pullRequestOptions(from, what, account),
+        enabled: isTauri() && Boolean(account),
+      }
+    }),
   })
 
   const pullRequests: ChatPullRequest[] = urls.map((url, index) => ({

@@ -20,7 +20,7 @@ import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react"
 import { LoadFailed } from "@/components/load-failed"
 import { FileTree } from "@/components/pull-requests/file-tree"
 import { ReviewThreadCard } from "@/components/pull-requests/review-thread"
-import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useAccountOf } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useResolvedTheme } from "@/hooks/use-resolved-theme"
 import { buildFileTree, flattenFileTree } from "@/lib/pull-requests/file-tree"
 import { pullRequestDiffOptions } from "@/lib/pull-requests/queries"
@@ -81,7 +81,7 @@ const none: never[] = []
  * beside a tree of them. Comments on lines sit under their line.
  */
 export function PullRequestFiles({ pr, detail }: Props) {
-  const account = useGithubAccountKey()
+  const account = useAccountOf(pr.url).account?.key
   const listedFiles = detail?.files ?? none
   const reviewThreads = detail?.threads ?? none
   const diff = useQuery({
@@ -111,7 +111,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
     return new Map(files.map((file) => [file.name, file]))
   }, [diff.data])
 
-  // The tree comes from GitHub's list, so it shows before the diff arrives.
+  // The tree comes from the host's list, so it shows before the diff arrives.
   // Files past the first 100 only the diff knows are added from it.
   const files = useMemo<ChangedFile[]>(() => {
     const listed = new Set(listedFiles.map(({ path }) => path))
@@ -282,16 +282,20 @@ export function PullRequestFiles({ pr, detail }: Props) {
         <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border/60 px-4">
           <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
             <span className="text-foreground">
-              {files.length || pr.changedFiles}
+              {files.length || (pr.changedFiles ?? 0)}
             </span>{" "}
             {(files.length || pr.changedFiles) === 1 ? "file" : "files"}
-            {diff.data !== undefined && files.length < pr.changedFiles
+            {diff.data !== undefined &&
+            pr.changedFiles !== null &&
+            files.length < pr.changedFiles
               ? ` shown of ${pr.changedFiles}`
               : null}
-            <span className="ml-2 font-mono text-xs tabular-nums">
-              <span className="text-success">+{pr.additions}</span>{" "}
-              <span className="text-destructive">−{pr.deletions}</span>
-            </span>
+            {pr.additions !== null && pr.deletions !== null ? (
+              <span className="ml-2 font-mono text-xs tabular-nums">
+                <span className="text-success">+{pr.additions}</span>{" "}
+                <span className="text-destructive">−{pr.deletions}</span>
+              </span>
+            ) : null}
           </p>
           <Button
             aria-label={allCollapsed ? "Open every file" : "Fold every file"}

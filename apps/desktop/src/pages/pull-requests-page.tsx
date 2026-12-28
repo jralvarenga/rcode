@@ -17,10 +17,7 @@ import { InboxHeader } from "@/components/pull-requests/inbox-header"
 import { InboxIndex } from "@/components/pull-requests/inbox-index"
 import { useInboxKeys } from "@/hooks/pull-requests/use-inbox-keys"
 import { usePreloadRows } from "@/hooks/pull-requests/use-preload"
-import {
-  useGithubAccount,
-  usePullRequestInbox,
-} from "@/hooks/pull-requests/use-pull-request-inbox"
+import { usePullRequestInbox } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useSectionInView } from "@/hooks/pull-requests/use-section-in-view"
 import { useNow } from "@/hooks/use-now"
 import {
@@ -30,7 +27,9 @@ import {
   inboxSections,
   inboxStackPlaces,
   isInScope,
+  readScope,
   type StackPlace,
+  scopeId,
 } from "@/lib/pull-requests/inbox"
 import {
   inboxScroll,
@@ -44,7 +43,6 @@ import {
  */
 export function PullRequestsPage() {
   const inbox = usePullRequestInbox()
-  const account = useGithubAccount()
   const now = new Date(useNow(false))
   const isIndexShown = useInboxView((view) => view.isIndexShown)
   const chosen = useInboxView((view) => view.repository)
@@ -65,9 +63,19 @@ export function PullRequestsPage() {
   )
   // One without pull requests anymore would leave the page empty.
   const scope =
-    chosen && repositories.some((name) => isInScope(name, chosen))
+    chosen &&
+    repositories.some((id) => {
+      const { host, name } = readScope(id)
+      return isInScope({ host, repository: name }, chosen)
+    })
       ? chosen
       : undefined
+  const hosts = new Set(inbox.accounts.map(({ host }) => host))
+  // Repository names repeat across hosts, so the host shows once there are two.
+  const showsHost = hosts.size > 1
+  const logins = inbox.accounts.flatMap(({ host, login }) =>
+    login ? [scopeId(host, login)] : []
+  )
   const sections = useMemo(
     () => filterSections(all, { scope, text }),
     [all, scope, text]
@@ -75,7 +83,9 @@ export function PullRequestsPage() {
   const isFiltered = Boolean(text.trim())
   const isNothing =
     isFiltered && sections.every(({ rows }) => rows.length === 0)
-  const hasList = sections.length > 0 && !isNothing
+  const isEmpty =
+    inbox.data !== undefined && all.every(({ rows }) => rows.length === 0)
+  const hasList = sections.length > 0 && !isNothing && !isEmpty
 
   const { active, goTo } = useSectionInView(scrollerRef, hasList)
   useInboxKeys(scrollerRef)
@@ -98,9 +108,10 @@ export function PullRequestsPage() {
       <InboxHeader
         isFetching={inbox.isFetching}
         onRefresh={() => void inbox.refetch()}
+        logins={logins}
         repositories={repositories}
         scope={scope}
-        login={inbox.data?.login}
+        showsHost={showsHost}
       />
       <div
         className="min-h-0 flex-1 scroll-fade overflow-y-auto"
@@ -111,9 +122,12 @@ export function PullRequestsPage() {
       >
         {!isTauri() ? (
           <Message>Pull requests are available in the desktop app.</Message>
-        ) : account && !account.isSignedIn ? (
-          <Message>Sign in to GitHub in Settings to see pull requests.</Message>
-        ) : inbox.error && !inbox.data ? (
+        ) : !inbox.isPending && !inbox.accounts.length ? (
+          <Message>
+            Connect GitHub, GitLab, Bitbucket or Origin in Settings → Accounts
+            to see pull requests.
+          </Message>
+        ) : inbox.hasFailed && !inbox.data ? (
           <LoadFailed
             className="px-6 py-4"
             refetch={inbox.refetch}
@@ -123,6 +137,11 @@ export function PullRequestsPage() {
           </LoadFailed>
         ) : inbox.isPending ? (
           <InboxSkeleton isIndexShown={isIndexShown} />
+        ) : isEmpty ? (
+          <Message>
+            No pull requests wait for you. Connect more of GitHub, GitLab,
+            Bitbucket and Origin in Settings → Accounts to see theirs here.
+          </Message>
         ) : isNothing ? (
           <Message>
             Nothing matches that.
@@ -152,6 +171,11 @@ export function PullRequestsPage() {
               </div>
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-3">
+              {inbox.notices.map((notice) => (
+                <p className="px-1 text-sm text-muted-foreground" key={notice}>
+                  {notice}
+                </p>
+              ))}
               {sections.map((section, index) => (
                 <div
                   className={
@@ -166,6 +190,7 @@ export function PullRequestsPage() {
                     isFiltered={isFiltered}
                     now={now}
                     section={section}
+                    showsHost={showsHost}
                     stacks={stacks}
                   />
                 </div>

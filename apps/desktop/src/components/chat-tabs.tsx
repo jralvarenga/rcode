@@ -69,7 +69,10 @@ import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useNewChat } from "@/hooks/chat/use-new-chat"
-import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import {
+  useAccountOf,
+  usePullRequestAccounts,
+} from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useTerminals } from "@/hooks/terminal/use-terminals"
 import { renameChat } from "@/lib/chat/organize"
 import { listPlans } from "@/lib/chat/plans"
@@ -88,6 +91,8 @@ import {
   useTabStore,
 } from "@/lib/chat/tabs"
 import { modifierKey } from "@/lib/platform"
+import { accountFor, accountKeyOf } from "@/lib/pull-requests/accounts"
+import { shortName } from "@/lib/pull-requests/hosts"
 import { findListed } from "@/lib/pull-requests/queries"
 import { terminalName } from "@/lib/terminal/describe"
 import type { ListedChat } from "@/models/chat"
@@ -934,13 +939,16 @@ function useTabTitles(
   projects: Map<string, ListedProject>,
   draftId: string
 ): Map<string, string> {
-  const account = useGithubAccountKey()
+  const { accounts } = usePullRequestAccounts()
   const pullRequests = ids.filter(isPullRequestTab)
   const read = useQueries({
-    queries: pullRequests.map((id) => ({
-      ...pullRequestOptions(undefined, id, account),
-      enabled: isTauri() && Boolean(account),
-    })),
+    queries: pullRequests.map((id) => {
+      const account = accountKeyOf(accounts, id)
+      return {
+        ...pullRequestOptions(undefined, id, account),
+        enabled: isTauri() && Boolean(account),
+      }
+    }),
   })
   const subagents = useChatStore(
     useShallow(({ chats: open }) =>
@@ -977,16 +985,11 @@ function useTabTitles(
       const terminal = terminals.find((one) => one.id === page.terminalId)
       titles.set(id, terminal ? terminalName(terminal) : "Terminal")
     } else if (isPullRequestTab(id)) {
+      const address = readPullRequestUrl(id)
+      const account = address ? accountFor(accounts, address) : undefined
       const known =
         read[pullRequests.indexOf(id)]?.data ?? findListed(id, account)
-      const address = readPullRequestUrl(id)
-      titles.set(
-        id,
-        known?.title ??
-          (address
-            ? `${address.repository.split("/")[1]} #${address.number}`
-            : "Pull request")
-      )
+      titles.set(id, known?.title ?? shortName(id))
     } else {
       titles.set(
         id,
@@ -1117,22 +1120,17 @@ function usePullRequestTab(
 ):
   | { title: string; state?: PullRequestState; mergeable?: string | null }
   | undefined {
-  const account = useGithubAccountKey()
   const isPullRequest = isPullRequestTab(id)
+  const { account } = useAccountOf(isPullRequest ? id : undefined)
   const { data } = useQuery({
-    ...pullRequestOptions(undefined, id, account),
+    ...pullRequestOptions(undefined, id, account?.key),
     enabled: isPullRequest && isTauri() && Boolean(account),
   })
   if (!isPullRequest) return undefined
-  // The list knows it before GitHub answers.
+  // The list knows it before its host answers.
   const known = data ?? findListed(id, account)
   if (known) return known
-  const address = readPullRequestUrl(id)
-  return {
-    title: address
-      ? `${address.repository.split("/")[1]} #${address.number}`
-      : "Pull request",
-  }
+  return { title: shortName(id) }
 }
 
 /** For a subagent's tab: its name, and whether it still works. */

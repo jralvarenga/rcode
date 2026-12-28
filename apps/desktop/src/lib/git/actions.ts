@@ -1,3 +1,4 @@
+import { hostWords } from "@/lib/pull-requests/hosts"
 import type { BranchCommit, FileStatus, GitStatus } from "@/models/git"
 
 /** One of the three buttons under Changes. */
@@ -99,7 +100,7 @@ export function planGitActions({
   // branch that takes them along.
   const needsBranch =
     !openPullRequestUrl && isOnDefault && isPublished && ahead > 0
-  const noun = host === "gitlab" ? "MR" : "PR"
+  const noun = hostWords(host ?? undefined).short
   const pullRequest: StepState = openPullRequestUrl
     ? on
     : branch === null

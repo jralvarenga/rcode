@@ -1,3 +1,4 @@
+import { hostOf, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import type { ListedChat } from "@/models/chat"
 import type { PullRequestSummary } from "@/models/pull-request"
 
@@ -23,7 +24,7 @@ export function conflictsPrompt({
   baseRef?: string | null
 }): string {
   const base = baseRef ? `\`${baseRef}\`` : "its base branch"
-  return `This pull request has merge conflicts with ${base}: ${url}
+  return `This ${pullRequestTerm(hostOf(url))} has merge conflicts with ${base}: ${url}
 
 Its branch is \`${headRef}\`: switch to it first if this folder isn't on it, without losing uncommitted work. Bring it up to date with the latest ${base} from the remote the way this repository does it, resolve every conflict keeping what both sides meant to do, and check that the project still builds and its tests pass before you push. If a conflict needs a decision from me, ask instead of guessing.`
 }

@@ -1,5 +1,10 @@
 import { z } from "zod"
 
+import { hostIdSchema } from "@/models/accounts/connection"
+
+/** Where it lives. Lists kept before other hosts were read are GitHub's. */
+export const pullRequestHostSchema = hostIdSchema.default("github")
+
 export const pullRequestStateSchema = z.enum([
   "open",
   "draft",
@@ -14,7 +19,16 @@ export const pullRequestStateSchema = z.enum([
 export const mergeableSchema = z.string().toLowerCase().nullable().default(null)
 
 export const personSchema = z.object({
+  /** The handle or name people know it by. */
   login: z.string(),
+  /**
+   * What a change names this person by when it isn't `login`: a Bitbucket
+   * uuid, an Origin user or group id. `null` on GitHub and GitLab.
+   */
+  id: z
+    .string()
+    .nullish()
+    .transform((id) => id ?? null),
   avatarUrl: z.string().nullable(),
   isBot: z.boolean().optional(),
 })
@@ -28,6 +42,7 @@ export const pullRequestChoicesSchema = z.object({
 })
 
 export const pullRequestSummarySchema = z.object({
+  host: pullRequestHostSchema,
   number: z.number(),
   title: z.string(),
   url: z.string(),
@@ -40,9 +55,10 @@ export const pullRequestSummarySchema = z.object({
   updatedAt: z.coerce.date(),
   mergedAt: z.coerce.date().nullable(),
   closedAt: z.coerce.date().nullable(),
-  additions: z.number(),
-  deletions: z.number(),
-  changedFiles: z.number(),
+  /** `null` when the host's list doesn't say. */
+  additions: z.number().nullable(),
+  deletions: z.number().nullable(),
+  changedFiles: z.number().nullable(),
   baseRef: z.string(),
   headRef: z.string(),
   headSha: z.string(),
@@ -53,7 +69,13 @@ export const pullRequestSummarySchema = z.object({
 })
 
 export const pullRequestInboxSchema = z.object({
+  /** The account's, as `account_status` reports it. */
   login: z.string(),
+  /** A short sentence when the lists can't be complete. */
+  notice: z
+    .string()
+    .nullish()
+    .transform((notice) => notice ?? null),
   review: z.array(pullRequestSummarySchema),
   mine: z.array(pullRequestSummarySchema),
   assigned: z.array(pullRequestSummarySchema),
@@ -101,7 +123,36 @@ export const reviewThreadSchema = z.object({
 
 export const mergeMethodSchema = z.enum(["merge", "squash", "rebase"])
 
+/** What the host can do at all. Permissions are the `can…` fields. */
+export const pullRequestSupportsSchema = z.object({
+  labels: z.boolean(),
+  assignees: z.boolean(),
+  reviewers: z.boolean(),
+  drafts: z.boolean(),
+  reopen: z.boolean(),
+  approve: z.boolean(),
+  requestChanges: z.boolean(),
+  comment: z.boolean(),
+  /** Asking cubic for another review, GitHub only. */
+  cubic: z.boolean(),
+})
+
+/** Everything, as GitHub could always do it. */
+const githubSupports = {
+  labels: true,
+  assignees: true,
+  reviewers: true,
+  drafts: true,
+  reopen: true,
+  approve: true,
+  requestChanges: true,
+  comment: true,
+  cubic: true,
+}
+
 export const pullRequestDetailSchema = z.object({
+  host: pullRequestHostSchema,
+  supports: pullRequestSupportsSchema.default(githubSupports),
   number: z.number(),
   title: z.string(),
   url: z.string(),
@@ -122,7 +173,7 @@ export const pullRequestDetailSchema = z.object({
   reviewDecision: z.string().nullable(),
   mergeable: mergeableSchema,
   merging: z.object({
-    /** GitHub's merge state: `clean`, `unstable`, `blocked`, `dirty`… */
+    /** The merge state: `clean`, `unstable`, `blocked`, `behind`, `dirty`… */
     status: z.string(),
     /** The ways the repository allows. */
     methods: z.array(mergeMethodSchema),
@@ -192,7 +243,10 @@ export const pullRequestDetailSchema = z.object({
   isMine: z.boolean(),
 })
 
-/** What rcode can change on GitHub, one at a time and only when asked. */
+/**
+ * What rcode can change on the host, one at a time and only when asked. A
+ * person is named by `person.id ?? person.login`.
+ */
 export type PullRequestChange =
   | { kind: "body"; body: string; expected: string }
   | { kind: "label"; name: string; add: boolean }
@@ -208,6 +262,7 @@ export type MergeMethod = z.infer<typeof mergeMethodSchema>
 
 export type Verdict = "approve" | "comment" | "requestChanges"
 
+export type PullRequestSupports = z.infer<typeof pullRequestSupportsSchema>
 export type PullRequestChoices = z.infer<typeof pullRequestChoicesSchema>
 export type Person = z.infer<typeof personSchema>
 export type PullRequestSummary = z.infer<typeof pullRequestSummarySchema>

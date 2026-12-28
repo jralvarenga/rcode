@@ -10,6 +10,7 @@ import type { PullRequest } from "@/lib/chat/pull-requests"
 import { hasSamePullRequests } from "@/lib/chat/settling"
 import { useChatStore } from "@/lib/chat/store"
 import { wakeAgent } from "@/lib/chat/watches/runner"
+import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
 import { isReviewChat } from "@/lib/pull-requests/agent-reviews"
 import { pickChat } from "@/lib/pull-requests/chats"
 import {
@@ -17,6 +18,7 @@ import {
   conflictsPrompt,
   isNews,
 } from "@/lib/pull-requests/conflicts"
+import { pullRequestTitle } from "@/lib/pull-requests/hosts"
 import { markTold, useToldConflicts } from "@/lib/pull-requests/told-conflicts"
 import type { ListedChat } from "@/models/chat"
 
@@ -29,13 +31,15 @@ let isLooking = false
  * Looks for conflicts in the pull requests of every chat, and asks the agent
  * of one chat of each to resolve them, there.
  */
-export async function tellConflicts(account: string): Promise<void> {
+export async function tellConflicts(
+  accounts: readonly PullRequestAccount[]
+): Promise<void> {
   // Two at once could both tell the same chat.
   if (isLooking) return
   isLooking = true
   try {
-    for (const { pr, chats } of await findNews(account)) {
-      await tell(pr, chats, account)
+    for (const { pr, chats } of await findNews(accounts)) {
+      await tell(pr, chats, accounts)
     }
   } finally {
     isLooking = false
@@ -47,14 +51,14 @@ const isStillNews = (pr: PullRequest) =>
 
 /** The pull requests with conflicts nobody was told about, and their chats. */
 async function findNews(
-  account: string
+  accounts: readonly PullRequestAccount[]
 ): Promise<{ pr: PullRequest; chats: ListedChat[] }[]> {
   const found = new Map<string, { pr: PullRequest; chats: ListedChat[] }>()
   await Promise.all(
     listChats()
       .filter(({ archivedAt }) => !archivedAt)
       .map(async (chat) => {
-        const all = await findPullRequests(asSource(chat), account).catch(
+        const all = await findPullRequests(asSource(chat), accounts).catch(
           () => []
         )
         for (const pr of all.filter(isStillNews)) {
@@ -99,7 +103,7 @@ async function findChat(
 async function tell(
   pr: PullRequest,
   chats: ListedChat[],
-  account: string
+  accounts: readonly PullRequestAccount[]
 ): Promise<void> {
   const address = readPullRequestUrl(pr.url)
   if (!address) return
@@ -111,12 +115,12 @@ async function tell(
   if (!chat || !canBeTold(chat)) return
   const latest = await findPullRequests(
     asSource(chat),
-    account,
+    accounts,
     JUST_NOW_MS
   ).catch(() => [])
   const current = latest.find(({ url }) => isSamePullRequest(url, pr.url))
   if (!current || !isStillNews(current)) return
-  // It can be written in, unlinked or archived while GitHub answers.
+  // It can be written in, unlinked or archived while its host answers.
   const now = listChats().find(({ id }) => id === chat.id)
   if (!now || !canBeTold(now) || !hasSamePullRequests(now, chat)) return
   if (!usePreferences.getState().resolveConflicts) return
@@ -125,7 +129,7 @@ async function tell(
     {
       id: crypto.randomUUID(),
       kind: "pullRequest",
-      subject: `Pull request #${current.number}`,
+      subject: pullRequestTitle(current.url, current.number),
       title: `Merge conflicts with ${current.baseRef ?? "its base branch"}`,
       at: Date.now(),
     },
