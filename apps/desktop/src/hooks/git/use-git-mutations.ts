@@ -2,7 +2,7 @@ import { toast } from "@repo/ui/components/toast"
 import { useIsMutating, useMutation } from "@tanstack/react-query"
 
 import { linkPullRequest } from "@/lib/chat/organize"
-import { useChatStore } from "@/lib/chat/store"
+import { showNewBranch, useChatStore } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
 import {
   commitFiles,
@@ -53,13 +53,16 @@ export function useGitBusy(checkout: string | undefined): boolean {
  * apart, so the commit isn't tried again.
  */
 export function useCommit(target: GitTarget) {
-  const { checkout, folder } = target
+  const { checkout, folder, chatId } = target
   return useMutation({
     mutationKey: gitKey(checkout),
     scope: { id: `git:${checkout}` },
     mutationFn: async (variables: CommitVariables) => {
       const branch = variables.newBranch ?? variables.branch
-      if (variables.newBranch) await createBranchHere(checkout, branch)
+      if (variables.newBranch) {
+        await createBranchHere(checkout, branch)
+        showNewBranch(chatId, branch)
+      }
       await commitFiles({
         folder: checkout,
         message: variables.message,
@@ -111,6 +114,7 @@ export function useCreatePullRequest(target: GitTarget, noun: string) {
       const branch = newBranch ?? variables.branch
       if (newBranch) {
         await createBranchHere(checkout, newBranch)
+        showNewBranch(chatId, newBranch)
         onBranchMade(newBranch)
       }
       if (pushesFirst) {

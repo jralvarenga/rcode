@@ -1,6 +1,7 @@
 //! Git in one checkout: how it stands, its branches, commits, pushes and diffs
 //! (FR-RM-1). Paired devices use it, only in the folders rcode lists.
 pub mod actions;
+pub(crate) use actions::{addable, forgotten};
 pub mod review;
 pub mod status;
 #[cfg(all(test, unix))]

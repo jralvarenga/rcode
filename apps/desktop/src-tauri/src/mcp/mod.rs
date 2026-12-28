@@ -569,14 +569,7 @@ pub async fn leave_out_agent_server(
     is_off: bool,
 ) -> Result<Servers, String> {
     run(app, move |store| {
-        store.change(|saved| {
-            if is_off {
-                saved.agent_servers_off.insert(name);
-            } else {
-                saved.agent_servers_off.remove(&name);
-            }
-            Ok(())
-        })?;
+        store.change(|saved| saved.leave_out(name, is_off))?;
         store.show()
     })
     .await

@@ -93,6 +93,7 @@ const {
   sendPrompt,
   steer,
   stop,
+  showNewBranch,
   undoTurn,
   useChatStore,
   newAgentNote,
@@ -660,6 +661,20 @@ test("a chat goes over several branches and keeps their pull requests", async ()
   await settle()
   expect(sent().at(-1)).not.toContain("now on the branch")
   found = []
+  current = "main"
+})
+
+test("a branch made for a chat shows at once, and its agent is told", async () => {
+  sendPrompt(chat, "/w", prompt("one"))
+  await settle()
+  await report(end("completed"))
+  await settle()
+  current = "feat/new"
+  showNewBranch(chat, current)
+  expect(getChat()?.branch).toBe("feat/new")
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  expect(sent().at(-1)).toContain('now on the branch "feat/new"')
   current = "main"
 })
 

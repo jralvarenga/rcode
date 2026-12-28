@@ -56,7 +56,8 @@ fn push_target(root: &str, branch: &str) -> Option<String> {
 }
 
 /// The branch on the remote that this one goes to, when it was pushed before.
-/// One that only starts from the default branch must never be pushed to it.
+/// One that only starts from another branch follows it as well, and must never
+/// be pushed to it, unless git was told to push that way.
 fn upstream_of(root: &str, branch: &str, remote: &str) -> Option<String> {
     if config(root, &format!("branch.{branch}.remote"))? != remote {
         return None;
@@ -67,7 +68,11 @@ fn upstream_of(root: &str, branch: &str, remote: &str) -> Option<String> {
         // An address has no branches here to look at, and was set on purpose.
         return Some(name.to_owned());
     }
-    let is_foreign = name != branch && default_branch(root).ok().flatten().as_deref() == Some(name);
+    let is_foreign = name != branch
+        && (!matches!(
+            config(root, "push.default").as_deref(),
+            Some("upstream" | "tracking")
+        ) || default_branch(root).ok().flatten().as_deref() == Some(name));
     (!is_foreign && has_reference(root, &format!("refs/remotes/{remote}/{name}")))
         .then(|| name.to_owned())
 }
@@ -380,7 +385,7 @@ impl Staged {
 
 /// The ones `git add` can take. A file whose rename or removal is staged is
 /// neither here nor in the index, and `git add` fails for all of them then.
-fn addable(root: &str, paths: &[String]) -> Result<Vec<String>, String> {
+pub(crate) fn addable(root: &str, paths: &[String]) -> Result<Vec<String>, String> {
     let is_here = |path: &&String| Path::new(root).join(path).symlink_metadata().is_ok();
     let (mut found, gone): (Vec<_>, Vec<_>) = paths.iter().partition(is_here);
     let mut tracked = Vec::new();
@@ -392,6 +397,34 @@ fn addable(root: &str, paths: &[String]) -> Result<Vec<String>, String> {
     }
     found.extend(gone.into_iter().filter(|path| tracked.contains(path)));
     Ok(found.into_iter().cloned().collect())
+}
+
+/// The chosen files that were only removed from git, as `git rm --cached`
+/// does, and are still in the folder. Committed by name, git adds them again.
+/// So all that is staged is committed for them, which has to be chosen too.
+pub(crate) fn forgotten(root: &str, paths: &[String]) -> Result<Vec<String>, String> {
+    let staged = |filter: &[&str]| {
+        let mut args = vec!["diff", "--cached", "--name-only", "--no-renames", "-z"];
+        args.extend(filter);
+        let list = must(root, &args, READ_TIMEOUT, None)?.text();
+        Ok::<Vec<String>, String>(list.split_terminator('\0').map(str::to_owned).collect())
+    };
+    let is_file = |path: &str| {
+        Path::new(root)
+            .join(path)
+            .symlink_metadata()
+            .is_ok_and(|found| !found.is_dir())
+    };
+    let mut found = staged(&["--diff-filter=D"])?;
+    found.retain(|path| paths.contains(path) && is_file(path));
+    if let Some(first) = found.first()
+        && let Some(other) = staged(&[])?.iter().find(|path| !paths.contains(path))
+    {
+        return Err(format!(
+            "{first} was removed from git but is still in the folder. Git can only commit that along with everything that is staged, so choose {other} too."
+        ));
+    }
+    Ok(found)
 }
 
 /// Commits everything, or only some files, whatever was staged before. `None`
@@ -450,8 +483,13 @@ fn add_and_commit(
         }
         all
     };
+    let forgotten = forgotten(root, paths.unwrap_or_default())?;
     let adds = paths
-        .map(|paths| addable(root, paths))
+        .map(|paths| {
+            let mut paths = paths.to_vec();
+            paths.retain(|path| !forgotten.contains(path));
+            addable(root, &paths)
+        })
         .transpose()?
         .map(|paths| paths.join("\0"));
     // An empty list would add nothing, which git calls a mistake.
@@ -474,11 +512,11 @@ fn add_and_commit(
     file.write_all(message.as_bytes())
         .map_err(|error| error.to_string())?;
     let file = file.path().to_string_lossy().into_owned();
-    let mut args = with_paths(if input.is_some() {
-        &["commit", "--only"]
+    let mut args = if input.is_some() && forgotten.is_empty() {
+        with_paths(&["commit", "--only"])
     } else {
-        &["commit"]
-    });
+        vec!["commit"]
+    };
     args.extend(["--quiet", "-F", &file]);
     must(root, &args, WRITE_TIMEOUT, input)?;
     Ok(Some(Committed {

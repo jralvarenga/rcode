@@ -201,10 +201,13 @@ pub async fn open_session(
     let access = (tools || servers)
         .then(|| agent_tools.admit(&app, &chat_id, tools).ok())
         .flatten();
+    // Unlike the tools, it can't go on without these: the servers the person
+    // left out would run.
     let servers = access
         .as_ref()
         .filter(|_| servers)
-        .and_then(|access| ServerAccess::new(&app, access).ok());
+        .map(|access| ServerAccess::new(&app, access))
+        .transpose()?;
     let tools = access.filter(|_| tools);
     let launch: Launch = Box::new(move |settings, resume| {
         prepare(

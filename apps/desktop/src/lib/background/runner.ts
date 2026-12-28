@@ -15,6 +15,7 @@ import { useSummaryProgress } from "@/lib/context/summarize"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import { dropTask, holdReports } from "@/lib/orchestration/runner"
 import { runNotices } from "@/lib/workflows/describe"
+import { holdsOpen } from "@/lib/workflows/engine"
 import { holdWorkflows, pauseWorkflows } from "@/lib/workflows/runner"
 import { useWorkflowStore } from "@/lib/workflows/store"
 
@@ -41,7 +42,8 @@ export function startBackground(openChat: (id: string) => void): void {
       ...countWork(chats),
       isFinishing:
         useSummaryProgress.getState().pending > 0 ||
-        useWorkflowStore.getState().working > 0,
+        useWorkflowStore.getState().working > 0 ||
+        useWorkflowStore.getState().runs.some(holdsOpen),
       keepsAwake: usePreferences.getState().keepAwake,
     }
     const finished = findNotices(seen, chats)

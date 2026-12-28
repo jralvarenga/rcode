@@ -72,6 +72,17 @@ export function needsPerson(run: WorkflowRun): boolean {
 }
 
 /**
+ * Whether a run goes on in a moment, or as soon as the person approves. Its
+ * agents and scripts count by themselves. Waits and new tries are saved, and
+ * go on when rcode opens again.
+ */
+export function holdsOpen(run: WorkflowRun): boolean {
+  const at = currentStep(run)
+  if (run.status !== "running" || !at) return false
+  return at.state.status === "pending" || needsPerson(run)
+}
+
+/**
  * Changes the step a run is at, unless it went on in the meantime: a late
  * answer or result then changes nothing.
  */

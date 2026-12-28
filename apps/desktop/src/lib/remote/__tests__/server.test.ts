@@ -113,6 +113,7 @@ const { sendPrompt, useChatStore } = await import("@/lib/chat/store")
 const { usePreferences } = await import("@/lib/chat/preferences")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { startRemote } = await import("@/lib/remote/server")
+const { addTerminal } = await import("@/lib/terminal/groups")
 const { useTerminalStore } = await import("@/lib/terminal/store")
 
 const opus: ChatModel = {
@@ -839,6 +840,26 @@ test("keeps terminals to who may use them and to rcode's folders", async () => {
     await app.ask("terminal.open", { ...place, threadId: "made-up" })
   ).toMatchObject(failure("TerminalSessionLookupError"))
   expect(calls.some(({ command }) => command === "start_terminal")).toBe(false)
+
+  // One of a project's page, which isn't in any chat.
+  const scope = "project:app"
+  const before = useTerminalStore.getState()
+  useTerminalStore.setState((layout) =>
+    addTerminal(layout, { id: "t1", scope, folder: FOLDER })
+  )
+  const shells = () =>
+    useTerminalStore.getState().groups.filter((group) => group.scope === scope)
+  const own = { threadId: scope, terminalId: "t1" }
+  expect(await app.ask("terminal.write", { ...own, data: "x" })).toMatchObject(
+    failure("TerminalNotRunningError")
+  )
+  expect(await app.ask("terminal.clear", own)).toMatchObject(
+    failure("TerminalSessionLookupError")
+  )
+  await app.ask("terminal.close", own)
+  expect(shells()).toHaveLength(1)
+  expect(calls.some(({ command }) => command === "write_terminal")).toBe(false)
+  useTerminalStore.setState(before)
 })
 
 const checkout = {

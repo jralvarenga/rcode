@@ -437,6 +437,38 @@ fn commits_files_whose_rename_or_removal_is_staged() {
 }
 
 #[test]
+fn commits_the_removal_of_a_file_that_stays_in_the_folder() {
+    let repo = Repo::new();
+    let here = repo.here();
+    repo.write("secret.txt", "s\n");
+    commit(&here, "Secret", None, None).unwrap().unwrap();
+    repo.git(&["rm", "-q", "--cached", "secret.txt"]);
+    repo.write(".gitignore", "secret.txt\n");
+    let paths = [".gitignore", "secret.txt"].map(str::to_owned);
+    commit(&here, "Forget", Some(&paths), None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        repo.git(&["ls-tree", "--name-only", "HEAD"]),
+        ".gitignore\na.txt"
+    );
+    assert!(Path::new(&here).join("secret.txt").is_file());
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+
+    // Git would take the file as it is, or everything that is staged.
+    repo.git(&["rm", "-q", "--cached", "a.txt"]);
+    repo.write("other.txt", "o\n");
+    repo.git(&["add", "other.txt"]);
+    let paths = ["a.txt".to_owned()];
+    assert!(
+        commit(&here, "x", Some(&paths), None)
+            .unwrap_err()
+            .contains("other.txt")
+    );
+    assert_eq!(repo.git(&["log", "-1", "--format=%s"]), "Forget");
+}
+
+#[test]
 fn a_refused_commit_leaves_what_was_staged() {
     use std::os::unix::fs::PermissionsExt;
     let repo = Repo::new();
@@ -481,6 +513,32 @@ fn a_branch_from_a_fork_is_pushed_there() {
     );
     assert_eq!(repo.git(&["ls-remote", "origin", "theirs"]), "");
     assert_eq!(repo.git(&["config", "branch.theirs.remote"]), fork);
+}
+
+#[test]
+fn a_branch_is_never_pushed_to_the_one_it_started_from() {
+    let repo = Repo::new();
+    let here = repo.here();
+    repo.git(&["push", "-q", "origin", "main:develop"]);
+    repo.git(&["fetch", "-q"]);
+    let develop = repo.git(&["ls-remote", "origin", "develop"]);
+    // Git follows develop from here on.
+    repo.git(&["checkout", "-q", "-b", "feature", "origin/develop"]);
+    repo.write("a.txt", "feature\n");
+    commit(&here, "Feature", None, None).unwrap().unwrap();
+    assert_eq!(head_for(&here, "feature"), "feature");
+    let pushed = push(&here, "feature", &AtomicBool::new(false)).unwrap();
+    assert_eq!(pushed.upstream, "origin/feature");
+    assert_eq!(repo.git(&["ls-remote", "origin", "develop"]), develop);
+
+    // Unless that is how the person has git push.
+    repo.git(&["checkout", "-q", "-b", "topic", "origin/develop"]);
+    repo.git(&["config", "push.default", "upstream"]);
+    repo.write("a.txt", "topic\n");
+    commit(&here, "Topic", None, None).unwrap().unwrap();
+    let pushed = push(&here, "topic", &AtomicBool::new(false)).unwrap();
+    assert_eq!(pushed.upstream, "origin/develop");
+    assert_ne!(repo.git(&["ls-remote", "origin", "develop"]), develop);
 }
 
 #[test]

@@ -267,6 +267,69 @@ fn a_merge_needs_its_conflicts_resolved_and_every_file() {
 }
 
 #[test]
+fn a_merge_that_removes_a_file_is_committed() {
+    let (_dir, root) = repository();
+    let path = Path::new(&root);
+    git(path, &["switch", "-q", "-c", "other"]);
+    git(path, &["rm", "-q", "b.txt"]);
+    git(path, &["commit", "-q", "-m", "theirs"]);
+    git(path, &["switch", "-q", "main"]);
+    fs::write(path.join("a.txt"), "ours\n").unwrap();
+    git(path, &["commit", "-q", "-am", "ours"]);
+    git(path, &["merge", "-q", "--no-commit", "other"]);
+    commit::commit(&root, "merge", &strings(&["b.txt"]), "main").unwrap();
+    assert_eq!(git(path, &["ls-tree", "--name-only", "HEAD"]), "a.txt");
+    assert_eq!(read_status(&root).unwrap().unwrap().operation, None);
+}
+
+#[test]
+fn a_file_only_removed_from_git_is_committed_as_removed() {
+    let (_dir, root) = repository();
+    let path = Path::new(&root);
+    git(path, &["rm", "-q", "--cached", "b.txt"]);
+    fs::write(path.join(".gitignore"), "b.txt\n").unwrap();
+    commit::commit(&root, "x", &strings(&[".gitignore", "b.txt"]), "main").unwrap();
+    assert_eq!(
+        git(path, &["ls-tree", "--name-only", "HEAD"]),
+        ".gitignore\na.txt"
+    );
+    assert!(path.join("b.txt").is_file());
+
+    // What is staged but wasn't chosen never goes along.
+    git(path, &["rm", "-q", "--cached", "a.txt"]);
+    fs::write(path.join("c.txt"), "c\n").unwrap();
+    git(path, &["add", "c.txt"]);
+    let refused = commit::commit(&root, "x", &strings(&["a.txt"]), "main").unwrap_err();
+    assert!(refused.contains("choose c.txt too"), "{refused}");
+}
+
+#[test]
+fn a_push_to_another_remote_keeps_what_the_branch_pulls_from() {
+    let (_dir, work, remote) = with_remote();
+    let path = Path::new(&work);
+    let mine = Path::new(&remote).with_file_name("mine.git");
+    git(
+        path,
+        &["init", "-q", "--bare", "-b", "main", mine.to_str().unwrap()],
+    );
+    git(path, &["remote", "add", "mine", mine.to_str().unwrap()]);
+    git(path, &["config", "branch.main.pushRemote", "mine"]);
+    assert_eq!(
+        push::push(&work, "main").unwrap(),
+        ("mine".into(), "main".into())
+    );
+    assert_eq!(git(path, &["config", "branch.main.remote"]), "origin");
+}
+
+#[test]
+fn a_merge_request_needs_an_account_on_its_host() {
+    let accounts = [("gitlab.com".to_owned(), None)];
+    assert!(hosts::require_account("GitLab.com", &accounts).is_ok());
+    let refused = hosts::require_account("gitlab.evil.example", &accounts).unwrap_err();
+    assert!(refused.contains("Sign in to gitlab.evil.example"));
+}
+
+#[test]
 fn the_first_commit_of_an_empty_repository() {
     let dir = TempDir::new().unwrap();
     let root = fs::canonicalize(dir.path()).unwrap();
@@ -441,7 +504,7 @@ fn explains_a_refused_push() {
     );
     assert!(push::explain("=\trefs/heads/a:refs/heads/a\t[up to date]\n").is_none());
     assert_eq!(
-        push::arguments("origin", "feat"),
+        push::arguments("origin", "feat", true),
         [
             "push",
             "--porcelain",

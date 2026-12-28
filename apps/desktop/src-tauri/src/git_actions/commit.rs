@@ -1,6 +1,7 @@
 //! Commits the files a person chose, and only those.
 use super::status::{FileStatus, GitStatus, Operation, read_status};
 use super::{WRITE_TIMEOUT, output_of, pathspec_file, read, run};
+use crate::checkouts::{addable, forgotten};
 use std::collections::BTreeSet;
 
 pub fn commit(
@@ -28,7 +29,19 @@ pub fn commit(
         .map(|file| file.path.clone())
         .collect();
     let chosen: Vec<String> = chosen.into_iter().collect();
-    let list = pathspec_file(&chosen)?;
+    let forgotten = forgotten(root, &chosen)?;
+    // Git can't name the files then, so what is staged is what is committed.
+    let takes_index = is_finishing || !forgotten.is_empty();
+    let listed: Vec<String> = if takes_index {
+        let rest: Vec<String> = chosen
+            .into_iter()
+            .filter(|path| !forgotten.contains(path))
+            .collect();
+        addable(root, &rest)?
+    } else {
+        chosen
+    };
+    let list = pathspec_file(&listed)?;
     let list_path = list.path().to_string_lossy().into_owned();
     let from_file = format!("--pathspec-from-file={list_path}");
     let untracked_list = pathspec_file(&untracked)?;
@@ -37,9 +50,11 @@ pub fn commit(
         untracked_list.path().to_string_lossy()
     );
     let mut args = vec!["commit", "--file=-"];
-    if is_finishing {
-        // Everything is chosen, so all of it goes into the index first.
-        read(root, &["add", "--all", &from_file, "--pathspec-file-nul"])?;
+    if takes_index {
+        // Everything that is staged is chosen, and the rest goes along.
+        if !listed.is_empty() {
+            read(root, &["add", "--all", &from_file, "--pathspec-file-nul"])?;
+        }
     } else {
         if !untracked.is_empty() {
             // `commit --only` takes only files git knows of.
