@@ -12,11 +12,13 @@ import { BranchMarker } from "@/components/chat/branch-marker"
 import { ChatOutline } from "@/components/chat/chat-outline"
 import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
+import { RewindDialog } from "@/components/chat/rewind-dialog"
 import { UserMessage } from "@/components/chat/user-message"
 import { WatchMessage } from "@/components/chat/watch/watch-message"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { WorkspaceProvider } from "@/contexts/chat/workspace-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
+import { findAsked, isAsked } from "@/lib/chat/rewind"
 import { restore, retry, undoTurn } from "@/lib/chat/store"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { Conversation } from "@/models/chat"
@@ -27,6 +29,8 @@ interface Props {
   originRef: RefObject<number | undefined>
   /** Sends a message again with another text. It must stay the same function. */
   onEdit: (turnId: string, text: string) => void
+  /** Called once a message is back in the composer. */
+  onRewound: () => void
 }
 
 /**
@@ -34,7 +38,7 @@ interface Props {
  * below it, so nothing moves while reading. Past the bottom edge the view
  * follows the reply, until the reader scrolls away.
  */
-export function ChatThread({ chat, originRef, onEdit }: Props) {
+export function ChatThread({ chat, originRef, onEdit, onRewound }: Props) {
   // The first message is sent just before this mounts.
   const [openedAt] = useState(() => Date.now() - 1000)
   const { id: chatId, turns } = chat
@@ -53,6 +57,10 @@ export function ChatThread({ chat, originRef, onEdit }: Props) {
     (turnId: string) => undoTurn(chatId, turnId),
     [chatId]
   )
+  /** The message to go back to, while it's asked. */
+  const [rewinding, setRewinding] = useState<string>()
+  const firstAsked = turns.findIndex(({ prompt }) => isAsked(prompt))
+  const handleRewind = useCallback((turnId: string) => setRewinding(turnId), [])
 
   return (
     <WorkspaceProvider
@@ -141,6 +149,11 @@ export function ChatThread({ chat, originRef, onEdit }: Props) {
                           isLast={isLast}
                           isLimited={isLast && chat.limit !== undefined}
                           onRetry={isFixed ? undefined : handleRetry}
+                          onRewind={
+                            isFixed || firstAsked < 0 || index < firstAsked
+                              ? undefined
+                              : handleRewind
+                          }
                           onUndo={isFixed ? undefined : handleUndo}
                           showsModel={index === 0}
                           turn={turn}
@@ -164,6 +177,12 @@ export function ChatThread({ chat, originRef, onEdit }: Props) {
           </MessageScroller>
         </MessageScrollerProvider>
       </ArrivalProvider>
+      <RewindDialog
+        chat={chat}
+        onClose={() => setRewinding(undefined)}
+        onRewound={onRewound}
+        turn={rewinding ? findAsked(turns, rewinding) : undefined}
+      />
     </WorkspaceProvider>
   )
 }
