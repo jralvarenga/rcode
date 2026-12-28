@@ -6,6 +6,7 @@ import { z } from "zod"
 import { AppSidebar } from "@/components/app-sidebar"
 import { WorkspaceFrame } from "@/components/chat/workspace-frame"
 import { MoveChatDialog } from "@/components/computers/move-chat-dialog"
+import { FolderDialog } from "@/components/host/folder-dialog"
 import { HostNotice } from "@/components/host/host-notice"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
@@ -74,6 +75,7 @@ function WindowLayout() {
       <SettingsDialog />
       <UsageDialog />
       <ProjectDialogs />
+      <FolderDialog />
       <LinkPullRequestDialog />
       <MoveChatDialog />
     </SidebarProvider>

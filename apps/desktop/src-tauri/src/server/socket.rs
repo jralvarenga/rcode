@@ -117,8 +117,7 @@ async fn stop(
 
 #[derive(Deserialize)]
 struct PairQuery {
-    #[serde(default)]
-    computer: bool,
+    kind: CodeFor,
 }
 
 /// Turns remote access on and makes a code, for `rcode pair`.
@@ -130,14 +129,9 @@ async fn pair(
     if !has_token(&app, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let kind = if query.computer {
-        CodeFor::Computer
-    } else {
-        CodeFor::Device
-    };
     let made = async {
         remote::set_remote_enabled(app.clone(), app.state(), true).await?;
-        remote::create_remote_pairing(app.clone(), app.state(), Some(kind)).await
+        remote::create_remote_pairing(app.clone(), app.state(), Some(query.kind)).await
     };
     match made.await {
         Ok(pairing) => Json(pairing).into_response(),
@@ -205,13 +199,14 @@ struct DeviceQuery {
     ticket: String,
 }
 
-/// A paired computer's window, which can do everything one here can.
+/// The window of a paired computer or browser, which can do everything one here
+/// can.
 async fn device_page(
     State(app): State<AppHandle>,
     Query(query): Query<DeviceQuery>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    let device = remote::take_computer_ticket(&app, &query.ticket).await;
+    let device = remote::take_window_ticket(&app, &query.ticket).await;
     match device {
         Some(device) => accept(app, upgrade, Kind::Window, Some(device)),
         None => StatusCode::UNAUTHORIZED.into_response(),
@@ -260,7 +255,7 @@ async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option
     };
     // Its computer can be removed while it waits for the seat.
     if let Some(device) = &device
-        && !remote::is_computer(&app, device).await
+        && !remote::may_have_window(&app, device).await
     {
         server.seat.remove(id);
         return;
@@ -373,7 +368,7 @@ mod tests {
         let requests = [
             client.get(format!("http://{host}/rcode/status")),
             client.post(format!("http://{host}/rcode/stop")),
-            client.post(format!("http://{host}/rcode/pair?computer=true")),
+            client.post(format!("http://{host}/rcode/pair?kind=browser")),
             client.get(format!("http://{host}/rcode/connect")),
             client.post(format!("http://{host}/rcode/connect")),
             client.post(format!("http://{host}/rcode/connect/off")),

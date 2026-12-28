@@ -64,8 +64,22 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .with_state(hub)
 }
 
+/// Turns away the open internet.
+pub async fn only_nearby(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if is_nearby(peer.ip()) {
+        next.run(request).await
+    } else {
+        StatusCode::FORBIDDEN.into_response()
+    }
+}
+
 /// Turns away the open internet, and lets apps that run in a web view read the
-/// answers. Nothing here trusts cookies, so any origin may ask.
+/// answers. Nothing behind this trusts cookies, so any origin
+/// may ask.
 pub async fn guard(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
@@ -149,6 +163,7 @@ impl TokenRequest {
                 .as_ref()
                 .is_none_or(|asked| asked.contains(&USE_TERMINALS)),
             is_computer: asked.is_some_and(|asked| asked.contains(&COMPUTER_SCOPE)),
+            is_browser: false,
         };
         Some((self.subject_token, introduction))
     }

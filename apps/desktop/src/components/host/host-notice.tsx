@@ -3,11 +3,13 @@ import { Spinner } from "@repo/ui/components/spinner"
 import { useMutation } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
+import { SignInForm } from "@/components/host/sign-in-form"
 import { UnpluggedCat } from "@/components/mascot/unplugged-cat"
 import { useOpenComputer } from "@/hooks/computers/use-computers"
 import { useErrorToast } from "@/hooks/use-error-toast"
 import { useHost } from "@/lib/host/host"
 import { chooseServer } from "@/lib/host/server"
+import { isWeb } from "@/lib/host/web"
 
 /** Starts the page over, which connects again. */
 function connectAgain(): void {
@@ -26,12 +28,14 @@ export function HostNotice() {
     meta: { errorTitle: "Couldn’t go on without the server" },
   })
   useErrorToast(
-    status === "lost" ? error : undefined,
-    computer
-      ? `Couldn’t reach ${computer.name}`
-      : "Couldn’t reach rcode’s server"
+    status === "lost" || status === "signedOut" ? error : undefined,
+    status === "signedOut"
+      ? "Couldn’t sign in"
+      : computer
+        ? `Couldn’t reach ${computer.name}`
+        : "Couldn’t reach rcode’s server"
   )
-  const back = computer && (
+  const back = computer && !isWeb && (
     <Button
       disabled={goBack.isPending}
       onClick={() => goBack.mutate([undefined])}
@@ -41,6 +45,18 @@ export function HostNotice() {
     </Button>
   )
 
+  if (status === "signedOut") {
+    return (
+      <Notice actions={<SignInForm />} title="Sign in to rcode">
+        On the computer rcode runs on, run{" "}
+        <code className="font-mono whitespace-nowrap text-foreground">
+          rcode pair --browser
+        </code>{" "}
+        or choose “Pair a browser” in Settings → Remote access. Then type the
+        code here.
+      </Notice>
+    )
+  }
   if (status === "taken") {
     return (
       <Notice
@@ -64,7 +80,8 @@ export function HostNotice() {
         actions={
           <>
             <Button onClick={connectAgain}>Try again</Button>
-            {back ?? (
+            {back}
+            {!computer && (
               <Button
                 disabled={leaveServer.isPending}
                 onClick={() => leaveServer.mutate()}

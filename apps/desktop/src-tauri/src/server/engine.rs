@@ -71,6 +71,11 @@ fn start(program: &Path, address: &str) -> std::io::Result<Child> {
         .env(ADDRESS, address)
         // It ends when this closes, however the server ends.
         .stdin(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(super::place::NO_WINDOW);
+    }
     command.spawn()
 }
 

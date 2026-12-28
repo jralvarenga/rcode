@@ -1,3 +1,4 @@
+import { useIsMobile } from "@repo/ui/hooks/use-mobile"
 import { useNavigate } from "@tanstack/react-router"
 import { useRef } from "react"
 
@@ -35,6 +36,7 @@ interface Props {
  */
 export function HomeComposer({ onLeave }: Props) {
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
   const openNewChat = useOpenNewChat()
   const chatId = useChatStore((state) => state.draftId)
   const draft = useChatStore(({ drafts }) => drafts[chatId])
@@ -132,7 +134,11 @@ export function HomeComposer({ onLeave }: Props) {
             )
               leave()
           }}
-          placeholder="Start a conversation. @ files, $ skills, / commands"
+          placeholder={
+            isMobile
+              ? "Message"
+              : "Start a conversation. @ files, $ skills, / commands"
+          }
           text={draft?.text ?? ""}
         />
       </div>

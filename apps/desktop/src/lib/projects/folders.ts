@@ -1,10 +1,9 @@
 import { isTauri } from "@tauri-apps/api/core"
-import { open } from "@tauri-apps/plugin-dialog"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { askFolders } from "@/lib/host/ask-folder"
 import { Channel } from "@/lib/host/channel"
-import { assertHere } from "@/lib/host/here"
 
 const foundIconsSchema = z.array(
   z.object({ path: z.string(), url: z.string() })
@@ -12,12 +11,10 @@ const foundIconsSchema = z.array(
 
 export type FoundIcon = z.infer<typeof foundIconsSchema>[number]
 
-/** Asks for one or more folders with the system's own dialog. */
+/** Asks for one or more folders of the chats' computer. */
 export async function pickFolders(): Promise<string[]> {
   if (!isTauri()) return []
-  assertHere()
-  const title = "Choose the project’s folders"
-  return (await open({ directory: true, multiple: true, title })) ?? []
+  return askFolders("Choose the project’s folders", true)
 }
 
 /** Finds the icons that are in a folder already, such as its favicon. */

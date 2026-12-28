@@ -125,10 +125,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "remote",
         title: "Remote access",
         description:
-          "Use rcode from your phone with the T3 Code app, keep it running without a window, and let it hand work to your other computers.",
+          "Use rcode from a browser, or from your phone with the T3 Code app, keep it running without a window, and let it hand work to your other computers.",
         icon: Smartphone,
         keywords:
-          "remote mobile phone ios iphone ipad android t3 t3code tailscale server headless background login computer computers machine desktop hand off network lan wifi pair pairing qr code device devices connect cloudflare tunnel account anywhere internet",
+          "remote mobile phone ios iphone ipad android t3 t3code tailscale server headless service background browser web vps login computer computers machine desktop hand off network lan wifi pair pairing qr code device devices connect cloudflare tunnel account anywhere internet",
       },
     ],
   },

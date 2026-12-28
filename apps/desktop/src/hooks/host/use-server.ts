@@ -5,13 +5,13 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { isTauri } from "@tauri-apps/api/core"
 
 import {
   chooseServer,
   fetchServerStatus,
   type ServerChoice,
 } from "@/lib/host/server"
+import { isDesktopApp } from "@/lib/platform"
 import type { ServerStatus } from "@/models/server"
 
 const queryKey = ["server-status"]
@@ -21,7 +21,7 @@ export function useServerStatus(): UseQueryResult<ServerStatus> {
   return useQuery({
     queryKey,
     queryFn: fetchServerStatus,
-    enabled: isTauri(),
+    enabled: isDesktopApp,
     meta: { errorTitle: "Couldn’t read whether rcode runs as a server" },
   })
 }

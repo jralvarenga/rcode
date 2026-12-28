@@ -14,6 +14,7 @@ pub mod place;
 mod seat;
 mod service;
 mod socket;
+mod web;
 
 use crate::{
     agents::{
@@ -40,6 +41,7 @@ use std::{
 use tokio::{net::TcpListener, sync::Notify, time::Instant};
 
 pub use socket::device_router;
+pub use web::router as web_router;
 
 /// Changes when a page and a server of different versions can't work together.
 pub const PROTOCOL: u32 = 1;

@@ -216,6 +216,7 @@ commands! {
     async result pull_request_view::pull_request_choices(url);
     async result pull_request_view::pull_request_edit(url, change);
     async result github_activity::github_activity();
+    async result projects::check_folder(app, path);
     async result projects::create_project_folder(parent, name);
     async result projects::clone_repository(state, id, url, parent, name, progress);
     sync plain projects::cancel_clone(state, id);

@@ -11,11 +11,18 @@ import {
   type Payload,
   RefusedError,
 } from "@/lib/host/link"
+import {
+  findWebServer,
+  isWeb,
+  SignedOutError,
+  whenVisible,
+} from "@/lib/host/web"
 
 const COMPUTER_KEY = "rcode.computer"
 const RETRY_MS = 1000
 
-/** The other computer whose chats this window shows. */
+/** The other computer whose chats this window shows. In a browser, it's the
+ * one that gave the page. */
 const computerSchema = z.object({ id: z.string(), name: z.string() })
 
 export type OpenComputer = z.infer<typeof computerSchema>
@@ -23,9 +30,10 @@ export type OpenComputer = z.infer<typeof computerSchema>
 interface HostState {
   /**
    * Where the chats run: in this app, or in a server. `taken` means another
-   * window has them, and `lost` that the server is gone for now.
+   * window has them, `lost` that the server is gone for now, and `signedOut`
+   * that this browser isn't paired.
    */
-  status: "connecting" | "app" | "server" | "taken" | "lost"
+  status: "connecting" | "app" | "server" | "taken" | "lost" | "signedOut"
   /** Set while the server is another computer's. */
   computer?: OpenComputer
   /** Why the server can't be reached. */
@@ -34,7 +42,9 @@ interface HostState {
 
 export const useHost = create<HostState>()(() => ({
   status: "connecting",
-  computer: readComputer(),
+  computer: isWeb
+    ? { id: "web", name: window.location.hostname }
+    : readComputer(),
 }))
 
 /** Commands of the app itself, whoever runs the chats. */
@@ -127,6 +137,8 @@ export function connectHost(
     } catch (error) {
       if (error instanceof RefusedError) {
         onLost(error.loss)
+      } else if (error instanceof SignedOutError) {
+        signOut(error)
       } else {
         useHost.setState({
           status: "lost",
@@ -144,11 +156,23 @@ export function connectHost(
 }
 
 async function findServer(): Promise<string | null> {
+  if (isWeb) {
+    // A tab nobody looks at would take the chats from the window in use.
+    await whenVisible()
+    const { address, name } = await findWebServer()
+    useHost.setState({ computer: { id: "web", name } })
+    return address
+  }
   const { computer } = useHost.getState()
   const address = computer
     ? await tauri.invoke("open_computer", { id: computer.id })
     : await tauri.invoke("host_connection")
   return z.string().nullish().parse(address) ?? null
+}
+
+/** The browser needs a code before it can do anything. */
+function signOut({ message }: SignedOutError): void {
+  useHost.setState({ status: "signedOut", error: message || undefined })
 }
 
 function lose(loss: Loss): void {
@@ -165,6 +189,10 @@ async function comeBack(): Promise<void> {
       window.location.reload()
       return
     } catch (error) {
+      if (error instanceof SignedOutError) {
+        signOut(error)
+        return
+      }
       useHost.setState({
         error: error instanceof Error ? error.message : String(error),
       })
@@ -210,6 +238,9 @@ async function run<T>(
   args: Record<string, unknown>,
   payload?: Payload
 ): Promise<T> {
+  if (isWeb && OWN_COMMANDS.has(command)) {
+    throw new Error("That only works in rcode’s desktop app.")
+  }
   if (!link || OWN_COMMANDS.has(command)) {
     return payload
       ? tauri.invoke<T>(command, payload.bytes, { headers: payload.headers })

@@ -9,11 +9,11 @@ mod network;
 mod server;
 
 use crate::app::{AppHandle, State, async_runtime::JoinHandle};
-use crate::server::{Server, device_router};
-pub use auth::CodeFor;
+use crate::server::{Server, device_router, web_router};
 use auth::{Access, Saved};
-pub use hub::now;
-use hub::{Closed, Hub, Notice, lock};
+pub use auth::{CodeFor, IDLE_MS, Introduction, PairError};
+use hub::{Closed, Notice, lock};
+pub use hub::{Hub, now};
 use network::{Address, AddressKind, addresses};
 use qrcode::{Color, EcLevel, QrCode};
 use serde::Serialize;
@@ -48,6 +48,8 @@ pub struct RemoteDevice {
     can_operate: bool,
     /// Whether it's another computer with rcode.
     is_computer: bool,
+    /// Whether it's a browser with rcode's own page.
+    is_browser: bool,
     can_use_terminals: bool,
     created_at: i64,
     last_seen_at: i64,
@@ -85,6 +87,7 @@ pub struct PairingLink {
 pub struct Pairing {
     code: String,
     expires_at: i64,
+    port: u16,
     links: Vec<PairingLink>,
 }
 
@@ -129,7 +132,11 @@ fn routes(app: &AppHandle, hub: &Arc<Hub>) -> axum::Router {
         return router;
     }
     let guard = axum::middleware::from_fn(server::guard);
-    router.merge(device_router(app.clone()).layer(guard))
+    // The page trusts a cookie, so no other origin may read its answers.
+    let nearby = axum::middleware::from_fn(server::only_nearby);
+    router
+        .merge(device_router(app.clone()).layer(guard))
+        .merge(web_router(app, hub).layer(nearby))
 }
 
 /// Starts listening, on the usual port when it's free.
@@ -178,10 +185,14 @@ fn halt(hub: &Hub, state: &Remote) {
     hub.disconnect_all(|device| !connect::is_session(device));
 }
 
-fn status(hub: &Hub, state: &Remote) -> RemoteStatus {
+fn status(app: &AppHandle, hub: &Hub, state: &Remote) -> RemoteStatus {
     let running = lock(&state.server).as_ref().map(|running| running.port);
     let saved = hub.access(|access| access.saved.clone());
-    let connected = hub.connected_devices();
+    let mut connected = hub.connected_devices();
+    // One with the window has a socket of another kind.
+    if let Some(server) = app.try_state::<Server>() {
+        connected.extend(server.seat.device());
+    }
     RemoteStatus {
         is_enabled: saved.is_enabled,
         is_running: running.is_some(),
@@ -200,6 +211,7 @@ fn status(hub: &Hub, state: &Remote) -> RemoteStatus {
                 os: device.os,
                 can_operate: device.can_operate,
                 is_computer: device.is_computer,
+                is_browser: device.is_browser,
                 can_use_terminals: device.can_use_terminals,
                 created_at: device.created_at,
                 last_seen_at: device.last_seen_at,
@@ -242,7 +254,7 @@ pub async fn remote_status(
     state: State<'_, Remote>,
 ) -> Result<RemoteStatus, String> {
     let hub = hub(&app, &state).await?;
-    Ok(status(&hub, &state))
+    Ok(status(&app, &hub, &state))
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
@@ -266,7 +278,7 @@ pub async fn set_remote_enabled(
         close_pages(&app, |_| true);
     }
     saved?;
-    Ok(status(&hub, &state))
+    Ok(status(&app, &hub, &state))
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
@@ -281,21 +293,42 @@ pub async fn create_remote_pairing(
         .as_ref()
         .map(|running| running.port)
         .ok_or("Turn on remote access first.")?;
-    let (code, expires_at) =
-        hub.access(|access| access.create_code(now(), kind.unwrap_or_default()))?;
+    let kind = kind.unwrap_or_default();
+    if kind == CodeFor::Browser && app.try_state::<Server>().is_none() {
+        return Err("Turn on “Run as a server” to use rcode from a browser.".into());
+    }
+    let (code, expires_at) = hub.access(|access| access.create_code(now(), kind))?;
     let links = addresses()
         .into_iter()
-        .map(|found| pairing_link(&found, port, &code))
+        .map(|found| pairing_link(&found, port, &code, kind))
         .collect::<Result<_, _>>()?;
     Ok(Pairing {
         code,
         expires_at,
+        port,
         links,
     })
 }
 
-fn pairing_link(found: &Address, port: u16, code: &str) -> Result<PairingLink, String> {
+fn pairing_link(
+    found: &Address,
+    port: u16,
+    code: &str,
+    kind: CodeFor,
+) -> Result<PairingLink, String> {
     let host = format!("http://{}:{port}", found.address);
+    if kind == CodeFor::Browser {
+        // A phone's camera opens it as it is.
+        let url = format!("{host}/#token={code}");
+        let (qr_path, qr_size) = draw_qr(&url)?;
+        return Ok(PairingLink {
+            kind: found.kind,
+            host,
+            url,
+            qr_path,
+            qr_size,
+        });
+    }
     let url = format!("{host}/pair#token={code}");
     // Only these need escaping, since the rest of the link is made here.
     let escaped = url
@@ -340,7 +373,7 @@ pub async fn revoke_remote_device(
     })?;
     hub.disconnect_all(|device| device == device_id);
     close_pages(&app, |device| device == device_id);
-    Ok(status(&hub, &state))
+    Ok(status(&app, &hub, &state))
 }
 
 /// Closes the window of a computer that may not have it open anymore.
@@ -363,22 +396,23 @@ pub async fn environment_id(app: &AppHandle) -> Result<String, String> {
     Ok(hub.access(|access| access.saved.environment_id.clone()))
 }
 
-/// Uses up the ticket of a paired computer, and says which one it is.
-pub async fn take_computer_ticket(app: &AppHandle, ticket: &str) -> Option<String> {
+/// Uses up the ticket of a paired computer or browser, and says which one it
+/// is.
+pub async fn take_window_ticket(app: &AppHandle, ticket: &str) -> Option<String> {
     let hub = hub(app, &app.state()).await.ok()?;
     hub.take_ticket(ticket)
-        .filter(|device| device.is_computer)
+        .filter(auth::Device::has_window)
         .map(|device| device.id)
 }
 
-/// Whether a computer is still paired and may connect.
-pub async fn is_computer(app: &AppHandle, id: &str) -> bool {
+/// Whether a computer or a browser is still paired and may connect.
+pub async fn may_have_window(app: &AppHandle, id: &str) -> bool {
     let Ok(hub) = hub(app, &app.state()).await else {
         return false;
     };
     hub.access(|access| {
         let devices = &access.saved.devices;
-        access.saved.is_enabled && devices.iter().any(|one| one.id == id && one.is_computer)
+        access.saved.is_enabled && devices.iter().any(|one| one.id == id && one.has_window())
     })
 }
 

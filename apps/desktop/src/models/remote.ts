@@ -46,6 +46,8 @@ export const remoteDeviceSchema = z.object({
   isConnected: z.boolean(),
   /** Whether it's another rcode, not one of T3 Code's apps. */
   isComputer: z.boolean(),
+  /** Whether it's a browser that uses rcode itself. Older servers don't say. */
+  isBrowser: z.boolean().default(false),
 })
 
 export const remoteStatusSchema = z.object({

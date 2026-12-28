@@ -46,7 +46,7 @@ pub enum Reason {
 /// A page that asks for the seat.
 pub struct Candidate {
     pub kind: Kind,
-    /// The paired computer it's on, when it isn't this one.
+    /// The paired computer or browser it's on, when it isn't this one.
     pub device: Option<String>,
     pub outgoing: UnboundedSender<Outgoing>,
 }
@@ -139,6 +139,11 @@ impl Seat {
         }
         self.changes.send_replace(None);
         true
+    }
+
+    /// The paired computer or browser whose page has it.
+    pub fn device(&self) -> Option<String> {
+        self.lock().as_ref()?.page.device.clone()
     }
 
     /// Closes the page of a computer that may not be here anymore.

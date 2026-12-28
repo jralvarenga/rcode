@@ -16,6 +16,10 @@ const LOCK: &str = "server.lock";
 /// The answer comes from this computer, so a slow one isn't there.
 const ANSWER_PATIENCE: Duration = Duration::from_secs(3);
 
+/// Windows opens a console for each program that wants one, unless told not to.
+#[cfg(windows)]
+pub const NO_WINDOW: u32 = 0x0800_0000;
+
 /// How to reach the server that runs. Only this user can read it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Record {
@@ -161,6 +165,25 @@ fn serve_arguments(program: PathBuf, paths: &Paths, is_image: bool) -> Vec<OsStr
         command.extend(["--resources".into(), paths.resources.clone().into()]);
     }
     command
+}
+
+/// Where a server without a terminal says what goes wrong.
+pub fn log_file(data: &Path) -> PathBuf {
+    data.join("server.log")
+}
+
+/// Starts over once it's large, since nobody reads that far back.
+pub fn open_log(path: &Path) -> std::io::Result<File> {
+    const LARGEST: u64 = 5 * 1024 * 1024;
+    let is_large = path.metadata().is_ok_and(|file| file.len() > LARGEST);
+    let mut options = File::options();
+    options.create(true);
+    if is_large {
+        options.write(true).truncate(true);
+    } else {
+        options.append(true);
+    }
+    options.open(path)
 }
 
 /// Held by whoever has the data open, so a server and an app that runs the

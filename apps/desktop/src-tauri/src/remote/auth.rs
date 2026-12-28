@@ -41,6 +41,10 @@ pub struct Device {
     /// Whether it's another computer with rcode, which may do everything here.
     #[serde(default)]
     pub is_computer: bool,
+    /// Whether it's a browser with rcode's own page, which may do everything
+    /// here too.
+    #[serde(default)]
+    pub is_browser: bool,
     /// Whether it may use terminals, which can do anything here. Devices that
     /// paired before rcode had this never asked for it, so they pair again.
     #[serde(default)]
@@ -52,6 +56,11 @@ pub struct Device {
 impl Device {
     pub fn expires_at(&self) -> i64 {
         self.last_seen_at + IDLE_MS
+    }
+
+    /// Whether it may show rcode's own window, which can do everything here.
+    pub fn has_window(&self) -> bool {
+        self.is_computer || self.is_browser
     }
 }
 
@@ -98,16 +107,19 @@ pub struct Introduction {
     pub can_use_terminals: bool,
     /// Whether it asks for all that another computer may do.
     pub is_computer: bool,
+    /// Whether it signs in from rcode's own page.
+    pub is_browser: bool,
 }
 
-/// What a code pairs. One for a device never lets a computer in, since that
-/// may do much more.
+/// What a code pairs. One for a device never lets a computer or a browser in,
+/// since those may do much more.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CodeFor {
     #[default]
     Device,
     Computer,
+    Browser,
 }
 
 #[derive(Debug, PartialEq)]
@@ -188,7 +200,9 @@ impl Access {
             .code
             .as_ref()
             .filter(|(code, expires_at, _)| *code == given && now < *expires_at)
-            .map(|(_, _, kind)| *kind);
+            .map(|(_, _, kind)| *kind)
+            // A browser is refused at once, as its page is no use with less.
+            .filter(|kind| !device.is_browser || *kind == CodeFor::Browser);
         let Some(kind) = kind else {
             self.failures.push_back(now);
             return Err(PairError::Invalid);
@@ -210,6 +224,7 @@ impl Access {
             token_hash: hash(&token),
             can_operate: device.can_operate,
             is_computer: device.is_computer && device.can_operate && kind == CodeFor::Computer,
+            is_browser: device.is_browser,
             can_use_terminals: device.can_operate && device.can_use_terminals,
             created_at: now,
             last_seen_at: now,
@@ -335,6 +350,26 @@ mod tests {
         // A phone that uses it gets what a phone asks for.
         let (code, _) = access.create_code(4, CodeFor::Computer).unwrap();
         assert!(!access.pair(&code, phone(), 5).unwrap().1.is_computer);
+    }
+
+    #[test]
+    fn only_a_code_for_browsers_lets_one_in() {
+        let browser = || Introduction {
+            is_browser: true,
+            ..phone()
+        };
+        let mut access = access();
+        for kind in [CodeFor::Device, CodeFor::Computer] {
+            let (code, _) = access.create_code(0, kind).unwrap();
+            assert_eq!(access.pair(&code, browser(), 1), Err(PairError::Invalid));
+            // It still pairs what it was made for.
+            assert!(access.pair(&code, phone(), 2).is_ok());
+        }
+        let (code, _) = access.create_code(3, CodeFor::Browser).unwrap();
+        assert!(access.pair(&code, browser(), 4).unwrap().1.has_window());
+        // An app that uses it gets what an app asks for.
+        let (code, _) = access.create_code(5, CodeFor::Browser).unwrap();
+        assert!(!access.pair(&code, phone(), 6).unwrap().1.has_window());
     }
 
     #[test]

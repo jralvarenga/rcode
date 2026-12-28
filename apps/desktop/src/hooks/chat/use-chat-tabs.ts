@@ -3,7 +3,6 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router"
-import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react"
 
@@ -29,7 +28,7 @@ import {
   useTabStore,
   workflowTab,
 } from "@/lib/chat/tabs"
-import { hasModifier } from "@/lib/platform"
+import { hasModifier, isDesktopApp } from "@/lib/platform"
 import {
   pullRequestLink,
   pullRequestUrl,
@@ -486,7 +485,7 @@ export function useChatTabs(): void {
 
     window.addEventListener("keydown", onKeyDown)
     // On macOS the menu owns ⌘W, so it tells the page instead.
-    const stopListening = isTauri()
+    const stopListening = isDesktopApp
       ? [
           listen("close-tab", () => {
             if (hasDialog()) return

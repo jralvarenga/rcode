@@ -19,6 +19,8 @@ interface Props {
   isPairing: boolean
   onPair: () => void
   onPairComputer: () => void
+  /** Only a server lets browsers in, since a window runs nothing for them. */
+  onPairBrowser?: () => void
   pairButton: RefObject<HTMLButtonElement | null>
   status: RemoteStatus
 }
@@ -28,6 +30,7 @@ export function RemoteToggle({
   isPairing,
   onPair,
   onPairComputer,
+  onPairBrowser,
   pairButton,
   status,
 }: Props) {
@@ -103,7 +106,7 @@ export function RemoteToggle({
             {name}
           </h3>
           <p className="text-sm/5 text-muted-foreground">
-            {computer ? "The computer you opened" : "This computer"}
+            {computer ? "The computer you’re using" : "This computer"}
           </p>
           {isRunning && (
             <div className="mt-1 flex flex-wrap gap-2">
@@ -122,6 +125,15 @@ export function RemoteToggle({
               >
                 Pair a computer
               </Button>
+              {onPairBrowser && (
+                <Button
+                  disabled={isPairing || enable.isPending}
+                  onClick={onPairBrowser}
+                  variant="outline"
+                >
+                  Pair a browser
+                </Button>
+              )}
             </div>
           )}
         </div>
