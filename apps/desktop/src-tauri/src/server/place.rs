@@ -72,9 +72,19 @@ impl Record {
 
     /// Asks the server something. Nothing else can listen there with its token.
     pub fn ask(&self, method: reqwest::Method, path: &str) -> Result<String, String> {
+        self.ask_within(ANSWER_PATIENCE, method, path)
+    }
+
+    /// The same for what takes the server longer, like asking T3.
+    pub fn ask_within(
+        &self,
+        patience: Duration,
+        method: reqwest::Method,
+        path: &str,
+    ) -> Result<String, String> {
         let client = reqwest::blocking::Client::builder()
             .no_proxy()
-            .timeout(ANSWER_PATIENCE)
+            .timeout(patience)
             .build()
             .map_err(|error| error.to_string())?;
         let answer = client

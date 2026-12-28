@@ -23,6 +23,9 @@ Commands:
   stop               Stop it, along with the agents at work
   pair               Pair a device with T3 Code's app
   pair --computer    Pair another computer that has rcode
+  connect            Turn on T3 Connect, and sign in when it's needed
+  connect status     Say how T3 Connect is doing
+  connect off        Turn it off, and take this computer out of T3
   service install    Start it on its own when you sign in
   service uninstall  Stop starting it on its own
 
@@ -34,6 +37,8 @@ Options:
 
 /// How long the server gets to start or to end.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// How long the server gets to ask T3.
+const T3_PATIENCE: Duration = Duration::from_secs(40);
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -41,6 +46,9 @@ enum Command {
     Status,
     Stop,
     Pair { is_computer: bool },
+    Connect,
+    ConnectStatus,
+    ConnectOff,
     Install,
     Uninstall,
     Help,
@@ -67,6 +75,7 @@ pub fn run(arguments: impl Iterator<Item = String>) -> Option<ExitCode> {
                 | "status"
                 | "stop"
                 | "pair"
+                | "connect"
                 | "service"
                 | "help"
                 | "--help"
@@ -115,6 +124,9 @@ fn parse(arguments: &[String]) -> Result<(Command, Flags), String> {
         ["pair"] => Command::Pair {
             is_computer: flags.is_computer,
         },
+        ["connect"] | ["connect", "on"] => Command::Connect,
+        ["connect", "status"] => Command::ConnectStatus,
+        ["connect", "off"] => Command::ConnectOff,
         ["service", "install"] => Command::Install,
         ["service", "uninstall"] => Command::Uninstall,
         [] | ["help"] => Command::Help,
@@ -153,14 +165,20 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
             println!("rcode stopped.");
         }
         Command::Pair { is_computer } => {
-            let Some((record, _)) = found(flags.data)? else {
-                return Err(
-                    "Start rcode first, with `rcode serve` or `rcode service install`.".into(),
-                );
-            };
+            let record = running(flags.data)?;
             let answer =
                 record.ask(Method::POST, &format!("/rcode/pair?computer={is_computer}"))?;
             print_pairing(&answer, *is_computer)?;
+        }
+        Command::Connect => connect(&running(flags.data)?)?,
+        Command::ConnectStatus => {
+            let answer = running(flags.data)?.ask(Method::GET, "/rcode/connect")?;
+            println!("{}", describe_connect(&read_connect(&answer)?));
+        }
+        Command::ConnectOff => {
+            let record = running(flags.data)?;
+            record.ask_within(T3_PATIENCE, Method::POST, "/rcode/connect/off")?;
+            println!("T3 Connect is off.");
         }
         Command::Install => {
             let paths = place::paths(flags.data, flags.resources)?;
@@ -187,6 +205,72 @@ fn data(given: Option<PathBuf>) -> Result<PathBuf, String> {
 
 fn found(given: Option<PathBuf>) -> Result<Option<(Record, Health)>, String> {
     Ok(place::find(&data(given)?))
+}
+
+fn running(given: Option<PathBuf>) -> Result<Record, String> {
+    let (record, _) =
+        found(given)?.ok_or("Start rcode first, with `rcode serve` or `rcode service install`.")?;
+    Ok(record)
+}
+
+/// Turns T3 Connect on, and waits until this computer can be reached.
+fn connect(record: &Record) -> Result<(), String> {
+    println!(
+        "The T3 Code apps signed in to your T3 account will be able to use rcode here, terminals included. The connection goes through T3 and Cloudflare."
+    );
+    let mut answer = record.ask_within(T3_PATIENCE, Method::POST, "/rcode/connect")?;
+    let mut said = String::new();
+    loop {
+        let status = read_connect(&answer)?;
+        let line = describe_connect(&status);
+        match status["phase"]["kind"].as_str() {
+            Some("online") => {
+                println!("{line}");
+                return Ok(());
+            }
+            Some("stopped") => return Err(line),
+            Some("off") => return Err("T3 Connect was turned off.".into()),
+            _ => {}
+        }
+        if line != said {
+            println!("{line}");
+            said = line;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        answer = record.ask(Method::GET, "/rcode/connect")?;
+    }
+}
+
+fn read_connect(answer: &str) -> Result<Value, String> {
+    serde_json::from_str(answer).map_err(|error| error.to_string())
+}
+
+fn describe_connect(status: &Value) -> String {
+    let phase = &status["phase"];
+    let reason = phase["reason"].as_str().unwrap_or_default();
+    match phase["kind"].as_str() {
+        Some("signingIn") => {
+            let url = phase["url"].as_str().unwrap_or_default();
+            match phase["code"].as_str() {
+                Some(code) => format!("Open {url} on any device and enter {code}"),
+                None => "Waiting for the sign-in in the browser.".into(),
+            }
+        }
+        Some("settingUp") => "Setting up the connection…".into(),
+        Some("connecting") => "Connecting…".into(),
+        Some("online") => format!(
+            "T3 Connect is on, as {}. Apps connected: {}.",
+            status["account"].as_str().unwrap_or("your T3 account"),
+            status["apps"].as_array().map_or(0, |apps| {
+                apps.iter().filter(|app| app["isConnected"] == true).count()
+            })
+        ),
+        Some("retrying") => format!("Trying again. {reason}"),
+        Some("stopped") => {
+            format!("T3 Connect stopped. {reason} Run `rcode connect` to try again.")
+        }
+        _ => "T3 Connect is off.".into(),
+    }
 }
 
 /// Asks the server to stop and waits until its data is free.
@@ -264,7 +348,29 @@ mod tests {
             Command::Pair { is_computer: true }
         );
         assert_eq!(read("service install").unwrap().0, Command::Install);
+        assert_eq!(read("connect").unwrap().0, Command::Connect);
+        assert_eq!(read("connect off").unwrap().0, Command::ConnectOff);
         assert_eq!(read("").unwrap().0, Command::Help);
+    }
+
+    #[test]
+    fn says_how_t3_connect_is_doing() {
+        let say = |phase: Value| {
+            describe_connect(&serde_json::json!({
+                "account": "me@example.com",
+                "phase": phase,
+                "apps": [{ "isConnected": true }, { "isConnected": false }],
+            }))
+        };
+        assert_eq!(
+            say(serde_json::json!({ "kind": "signingIn", "url": "https://a.b", "code": "AB" })),
+            "Open https://a.b on any device and enter AB"
+        );
+        assert_eq!(
+            say(serde_json::json!({ "kind": "online" })),
+            "T3 Connect is on, as me@example.com. Apps connected: 1."
+        );
+        assert!(say(serde_json::json!({ "kind": "retrying", "reason": "Why." })).contains("Why."));
     }
 
     #[test]
