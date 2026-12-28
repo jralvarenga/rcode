@@ -315,7 +315,7 @@ async function report(
   const index = received.get(id) ?? 0
   tick()
   received.set(id, index + 1)
-  callbacks[id]?.({ message: events, index })
+  callbacks[id]?.({ message: { seq: index + 1, events }, index })
   await settle()
 }
 

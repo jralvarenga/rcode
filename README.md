@@ -44,7 +44,23 @@ Generate the updater key with `bun run --cwd apps/desktop tauri signer generate 
 
 Add `APPLE_CERTIFICATE` (the base64-encoded Developer ID Application .p12), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, and `APPLE_PASSWORD` (an app-specific password for notarization) as Actions secrets.
 
-Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the bundled app version. Once the workflow uploads all four builds and `latest.json`, publish the draft as the latest GitHub release. To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
+Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the bundled app version. Once the workflow uploads the desktop and server builds and `latest.json`, publish the draft as the latest GitHub release. To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
+
+## Running rcode as a server
+
+`rcode serve` runs chats, agents, watches and schedules without a window (FR-RM-2). In the app, turn it on in Settings → Remote access. On a computer without a screen, use the `rcode-server-linux-*.tar.gz` of a release, and install and sign in to the agent CLIs there:
+
+```bash
+./rcode serve --remote         # keep it running; --remote lets paired devices in
+./rcode pair --computer        # a link for Settings → Remote access → Add computer
+./rcode service install        # start it at sign-in instead
+./rcode status
+./rcode stop
+```
+
+On Linux, `loginctl enable-linger` keeps the service running after you sign out, which includes closing an SSH session.
+
+Paired devices connect over plain HTTP, so use Tailscale or a network you trust.
 
 ## Adding components
 

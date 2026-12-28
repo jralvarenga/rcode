@@ -79,7 +79,7 @@ pub struct Source {
     pub files: Vec<ReviewFile>,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn review_diffs(folder: String, request: Request) -> Result<Vec<Source>, String> {
     blocking(move || diffs(&folder, &request)).await
 }
@@ -359,7 +359,7 @@ pub struct Commits {
 }
 
 /// The commits this branch has and its base doesn't, the latest first.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn review_commits(folder: String, base: Option<String>) -> Result<Commits, String> {
     blocking(move || commits(&folder, base)).await
 }
@@ -422,7 +422,7 @@ pub struct Contents {
 }
 
 /// Both sides of a changed file, whole.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn review_file(folder: String, request: FileRequest) -> Result<Contents, String> {
     blocking(move || contents(&folder, &request)).await
 }

@@ -5,11 +5,12 @@
 //! this computer, and tells which chat is calling. T3 Code gives its agents
 //! theirs the same way.
 use super::sessions::event::Access;
+use crate::app::{AppHandle, State};
 use crate::{cli::environment, mcp};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::Read,
     sync::{
         Arc, Mutex, OnceLock, PoisonError, RwLock,
@@ -19,7 +20,6 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, State};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 /// What the CLIs know the server as, and call its tools after.
@@ -119,8 +119,26 @@ pub struct AgentTools {
 #[derive(Default)]
 struct Calls {
     next: AtomicU64,
-    waiting: Mutex<HashMap<u64, mpsc::Sender<Result<String, String>>>>,
+    open: Mutex<OpenCalls>,
 }
+
+#[derive(Default)]
+struct OpenCalls {
+    /// Whether there is a page that answers. Calls wait for one meanwhile.
+    is_answered: bool,
+    waiting: HashMap<u64, WaitingCall>,
+}
+
+struct WaitingCall {
+    answer: mpsc::Sender<Result<String, String>>,
+    event: CallEvent,
+    /// Whether a page got it.
+    is_taken: bool,
+}
+
+/// What an agent reads when the page left in the middle of its call.
+const CUT_OFF: &str = "rcode moved to another window while it did this, so it may or may not have \
+                       happened. Check before you try again.";
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,8 +185,9 @@ impl AgentTools {
         lock(&self.shared.callers).retain(|_, caller| caller.chat != chat);
     }
 
-    pub fn dismiss_all(&self) {
-        lock(&self.shared.callers).clear();
+    /// The page that answers is gone. Calls wait for the next one.
+    pub fn pause(&self) {
+        lock(&self.calls.open).is_answered = false;
     }
 }
 
@@ -205,29 +224,61 @@ impl Calls {
     fn ask_window(&self, app: &AppHandle, call: Call) -> Result<String, String> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = mpsc::channel();
-        lock(&self.waiting).insert(id, answer);
         let event = CallEvent {
             id,
             chat_id: call.chat,
             tool: call.tool,
             arguments: call.arguments,
         };
-        let result = app
-            .emit("agent-tool-call", event)
-            .map_err(|error| error.to_string())
-            .and_then(|()| {
-                answered
-                    .recv_timeout(CALL_TIMEOUT)
-                    .map_err(|_| "rcode took too long to answer.".to_owned())?
-            });
-        lock(&self.waiting).remove(&id);
+        {
+            let mut open = lock(&self.open);
+            let is_taken = open.is_answered && app.emit("agent-tool-call", event.clone()).is_ok();
+            open.waiting.insert(
+                id,
+                WaitingCall {
+                    answer,
+                    event,
+                    is_taken,
+                },
+            );
+        }
+        let result = answered
+            .recv_timeout(CALL_TIMEOUT)
+            .unwrap_or_else(|_| Err("rcode took too long to answer.".to_owned()));
+        lock(&self.open).waiting.remove(&id);
         result
+    }
+
+    /// Hands a page that starts the calls nobody answered. One the page before
+    /// took is asked again only when `reads` says that it changes nothing.
+    fn resume(&self, reads: impl Fn(&str) -> bool, send: impl Fn(&CallEvent) -> bool) {
+        let mut open = lock(&self.open);
+        open.is_answered = true;
+        open.waiting.retain(|_, call| {
+            if call.is_taken && !reads(&call.event.tool) {
+                let _ = call.answer.send(Err(CUT_OFF.into()));
+                return false;
+            }
+            call.is_taken = send(&call.event);
+            true
+        });
     }
 }
 
-/// Says which tools agents have. The window does it before it starts any.
-#[tauri::command]
-pub fn offer_agent_tools(state: State<'_, AgentTools>, instructions: String, tools: Vec<Value>) {
+/// Says which tools agents have, and that the page listens for their calls. The
+/// window does it before it starts any.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn offer_agent_tools(
+    app: AppHandle,
+    state: State<'_, AgentTools>,
+    instructions: String,
+    tools: Vec<Value>,
+) {
+    let reading: HashSet<String> = tools
+        .iter()
+        .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
+        .filter_map(|tool| Some(tool["name"].as_str()?.to_owned()))
+        .collect();
     *state
         .shared
         .offer
@@ -236,13 +287,19 @@ pub fn offer_agent_tools(state: State<'_, AgentTools>, instructions: String, too
         instructions,
         tools,
     };
+    state.calls.resume(
+        |tool| reading.contains(tool),
+        |event| app.emit("agent-tool-call", event).is_ok(),
+    );
 }
 
 /// Answers a call an agent made, with what it gets to read.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn answer_agent_tool(state: State<'_, AgentTools>, id: u64, text: String, is_error: bool) {
-    if let Some(answer) = lock(&state.calls.waiting).remove(&id) {
-        let _ = answer.send(if is_error { Err(text) } else { Ok(text) });
+    if let Some(call) = lock(&state.calls.open).waiting.remove(&id) {
+        let _ = call
+            .answer
+            .send(if is_error { Err(text) } else { Ok(text) });
     }
 }
 
@@ -444,7 +501,11 @@ pub mod tests {
         assert_eq!(answer["result"]["isError"], false);
         assert_eq!(
             calls.try_recv().unwrap(),
-            ("chat-1".into(), "delegate_task".into(), json!({"task": "x"}))
+            (
+                "chat-1".into(),
+                "delegate_task".into(),
+                json!({"task": "x"})
+            )
         );
     }
 
@@ -467,7 +528,10 @@ pub mod tests {
         assert_eq!(stream.unwrap().status(), 405);
         let unknown = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
             "params": {"name": "rm", "arguments": {}}});
-        assert_eq!(post(&tools, &tools.token, &unknown).1["error"]["code"], -32602);
+        assert_eq!(
+            post(&tools, &tools.token, &unknown).1["error"]["code"],
+            -32602
+        );
         assert!(calls.try_recv().is_err());
     }
 
@@ -508,6 +572,46 @@ pub mod tests {
     }
 
     #[test]
+    fn calls_wait_for_a_page_and_never_act_twice() {
+        let calls = Calls::default();
+        let ask = |id, tool: &str, is_taken| {
+            let (answer, answered) = mpsc::channel();
+            let event = CallEvent {
+                id,
+                chat_id: "a".into(),
+                tool: tool.into(),
+                arguments: json!({}),
+            };
+            lock(&calls.open).waiting.insert(
+                id,
+                WaitingCall {
+                    answer,
+                    event,
+                    is_taken,
+                },
+            );
+            answered
+        };
+        let new = ask(1, "delegate_task", false);
+        let acting = ask(2, "delegate_task", true);
+        let reading = ask(3, "list_chats", true);
+        let sent = Mutex::new(Vec::new());
+        calls.resume(
+            |tool| tool == "list_chats",
+            |event| {
+                lock(&sent).push(event.id);
+                true
+            },
+        );
+        let mut sent = sent.into_inner().unwrap();
+        sent.sort_unstable();
+        assert_eq!(sent, [1, 3]);
+        assert_eq!(acting.try_recv().unwrap(), Err(CUT_OFF.into()));
+        assert!(new.try_recv().is_err());
+        assert!(reading.try_recv().is_err());
+    }
+
+    #[test]
     fn only_asks_about_what_acts() {
         let (tools, _calls) = sample("a");
         let ask = |name| tools.allows(Access::Ask, name);
@@ -518,7 +622,11 @@ pub mod tests {
             tools.allows(Access::Edits, "rcode__delegate_task"),
             Some(true)
         );
-        for other in ["mcp__rcode__rm", "rcodelist_chats", "mcp__github__list_chats"] {
+        for other in [
+            "mcp__rcode__rm",
+            "rcodelist_chats",
+            "mcp__github__list_chats",
+        ] {
             assert_eq!(ask(other), None);
         }
     }

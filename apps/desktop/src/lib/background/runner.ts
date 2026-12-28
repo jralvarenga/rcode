@@ -5,6 +5,7 @@ import {
   type AgentWork,
   countWork,
   findNotices,
+  isWorkingAway,
   listBusy,
   pendingNotices,
 } from "@/lib/background/work"
@@ -89,7 +90,10 @@ export function startBackground(openChat: (id: string) => void): void {
  * next launch.
  */
 export function stopEverything(quits: boolean): void {
-  const busy = listBusy(useChatStore.getState().chats)
+  const { chats } = useChatStore.getState()
+  // The ones on other computers don't need this one to go on.
+  const away = quits ? [] : Object.values(chats).filter(isWorkingAway)
+  const busy = [...new Set([...listBusy(chats), ...away])]
   if (quits) {
     holdReports()
     holdWorkflows()

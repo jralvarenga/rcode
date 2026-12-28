@@ -43,12 +43,12 @@ pub struct PullRequest {
 /// of the folder's remote. What has none is left out, and a host that fails
 /// doesn't lose what the others answered. Only links can be asked for without
 /// a folder.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_requests(
     folder: Option<PathBuf>,
     wanted: Vec<String>,
 ) -> Result<Vec<PullRequest>, String> {
-    tauri::async_runtime::spawn_blocking(move || find(folder.as_deref(), wanted))
+    crate::app::async_runtime::spawn_blocking(move || find(folder.as_deref(), wanted))
         .await
         .map_err(|_| "The pull requests couldn't be read.".to_owned())?
 }

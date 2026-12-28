@@ -23,6 +23,7 @@ import {
 import { isSubagentCall, runningSubagents } from "@/lib/chat/subagents"
 import { stopWatches } from "@/lib/chat/watches/runner"
 import { errorMessage, showError } from "@/lib/errors"
+import { onLeaving } from "@/lib/host/host"
 import { stopWork } from "@/lib/orchestration/runner"
 import { isMissed, nextRun } from "@/lib/orchestration/schedule"
 import { runScript } from "@/lib/projects/scripts"
@@ -47,6 +48,7 @@ import {
   addRun,
   changeRun,
   changeWorkflow,
+  flushWorkflows,
   getRun,
   getWorkflow,
   loadWorkflows,
@@ -123,6 +125,11 @@ export async function startWorkflows(): Promise<void> {
       // What ends a reply also sends what waited, so look once that is done.
       setTimeout(() => void drive(run.id), 0)
     }
+  })
+  // The next page goes on with them, from what is saved by then.
+  onLeaving(async () => {
+    holdWorkflows()
+    await flushWorkflows()
   })
   setInterval(look, LOOK_EVERY_MS)
   window.addEventListener("focus", look)
@@ -595,6 +602,13 @@ function readOutcome(
   run: WorkflowRun,
   chat: Conversation
 ): Outcome | undefined {
+  if (chat.movedTo) {
+    return {
+      kind: "failed",
+      error: `Its chat moved to ${chat.movedTo.name}.`,
+      canRetry: false,
+    }
+  }
   const status = taskStatus(chat)
   if (!isOver(status) || runningSubagents(chat).length) return undefined
   // Agents it handed work to wake it when they end.
@@ -690,10 +704,12 @@ async function follow(
     // It was saved that it starts, but it never did.
     if (!chat) launch(run, step, chatId)
     else if (
-      chat.queue.length ||
-      // One that ended by saying it's blocked said so to the person.
-      (chat.turns.at(-1)?.status !== "completed" &&
-        readOutcome(run, chat)?.kind === "failed")
+      // With a server, its agent went on while the page changed.
+      chat.turns.at(-1)?.status !== "running" &&
+      (chat.queue.length ||
+        // One that ended by saying it's blocked said so to the person.
+        (chat.turns.at(-1)?.status !== "completed" &&
+          readOutcome(run, chat)?.kind === "failed"))
     ) {
       goOn(run, step, chatId)
     }

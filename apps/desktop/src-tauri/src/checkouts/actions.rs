@@ -101,7 +101,7 @@ fn require_name(root: &str, name: &str) -> Result<(), String> {
         .ok_or_else(|| "That isn't a valid branch name.".into())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_init(folder: String) -> Result<(), String> {
     blocking(move || {
         if holds_home(Path::new(&folder), crate::terminals::home().as_deref()) {
@@ -116,7 +116,7 @@ pub async fn checkout_init(folder: String) -> Result<(), String> {
 }
 
 /// Checks a branch out, and says which one it's on then.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_switch(folder: String, name: String) -> Result<Option<String>, String> {
     blocking(move || switch_to(&folder, &name)).await
 }
@@ -149,7 +149,7 @@ pub(super) fn switch_to(folder: &str, name: &str) -> Result<Option<String>, Stri
 }
 
 /// Makes a branch without switching to it, from the default one as always.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_create_branch(folder: String, name: String) -> Result<(), String> {
     blocking(move || create_branch(&folder, &name)).await
 }
@@ -191,7 +191,7 @@ fn keep_base(root: &str, name: &str, base: &str) {
 }
 
 /// Moves what isn't committed to a new branch, from what is checked out.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_feature_branch(
     folder: String,
     name: String,
@@ -241,7 +241,7 @@ pub struct Pulled {
 }
 
 /// Brings the remote's commits in, only when nothing has to be merged.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_pull(folder: String) -> Result<Pulled, String> {
     blocking(move || pull(&folder)).await
 }
@@ -284,7 +284,7 @@ pub struct CommitContext {
 }
 
 /// What a commit would have, for the agent that writes its message.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_commit_context(
     folder: String,
     paths: Option<Vec<String>>,
@@ -429,7 +429,7 @@ pub(crate) fn forgotten(root: &str, paths: &[String]) -> Result<Vec<String>, Str
 
 /// Commits everything, or only some files, whatever was staged before. `None`
 /// when there is nothing to commit.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_commit(
     folder: String,
     message: String,
@@ -537,7 +537,7 @@ pub struct Pushed {
 /// The pushes that run, by the action they are part of.
 static PUSHES: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = LazyLock::new(Mutex::default);
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_push(
     folder: String,
     expected_branch: String,
@@ -554,7 +554,7 @@ pub async fn checkout_push(
 }
 
 /// Stops an action's push, when one runs.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn checkout_cancel_push(action_id: String) {
     if let Some(cancel) = PUSHES.lock().unwrap().get(&action_id) {
         cancel.store(true, Ordering::SeqCst);
@@ -622,7 +622,7 @@ pub struct PullRequestContext {
 }
 
 /// What a pull request of this branch would have, and where it goes.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_pull_request_context(folder: String) -> Result<PullRequestContext, String> {
     blocking(move || pull_request_context(&folder)).await
 }
@@ -715,7 +715,7 @@ pub(super) fn head_for(root: &str, branch: &str) -> String {
 }
 
 /// Opens a pull request on GitHub, and answers with its link.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_open_pull_request(
     folder: String,
     title: String,

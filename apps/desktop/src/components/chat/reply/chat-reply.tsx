@@ -36,8 +36,9 @@ interface Props {
   isBusy: boolean
   /** Whether a plan limit ended it, and the chat still waits for it. */
   isLimited: boolean
-  onRetry: () => void
-  onUndo: (turnId: string) => Promise<void>
+  /** Both are left out where the chat can't change. */
+  onRetry: (() => void) | undefined
+  onUndo: ((turnId: string) => Promise<void>) | undefined
 }
 
 /** Everything an agent did and said to answer one message, in order. */

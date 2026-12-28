@@ -179,7 +179,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 ### FR-OR-7 Scheduled tasks
 
 - An agent can schedule a prompt when I ask: once, at an interval, or daily on chosen days. It runs in a new chat each time or goes on in one chat.
-- They run while rcode is open. Settings lists them with their next and last run, to pause, run now or delete.
+- They run while rcode is open, or all the time with a server (FR-RM-2). Settings lists them with their next and last run, to pause, run now or delete.
 
 ### FR-OR-8 Durable workflows
 
@@ -189,7 +189,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Something that failed is only tried again by itself when its step says that's safe. Otherwise the run pauses, and I resume or cancel it.
 - Only I approve a step. No agent can approve or resume a run, and none gets more access through a workflow than it has.
 - The Workflows page lists what waits for me first, then what is in progress, my workflows with everything their steps do, and the last runs with each step's result.
-- They run while rcode is open.
+- They run while rcode is open, or all the time with a server (FR-RM-2). A script that is running when the app opens or closes on a server pauses its run.
 
 ## 8. rstack skills
 
@@ -275,12 +275,26 @@ Each project has a persistent orchestrator session that knows the project's memo
 - From a paired device I can see projects and chats, follow replies live, start chats, send, queue and steer messages, attach images, answer permissions and questions, stop agents, and rename, pin, settle, archive or delete chats.
 - I can also open terminals in a chat, use git in its checkout (branches, worktrees, pull, commit, push and pull requests), and read the diffs of what isn't committed, of its branch and of one commit.
 - A device never gets more than rcode has: only known projects, worktrees and models, and no credentials or scripts. A device that says what it needs as it pairs gets only that. One that doesn't, as T3 Code's mobile app, can do everything rcode offers, terminals included. A device paired to read changes nothing.
-- It works while rcode is open. Plan mode, images in replies and T3 Connect aren't covered yet.
+- It works while rcode is open, or all the time with a server (FR-RM-2). Plan mode, images in replies and T3 Connect aren't covered yet.
+
+### FR-RM-2 A real server
+
+- rcode can run as a server: chats, queues, watches, schedules, tools and remote access go on without the app open, after it quits, and optionally from sign-in on.
+- It's off by default. Turned on, the app is a window on that server. Agents go on while the window opens, closes, reloads or crashes, and nothing is sent twice.
+- `rcode serve` runs it on a computer without a screen, and `status`, `stop`, `pair` and `service` look after it.
+- Only this user can reach it on this computer. Others need a pairing code (FR-RM-1, FR-RM-3).
+
+### FR-RM-3 Several computers
+
+- I pair rcode on one computer with rcode on another, with a one-time link, and can take that back at any time.
+- An agent can hand a task to an agent on another computer. It works there on the commits its parent has, pushed or not, and its commits come back here as a branch.
+- A chat can go on on another computer with its messages, files and work, uncommitted changes included. If anything fails on the way, it goes on where it was.
+- I can open another computer's chats in this window when rcode runs there as a server.
+- Both computers need the same repository. No credentials, scripts or projects travel, a task never gets more access than the chat that handed it out, and a chat that moves keeps the access it had.
 
 ### Still to come
 
-- Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
-- Scheduled tasks (FR-OR-7), workflows (FR-OR-8) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
+- Web access at `code.jralvarenga.com` through TanStack Start in full mode.
 - MCP servers for one project only (FR-AG-6 covers every chat).
 
 ## 13. Mascot and look and feel

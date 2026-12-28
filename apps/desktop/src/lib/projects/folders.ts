@@ -1,9 +1,10 @@
-import { Channel, isTauri } from "@tauri-apps/api/core"
-import { homeDir, join } from "@tauri-apps/api/path"
+import { isTauri } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { Channel } from "@/lib/host/channel"
+import { assertHere } from "@/lib/host/here"
 
 const foundIconsSchema = z.array(
   z.object({ path: z.string(), url: z.string() })
@@ -14,6 +15,7 @@ export type FoundIcon = z.infer<typeof foundIconsSchema>[number]
 /** Asks for one or more folders with the system's own dialog. */
 export async function pickFolders(): Promise<string[]> {
   if (!isTauri()) return []
+  assertHere()
   const title = "Choose the project’s folders"
   return (await open({ directory: true, multiple: true, title })) ?? []
 }
@@ -26,7 +28,9 @@ export async function findIcons(folder: string): Promise<FoundIcon[]> {
 
 /** Where new folders and clones go until another place is chosen. */
 export async function defaultParent(): Promise<string> {
-  return isTauri() ? join(await homeDir(), "rcode") : "/Users/you/rcode"
+  return isTauri()
+    ? callDesktop("projects_folder", {}, z.string())
+    : "/Users/you/rcode"
 }
 
 export function createFolder(parent: string, name: string): Promise<string> {

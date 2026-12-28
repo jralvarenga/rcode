@@ -10,6 +10,13 @@ export const remoteEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("closed"), id: z.number() }),
   z.object({ type: z.literal("message"), id: z.number(), text: z.string() }),
+  /** Another computer asks something, and waits for the answer. */
+  z.object({
+    type: z.literal("asked"),
+    id: z.number(),
+    method: z.string(),
+    payload: z.unknown(),
+  }),
   /** Sent under its own name, for Settings. */
   z.object({ type: z.literal("changed") }),
 ])
@@ -37,6 +44,8 @@ export const remoteDeviceSchema = z.object({
   createdAt: z.number(),
   lastSeenAt: z.number(),
   isConnected: z.boolean(),
+  /** Whether it's another rcode, not one of T3 Code's apps. */
+  isComputer: z.boolean(),
 })
 
 export const remoteStatusSchema = z.object({

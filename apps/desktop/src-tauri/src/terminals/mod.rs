@@ -11,6 +11,7 @@ mod session;
 mod tail;
 mod takeover;
 
+use crate::app::{AppHandle, State};
 use serde::Serialize;
 use session::{Grid, Launch, Tail, Terminal, Viewer};
 use std::{
@@ -19,7 +20,6 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
 
 /// How long what runs in a closed terminal has to end by itself.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -64,13 +64,13 @@ pub use session::home;
 async fn away<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|error| error.to_string())?
 }
 
 /// Starts a terminal, or shows one that is open already, with what it wrote.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn open_terminal(
     app: AppHandle,
     id: String,
@@ -137,7 +137,7 @@ fn start(app: &AppHandle, launch: Launch, viewer: Option<Viewer>) -> Result<bool
 }
 
 /// Starts a terminal that no page shows yet, for a paired device.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn start_terminal(
     app: AppHandle,
     id: String,
@@ -170,7 +170,7 @@ pub struct Followed {
 
 /// Lets a device follow a terminal. With a size, it shows it, and the shell is
 /// made to fit there too.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn follow_terminal(
     app: AppHandle,
     id: String,
@@ -201,7 +201,7 @@ pub async fn follow_terminal(
 }
 
 /// What a followed terminal wrote after `after`, at most `most` bytes of it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn tail_terminal(
     app: AppHandle,
     viewer: String,
@@ -218,7 +218,7 @@ pub async fn tail_terminal(
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn resize_followed(
     app: AppHandle,
     viewer: String,
@@ -232,7 +232,7 @@ pub async fn resize_followed(
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn unfollow_terminal(app: AppHandle, viewer: String) -> Result<(), String> {
     away(move || {
         let state = app.state::<Terminals>();
@@ -243,7 +243,7 @@ pub async fn unfollow_terminal(app: AppHandle, viewer: String) -> Result<(), Str
 }
 
 /// Forgets what a terminal wrote, everywhere it's shown.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn clear_terminal(app: AppHandle, id: String) -> Result<(), String> {
     away(move || {
         app.state::<Terminals>().get(&id)?.clear();
@@ -253,7 +253,7 @@ pub async fn clear_terminal(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 /// The page no longer shows a terminal, so its size doesn't count.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn hide_terminal(app: AppHandle, id: String) -> Result<(), String> {
     away(move || match app.state::<Terminals>().get(&id) {
         Ok(terminal) => terminal.resize(None),
@@ -273,7 +273,7 @@ pub fn forget_page(app: &AppHandle) {
 
 /// Types in a terminal. The page sends one piece at a time, in order.
 /// `answers_for` is the device whose terminal wrote this by itself.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn write_terminal(
     state: State<'_, Terminals>,
     id: String,
@@ -301,14 +301,14 @@ pub async fn write_terminal(
 }
 
 /// Says that the page drew this much output, so more can come.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn read_terminal(state: State<'_, Terminals>, id: String, bytes: usize) {
     if let Ok(terminal) = state.get(&id) {
         terminal.read(bytes);
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn resize_terminal(
     state: State<'_, Terminals>,
     id: String,
@@ -323,7 +323,7 @@ pub fn resize_terminal(
 }
 
 /// Closes a terminal and ends what runs in it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn close_terminal(state: State<'_, Terminals>, id: String) -> Result<(), String> {
     let Ok(terminal) = state.get(&id) else {
         return Ok(());
@@ -393,14 +393,14 @@ fn scan(open: &[Arc<Terminal>]) -> Result<(Vec<list::Listed>, Vec<list::Process>
 }
 
 /// Every terminal open on this computer, what runs in it and what it serves.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_terminals(state: State<'_, Terminals>) -> Result<Vec<list::Listed>, String> {
     let open = state.all();
     away(move || scan(&open).map(|(listed, _)| listed)).await
 }
 
 /// What to run in rcode to go on with what is in a terminal outside it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn plan_takeover(
     state: State<'_, Terminals>,
     id: String,
@@ -426,7 +426,7 @@ pub async fn plan_takeover(
 /// Ends what runs in any terminal on this computer, or one of its servers that
 /// runs beside it. `running` is the process the person saw, so something newer
 /// is never ended in its place.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn stop_terminal(
     state: State<'_, Terminals>,
     id: String,
@@ -454,7 +454,7 @@ pub async fn stop_terminal(
 
 /// Ends a terminal outside rcode and everything in it, like closing its
 /// window. rcode's own go through `close_terminal`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn kill_terminal(state: State<'_, Terminals>, id: String) -> Result<(), String> {
     let open = state.all();
     away(move || {
@@ -515,18 +515,19 @@ fn end_all(_: &[u32]) -> Result<(), String> {
 }
 
 /// An app's own icon, as a data URL. None when it has none that can be read.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn app_icon(path: String) -> Result<Option<String>, String> {
     away(move || Ok(icon::read(&PathBuf::from(path)))).await
 }
 
 /// Brings the app a terminal outside rcode is open in to the front.
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn show_terminal_app(pid: u32) -> Result<(), String> {
     away(move || show_app(pid)).await
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "desktop", target_os = "macos"))]
 fn show_app(pid: u32) -> Result<(), String> {
     let parents: HashMap<u32, u32> = processes::read_processes()?
         .into_iter()
@@ -558,7 +559,7 @@ fn show_app(pid: u32) -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(feature = "desktop", not(target_os = "macos")))]
 fn show_app(_: u32) -> Result<(), String> {
     Err("Showing another app only works on macOS.".into())
 }
@@ -662,8 +663,13 @@ mod tests {
         assert!(!processes::is_open(found.pid, PATIENCE));
         waits.join().unwrap();
         for process in found.processes {
+            // A killed process is there until the system has collected it.
+            let started = Instant::now();
             // SAFETY: signal 0 only checks that the process exists.
-            assert_ne!(unsafe { libc::kill(process.pid as i32, 0) }, 0);
+            while unsafe { libc::kill(process.pid as i32, 0) } == 0 {
+                assert!(started.elapsed() < PATIENCE, "{} is alive", process.pid);
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 

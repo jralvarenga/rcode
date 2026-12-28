@@ -5,10 +5,10 @@ use super::{
     SENSITIVE_TEXT, StackedOn, Supports, Thread, ThreadComment, Verdict, encode, is_commit,
     is_same_text, optional, run_blocking, text,
 };
+use crate::app::AppHandle;
 use crate::cli::{environment, process};
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::atomic::AtomicBool};
-use tauri::AppHandle;
 
 use super::{LISTED, LISTED_CLOSED, TIMEOUT};
 
@@ -1522,7 +1522,7 @@ mod tests {
     fn live_pull_request_view() {
         let url = std::env::var("RCODE_PR")
             .unwrap_or("https://github.com/jralvarenga/rcode/pull/15".into());
-        let runtime = tauri::async_runtime::block_on(async {
+        let runtime = crate::app::async_runtime::block_on(async {
             (
                 timed("inbox", read_inbox(None)).await,
                 timed("preview", read_preview(None, url.clone())).await,

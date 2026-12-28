@@ -85,7 +85,7 @@ export async function askOnce(
     )
     await Promise.race([opened, result.promise])
     if (signal?.aborted) stop()
-    else void sendTurn(id, prompt, [], settings).catch(result.reject)
+    else void sendTurn(id, id, prompt, [], settings).catch(result.reject)
     return await result.promise
   } finally {
     finished = true

@@ -1,6 +1,7 @@
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
+import { createJSONStorage, persist } from "zustand/middleware"
 
+import { sharedStorage } from "@/lib/host/shared-storage"
 import { hostOf, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import type { Conversation, Prompt } from "@/models/chat"
 
@@ -20,7 +21,10 @@ interface AgentReviews {
 
 /** Kept on this computer, so a review is still found after a restart. */
 export const useAgentReviews = create<AgentReviews>()(
-  persist((): AgentReviews => ({ reviews: [] }), { name: "rcode-ai-reviews" })
+  persist((): AgentReviews => ({ reviews: [] }), {
+    name: "rcode-ai-reviews",
+    storage: createJSONStorage(() => sharedStorage),
+  })
 )
 
 export function keepAgentReview(

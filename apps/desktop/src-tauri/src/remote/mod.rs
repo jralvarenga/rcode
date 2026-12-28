@@ -7,16 +7,20 @@ mod hub;
 mod network;
 mod server;
 
+use crate::app::{AppHandle, State, async_runtime::JoinHandle};
+use crate::server::{Server, device_router};
+pub use auth::CodeFor;
 use auth::{Access, Saved};
-use hub::{Closed, Hub, Notice, lock, now};
+pub use hub::now;
+use hub::{Closed, Hub, Notice, lock};
 use network::{Address, AddressKind, addresses};
 use qrcode::{Color, EcLevel, QrCode};
 use serde::Serialize;
+pub use server::{COMPUTER_SCOPE, OPERATE, PAIRING_CODE, READ, TOKEN_EXCHANGE};
 use std::{
     net::{Ipv4Addr, SocketAddr},
     sync::{Arc, Mutex},
 };
-use tauri::{AppHandle, Emitter, Manager, State, async_runtime::JoinHandle};
 use tokio::net::TcpListener;
 
 #[derive(Default)]
@@ -40,6 +44,8 @@ pub struct RemoteDevice {
     device_type: String,
     os: Option<String>,
     can_operate: bool,
+    /// Whether it's another computer with rcode.
+    is_computer: bool,
     can_use_terminals: bool,
     created_at: i64,
     last_seen_at: i64,
@@ -97,15 +103,15 @@ async fn hub(app: &AppHandle, state: &Remote) -> Result<Arc<Hub>, String> {
                 path,
                 label,
                 move |notice| {
-                    // Settings only wants to know that it has to read again.
-                    let sent = if notice == Notice::Changed {
-                        app.emit("remote-changed", ())
-                    } else {
-                        app.emit("remote-event", notice)
-                    };
-                    if let Err(error) = sent {
+                    if notice == Notice::Changed {
+                        // Settings has to read again, when someone looks at it.
+                        return app.emit("remote-changed", ()).is_ok();
+                    }
+                    let told = app.emit("remote-event", notice);
+                    if let Err(error) = &told {
                         eprintln!("rcode couldn't pass on a remote event: {error}");
                     }
+                    told.is_ok()
                 },
             )))
         })
@@ -113,8 +119,19 @@ async fn hub(app: &AppHandle, state: &Remote) -> Result<Arc<Hub>, String> {
         .cloned()
 }
 
+/// Everything devices and other computers can reach.
+fn routes(app: &AppHandle, hub: &Arc<Hub>) -> axum::Router {
+    let router = server::router(hub.clone());
+    // Another computer's window needs a server to come and go from.
+    if app.try_state::<Server>().is_none() {
+        return router;
+    }
+    let guard = axum::middleware::from_fn(server::guard);
+    router.merge(device_router(app.clone()).layer(guard))
+}
+
 /// Starts listening, on the usual port when it's free.
-async fn start(hub: &Arc<Hub>, state: &Remote) -> Result<(), String> {
+async fn start(app: &AppHandle, hub: &Arc<Hub>, state: &Remote) -> Result<(), String> {
     if lock(&state.server).is_some() {
         return Ok(());
     }
@@ -137,8 +154,8 @@ async fn start(hub: &Arc<Hub>, state: &Remote) -> Result<(), String> {
         }
         Ok(())
     })?;
-    let app = server::router(hub.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    let task = tauri::async_runtime::spawn(async move {
+    let app = routes(app, hub).into_make_service_with_connect_info::<SocketAddr>();
+    let task = crate::app::async_runtime::spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
             eprintln!("rcode stopped listening for devices: {error}");
         }
@@ -179,6 +196,7 @@ fn status(hub: &Hub, state: &Remote) -> RemoteStatus {
                 device_type: device.device_type,
                 os: device.os,
                 can_operate: device.can_operate,
+                is_computer: device.is_computer,
                 can_use_terminals: device.can_use_terminals,
                 created_at: device.created_at,
                 last_seen_at: device.last_seen_at,
@@ -189,7 +207,7 @@ fn status(hub: &Hub, state: &Remote) -> RemoteStatus {
 
 /// The page is ready to answer. It calls this each time it loads, so sockets
 /// that an earlier page served are closed and their apps connect again.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn remote_ready(
     app: AppHandle,
     state: State<'_, Remote>,
@@ -201,7 +219,7 @@ pub async fn remote_ready(
     // The page still needs its descriptor if listening fails. It can then
     // answer clients after the user restarts remote access in Settings.
     if hub.access(|access| access.saved.is_enabled)
-        && let Err(error) = start(&hub, &state).await
+        && let Err(error) = start(&app, &hub, &state).await
     {
         eprintln!("rcode couldn't start remote access: {error}");
     }
@@ -212,7 +230,7 @@ pub async fn remote_ready(
     }))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn remote_status(
     app: AppHandle,
     state: State<'_, Remote>,
@@ -221,7 +239,7 @@ pub async fn remote_status(
     Ok(status(&hub, &state))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn set_remote_enabled(
     app: AppHandle,
     state: State<'_, Remote>,
@@ -230,7 +248,7 @@ pub async fn set_remote_enabled(
     let _turn = state.switch.lock().await;
     let hub = hub(&app, &state).await?;
     if is_enabled {
-        start(&hub, &state).await?;
+        start(&app, &hub, &state).await?;
     }
     let saved = hub.change::<_, String>(|access| {
         access.saved.is_enabled = is_enabled;
@@ -239,15 +257,17 @@ pub async fn set_remote_enabled(
     });
     if !is_enabled || saved.is_err() {
         halt(&hub, &state);
+        close_pages(&app, |_| true);
     }
     saved?;
     Ok(status(&hub, &state))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_remote_pairing(
     app: AppHandle,
     state: State<'_, Remote>,
+    kind: Option<CodeFor>,
 ) -> Result<Pairing, String> {
     let _turn = state.switch.lock().await;
     let hub = hub(&app, &state).await?;
@@ -255,7 +275,8 @@ pub async fn create_remote_pairing(
         .as_ref()
         .map(|running| running.port)
         .ok_or("Turn on remote access first.")?;
-    let (code, expires_at) = hub.access(|access| access.create_code(now()))?;
+    let (code, expires_at) =
+        hub.access(|access| access.create_code(now(), kind.unwrap_or_default()))?;
     let links = addresses()
         .into_iter()
         .map(|found| pairing_link(&found, port, &code))
@@ -300,7 +321,7 @@ fn draw_qr(text: &str) -> Result<(String, usize), String> {
     Ok((path, size))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn revoke_remote_device(
     app: AppHandle,
     state: State<'_, Remote>,
@@ -312,12 +333,65 @@ pub async fn revoke_remote_device(
         Ok(())
     })?;
     hub.disconnect_all(|device| device == device_id);
+    close_pages(&app, |device| device == device_id);
     Ok(status(&hub, &state))
+}
+
+/// Closes the window of a computer that may not have it open anymore.
+fn close_pages(app: &AppHandle, is_theirs: impl Fn(&str) -> bool) {
+    if let Some(server) = app.try_state::<Server>() {
+        server.seat.remove_devices(is_theirs);
+    }
+}
+
+/// Holds devices off while there is no page to answer them.
+pub fn pause(state: &Remote) {
+    if let Some(hub) = state.hub.get() {
+        hub.pause();
+    }
+}
+
+/// How others tell this computer from the rest.
+pub async fn environment_id(app: &AppHandle) -> Result<String, String> {
+    let hub = hub(app, &app.state()).await?;
+    Ok(hub.access(|access| access.saved.environment_id.clone()))
+}
+
+/// Uses up the ticket of a paired computer, and says which one it is.
+pub async fn take_computer_ticket(app: &AppHandle, ticket: &str) -> Option<String> {
+    let hub = hub(app, &app.state()).await.ok()?;
+    hub.take_ticket(ticket)
+        .filter(|device| device.is_computer)
+        .map(|device| device.id)
+}
+
+/// Whether a computer is still paired and may connect.
+pub async fn is_computer(app: &AppHandle, id: &str) -> bool {
+    let Ok(hub) = hub(app, &app.state()).await else {
+        return false;
+    };
+    hub.access(|access| {
+        let devices = &access.saved.devices;
+        access.saved.is_enabled && devices.iter().any(|one| one.id == id && one.is_computer)
+    })
+}
+
+/// Answers what another computer asked.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn remote_answer(
+    state: State<'_, Remote>,
+    id: u64,
+    answer: serde_json::Value,
+    error: Option<String>,
+) {
+    if let Some(hub) = state.hub.get() {
+        hub.answer(id, error.map_or(Ok(answer), Err));
+    }
 }
 
 /// Sends the page's messages to a connection, in order. The page waits for
 /// this before it sends more.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn remote_send(
     app: AppHandle,
     state: State<'_, Remote>,
@@ -328,7 +402,7 @@ pub async fn remote_send(
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn remote_close(
     app: AppHandle,
     state: State<'_, Remote>,

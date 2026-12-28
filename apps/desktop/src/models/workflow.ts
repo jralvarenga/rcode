@@ -1,6 +1,6 @@
 import { z } from "zod"
 import type { ChatModel } from "@/models/chat"
-import { accessSchema, modelSchema } from "@/models/history"
+import { accessSchema, chatModelSchema } from "@/models/history"
 import { scheduleSchema } from "@/models/orchestration"
 
 export const MAX_STEPS = 20
@@ -36,7 +36,7 @@ const stepSchema = z.discriminatedUnion("kind", [
     ...stepBase,
     kind: z.literal("agent"),
     prompt: z.string(),
-    model: modelSchema as z.ZodType<ChatModel>,
+    model: chatModelSchema as z.ZodType<ChatModel>,
     effort: z.string().optional(),
     access: accessSchema,
     retries,

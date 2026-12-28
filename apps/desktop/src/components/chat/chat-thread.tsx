@@ -46,6 +46,8 @@ export function ChatThread({ chat, originRef, onEdit }: Props) {
     originRef,
   })
   const isBusy = last?.status === "running"
+  // Its agent and files are on another computer.
+  const isFixed = Boolean(chat.away || chat.movedTo)
   const handleRetry = useCallback(() => retry(chatId), [chatId])
   const handleUndo = useCallback(
     (turnId: string) => undoTurn(chatId, turnId),
@@ -94,7 +96,11 @@ export function ChatThread({ chat, originRef, onEdit }: Props) {
                           <ModelCheckpoint
                             isBusy={isBusy}
                             model={turn.model}
-                            onRestore={() => restore(chatId, turn.id)}
+                            onRestore={
+                              isFixed
+                                ? undefined
+                                : () => restore(chatId, turn.id)
+                            }
                           />
                         </MessageScrollerItem>
                       )}
@@ -115,7 +121,7 @@ export function ChatThread({ chat, originRef, onEdit }: Props) {
                           ) : (
                             <UserMessage
                               isBusy={isBusy}
-                              onEdit={onEdit}
+                              onEdit={isFixed ? undefined : onEdit}
                               prompt={turn.prompt}
                               sentAt={turn.startedAt}
                             />
@@ -134,8 +140,8 @@ export function ChatThread({ chat, originRef, onEdit }: Props) {
                           isBusy={isBusy}
                           isLast={isLast}
                           isLimited={isLast && chat.limit !== undefined}
-                          onRetry={handleRetry}
-                          onUndo={handleUndo}
+                          onRetry={isFixed ? undefined : handleRetry}
+                          onUndo={isFixed ? undefined : handleUndo}
                           showsModel={index === 0}
                           turn={turn}
                         />

@@ -37,7 +37,7 @@ pub struct Status {
 }
 
 /// How a folder's checkout stands, or `None` when git doesn't track it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_status(folder: String) -> Result<Option<Status>, String> {
     blocking(move || status(&folder)).await
 }
@@ -252,7 +252,7 @@ pub struct References {
     pub refs: Vec<Reference>,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_refs(folder: String) -> Result<Option<References>, String> {
     blocking(move || references(&folder)).await
 }
@@ -347,7 +347,7 @@ pub(super) fn references(folder: &str) -> Result<Option<References>, String> {
 }
 
 /// Asks the remote what it has. Only for the counts, so it gives up soon.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_fetch(folder: String) -> Result<(), String> {
     blocking(move || {
         let Some(root) = root_of(&folder)? else {

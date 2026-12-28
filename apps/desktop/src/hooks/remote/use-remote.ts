@@ -57,11 +57,17 @@ export function useEnableRemote(): UseMutationResult<
   })
 }
 
+export type PairingKind = "device" | "computer"
+
 /** Makes a code that pairs one device. A new one replaces the last. */
-export function usePairDevice(): UseMutationResult<RemotePairing, Error, void> {
+export function usePairDevice(): UseMutationResult<
+  RemotePairing,
+  Error,
+  PairingKind
+> {
   return useMutation({
-    mutationFn: () =>
-      callDesktop("create_remote_pairing", {}, remotePairingSchema),
+    mutationFn: (kind: PairingKind) =>
+      callDesktop("create_remote_pairing", { kind }, remotePairingSchema),
     meta: { errorTitle: "Couldn’t make a pairing code" },
   })
 }

@@ -24,6 +24,8 @@ server icons.
 Remote access in apps/desktop/src-tauri/src/remote and
 apps/desktop/src/lib/remote implements the T3 Code server protocol, following
 its contracts, so that the T3 Code apps can connect.
+Running the chats in a server that outlives the window, and handing work between
+computers, follow how T3 Code does it.
 
 MIT License
 

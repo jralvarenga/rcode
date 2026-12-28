@@ -139,7 +139,7 @@ export const workflowTools: readonly AgentTool[] = [
         .max(MAX_TRIGGERS)
         .optional()
         .describe(
-          "What starts it while rcode is open. Without any, only the person or run_workflow does."
+          "What starts it while rcode is open or its server runs. Without any, only the person or run_workflow does."
         ),
       project: project.optional(),
       workspace: z

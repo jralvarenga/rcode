@@ -1,4 +1,5 @@
 //! Private, local Graphify maps built from the committed history snapshot.
+use crate::app::{AppHandle, State};
 use crate::cli::{environment, process};
 use serde::Serialize;
 use serde_json::Value;
@@ -9,7 +10,6 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Manager, State};
 
 #[derive(Default)]
 pub struct ContextMaps(Mutex<Work>);
@@ -65,10 +65,7 @@ fn build(app: &AppHandle) -> Result<bool, String> {
         "rcode-graphify"
     };
     let resource = PathBuf::from("graphify").join(name);
-    let packaged = app
-        .path()
-        .resolve(&resource, tauri::path::BaseDirectory::Resource)
-        .map_err(|error| error.to_string())?;
+    let packaged = app.path().resources.join(&resource);
     let executable = if cfg!(debug_assertions) && !packaged.is_file() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(resource)
     } else {
@@ -113,7 +110,7 @@ fn read_index(app: &AppHandle) -> Result<Vec<Value>, String> {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn context_index(
     app: AppHandle,
     state: State<'_, ContextMaps>,
@@ -143,7 +140,7 @@ pub fn clear(app: &AppHandle, folder: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn refresh_context(app: AppHandle) -> Result<(), String> {
     // A refresh from Docs can be the first command from the window.
     crate::history::ensure_open(&app)?;
@@ -158,7 +155,7 @@ fn map_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     Ok(directory(app)?.join("context").join(id).join("CONTEXT.md"))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn context_for_folder(app: AppHandle, folder: String) -> Result<Option<String>, String> {
     for map in read_index(&app)? {
         let contains = map["folders"].as_array().is_some_and(|folders| {
@@ -177,6 +174,7 @@ pub async fn context_for_folder(app: AppHandle, folder: String) -> Result<Option
     Ok(None)
 }
 
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub fn reveal_context(app: AppHandle, id: String) -> Result<(), String> {
     let path = known_map_path(&app, &id)?;
@@ -232,9 +230,9 @@ fn read_map_file(path: &std::path::Path, limit: u64) -> Result<String, String> {
     Ok(text)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn context_graph(app: AppHandle, id: String) -> Result<ContextGraph, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         let path = known_map_path(&app, &id)?.with_file_name("graph.json");
         let text = read_map_file(&path, 48 * 1024 * 1024)?;
         serde_json::from_str(&text).map_err(|_| "Could not read the Graphify graph.".into())
@@ -243,12 +241,12 @@ pub async fn context_graph(app: AppHandle, id: String) -> Result<ContextGraph, S
     .map_err(|error| error.to_string())?
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn context_note(app: AppHandle, id: String, node_id: String) -> Result<String, String> {
     if node_id.len() != 64 || !node_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("Unknown context note.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         let path = known_map_path(&app, &id)?
             .with_file_name("notes")
             .join(format!("{node_id}.md"));

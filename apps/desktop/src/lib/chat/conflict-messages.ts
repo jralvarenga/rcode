@@ -1,3 +1,5 @@
+import { focusManager } from "@tanstack/react-query"
+
 import { findPullRequests } from "@/lib/chat/find-pull-requests"
 import { openChat } from "@/lib/chat/history"
 import { listChats } from "@/lib/chat/list"
@@ -6,7 +8,7 @@ import {
   isSamePullRequest,
   readPullRequestUrl,
 } from "@/lib/chat/pull-request-links"
-import type { PullRequest } from "@/lib/chat/pull-requests"
+import { isPullRequestKey, type PullRequest } from "@/lib/chat/pull-requests"
 import { hasSamePullRequests } from "@/lib/chat/settling"
 import { useChatStore } from "@/lib/chat/store"
 import { wakeAgent } from "@/lib/chat/watches/runner"
@@ -16,14 +18,57 @@ import { pickChat } from "@/lib/pull-requests/chats"
 import {
   canBeTold,
   conflictsPrompt,
+  hasConflicts,
   isNews,
 } from "@/lib/pull-requests/conflicts"
 import { pullRequestTitle } from "@/lib/pull-requests/hosts"
 import { markTold, useToldConflicts } from "@/lib/pull-requests/told-conflicts"
+import { queryClient } from "@/lib/query-client"
 import type { ListedChat } from "@/models/chat"
 
 /** Someone may have just resolved them. */
 const JUST_NOW_MS = 10_000
+
+const EVERY_MS = 60_000
+/** Long enough for everything the hosts answer at once to be in. */
+const SOON_MS = 300
+
+/**
+ * Asks a chat's agent to resolve the conflicts of its pull request, in that
+ * chat: as soon as its host says it has them, when the person comes back to
+ * the window, and every minute. T3 Code wakes its agents the same way. Returns
+ * how to stop.
+ */
+export function startConflictMessages(
+  accounts: readonly PullRequestAccount[]
+): () => void {
+  const run = () => void tellConflicts(accounts)
+  run()
+  const timer = setInterval(run, EVERY_MS)
+  let soon: ReturnType<typeof setTimeout> | undefined
+  const stopWatching = queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.type !== "updated" ||
+      event.action.type !== "success" ||
+      !isPullRequestKey(event.query.queryKey) ||
+      !event.action.data ||
+      !hasConflicts(event.action.data)
+    ) {
+      return
+    }
+    clearTimeout(soon)
+    soon = setTimeout(run, SOON_MS)
+  })
+  const stopFocus = focusManager.subscribe((isFocused) => {
+    if (isFocused) run()
+  })
+  return () => {
+    clearInterval(timer)
+    clearTimeout(soon)
+    stopWatching()
+    stopFocus()
+  }
+}
 
 let isLooking = false
 
@@ -91,8 +136,9 @@ async function findChat(
   await openChat(chat.id)?.catch(() => undefined)
   const opened = useChatStore.getState().chats[chat.id]
   if (!opened) return undefined
-  // One that only reviews it was asked not to change anything.
-  if (!isReviewChat(opened, pr.url)) return chat
+  // One that only reviews it was asked not to change anything, and one that
+  // moved is asked by the computer it went on on.
+  if (!isReviewChat(opened, pr.url) && !opened.movedTo) return chat
   return findChat(
     chats.filter(({ id }) => id !== chat.id),
     pr

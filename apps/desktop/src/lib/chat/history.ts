@@ -3,10 +3,19 @@ import { z } from "zod"
 import { isWritten } from "@/lib/chat/drafts"
 import { endTurn, settleSubagents } from "@/lib/chat/events"
 import { findMissingBranches } from "@/lib/chat/organize"
-import { useChatStore } from "@/lib/chat/store"
+import {
+  closeLeftAgents,
+  describeLive,
+  findAgents,
+  noteSaved,
+  settleChats,
+  takeOver,
+  useChatStore,
+} from "@/lib/chat/store"
 import { isWatching as hasWatches } from "@/lib/chat/watches/state"
 import { needsSummary, summarizeTurn } from "@/lib/context/summarize"
 import { callDesktop } from "@/lib/desktop"
+import { onLeaving } from "@/lib/host/host"
 import { useProjectStore } from "@/lib/projects/store"
 import type {
   ChatAttachment,
@@ -50,9 +59,19 @@ export function startHistory(): Promise<void> {
 async function start(): Promise<void> {
   if (!isTauri()) {
     useChatStore.setState({ isListed: true })
+    await closeLeftAgents()
     return
   }
   watch()
+  try {
+    await list()
+  } finally {
+    // Without the saved chats, new ones still work.
+    await closeLeftAgents()
+  }
+}
+
+async function list(): Promise<void> {
   const history = await callDesktop("load_history", {}, historySchema)
   const saved: Record<string, ChatSummary> = {}
   for (const chat of history.chats) saved[chat.id] = readSummary(chat)
@@ -79,13 +98,35 @@ async function start(): Promise<void> {
     saved,
     // What was written while this loaded is newer.
     drafts: { ...drafts, ...state.drafts },
-    isListed: true,
-    historyError: undefined,
   }))
+  await goOn(history.chats)
+  useChatStore.setState({ isListed: true, historyError: undefined })
   void findMissingBranches()
   // Their watches go on where they left off.
   for (const chat of history.chats) {
     if (chat.isWatching && chat.archivedAt === null) void openChat(chat.id)
+  }
+}
+
+/** Takes over the chats the page before this one was in the middle of. */
+async function goOn(
+  chats: z.infer<typeof historySchema>["chats"]
+): Promise<void> {
+  try {
+    const agents = new Set(await findAgents())
+    const busy = chats.filter(
+      ({ id, status }) => agents.has(id) || status === "running"
+    )
+    await Promise.all(
+      busy.map(({ id }) =>
+        read(id).catch((error: unknown) =>
+          console.warn("Couldn’t go on with a chat:", error)
+        )
+      )
+    )
+  } catch (error) {
+    // They come back as when rcode was closed in the middle of them.
+    console.warn("Couldn’t list the agents that are running:", error)
   }
 }
 
@@ -96,7 +137,9 @@ function readSummary(
   return {
     id,
     title,
-    status: chat.status ?? undefined,
+    // One still running when rcode closed was cut off, unless it's taken over.
+    status:
+      chat.status === "running" ? "interrupted" : (chat.status ?? undefined),
     isUnread: chat.isUnread,
     branch: chat.branch ?? undefined,
     pullRequests: pullRequestLinksSchema
@@ -160,26 +203,30 @@ export function openChat(chatId: string): Promise<void> | undefined {
   if (useChatStore.getState().chats[chatId]) return undefined
   const known = opening.get(chatId)
   if (known) return known
-  const reading = read(chatId).finally(() => opening.delete(chatId))
+  const reading = startHistory()
+    .then(() => read(chatId))
+    .finally(() => opening.delete(chatId))
   opening.set(chatId, reading)
   return reading
 }
 
 async function read(chatId: string): Promise<void> {
-  await startHistory()
-  if (!useChatStore.getState().saved[chatId]) return
+  const { chats, saved: known } = useChatStore.getState()
+  if (!known[chatId] || chats[chatId]) return
   const saved = await callDesktop("load_chat", { chatId }, savedChatSchema)
   // It can be renamed, archived or deleted in the meantime.
   const summary = useChatStore.getState().saved[chatId]
   if (!saved || !summary) return
+  const { live, ...data } = chatDataSchema.parse(parse(saved.data))
   const chat: Conversation = {
-    ...chatDataSchema.parse(parse(saved.data)),
+    ...data,
     ...summary,
     // Leaving one out would move the others, and saving would lose it.
     turns: saved.turns.map((turn) => turnSchema.parse(parse(turn))),
     requests: [],
   }
   written.set(chatId, chat)
+  if (live && (await takeOver(chat, live))) return
   useChatStore.setState(({ chats }) => ({
     chats: { ...chats, [chatId]: closeOpenTurn(chat) },
   }))
@@ -190,6 +237,8 @@ async function read(chatId: string): Promise<void> {
  * the subagents still working.
  */
 function closeOpenTurn(chat: Conversation): Conversation {
+  // Its agent is on another computer, and went on.
+  if (chat.away) return chat
   const turn = chat.turns.at(-1)
   // Subagents that went on after their reply ended with the app too.
   if (turn?.status !== "running") return settleSubagents(chat, Date.now())
@@ -222,6 +271,9 @@ const chatSaver = createSaver(async (chatId) => {
   if (chat === before) return
   const { queue, context, thread, watches } = chat
   const { newWorktree, branchedFrom, taskDeletedAt } = chat
+  const { away, askedFrom, movedTo, movedFrom } = chat
+  // Read along with the chat, since both change while this is saved.
+  const live = describeLive(chatId)
   await callDesktop(
     "save_chat",
     {
@@ -236,6 +288,11 @@ const chatSaver = createSaver(async (chatId) => {
           watches,
           newWorktree,
           branchedFrom,
+          away,
+          askedFrom,
+          movedTo,
+          movedFrom,
+          live,
           taskDeletedAt,
         }),
         turns: chat.turns.flatMap((turn, position) =>
@@ -249,6 +306,7 @@ const chatSaver = createSaver(async (chatId) => {
     z.null()
   )
   written.set(chatId, chat)
+  noteSaved(chatId, live)
 })
 
 const draftSaver = createSaver(async (chatId) => {
@@ -317,6 +375,10 @@ function watch(): void {
         draftSaver.schedule(id, isWritten(draft) ? DRAFT_DELAY_MS : 0)
       }
     }
+  })
+  onLeaving(async () => {
+    await settleChats()
+    await flushHistory()
   })
   window.addEventListener("pagehide", () => {
     void flushHistory().catch(() => undefined)

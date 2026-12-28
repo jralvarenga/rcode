@@ -11,6 +11,7 @@ mod relay;
 
 use crate::{
     agents::tools::ToolAccess,
+    app::{AppHandle, State},
     cli::environment::{self, Environment},
 };
 use config::{Form, Saved, Transport};
@@ -27,8 +28,6 @@ use std::{
     },
     time::{Duration, SystemTime},
 };
-use tauri::{AppHandle, Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -412,17 +411,17 @@ async fn run<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce(&Store) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(move || work(&*store(&app)?))
+    crate::app::async_runtime::spawn_blocking(move || work(&*store(&app)?))
         .await
         .map_err(|_| "Something went wrong with the MCP servers. Try again.".to_owned())?
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mcp_servers(app: AppHandle) -> Result<Servers, String> {
     run(app, Store::show).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_mcp_server(
     app: AppHandle,
     name: String,
@@ -436,7 +435,7 @@ pub async fn save_mcp_server(
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn enable_mcp_server(
     app: AppHandle,
     name: String,
@@ -455,7 +454,7 @@ pub async fn enable_mcp_server(
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn remove_mcp_server(app: AppHandle, name: String) -> Result<Servers, String> {
     run(app, move |store| {
         store.cancel(&name);
@@ -468,7 +467,7 @@ pub async fn remove_mcp_server(app: AppHandle, name: String) -> Result<Servers, 
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn check_mcp_server(app: AppHandle, name: String) -> Result<Status, String> {
     run(app, move |store| {
         store.check(&environment::get(false), &name)
@@ -477,7 +476,7 @@ pub async fn check_mcp_server(app: AppHandle, name: String) -> Result<Status, St
 }
 
 /// The icon of one of rcode's servers, when it has one.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mcp_server_icon(app: AppHandle, name: String) -> Result<Option<String>, String> {
     run(app, move |store| {
         Ok(icons::of_server(store, &environment::get(false), &name))
@@ -486,35 +485,60 @@ pub async fn mcp_server_icon(app: AppHandle, name: String) -> Result<Option<Stri
 }
 
 /// The icon of the site at the address of an agent's own server.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mcp_site_icon(address: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || icons::of_address(&address))
+    crate::app::async_runtime::spawn_blocking(move || icons::of_address(&address))
         .await
         .map_err(|_| "The icon couldn't be read.".to_owned())
 }
 
+/// Opens a page in the browser of the computer rcode runs on, which the
+/// sign-in comes back to.
+#[cfg(feature = "desktop")]
+fn open_page(page: &str) -> Result<(), String> {
+    tauri_plugin_opener::open_url(page, None::<&str>).map_err(|error| error.to_string())
+}
+
+/// The same for a server without the libraries of a window.
+#[cfg(not(feature = "desktop"))]
+fn open_page(page: &str) -> Result<(), String> {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let status = std::process::Command::new(opener)
+        .arg(page)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("This computer has none to show it.".into())
+    }
+}
+
 /// Opens a server's sign-in in the browser and waits until it's approved.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sign_in_mcp_server(app: AppHandle, name: String) -> Result<Servers, String> {
-    let opener = app.clone();
     run(app, move |store| {
         store.sign_in(&environment::get(false), &name, |page| {
-            opener
-                .opener()
-                .open_url(page, None::<&str>)
-                .map_err(|error| format!("The browser couldn't be opened. {error}"))
+            open_page(page).map_err(|error| format!("The browser couldn't be opened. {error}"))
         })?;
         store.show()
     })
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn cancel_mcp_sign_in(state: State<'_, McpState>, name: String) {
     state.0.cancel(&name);
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sign_out_mcp_server(app: AppHandle, name: String) -> Result<Servers, String> {
     run(app, move |store| {
         store.change(|saved| {
@@ -528,15 +552,17 @@ pub async fn sign_out_mcp_server(app: AppHandle, name: String) -> Result<Servers
 
 /// Lists the servers the agents' own files name, for the person and for each
 /// of the `folders` of their projects.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn found_mcp_servers(folders: Vec<PathBuf>) -> Result<Vec<Found>, String> {
-    tauri::async_runtime::spawn_blocking(move || found::list(&environment::get(false), &folders))
-        .await
-        .map_err(|_| "The agents' MCP servers couldn't be read. Try again.".to_owned())
+    crate::app::async_runtime::spawn_blocking(move || {
+        found::list(&environment::get(false), &folders)
+    })
+    .await
+    .map_err(|_| "The agents' MCP servers couldn't be read. Try again.".to_owned())
 }
 
 /// Leaves an agent's own server out of rcode's chats, or lets it back in.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn leave_out_agent_server(
     app: AppHandle,
     name: String,

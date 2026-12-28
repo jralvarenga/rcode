@@ -97,6 +97,11 @@ function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
   return next
 }
 
+/** Waits for the changes that are being saved. */
+export async function flushWorkflows(): Promise<void> {
+  while (chains.size) await Promise.all(chains.values())
+}
+
 async function writeWorkflow(workflow: Workflow): Promise<void> {
   const args = { id: workflow.id, data: JSON.stringify(workflow) }
   await callDesktop("save_workflow", args, z.null())

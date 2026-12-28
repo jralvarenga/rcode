@@ -10,6 +10,7 @@ mod link;
 mod origin;
 
 use crate::accounts;
+use crate::app::AppHandle;
 use crate::cli::{environment, process};
 pub(crate) use link::Link;
 use regex::Regex;
@@ -20,7 +21,6 @@ use std::{
     sync::{LazyLock, Mutex, atomic::AtomicBool},
     time::{Duration, Instant},
 };
-use tauri::AppHandle;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// How many pull requests each list of the page holds.
@@ -381,7 +381,7 @@ pub enum Verdict {
 
 /// The pull requests one account has something to do with, each in the first
 /// list it fits and the latest first. `hostname` is the account's instance.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_inbox(
     app: AppHandle,
     host: Host,
@@ -397,7 +397,7 @@ pub async fn pull_request_inbox(
 
 /// What the list knows about one pull request, for one opened from elsewhere:
 /// enough to show it while the rest is read, in half the time.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_preview(
     app: AppHandle,
     url: String,
@@ -420,7 +420,7 @@ fn dispatch_preview(link: &Link) -> Result<PullRequestSummary, String> {
 
 /// One pull request, with its conversation, checks, commits and files. The
 /// slow parts are requests of their own, at the same time as the rest.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_detail(app: AppHandle, url: String) -> Result<PullRequestDetail, String> {
     let link = Link::parse(&url)?;
     match link {
@@ -439,7 +439,7 @@ fn dispatch_detail(link: &Link) -> Result<PullRequestDetail, String> {
 }
 
 /// The pull request's whole diff, as one unified patch.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_diff(url: String) -> Result<String, String> {
     let link = Link::parse(&url)?;
     run_blocking(link.host(), move || match &link {
@@ -451,7 +451,7 @@ pub async fn pull_request_diff(url: String) -> Result<String, String> {
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, String> {
     let link = Link::parse(&url)?;
     run_blocking(link.host(), move || match &link {
@@ -463,7 +463,7 @@ pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, Str
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_edit(url: String, change: Change) -> Result<(), String> {
     let link = Link::parse(&url)?;
     run_blocking(link.host(), move || match &link {
@@ -479,7 +479,7 @@ async fn run_blocking<T: Send + 'static>(
     host: Host,
     read: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(read)
+    crate::app::async_runtime::spawn_blocking(read)
         .await
         .map_err(|_| format!("{} didn't answer.", host.name()))?
 }

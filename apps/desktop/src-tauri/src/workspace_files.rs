@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, path::Path};
 const LIMIT: usize = 30_000;
 
 /// Lists workspace-relative files and directories without opening their contents.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn workspace_files(folder: String) -> Result<Vec<String>, String> {
     blocking(move || paths(Path::new(&folder))).await
 }

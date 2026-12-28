@@ -1,13 +1,9 @@
 import { focusManager, type QueryCacheNotifyEvent } from "@tanstack/react-query"
-import { isTauri } from "@tauri-apps/api/core"
-import { useEffect } from "react"
 
-import { usePullRequestAccounts } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { isWritten } from "@/lib/chat/drafts"
 import { findPullRequests } from "@/lib/chat/find-pull-requests"
 import { listChats } from "@/lib/chat/list"
 import { putAwayChats } from "@/lib/chat/organize"
-import { usePreferences } from "@/lib/chat/preferences"
 import { isPullRequestKey } from "@/lib/chat/pull-requests"
 import {
   canSettle,
@@ -30,37 +26,31 @@ const JUST_NOW_MS = 10_000
 /**
  * Puts away the chats that are done: as soon as a pull request turns out to be
  * merged, when the person comes back to the window, and every minute. The rules
- * follow T3 Code's.
+ * follow T3 Code's. Returns how to stop.
  */
-export function useAutoSettle(): void {
-  const { accounts } = usePullRequestAccounts()
-  const isListed = useChatStore((state) => state.isListed)
-  const afterDays = usePreferences((state) => state.settleAfterDays)
-  const onMerge = usePreferences((state) => state.settleOnMerge)
-
-  useEffect(() => {
-    if (!isListed || !isTauri()) return
-    const settings = { afterDays, onMerge }
-    const run = (freshFor?: number) =>
-      void settleDone(settings, accounts, freshFor)
-    run()
-    const timer = window.setInterval(run, EVERY_MS)
-    let soon: number | undefined
-    const stopWatching = queryClient.getQueryCache().subscribe((event) => {
-      if (!canEndChat(event)) return
-      window.clearTimeout(soon)
-      soon = window.setTimeout(run, SOON_MS)
-    })
-    const stopFocus = focusManager.subscribe((isFocused) => {
-      if (isFocused) run(JUST_NOW_MS)
-    })
-    return () => {
-      window.clearInterval(timer)
-      window.clearTimeout(soon)
-      stopWatching()
-      stopFocus()
-    }
-  }, [isListed, accounts, afterDays, onMerge])
+export function startAutoSettle(
+  accounts: readonly PullRequestAccount[],
+  settings: SettleSettings
+): () => void {
+  const run = (freshFor?: number) =>
+    void settleDone(settings, accounts, freshFor)
+  run()
+  const timer = setInterval(run, EVERY_MS)
+  let soon: ReturnType<typeof setTimeout> | undefined
+  const stopWatching = queryClient.getQueryCache().subscribe((event) => {
+    if (!canEndChat(event)) return
+    clearTimeout(soon)
+    soon = setTimeout(run, SOON_MS)
+  })
+  const stopFocus = focusManager.subscribe((isFocused) => {
+    if (isFocused) run(JUST_NOW_MS)
+  })
+  return () => {
+    clearInterval(timer)
+    clearTimeout(soon)
+    stopWatching()
+    stopFocus()
+  }
 }
 
 /** Whether a pull request was merged, or something was done that could have. */

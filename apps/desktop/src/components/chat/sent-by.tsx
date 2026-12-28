@@ -1,4 +1,4 @@
-import { CalendarClock, CornerDownRight, Workflow } from "lucide-react"
+import { CalendarClock, CornerDownRight, Laptop, Workflow } from "lucide-react"
 
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useSettings } from "@/hooks/use-settings"
@@ -32,7 +32,17 @@ const kinds = {
 export function SentBy({ sender }: Props) {
   const { goTo, openInBackground } = useTabActions()
   const settings = useSettings()
-  const { id, kind, title } = sender
+  const { id, kind, title, computerName } = sender
+  if (computerName) {
+    return (
+      <p className="flex max-w-[85%] items-center gap-1.5 px-1 text-xs text-muted-foreground">
+        <Laptop aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="truncate">
+          From {title} on {computerName}
+        </span>
+      </p>
+    )
+  }
   const tab = kind === "workflow" ? runTab(id) : id
   const { icon: Icon, prefix, label } = kinds[kind]
   return (

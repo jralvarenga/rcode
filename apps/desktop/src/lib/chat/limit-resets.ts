@@ -1,11 +1,66 @@
+import { focusManager } from "@tanstack/react-query"
+
+import {
+  agentUsageKey,
+  agentUsageOptions,
+} from "@/hooks/agents/use-agent-usage"
 import { openChat } from "@/lib/chat/history"
-import { isLimited } from "@/lib/chat/limits"
+import { findUsedUp, isLimited } from "@/lib/chat/limits"
 import { listChats } from "@/lib/chat/list"
 import { changeLimit, endLimit } from "@/lib/chat/organize"
 import { resumeLimited, useChatStore } from "@/lib/chat/store"
+import { queryClient } from "@/lib/query-client"
 
 /** A provider's clock can be a little behind this one. */
 const GRACE_MS = 15_000
+const EVERY_MS = 15_000
+
+/**
+ * Follows the plan limits that stopped chats: finds out when each one resets,
+ * and goes on with their chats then. Returns how to stop.
+ */
+export function startLimitResets(): () => void {
+  /** The replies whose limit was looked up already. */
+  const asked = new Set<string>()
+
+  const findResets = () => {
+    for (const chatId of listUndated()) {
+      const turn = useChatStore.getState().chats[chatId]?.turns.at(-1)
+      // It's reported just before its reply ends.
+      if (turn?.status !== "failed" || asked.has(turn.id)) continue
+      asked.add(turn.id)
+      void findReset(chatId, turn.model.agent)
+    }
+  }
+  const run = () => void checkLimits(Date.now())
+  run()
+  findResets()
+  const timer = setInterval(run, EVERY_MS)
+  const stopWatching = useChatStore.subscribe((state, before) => {
+    if (state.chats !== before.chats) findResets()
+  })
+  const stopFocus = focusManager.subscribe((isFocused) => {
+    if (isFocused) run()
+  })
+  return () => {
+    clearInterval(timer)
+    stopWatching()
+    stopFocus()
+  }
+}
+
+/** Asks the provider which of its limits is used up, for when it resets. */
+async function findReset(
+  chatId: string,
+  agent: Parameters<typeof agentUsageOptions>[0]
+): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: agentUsageKey(agent) })
+  const limits = await queryClient
+    .fetchQuery(agentUsageOptions(agent))
+    .catch(() => null)
+  const found = findUsedUp(limits ?? [], Date.now())
+  if (found) dateLimit(chatId, found)
+}
 
 /**
  * Looks for plan limits that have reset. Their chats come back to be seen, and

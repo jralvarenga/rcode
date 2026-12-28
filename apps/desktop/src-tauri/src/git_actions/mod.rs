@@ -25,7 +25,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// How the checkout stands now, or `None` outside a git repository. It only
 /// reads: no lock is taken and nothing is fetched.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_status(folder: String) -> Result<Option<GitStatus>, String> {
     blocking(move || status::read_status(&folder)).await
 }
@@ -38,7 +38,7 @@ pub struct Committed {
 
 /// Commits exactly these files, relative to the repository's root, and leaves
 /// whatever else was staged as it was.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_commit(
     folder: String,
     message: String,
@@ -60,7 +60,7 @@ pub struct Pushed {
 
 /// Pushes the branch to the branch of the same name on its remote, never
 /// with force.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_push(folder: String, expected_branch: String) -> Result<Pushed, String> {
     blocking(move || {
         push::push(&folder, &expected_branch).map(|(remote, branch)| Pushed { remote, branch })
@@ -78,7 +78,7 @@ pub struct Created {
 
 /// Opens a pull request (a merge request on GitLab) for the pushed branch, or
 /// returns the one that is open already.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_pull_request(
     folder: String,
     title: String,
@@ -104,7 +104,7 @@ pub async fn create_pull_request(
 
 /// The repository a GitHub fork's pull request opens on, such as
 /// `owner/name`, so the person sees it first. `None` when it isn't a fork.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_upstream(folder: String) -> Result<Option<String>, String> {
     blocking(move || hosts::upstream(&folder)).await
 }
@@ -118,7 +118,7 @@ pub struct Commit {
 
 /// The commits of the checked-out branch that `base` doesn't have, newest
 /// first, at most 100, to write a pull request's description from.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn branch_commits(folder: String, base: String) -> Result<Vec<Commit>, String> {
     blocking(move || commits(&folder, &base)).await
 }
@@ -161,7 +161,7 @@ fn parse_log(log: &str) -> Vec<Commit> {
 
 /// Makes a branch from what is checked out, keeping uncommitted files and
 /// every commit, and switches to it. The branch it came from doesn't move.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_branch_here(folder: String, name: String) -> Result<(), String> {
     blocking(move || branch::create_here(&folder, &name)).await
 }
