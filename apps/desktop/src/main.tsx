@@ -19,6 +19,8 @@ import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import { startRemote } from "@/lib/remote/server"
 import { restoreTerminals } from "@/lib/terminal/store"
+import { readRunNotice } from "@/lib/workflows/describe"
+import { startWorkflows } from "@/lib/workflows/runner"
 import { router } from "@/router"
 
 if (isMacTauri) {
@@ -27,8 +29,14 @@ if (isMacTauri) {
 
 // Before the chats come back, so their watches go on.
 startWatches()
-startBackground((chatId) => {
-  void router.navigate({ to: "/chats/$chatId", params: { chatId } })
+startBackground((id) => {
+  const run = readRunNotice(id)
+  void (run
+    ? router.navigate({
+        to: "/workflows/runs/$runId",
+        params: { runId: run },
+      })
+    : router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
 })
 startOrchestration()
 // Before any agent starts, which is told the tools there are.
@@ -42,6 +50,10 @@ startHistory()
     )
   )
   .catch(() => undefined)
+// It waits for the chats too, and its page says so when they can't be read.
+startWorkflows().catch((error: unknown) =>
+  showError(error, "Couldn’t read your workflows")
+)
 // It lists the chats once they come back.
 void startRemote()
 // The Terminals page says so when they can't be read.

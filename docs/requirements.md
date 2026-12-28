@@ -181,6 +181,16 @@ Each project has a persistent orchestrator session that knows the project's memo
 - An agent can schedule a prompt when I ask: once, at an interval, or daily on chosen days. It runs in a new chat each time or goes on in one chat.
 - They run while rcode is open. Settings lists them with their next and last run, to pause, run now or delete.
 
+### FR-OR-8 Durable workflows
+
+- When I ask, an agent saves a workflow: steps that run one after the other. A step is an agent with its own model and access, a script saved in the project, an approval of mine, or a wait.
+- It starts when I run it, on a schedule, or on each new pull request that isn't from a fork.
+- Every step is saved before it starts and when it ends. After a restart, a run goes on from there: steps that ended aren't done again, and an agent goes on in its own chat.
+- Something that failed is only tried again by itself when its step says that's safe. Otherwise the run pauses, and I resume or cancel it.
+- Only I approve a step. No agent can approve or resume a run, and none gets more access through a workflow than it has.
+- The Workflows page lists what waits for me first, then what is in progress, my workflows with everything their steps do, and the last runs with each step's result.
+- They run while rcode is open.
+
 ## 8. rstack skills
 
 ### FR-RS-1 Auto-install
@@ -269,7 +279,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 ### Still to come
 
 - Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
-- Scheduled tasks (FR-OR-7) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
+- Scheduled tasks (FR-OR-7), workflows (FR-OR-8) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
 - MCP servers for one project only (FR-AG-6 covers every chat).
 
 ## 13. Mascot and look and feel

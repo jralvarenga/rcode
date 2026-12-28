@@ -1,5 +1,12 @@
 export type RouteInfo = {
-  path: "/" | "/new" | "/projects" | "/docs" | "/pull-requests" | "/terminals"
+  path:
+    | "/"
+    | "/new"
+    | "/projects"
+    | "/docs"
+    | "/pull-requests"
+    | "/workflows"
+    | "/terminals"
   title: string
   description: string
 }
@@ -29,6 +36,11 @@ export const routes = {
     path: "/pull-requests",
     title: "Pull requests",
     description: "Pull requests opened by you and your agents.",
+  },
+  workflows: {
+    path: "/workflows",
+    title: "Workflows",
+    description: "Steps your agents go through, and what waits for you.",
   },
   terminals: {
     path: "/terminals",

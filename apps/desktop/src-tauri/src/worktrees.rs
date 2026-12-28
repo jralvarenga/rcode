@@ -92,6 +92,7 @@ pub struct OpenPullRequest {
     is_draft: bool,
     /// Whether its branch is in a fork.
     is_cross_repository: bool,
+    created_at: String,
     /// `MERGEABLE`, `CONFLICTING`, or `UNKNOWN` while GitHub works it out.
     mergeable: Option<String>,
 }
@@ -175,7 +176,8 @@ pub async fn worktree_branches(folder: String) -> Result<Vec<WorktreeBranch>, St
 #[tauri::command]
 pub async fn repository_pull_requests(folder: String) -> Result<Vec<OpenPullRequest>, String> {
     blocking(move || {
-        let fields = "number,title,url,headRefName,isDraft,isCrossRepository,mergeable";
+        let fields =
+            "number,title,url,headRefName,isDraft,isCrossRepository,createdAt,mergeable";
         let args = ["pr", "list", "--limit", "100", "--json", fields];
         let list = gh(&folder, &args, LIST_TIMEOUT)?;
         serde_json::from_str(&list.text()).map_err(|_| "GitHub couldn't be read.".into())

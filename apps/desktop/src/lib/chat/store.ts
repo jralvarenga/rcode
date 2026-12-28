@@ -536,6 +536,9 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
   const chosen = choice ?? last
   if (!chosen) return
   const { model, effort, access } = chosen
+  // What rcode told it in between is part of the same work.
+  const asked = chat.turns.findLast(({ prompt }) => prompt && !prompt.watch)
+  const sender = asked?.prompt?.sentBy
   sendPrompt(chatId, chat.folder, {
     model,
     effort,
@@ -544,6 +547,8 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
     id: crypto.randomUUID(),
     text: RESUME_TEXT,
     attachments: [],
+    // Still the same step, so its workflow reads the answer.
+    sentBy: sender?.kind === "workflow" ? sender : undefined,
   })
 }
 
@@ -863,7 +868,7 @@ export const newAgentNote = `${videoNote}
 ${watchNote}`
 
 /** Sends the next held message, unless the last one went wrong. */
-function sendNext(chatId: string): void {
+export function sendNext(chatId: string): void {
   const chat = getChat(chatId)
   if (!chat || isRunning(chat) || chat.turns.at(-1)?.status === "failed") return
   const next = chat.queue[0]

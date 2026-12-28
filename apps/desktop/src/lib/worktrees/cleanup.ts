@@ -11,6 +11,7 @@ import { showError, showWarning } from "@/lib/errors"
 import { useProjectStore } from "@/lib/projects/store"
 import { fetchTerminals } from "@/lib/terminal/queries"
 import { closeTerminal } from "@/lib/terminal/store"
+import { isInRun } from "@/lib/workflows/store"
 import { cleanWorktree, fetchWorktrees } from "@/lib/worktrees/commands"
 import { isInside, isRemovable, worktreeName } from "@/lib/worktrees/describe"
 import { workFolder } from "@/lib/worktrees/workspace"
@@ -169,7 +170,9 @@ function findOwners(path: string): ListedChat[] | undefined {
     .projects.some(({ folders }) =>
       folders.some((folder) => isInside(folder, path))
     )
-  return isNeeded || isWanted || isProject ? undefined : owners
+  // A run that waits for an approval goes on in it.
+  const isRunning = isInRun((folder) => isInside(folder, path))
+  return isNeeded || isWanted || isProject || isRunning ? undefined : owners
 }
 
 /**
