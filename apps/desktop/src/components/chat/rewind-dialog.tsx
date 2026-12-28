@@ -12,19 +12,15 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 
 import type { CheckpointState } from "@/lib/chat/checkpoints"
 import { findCheckpoint, rewind } from "@/lib/chat/rewind"
-import { toTitle } from "@/lib/chat/store"
 import { refreshGit } from "@/lib/git/refresh"
 import type { ChatTurn, Conversation } from "@/models/chat"
 
 /** What happens to the files, or why they can't go back. */
 const fileNotes: Record<CheckpointState, string> = {
-  ready:
-    "Rewinding files too puts the worktree back as it was then, your own edits included. Commits and ignored files stay.",
-  mainCheckout:
-    "Files stay as they are: they can only go back in a chat with its own worktree.",
-  shared: "Files stay as they are, since another chat works in this worktree.",
-  missing:
-    "Files stay as they are, since there’s no copy from before this message.",
+  ready: "Rewinding files undoes your own edits too.",
+  mainCheckout: "Files can’t go back without a worktree.",
+  shared: "Files can’t go back, another chat uses this worktree.",
+  missing: "Files can’t go back, no copy was saved.",
 }
 
 interface Props {
@@ -75,11 +71,8 @@ export function RewindDialog({ chat, turn, onClose, onRewound }: Props) {
       <AlertDialogContent className="motion-reduce:animate-none">
         <AlertDialogHeader className="min-w-0">
           <AlertDialogTitle>Rewind to before this message?</AlertDialogTitle>
-          <AlertDialogDescription className="wrap-anywhere">
-            {turn?.prompt && `“${toTitle(turn.prompt)}” `}goes back to the
-            composer, and everything after it leaves the chat.
-          </AlertDialogDescription>
           <AlertDialogDescription aria-live="polite">
+            Later messages are deleted.{" "}
             {checkpoint.data && fileNotes[checkpoint.data]}
           </AlertDialogDescription>
         </AlertDialogHeader>
