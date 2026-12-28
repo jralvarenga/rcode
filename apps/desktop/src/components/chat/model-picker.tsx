@@ -1,5 +1,9 @@
 import { Button } from "@repo/ui/components/button"
-import { Input } from "@repo/ui/components/input"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@repo/ui/components/input-group"
 import { Kbd } from "@repo/ui/components/kbd"
 import {
   Popover,
@@ -242,22 +246,20 @@ export function ModelPicker({
           </div>
           <Separator orientation="vertical" />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="flex items-center gap-2 px-3 pt-2">
-              <Search
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-              <Input
+            <InputGroup className="h-10 border-0 bg-transparent px-1.5 shadow-none dark:bg-transparent">
+              <InputGroupAddon className="pr-0.5">
+                <Search aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
                 aria-label="Search models"
-                className="h-8 border-0 bg-transparent px-0 shadow-none dark:bg-transparent"
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search models..."
                 ref={searchRef}
                 value={query}
               />
-            </div>
+            </InputGroup>
             {several && (
-              <div className="flex items-center gap-2 px-3 pt-1">
+              <div className="flex items-center gap-2 px-3.5 pb-2.5">
                 <p
                   className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
                   id={noteId}
@@ -275,7 +277,7 @@ export function ModelPicker({
                 />
               </div>
             )}
-            <Separator className="mt-2" />
+            <Separator />
             <div className="flex min-h-0 flex-1 scroll-fade flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5">
               {visible.length === 0 ? (
                 <ModelPickerEmpty
