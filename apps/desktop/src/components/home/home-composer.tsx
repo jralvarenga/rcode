@@ -5,6 +5,7 @@ import {
   captureComposer,
   PromptComposer,
 } from "@/components/chat/prompt-composer"
+import { ComposerCat } from "@/components/mascot/composer-cat"
 import {
   newChatModelChoice,
   useAgentModels,
@@ -88,46 +89,53 @@ export function HomeComposer({ onLeave }: Props) {
       ref={wrapRef}
       {...dropEvents}
     >
-      <PromptComposer
-        agents={agents}
-        attachments={draft?.attachments ?? []}
-        docked
-        effort={effort}
-        inputRef={inputRef}
-        isBusy={false}
-        isDragging={isDragging}
-        model={model}
-        folder={draft ? draft.folder : preferences.folder}
-        mentions={draft?.mentions}
-        onNewChat={() => openNewChat(draft ? draft.folder : preferences.folder)}
-        onAdd={addFiles}
-        onEffortChange={(next) => changeDraft(chatId, { model, effort: next })}
-        onModelChange={(next) =>
-          changeDraft(chatId, {
-            model: next,
-            effort: next.id === model?.id ? effort : undefined,
-          })
-        }
-        onRemove={(id) => removeDraftFile(chatId, id)}
-        onSend={() => {
-          wantsSend.current = true
-          leave()
-        }}
-        onStop={() => undefined}
-        onTextChange={(text, mentions) => {
-          changeDraft(chatId, { text, mentions })
-          if (
-            text.trim() &&
-            !composerTrigger(
-              text,
-              inputRef.current?.selectionEnd ?? text.length
-            )
-          )
+      <div className="relative">
+        <ComposerCat greets isWriting={false} />
+        <PromptComposer
+          agents={agents}
+          attachments={draft?.attachments ?? []}
+          docked
+          effort={effort}
+          inputRef={inputRef}
+          isBusy={false}
+          isDragging={isDragging}
+          model={model}
+          folder={draft ? draft.folder : preferences.folder}
+          mentions={draft?.mentions}
+          onNewChat={() =>
+            openNewChat(draft ? draft.folder : preferences.folder)
+          }
+          onAdd={addFiles}
+          onEffortChange={(next) =>
+            changeDraft(chatId, { model, effort: next })
+          }
+          onModelChange={(next) =>
+            changeDraft(chatId, {
+              model: next,
+              effort: next.id === model?.id ? effort : undefined,
+            })
+          }
+          onRemove={(id) => removeDraftFile(chatId, id)}
+          onSend={() => {
+            wantsSend.current = true
             leave()
-        }}
-        placeholder="Start a conversation. @ files, $ skills, / commands"
-        text={draft?.text ?? ""}
-      />
+          }}
+          onStop={() => undefined}
+          onTextChange={(text, mentions) => {
+            changeDraft(chatId, { text, mentions })
+            if (
+              text.trim() &&
+              !composerTrigger(
+                text,
+                inputRef.current?.selectionEnd ?? text.length
+              )
+            )
+              leave()
+          }}
+          placeholder="Start a conversation. @ files, $ skills, / commands"
+          text={draft?.text ?? ""}
+        />
+      </div>
     </div>
   )
 }
