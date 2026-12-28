@@ -161,7 +161,7 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
                 println!("rcode isn't running as a server.");
                 return Ok(());
             };
-            stop(&record, &data)?;
+            stop(&record, &data, false)?;
             println!("rcode stopped.");
         }
         Command::Pair { is_computer } => {
@@ -273,9 +273,10 @@ fn describe_connect(status: &Value) -> String {
     }
 }
 
-/// Asks the server to stop and waits until its data is free.
-pub fn stop(record: &Record, data: &std::path::Path) -> Result<(), String> {
-    record.ask(Method::POST, "/rcode/stop")?;
+/// Asks the server to stop and waits until its data is free. One that is
+/// replaced right away keeps its T3 Connect tunnel for the next.
+pub fn stop(record: &Record, data: &std::path::Path, is_replaced: bool) -> Result<(), String> {
+    record.ask(Method::POST, &format!("/rcode/stop?replaced={is_replaced}"))?;
     let deadline = Instant::now() + PATIENCE;
     while Lock::take(data)?.is_none() {
         if Instant::now() > deadline {

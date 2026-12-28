@@ -27,7 +27,11 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
 use tokio::{
     sync::mpsc::unbounded_channel,
     time::{Instant, sleep_until, timeout},
@@ -91,11 +95,23 @@ async fn status(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
     .into_response()
 }
 
-async fn stop(State(app): State<AppHandle>, headers: HeaderMap) -> StatusCode {
+#[derive(Deserialize)]
+struct StopQuery {
+    #[serde(default)]
+    replaced: bool,
+}
+
+async fn stop(
+    State(app): State<AppHandle>,
+    Query(query): Query<StopQuery>,
+    headers: HeaderMap,
+) -> StatusCode {
     if !has_token(&app, &headers) {
         return StatusCode::UNAUTHORIZED;
     }
-    app.state::<Server>().stop.notify_one();
+    let server = app.state::<Server>();
+    server.is_replaced.store(query.replaced, Ordering::Relaxed);
+    server.stop.notify_one();
     StatusCode::ACCEPTED
 }
 
@@ -400,7 +416,7 @@ mod tests {
             .unwrap();
         assert_eq!(connect["phase"]["kind"], "off");
         let answer = client
-            .post(format!("http://{host}/rcode/stop"))
+            .post(format!("http://{host}/rcode/stop?replaced=true"))
             .bearer_auth(TOKEN)
             .send()
             .await
@@ -409,6 +425,7 @@ mod tests {
         let server = app.state::<Server>();
         let stopped = timeout(Duration::from_secs(5), server.stop.notified());
         assert!(stopped.await.is_ok());
+        assert!(server.is_replaced.load(Ordering::Relaxed));
     }
 
     #[tokio::test]

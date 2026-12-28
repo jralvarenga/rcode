@@ -482,7 +482,24 @@ async fn an_app_of_the_account_connects_without_pairing() {
     assert_eq!(apps.len(), 1);
     assert!(apps[0].is_connected && apps[0].label == "Phone");
 
+    // It renews its session and keeps its socket, until no session is left.
+    let ends = now_ms() + super::sessions::SESSION_MS;
+    fixture.session(&app).await;
+    fixture.connect.close_ended(ends - 1000);
+    assert!(fixture.connect.status().apps[0].is_connected);
+    fixture.connect.close_ended(ends + 60_000);
+    while let Some(Ok(message)) = socket.next().await {
+        assert!(message.is_close(), "{message:?}");
+    }
+    assert!(fixture.connect.status().apps.is_empty());
+
     // Turning it off closes the socket and tells T3.
+    let token = fixture.session(&app).await;
+    let ticket = fixture.ticket(&app, &token).await;
+    let proof = app.proof("GET", &at, Some(&ticket), now_ms() / 1000);
+    let (mut socket, _) = connect_async(fixture.socket_url(&ticket, &proof))
+        .await
+        .unwrap();
     fixture.connect.turn_off().await.unwrap();
     while let Some(Ok(message)) = socket.next().await {
         assert!(message.is_close(), "{message:?}");
@@ -825,4 +842,73 @@ async fn keeps_its_file_private_and_secrets_out_of_the_status() {
         assert!(!status.contains(secret), "{status}");
     }
     fixture.connect.release(false, Duration::from_secs(5)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_that_does_not_come_leaves_a_way_on() {
+    let fixture = Fixture::new().await;
+    let codes = "POST /oauth/device_authorization";
+    fixture.connect.turn_on(SignIn::Browser).await.unwrap();
+    fixture.t3.then(codes, 503, json!({}));
+    fixture.connect.sign_in(SignIn::Code).await.unwrap_err();
+    let phase = fixture.connect.status().phase;
+    assert!(
+        matches!(
+            phase,
+            Phase::Stopped {
+                needs_sign_in: true,
+                ..
+            }
+        ),
+        "{phase:?}"
+    );
+    // The next one still turns it on.
+    fixture.connect.sign_in(SignIn::Code).await.unwrap();
+    fixture.online().await;
+
+    let fixture = Fixture::new().await;
+    fixture.connect.sign_in(SignIn::Browser).await.unwrap();
+    fixture.t3.then(codes, 503, json!({}));
+    fixture.connect.sign_in(SignIn::Code).await.unwrap_err();
+    assert_eq!(fixture.connect.status().phase, Phase::Off);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn asking_again_changes_nothing_that_works() {
+    let fixture = Fixture::new().await;
+    let pending = json!({ "error": "authorization_pending" });
+    fixture.t3.then("POST /oauth/token", 400, pending);
+    let codes = "POST /oauth/device_authorization";
+    fixture.connect.sign_in(SignIn::Code).await.unwrap();
+    // The code on the screen still works, and now turns it on.
+    fixture.connect.turn_on(SignIn::Code).await.unwrap();
+    assert_eq!(fixture.t3.count(codes), 1);
+    fixture.online().await;
+
+    fixture.session(&FakeApp::new(1)).await;
+    fixture.connect.turn_on(SignIn::Code).await.unwrap();
+    let status = fixture.connect.status();
+    assert_eq!((status.phase, status.apps.len()), (Phase::Online, 1));
+    assert_eq!(fixture.tokens().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_off_is_saved_once_it_can_be() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut fixture = Fixture::linked().await;
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(fixture.folder.path(), mode).unwrap();
+    };
+    allow(0o500);
+    let told = fixture.connect.turn_off().await.unwrap_err();
+    allow(0o700);
+    assert!(told.contains("couldn’t be saved"), "{told}");
+    assert_eq!(fixture.connect.status().phase, Phase::Off);
+    let unlink = "DELETE /v1/client/environment-links/environment";
+    assert_eq!(fixture.t3.count(unlink), 1);
+    // Quitting saves what is left.
+    fixture.reopen().await;
+    let saved = fixture.connect.saved();
+    assert!(!saved.is_wanted && saved.link.is_none());
 }

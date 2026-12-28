@@ -219,8 +219,9 @@ async fn socket(
     let taken = connect.sessions(|sessions| sessions.take_ticket(&ticket, &asked, super::now_ms()));
     match taken {
         Ok(session) => accept(connect.hub.clone(), upgrade, move |hub| {
-            hub.open(&session.id, session.powers, || {
-                connect.sessions(|sessions| sessions.has(&session.id))
+            let connection = session.connection();
+            hub.open(&connection, session.powers, || {
+                connect.sessions(|sessions| sessions.allows(&connection, super::now_ms()))
             })
         }),
         Err(refused) => refuse(refused),

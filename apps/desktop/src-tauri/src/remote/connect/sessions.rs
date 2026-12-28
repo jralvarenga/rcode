@@ -28,6 +28,17 @@ pub fn is_session(device: &str) -> bool {
     device.starts_with(PREFIX)
 }
 
+/// The app a connection in the hub is for, and how much it may do.
+fn connection_of(device: &str) -> Option<(u8, &str)> {
+    let (level, thumbprint) = device.strip_prefix(PREFIX)?.split_once(':')?;
+    Some((level.parse().ok()?, thumbprint))
+}
+
+/// More of them is a higher number, since terminals come with the rest.
+fn level(powers: Powers) -> u8 {
+    u8::from(powers.can_operate) + u8::from(powers.can_use_terminals)
+}
+
 struct Credential {
     thumbprint: String,
     expires_at: i64,
@@ -43,6 +54,14 @@ pub struct Session {
     pub expires_at: i64,
     token_hash: String,
     thumbprint: String,
+}
+
+impl Session {
+    /// What its connections are called in the hub. An app renews its session
+    /// and keeps its socket, so they are the app's and not the session's.
+    pub fn connection(&self) -> String {
+        format!("{PREFIX}{}:{}", level(self.powers), self.thumbprint)
+    }
 }
 
 /// An app that has connected, for Settings.
@@ -134,7 +153,7 @@ impl Sessions {
             token_hash: hash(&token),
             thumbprint,
         };
-        self.sessions.retain(|session| session.expires_at > now);
+        self.forget_ended(now);
         if self.sessions.len() >= MOST_SESSIONS {
             self.sessions.remove(0);
         }
@@ -218,8 +237,23 @@ impl Sessions {
         }
     }
 
-    pub fn has(&self, session: &str) -> bool {
-        self.sessions.iter().any(|known| known.id == session)
+    /// Whether a connection may go on: its app has a session that hasn't ended
+    /// and may do as much.
+    pub fn allows(&self, connection: &str, now: i64) -> bool {
+        connection_of(connection).is_some_and(|(needed, thumbprint)| {
+            self.sessions.iter().any(|session| {
+                session.expires_at > now
+                    && session.thumbprint == thumbprint
+                    && level(session.powers) >= needed
+            })
+        })
+    }
+
+    /// Forgets the sessions that ended, and says whether there were any.
+    pub fn forget_ended(&mut self, now: i64) -> bool {
+        let before = self.sessions.len();
+        self.sessions.retain(|session| session.expires_at > now);
+        self.sessions.len() < before
     }
 
     /// Ends every session at once.
@@ -234,12 +268,16 @@ impl Sessions {
     pub fn apps(&self, connected: &[String], now: i64) -> Vec<App> {
         let mut keys: Vec<&str> = Vec::new();
         let mut apps = Vec::new();
+        let connected: Vec<&str> = connected
+            .iter()
+            .filter_map(|device| connection_of(device))
+            .map(|(_, thumbprint)| thumbprint)
+            .collect();
         for session in self.sessions.iter().rev() {
-            let is_connected = connected.contains(&session.id);
-            if let Some(at) = keys.iter().position(|key| *key == session.thumbprint) {
-                let app: &mut App = &mut apps[at];
-                app.is_connected |= is_connected;
-            } else if is_connected || session.expires_at > now {
+            let is_connected = connected.contains(&session.thumbprint.as_str());
+            if !keys.contains(&session.thumbprint.as_str())
+                && (is_connected || session.expires_at > now)
+            {
                 keys.push(&session.thumbprint);
                 apps.push(App {
                     label: session.label.clone(),
@@ -350,6 +388,39 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_goes_on_only_while_its_app_has_a_session() {
+        let (app, other) = (FakeApp::new(1), FakeApp::new(2));
+        let mut sessions = Sessions::default();
+        let (_, first) = open(&mut sessions, &app, NOW);
+        let connection = first.connection();
+        assert!(is_session(&connection));
+        let ends = NOW + SESSION_MS;
+        assert!(sessions.allows(&connection, ends - 1));
+        open(&mut sessions, &other, ends - 1000);
+        assert!(!sessions.allows(&connection, ends));
+
+        // One that may do less doesn't stand in for it.
+        let (credential, _) = sessions.issue(&app.thumbprint(), ends - 1000).unwrap();
+        let proof = app.proof("POST", URL, None, (ends - 1000) / 1000);
+        let reads = Introduction {
+            can_operate: false,
+            ..phone()
+        };
+        let (_, reader) = sessions
+            .exchange(&credential, &asked(&proof), reads, ends - 1000)
+            .unwrap();
+        assert!(!sessions.allows(&connection, ends));
+        assert!(sessions.allows(&reader.connection(), ends));
+
+        open(&mut sessions, &app, ends - 1000);
+        assert!(sessions.allows(&connection, ends));
+        assert!(sessions.forget_ended(ends));
+        assert!(!sessions.forget_ended(ends));
+        assert!(sessions.allows(&connection, ends));
+        assert!(!sessions.allows("t3-connect:", ends));
+    }
+
+    #[test]
     fn a_ticket_opens_one_socket_for_the_same_key() {
         let (app, thief) = (FakeApp::new(1), FakeApp::new(2));
         let mut sessions = Sessions::default();
@@ -378,7 +449,8 @@ mod tests {
         let (_, first) = open(&mut sessions, &FakeApp::new(1), NOW);
         open(&mut sessions, &FakeApp::new(1), NOW + 1000);
         open(&mut sessions, &FakeApp::new(2), NOW + 2000);
-        let apps = sessions.apps(std::slice::from_ref(&first.id), NOW + 3000);
+        // Its socket is from before it renewed its session.
+        let apps = sessions.apps(&[first.connection()], NOW + 3000);
         let connected: Vec<bool> = apps.iter().map(|app| app.is_connected).collect();
         assert_eq!(connected, [false, true]);
     }

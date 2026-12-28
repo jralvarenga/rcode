@@ -10,7 +10,7 @@ pub mod cli;
 mod engine;
 #[cfg(feature = "desktop")]
 pub mod local;
-mod place;
+pub mod place;
 mod seat;
 mod service;
 mod socket;
@@ -31,7 +31,10 @@ use std::{
     net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
     process::Child,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{net::TcpListener, sync::Notify, time::Instant};
@@ -67,6 +70,8 @@ pub struct Server {
     awake: Mutex<Option<Child>>,
     token: String,
     stop: Notify,
+    /// Whether another server starts right after this one, as in an update.
+    is_replaced: AtomicBool,
 }
 
 impl Server {
@@ -77,6 +82,7 @@ impl Server {
             awake: Mutex::default(),
             token,
             stop: Notify::new(),
+            is_replaced: AtomicBool::new(false),
         }
     }
 }
@@ -130,7 +136,8 @@ async fn serve(paths: Paths, is_remote: bool, _lock: &Lock) -> Result<(), String
     wait_for_stop(&app).await;
     println!("rcode is stopping.");
     // Both take a moment, and neither needs the other.
-    tokio::join!(end(&app), remote::connect::close(&app, false));
+    let is_replaced = app.state::<Server>().is_replaced.load(Ordering::Relaxed);
+    tokio::join!(end(&app), remote::connect::close(&app, is_replaced));
     Record::remove(&data);
     Ok(())
 }

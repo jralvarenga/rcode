@@ -22,7 +22,10 @@ mod tests;
 mod tunnel;
 
 use super::{Remote, hub};
-use crate::app::{AppHandle, State};
+use crate::{
+    app::{AppHandle, State},
+    server::place::Lock,
+};
 use clerk::Endpoints;
 pub use link::{Connect, ConnectStatus, SignIn};
 pub use sessions::is_session;
@@ -56,7 +59,28 @@ async fn connect(app: &AppHandle, state: &Remote) -> Result<Arc<Connect>, String
 
 /// Goes on when it was on, once there is a page to answer apps.
 pub(super) async fn resume(app: &AppHandle, state: &Remote) -> Result<(), String> {
-    connect(app, state).await?.resume().await
+    let connect = connect(app, state).await?;
+    if !has_data(app)? {
+        connect.leave_to_another(ANOTHER);
+        return Ok(());
+    }
+    connect.resume().await
+}
+
+const ANOTHER: &str =
+    "Another rcode is open with the same data. Close it, then open this one again.";
+
+/// Two that run it would each end the other's tunnel, and write over its file.
+fn has_data(app: &AppHandle) -> Result<bool, String> {
+    Ok(Lock::is_ours(&app.path().app_data_dir()?))
+}
+
+/// The same as `connect`, for what changes something.
+async fn own_connect(app: &AppHandle, state: &Remote) -> Result<Arc<Connect>, String> {
+    if !has_data(app)? {
+        return Err(ANOTHER.into());
+    }
+    connect(app, state).await
 }
 
 /// Ends the tunnel when rcode does. T3 keeps it for an update's restart, since
@@ -65,6 +89,10 @@ pub async fn close(app: &AppHandle, restarts: bool) {
     let Some(connect) = app.state::<Remote>().connect.get().cloned() else {
         return;
     };
+    // The tunnel is another rcode's then.
+    if !has_data(app).unwrap_or(false) {
+        return;
+    }
     connect.release(!restarts, RELEASE_PATIENCE).await;
 }
 
@@ -84,7 +112,7 @@ pub async fn turn_on_connect(
     state: State<'_, Remote>,
     how: SignIn,
 ) -> Result<ConnectStatus, String> {
-    let connect = connect(&app, &state).await?;
+    let connect = own_connect(&app, &state).await?;
     connect.turn_on(how).await?;
     Ok(connect.status())
 }
@@ -96,7 +124,7 @@ pub async fn sign_in_connect(
     state: State<'_, Remote>,
     how: SignIn,
 ) -> Result<ConnectStatus, String> {
-    let connect = connect(&app, &state).await?;
+    let connect = own_connect(&app, &state).await?;
     connect.sign_in(how).await?;
     Ok(connect.status())
 }
@@ -116,7 +144,7 @@ pub async fn turn_off_connect(
     app: AppHandle,
     state: State<'_, Remote>,
 ) -> Result<ConnectStatus, String> {
-    let connect = connect(&app, &state).await?;
+    let connect = own_connect(&app, &state).await?;
     connect.turn_off().await?;
     Ok(connect.status())
 }
@@ -126,7 +154,7 @@ pub async fn sign_out_connect(
     app: AppHandle,
     state: State<'_, Remote>,
 ) -> Result<ConnectStatus, String> {
-    let connect = connect(&app, &state).await?;
+    let connect = own_connect(&app, &state).await?;
     connect.sign_out().await?;
     Ok(connect.status())
 }

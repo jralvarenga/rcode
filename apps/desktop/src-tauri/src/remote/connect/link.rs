@@ -34,6 +34,9 @@ use std::{
 };
 use tokio::net::TcpListener;
 
+/// How long an app can stay connected after its session ended.
+const LOOK_FOR_ENDED: Duration = Duration::from_secs(10);
+
 /// How T3 Connect is doing, for Settings.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(
@@ -164,11 +167,11 @@ pub struct ConnectStatus {
 struct Running {
     listener: JoinHandle<()>,
     keeper: JoinHandle<()>,
+    /// Closes the connections of sessions that end.
+    guard: JoinHandle<()>,
 }
 
 struct Signing {
-    /// Whether T3 Connect turns on once the person signed in.
-    turns_on: bool,
     is_canceled: Arc<AtomicBool>,
     task: JoinHandle<()>,
 }
@@ -180,11 +183,16 @@ pub struct Connect {
     /// Where a downloaded `cloudflared` goes.
     pub tools: PathBuf,
     saved: Mutex<Saved>,
+    /// Whether the file is behind `saved`, because it couldn't be written.
+    is_behind: AtomicBool,
     sessions: Mutex<Sessions>,
     phase: Mutex<Phase>,
     pub tunnel: Mutex<Option<Tunnel>>,
     running: Mutex<Option<Running>>,
     signing: Mutex<Option<Signing>>,
+    /// Whether T3 Connect turns on once the person signed in. A sign-in that
+    /// didn't work leaves it for the next one.
+    turns_on: AtomicBool,
     /// Turning it on and off, one at a time.
     switch: tokio::sync::Mutex<()>,
     /// Renewing the sign-in, one at a time, since its token works once.
@@ -203,6 +211,7 @@ impl Connect {
             hub,
             endpoints,
             saved: Mutex::new(private_file::read(&path)?.unwrap_or_default()),
+            is_behind: AtomicBool::new(false),
             path,
             tools,
             sessions: Mutex::default(),
@@ -210,6 +219,7 @@ impl Connect {
             tunnel: Mutex::default(),
             running: Mutex::default(),
             signing: Mutex::default(),
+            turns_on: AtomicBool::new(false),
             switch: tokio::sync::Mutex::default(),
             renewal: tokio::sync::Mutex::default(),
             refresh: tokio::sync::Mutex::default(),
@@ -225,13 +235,16 @@ impl Connect {
     }
 
     /// Changes what is kept. It stays changed when it can't be saved, since a
-    /// sign-in or a tunnel that was replaced no longer works.
+    /// sign-in or a tunnel that was replaced no longer works, and each later
+    /// change tries to save it again.
     pub fn change<T>(&self, work: impl FnOnce(&mut Saved) -> T) -> Result<T, String> {
         let mut saved = lock(&self.saved);
         let before = saved.clone();
         let result = work(&mut saved);
-        if *saved != before {
-            private_file::write(&self.path, &*saved)?;
+        if *saved != before || self.is_behind.load(Ordering::Relaxed) {
+            let written = private_file::write(&self.path, &*saved);
+            self.is_behind.store(written.is_err(), Ordering::Relaxed);
+            written?;
         }
         Ok(result)
     }
@@ -292,12 +305,34 @@ impl Connect {
         Ok(())
     }
 
+    /// Says that another rcode runs it, when it's on.
+    pub fn leave_to_another(&self, reason: &str) {
+        if lock(&self.saved).is_wanted {
+            self.stopped(reason.into(), false);
+        }
+    }
+
+    fn stopped(&self, reason: String, needs_sign_in: bool) {
+        self.set_phase(Phase::Stopped {
+            reason,
+            needs_sign_in,
+        });
+    }
+
     /// Turns it on, signing in first when that is needed. Also tries again
-    /// after it stopped.
+    /// after it stopped. One that runs goes on, along with its apps.
     pub async fn turn_on(self: &Arc<Self>, how: SignIn) -> Result<(), String> {
         let _turn = self.switch.lock().await;
-        self.stop_signing();
         let phase = lock(&self.phase).clone();
+        let is_running = lock(&self.running).is_some();
+        if is_running && !matches!(phase, Phase::Stopped { .. }) {
+            return Ok(());
+        }
+        if self.shows_code(how) {
+            self.turns_on.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
+        self.stop_signing();
         self.stop().await;
         let needs_sign_in = self.change(|saved| {
             let mut needs_sign_in = false;
@@ -319,6 +354,10 @@ impl Connect {
                 saved.is_wanted = true;
             }
             needs_sign_in
+        });
+        let needs_sign_in = needs_sign_in.inspect_err(|reason| {
+            // It no longer runs, whatever it said before.
+            self.stopped(reason.clone(), false);
         })?;
         if needs_sign_in {
             self.start_sign_in(how, true).await
@@ -332,21 +371,28 @@ impl Connect {
     /// still turns it on.
     pub async fn sign_in(self: &Arc<Self>, how: SignIn) -> Result<(), String> {
         let _turn = self.switch.lock().await;
+        if self.shows_code(how) {
+            return Ok(());
+        }
+        self.stop_signing();
         let is_wanted = lock(&self.saved).is_wanted;
-        let signing = self.stop_signing();
-        let turns_on = is_wanted || signing.is_some_and(|signing| signing.turns_on);
         if is_wanted {
             self.stop().await;
             // What T3 refused isn't tried again as it is.
-            self.change(|saved| saved.link = None)?;
+            self.change(|saved| saved.link = None)
+                .inspect_err(|reason| self.stopped(reason.clone(), true))?;
         }
+        let turns_on = is_wanted || self.turns_on.load(Ordering::Relaxed);
         self.start_sign_in(how, turns_on).await
     }
 
     /// Stops waiting for the person to sign in.
     pub async fn cancel_sign_in(&self) {
         let _turn = self.switch.lock().await;
-        if self.stop_signing().is_some() {
+        self.stop_signing();
+        self.turns_on.store(false, Ordering::Relaxed);
+        let is_signing_in = matches!(*lock(&self.phase), Phase::SigningIn { .. });
+        if is_signing_in {
             let is_wanted = lock(&self.saved).is_wanted;
             self.set_phase(if is_wanted {
                 // It was on, and only waited for another sign-in.
@@ -372,22 +418,34 @@ impl Connect {
         let unlinked = self.unlink().await;
         // One that is being renewed would come back.
         let _renewal = self.renewal.lock().await;
-        self.change(|saved| saved.tokens = None)?;
+        let forgotten = self.change(|saved| saved.tokens = None);
         self.hub.changed();
-        unlinked
+        match (unlinked, forgotten) {
+            // Saving fails the same way for both.
+            (Err(first), Err(second)) if !first.contains(&second) => {
+                Err(format!("{first} {second}"))
+            }
+            (unlinked, forgotten) => unlinked.and(forgotten),
+        }
     }
 
     async fn unlink(self: &Arc<Self>) -> Result<(), String> {
         self.stop_signing();
+        self.turns_on.store(false, Ordering::Relaxed);
         // The link can have been made just before this stopped it.
         let was_running = self.stop().await;
-        let saved = self.change(|saved| {
-            saved.is_wanted = false;
-            saved.link.take()
-        });
+        let mut link = None;
+        let saved = self
+            .change(|saved| {
+                saved.is_wanted = false;
+                link = saved.link.take();
+            })
+            .map_err(|message| {
+                format!("T3 Connect is off, but that couldn’t be saved, so it can turn on again when rcode opens. {message}")
+            });
         self.set_phase(Phase::Off);
-        if saved?.is_none() && !was_running {
-            return Ok(());
+        if link.is_none() && !was_running {
+            return saved;
         }
         let told = async {
             let token = self.access_token().await?;
@@ -395,12 +453,16 @@ impl Connect {
             self.relay().unlink(&token, &environment).await?;
             Ok::<_, Trouble>(())
         };
-        told.await.map_err(|trouble| {
+        let told = told.await.map_err(|trouble| {
             format!(
                 "T3 Connect is off here, but T3 may still list this computer. You can remove it in T3 Code’s app. {}",
                 trouble.describe()
             )
-        })
+        });
+        match (saved, told) {
+            (Err(first), Err(second)) => Err(format!("{first} {second}")),
+            (saved, told) => saved.and(told),
+        }
     }
 
     /// Stops for good, as rcode ends. `lets_go` gives the tunnel back while
@@ -410,6 +472,8 @@ impl Connect {
             let _turn = self.switch.lock().await;
             self.stop_signing();
             self.stop().await;
+            // The last chance to save what couldn't be.
+            self.keep(|_| ());
             let saved = self.saved();
             let runtime = saved.link.and_then(|link| link.runtime);
             if !lets_go || !saved.is_wanted || saved.tokens.is_none() || runtime.is_none() {
@@ -436,10 +500,17 @@ impl Connect {
         let _ = tokio::time::timeout(limit, work).await;
     }
 
+    /// Runs it, or says why it can't.
     async fn start(self: &Arc<Self>) -> Result<(), String> {
         if lock(&self.running).is_some() {
             return Ok(());
         }
+        self.listen()
+            .await
+            .inspect_err(|reason| self.stopped(reason.clone(), false))
+    }
+
+    async fn listen(self: &Arc<Self>) -> Result<(), String> {
         let bind = |port: u16| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
         let wanted = lock(&self.saved).port.unwrap_or(0);
         let listener = match bind(wanted).await {
@@ -466,8 +537,31 @@ impl Connect {
             }
         });
         let keeper = spawn(keeper::keep(self.clone(), port));
-        *lock(&self.running) = Some(Running { listener, keeper });
+        let this = self.clone();
+        let guard = spawn(async move {
+            loop {
+                tokio::time::sleep(LOOK_FOR_ENDED).await;
+                this.close_ended(super::now_ms());
+            }
+        });
+        *lock(&self.running) = Some(Running {
+            listener,
+            keeper,
+            guard,
+        });
         Ok(())
+    }
+
+    /// Closes the connections of apps whose sessions ended. One that renewed
+    /// its session in time keeps its socket.
+    pub fn close_ended(&self, now: i64) {
+        let has_ended = self.sessions(|sessions| sessions.forget_ended(now));
+        self.hub.disconnect_all(|device| {
+            is_session(device) && !self.sessions(|sessions| sessions.allows(device, now))
+        });
+        if has_ended {
+            self.hub.changed();
+        }
     }
 
     /// Ends the tunnel and everyone who came through it. Says whether it ran.
@@ -479,6 +573,7 @@ impl Connect {
             // Until it's gone it could still start a tunnel.
             let _ = running.keeper.await;
             running.listener.abort();
+            running.guard.abort();
         }
         let tunnel = lock(&self.tunnel).take();
         // Forgotten first, so none gets in between.
@@ -492,24 +587,41 @@ impl Connect {
 
     // Signing in.
 
+    /// Whether the person already has a code to sign in with, which another
+    /// one would make useless.
+    fn shows_code(&self, how: SignIn) -> bool {
+        how == SignIn::Code
+            && lock(&self.signing).is_some()
+            && matches!(*lock(&self.phase), Phase::SigningIn { code: Some(_), .. })
+    }
+
     async fn start_sign_in(self: &Arc<Self>, how: SignIn, turns_on: bool) -> Result<(), String> {
+        self.turns_on.store(turns_on, Ordering::Relaxed);
         let is_canceled = Arc::new(AtomicBool::new(false));
         let work = match how {
-            SignIn::Browser => self.open_browser(is_canceled.clone(), turns_on).await?,
-            SignIn::Code => self.show_code(is_canceled.clone(), turns_on).await?,
+            SignIn::Browser => self.open_browser(is_canceled.clone()).await,
+            SignIn::Code => self.show_code(is_canceled.clone()).await,
         };
-        *lock(&self.signing) = Some(Signing {
-            turns_on,
-            is_canceled,
-            task: work,
-        });
-        Ok(())
+        match work {
+            Ok(task) => {
+                *lock(&self.signing) = Some(Signing { is_canceled, task });
+                Ok(())
+            }
+            Err(reason) => {
+                // An earlier sign-in was stopped for this one.
+                if turns_on {
+                    self.stopped(reason.clone(), true);
+                } else {
+                    self.set_phase(Phase::Off);
+                }
+                Err(reason)
+            }
+        }
     }
 
     async fn open_browser(
         self: &Arc<Self>,
         is_canceled: Arc<AtomicBool>,
-        turns_on: bool,
     ) -> Result<JoinHandle<()>, String> {
         let pkce = Pkce::new(&self.endpoints)?;
         let mut listener = clerk::listen(&self.endpoints);
@@ -536,14 +648,13 @@ impl Connect {
                 Ok(Err(error)) => Err(error),
                 Err(_) => Err(ClerkError::Unavailable),
             };
-            this.signed_in(tokens, turns_on, &is_canceled).await;
+            this.signed_in(tokens, &is_canceled).await;
         }))
     }
 
     async fn show_code(
         self: &Arc<Self>,
         is_canceled: Arc<AtomicBool>,
-        turns_on: bool,
     ) -> Result<JoinHandle<()>, String> {
         let grant: DeviceGrant = clerk::start_device_grant(&self.endpoints)
             .await
@@ -556,14 +667,13 @@ impl Connect {
         let this = self.clone();
         Ok(spawn(async move {
             let tokens = clerk::finish_device_grant(&this.endpoints, &grant, &is_canceled).await;
-            this.signed_in(tokens, turns_on, &is_canceled).await;
+            this.signed_in(tokens, &is_canceled).await;
         }))
     }
 
     async fn signed_in(
         self: &Arc<Self>,
         tokens: Result<Tokens, ClerkError>,
-        turns_on: bool,
         canceled: &AtomicBool,
     ) {
         let _turn = self.switch.lock().await;
@@ -572,36 +682,30 @@ impl Connect {
         }
         // So nothing cancels it from here on.
         lock(&self.signing).take();
-        let started = match tokens {
-            Ok(tokens) => {
-                let kept = self.change(|saved| {
-                    saved.tokens = Some(tokens);
-                    saved.is_wanted |= turns_on;
-                });
-                match kept {
-                    Ok(()) if !turns_on => {
-                        self.set_phase(Phase::Off);
-                        Ok(())
-                    }
-                    Ok(()) => self.start().await,
-                    Err(message) => Err(message),
-                }
-            }
-            Err(error) => Err(error.describe().to_owned()),
+        let tokens = match tokens {
+            Ok(tokens) => tokens,
+            Err(error) => return self.stopped(error.describe().to_owned(), true),
         };
-        if let Err(reason) = started {
-            self.set_phase(Phase::Stopped {
-                reason,
-                needs_sign_in: true,
-            });
+        let turns_on = self.turns_on.swap(false, Ordering::Relaxed);
+        let kept = self.change(|saved| {
+            saved.tokens = Some(tokens);
+            saved.is_wanted |= turns_on;
+        });
+        if let Err(reason) = kept {
+            self.stopped(reason, !turns_on);
+        } else if turns_on {
+            // It says so itself when it can't.
+            let _ = self.start().await;
+        } else {
+            self.set_phase(Phase::Off);
         }
     }
 
-    fn stop_signing(&self) -> Option<Signing> {
-        let signing = lock(&self.signing).take()?;
-        signing.is_canceled.store(true, Ordering::Relaxed);
-        signing.task.abort();
-        Some(signing)
+    fn stop_signing(&self) {
+        if let Some(signing) = lock(&self.signing).take() {
+            signing.is_canceled.store(true, Ordering::Relaxed);
+            signing.task.abort();
+        }
     }
 
     /// The person's token, renewed when it's about to end. Renewing goes on by

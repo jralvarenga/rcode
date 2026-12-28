@@ -187,6 +187,7 @@ impl Hub {
                 "threadStop": true,
                 "threadVisitedTracking": true,
                 "vcsBranchStatus": true,
+                "cloudMintKeyManifests": true,
             },
         })
     }

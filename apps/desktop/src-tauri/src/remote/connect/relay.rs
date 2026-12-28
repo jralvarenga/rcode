@@ -357,6 +357,9 @@ mod tests {
             max_tunnels: Some(2),
         }
         .describe();
-        assert_eq!(reason, "Your T3 Code account already has 2 computers linked.");
+        assert_eq!(
+            reason,
+            "Your T3 Code account already has 2 computers linked."
+        );
     }
 }

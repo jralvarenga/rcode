@@ -7,6 +7,7 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
     time::{Duration, UNIX_EPOCH},
 };
 
@@ -165,7 +166,14 @@ fn serve_arguments(program: PathBuf, paths: &Paths, is_image: bool) -> Vec<OsStr
 /// Held by whoever has the data open, so a server and an app that runs the
 /// chats itself never do at once.
 #[derive(Debug)]
-pub struct Lock(#[expect(dead_code, reason = "it's held while it's open")] File);
+pub struct Lock {
+    #[expect(dead_code, reason = "it's held while it's open")]
+    file: File,
+    data: PathBuf,
+}
+
+/// The data this process has open.
+static OURS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 impl Lock {
     /// Returns `None` when somebody else has it.
@@ -178,10 +186,32 @@ impl Lock {
             .open(data.join(LOCK))
             .map_err(|error| error.to_string())?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(Self(file))),
+            Ok(()) => {
+                let data = data.to_path_buf();
+                OURS.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(data.clone());
+                Ok(Some(Self { file, data }))
+            }
             Err(fs::TryLockError::WouldBlock) => Ok(None),
             Err(fs::TryLockError::Error(error)) => Err(error.to_string()),
         }
+    }
+
+    /// Whether this process has it.
+    pub fn is_ours(data: &Path) -> bool {
+        OURS.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|ours| ours == data)
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        OURS.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|data| *data != self.data);
     }
 }
 
@@ -257,7 +287,9 @@ mod tests {
         let first = Lock::take(folder.path()).unwrap();
         assert!(first.is_some());
         assert!(Lock::take(folder.path()).unwrap().is_none());
+        assert!(Lock::is_ours(folder.path()));
         drop(first);
+        assert!(!Lock::is_ours(folder.path()));
         assert!(Lock::take(folder.path()).unwrap().is_some());
     }
 
