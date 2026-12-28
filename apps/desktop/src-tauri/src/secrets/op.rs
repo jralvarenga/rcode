@@ -58,15 +58,19 @@ pub fn read(env: &Environment, account: &str, reference: &str) -> Result<String,
         "--no-newline",
         reference,
     ]);
-    let capture = process::run(command, TIMEOUT, &AtomicBool::new(false), None, |_, _, _| {
-        false
-    });
+    let capture = process::run(
+        command,
+        TIMEOUT,
+        &AtomicBool::new(false),
+        None,
+        |_, _, _| false,
+    );
     let unreadable = || {
-        format!(
-            "1Password couldn't read {reference}. Unlock it and try again, or enter the value."
-        )
+        format!("1Password couldn't read {reference}. Unlock it and try again, or enter the value.")
     };
-    let capture = capture.filter(process::Capture::success).ok_or_else(unreadable)?;
+    let capture = capture
+        .filter(process::Capture::success)
+        .ok_or_else(unreadable)?;
     // Spaces around it can be part of it, so it's passed on as it is.
     let value = String::from_utf8(capture.stdout).map_err(|_| unreadable())?;
     if value.trim().is_empty() {
@@ -141,7 +145,9 @@ mod tests {
             assert!(read(&env, "work", reference).is_err(), "{reference}");
         }
         assert!(!home.path().join("args").exists());
-        assert!(is_reference("op://Private Vault/GitHub/section/token?attribute=otp"));
+        assert!(is_reference(
+            "op://Private Vault/GitHub/section/token?attribute=otp"
+        ));
     }
 
     #[test]

@@ -126,7 +126,10 @@ impl RefUse {
         let value = values
             .get(&self.secret_ref)
             .ok_or("That secretRef isn't valid.")?;
-        Ok(format!("{}{value}", self.prefix.as_deref().unwrap_or_default()))
+        Ok(format!(
+            "{}{value}",
+            self.prefix.as_deref().unwrap_or_default()
+        ))
     }
 }
 
@@ -369,6 +372,55 @@ impl Form {
             .chain(client)
             .map(|used| used.secret_ref.clone())
             .collect()
+    }
+
+    /// Whether it keeps a saved secret and gives it to another command or
+    /// address than the one it was saved for. An agent never sees the secret,
+    /// and this would hand it over.
+    pub fn moves_secrets(&self, before: &Transport) -> bool {
+        let keeps = |fields: &[Field]| {
+            fields
+                .iter()
+                .any(|field| field.saved_as.is_some() && field.secret_ref.is_none())
+        };
+        match (self, before) {
+            (
+                Self::Stdio { command, args, env },
+                Transport::Stdio {
+                    command: old_command,
+                    args: old_args,
+                    ..
+                },
+            ) => keeps(env) && (command.trim() != old_command || args != old_args),
+            (
+                Self::Http {
+                    url,
+                    headers,
+                    oauth,
+                },
+                Transport::Http {
+                    url: old_url,
+                    oauth: old_client,
+                    ..
+                },
+            ) => {
+                let is_moved = url.trim() != old_url;
+                let client = oauth
+                    .as_ref()
+                    .filter(|form| form.has_saved_secret && form.secret_ref.is_none());
+                let is_client_moved = client.is_some_and(|form| {
+                    is_moved
+                        || old_client.as_ref().is_none_or(|old| {
+                            form.id.trim() != old.id
+                                || form.issuer != old.issuer
+                                || form.token_endpoint != old.token_endpoint
+                        })
+                });
+                (is_moved && keeps(headers)) || is_client_moved
+            }
+            // Nothing is kept from a server of the other kind.
+            _ => false,
+        }
     }
 
     /// The form with the values of its references in their place.

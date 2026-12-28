@@ -1,5 +1,7 @@
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
+import { createJSONStorage, persist } from "zustand/middleware"
+
+import { sharedStorage } from "@/lib/host/shared-storage"
 
 /** A shorthand, a sign-in address or an ID, as `op --account` takes it. */
 const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,252}$/
@@ -22,6 +24,8 @@ type OnePasswordStore = {
 export const useOnePassword = create<OnePasswordStore>()(
   persist((): OnePasswordStore => ({ account: null }), {
     name: "rcode-1password",
+    // The engine reads references too, for a task another computer handed it.
+    storage: createJSONStorage(() => sharedStorage),
   })
 )
 

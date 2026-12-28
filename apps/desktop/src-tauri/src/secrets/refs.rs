@@ -35,7 +35,9 @@ struct Kept {
 }
 
 fn seconds(time: SystemTime) -> u64 {
-    time.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    time.duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 /// Keeps a value and returns its reference.
@@ -105,7 +107,10 @@ pub fn taking(folder: &Path) -> Taking<'_> {
 impl Taking<'_> {
     fn path(&self, reference: &str) -> Result<PathBuf, Refused> {
         let id = reference.strip_prefix(PREFIX).ok_or(Refused::Invalid)?;
-        let is_id = id.len() == 32 && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        let is_id = id.len() == 32
+            && id
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
         if is_id {
             Ok(self.folder.join(id))
         } else {
@@ -127,8 +132,8 @@ impl Taking<'_> {
             if seconds(now).saturating_sub(kept.saved_at) > LIFETIME.as_secs() {
                 return Err(Refused::Expired);
             }
-            let same_project = kept.owner.project_id.is_some()
-                && kept.owner.project_id == caller.project_id;
+            let same_project =
+                kept.owner.project_id.is_some() && kept.owner.project_id == caller.project_id;
             if kept.owner.chat_id != caller.chat_id && !same_project {
                 return Err(Refused::NotYours);
             }
@@ -205,7 +210,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let me = owner("a", None);
         let now = SystemTime::now();
-        for made_up in ["sr_../../mcp.json", "sr_", "abc", &format!("sr_{}", "A".repeat(32))] {
+        for made_up in [
+            "sr_../../mcp.json",
+            "sr_",
+            "abc",
+            &format!("sr_{}", "A".repeat(32)),
+        ] {
             let refused = taking(folder.path()).look(&[made_up.to_owned()], &me, now);
             assert_eq!(refused.unwrap_err(), Refused::Invalid, "{made_up}");
         }

@@ -157,6 +157,10 @@ function describe({ servers }: McpServers) {
               ...(server.oauth && {
                 oauth: {
                   clientId: server.oauth.id,
+                  ...(server.oauth.issuer && { issuer: server.oauth.issuer }),
+                  ...(server.oauth.tokenEndpoint && {
+                    tokenEndpoint: server.oauth.tokenEndpoint,
+                  }),
                   ...(server.oauth.hasSavedSecret && {
                     clientSecret: { stored: true },
                   }),
@@ -202,7 +206,7 @@ export const mcpTools: readonly AgentTool[] = [
     name: "update_mcp_server",
     description:
       // biome-ignore lint/suspicious/noTemplateCurlyInString: MCP config syntax, not a template
-      'Adds, replaces or removes (`server: null`) one of the MCP servers rcode gives every agent. Only with Full access, when the person asked. A secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from request_secret with `delivery: "secretRef"`, or `{ stored: true }` to keep a saved one. Never put a secret in plain text.',
+      'Adds, replaces or removes (`server: null`) one of the MCP servers rcode gives every agent. Only with Full access, when the person asked. A secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from request_secret with `delivery: "secretRef"`, or `{ stored: true }` to keep a saved one, only with the same command or address. Never put a secret in plain text.',
     schema: z.object({
       name,
       server: server.nullable(),

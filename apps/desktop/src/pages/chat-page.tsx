@@ -184,6 +184,7 @@ export function ChatPage({ chatId }: Props) {
   const sendRef = useRef(send)
   sendRef.current = send
   const isSavingSecrets = useRef(false)
+  const [isLocked, setLocked] = useState(false)
 
   function canTakeGoal({ agent }: ChatModel): boolean {
     return (
@@ -221,22 +222,41 @@ export function ChatPage({ chatId }: Props) {
     if (hasSecrets) {
       if (isSavingSecrets.current) return
       isSavingSecrets.current = true
-      void sendPastedSecrets(chatId, written.text)
+      // 1Password can take a while to unlock, and what is typed meanwhile
+      // would go with the draft.
+      setLocked(true)
+      void sendPastedSecrets(chatId, "")
         .then(
           // The page as it is by then, not as it was when send was pressed.
-          (withKeys) =>
-            sendWrittenRef.current({ ...written, text: withKeys }, isAlternate),
+          (references) => sendKeptRef.current(references, isAlternate),
           (error: unknown) => showError(error, "Couldn’t keep the keys")
         )
         .finally(() => {
           isSavingSecrets.current = false
+          setLocked(false)
         })
       return
     }
     sendWritten(written, isAlternate)
   }
 
-  /** Sends what was written, once its keys are kept. */
+  /**
+   * Sends the draft with where its keys were kept. When the person left the
+   * chat meanwhile, the draft waits there with them instead.
+   */
+  function sendKept(references: string, isAlternate: boolean): void {
+    const latest = useChatStore.getState().drafts[chatId]
+    const join = (text: string) =>
+      [text.trimEnd(), references].filter(Boolean).join("\n")
+    if (!inputRef.current || !model) {
+      changeDraft(chatId, { text: join(latest?.text ?? "") })
+      return
+    }
+    const written = readTokens(latest?.text ?? "", latest?.mentions)
+    sendWritten({ ...written, text: join(written.text) }, isAlternate)
+  }
+
+  /** Sends what was written, and empties the draft. */
   function sendWritten(written: Written, isAlternate: boolean): void {
     const input = inputRef.current
     if (!input || !model) return
@@ -270,8 +290,8 @@ export function ChatPage({ chatId }: Props) {
     }
   }
 
-  const sendWrittenRef = useRef(sendWritten)
-  sendWrittenRef.current = sendWritten
+  const sendKeptRef = useRef(sendKept)
+  sendKeptRef.current = sendKept
 
   /** Sends a message again with another text and the composer's choices. */
   function edit(turnId: string, next: string): void {
@@ -492,6 +512,7 @@ export function ChatPage({ chatId }: Props) {
                   setWriting(true)
                   changeDraft(chatId, { text, mentions })
                 }}
+                isLocked={isLocked}
                 secretsDraft={chatId}
                 text={text}
               />

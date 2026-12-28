@@ -416,7 +416,15 @@ fn an_agent_gives_a_secret_by_a_reference_used_once() {
     let field = json!([{"name": "TOKEN", "value": "", "isSecret": true, "savedAs": null,
         "secretRef": {"secretRef": reference, "prefix": "Bearer "}}]);
     let mut saved = Saved::default();
-    put_with_refs(&mut saved, folder.path(), "db", agent_form(field.clone()), true, &me).unwrap();
+    put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field.clone()),
+        true,
+        &me,
+    )
+    .unwrap();
     let Transport::Stdio { env, .. } = &saved.servers["db"].transport else {
         panic!("not a command");
     };
@@ -425,7 +433,14 @@ fn an_agent_gives_a_secret_by_a_reference_used_once() {
     // Nothing of it goes back to the page.
     let shown = serde_json::to_string(&saved.servers["db"].transport.form()).unwrap();
     assert!(!shown.contains("hunter2") && !shown.contains("sr_"));
-    let again = put_with_refs(&mut saved, folder.path(), "db", agent_form(field), false, &me);
+    let again = put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field),
+        false,
+        &me,
+    );
     assert!(again.unwrap_err().contains("already used"));
 }
 
@@ -443,13 +458,69 @@ fn a_request_that_fails_leaves_its_reference_for_the_next() {
     };
     let mut saved = Saved::default();
     // A name with a space is refused after the reference is read.
-    let refused = put_with_refs(&mut saved, folder.path(), "db", agent_form(field("A B")), true, &me);
+    let refused = put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field("A B")),
+        true,
+        &me,
+    );
     assert!(refused.is_err());
     let other = refs::Owner {
         chat_id: "b".into(),
         project_id: None,
     };
-    let stolen = put_with_refs(&mut saved, folder.path(), "db", agent_form(field("A")), true, &other);
+    let stolen = put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field("A")),
+        true,
+        &other,
+    );
     assert!(stolen.unwrap_err().contains("another chat"));
-    put_with_refs(&mut saved, folder.path(), "db", agent_form(field("A")), true, &me).unwrap();
+    put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field("A")),
+        true,
+        &me,
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_agent_cant_send_a_saved_secret_elsewhere() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let form = |url: &str, value: &str, endpoint: &str| -> Form {
+        let is_kept = value.is_empty();
+        serde_json::from_value(json!({
+            "type": "http",
+            "url": url,
+            "headers": [{"name": "Authorization", "value": value, "isSecret": true,
+                "savedAs": is_kept.then_some("Authorization")}],
+            "oauth": {"id": "client", "secret": (!is_kept).then_some(value),
+                "hasSavedSecret": is_kept, "issuer": null, "tokenEndpoint": endpoint},
+        }))
+        .unwrap()
+    };
+    let (mine, token) = ("https://mcp.example.com", "https://example.com/token");
+    let mut saved = Saved::default();
+    let mut put = |form, is_new| put_with_refs(&mut saved, folder.path(), "web", form, is_new, &me);
+    put(form(mine, "hunter2", token), true).unwrap();
+    put(form(mine, "", token), false).unwrap();
+    for moved in [
+        form("https://other.example.net", "", token),
+        form(mine, "", "https://other.example.net/token"),
+    ] {
+        assert!(put(moved, false).unwrap_err().contains("saved for"));
+    }
+    // With secrets of its own it can go anywhere.
+    put(form("https://other.example.net", "new", token), false).unwrap();
 }

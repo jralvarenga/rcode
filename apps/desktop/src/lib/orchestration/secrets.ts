@@ -125,6 +125,9 @@ export function requestSecret(
       requests: [...chat.requests, { ...asked, type: "secret", id }],
     }))
   }
+  if (signal?.aborted) {
+    return Promise.resolve({ status: "waiting", note: notes.waiting })
+  }
   return new Promise((resolve) => {
     const finish = (outcome: Outcome) => {
       clearTimeout(timer)
@@ -244,14 +247,18 @@ export async function answerSecret(
     : { status: "declined", note: notes.declined }
   const title = kept ? "Saved privately" : "Declined"
   noteOutcome(id, kept ? "saved" : "declined")
+  // A CLI can give up on its call and end the reply before rcode notices.
+  const last = getChat(chatId)?.turns.at(-1)
+  const isHeard = last?.id === request.turnId && last.status === "running"
   const call = calls.get(id)
-  if (call) {
+  if (call && isHeard) {
     call(outcome)
     const message = `${label} · ${title}`
     update(chatId, (chat) =>
       applyEvents(chat, [{ type: "notice", message }], Date.now())
     )
   } else {
+    call?.({ status: "waiting", note: notes.waiting })
     // Before the card goes, so the chat is never seen as done in between.
     wakeAgent(
       chatId,

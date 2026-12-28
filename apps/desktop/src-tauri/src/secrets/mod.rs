@@ -233,9 +233,12 @@ mod tests {
     fn nothing_is_kept_when_one_reference_cant_be_read() {
         let secrets = BTreeMap::from([
             ("a".to_owned(), Source::Value("hunter2".into())),
-            ("b".to_owned(), Source::Reference {
-                reference: "op://a/b/c".into(),
-            }),
+            (
+                "b".to_owned(),
+                Source::Reference {
+                    reference: "op://a/b/c".into(),
+                },
+            ),
         ]);
         let unused = || panic!("op isn't needed without an account");
         let error = resolve(secrets, None, unused).err().unwrap();
@@ -251,9 +254,12 @@ mod tests {
         fs::write(&op, "#!/bin/sh\nprintf 'from-1password'\n").unwrap();
         fs::set_permissions(&op, fs::Permissions::from_mode(0o755)).unwrap();
         let env = environment::Environment::fixture(home.path());
-        let secrets = BTreeMap::from([("token".to_owned(), Source::Reference {
-            reference: "op://Private/GitHub/token".into(),
-        })]);
+        let secrets = BTreeMap::from([(
+            "token".to_owned(),
+            Source::Reference {
+                reference: "op://Private/GitHub/token".into(),
+            },
+        )]);
         let values = resolve(secrets, Some("work"), || env).unwrap();
         assert_eq!(values["token"], "from-1password");
     }

@@ -73,6 +73,8 @@ interface Props {
    * it, keys are pasted as they are.
    */
   secretsDraft?: string
+  /** Whether nothing can be typed, while its keys are being kept. */
+  isLocked?: boolean
   onTextChange: (text: string, mentions?: Mention[]) => void
   onArchive?: () => void
   onNewChat?: () => void
@@ -236,6 +238,7 @@ export function PromptComposer({
   commands,
   chats = [],
   secretsDraft,
+  isLocked = false,
   onTextChange,
   onArchive,
   onNewChat,
@@ -560,6 +563,10 @@ export function PromptComposer({
    * so their values never reach the draft.
    */
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    if (isLocked) {
+      event.preventDefault()
+      return
+    }
     const files = Array.from(event.clipboardData.files)
     if (files.length) {
       event.preventDefault()
@@ -735,6 +742,7 @@ export function PromptComposer({
             onKeyDown={handleKeyDown}
             onCopy={copyReferences}
             onPaste={handlePaste}
+            readOnly={isLocked}
             placeholder={
               placeholder ??
               (compact

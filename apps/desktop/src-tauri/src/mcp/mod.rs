@@ -11,9 +11,9 @@ mod relay;
 
 use crate::{
     agents::tools::ToolAccess,
-    secrets::{self, refs},
     app::{AppHandle, State},
     cli::environment::{self, Environment},
+    secrets::{self, refs},
 };
 use config::{Form, Saved, Transport};
 use found::Found;
@@ -463,6 +463,14 @@ fn put_with_refs(
     is_new: bool,
     owner: &refs::Owner,
 ) -> Result<(), String> {
+    let before = saved.servers.get(name).map(|server| &server.transport);
+    if before.is_some_and(|before| server.moves_secrets(before)) {
+        return Err(
+            "A saved secret only goes to the command or address it was saved for. \
+             Ask for it again with request_secret."
+                .into(),
+        );
+    }
     let wanted = server.refs();
     let taking = refs::taking(folder);
     let values = taking

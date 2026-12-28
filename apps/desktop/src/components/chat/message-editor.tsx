@@ -97,7 +97,10 @@ export function MessageEditor({
     }
     setSaving(true)
     sendPastedSecrets(secretsDraft, draft.trim()).then(
-      (withKeys) => onSend(withKeys),
+      (withKeys) => {
+        // Canceled meanwhile, so what is there stays as it is.
+        if (boxRef.current) onSend(withKeys)
+      },
       (error: unknown) => {
         setSaving(false)
         showError(error, "Couldn’t keep the keys")
@@ -107,6 +110,7 @@ export function MessageEditor({
 
   /** Holds known keys out of the text, as the composer does. */
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    if (isSaving) return
     const found = detectSecrets(event.clipboardData.getData("text/plain"))
     if (!found) return
     event.preventDefault()
@@ -173,6 +177,7 @@ export function MessageEditor({
         }}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
+        readOnly={isSaving}
         ref={inputRef}
         value={draft}
       />

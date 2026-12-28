@@ -889,6 +889,26 @@ test("a call its agent stopped waiting for leaves the card to wake it", async ()
   })
 })
 
+test("an answer to a call whose reply ended wakes the agent", async () => {
+  // The CLI gave up on its call, and nobody told rcode yet.
+  const asked = askSecret(parent, 60_000)
+  const request = secretOf(parent)
+  await report(parent, end())
+  await answerSecret(parent, request, { value: "hunter2" })
+  expect(await asked).toMatchObject({ status: "waiting" })
+  expect(getChat(parent)?.turns[1]?.prompt?.watch).toMatchObject({
+    kind: "secret",
+  })
+})
+
+test("a call that was given up before it's asked only leaves the card", async () => {
+  const gone = AbortSignal.abort()
+  expect(await askSecret(parent, 60_000, gone)).toMatchObject({
+    status: "waiting",
+  })
+  expect(secretOf(parent).label).toBe("GitHub token")
+})
+
 test("a secretRef stays in Rust, for the chat that asked", async () => {
   const asked = call(parent, "request_secret", {
     label: "Linear key",

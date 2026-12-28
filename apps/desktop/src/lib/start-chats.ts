@@ -14,6 +14,7 @@ import { startAgentTools } from "@/lib/orchestration/server"
 import { useAgentReviews } from "@/lib/pull-requests/agent-reviews"
 import { useToldConflicts } from "@/lib/pull-requests/told-conflicts"
 import { startRemote } from "@/lib/remote/server"
+import { useOnePassword } from "@/lib/secrets/one-password"
 import { startUpkeep } from "@/lib/upkeep"
 import { startWorkflows } from "@/lib/workflows/runner"
 
@@ -35,6 +36,7 @@ export async function startChats(
         useToldConflicts,
         useAgentReviews,
         useMcpRevision,
+        useOnePassword,
       ]) {
         void persist.rehydrate()
       }
