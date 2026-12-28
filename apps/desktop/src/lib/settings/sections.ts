@@ -83,9 +83,11 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "keyboard",
         title: "Keyboard",
-        description: "Shortcuts for every main action.",
+        description:
+          "Shortcuts for every main action. Click one’s keys to press new ones.",
         icon: Keyboard,
-        keywords: "shortcuts keys bindings",
+        keywords:
+          "shortcuts shortcut keys keyboard bindings keybindings hotkeys record reset menu",
       },
       {
         id: "sync",

@@ -35,6 +35,8 @@ import {
   pullRequestUrlOf,
   readInnerTab,
 } from "@/lib/pull-requests/links"
+import { goToTabIds, type ShortcutId } from "@/lib/shortcuts/registry"
+import { matchShortcut } from "@/lib/shortcuts/store"
 import { focusedTerminal } from "@/lib/terminal/focus"
 import { findGroup } from "@/lib/terminal/groups"
 import {
@@ -302,6 +304,16 @@ export function useTabActions(): TabActions {
   )
 }
 
+/** The shortcuts of the tabs that the page runs itself. */
+const TAB_SHORTCUTS = [
+  "tabs.next",
+  "tabs.previous",
+  "tabs.close",
+  "tabs.reopen",
+  ...goToTabIds,
+  "tabs.goLast",
+] as const satisfies readonly ShortcutId[]
+
 /** Whether an open dialog should get the keys instead. */
 export function hasDialog(): boolean {
   return (
@@ -313,10 +325,11 @@ export function hasDialog(): boolean {
 
 /**
  * Keeps the tabs in step with the page, drops the ones whose chat is gone, and
- * binds the browser's tab keys: ⌘W closes the current tab, ⌘⇧T opens the last
- * closed one (the menu sends both on macOS), ⌃Tab, ⌘⇧], ⌘⌥→ and ⌃PageDown go
- * to the next one, ⌃⇧Tab, ⌘⇧[, ⌘⌥← and ⌃PageUp to the one before, and ⌘1 to
- * ⌘8 pick one, ⌘9 the last. ⌘T is New chat's. Used once, by the window.
+ * binds the tab shortcuts, a browser's by default: ⌘W closes the current tab,
+ * ⌘⇧T opens the last closed one (the menu sends both on macOS), ⌃Tab, ⌘⇧],
+ * ⌘⌥→ and ⌃PageDown go to the next one, ⌃⇧Tab, ⌘⇧[, ⌘⌥← and ⌃PageUp to the
+ * one before, and ⌘1 to ⌘8 pick one, ⌘9 the last. ⌘T is New chat's. Used
+ * once, by the window.
  */
 export function useChatTabs(): void {
   const actions = useTabActions()
@@ -435,48 +448,23 @@ export function useChatTabs(): void {
 
     function onKeyDown(event: KeyboardEvent): void {
       if (event.defaultPrevented || event.repeat || hasDialog()) return
-      const key = event.key.toLowerCase()
-      if (event.ctrlKey && key === "tab") {
+      const action = matchShortcut(event, TAB_SHORTCUTS)
+      if (!action) return
+      if (action === "tabs.next" || action === "tabs.previous") {
         event.preventDefault()
-        step(event.shiftKey ? -1 : 1)
-        return
-      }
-      if (
-        event.ctrlKey &&
-        !event.metaKey &&
-        (event.key === "PageDown" || event.key === "PageUp")
-      ) {
-        event.preventDefault()
-        step(event.key === "PageDown" ? 1 : -1)
-        return
-      }
-      if (
-        hasModifier(event) &&
-        event.altKey &&
-        !event.shiftKey &&
-        (event.key === "ArrowRight" || event.key === "ArrowLeft")
-      ) {
-        event.preventDefault()
-        step(event.key === "ArrowRight" ? 1 : -1)
-        return
-      }
-      if (!hasModifier(event) || event.altKey) return
-      if (key === "w" && !event.shiftKey) {
+        step(action === "tabs.next" ? 1 : -1)
+      } else if (action === "tabs.close") {
         event.preventDefault()
         closeCurrent()
-      } else if (key === "t" && event.shiftKey) {
+      } else if (action === "tabs.reopen") {
         event.preventDefault()
         latest.current.reopen()
-      } else if (
-        event.shiftKey &&
-        (event.code === "BracketRight" || event.code === "BracketLeft")
-      ) {
-        event.preventDefault()
-        step(event.code === "BracketRight" ? 1 : -1)
-      } else if (!event.shiftKey && /^[1-9]$/.test(event.key)) {
+      } else {
         const { ids } = useTabStore.getState()
         const target =
-          event.key === "9" ? ids.at(-1) : ids[Number(event.key) - 1]
+          action === "tabs.goLast"
+            ? ids.at(-1)
+            : ids[Number(action.slice("tabs.go".length)) - 1]
         if (!target) return
         event.preventDefault()
         void latest.current.goTo(target)

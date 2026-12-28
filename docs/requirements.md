@@ -319,6 +319,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - A terminal-inspired, calm interface: monospace accents, a warm neutral palette, dark and light themes.
 - Keyboard-first, with a command palette (⌘K) and shortcuts for every main action.
+- Settings → Keyboard lists every shortcut by group and place, with a search. Each can get new keys, none, or its defaults again. Keys that can't work there are refused, and keys another shortcut in the same place has are offered to move. The macOS menu bar shows and uses the chosen keys. They sync with the settings (FR-UI-3).
 
 ### FR-UI-3 Settings sync
 

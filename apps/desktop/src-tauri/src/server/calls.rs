@@ -392,9 +392,10 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 19] = [
+        const NEED_THE_WINDOW: [&str; 20] = [
             "greet",
             "can_update_app",
+            "set_menu_keys",
             "agents::sessions::show_file",
             "agents::sessions::video_file",
             "background::set_background_work",

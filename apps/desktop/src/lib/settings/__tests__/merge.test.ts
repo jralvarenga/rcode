@@ -34,6 +34,7 @@ function settings(changes: Partial<SyncedSettings> = {}): SyncedSettings {
     worktreeBranchPrefix: "rcode/",
     newChatDefault: null,
     favoriteModels: [],
+    shortcuts: {},
     ...changes,
   }
 }

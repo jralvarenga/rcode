@@ -34,6 +34,11 @@ export const syncedSettingsSchema = z.object({
     .object({ model: chatModelSchema, effort: z.string().optional() })
     .nullable(),
   favoriteModels: z.array(chatModelSchema),
+  /**
+   * Keys chosen in Settings → Keyboard, by shortcut id and platform. Read one
+   * by one (`resolveBindings`), so an id or value from a newer rcode stays.
+   */
+  shortcuts: z.record(z.string(), z.unknown()),
 })
 
 export type SyncedSettings = z.infer<typeof syncedSettingsSchema>

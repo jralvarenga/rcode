@@ -1,5 +1,10 @@
 import { usePreferences } from "@/lib/chat/preferences"
 import { isSameSetting, parseSettings } from "@/lib/settings/merge"
+import {
+  loadShortcuts,
+  onShortcutsChange,
+  saveShortcuts,
+} from "@/lib/shortcuts/store"
 import { loadTheme, onThemeChange, saveTheme } from "@/lib/theme"
 import type { SyncedSettings } from "@/models/settings-sync"
 
@@ -11,6 +16,7 @@ export function readLocalSettings(): Partial<SyncedSettings> {
     editor: preferences.editor ?? null,
     newChatDefault: preferences.newChatDefault ?? null,
     theme: loadTheme(),
+    shortcuts: loadShortcuts(),
   })
 }
 
@@ -29,14 +35,19 @@ export function applyLocalSettings(next: Partial<SyncedSettings>): void {
         value === null && key !== "settleAfterDays" ? undefined : value,
       ])
   )
-  const { theme, ...preferences } = changed
+  const { theme, shortcuts, ...preferences } = changed
   if (next.theme && theme) saveTheme(next.theme)
+  if (next.shortcuts && shortcuts) saveShortcuts(next.shortcuts)
   if (Object.keys(preferences).length) usePreferences.setState(preferences)
 }
 
 /** Calls `onChange` after any preference changes, until it's stopped. */
 export function onLocalSettings(onChange: () => void): () => void {
-  const stops = [usePreferences.subscribe(onChange), onThemeChange(onChange)]
+  const stops = [
+    usePreferences.subscribe(onChange),
+    onThemeChange(onChange),
+    onShortcutsChange(onChange),
+  ]
   return () => {
     for (const stop of stops) stop()
   }

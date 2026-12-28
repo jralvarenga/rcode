@@ -13,6 +13,7 @@ import { startAppUpdates } from "@/lib/app-updates"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import { startSettingsSync } from "@/lib/settings/sync"
+import { startMenuKeys } from "@/lib/shortcuts/menu"
 import { startChats } from "@/lib/start-chats"
 import { restoreTerminals } from "@/lib/terminal/store"
 import { readRunNotice } from "@/lib/workflows/describe"
@@ -32,6 +33,7 @@ void startChats((id) => {
     : router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
 })
 startSettingsSync()
+startMenuKeys()
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
 void startAppUpdates().catch((error: unknown) => {

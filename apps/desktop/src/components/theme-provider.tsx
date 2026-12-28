@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window"
 import * as React from "react"
 
 import { isDesktopApp } from "@/lib/platform"
+import { matchesShortcut } from "@/lib/shortcuts/store"
 import { loadTheme, onThemeChange, saveTheme, type Theme } from "@/lib/theme"
 
 type ResolvedTheme = "dark" | "light"
@@ -147,21 +148,9 @@ export function ThemeProvider({
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat) {
-        return
-      }
-
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return
-      }
-
-      if (isEditableTarget(event.target)) {
-        return
-      }
-
-      if (event.key.toLowerCase() !== "d") {
-        return
-      }
+      if (event.repeat || event.defaultPrevented) return
+      if (isEditableTarget(event.target)) return
+      if (!matchesShortcut(event, "appearance.toggleMode")) return
 
       const current = loadTheme()
       const resolved = current === "system" ? getSystemTheme() : current

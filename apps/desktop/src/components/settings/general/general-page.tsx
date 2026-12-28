@@ -9,8 +9,9 @@ import { DefaultEditor } from "@/components/settings/general/default-editor"
 import { KeepAwake } from "@/components/settings/general/keep-awake"
 import { MergeConflicts } from "@/components/settings/general/merge-conflicts"
 import { Settling } from "@/components/settings/general/settling"
+import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { usePreferences } from "@/lib/chat/preferences"
-import { isDesktopApp, isMacTauri, modifierKey } from "@/lib/platform"
+import { isDesktopApp, isMacTauri } from "@/lib/platform"
 
 const options = [
   {
@@ -36,6 +37,7 @@ export function GeneralPage() {
   const setSuggestions = usePreferences((state) => state.setSuggestions)
   const showCat = usePreferences((state) => state.showCat)
   const setShowCat = usePreferences((state) => state.setShowCat)
+  const sendKeys = useShortcutLabel("chat.sendOtherWay")
   const version = useQuery({
     queryKey: ["app-version"],
     queryFn: getVersion,
@@ -91,8 +93,15 @@ export function GeneralPage() {
           ))}
         </RadioGroup>
         <p className="text-muted-foreground">
-          Send with <Kbd>{modifierKey}↵</Kbd> to{" "}
-          {followUps === "steer" ? "queue" : "steer with"} one message instead.
+          {sendKeys ? (
+            <>
+              Send with <Kbd>{sendKeys}</Kbd> to{" "}
+              {followUps === "steer" ? "queue" : "steer with"} one message
+              instead.
+            </>
+          ) : (
+            "Give sending the other way keys in Keyboard to use it for one message."
+          )}
         </p>
       </section>
       <section className="flex flex-col gap-4">
