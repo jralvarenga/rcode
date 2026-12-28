@@ -7,6 +7,7 @@ import {
   ChevronRight,
   FileSearch,
   Link,
+  MessageCircleQuestion,
   MessagesSquare,
   Paperclip,
   type Plus,
@@ -42,7 +43,8 @@ import type { AgentId, Mention } from "@/models/chat"
 
 export type PickerView =
   "menu" | "files" | "skills" | "commands" | "servers" | "plugins"
-export type PickerAction = "attach" | "model" | "archive" | "newChat"
+export type PickerAction =
+  "attach" | "model" | "archive" | "newChat" | "sideChat"
 export type PickerRow = {
   key: string
   label: string
@@ -125,6 +127,8 @@ interface Options {
   view?: PickerView
   query: string
   canArchive: boolean
+  /** Whether `/btw` opens a side chat, which needs a sent message. */
+  canSideChat?: boolean
   chats: { id: string; title: string }[]
 }
 
@@ -136,6 +140,7 @@ export function useComposerRows({
   view,
   query,
   canArchive,
+  canSideChat = false,
   chats,
 }: Options) {
   const extras = useAgentExtras(
@@ -230,6 +235,18 @@ export function useComposerRows({
         action: "model",
         icon: ChevronRight,
       },
+      ...(canSideChat
+        ? [
+            {
+              key: "btw",
+              label: "Side chat",
+              detail: "Ask about this chat without interrupting it",
+              source: "/btw",
+              action: "sideChat" as const,
+              icon: MessageCircleQuestion,
+            },
+          ]
+        : []),
       {
         key: "new",
         label: "New chat",
@@ -249,6 +266,8 @@ export function useComposerRows({
               "model",
               "new",
               "help",
+              // rcode's own side chat, never sent to the agent.
+              "btw",
             ].includes(name)
         )
         .map(

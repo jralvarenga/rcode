@@ -321,6 +321,30 @@ test("a chat remembers which one it was branched off from", async () => {
   expect(getChat(app)?.branchedFrom).toEqual(branchedFrom)
 })
 
+test("side chats come back with their chat after a restart", async () => {
+  let app = await launch()
+  app.sendPrompt("a", "/work/app", prompt("Fix it"))
+  await wait()
+  await report(end)
+  const chat = getChat(app)
+  if (!chat) throw new Error("The chat isn't open")
+  const asked = chat.turns[0]
+  if (!asked) throw new Error("The chat has no turn")
+  const side = {
+    id: "side",
+    title: "Why?",
+    startedAt: 1,
+    fromTurnId: asked.id,
+    turns: [asked],
+  }
+  app.useChatStore.setState({ chats: { a: { ...chat, sideChats: [side] } } })
+  await wait()
+
+  app = await launch()
+  await app.openChat("a")
+  expect(getChat(app)?.sideChats).toEqual([side])
+})
+
 test("summarizes a finished turn in a separate session and saves its record", async () => {
   const app = await launch()
   summariesEnabled = true

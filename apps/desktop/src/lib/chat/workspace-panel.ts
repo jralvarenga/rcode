@@ -1,6 +1,6 @@
 import { create } from "zustand"
 
-export type WorkspaceView = "details" | "changes" | "devices" | "plan"
+export type WorkspaceView = "details" | "changes" | "devices" | "plan" | "side"
 
 export const useWorkspacePanel = create<{
   selection?: {
