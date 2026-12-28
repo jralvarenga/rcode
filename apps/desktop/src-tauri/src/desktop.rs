@@ -252,6 +252,8 @@ pub fn run() {
             remote::connect::cancel_connect_sign_in,
             remote::connect::turn_off_connect,
             remote::connect::sign_out_connect,
+            remote::connect::set_phone_notifications,
+            remote::connect::set_phone_activity,
             remote::remote_send,
             remote::remote_close,
             remote::remote_answer,

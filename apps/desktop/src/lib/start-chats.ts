@@ -1,5 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core"
 
+import { startPhoneActivity } from "@/lib/background/phone"
 import { startBackground } from "@/lib/background/runner"
 import { startHistory } from "@/lib/chat/history"
 import { usePreferences } from "@/lib/chat/preferences"
@@ -65,4 +66,6 @@ export async function startChats(
       )
     )
     .catch(() => undefined)
+  // Once the chats are back, or the phones would be told that every one ended.
+  startPhoneActivity()
 }
