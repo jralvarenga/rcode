@@ -5,8 +5,9 @@ import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 /**
  * The open tabs in the topbar, in order, like VS Code's editor tabs. A tab is
  * a chat id, a subagent's `chatId/agentId`, a pull request's link, or a page's
- * path (`/docs`, `/projects/<id>`, `/terminals/<id>`). What the page shows decides which one is
- * current, so tabs and navigation never disagree.
+ * path (`/docs`, `/projects/<id>`, `/terminals/<id>`, `/workflows/<id>`,
+ * `/workflows/runs/<id>`). What the page shows decides which one is current, so
+ * tabs and navigation never disagree.
  *
  * A plain click opens what it points at in the preview tab: there is at most
  * one, its title is in italics, and the next plain click replaces it. A tab
@@ -93,6 +94,16 @@ export function terminalTab(terminalId: string): string {
   return `/terminals/${encodeURIComponent(terminalId)}`
 }
 
+/** A workflow's tab. */
+export function workflowTab(workflowId: string): string {
+  return `/workflows/${workflowId}`
+}
+
+/** The tab of one run of a workflow. */
+export function runTab(runId: string): string {
+  return `/workflows/runs/${runId}`
+}
+
 /** A plan's tab, which lasts as long as its chat. */
 export function planTab(chatId: string, planId: string): string {
   return `/plans/${chatId}/${encodeURIComponent(planId)}`
@@ -104,6 +115,8 @@ export type PageTab =
   | { kind: "devices" }
   | { kind: "project"; projectId: string }
   | { kind: "terminal"; terminalId: string }
+  | { kind: "workflow"; workflowId: string }
+  | { kind: "run"; runId: string }
   | { kind: "plan"; chatId: string; planId: string }
 
 /** Reads a page's tab, or nothing for a chat, subagent or pull request. */
@@ -114,6 +127,10 @@ export function readPageTab(id: string): PageTab | undefined {
   if (terminal?.[1]) {
     return { kind: "terminal", terminalId: decodeURIComponent(terminal[1]) }
   }
+  const run = /^\/workflows\/runs\/([^/]+)$/.exec(id)
+  if (run?.[1]) return { kind: "run", runId: run[1] }
+  const workflow = /^\/workflows\/([^/]+)$/.exec(id)
+  if (workflow?.[1]) return { kind: "workflow", workflowId: workflow[1] }
   const plan = /^\/plans\/([^/]+)\/([^/]+)$/.exec(id)
   if (plan?.[1] && plan[2]) {
     return {

@@ -230,16 +230,23 @@ export function holdReports(): void {
   isHeld = true
 }
 
-/** Marks a task as called off, so nobody is told how it ended. */
-export function dropTask(id: string): void {
-  changeDelegation(id, { isCanceled: true, isPending: false })
+/**
+ * Marks a task as called off, so nobody is told how it ended. Its parent's
+ * agent knows when it did that itself.
+ */
+export function dropTask(id: string, isByAgent = false): void {
+  changeDelegation(id, {
+    isCanceled: true,
+    canceledAt: isByAgent ? undefined : Date.now(),
+    isPending: false,
+  })
 }
 
 /** Calls a task off. Its agent stops, and nobody is told. */
-export function cancelTask(id: string): void {
+export function cancelTask(id: string, isByAgent = false): void {
   const chat = getChat(id)
   if (!chat || !isDelegate(chat) || isOver(taskStatus(chat))) return
-  dropTask(id)
+  dropTask(id, isByAgent)
   // Or what waits would start it again.
   useChatStore.setState(({ chats }) => {
     const chat = chats[id]

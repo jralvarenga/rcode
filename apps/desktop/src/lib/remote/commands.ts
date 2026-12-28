@@ -15,6 +15,7 @@ import {
   answer,
   endSession,
   finishQueued,
+  moveChat,
   removeQueued,
   sendPrompt,
   startChat,
@@ -97,6 +98,8 @@ export async function runCommand(command: RemoteCommand): Promise<void> {
       requireChat(threadId)
       setChoice(threadId, { access: toAccess(command.runtimeMode) })
       return
+    case "thread.metadata.update":
+      return updateChat(command)
     case "thread.interaction-mode.set":
       if (command.interactionMode === "default") return
       throw new Error("rcode has no plan mode. Ask for a plan in the message.")
@@ -125,7 +128,10 @@ export async function runCommand(command: RemoteCommand): Promise<void> {
 
 /** The changes to how a chat is listed, which need none of its messages. */
 function organize(
-  command: Extract<RemoteCommand, { type: `thread.${string}` }>
+  command: Exclude<
+    Extract<RemoteCommand, { type: `thread.${string}` }>,
+    { type: "thread.metadata.update" }
+  >
 ): void {
   const { threadId } = command
   switch (command.type) {
@@ -154,13 +160,31 @@ function organize(
     case "thread.mark-unread":
       changeChats([threadId], { isUnread: true })
       break
-    case "thread.metadata.update":
-      if (command.title === undefined) {
-        throw new Error("Only a chat’s name can be changed from here.")
-      }
-      renameChat(threadId, command.title)
-      break
   }
+}
+
+/** Renames a chat, or moves it to a checkout that was just made for it. */
+async function updateChat({
+  threadId,
+  title,
+  branch,
+  worktreePath,
+}: CommandOf<"thread.metadata.update">): Promise<void> {
+  requireChat(threadId)
+  if (title === undefined && branch === undefined && worktreePath === undefined)
+    throw new Error("rcode can’t change this about a chat.")
+  if (title !== undefined) renameChat(threadId, title)
+  // A chat follows whatever its checkout is on, so its branch says nothing new.
+  if (worktreePath === undefined) return
+  const { folder, worktree } = await readChat(threadId)
+  const wanted = worktreePath === folder ? null : worktreePath
+  if (!folder || (worktree ?? null) === wanted) return
+  if (wanted === null) return moveChat(threadId, undefined)
+  const found = (await fetchWorktrees(folder))?.find(
+    ({ folder, path }) => folder === wanted || path === wanted
+  )
+  if (!found) throw new Error("This worktree doesn’t exist anymore.")
+  moveChat(threadId, found.isCurrent ? undefined : found.folder)
 }
 
 function requireChat(chatId: string): void {

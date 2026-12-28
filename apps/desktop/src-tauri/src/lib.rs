@@ -1,6 +1,7 @@
 mod accounts;
 mod agents;
 mod background;
+mod checkouts;
 mod cli;
 mod context_maps;
 mod descriptions;
@@ -9,6 +10,7 @@ mod editors;
 mod git_actions;
 mod github_activity;
 mod history;
+mod mcp;
 #[cfg(target_os = "macos")]
 mod menu;
 mod projects;
@@ -59,6 +61,12 @@ pub fn run() {
     builder
         .on_menu_event(background::handle_menu)
         .on_window_event(background::handle_window)
+        .on_page_load(|webview, load| {
+            use tauri::Manager;
+            if load.event() == tauri::webview::PageLoadEvent::Started && webview.label() == "main" {
+                terminals::forget_page(webview.app_handle());
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -75,6 +83,7 @@ pub fn run() {
         .manage(agents::TaskState::default())
         .manage(agents::sessions::SessionState::default())
         .manage(agents::tools::AgentTools::default())
+        .manage(mcp::McpState::default())
         .manage(accounts::TaskState::default())
         .manage(history::HistoryState::default())
         .manage(context_maps::ContextMaps::default())
@@ -117,6 +126,18 @@ pub fn run() {
             agents::sessions::find_file,
             agents::sessions::video_file,
             agents::sessions::page_file,
+            mcp::mcp_servers,
+            mcp::save_mcp_server,
+            mcp::enable_mcp_server,
+            mcp::remove_mcp_server,
+            mcp::check_mcp_server,
+            mcp::mcp_server_icon,
+            mcp::mcp_site_icon,
+            mcp::sign_in_mcp_server,
+            mcp::cancel_mcp_sign_in,
+            mcp::sign_out_mcp_server,
+            mcp::found_mcp_servers,
+            mcp::leave_out_agent_server,
             background::set_background_work,
             context_maps::context_index,
             context_maps::context_graph,
@@ -141,6 +162,11 @@ pub fn run() {
             history::load_schedules,
             history::save_schedule,
             history::delete_schedule,
+            history::load_workflows,
+            history::save_workflow,
+            history::delete_workflow,
+            history::save_workflow_run,
+            history::delete_workflow_run,
             descriptions::project_description,
             descriptions::save_project_description,
             projects::project_icons,
@@ -186,7 +212,31 @@ pub fn run() {
             devices::device_frame,
             devices::save_device_screenshot,
             devices::android_input,
+            checkouts::status::checkout_status,
+            checkouts::status::checkout_refs,
+            checkouts::status::checkout_fetch,
+            checkouts::actions::checkout_init,
+            checkouts::actions::checkout_pull,
+            checkouts::actions::checkout_switch,
+            checkouts::actions::checkout_create_branch,
+            checkouts::actions::checkout_feature_branch,
+            checkouts::actions::checkout_commit_context,
+            checkouts::actions::checkout_commit,
+            checkouts::actions::checkout_push,
+            checkouts::actions::checkout_cancel_push,
+            checkouts::actions::checkout_pull_request_context,
+            checkouts::actions::checkout_open_pull_request,
+            checkouts::review::review_diffs,
+            checkouts::review::review_commits,
+            checkouts::review::review_file,
             terminals::open_terminal,
+            terminals::start_terminal,
+            terminals::follow_terminal,
+            terminals::tail_terminal,
+            terminals::resize_followed,
+            terminals::unfollow_terminal,
+            terminals::clear_terminal,
+            terminals::hide_terminal,
             terminals::write_terminal,
             terminals::read_terminal,
             terminals::resize_terminal,

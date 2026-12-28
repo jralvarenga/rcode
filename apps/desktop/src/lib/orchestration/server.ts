@@ -20,7 +20,8 @@ export const instructions = `rcode runs you in one of its chats, and these tools
 - A task's agent sees nothing of this chat: put the goal, the files, the decisions and what to answer with in the task.
 - After delegate_task, go on with other work or end your reply. You're woken with the answer. Never poll with task_status, sleep or a watch.
 - An answer is that agent's claim. Check it before you tell the person it's done.
-- create_chats, send_to_chat to someone else's chat, stop_chat and the schedule tools are only for when the person asks for that.`
+- For several steps that have to go on after a restart, with approvals or triggers, save a workflow with save_workflow. Only the person can approve a step, on the Workflows page.
+- create_chats, send_to_chat to someone else's chat, stop_chat, and the schedule and workflow tools are only for when the person asks for that.`
 
 /** The tools as MCP describes them. */
 export function describeTools(): Record<string, unknown>[] {

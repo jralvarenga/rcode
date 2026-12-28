@@ -218,7 +218,7 @@ fn left_after(log: &str, at: i64) -> Option<String> {
     })
 }
 
-fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
+pub(crate) fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
     if name.is_empty() || name.starts_with('-') {
         return Err("That isn't a valid branch name.".into());
     }

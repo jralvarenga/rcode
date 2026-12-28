@@ -9,7 +9,7 @@ use std::{fs, path::Path, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 10;
+const VERSION: i64 = 11;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -384,6 +384,72 @@ pub async fn delete_schedule(
     })
 }
 
+/// Every workflow and every run of one that is kept, the oldest first.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SavedWorkflows {
+    workflows: Vec<String>,
+    runs: Vec<String>,
+}
+
+/// Lists the workflows and how far each run got (FR-OR-8).
+#[tauri::command]
+pub async fn load_workflows(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+) -> Result<SavedWorkflows, String> {
+    with(&app, &state, |db| list_workflows(db))
+}
+
+#[tauri::command]
+pub async fn save_workflow(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+    data: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| write_workflow(db, &id, &data))
+}
+
+/// Deletes a workflow along with its runs.
+#[tauri::command]
+pub async fn delete_workflow(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        db.execute("DELETE FROM workflows WHERE id = ?1", [&id])
+            .map(drop)
+    })
+}
+
+/// Saves how far a run got. It's on disk once this returns.
+#[tauri::command]
+pub async fn save_workflow_run(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+    workflow_id: String,
+    key: String,
+    data: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        write_workflow_run(db, &id, &workflow_id, &key, &data)
+    })
+}
+
+#[tauri::command]
+pub async fn delete_workflow_run(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        db.execute("DELETE FROM workflow_runs WHERE id = ?1", [&id])
+            .map(drop)
+    })
+}
+
 /// Forgets a project. Its folders and chats stay as they are.
 #[tauri::command]
 pub async fn delete_project(
@@ -608,6 +674,19 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         if version < 10 {
             step.execute_batch("ALTER TABLE chats ADD COLUMN usage_limit TEXT;")?;
         }
+        if version < 11 {
+            // What starts a run names it, so nothing starts the same one twice.
+            step.execute_batch(
+                "CREATE TABLE workflows (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE workflow_runs (
+                    id TEXT PRIMARY KEY,
+                    workflow_id TEXT NOT NULL REFERENCES workflows (id) ON DELETE CASCADE,
+                    key TEXT NOT NULL,
+                    data TEXT NOT NULL,
+                    UNIQUE (workflow_id, key)
+                );",
+            )?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -830,6 +909,43 @@ fn write_schedule(db: &Connection, id: &str, data: &str) -> rusqlite::Result<()>
         "INSERT INTO schedules (id, data) VALUES (?1, ?2)
         ON CONFLICT (id) DO UPDATE SET data = excluded.data",
         params![id, data],
+    )
+    .map(drop)
+}
+
+fn list_workflows(db: &Connection) -> rusqlite::Result<SavedWorkflows> {
+    let read = |query: &str| -> rusqlite::Result<Vec<String>> {
+        db.prepare(query)?
+            .query_map([], |row| row.get(0))?
+            .collect()
+    };
+    Ok(SavedWorkflows {
+        workflows: read("SELECT data FROM workflows ORDER BY rowid")?,
+        runs: read("SELECT data FROM workflow_runs ORDER BY rowid")?,
+    })
+}
+
+fn write_workflow(db: &Connection, id: &str, data: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO workflows (id, data) VALUES (?1, ?2)
+        ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+        params![id, data],
+    )
+    .map(drop)
+}
+
+/// Fails for another run with the same key, and for a workflow that is gone.
+fn write_workflow_run(
+    db: &Connection,
+    id: &str,
+    workflow_id: &str,
+    key: &str,
+    data: &str,
+) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO workflow_runs (id, workflow_id, key, data) VALUES (?1, ?2, ?3, ?4)
+        ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+        params![id, workflow_id, key, data],
     )
     .map(drop)
 }
@@ -1082,6 +1198,8 @@ mod tests {
             ALTER TABLE chats DROP COLUMN delegation;
             ALTER TABLE chats DROP COLUMN usage_limit;
             DROP TABLE schedules;
+            DROP TABLE workflow_runs;
+            DROP TABLE workflows;
             PRAGMA user_version = 5;",
         )
         .unwrap();
@@ -1145,6 +1263,32 @@ mod tests {
             write_schedule(&db, id, data).unwrap();
         }
         assert_eq!(list_schedules(&db).unwrap(), ["three", "two"]);
+    }
+
+    #[test]
+    fn keeps_how_far_each_run_of_a_workflow_got() {
+        let db = memory();
+        write_workflow(&db, "w", "flow").unwrap();
+        write_workflow_run(&db, "a", "w", "monday", "step 1").unwrap();
+        write_workflow_run(&db, "b", "w", "tuesday", "step 1").unwrap();
+        write_workflow_run(&db, "a", "w", "monday", "step 2").unwrap();
+        // Changing a workflow must not take its runs along.
+        write_workflow(&db, "w", "changed").unwrap();
+        let saved = list_workflows(&db).unwrap();
+        assert_eq!(saved.workflows, ["changed"]);
+        assert_eq!(saved.runs, ["step 2", "step 1"]);
+    }
+
+    #[test]
+    fn starts_no_run_twice_and_none_without_its_workflow() {
+        let db = memory();
+        write_workflow(&db, "w", "flow").unwrap();
+        write_workflow_run(&db, "a", "w", "monday", "one").unwrap();
+        assert!(write_workflow_run(&db, "b", "w", "monday", "two").is_err());
+        assert!(write_workflow_run(&db, "c", "gone", "monday", "three").is_err());
+        db.execute("DELETE FROM workflows WHERE id = 'w'", [])
+            .unwrap();
+        assert_eq!(list_workflows(&db).unwrap().runs, Vec::<String>::new());
     }
 
     #[test]

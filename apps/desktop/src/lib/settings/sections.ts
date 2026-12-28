@@ -13,6 +13,7 @@ import {
   Settings2,
   Smartphone,
   Sparkles,
+  Wrench,
 } from "lucide-react"
 
 export const settingsSectionIds = [
@@ -26,6 +27,7 @@ export const settingsSectionIds = [
   "remote",
   "providers",
   "models",
+  "mcp",
   "schedules",
   "skills",
   "memory",
@@ -139,6 +141,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: Cpu,
         keywords:
           "default reasoning effort new chat star starred favorite favorites access permissions",
+      },
+      {
+        id: "mcp",
+        title: "MCP servers",
+        description:
+          "Tools your agents reach outside of rcode. Add a server once and every agent gets it, and see the ones each agent already has.",
+        icon: Wrench,
+        keywords:
+          "mcp server servers tools connector connectors integration plugin oauth sign in stdio http linear github notion figma neon",
       },
       {
         id: "schedules",

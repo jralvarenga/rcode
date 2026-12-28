@@ -22,7 +22,7 @@ interface Props {
 
 /** A device that can connect, and a way to stop it. */
 export function PairedDevice({ device }: Props) {
-  const { id, label, deviceType, os, canOperate } = device
+  const { id, label, deviceType, os, canOperate, canUseTerminals } = device
   const { isConnected, lastSeenAt } = device
   const remove = useRemoveDevice()
   const [isConfirming, setConfirming] = useState(false)
@@ -31,6 +31,8 @@ export function PairedDevice({ device }: Props) {
   const details = [
     os,
     canOperate ? undefined : "Read only",
+    // It paired before rcode had them, or didn't ask for them.
+    canOperate && !canUseTerminals ? "Pair again for terminals" : undefined,
     isConnected ? undefined : `Last seen ${formatMoment(lastSeenAt)}`,
   ].filter(Boolean)
 

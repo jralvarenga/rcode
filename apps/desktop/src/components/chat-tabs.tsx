@@ -36,6 +36,7 @@ import {
   Search,
   Smartphone,
   SquarePen,
+  Workflow,
   X,
 } from "lucide-react"
 import {
@@ -65,6 +66,7 @@ import {
   PullRequestIcon,
 } from "@/components/sidebar/pull-request-icon"
 import { TerminalGlyph } from "@/components/terminal/terminal-glyph"
+import { RunMark } from "@/components/workflows/run-mark"
 import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
@@ -95,6 +97,8 @@ import { accountFor, accountKeyOf } from "@/lib/pull-requests/accounts"
 import { shortName } from "@/lib/pull-requests/hosts"
 import { findListed } from "@/lib/pull-requests/queries"
 import { terminalName } from "@/lib/terminal/describe"
+import { workflowTabTitle } from "@/lib/workflows/describe"
+import { useWorkflowStore } from "@/lib/workflows/store"
 import type { ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
 
@@ -974,6 +978,17 @@ function useTabTitles(
 
   const { terminals } = useTerminals("none")
 
+  const workflowTitles = useWorkflowStore(
+    useShallow(({ workflows, runs }) =>
+      ids.map((id) => {
+        const page = readPageTab(id)
+        return page?.kind === "workflow" || page?.kind === "run"
+          ? workflowTabTitle(page, workflows, runs)
+          : undefined
+      })
+    )
+  )
+
   const titles = new Map<string, string>()
   ids.forEach((id, index) => {
     const page = readPageTab(id)
@@ -984,6 +999,8 @@ function useTabTitles(
     } else if (page?.kind === "terminal") {
       const terminal = terminals.find((one) => one.id === page.terminalId)
       titles.set(id, terminal ? terminalName(terminal) : "Terminal")
+    } else if (page?.kind === "workflow" || page?.kind === "run") {
+      titles.set(id, workflowTitles[index] ?? "Workflow")
     } else if (isPullRequestTab(id)) {
       const address = readPullRequestUrl(id)
       const account = address ? accountFor(accounts, address) : undefined
@@ -1014,6 +1031,15 @@ function useTabView(
   const page = readPageTab(id)
   const { terminals } = useTerminals("none")
 
+  const workflowTitle = useWorkflowStore(({ workflows, runs }) =>
+    page?.kind === "workflow" || page?.kind === "run"
+      ? workflowTabTitle(page, workflows, runs)
+      : undefined
+  )
+  const run = useWorkflowStore(({ runs }) =>
+    page?.kind === "run" ? runs.find(({ id }) => id === page.runId) : undefined
+  )
+
   const planTitle = useChatStore(({ chats }) => {
     if (page?.kind !== "plan") return undefined
     const chat = chats[page.chatId]
@@ -1032,6 +1058,21 @@ function useTabView(
     return {
       title: terminal ? terminalName(terminal) : "Terminal",
       icon: <TerminalGlyph className="size-3.5" terminal={terminal} />,
+    }
+  }
+  if (workflowTitle !== undefined) {
+    return {
+      title: workflowTitle,
+      icon: run ? (
+        <span className="flex shrink-0 [&_svg]:size-3.5">
+          <RunMark run={run} />
+        </span>
+      ) : (
+        <Workflow
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-nav-workflows"
+        />
+      ),
     }
   }
   if (page?.kind === "devices") {

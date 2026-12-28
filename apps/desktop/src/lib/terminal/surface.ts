@@ -115,6 +115,8 @@ class Surface {
     this.drawFast()
     this.fit.fit()
     this.start()
+    // Hiding it gave its size up, which another device may have now.
+    this.sendSize()
 
     let frame = 0
     const observer = new ResizeObserver(() => {
@@ -134,6 +136,7 @@ class Surface {
       this.webgl?.dispose()
       this.webgl = undefined
       this.element.remove()
+      this.giveUpSize()
     }
   }
 
@@ -274,6 +277,17 @@ class Surface {
         )
         .catch(() => undefined)
     }, RESIZE_MS)
+  }
+
+  /** While it's hidden, a device that shows it too decides how big it is. */
+  private giveUpSize(): void {
+    clearTimeout(this.resize)
+    this.started
+      ?.then(() => {
+        if (this.isGone || this.element.isConnected) return undefined
+        return callDesktop("hide_terminal", { id: this.id }, z.null())
+      })
+      .catch(() => undefined)
   }
 
   private follow(uri: string): void {
