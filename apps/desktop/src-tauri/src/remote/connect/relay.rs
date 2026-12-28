@@ -142,8 +142,14 @@ impl Relay<'_> {
         environment_id: &str,
         body: Value,
     ) -> Result<Registration, RelayError> {
-        let path = format!("/v1/environments/{}/tunnel/recovery", segment(environment_id));
-        let request = client().post(self.at(&path)).bearer_auth(credential).json(&body);
+        let path = format!(
+            "/v1/environments/{}/tunnel/recovery",
+            segment(environment_id)
+        );
+        let request = client()
+            .post(self.at(&path))
+            .bearer_auth(credential)
+            .json(&body);
         let body = expect(send(request, SHORT).await)?;
         match body["status"].as_str() {
             Some("ready") => Ok(Registration::Ready),
@@ -161,7 +167,10 @@ impl Relay<'_> {
         body: Value,
     ) -> Result<(Value, Runtime), RelayError> {
         let path = format!("/v1/environments/{}/tunnel", segment(environment_id));
-        let request = client().post(self.at(&path)).bearer_auth(credential).json(&body);
+        let request = client()
+            .post(self.at(&path))
+            .bearer_auth(credential)
+            .json(&body);
         let mut body = expect(send(request, LINKING).await)?;
         let runtime = serde_json::from_value(body["endpointRuntime"].take()).map_err(|_| {
             RelayError::Unavailable {
@@ -293,7 +302,11 @@ mod tests {
         assert_eq!(check(200, Value::Null, None), Ok(()));
         assert_eq!(check(401, Value::Null, None), Err(RelayError::Unauthorized));
         assert_eq!(
-            check(401, json!({ "_tag": "RelayEnvironmentLinkProofExpiredError" }), None),
+            check(
+                401,
+                json!({ "_tag": "RelayEnvironmentLinkProofExpiredError" }),
+                None
+            ),
             Err(RelayError::Unavailable {
                 retry_after_ms: None
             })

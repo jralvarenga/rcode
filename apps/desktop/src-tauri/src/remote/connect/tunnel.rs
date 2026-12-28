@@ -55,7 +55,37 @@ pub enum Event {
     Offline,
     /// The relay may have to replace the tunnel. `is_rejected` when Cloudflare
     /// refused the tunnel itself, instead of the network failing.
-    Recover { is_rejected: bool },
+    Recover {
+        is_rejected: bool,
+    },
+}
+
+/// The `cloudflared` to run.
+#[derive(Clone, Debug)]
+pub struct Program {
+    pub client: PathBuf,
+    /// Only rcode's names this file, which tells it from any other that runs
+    /// here, like T3 Code's.
+    pub pid_file: PathBuf,
+}
+
+impl Program {
+    pub fn new(client: PathBuf, tools: &Path) -> Self {
+        Self {
+            client,
+            pid_file: tools.join("tunnel.pid"),
+        }
+    }
+
+    /// Ends one that still runs because rcode was killed. Called before the
+    /// first one is started.
+    pub async fn end_leftover(&self) {
+        #[cfg(unix)]
+        {
+            let marker = format!("--pidfile {}", self.pid_file.display());
+            let _ = spawn_blocking(move || crate::terminals::end_leftovers(&marker)).await;
+        }
+    }
 }
 
 /// A tunnel that runs until this is dropped.
@@ -69,11 +99,11 @@ pub struct Tunnel {
 type Metrics = Arc<Mutex<Option<String>>>;
 
 impl Tunnel {
-    pub fn start(client: PathBuf, runtime: Runtime, events: UnboundedSender<Event>) -> Self {
+    pub fn start(program: Program, runtime: Runtime, events: UnboundedSender<Event>) -> Self {
         let metrics = Metrics::default();
         let alive = Arc::new(());
         let task = spawn(keep(
-            client,
+            program,
             runtime,
             events,
             metrics.clone(),
@@ -105,7 +135,11 @@ impl Tunnel {
             config["config"]["ingress"]
                 .as_array()?
                 .iter()
-                .find(|rule| rule["hostname"].as_str().is_some_and(|name| !name.is_empty()))?["service"]
+                .find(|rule| {
+                    rule["hostname"]
+                        .as_str()
+                        .is_some_and(|name| !name.is_empty())
+                })?["service"]
                 .as_str()
                 .map(str::to_owned)
         }
@@ -131,7 +165,11 @@ async fn ask(address: &str, path: &str) -> Option<reqwest::Response> {
             .build()
             .unwrap_or_default()
     });
-    client.get(format!("http://{address}/{path}")).send().await.ok()
+    client
+        .get(format!("http://{address}/{path}"))
+        .send()
+        .await
+        .ok()
 }
 
 /// One run of `cloudflared`.
@@ -188,7 +226,11 @@ fn pass_lines(output: impl Read + Send + 'static, sender: UnboundedSender<String
         let mut output = BufReader::new(output);
         loop {
             let mut line = Vec::new();
-            match output.by_ref().take(LONGEST_LINE).read_until(b'\n', &mut line) {
+            match output
+                .by_ref()
+                .take(LONGEST_LINE)
+                .read_until(b'\n', &mut line)
+            {
                 Ok(0) | Err(_) => return,
                 // Goes on reading when nobody listens, so it never blocks.
                 Ok(_) => {
@@ -199,9 +241,9 @@ fn pass_lines(output: impl Read + Send + 'static, sender: UnboundedSender<String
     });
 }
 
-fn command(client: &Path, runtime: &Runtime, is_http2: bool) -> Command {
+fn command(program: &Program, runtime: &Runtime, is_http2: bool) -> Command {
     let environment = environment::get(false);
-    let mut command = environment.command(client);
+    let mut command = environment.command(&program.client);
     command.args([
         "tunnel",
         "--no-autoupdate",
@@ -212,6 +254,7 @@ fn command(client: &Path, runtime: &Runtime, is_http2: bool) -> Command {
         "--metrics",
         "127.0.0.1:0",
     ]);
+    command.arg("--pidfile").arg(&program.pid_file);
     if is_http2 {
         command.args(["--protocol", "http2"]);
     }
@@ -381,7 +424,7 @@ impl Backoff {
 }
 
 async fn keep(
-    client: PathBuf,
+    program: Program,
     runtime: Runtime,
     events: UnboundedSender<Event>,
     metrics: Metrics,
@@ -398,12 +441,11 @@ async fn keep(
     let mut not_ready_limit = NOT_READY_BEFORE_RESTART;
     loop {
         let started = Instant::now();
-        let (path, settings, is_http2) = (client.clone(), runtime.clone(), transport.is_http2);
+        let (path, settings, is_http2) = (program.clone(), runtime.clone(), transport.is_http2);
         let held = alive.clone();
-        let connector = spawn_blocking(move || {
-            Connector::start(command(&path, &settings, is_http2), held)
-        })
-        .await;
+        let connector =
+            spawn_blocking(move || Connector::start(command(&path, &settings, is_http2), held))
+                .await;
         let mut is_registered = false;
         if let Ok(Ok(mut connector)) = connector {
             let watch = Watch {
@@ -529,9 +571,14 @@ pub mod tests {
             read("INF Starting metrics server on 127.0.0.1:20241/metrics"),
             Some(Said::Metrics("127.0.0.1:20241".into()))
         );
-        assert_eq!(read("INF Starting metrics server on 10.0.0.1:1/metrics"), None);
         assert_eq!(
-            read(r#"ERR Register tunnel error from server side error="Unauthorized: Invalid tunnel secret" connIndex=0"#),
+            read("INF Starting metrics server on 10.0.0.1:1/metrics"),
+            None
+        );
+        assert_eq!(
+            read(
+                r#"ERR Register tunnel error from server side error="Unauthorized: Invalid tunnel secret" connIndex=0"#
+            ),
             Some(Said::Rejected)
         );
         assert_eq!(
@@ -539,7 +586,9 @@ pub mod tests {
             None
         );
         assert_eq!(
-            read("ERR Serve tunnel error error=\"timeout: no recent network activity\" connIndex=2 ip=x"),
+            read(
+                "ERR Serve tunnel error error=\"timeout: no recent network activity\" connIndex=2 ip=x"
+            ),
             Some(Said::QuicTimeout(Some("2".into())))
         );
         assert_eq!(
@@ -555,7 +604,10 @@ pub mod tests {
         for outage in 0..3 {
             let at = outage * 60_000;
             assert!(!transport.timed_out(Some("0".into()), true, at));
-            assert_eq!(transport.timed_out(Some("1".into()), true, at + 1), outage == 2);
+            assert_eq!(
+                transport.timed_out(Some("1".into()), true, at + 1),
+                outage == 2
+            );
             if outage < 2 {
                 transport.connected();
             }
@@ -621,18 +673,26 @@ pub mod tests {
         let log = folder.path().join("log");
         let body = format!(
             "echo \"$$ $* [$TUNNEL_TOKEN]\" >> '{0}'\n\
+             runs=$(wc -l < '{0}')\n\
              trap 'echo bye >> \"{0}\"; exit 0' TERM\n\
              echo 'INF Registered tunnel connection connIndex=0' >&2\n\
-             [ $(wc -l < '{0}') -ge 2 ] || exit 1\n\
+             [ $runs -ge 2 ] || exit 1\n\
              while :; do sleep 0.05; done",
             log.display()
         );
         let client = fake_client(folder.path(), &body);
         let (sender, mut events) = mpsc::unbounded_channel();
-        let tunnel = Tunnel::start(client, runtime("secret-token"), sender);
+        let tunnel = Tunnel::start(
+            Program::new(client, folder.path()),
+            runtime("secret-token"),
+            sender,
+        );
         assert_eq!(next(&mut events).await, Event::Online);
         assert_eq!(next(&mut events).await, Event::Offline);
-        assert_eq!(next(&mut events).await, Event::Recover { is_rejected: false });
+        assert_eq!(
+            next(&mut events).await,
+            Event::Recover { is_rejected: false }
+        );
         assert_eq!(next(&mut events).await, Event::Online);
         tunnel.stop().await;
         let log = std::fs::read_to_string(log).unwrap();
@@ -640,8 +700,31 @@ pub mod tests {
         assert_eq!(lines.len(), 3, "{log}");
         assert_eq!(lines[2], "bye");
         // The token is only in the environment.
-        assert!(lines[0].ends_with("127.0.0.1:0 run [secret-token]"), "{log}");
+        assert!(lines[0].ends_with("tunnel.pid run [secret-token]"), "{log}");
         assert_eq!(log.matches("secret-token").count(), 2);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ends_what_a_killed_rcode_left() {
+        let folder = tempfile::tempdir().unwrap();
+        let client = fake_client(folder.path(), "while :; do sleep 0.05; done");
+        let ours = Program::new(client.clone(), folder.path());
+        let other = Program::new(client, &folder.path().join("another"));
+        let start = |program| {
+            let mut child = command(program, &runtime("t"), false).spawn().unwrap();
+            thread::sleep(Duration::from_millis(200));
+            assert!(child.try_wait().unwrap().is_none());
+            child
+        };
+        let (mut left, mut kept) = (start(&ours), start(&other));
+        // Its parent collects it, as the system does for one without any.
+        let ended = thread::spawn(move || left.wait().unwrap());
+        ours.end_leftover().await;
+        assert!(!ended.join().unwrap().success());
+        assert!(kept.try_wait().unwrap().is_none());
+        kept.kill().unwrap();
+        kept.wait().unwrap();
     }
 
     #[cfg(unix)]
@@ -652,8 +735,11 @@ pub mod tests {
         let body = format!("for i in 1 2 3 4; do echo '{line}' >&2; done\nsleep 60");
         let client = fake_client(folder.path(), &body);
         let (sender, mut events) = mpsc::unbounded_channel();
-        let tunnel = Tunnel::start(client, runtime("t"), sender);
-        assert_eq!(next(&mut events).await, Event::Recover { is_rejected: true });
+        let tunnel = Tunnel::start(Program::new(client, folder.path()), runtime("t"), sender);
+        assert_eq!(
+            next(&mut events).await,
+            Event::Recover { is_rejected: true }
+        );
         tunnel.stop().await;
     }
 }

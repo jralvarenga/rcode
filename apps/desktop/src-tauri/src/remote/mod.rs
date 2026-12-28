@@ -3,7 +3,7 @@
 //! the network: pairing, sessions and sockets. The page answers what comes
 //! through them.
 mod auth;
-mod connect;
+pub mod connect;
 mod hub;
 mod network;
 mod server;
@@ -27,6 +27,7 @@ use tokio::net::TcpListener;
 #[derive(Default)]
 pub struct Remote {
     hub: tokio::sync::OnceCell<Arc<Hub>>,
+    connect: tokio::sync::OnceCell<Arc<connect::Connect>>,
     server: Mutex<Option<Running>>,
     /// Starting and stopping one at a time.
     switch: tokio::sync::Mutex<()>,
@@ -173,7 +174,8 @@ fn halt(hub: &Hub, state: &Remote) {
     if let Some(running) = lock(&state.server).take() {
         running.task.abort();
     }
-    hub.disconnect_all(|_| true);
+    // T3 Connect has a switch of its own.
+    hub.disconnect_all(|device| !connect::is_session(device));
 }
 
 fn status(hub: &Hub, state: &Remote) -> RemoteStatus {
@@ -223,6 +225,9 @@ pub async fn remote_ready(
         && let Err(error) = start(&app, &hub, &state).await
     {
         eprintln!("rcode couldn't start remote access: {error}");
+    }
+    if let Err(error) = connect::resume(&app, &state).await {
+        eprintln!("rcode couldn't start T3 Connect: {error}");
     }
     Ok(serde_json::json!({
         "environment": hub.descriptor(),

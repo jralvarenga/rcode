@@ -145,13 +145,9 @@ fn version(path: &Path, limit: Duration) -> Option<Version> {
     let mut command = Command::new(path);
     // cloudflared doesn't start when this names a setting its Go no longer has.
     command.arg("version").env("GODEBUG", "");
-    let answer = process::run(
-        command,
-        limit,
-        &AtomicBool::new(false),
-        None,
-        |_, _, _| false,
-    )?;
+    let answer = process::run(command, limit, &AtomicBool::new(false), None, |_, _, _| {
+        false
+    })?;
     answer.success().then(|| read_version(&answer.text()))?
 }
 
@@ -160,7 +156,11 @@ fn read_version(text: &str) -> Option<Version> {
         .find_map(|word| {
             let mut parts = word.trim_matches('.').split('.');
             let year = parts.next().filter(|year| year.len() == 4)?.parse().ok()?;
-            let version = (year, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+            let version = (
+                year,
+                parts.next()?.parse().ok()?,
+                parts.next()?.parse().ok()?,
+            );
             parts.next().is_none().then_some(version)
         })
 }
@@ -232,9 +232,13 @@ fn unpack(folder: &Path, release: &Release, bytes: &[u8]) -> Result<PathBuf, Ins
             .arg("-C")
             .arg(work.path())
             .arg(program_name());
-        let result = process::run(tar, PROBE_TIMEOUT, &AtomicBool::new(false), None, |_, _, _| {
-            false
-        });
+        let result = process::run(
+            tar,
+            PROBE_TIMEOUT,
+            &AtomicBool::new(false),
+            None,
+            |_, _, _| false,
+        );
         if !result.is_some_and(|result| result.success()) {
             return Err(InstallError::Broken);
         }

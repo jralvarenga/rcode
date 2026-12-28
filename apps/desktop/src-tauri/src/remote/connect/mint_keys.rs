@@ -107,7 +107,9 @@ impl KeySet {
     pub fn follow(&self, issuer: &str, manifests: &[Value]) -> Self {
         let mut set = self.clone();
         for token in manifests.iter().take(MOST_MANIFESTS) {
-            let Some(token) = token.as_str() else { continue };
+            let Some(token) = token.as_str() else {
+                continue;
+            };
             if let Some(next) = set.verify_manifest(issuer, token) {
                 set = next;
             }
@@ -129,7 +131,9 @@ impl KeySet {
         if claims["iss"].as_str() != Some(normalize_issuer(issuer).as_str()) {
             return None;
         }
-        let generation = claims["gen"].as_u64().filter(|generation| *generation >= 1)?;
+        let generation = claims["gen"]
+            .as_u64()
+            .filter(|generation| *generation >= 1)?;
         if generation <= self.generation {
             return None;
         }
@@ -269,7 +273,10 @@ mod tests {
         // The new key retires the old one.
         let only_next = manifest(&next, 2, vec![listed(&next)]);
         let set = set.follow(ISSUER, &[only_next]);
-        assert_eq!(set.lookup(Some(&root.public().thumbprint())), Lookup::Unknown);
+        assert_eq!(
+            set.lookup(Some(&root.public().thumbprint())),
+            Lookup::Unknown
+        );
         assert_eq!(set.usable_count(), 1);
     }
 
@@ -315,9 +322,14 @@ mod tests {
         let (root, other) = (FakeRelayKey::new(1), FakeRelayKey::new(2));
         let set = KeySet::pinned(&root.pem()).unwrap();
         let moved = set.follow(ISSUER, &[manifest(&root, 1, vec![listed(&other)])]);
-        assert_eq!(KeySet::for_root(Some(moved.clone()), &root.pem()), Some(moved.clone()));
         assert_eq!(
-            KeySet::for_root(Some(moved), &other.pem()).unwrap().generation,
+            KeySet::for_root(Some(moved.clone()), &root.pem()),
+            Some(moved.clone())
+        );
+        assert_eq!(
+            KeySet::for_root(Some(moved), &other.pem())
+                .unwrap()
+                .generation,
             0
         );
     }

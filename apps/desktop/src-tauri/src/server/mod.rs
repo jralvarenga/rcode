@@ -129,7 +129,8 @@ async fn serve(paths: Paths, is_remote: bool, _lock: &Lock) -> Result<(), String
     println!("rcode is running. Data: {}", data.display());
     wait_for_stop(&app).await;
     println!("rcode is stopping.");
-    end(&app).await;
+    // Both take a moment, and neither needs the other.
+    tokio::join!(end(&app), remote::connect::close(&app, false));
     Record::remove(&data);
     Ok(())
 }

@@ -152,7 +152,10 @@ pub fn wait(server: &Server, state: &str, is_canceled: &AtomicBool) -> Result<St
 }
 
 fn read_callback(path: &str, state: &str) -> Option<String> {
-    let url = reqwest::Url::parse("http://127.0.0.1").ok()?.join(path).ok()?;
+    let url = reqwest::Url::parse("http://127.0.0.1")
+        .ok()?
+        .join(path)
+        .ok()?;
     if url.path() != "/callback" {
         return None;
     }
@@ -188,7 +191,11 @@ fn respond(request: tiny_http::Request, is_done: bool) {
 }
 
 /// Trades the browser's code for tokens.
-pub async fn exchange(endpoints: &Endpoints, code: &str, verifier: &str) -> Result<Tokens, ClerkError> {
+pub async fn exchange(
+    endpoints: &Endpoints,
+    code: &str,
+    verifier: &str,
+) -> Result<Tokens, ClerkError> {
     let redirect = endpoints.redirect();
     token(
         endpoints,
@@ -232,7 +239,9 @@ async fn token(
     now: i64,
 ) -> Result<Tokens, ClerkError> {
     let request = client().post(endpoints.token()).form(form);
-    let answer = send(request, TOKEN_TIMEOUT).await.ok_or(ClerkError::Unavailable)?;
+    let answer = send(request, TOKEN_TIMEOUT)
+        .await
+        .ok_or(ClerkError::Unavailable)?;
     if is_final(answer.status) {
         return Err(ClerkError::SignInAgain);
     }
@@ -248,7 +257,9 @@ fn is_final(status: u16) -> bool {
 }
 
 fn read_tokens(body: &Value, old_refresh: Option<&str>, now: i64) -> Option<Tokens> {
-    let access_token = body["access_token"].as_str().filter(|token| !token.is_empty())?;
+    let access_token = body["access_token"]
+        .as_str()
+        .filter(|token| !token.is_empty())?;
     let expires_in = body["expires_in"].as_f64()?;
     let refresh_token = body["refresh_token"]
         .as_str()
@@ -268,7 +279,12 @@ fn identity(id_token: &str) -> Option<String> {
     ["email", "preferred_username", "sub"]
         .iter()
         .find_map(|key| claims[*key].as_str().filter(|text| !text.is_empty()))
-        .map(|text| text.chars().filter(|letter| !letter.is_control()).take(120).collect())
+        .map(|text| {
+            text.chars()
+                .filter(|letter| !letter.is_control())
+                .take(120)
+                .collect()
+        })
 }
 
 /// A sign-in finished on another device.
@@ -290,10 +306,13 @@ pub async fn start_device_grant(endpoints: &Endpoints) -> Result<DeviceGrant, Cl
         "{}/oauth/device_authorization",
         endpoints.clerk.trim_end_matches('/')
     );
-    let request = client()
-        .post(url)
-        .form(&[("client_id", endpoints.client_id.as_str()), ("scope", SCOPES)]);
-    let answer = send(request, TOKEN_TIMEOUT).await.ok_or(ClerkError::Unavailable)?;
+    let request = client().post(url).form(&[
+        ("client_id", endpoints.client_id.as_str()),
+        ("scope", SCOPES),
+    ]);
+    let answer = send(request, TOKEN_TIMEOUT)
+        .await
+        .ok_or(ClerkError::Unavailable)?;
     if !(200..300).contains(&answer.status) {
         return Err(ClerkError::Unavailable);
     }
@@ -361,7 +380,10 @@ mod tests {
         let pkce = Pkce::new(&endpoints).unwrap();
         assert!(pkce.url.starts_with("https://app.t3.codes/connect#state="));
         assert!(pkce.url.ends_with("&port=34338"));
-        assert!(pkce.url.contains(&format!("challenge={}", jose::sha256(&pkce.verifier))));
+        assert!(
+            pkce.url
+                .contains(&format!("challenge={}", jose::sha256(&pkce.verifier)))
+        );
         assert_eq!(jose::decode(&pkce.verifier).unwrap().len(), 32);
         assert_eq!(jose::decode(&pkce.state).unwrap().len(), 16);
         assert!(!pkce.url.contains(&pkce.verifier));
@@ -382,7 +404,10 @@ mod tests {
         assert_eq!(tokens.refresh_token, "old");
         assert_eq!(tokens.expires_at, 61_000);
         let body = json!({ "access_token": "a", "refresh_token": "new", "expires_in": 60 });
-        assert_eq!(read_tokens(&body, Some("old"), 0).unwrap().refresh_token, "new");
+        assert_eq!(
+            read_tokens(&body, Some("old"), 0).unwrap().refresh_token,
+            "new"
+        );
         assert!(tokens.needs_renewal(61_000 - RENEW_EARLY_MS));
         assert!(!tokens.needs_renewal(60_000 - RENEW_EARLY_MS));
     }

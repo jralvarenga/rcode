@@ -140,7 +140,10 @@ impl Marks {
 pub fn request_marks(kind: &str, claims: &Value) -> Vec<String> {
     vec![
         format!("{kind}-jti:{}", claims["jti"].as_str().unwrap_or_default()),
-        format!("{kind}-nonce:{}", claims["nonce"].as_str().unwrap_or_default()),
+        format!(
+            "{kind}-nonce:{}",
+            claims["nonce"].as_str().unwrap_or_default()
+        ),
     ]
 }
 
@@ -263,7 +266,10 @@ pub mod tests {
             ("aud", json!("t3-env:another")),
             ("sub", json!("user_2")),
             ("environmentId", json!("another")),
-            ("scope", json!(["environment:connect", "environment:status"])),
+            (
+                "scope",
+                json!(["environment:connect", "environment:status"]),
+            ),
             ("scope", json!(["environment:status"])),
             ("cnf", json!({ "jkt": "other" })),
             ("nonce", json!("")),
@@ -284,7 +290,16 @@ pub mod tests {
         let token = relay.sign(MINT_REQUEST, None, &mint_claims("jkt", NOW));
         // Another type, another key, too old or from the future.
         assert!(check(&token, &relay.public(), HEALTH_REQUEST, &parties(), NOW).is_none());
-        assert!(check(&token, &FakeRelayKey::new(2).public(), MINT_REQUEST, &parties(), NOW).is_none());
+        assert!(
+            check(
+                &token,
+                &FakeRelayKey::new(2).public(),
+                MINT_REQUEST,
+                &parties(),
+                NOW
+            )
+            .is_none()
+        );
         assert!(check(&token, &relay.public(), MINT_REQUEST, &parties(), NOW + 361).is_none());
         let early = relay.sign(MINT_REQUEST, None, &mint_claims("jkt", NOW + 61));
         assert!(check(&early, &relay.public(), MINT_REQUEST, &parties(), NOW).is_none());

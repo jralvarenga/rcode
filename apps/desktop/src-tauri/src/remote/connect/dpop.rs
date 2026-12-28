@@ -61,7 +61,9 @@ pub struct Expected<'a> {
 
 /// The P-256 key's thumbprint, from its coordinates as the JWK has them.
 pub fn thumbprint(x: &str, y: &str) -> String {
-    sha256(&format!(r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#))
+    sha256(&format!(
+        r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#
+    ))
 }
 
 /// The hash a proof carries of the token it goes with.
@@ -279,9 +281,17 @@ pub mod tests {
         );
         let post = app.proof("POST", URL, Some("token"), 1_000_000);
         assert_eq!(check(&post, None, None), Failure::RequestMismatch);
-        let elsewhere = app.proof("GET", "https://other.example/api/auth/session", None, 1_000_000);
+        let elsewhere = app.proof(
+            "GET",
+            "https://other.example/api/auth/session",
+            None,
+            1_000_000,
+        );
         assert_eq!(check(&elsewhere, None, None), Failure::RequestMismatch);
-        assert_eq!(check(&good(), None, Some("another")), Failure::TokenMismatch);
+        assert_eq!(
+            check(&good(), None, Some("another")),
+            Failure::TokenMismatch
+        );
         let unbound = app.proof("GET", URL, None, 1_000_000);
         assert_eq!(check(&unbound, None, Some("token")), Failure::TokenMismatch);
         let old = app.proof("GET", URL, None, 1_000_000 - MOST_SKEW_SECONDS - 1);

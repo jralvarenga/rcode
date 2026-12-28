@@ -2,7 +2,7 @@
 //! is, pairing, and the sockets. What goes through a socket is up to the page.
 use super::{
     auth::{Device, Introduction, PairError},
-    hub::{Closed, Hub, Unanswered, now},
+    hub::{Closed, Hub, Powers, Unanswered, now},
     network::is_nearby,
 };
 use axum::{
@@ -20,11 +20,11 @@ use chrono::{SecondsFormat, TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
-use tokio::time::timeout;
+use tokio::{sync::mpsc::Receiver, time::timeout};
 
 /// Enough for a message with a few photos, which arrive as text.
 const LARGEST_MESSAGE: usize = 48 * 1024 * 1024;
-const LARGEST_FORM: usize = 16 * 1024;
+pub const LARGEST_FORM: usize = 16 * 1024;
 /// Apps send a ping after five quiet seconds, so a silent one is gone.
 const SILENCE: Duration = Duration::from_secs(60);
 /// A connection that takes this long to accept a message is dropped.
@@ -83,7 +83,10 @@ pub async fn guard(
     for (name, value) in [
         (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
         (header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS"),
-        (header::ACCESS_CONTROL_ALLOW_HEADERS, "*, Authorization"),
+        (
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            "*, Authorization, DPoP",
+        ),
         (header::ACCESS_CONTROL_MAX_AGE, "600"),
         (header::CACHE_CONTROL, "no-store"),
     ] {
@@ -99,7 +102,7 @@ pub fn iso(ms: i64) -> String {
         .to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-async fn environment(State(hub): State<Arc<Hub>>) -> Json<Value> {
+pub async fn environment(State(hub): State<Arc<Hub>>) -> Json<Value> {
     Json(hub.descriptor())
 }
 
@@ -109,9 +112,9 @@ async fn pair_page() -> Html<&'static str> {
 }
 
 #[derive(Deserialize)]
-struct TokenRequest {
+pub struct TokenRequest {
     grant_type: String,
-    subject_token: String,
+    pub subject_token: String,
     subject_token_type: String,
     requested_token_type: Option<String>,
     scope: Option<String>,
@@ -120,41 +123,60 @@ struct TokenRequest {
     client_os: Option<String>,
 }
 
-async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) -> Response {
-    if request.grant_type != TOKEN_EXCHANGE
-        || request.subject_token_type != PAIRING_CODE
-        || request
-            .requested_token_type
-            .is_some_and(|kind| kind != ACCESS_TOKEN)
-    {
-        return invalid_request("invalid_scope");
+impl TokenRequest {
+    /// The credential, and what the app says about itself. `None` when it asks
+    /// for something rcode doesn't do.
+    pub fn read(self) -> Option<(String, Introduction)> {
+        if self.grant_type != TOKEN_EXCHANGE
+            || self.subject_token_type != PAIRING_CODE
+            || self
+                .requested_token_type
+                .is_some_and(|kind| kind != ACCESS_TOKEN)
+        {
+            return None;
+        }
+        let asked: Option<Vec<&str>> = self
+            .scope
+            .as_deref()
+            .map(|scope| scope.split_whitespace().collect());
+        // An app that names what it needs is refused here, not later one by one.
+        let introduction = Introduction {
+            label: self.client_label,
+            device_type: self.client_device_type,
+            os: self.client_os,
+            can_operate: asked.as_ref().is_none_or(|asked| asked.contains(&OPERATE)),
+            can_use_terminals: asked
+                .as_ref()
+                .is_none_or(|asked| asked.contains(&USE_TERMINALS)),
+            is_computer: asked.is_some_and(|asked| asked.contains(&COMPUTER_SCOPE)),
+        };
+        Some((self.subject_token, introduction))
     }
-    let asked: Option<Vec<&str>> = request
-        .scope
-        .as_deref()
-        .map(|scope| scope.split_whitespace().collect());
-    // An app that names what it needs is refused here, not later one by one.
-    let can_operate = asked.as_ref().is_none_or(|asked| asked.contains(&OPERATE));
-    let can_use_terminals = asked
-        .as_ref()
-        .is_none_or(|asked| asked.contains(&USE_TERMINALS));
-    let introduction = Introduction {
-        label: request.client_label,
-        device_type: request.client_device_type,
-        os: request.client_os,
-        can_operate,
-        is_computer: asked.is_some_and(|asked| asked.contains(&COMPUTER_SCOPE)),
-        can_use_terminals,
+}
+
+/// What a new session gets back.
+pub fn token_answer(token: &str, kind: &str, seconds: i64, scopes: &[&str]) -> Response {
+    Json(json!({
+        "access_token": token,
+        "issued_token_type": ACCESS_TOKEN,
+        "token_type": kind,
+        "expires_in": seconds,
+        "scope": scopes.join(" "),
+    }))
+    .into_response()
+}
+
+async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) -> Response {
+    let Some((code, introduction)) = request.read() else {
+        return invalid_request("invalid_scope");
     };
-    match hub.pair(&request.subject_token, introduction) {
-        Ok((token, device)) => Json(json!({
-            "access_token": token,
-            "issued_token_type": ACCESS_TOKEN,
-            "token_type": "Bearer",
-            "expires_in": super::auth::IDLE_MS / 1000,
-            "scope": scopes(&device).join(" "),
-        }))
-        .into_response(),
+    match hub.pair(&code, introduction) {
+        Ok((token, device)) => token_answer(
+            &token,
+            "Bearer",
+            super::auth::IDLE_MS / 1000,
+            &scopes(powers(&device), device.is_computer),
+        ),
         Err(PairError::Invalid) => unauthorized("invalid_credential"),
         Err(PairError::TooManyTries) => StatusCode::TOO_MANY_REQUESTS.into_response(),
         Err(PairError::Failed(message)) => {
@@ -164,17 +186,24 @@ async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) ->
     }
 }
 
+fn powers(device: &Device) -> Powers {
+    Powers {
+        can_operate: device.can_operate,
+        can_use_terminals: device.can_use_terminals,
+    }
+}
+
 /// What a device may do, in the scopes every version of T3 Code's apps knows.
 /// Older ones can't read an answer with another.
-fn scopes(device: &Device) -> Vec<&'static str> {
+pub fn scopes(powers: Powers, is_computer: bool) -> Vec<&'static str> {
     let mut scopes = vec![READ];
-    if device.can_operate {
+    if powers.can_operate {
         scopes.push(OPERATE);
     }
-    if device.is_computer {
+    if is_computer {
         scopes.push(COMPUTER_SCOPE);
     }
-    if device.can_use_terminals {
+    if powers.can_use_terminals {
         scopes.push(USE_TERMINALS);
     }
     scopes
@@ -182,13 +211,13 @@ fn scopes(device: &Device) -> Vec<&'static str> {
 
 /// The same with the finer ones, which apps look at to show diffs, git and
 /// terminals. Once there is a list, an app takes what isn't in it as refused.
-fn permissions(device: &Device) -> Vec<&'static str> {
-    let mut permissions = scopes(device);
+pub fn permissions(powers: Powers, is_computer: bool) -> Vec<&'static str> {
+    let mut permissions = scopes(powers, is_computer);
     permissions.push(READ_FILES);
-    if device.can_operate {
+    if powers.can_operate {
         permissions.push(CHANGE_GIT);
     }
-    if device.can_use_terminals {
+    if powers.can_use_terminals {
         permissions.push(READ_TERMINALS);
     }
     permissions
@@ -216,8 +245,8 @@ async fn session(State(hub): State<Arc<Hub>>, headers: HeaderMap) -> Response {
     Json(json!({
         "authenticated": true,
         "auth": auth_descriptor(),
-        "scopes": scopes(&device),
-        "permissions": permissions(&device),
+        "scopes": scopes(powers(&device), device.is_computer),
+        "permissions": permissions(powers(&device), device.is_computer),
         "sessionMethod": "bearer-access-token",
         "sessionId": device.id,
         "expiresAt": iso(device.expires_at()),
@@ -243,7 +272,11 @@ async fn ticket(State(hub): State<Arc<Hub>>, headers: HeaderMap) -> Response {
     let Some(device) = hub.device(token) else {
         return unauthorized("invalid_credential");
     };
-    match hub.create_ticket(&device.id) {
+    ticket_answer(hub.create_ticket(&device.id))
+}
+
+pub fn ticket_answer(made: Result<(String, i64), String>) -> Response {
+    match made {
         Ok((ticket, expires_at)) => {
             Json(json!({ "ticket": ticket, "expiresAt": iso(expires_at) })).into_response()
         }
@@ -260,11 +293,11 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
 }
 
-fn trace_id() -> String {
+pub fn trace_id() -> String {
     format!("{:x}", now())
 }
 
-fn unauthorized(reason: &str) -> Response {
+pub fn unauthorized(reason: &str) -> Response {
     let body = json!({
         "_tag": "EnvironmentAuthInvalidError",
         "code": "auth_invalid",
@@ -274,7 +307,7 @@ fn unauthorized(reason: &str) -> Response {
     (StatusCode::UNAUTHORIZED, Json(body)).into_response()
 }
 
-fn invalid_request(reason: &str) -> Response {
+pub fn invalid_request(reason: &str) -> Response {
     let body = json!({
         "_tag": "EnvironmentRequestInvalidError",
         "code": "invalid_request",
@@ -334,20 +367,30 @@ async fn socket(
     let Some(device) = device else {
         return unauthorized("invalid_credential");
     };
+    accept(hub, upgrade, move |hub| hub.connect(&device))
+}
+
+/// Opens the socket, and lets it in with `connect` once it's open.
+pub fn accept(
+    hub: Arc<Hub>,
+    upgrade: WebSocketUpgrade,
+    connect: impl FnOnce(&Hub) -> Option<(u64, Receiver<String>)> + Send + 'static,
+) -> Response {
     if !hub.is_ready() {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     upgrade
         .max_message_size(LARGEST_MESSAGE)
         .max_frame_size(LARGEST_MESSAGE)
-        .on_upgrade(move |socket| serve(hub, device, socket))
+        .on_upgrade(async move |socket| {
+            if let Some((id, outgoing)) = connect(&hub) {
+                serve(&hub, id, outgoing, socket).await;
+            }
+        })
 }
 
 /// Passes messages between a socket and the page until either is gone.
-async fn serve(hub: Arc<Hub>, device: Device, mut socket: WebSocket) {
-    let Some((id, mut outgoing)) = hub.connect(&device) else {
-        return;
-    };
+async fn serve(hub: &Hub, id: u64, mut outgoing: Receiver<String>, mut socket: WebSocket) {
     loop {
         tokio::select! {
             message = outgoing.recv() => {
