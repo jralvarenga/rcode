@@ -101,7 +101,6 @@ export function SidebarNav({ isFolded }: Props) {
                 <TooltipTrigger
                   render={
                     <SidebarMenuButton
-                      aria-label={route.title}
                       className="group/nav-item relative gap-0 rounded-lg text-sidebar-foreground/85 transition-colors duration-100 hover:bg-sidebar-accent/60 active:bg-sidebar-accent/60 motion-reduce:transition-none data-open:hover:bg-sidebar-accent/60 data-active:bg-transparent data-active:hover:bg-transparent"
                       isActive={index === current}
                       render={

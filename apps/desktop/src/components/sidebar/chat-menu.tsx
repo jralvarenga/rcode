@@ -28,7 +28,7 @@ import type { ListedChat } from "@/models/chat"
 
 interface Props {
   chat: ListedChat
-  /** The chats under it in its list. */
+  /** The chats shown under it in its list. */
   below: readonly ListedChat[]
   onRename: () => void
   /** Opens it in a new tab, without leaving the current one. */

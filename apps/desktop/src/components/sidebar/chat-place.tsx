@@ -16,6 +16,11 @@ interface Props {
   chat: ListedChat
 }
 
+interface PlaceProps extends Props {
+  /** Lets the row's link be described by it. */
+  id: string
+}
+
 /** The icon of the project a chat is in, or a message without one. */
 export function ChatGlyph({ chat: { folder } }: Props) {
   const projects = useProjectStore((state) => state.projects)
@@ -32,12 +37,15 @@ export function ChatGlyph({ chat: { folder } }: Props) {
 }
 
 /** A chat's second line: its project, then its pull request and agent. */
-export function ChatPlace({ chat }: Props) {
+export function ChatPlace({ chat, id }: PlaceProps) {
   const { folder, worktree, isPinned } = chat
   const projects = useProjectStore((state) => state.projects)
   const agent = useChatAgent(chat)
   return (
-    <div className="flex h-5 items-center gap-1.5 text-xs text-sidebar-foreground/65">
+    <div
+      className="flex h-5 items-center gap-1.5 text-xs text-sidebar-foreground/65"
+      id={id}
+    >
       <ChatGlyph chat={chat} />
       {isPinned && (
         <Pin

@@ -52,7 +52,10 @@ export function AppSidebar() {
     ? searchChats([...open, ...settled], query, saved)
     : open
 
-  const working = open.filter(({ activity }) => activity === "running")
+  // Counted in the active ones, or leaving the archive looks like a start.
+  const working = flattenChats(lists.active).filter(
+    ({ activity }) => activity === "running"
+  )
   const { isFolded, scrollHandlers } = useNavFold(
     isListed ? working.length : undefined
   )

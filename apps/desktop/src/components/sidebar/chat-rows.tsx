@@ -24,9 +24,8 @@ interface Props {
 }
 
 /**
- * The first chats of a list, and a button that shows more of them. It must be
- * inside the collapsible panel: closing that unmounts it, which is what brings
- * the list back to its first chats.
+ * The first chats of a list, and a button that shows more of them. Inside a
+ * collapsible panel, closing it brings the list back to its first chats.
  */
 export function ChatRows({ chats, limit, isCompact, empty }: Props) {
   const [shown, setShown] = useState(limit)
@@ -39,7 +38,7 @@ export function ChatRows({ chats, limit, isCompact, empty }: Props) {
       {chats.slice(0, shown).map((chat, index) => (
         <ChatRow
           key={chat.id}
-          below={chats.slice(index + 1)}
+          below={chats.slice(index + 1, shown)}
           chat={chat}
           isCompact={isCompact}
         />

@@ -6,7 +6,7 @@ import { HoverCard, HoverCardTrigger } from "@repo/ui/components/hover-card"
 import { SidebarMenuButton } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
 import { Link, useMatchRoute } from "@tanstack/react-router"
-import { useState } from "react"
+import { useId, useState } from "react"
 
 import { DeleteChatDialog } from "@/components/chat/delete-chat-dialog"
 import { ChatCard } from "@/components/sidebar/chat-card"
@@ -24,7 +24,7 @@ import type { ListedChat } from "@/models/chat"
 
 interface Props {
   chat: ListedChat
-  /** The chats under it in its list. */
+  /** The chats shown under it in its list. */
   below: readonly ListedChat[]
   /** Leaves out where it works, for one that is done. */
   isCompact?: boolean
@@ -41,6 +41,7 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
   const isActive = Boolean(useMatchRoute()(link))
   const { archive, settle, remove } = useChatActions()
   const { linkClick, keep, openInBackground } = useTabActions()
+  const detailsId = useId()
   const [isMenuOpen, setMenuOpen] = useState(false)
   const [isCardOpen, setCardOpen] = useState(false)
   const [isRenaming, setRenaming] = useState(false)
@@ -49,7 +50,13 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
   if (isRenaming) {
     return (
       <SidebarRow>
-        <div className="pb-0.5">
+        {/* As tall as the row it replaces, so the list stays still. */}
+        <div
+          className={cn(
+            "flex items-center pb-0.5",
+            isCompact ? "h-8.5" : "h-13.5"
+          )}
+        >
           <ChatRename
             className="h-8"
             onDone={(next) => {
@@ -66,10 +73,7 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
   return (
     <SidebarRow>
       <ContextMenu onOpenChange={setMenuOpen} open={isMenuOpen}>
-        <ContextMenuTrigger
-          className="group/chat-row relative block pb-0.5"
-          data-menu-open={isMenuOpen || undefined}
-        >
+        <ContextMenuTrigger className="group/chat-row relative block pb-0.5">
           <HoverCard
             closeDelay={0}
             delay={500}
@@ -84,6 +88,7 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
               )}
               render={
                 <SidebarMenuButton
+                  aria-describedby={`${detailsId}-moment ${detailsId}-place`}
                   aria-label={title}
                   isActive={isActive}
                   render={
@@ -128,6 +133,7 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
                     "transition-[opacity,translate] duration-200 ease-panel group-hover/chat-row:-translate-x-1 group-hover/chat-row:opacity-0 group-has-focus-visible/chat-row:-translate-x-1 group-has-focus-visible/chat-row:opacity-0 motion-reduce:transition-none",
                     isMenuOpen && "-translate-x-1 opacity-0"
                   )}
+                  id={`${detailsId}-moment`}
                 >
                   <ChatMoment chat={chat} isActive={isActive} />
                 </span>
@@ -147,7 +153,7 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
                 </span>
               </span>
             </div>
-            {!isCompact && <ChatPlace chat={chat} />}
+            {!isCompact && <ChatPlace chat={chat} id={`${detailsId}-place`} />}
           </div>
         </ContextMenuTrigger>
         <ChatMenu
