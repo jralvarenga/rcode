@@ -33,7 +33,7 @@ export function ConnectSignIn({ url, code }: Props) {
   return (
     <div className="flex flex-col">
       <div className="flex min-h-16 items-center gap-4 py-3">
-        <T3Mark isWaiting />
+        <T3Mark />
         <div className="min-w-0 flex-1" role="status">
           <p className="text-sm leading-6 font-medium">
             {code ? "Enter this code in T3 Code" : "Continue in your browser"}
