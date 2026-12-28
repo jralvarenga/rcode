@@ -22,6 +22,8 @@ use std::{
 };
 
 const FILE: &str = "settings.json";
+/// The branch of a repository that has none yet.
+const FIRST_BRANCH: &str = "main";
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// Far more than rcode writes, so a bigger file is something else.
 const MAX_BYTES: usize = 1024 * 1024;
@@ -153,7 +155,8 @@ impl Repository {
         self.prepare()?;
         let blob = self.output(&["hash-object", "-w", "--stdin"], Some(content))?;
         let tree = match commit {
-            Some(commit) => self.output(&["ls-tree", commit], None)?,
+            // As it is, since the name of a file can end in a space.
+            Some(commit) => self.local(&["ls-tree", commit], None)?,
             None => String::new(),
         };
         // The files that stay were never downloaded.
@@ -178,8 +181,12 @@ impl Repository {
         Err(failure(&pushed, Action::Push))
     }
 
-    /// Makes the folder, or starts over when it's of another repository.
+    /// Makes the folder, or starts over when it's of another repository or a
+    /// download was cut off, which leaves it locked.
     fn prepare(&self) -> Result<(), String> {
+        if self.folder.join("shallow.lock").exists() {
+            remove(&self.folder)?;
+        }
         if self.folder.is_dir() {
             let current = self.git(&["config", "--get", "remote.origin.url"], None)?;
             if current.success() && current.text().trim() == self.url {
@@ -196,7 +203,8 @@ impl Repository {
 
     /// Asks the server for its default branch, without downloading anything.
     fn latest(&self) -> Result<Revision, String> {
-        let result = self.git(&["ls-remote", "--symref", "origin", "HEAD"], None)?;
+        let first = format!("refs/heads/{FIRST_BRANCH}");
+        let result = self.git(&["ls-remote", "--symref", "origin", "HEAD", &first], None)?;
         if !result.success() {
             return Err(failure(&result, Action::Read));
         }
@@ -212,9 +220,14 @@ impl Repository {
             .find(|value| !value.starts_with("ref: "));
         match (branch, commit) {
             (Some(branch), commit) => Ok(Revision { branch, commit }),
+            // Empty, or its default branch doesn't exist: a server can go on
+            // naming another one after rcode started this one.
             (None, None) => Ok(Revision {
-                branch: "main".into(),
-                commit: None,
+                branch: FIRST_BRANCH.into(),
+                commit: text.lines().find_map(|line| {
+                    let (commit, name) = line.split_once('\t')?;
+                    (name == first).then(|| commit.to_owned())
+                }),
             }),
             (None, Some(_)) => Err("The repository has no default branch.".into()),
         }
@@ -240,7 +253,7 @@ impl Repository {
         if result.success() {
             Ok(())
         } else {
-            Err(failure(&result, Action::Read))
+            Err(self.start_over(&result))
         }
     }
 
@@ -253,7 +266,7 @@ impl Repository {
         let blob = file_blob(&entry)?;
         let result = self.git(&["cat-file", "blob", blob], None)?;
         if !result.success() {
-            return Err(failure(&result, Action::Read));
+            return Err(self.start_over(&result));
         }
         if result.stdout.len() > MAX_BYTES {
             return Err(format!("{FILE} is too big to be rcode's settings."));
@@ -265,13 +278,25 @@ impl Repository {
 
     /// Runs git and returns what it printed, for commands that only touch the
     /// folder and shouldn't fail.
-    fn output(&self, args: &[&str], input: Option<&str>) -> Result<String, String> {
+    fn local(&self, args: &[&str], input: Option<&str>) -> Result<String, String> {
         let result = self.git(args, input)?;
         if result.success() {
-            Ok(result.text().trim_end().to_owned())
+            Ok(result.text())
         } else {
-            Err(failure(&result, Action::Read))
+            Err(self.start_over(&result))
         }
+    }
+
+    /// The same, for the ones that print a single value.
+    fn output(&self, args: &[&str], input: Option<&str>) -> Result<String, String> {
+        Ok(self.local(args, input)?.trim_end().to_owned())
+    }
+
+    /// Deletes the folder after something in it failed, and says why. It's
+    /// only a copy, and a damaged one would fail every time.
+    fn start_over(&self, result: &Capture) -> String {
+        let _ = remove(&self.folder);
+        failure(result, Action::Read)
     }
 
     fn git(&self, args: &[&str], input: Option<&str>) -> Result<Capture, String> {
@@ -281,6 +306,9 @@ impl Repository {
         command
             .args(gh_credentials(&self.env))
             .args(["-c", "core.hooksPath=/dev/null"])
+            .args(["-c", "credential.interactive=false"])
+            // Names that aren't plain text go back exactly as they came.
+            .args(["-c", "core.quotePath=true"])
             .args(args)
             .current_dir(&self.folder)
             .env("GIT_DIR", &self.folder)
@@ -288,6 +316,7 @@ impl Repository {
             .env("GIT_ALLOW_PROTOCOL", self.protocols)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_ASKPASS", "")
+            .env("GCM_INTERACTIVE", "never")
             .env("SSH_ASKPASS_REQUIRE", "never");
         for name in ["GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"] {
             command.env_remove(name);
@@ -548,12 +577,50 @@ mod tests {
         assert!(computer.write("{}\n", &empty.revision).unwrap());
         let branch = &empty.revision.branch;
         assert_eq!(server.git(&["show", &format!("{branch}:{FILE}")]), "{}");
+
+        // The server still says its default is one that doesn't exist.
+        for name in ["a", "b"] {
+            let file = server.computer(name).read().unwrap();
+            assert_eq!(file.content.as_deref(), Some("{}\n"), "{name}");
+            assert!(computer.write("{}\n", &file.revision).unwrap());
+        }
+    }
+
+    #[test]
+    fn a_download_that_was_cut_off_starts_over() {
+        let server = Server::new();
+        server.commit(&[(FILE, "1")]);
+        let computer = server.computer("a");
+        computer.read().unwrap();
+        fs::write(computer.folder.join("shallow.lock"), "").unwrap();
+        let other = server.computer("b");
+        let read = other.read().unwrap();
+        assert!(other.write("2", &read.revision).unwrap());
+        assert_eq!(computer.read().unwrap().content.as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn a_damaged_copy_is_downloaded_again() {
+        let server = Server::new();
+        server.commit(&[(FILE, "1")]);
+        let computer = server.computer("a");
+        computer.read().unwrap();
+        remove(&computer.folder.join("objects")).unwrap();
+        // The first try finds out, unless git gets by without it.
+        let _ = computer.read();
+        assert_eq!(computer.read().unwrap().content.as_deref(), Some("1"));
     }
 
     #[test]
     fn the_other_files_stay_as_they_were() {
         let server = Server::new();
-        server.commit(&[("README.md", "Hi"), ("zsh/ñ.txt", "x"), (FILE, "{\"a\":1}")]);
+        server.commit(&[
+            ("README.md", "Hi"),
+            ("zsh/ñ.txt", "x"),
+            ("ñ", "x"),
+            ("z ", "x"),
+            (FILE, "{\"a\":1}"),
+        ]);
         let before = server.git(&["ls-tree", "-r", "trunk"]);
         let computer = server.computer("a");
         let file = computer.read().unwrap();
@@ -571,7 +638,7 @@ mod tests {
         };
         let after = server.git(&["ls-tree", "-r", "trunk"]);
         assert_eq!(others(&after), others(&before));
-        assert_eq!(others(&after).len(), 2);
+        assert_eq!(others(&after).len(), 4);
     }
 
     #[test]

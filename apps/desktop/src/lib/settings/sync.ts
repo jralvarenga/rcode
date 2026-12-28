@@ -66,6 +66,8 @@ let running: Promise<void> | undefined
 let next: Promise<void> | undefined
 let lastSync = 0
 let timer: ReturnType<typeof setTimeout> | undefined
+/** The last time someone chose where to sync, which calls off the others. */
+let choice = 0
 
 function read(url: string): Promise<SettingsFile> {
   return callDesktop("read_synced_settings", { url }, settingsFileSchema)
@@ -114,7 +116,10 @@ async function run(): Promise<void> {
   lastSync = Date.now()
   try {
     await syncOnce(repository)
-    if (isCurrent(repository)) useSettingsSync.setState({ error: null })
+    if (!isCurrent(repository)) return
+    useSettingsSync.setState({ error: null })
+    // A change undone during the push looked like none until now.
+    syncChanges()
   } catch (error) {
     if (!isCurrent(repository)) return
     useSettingsSync.setState({ error: errorMessage(error) })
@@ -147,40 +152,66 @@ function syncQuietly(): void {
   syncSettings().catch(() => undefined)
 }
 
-/**
- * Connects a repository. Its settings replace this computer's, and it gets the
- * ones it doesn't have. Nothing changes when it can't be read.
- */
-export async function connectSettings(url: string): Promise<void> {
-  readSettingsFile((await read(url)).content)
+/** Syncs in a moment when something here isn't what the repository has. */
+function syncChanges(): void {
+  const { repository, known } = useSettingsSync.getState()
+  if (!repository) return
+  const isSame = Object.entries(readLocalSettings()).every(([key, value]) =>
+    isSameSetting(known[key as keyof SyncedSettings], value)
+  )
+  clearTimeout(timer)
+  if (!isSame) timer = setTimeout(syncQuietly, SETTLE_MS)
+}
+
+/** Starts over with a repository, and waits for the first sync. */
+async function follow(url: string): Promise<void> {
   useSettingsSync.setState({
     repository: url,
     lastRepository: url,
     known: {},
     error: null,
   })
-  await syncSettings()
+  // It's connected either way, and Settings says when it couldn't sync.
+  await syncSettings().catch(() => undefined)
+}
+
+/**
+ * Connects a repository. Its settings replace this computer's, and it gets the
+ * ones it doesn't have. Nothing changes when it can't be read, or when someone
+ * chooses something else before it's read.
+ */
+export async function connectSettings(url: string): Promise<void> {
+  choice += 1
+  const mine = choice
+  try {
+    readSettingsFile((await read(url)).content)
+  } catch (error) {
+    if (mine !== choice) return
+    throw error
+  }
+  if (mine === choice) await follow(url)
 }
 
 /** Creates a private repository with this computer's settings. */
 export async function createSettings(name: string): Promise<void> {
+  choice += 1
+  const mine = choice
   const url = await callDesktop(
     "create_settings_repository",
     { name },
     z.string()
   )
-  // It exists now, so it stays connected even if the first push fails.
-  useSettingsSync.setState({
-    repository: url,
-    lastRepository: url,
-    known: {},
-    error: null,
-  })
-  await syncSettings()
+  if (mine === choice) await follow(url)
+  // It exists all the same, so Connect offers it.
+  else useSettingsSync.setState({ lastRepository: url })
 }
 
-/** Stops syncing. The settings stay here and in the repository. */
+/**
+ * Stops syncing, and calls off a repository that is being connected. The
+ * settings stay here and in the repository.
+ */
 export function disconnectSettings(): void {
+  choice += 1
   clearTimeout(timer)
   useSettingsSync.setState({ repository: null, known: {}, error: null })
   callDesktop("forget_settings_repository", {}, z.unknown()).catch(
@@ -199,16 +230,7 @@ export function startSettingsSync(): void {
 }
 
 function followSettings(): void {
-  onLocalSettings(() => {
-    const { repository, known } = useSettingsSync.getState()
-    if (!repository) return
-    const local = readLocalSettings()
-    const isSame = Object.entries(local).every(([key, value]) =>
-      isSameSetting(known[key as keyof SyncedSettings], value)
-    )
-    clearTimeout(timer)
-    if (!isSame) timer = setTimeout(syncQuietly, SETTLE_MS)
-  })
+  onLocalSettings(syncChanges)
   window.addEventListener("focus", () => {
     if (Date.now() - lastSync > FOCUS_MS) syncQuietly()
   })
