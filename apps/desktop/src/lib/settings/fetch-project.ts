@@ -44,17 +44,42 @@ export async function cloneRemotes(
     clones.set(remoteKey({ url: remote.url }), root)
   }
   const folders: string[] = []
-  for (const { url, path } of remotes) {
+  for (const remote of remotes) {
+    const { url, path } = remote
     const key = remoteKey({ url })
-    const name = parseRepository(url)?.name ?? describeRepository(url).name
-    const root =
-      clones.get(key) ?? (await cloneRepository({ ...options, url, name }))
+    const root = clones.get(key) ?? (await cloneOne(url, options))
     clones.set(key, root)
     const folder = path ? `${root}/${path}` : root
-    await readRemote(folder)
+    const found = await readRemote(folder)
+    // A link in the repository could lead anywhere on this computer.
+    if (!found || remoteKey(found) !== remoteKey(remote)) {
+      throw new Error(
+        `${describeRepository(url).name} has no folder “${path ?? ""}” of its own.`
+      )
+    }
     folders.push(folder)
   }
   return folders
+}
+
+/**
+ * Clones a repository, or returns the clone there is already, like the one of
+ * a try that stopped halfway. Another folder with its name isn't touched.
+ */
+async function cloneOne(url: string, options: CloneOptions): Promise<string> {
+  const { name: path } = describeRepository(url)
+  const name = parseRepository(url)?.name ?? path
+  const names = [name, path.replaceAll("/", "-")]
+  for (const name of names) {
+    const folder = `${options.parent}/${name}`
+    // It fails when there is no folder.
+    const found = await readRemote(folder).catch(() => undefined)
+    if (found === undefined) return cloneRepository({ ...options, url, name })
+    if (found && remoteKey(found) === remoteKey({ url })) return folder
+  }
+  throw new Error(
+    `${options.parent} already has folders named ${names.join(" and ")}.`
+  )
 }
 
 /** Keeps the folders that are of these remotes, and refuses any other. */

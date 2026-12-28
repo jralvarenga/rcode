@@ -47,6 +47,8 @@ export const projectSchema = z.object({
         runsInWorktrees: z.boolean().optional(),
         /** Came with the synced settings, and doesn't run until it's allowed. */
         isPending: z.boolean().optional(),
+        /** The ids it had before it was synced, which workflows can still use. */
+        formerIds: z.array(z.string()).optional(),
       })
     )
     .optional(),

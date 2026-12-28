@@ -17,6 +17,8 @@ const entry: SyncedProject = {
 }
 
 let cloned: string[] = []
+/** The folders on this computer, with their remote. */
+let disk: Record<string, { url: string; path: string | null } | null> = {}
 const scope = globalThis as {
   isTauri?: boolean
   __TAURI_INTERNALS__?: unknown
@@ -32,6 +34,7 @@ const before = useProjectStore.getState()
 
 beforeEach(() => {
   cloned = []
+  disk = {}
   scope.isTauri = true
   if (!hadWindow) scope.window = scope
   scope.__TAURI_INTERNALS__ = {
@@ -39,13 +42,21 @@ beforeEach(() => {
     unregisterCallback() {},
     invoke: async (command: string, args: Record<string, unknown>) => {
       if (command === "clone_repository") {
-        cloned.push(String(args.url))
-        return "/w/web"
+        const folder = `${args.parent}/${args.name}`
+        const url = String(args.url)
+        cloned.push(url)
+        disk = {
+          [folder]: { url, path: null },
+          [`${folder}/site`]: { url, path: "site" },
+          [`${folder}/docs`]: { url, path: "docs" },
+          ...disk,
+        }
+        return folder
       }
       if (command === "folder_remote") {
         const folder = String(args.folder)
-        if (!folder.startsWith("/w/web")) return null
-        return { url, path: folder.slice("/w/web/".length) || null }
+        if (!(folder in disk)) throw new Error("It isn’t there.")
+        return disk[folder]
       }
       return null
     },
@@ -71,12 +82,15 @@ test("two folders of one repository clone it once", async () => {
 test("a repository that is here for another folder isn't cloned", async () => {
   const [, docs] = entry.repositories
   if (!docs) throw new Error("No docs")
+  disk = { "/w/web/site": { url, path: "site" } }
+  disk["/w/web/docs"] = { url, path: "docs" }
   const folders = await cloneRemotes([docs], ["/w/web/site"], options)
   expect(folders).toEqual(["/w/web/docs"])
   expect(cloned).toEqual([])
 })
 
 test("only a clone of the project can take its place", async () => {
+  disk = { "/w/web/site": { url, path: "site" }, "/w/other": null }
   await checkFolders(["/w/web/site"], entry.repositories)
   await expect(checkFolders(["/w/other"], entry.repositories)).rejects.toThrow(
     "“other” isn’t a clone of"
@@ -102,4 +116,24 @@ test("a folder of another project isn't taken from it", async () => {
   await expect(addFetched(entry, undefined, ["/w/web/site"])).rejects.toThrow(
     "already belongs to the project “Other”"
   )
+})
+
+test("a second try uses what the first one cloned", async () => {
+  disk = { "/w/web": { url, path: null } }
+  expect(await cloneRemotes([{ url }], [], options)).toEqual(["/w/web"])
+  expect(cloned).toEqual([])
+})
+
+test("two repositories with one name get a folder each", async () => {
+  const other = "https://github.com/hubot/web.git"
+  const folders = await cloneRemotes([{ url }, { url: other }], [], options)
+  expect(folders).toEqual(["/w/web", "/w/hubot-web"])
+  expect(cloned).toEqual([url, other])
+})
+
+test("a folder that leads out of the repository is refused", async () => {
+  disk = { "/w/web/site": null }
+  await expect(
+    cloneRemotes([{ url, path: "site" }], [], options)
+  ).rejects.toThrow("no folder “site” of its own")
 })

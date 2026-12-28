@@ -331,6 +331,9 @@ fn read_workspace_script(
         /// It came with the synced settings, and nobody allowed it here yet.
         #[serde(default, rename = "isPending")]
         is_pending: bool,
+        /// The ids it had before it was synced, which workflows can still use.
+        #[serde(default, rename = "formerIds")]
+        former_ids: Vec<String>,
     }
 
     let data = db
@@ -349,8 +352,12 @@ fn read_workspace_script(
         }
         let script = project
             .scripts
-            .into_iter()
+            .iter()
             .find(|script| script.id == script_id)
+            .or_else(|| {
+                let had = |script: &&Script| script.former_ids.iter().any(|id| id == script_id);
+                project.scripts.iter().find(had)
+            })
             .ok_or("This script isn't saved in the project.")?;
         if script.is_pending {
             return Err(
@@ -358,7 +365,7 @@ fn read_workspace_script(
                     .into(),
             );
         }
-        Ok(script.command)
+        Ok(script.command.clone())
     })())
 }
 
@@ -985,7 +992,7 @@ mod tests {
             &db,
             &SavedProject {
                 id: "project".into(),
-                data: r#"{"folders":["/work/app","/work/docs"],"scripts":[{"id":"build","command":"bun run build"},{"id":"new","command":"bun run new","isPending":true}]}"#.into(),
+                data: r#"{"folders":["/work/app","/work/docs"],"scripts":[{"id":"build","command":"bun run build","formerIds":["old"]},{"id":"new","command":"bun run new","isPending":true}]}"#.into(),
             },
         )
         .unwrap();
@@ -994,6 +1001,10 @@ mod tests {
             |project, folder, script| read_workspace_script(&db, project, folder, script).unwrap();
         assert_eq!(
             lookup("project", "/work/docs", "build").unwrap(),
+            "bun run build"
+        );
+        assert_eq!(
+            lookup("project", "/work/app", "old").unwrap(),
             "bun run build"
         );
         assert_eq!(

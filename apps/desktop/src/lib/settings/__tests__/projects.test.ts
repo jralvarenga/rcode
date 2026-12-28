@@ -189,3 +189,126 @@ test("a second project of the same repository is another project", () => {
   expect(merged.file).toEqual(file)
   expect(merged.linked).toEqual(linked)
 })
+
+test("projects that only share a repository are different ones", () => {
+  const shared = { url: "https://github.com/octocat/shared.git" }
+  const shop = entry({ id: "x", repositories: [api, shared] })
+  const blog = project({ folders: ["/w/web", "/w/shared"] })
+  const merged = merge({
+    projects: [blog],
+    remotes: { ...remotes, "/w/shared": shared },
+    file: [shop],
+  })
+  expect(merged.changes).toEqual([])
+  expect(merged.file).toEqual([shop, entry({ repositories: [web, shared] })])
+})
+
+test("the same repositories come before some of them", () => {
+  const small = entry({ id: "x", name: "Small" })
+  const big = entry({ id: "y", name: "Big", repositories: [web, api] })
+  const folders = ["/w/web", "/w/api"]
+  const merged = merge({ projects: [project({ folders })], file: [small, big] })
+  expect(merged.changes).toEqual([project({ folders, name: "Big" })])
+  expect(merged.linked.x).toBeUndefined()
+})
+
+test("the same id comes before the same repositories", () => {
+  const file = [entry({ id: "z", name: "Other" }), entry()]
+  const merged = merge({ projects: [project()], file })
+  expect(merged.changes).toEqual([])
+  expect(Object.keys(merged.linked)).toEqual(["p"])
+})
+
+test("a link that never reached the repository holds no project back", () => {
+  const theirs = entry({ id: "a" })
+  const merged = merge({ projects: [project()], linked, file: [theirs] })
+  expect(merged.file).toEqual([theirs])
+  expect(merged.linked.a?.projectId).toBe("p")
+})
+
+test("an entry that can't be read is waited for, not taken as gone", () => {
+  const newer = { ...entry(), icon: { kind: "hologram" } }
+  const merged = merge({
+    projects: [project()],
+    known: [entry()],
+    linked,
+    file: [newer],
+  })
+  expect(merged.changes).toEqual([])
+  expect(merged.file).toEqual([newer])
+  expect(merged.linked).toEqual(linked)
+  expect(merged.waiting).toEqual([entry()])
+  // Nor added a second time by a computer that never knew it.
+  expect(merge({ projects: [project()], file: [newer] }).file).toEqual([newer])
+  expect(merge({ file: [newer], removed: ["p"] }).file).toEqual([])
+})
+
+test("a short address written by hand is a repository", () => {
+  const short = entry({ repositories: [{ url: "octocat/web" }] })
+  const merged = merge({ projects: [project()], file: [short] })
+  expect(merged.linked.p?.projectId).toBe("p")
+  expect(merged.file).toHaveLength(1)
+})
+
+test("a script that takes another id is still found by its old one", () => {
+  const own = { ...script, id: "mine" }
+  const [shared] =
+    merge({
+      projects: [project({ scripts: [own] })],
+      file: [entry({ scripts: [script] })],
+    }).changes[0]?.scripts ?? []
+  expect(shared).toEqual({ ...script, formerIds: ["mine"] })
+})
+
+test("a project taken out elsewhere doesn't become another one", () => {
+  const other = entry({ id: "o", name: "Other", repositories: [web, api] })
+  const merged = merge({
+    projects: [project()],
+    known: [entry(), other],
+    linked,
+    file: [other],
+  })
+  expect(merged.changes).toEqual([project({ isSynced: false })])
+  expect(merged.file).toEqual([other])
+})
+
+test("a copied entry with the same id is left alone", () => {
+  const copy = entry({ name: "Copy", repositories: [api] })
+  const second = project({ id: "q", name: "Api", folders: ["/w/api"] })
+  const merged = merge({
+    projects: [project(), second],
+    known: [entry()],
+    linked,
+    file: [entry(), copy],
+  })
+  expect(merged.changes).toEqual([])
+  expect(merged.file.slice(0, 2)).toEqual([entry(), copy])
+  expect(merged.linked.p?.projectId).toBe("p")
+})
+
+test("a project added again takes what its entry has", () => {
+  const theirs = entry({ repositories: [web, api], scripts: [script] })
+  const again = project({ id: "again", name: "web" })
+  const merged = merge({
+    projects: [again],
+    known: [theirs],
+    linked,
+    file: [theirs],
+  })
+  expect(merged.file).toEqual([theirs])
+  expect(merged.changes[0]).toMatchObject({ id: "again", name: "Web" })
+})
+
+test("the last folder stays when its repository was taken out elsewhere", () => {
+  const theirs = entry({ repositories: [api] })
+  const first = mergeSynced({}, theirs)
+  expect(first.file).toEqual([theirs])
+  const next = merge({
+    projects: [project()],
+    known: [theirs],
+    linked: first.linked,
+    file: first.file,
+  })
+  expect(next.file).toEqual([theirs])
+  expect(next.changes).toEqual([])
+})

@@ -227,3 +227,46 @@ test("a change of a project isn't lost when the push fails", async () => {
   expect(file().projects).toEqual([{ ...synced, name: "Shop" }])
   expect(projects()).toMatchObject([{ name: "Shop" }])
 })
+
+test("a first push that lost the race makes no second project", async () => {
+  useProjectStore.setState({ projects: [web] })
+  during = (command) => {
+    if (command !== "write_synced_settings") return
+    during = undefined
+    server.content = JSON.stringify({ projects: [{ ...synced, id: "a" }] })
+    server.commit += 1
+  }
+  await connectSettings(url)
+  expect(file().projects).toEqual([{ ...synced, id: "a" }])
+})
+
+test("nothing syncs while the window shows another computer", async () => {
+  useProjectStore.setState({ projects: [web] })
+  await connectSettings(url)
+  const { useHost } = await import("@/lib/host/host")
+  const { removeSyncedProject } = await import("@/lib/settings/sync")
+  useHost.setState({ computer: { id: "x", name: "Studio" } })
+  useProjectStore.setState({ projects: [{ ...web, name: "Theirs" }] })
+  removeSyncedProject("p")
+  await syncSettings()
+  useHost.setState({ computer: undefined })
+  expect(file().projects).toEqual([synced])
+  expect(useSettingsSync.getState().removedProjects).toEqual([])
+})
+
+test("a folder only this computer has goes out after a failed push", async () => {
+  useProjectStore.setState({
+    projects: [{ ...web, folders: ["/w/web", "/w/api"] }],
+  })
+  server.content = JSON.stringify({ projects: [synced] })
+  during = (command) => {
+    if (command === "write_synced_settings") throw new Error("Offline")
+  }
+  await connectSettings(url)
+  during = undefined
+  await syncSettings()
+  const api = { url: "https://github.com/octocat/api.git" }
+  expect(file().projects).toEqual([
+    { ...synced, repositories: [...synced.repositories, api] },
+  ])
+})

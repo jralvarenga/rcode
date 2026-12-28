@@ -4,6 +4,7 @@ import { useRef, useState } from "react"
 import { usePreferences } from "@/lib/chat/preferences"
 import { folderName, insideFolder, pickFolder } from "@/lib/chat/workspaces"
 import { showError } from "@/lib/errors"
+import { applyEdit } from "@/lib/projects/edit"
 import {
   cancelClone,
   cloneRepository,
@@ -133,24 +134,27 @@ export function useProjectForm(
         source === "clone" && !picked && first
           ? toImage(await findIcons(first).catch(() => []))
           : undefined
-      const saved: Project = {
-        id: project?.isSaved ? project.id : crypto.randomUUID(),
+      const filled = {
         name: finalName,
         icon: cloned ?? icon,
         folders: ready,
+        isSynced: isSynced ? undefined : false,
+      }
+      const current = useProjectStore
+        .getState()
+        .projects.find(({ id }) => id === project?.id)
+      const edited =
+        project && current ? applyEdit(project, filled, current) : filled
+      const saved: Project = {
+        id: project?.isSaved ? project.id : crypto.randomUUID(),
+        ...edited,
         // It stays only while its folder does.
-        description: ready.some((folder) =>
+        description: edited.folders.some((folder) =>
           insideFolder(project?.description ?? "", folder)
         )
           ? project?.description
           : undefined,
-        // As they are now, since a sync can change them meanwhile.
-        scripts:
-          useProjectStore
-            .getState()
-            .projects.find(({ id }) => id === project?.id)?.scripts ??
-          project?.scripts,
-        isSynced: isSynced ? undefined : false,
+        scripts: current?.scripts ?? project?.scripts,
         createdAt: project?.isSaved ? project.createdAt : Date.now(),
       }
       await saveProject(saved)

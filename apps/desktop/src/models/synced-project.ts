@@ -5,7 +5,13 @@ import { projectIconSchema } from "@/models/project"
 
 /** Where one of a project's folders comes from, on any computer. */
 export const projectRemoteSchema = z.object({
-  url: z.string().refine((url) => parseRepository(url) !== undefined),
+  // As git takes it, since someone can write `owner/name` by hand.
+  url: z.string().transform((text, context) => {
+    const url = parseRepository(text)?.url
+    if (url) return url
+    context.addIssue({ code: "custom", message: "It isn’t a repository." })
+    return z.NEVER
+  }),
   /** The folder's place in the repository, when it isn't all of it. */
   path: z
     .string()

@@ -18,7 +18,7 @@ import {
   mergeSettings,
   readSettingsFile,
 } from "@/lib/settings/merge"
-import { mergeProjects } from "@/lib/settings/projects"
+import { mergeProjects, readLinks } from "@/lib/settings/projects"
 import { readRemotes } from "@/lib/settings/remotes"
 import type { Project } from "@/models/project"
 import {
@@ -124,7 +124,10 @@ async function syncOnce(url: string): Promise<void> {
       ...(projects && {
         knownProjects: projects.known,
         // What was taken out of one here still has to be pushed.
-        linkedProjects: { ...projects.linked, ...linkedProjects },
+        linkedProjects: {
+          ...readLinks(projects.known, projects.linked),
+          ...linkedProjects,
+        },
       }),
     })
     applyLocalSettings(merged.settings)
@@ -185,7 +188,7 @@ async function syncProjects(value: unknown): Promise<ProjectSync | undefined> {
     return {
       file: isSame ? undefined : merged.file,
       known: merged.known,
-      next: parseProjects(merged.file),
+      next: [...parseProjects(merged.file), ...merged.waiting],
       linked: merged.linked,
       removed,
     }
@@ -226,6 +229,7 @@ function keepProjects({ next, linked, removed }: ProjectSync): void {
 
 /** Takes a project out of the synced settings. Computers that have it keep it. */
 export function removeSyncedProject(id: string): void {
+  if (isElsewhere()) return
   useSettingsSync.setState(({ knownProjects, removedProjects }) => ({
     knownProjects: knownProjects.filter((entry) => entry.id !== id),
     removedProjects: [...removedProjects, id],
@@ -236,7 +240,8 @@ export function removeSyncedProject(id: string): void {
 async function run(): Promise<void> {
   clearTimeout(timer)
   const { repository } = useSettingsSync.getState()
-  if (!repository) return
+  // Another computer's projects and settings aren't this one's to sync.
+  if (!repository || isElsewhere()) return
   lastSync = Date.now()
   try {
     await syncOnce(repository)

@@ -35,6 +35,11 @@ type Merged = {
   /** The entries it should have, with the ones rcode can't read. */
   file: unknown[]
   linked: LinkedProjects
+  /**
+   * What the repository had last time of projects whose entry can't be read
+   * now, like one a newer rcode wrote. They wait until it can.
+   */
+  waiting: SyncedProject[]
 }
 
 /** Which folder a remote is, whatever the way each computer reaches it. */
@@ -43,33 +48,66 @@ export function remoteKey({ url, path }: ProjectRemote): string {
   return `${hostname}/${name}`.toLowerCase() + (path ? `:${path}` : "")
 }
 
-/** Finds the project of this computer that an entry is. */
-export function findLinked(
-  entry: SyncedProject,
+/**
+ * Finds the project of this computer that each entry is. The surest signs go
+ * first for all of them, so a guess never takes another entry's project: the
+ * last sync, the same id, the same repositories, and then a project that only
+ * lacks some of them, when it can't be any other.
+ */
+export function matchProjects(
+  entries: readonly SyncedProject[],
   projects: readonly Project[],
   remotes: Remotes,
   linked: LinkedProjects
-): Project | undefined {
-  const id = linked[entry.id]?.projectId
-  const keys = new Set(entry.repositories.map(remoteKey))
-  // Another entry's already, even when it has the same repository.
-  const taken = new Set(
-    Object.entries(linked)
-      .filter(([other]) => other !== entry.id)
-      .map(([, { projectId }]) => projectId)
-  )
-  return (
-    projects.find((project) => project.id === id) ??
-    projects.find((project) => project.id === entry.id) ??
-    projects.find(
-      ({ id, folders }) =>
-        !taken.has(id) &&
-        folders.some((folder) => {
-          const remote = remotes[folder]
-          return remote ? keys.has(remoteKey(remote)) : false
-        })
+): Map<string, Project> {
+  const matches = new Map<string, Project>()
+  const free = new Set(projects)
+  const left = new Set(entries)
+  function match(entry: SyncedProject, project: Project | undefined): void {
+    if (!project) return
+    matches.set(entry.id, project)
+    free.delete(project)
+    left.delete(entry)
+  }
+  const find = (id: string | undefined) =>
+    [...free].find((project) => project.id === id)
+
+  for (const entry of entries) match(entry, find(linked[entry.id]?.projectId))
+  for (const entry of [...left]) match(entry, find(entry.id))
+
+  const keys = new Map<SyncedProject | Project, Set<string>>()
+  for (const entry of left) {
+    keys.set(entry, new Set(entry.repositories.map(remoteKey)))
+  }
+  for (const project of free) {
+    const own = remotesOf(project.folders, remotes)
+    if (own.length) keys.set(project, new Set(own.map(remoteKey)))
+  }
+  const isPart = (entry: SyncedProject, project: Project) => {
+    const [a, b] = [keys.get(entry), keys.get(project)]
+    return Boolean(a && b && (isInside(a, b) || isInside(b, a)))
+  }
+  for (const entry of [...left]) {
+    const size = keys.get(entry)?.size
+    match(
+      entry,
+      [...free].find(
+        (project) => isPart(entry, project) && keys.get(project)?.size === size
+      )
     )
-  )
+  }
+  const sure = [...left].flatMap((entry) => {
+    const [project, ...others] = [...free].filter((project) =>
+      isPart(entry, project)
+    )
+    if (!project || others.length) return []
+    const isOnly = [...left].every(
+      (other) => other === entry || !isPart(other, project)
+    )
+    return isOnly ? [{ entry, project }] : []
+  })
+  for (const { entry, project } of sure) match(entry, project)
+  return matches
 }
 
 /**
@@ -81,26 +119,60 @@ export function findLinked(
 export function mergeProjects(input: Input): Merged {
   const { projects, remotes, known, linked, removed } = input
   const last = new Map(known.map((entry) => [entry.id, entry]))
-  const free = new Set(projects)
+  const parsed = input.file.map((raw) => syncedProjectSchema.safeParse(raw))
+  const unreadable = new Set(
+    parsed.flatMap(({ success }, index) => {
+      const id = success ? undefined : readId(input.file[index])
+      return id === undefined ? [] : [id]
+    })
+  )
+  const waiting = known.filter(
+    ({ id }) => unreadable.has(id) && linked[id] !== undefined
+  )
+  const heldIds = new Set([
+    ...unreadable,
+    ...[...unreadable].map((id) => linked[id]?.projectId),
+  ])
+  const free = new Set(projects.filter(({ id }) => !heldIds.has(id)))
+  // The first of each id, since a copied entry can keep the id of the other.
+  const entries = new Map<string, SyncedProject>()
+  for (const { data } of parsed) {
+    if (data && !entries.has(data.id)) entries.set(data.id, data)
+  }
+  // Someone took their entry out, so they aren't any other's.
+  const gone = new Set(
+    Object.entries(linked).flatMap(([id, { projectId }]) =>
+      last.has(id) && !entries.has(id) ? [projectId] : []
+    )
+  )
+  const matches = matchProjects(
+    [...entries.values()].filter(({ id }) => !removed.includes(id)),
+    [...free].filter(({ id }) => !gone.has(id)),
+    remotes,
+    linked
+  )
   const changes: Project[] = []
-  const nextKnown: SyncedProject[] = []
+  const nextKnown: SyncedProject[] = [...waiting]
   const file: unknown[] = []
-  const nextLinked: LinkedProjects = {}
+  const nextLinked: LinkedProjects = Object.fromEntries(
+    Object.entries(linked).filter(([id]) => unreadable.has(id))
+  )
   const ids = new Set<string>()
 
-  for (const raw of input.file) {
-    const parsed = syncedProjectSchema.safeParse(raw)
-    if (!parsed.success || ids.has(parsed.data.id)) {
-      file.push(raw)
+  for (const [index, raw] of input.file.entries()) {
+    const theirs = parsed[index]?.data
+    if (!theirs || ids.has(theirs.id)) {
+      if (!removed.includes(readId(raw) ?? "")) file.push(raw)
       continue
     }
-    const theirs = parsed.data
     ids.add(theirs.id)
     if (removed.includes(theirs.id)) continue
 
-    const mine = findLinked(theirs, [...free], remotes, linked)
+    const mine = matches.get(theirs.id)
     if (mine) free.delete(mine)
-    const link = linked[theirs.id]
+    // One of a project that was removed says nothing about the one here now.
+    const link =
+      linked[theirs.id]?.projectId === mine?.id ? linked[theirs.id] : undefined
     if (mine?.isSynced === false) {
       // Turned off here. One that never synced here is only the others'.
       if (link) continue
@@ -157,7 +229,16 @@ export function mergeProjects(input: Input): Merged {
     nextLinked[entry.data.id] = linkOf(mine, remotes)
   }
 
-  return { changes, known: nextKnown, file, linked: nextLinked }
+  return { changes, known: nextKnown, file, linked: nextLinked, waiting }
+}
+
+function isInside(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return [...a].every((key) => b.has(key))
+}
+
+function readId(raw: unknown): string | undefined {
+  const isObject = typeof raw === "object" && raw !== null && "id" in raw
+  return isObject && typeof raw.id === "string" ? raw.id : undefined
 }
 
 interface ProjectInput {
@@ -175,6 +256,10 @@ function mergeProject({ mine, theirs, last, before, remotes }: ProjectInput): {
   entry: SyncedProject | undefined
 } {
   const own = remotesOf(mine.folders, remotes)
+  // Another computer took these out, and they stay here as the only folder.
+  const leftKeys = new Set(
+    mine.folders.flatMap((folder) => (last && before[folder]) ?? [])
+  )
   const ownKeys = new Set(own.map(remoteKey))
   const theirKeys = new Set(theirs.repositories.map(remoteKey))
   const lastKeys = new Set(last?.repositories.map(remoteKey))
@@ -189,7 +274,7 @@ function mergeProject({ mine, theirs, last, before, remotes }: ProjectInput): {
     ...theirs.repositories.filter((remote) => !takenOut.has(remoteKey(remote))),
     ...own.filter((remote) => {
       const key = remoteKey(remote)
-      return !theirKeys.has(key) && !lastKeys.has(key)
+      return !theirKeys.has(key) && !lastKeys.has(key) && !leftKeys.has(key)
     }),
   ]
   const kept = mine.folders.filter((folder) => {
@@ -249,8 +334,19 @@ function mergeScripts(
       !own.isPending &&
       own.command === next.command &&
       (own.runsInWorktrees || !next.runsInWorktrees)
-    if (own && isSameSetting(toSyncedScript(own), next)) scripts.push(own)
-    else scripts.push(isAllowed ? next : { ...next, isPending: true })
+    if (own && isSameSetting(toSyncedScript(own), next)) {
+      scripts.push(own)
+      continue
+    }
+    const formerIds = [
+      ...(own?.formerIds ?? []),
+      ...(own && own.id !== next.id ? [own.id] : []),
+    ]
+    scripts.push({
+      ...next,
+      ...(formerIds.length > 0 && { formerIds }),
+      ...(!isAllowed && { isPending: true }),
+    })
   }
   for (const script of mine) {
     if (used.has(script.id)) continue
@@ -282,6 +378,27 @@ function toSyncedScript({
   runsInWorktrees,
 }: Script): SyncedScript {
   return { id, name, command, ...(runsInWorktrees && { runsInWorktrees }) }
+}
+
+/**
+ * The links to keep before the repository has the projects of this computer:
+ * only with what it had already, so the rest still counts as added here.
+ */
+export function readLinks(
+  known: readonly SyncedProject[],
+  linked: LinkedProjects
+): LinkedProjects {
+  const links: LinkedProjects = {}
+  for (const { id, repositories } of known) {
+    const link = linked[id]
+    if (!link) continue
+    const keys = new Set(repositories.map(remoteKey))
+    const folders = Object.entries(link.folders).filter(([, key]) =>
+      keys.has(key)
+    )
+    links[id] = { ...link, folders: Object.fromEntries(folders) }
+  }
+  return links
 }
 
 function linkOf(

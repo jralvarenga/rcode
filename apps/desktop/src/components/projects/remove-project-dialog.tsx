@@ -12,6 +12,7 @@ import { Checkbox } from "@repo/ui/components/checkbox"
 import { useId, useState } from "react"
 
 import { useChatActions } from "@/hooks/chat/use-chat-actions"
+import { useIsSyncing } from "@/hooks/settings/use-synced-projects"
 import { changeDraft } from "@/lib/chat/drafts"
 import { listActive } from "@/lib/chat/list"
 import { isRunning, useChatStore } from "@/lib/chat/store"
@@ -30,11 +31,13 @@ interface Props {
 export function RemoveProjectDialog({ project, isOpen }: Props) {
   const id = useId()
   const { archive } = useChatActions()
-  const entryId = useSettingsSync(({ linkedProjects }) =>
+  const isSyncing = useIsSyncing()
+  const linkedId = useSettingsSync(({ linkedProjects }) =>
     Object.keys(linkedProjects).find(
       (key) => linkedProjects[key]?.projectId === project.id
     )
   )
+  const entryId = isSyncing ? linkedId : undefined
   const [isEverywhere, setEverywhere] = useState(true)
   // As they are when it opens, archived view or not.
   const [{ chats, drafts, isWorking }] = useState(() => {

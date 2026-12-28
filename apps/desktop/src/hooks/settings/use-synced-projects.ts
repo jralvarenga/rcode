@@ -3,7 +3,7 @@ import { useMemo } from "react"
 
 import { isElsewhere } from "@/lib/host/host"
 import { useProjectStore } from "@/lib/projects/store"
-import { findLinked, type Remotes, remoteKey } from "@/lib/settings/projects"
+import { matchProjects, type Remotes, remoteKey } from "@/lib/settings/projects"
 import { readRemotes } from "@/lib/settings/remotes"
 import { useSettingsSync } from "@/lib/settings/sync"
 import type { Project } from "@/models/project"
@@ -29,6 +29,14 @@ export function useRemotes(folders: readonly string[]): Remotes | undefined {
   return isSyncing ? data : undefined
 }
 
+/** Whether the remotes are of these folders, not of the ones shown before. */
+function isRead(
+  folders: readonly string[],
+  remotes: Remotes | undefined
+): remotes is Remotes {
+  return remotes !== undefined && folders.every((folder) => folder in remotes)
+}
+
 /** The synced projects that aren't on this computer. */
 export function useMissingProjects(): SyncedProject[] {
   const { projects, isLoaded } = useProjectStore()
@@ -39,13 +47,11 @@ export function useMissingProjects(): SyncedProject[] {
     [projects]
   )
   const remotes = useRemotes(folders)
-  return useMemo(
-    () =>
-      isLoaded && remotes
-        ? known.filter((entry) => !findLinked(entry, projects, remotes, linked))
-        : [],
-    [isLoaded, remotes, known, projects, linked]
-  )
+  return useMemo(() => {
+    if (!isLoaded || !isRead(folders, remotes)) return []
+    const here = matchProjects(known, projects, remotes, linked)
+    return known.filter(({ id }) => !here.has(id))
+  }, [isLoaded, folders, remotes, known, projects, linked])
 }
 
 type ProjectSyncState = {
@@ -61,7 +67,7 @@ export function useProjectSync(project: Project): ProjectSyncState {
   const known = useSettingsSync((state) => state.knownProjects)
   const linked = useSettingsSync((state) => state.linkedProjects)
   const remotes = useRemotes(project.folders)
-  if (!remotes || project.isSynced === false) {
+  if (!isRead(project.folders, remotes) || project.isSynced === false) {
     return { entry: undefined, missing: [], unavailable: new Set() }
   }
   const entry = known.find(({ id }) => linked[id]?.projectId === project.id)
