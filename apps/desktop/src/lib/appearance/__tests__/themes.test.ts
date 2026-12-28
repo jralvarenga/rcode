@@ -7,6 +7,7 @@ import {
   DEFAULT_THEME_ID,
   deriveTokens,
   exportTheme,
+  formatRatio,
   importTheme,
   THEME_TOKENS,
 } from "@/lib/appearance/themes"
@@ -84,6 +85,13 @@ describe("contrastIssues", () => {
     expect(issues.map((issue) => issue.label)).toContain("Text")
     expect(issues.map((issue) => issue.label)).toContain("Text on the accent")
     for (const issue of issues) expect(issue.ratio).toBeLessThan(issue.needed)
+  })
+})
+
+describe("formatRatio", () => {
+  test("never shows a ratio that falls short as the one it misses", () => {
+    expect(formatRatio(4.46)).toBe("4.4:1")
+    expect(formatRatio(4.5)).toBe("4.5:1")
   })
 })
 

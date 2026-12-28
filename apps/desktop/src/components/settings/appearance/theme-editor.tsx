@@ -18,6 +18,7 @@ import { deleteTheme, putTheme } from "@/lib/appearance/store"
 import {
   type ColorTheme,
   contrastIssues,
+  formatRatio,
   type Mode,
   type Palette,
 } from "@/lib/appearance/themes"
@@ -107,7 +108,8 @@ export function ThemeEditor({ theme }: Props) {
                       />
                       <span>
                         {issue.label} is hard to read, at{" "}
-                        {issue.ratio.toFixed(1)}:1. Aim for {issue.needed}:1.
+                        {formatRatio(issue.ratio)}. Aim for{" "}
+                        {formatRatio(issue.needed)}.
                       </span>
                     </li>
                   ))}

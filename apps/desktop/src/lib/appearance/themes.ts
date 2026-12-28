@@ -234,6 +234,14 @@ export type ContrastIssue = {
 export const TEXT_CONTRAST = 4.5
 
 /**
+ * A contrast ratio as the editor shows it. It rounds down, so one that falls
+ * just short never reads as the ratio it misses.
+ */
+export function formatRatio(ratio: number): string {
+  return `${(Math.floor(ratio * 10) / 10).toFixed(1)}:1`
+}
+
+/**
  * Where text is hard to read against what's behind it in a mode: the text,
  * the quieter text the theme makes from it, and text on the accent.
  */
