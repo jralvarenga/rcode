@@ -5,11 +5,11 @@
 //! API, and isn't read.
 use super::link::{BitbucketLink, Link, is_name};
 use super::{
-    Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED, LISTED_CLOSED,
-    Merging, Method, Person, PullRequestChoices, PullRequestDetail, PullRequestInbox,
-    PullRequestSummary, Reviewer, StackedOn, Supports, Thread, ThreadComment, Verdict, bounded,
-    collect_found, cut_diff, first_list_only, is_commit, is_same_text, optional, pick, read_all,
-    same_commit, signed_in, text, wanted_number,
+    COMMENTS_GO_APART, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED,
+    LISTED_CLOSED, LineComments, Merging, Method, Person, PullRequestChoices, PullRequestDetail,
+    PullRequestInbox, PullRequestSummary, Reviewer, StackedOn, Supports, Thread, ThreadComment,
+    Verdict, bounded, collect_found, cut_diff, first_list_only, is_commit, is_same_text, optional,
+    pick, read_all, reply_text, same_commit, signed_in, text, wanted_number,
 };
 use crate::accounts::HostId;
 use serde_json::{Value, json};
@@ -32,6 +32,8 @@ const SUPPORTS: Supports = Supports {
     request_changes: true,
     comment: true,
     cubic: false,
+    line_comments: LineComments::Apart,
+    line_ranges: false,
 };
 
 const HOSTNAME: &str = "bitbucket.org";
@@ -654,6 +656,8 @@ fn read_comments(comments: &Value, participants: &Value) -> (Vec<Event>, Vec<Thr
                 resolved: root_comment["resolution"].is_object(),
                 // Bitbucket doesn't say a comment is on a replaced line.
                 outdated: false,
+                can_reply: true,
+                can_resolve: true,
                 comment_count: 0,
                 comments: Vec::new(),
             });
@@ -951,7 +955,31 @@ fn writes(path: &str, change: &Change, pr: &Value, checks: &Value) -> Result<Vec
         Change::Reviewer { login, .. } if !is_uuid(login) => {
             return Err("That isn't a Bitbucket account.".into());
         }
-        Change::Review { commit, .. } | Change::Merge { commit, .. } if !is_commit(commit) => {
+        Change::Reply { thread, body } => {
+            return Ok(vec![Request::send(
+                "POST",
+                format!("{path}/comments"),
+                Some(json!({
+                    "content": { "raw": reply_text(body)? },
+                    "parent": { "id": comment_id(thread)? },
+                })),
+            )]);
+        }
+        Change::Resolve { thread, on } => {
+            return Ok(vec![Request::send(
+                if *on { "POST" } else { "DELETE" },
+                format!("{path}/comments/{}/resolve", comment_id(thread)?),
+                None,
+            )]);
+        }
+        Change::Review { comments, .. } if !comments.is_empty() => {
+            return Err(COMMENTS_GO_APART.into());
+        }
+        Change::Review { commit, .. }
+        | Change::Merge { commit, .. }
+        | Change::LineComment { commit, .. }
+            if !is_commit(commit) =>
+        {
             return Err("That isn't a commit.".into());
         }
         Change::Review {
@@ -1009,10 +1037,29 @@ fn writes(path: &str, change: &Change, pr: &Value, checks: &Value) -> Result<Vec
             update(json!({ "draft": on }))
         }
         Change::Close { .. } => Ok(vec![Request::send("POST", format!("{path}/decline"), None)]),
+        Change::LineComment { comment, commit } => {
+            check_head(pr, commit)?;
+            let body = comment.checked()?;
+            // It takes one line, so a comment goes on the last of them.
+            let at = comment.end;
+            let (side, path_there) = if at.is_removed() {
+                ("from", comment.old_path.as_deref().unwrap_or(&comment.path))
+            } else {
+                ("to", comment.path.as_str())
+            };
+            let mut inline = json!({ "path": path_there });
+            inline[side] = json!(at.line());
+            Ok(vec![Request::send(
+                "POST",
+                format!("{path}/comments"),
+                Some(json!({ "content": { "raw": body }, "inline": inline })),
+            )])
+        }
         Change::Review {
             verdict,
             body,
             commit,
+            ..
         } => {
             // Bitbucket approves whatever the head is, so it has to be the one
             // the person saw.
@@ -1051,10 +1098,21 @@ fn writes(path: &str, change: &Change, pr: &Value, checks: &Value) -> Result<Vec
                 Some(json!({ "merge_strategy": strategy(*method) })),
             )])
         }
-        Change::Label { .. } | Change::Assignee { .. } | Change::AskCubic => {
-            unreachable!("refused above")
+        Change::Label { .. }
+        | Change::Assignee { .. }
+        | Change::AskCubic
+        | Change::Reply { .. }
+        | Change::Resolve { .. } => {
+            unreachable!("answered above")
         }
     }
+}
+
+/// The number of a conversation's first comment, which stands for all of it.
+fn comment_id(thread: &str) -> Result<u64, String> {
+    thread
+        .parse()
+        .map_err(|_| "That isn't a conversation.".into())
 }
 
 fn reviewer_ids(pr: &Value) -> Vec<Value> {
@@ -1742,5 +1800,38 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" | ")
         );
+    }
+
+    #[test]
+    fn comments_on_lines_and_answers() {
+        let pr = value(PR);
+        let edit = |change: Value| calls(change, &pr, &Value::Null);
+        let comment = |end: Value| {
+            edit(json!({
+                "kind": "lineComment", "commit": HEAD,
+                "comment": { "path": "a.rs", "oldPath": "b.rs", "body": " Why? ", "end": end },
+            }))
+            .unwrap()
+        };
+        assert_eq!(
+            comment(json!({ "kind": "added", "old": 4, "new": 5 }))[0],
+            (
+                "POST".into(),
+                "/repositories/ws/app/pullrequests/3/comments".into(),
+                r#"{"content":{"raw":"Why?"},"inline":{"path":"a.rs","to":5}}"#.into()
+            )
+        );
+        assert_eq!(
+            comment(json!({ "kind": "removed", "old": 4, "new": 5 }))[0].2,
+            r#"{"content":{"raw":"Why?"},"inline":{"from":4,"path":"b.rs"}}"#
+        );
+        assert_eq!(
+            edit(json!({ "kind": "reply", "thread": "12", "body": "Ok" })).unwrap()[0].2,
+            r#"{"content":{"raw":"Ok"},"parent":{"id":12}}"#
+        );
+        let resolve = |on: bool| edit(json!({ "kind": "resolve", "thread": "12", "on": on }));
+        assert_eq!(resolve(true).unwrap()[0].0, "POST");
+        assert_eq!(resolve(false).unwrap()[0].0, "DELETE");
+        assert!(edit(json!({ "kind": "resolve", "thread": "12/x", "on": true })).is_err());
     }
 }

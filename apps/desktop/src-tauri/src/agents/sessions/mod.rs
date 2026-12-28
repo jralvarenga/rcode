@@ -590,6 +590,64 @@ pub async fn video_file(
     Ok(found)
 }
 
+/// A file of the chat's folders, as text.
+#[derive(Debug, Serialize)]
+pub struct TextFile {
+    /// Relative to the folder its agent works in, when it's inside.
+    path: String,
+    text: String,
+}
+
+/// Reads a text file of the chat's folders, to show it beside the chat.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn text_file(
+    app: AppHandle,
+    chat_id: String,
+    folder: Option<String>,
+    other_folders: Vec<String>,
+    path: String,
+) -> Result<TextFile, String> {
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    crate::app::async_runtime::spawn_blocking(move || read_text_file(&folders, &path))
+        .await
+        .map_err(|_| "The file couldn't be read. Try again.".to_owned())?
+}
+
+fn read_text_file(folders: &[PathBuf], path: &str) -> Result<TextFile, String> {
+    use io::Read as _;
+
+    let name = Path::new(path)
+        .file_name()
+        .map_or(path.into(), std::ffi::OsStr::to_string_lossy);
+    // A pipe or a device would never end.
+    let found =
+        find(folders, path).ok_or_else(|| format!("{name} isn't in the chat's folders."))?;
+    let failed = |error: io::Error| format!("{name} couldn't be read. {error}");
+    let mut bytes = Vec::new();
+    io::Read::take(fs::File::open(&found).map_err(failed)?, MAX_TEXT_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    if bytes.len() as u64 > MAX_TEXT_FILE {
+        return Err(format!("{name} is larger than 2 MB."));
+    }
+    let text = String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.contains('\0'))
+        .ok_or_else(|| format!("{name} isn't a text file."))?;
+    let path = folders[0]
+        .canonicalize()
+        .ok()
+        .and_then(|folder| Some(found.strip_prefix(folder).ok()?.to_path_buf()))
+        .unwrap_or(found);
+    Ok(TextFile {
+        path: path.to_string_lossy().into_owned(),
+        text,
+    })
+}
+
+/// Largest file shown beside a chat.
+const MAX_TEXT_FILE: u64 = 2 * 1024 * 1024;
+
 /// Reads an HTML page or image from the chat's workspace for an inline reply.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn page_file(

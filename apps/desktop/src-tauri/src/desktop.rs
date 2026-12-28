@@ -119,6 +119,7 @@ pub fn run() {
             agents::sessions::find_file,
             agents::sessions::video_file,
             agents::sessions::page_file,
+            agents::sessions::text_file,
             mcp::mcp_servers,
             mcp::save_mcp_server,
             mcp::enable_mcp_server,

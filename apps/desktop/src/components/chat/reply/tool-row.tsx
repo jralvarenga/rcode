@@ -20,6 +20,7 @@ import { PieceIn } from "@/components/chat/piece-in"
 import { DiffView } from "@/components/chat/reply/diff-view"
 import { LineCount } from "@/components/chat/reply/line-count"
 import { ArrivalProvider, useIsNew } from "@/contexts/chat/arrival-context"
+import { useWorkspace } from "@/contexts/chat/workspace-context"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
 import {
   countLines,
@@ -54,6 +55,7 @@ export const ToolRow = memo(function ToolRow({
   isLatest,
 }: Props) {
   const { tool, startedAt, endedAt } = part
+  const workspace = useWorkspace()
   const [open, setOpen] = useState<boolean>()
   const isNew = useIsNew()
   const outputRef = useRef<HTMLPreElement>(null)
@@ -123,7 +125,16 @@ export const ToolRow = memo(function ToolRow({
           )}
           {tool.diffs.map((diff) => (
             <PieceIn key={diff.path}>
-              <DiffView diff={diff} folder={folder} />
+              <DiffView
+                comments={
+                  workspace && {
+                    chatId: workspace.chatId,
+                    place: `reply:${tool.id}`,
+                  }
+                }
+                diff={diff}
+                folder={folder}
+              />
             </PieceIn>
           ))}
           {(output || isWholeCommand) && (

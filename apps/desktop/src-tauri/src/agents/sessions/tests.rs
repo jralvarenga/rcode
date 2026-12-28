@@ -1780,6 +1780,32 @@ fn page_files_stay_in_the_chat_workspace() {
 }
 
 #[test]
+fn text_files_stay_in_the_chat_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("workspace");
+    fs::create_dir_all(folder.join("src")).unwrap();
+    fs::write(folder.join("src/a.rs"), "fn a() {}\n").unwrap();
+    fs::write(folder.join("image.png"), [0x89, 0, 1]).unwrap();
+    fs::write(folder.join("big.txt"), vec![b'a'; 2 * 1024 * 1024 + 1]).unwrap();
+    let outside = root.path().join("outside.txt");
+    fs::write(&outside, "secret").unwrap();
+
+    let folders = [folder.clone()];
+    let read = |path: &str| read_text_file(&folders, path);
+    let absolute = folder.join("src/a.rs");
+    for path in ["src/a.rs", &absolute.to_string_lossy()] {
+        let file = read(path).unwrap();
+        assert_eq!(Path::new(&file.path), Path::new("src/a.rs"));
+        assert_eq!(file.text, "fn a() {}\n");
+    }
+    assert!(read(&outside.to_string_lossy()).is_err());
+    assert!(read("../outside.txt").is_err());
+    assert!(read("image.png").unwrap_err().contains("text file"));
+    assert!(read("big.txt").unwrap_err().contains("2 MB"));
+    assert!(read("src").is_err());
+}
+
+#[test]
 fn claude_offers_the_next_message_only_when_asked() {
     let suggestion = json!({"type": "prompt_suggestion", "suggestion": "yes, ship it"});
     let done = json!({"type": "result", "subtype": "success", "is_error": false});

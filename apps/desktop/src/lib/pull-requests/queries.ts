@@ -8,15 +8,22 @@ import { callDesktop } from "@/lib/desktop"
 import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
 import { hostName } from "@/lib/pull-requests/hosts"
 import { keepInbox, readKeptInbox } from "@/lib/pull-requests/kept-inbox"
+import {
+  type PendingComment,
+  type ReviewDraft,
+  removePending,
+} from "@/lib/pull-requests/review-drafts"
 import { queryClient } from "@/lib/query-client"
 import {
   type PullRequestChange,
+  type PullRequestDetail,
   type PullRequestInbox,
   type PullRequestSummary,
   pullRequestChoicesSchema,
   pullRequestDetailSchema,
   pullRequestInboxSchema,
   pullRequestSummarySchema,
+  type SentLineComment,
 } from "@/models/pull-request"
 
 const FRESH_FOR_MS = 60_000
@@ -151,12 +158,61 @@ export async function refreshPullRequest(url: string): Promise<void> {
   })
 }
 
+/** Changes it on its host, without reading it again. */
+async function sendChange(
+  url: string,
+  change: PullRequestChange
+): Promise<void> {
+  await callDesktop("pull_request_edit", { url, change }, z.null())
+}
+
+/**
+ * Sends a review with its line comments. Where the host takes them one by one,
+ * each leaves the draft once it's there, so a second try sends none twice.
+ */
+export async function sendReview(
+  pr: PullRequestDetail,
+  { body, verdict, comments }: ReviewDraft
+): Promise<void> {
+  const { url, headSha: commit, supports } = pr
+  const together = supports.lineComments === "together"
+  const review = { kind: "review", verdict, body: body.trim(), commit } as const
+  try {
+    if (!together) {
+      for (const pending of comments) {
+        const comment = toSent(pending)
+        await sendChange(url, { kind: "lineComment", comment, commit })
+        removePending(url, [pending.id])
+      }
+    }
+    // Without anything else to say, the comments were the review.
+    if (together || verdict !== "comment" || review.body) {
+      const sent = together ? comments.map(toSent) : []
+      await sendChange(url, { ...review, comments: sent })
+    }
+  } finally {
+    void queryClient.invalidateQueries({
+      queryKey: ["pull-request-detail", url],
+    })
+  }
+}
+
+function toSent({
+  path,
+  oldPath,
+  body,
+  start,
+  end,
+}: PendingComment): SentLineComment {
+  return { path, oldPath, body, start, end }
+}
+
 /** Changes it on its host, then reads it again so the page shows what's there. */
 export async function changePullRequest(
   url: string,
   change: PullRequestChange
 ): Promise<void> {
-  await callDesktop("pull_request_edit", { url, change }, z.null())
+  await sendChange(url, change)
   const queryKey = ["pull-request-detail", url]
   if (change.kind === "body") {
     await Promise.all([

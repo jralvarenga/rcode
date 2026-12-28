@@ -1,5 +1,6 @@
 import { folderName } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
+import { summarizeLineComments } from "@/lib/line-comments/format"
 import { findProject } from "@/lib/projects/projects"
 import {
   iso,
@@ -245,7 +246,11 @@ function latestMessage(chat: Conversation): Record<string, unknown> | null {
   return {
     id: turn.prompt.id,
     role: "user",
-    text: clip(turn.prompt.text),
+    text: clip(
+      [turn.prompt.text, summarizeLineComments(turn.prompt.lineComments)]
+        .filter(Boolean)
+        .join("\n\n")
+    ),
     updatedAt: iso(turn.startedAt),
   }
 }
