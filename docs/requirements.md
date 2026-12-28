@@ -89,6 +89,15 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - If I quit explicitly (⌘Q / Ctrl+Q, or Quit from the tray) while there's running work, rcode asks me to confirm before stopping it.
 - If nothing is running, closing the window quits the app.
 
+### FR-AG-6 MCP servers
+
+- Settings lists rcode's own MCP servers and every one the agents already have, from their config files and from their CLIs.
+- Each server shows its own icon or the mark of the service it connects to. Only the server's own site is asked for it.
+- A server added in rcode reaches every agent's chats and tasks. It can be a command or an HTTP address, and it can be edited, turned off, removed, checked and signed in to with OAuth.
+- rcode never writes an agent's own config. Adding one of its servers to rcode copies it, without the values of its variables and headers, which are entered again.
+- Secrets stay on this computer, in a file only the user can read, and never return to the UI. HTTP servers are reached through rcode, so agents never get their credentials.
+- One of an agent's own servers can be left out of rcode's chats, where its CLI allows it (Claude Code and Codex).
+
 ## 5. Projects and repositories
 
 ### FR-PR-1 Projects
@@ -261,7 +270,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
 - Scheduled tasks (FR-OR-7) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
-- MCP server management in the UI.
+- MCP servers for one project only (FR-AG-6 covers every chat).
 
 ## 13. Mascot and look and feel
 
