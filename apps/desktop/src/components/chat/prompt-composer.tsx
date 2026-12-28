@@ -67,6 +67,8 @@ interface Props {
   onTextChange: (text: string, mentions?: Mention[]) => void
   onArchive?: () => void
   onNewChat?: () => void
+  /** Opens an empty side chat, from `/btw` in the picker. */
+  onSideChat?: () => void
   onModelChange: (model: ChatModel) => void
   onEffortChange: (effort: string) => void
   onAdd: (files: File[]) => void
@@ -229,6 +231,7 @@ export function PromptComposer({
   onTextChange,
   onArchive,
   onNewChat,
+  onSideChat,
   onModelChange,
   onEffortChange,
   onAdd,
@@ -270,6 +273,7 @@ export function PromptComposer({
     view: picker.view,
     query: picker.query,
     canArchive: Boolean(onArchive),
+    canSideChat: Boolean(onSideChat),
   })
   const active = picker.activeIndex(rows)
   const pieces = splitTokens(text, mentions)
@@ -284,6 +288,7 @@ export function PromptComposer({
     if (action === "model") setModelRequest((request) => request + 1)
     if (action === "archive") onArchive?.()
     if (action === "newChat") onNewChat?.()
+    if (action === "sideChat") onSideChat?.()
   }
   const endInset = endWidth + compactEndGap
   const availableCompactWidth = groupWidth - compactStartInset - endInset

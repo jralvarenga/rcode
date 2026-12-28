@@ -63,6 +63,8 @@ import {
 } from "@/lib/chat/suggestions"
 import { showError } from "@/lib/errors"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
+import { readSideQuestion } from "@/lib/side-chats/context"
+import { openSideChat } from "@/lib/side-chats/store"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access, ChatModel } from "@/models/chat"
 
@@ -192,6 +194,13 @@ export function ChatPage({ chatId }: Props) {
   }
 
   function send(isAlternate = false): void {
+    // `/btw` is rcode's own: it never reaches this chat's agent.
+    const side = chat?.turns.length ? readSideQuestion(text) : undefined
+    if (side !== undefined) {
+      openSideChat(chatId, side)
+      changeDraft(chatId, { text: "", mentions: [] })
+      return
+    }
     const written = readTokens(text, draft?.mentions)
     const input = inputRef.current
     if (
@@ -443,6 +452,9 @@ export function ChatPage({ chatId }: Props) {
                 )}
                 onArchive={chat ? () => void archive([chatId]) : undefined}
                 onNewChat={() => openNewChat(folder)}
+                onSideChat={
+                  chat?.turns.length ? () => openSideChat(chatId) : undefined
+                }
                 onAdd={addFiles}
                 onEffortChange={(effort) =>
                   changeDraft(chatId, { model, effort })

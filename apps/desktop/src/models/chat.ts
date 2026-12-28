@@ -321,4 +321,20 @@ export type Conversation = ChatSummary & {
   watches?: Watch[]
   /** When a task it waited for was deleted, which its agent isn’t told. */
   taskDeletedAt?: number
+  /** Quick questions asked beside it, which its agent never sees. */
+  sideChats?: SideChat[]
+}
+
+/**
+ * A quick question about a chat, asked beside it without reaching its agent
+ * (`/btw`). Its own agent only reads, and knows the chat up to `fromTurnId`.
+ */
+export type SideChat = {
+  id: string
+  /** Its first question. */
+  title: string
+  startedAt: number
+  /** The chat's last turn when it was first asked. */
+  fromTurnId?: string
+  turns: ChatTurn[]
 }

@@ -50,7 +50,10 @@ export async function branchOff(
 }
 
 /** Copies a turn with ids of its own, since tasks and tabs find turns by id. */
-async function copyTurn(turn: ChatTurn, chatId: string): Promise<ChatTurn> {
+export async function copyTurn(
+  turn: ChatTurn,
+  chatId: string
+): Promise<ChatTurn> {
   const id = crypto.randomUUID()
   const { prompt } = turn
   return {

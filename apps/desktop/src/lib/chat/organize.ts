@@ -9,6 +9,7 @@ import {
 import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
+import { endSideChats } from "@/lib/side-chats/store"
 import { closeScope } from "@/lib/terminal/store"
 import { cleanWorktrees } from "@/lib/worktrees/cleanup"
 import type { PullRequestLink, ReachedLimit } from "@/models/chat"
@@ -58,7 +59,10 @@ export async function findMissingBranches(): Promise<void> {
 export function archiveChats(chats: readonly string[]): void {
   // The tasks its agent handed out are part of a chat.
   const ids = withDelegates(useChatStore.getState(), chats)
-  for (const id of ids) endSession(id)
+  for (const id of ids) {
+    endSession(id)
+    endSideChats(id)
+  }
   // Out of sight, nothing should start by itself.
   changeChats(ids, {
     archivedAt: new Date(),
@@ -157,6 +161,7 @@ export function deleteChat(id: string): void {
   }
   noteDeletedTask(id)
   endSession(id)
+  endSideChats(id)
   closeScope(id)
   const { chats, drafts } = useChatStore.getState()
   const prompts = [
