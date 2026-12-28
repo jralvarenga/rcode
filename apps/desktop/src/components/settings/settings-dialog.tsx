@@ -17,6 +17,7 @@ import { SchedulesPage } from "@/components/settings/schedules/schedules-page"
 import { SectionPlaceholder } from "@/components/settings/section-placeholder"
 import { SettingsNav } from "@/components/settings/settings-nav"
 import { StoragePage } from "@/components/settings/storage/storage-page"
+import { SyncPage } from "@/components/settings/sync/sync-page"
 import { WorktreesPage } from "@/components/settings/worktrees/worktrees-page"
 import { useSettings } from "@/hooks/use-settings"
 import {
@@ -75,6 +76,8 @@ export function SettingsDialog() {
             <StoragePage />
           ) : sectionId === "remote" ? (
             <RemotePage />
+          ) : sectionId === "sync" ? (
+            <SyncPage />
           ) : (
             <SectionPlaceholder />
           )}

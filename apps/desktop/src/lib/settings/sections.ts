@@ -3,6 +3,7 @@ import {
   Brain,
   CalendarClock,
   CircleUser,
+  CloudSync,
   Cpu,
   FolderGit2,
   HardDrive,
@@ -21,6 +22,7 @@ export const settingsSectionIds = [
   "accounts",
   "appearance",
   "keyboard",
+  "sync",
   "worktrees",
   "archived",
   "storage",
@@ -84,6 +86,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         description: "Shortcuts for every main action.",
         icon: Keyboard,
         keywords: "shortcuts keys bindings",
+      },
+      {
+        id: "sync",
+        title: "Settings sync",
+        description:
+          "Keep your settings in a Git repository, the same on every computer.",
+        icon: CloudSync,
+        keywords:
+          "sync settings.json repository repo git github import export backup dotfiles computers machines",
       },
       {
         id: "worktrees",
