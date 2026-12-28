@@ -31,6 +31,8 @@ type SideChatState = {
   selected: Record<string, string | null>
   /** The side chats whose reply is being written, with all their turns. */
   live: Record<string, Conversation>
+  /** Questions written but not asked, by `draftKey`, until rcode quits. */
+  drafts: Record<string, string>
 }
 
 /**
@@ -41,7 +43,21 @@ type SideChatState = {
 export const useSideChats = create<SideChatState>()(() => ({
   selected: {},
   live: {},
+  drafts: {},
 }))
+
+/** A side chat's draft, or with no side chat, the one of the chat's next. */
+export function draftKey(chatId: string, sideId?: string): string {
+  return sideId ?? `new:${chatId}`
+}
+
+/** Keeps what is written in a side chat, so closing its panel loses nothing. */
+export function writeSideDraft(key: string, text: string): void {
+  useSideChats.setState(({ drafts }) => {
+    const { [key]: _, ...others } = drafts
+    return { drafts: text ? { ...others, [key]: text } : others }
+  })
+}
 
 /** The agents of side chats, by side chat. One answers all its questions. */
 const sessions = new Map<string, Promise<void>>()
@@ -267,6 +283,7 @@ export function stopSideChat(chatId: string, sideId: string): void {
 /** Deletes a side chat for good, stopping its agent. */
 export function deleteSideChat(chatId: string, sideId: string): void {
   setLive(sideId, undefined)
+  writeSideDraft(draftKey(chatId, sideId), "")
   closeSession(sideId)
   changeSides(chatId, (sides) => sides.filter(({ id }) => id !== sideId))
   const { selected } = useSideChats.getState()

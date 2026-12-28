@@ -27,11 +27,13 @@ import { showError } from "@/lib/errors"
 import {
   askSideChat,
   deleteSideChat,
+  draftKey,
   keepSideChat,
   selectSideChat,
   sideTurns,
   stopSideChat,
   useSideChats,
+  writeSideDraft,
 } from "@/lib/side-chats/store"
 import { workFolder } from "@/lib/worktrees/workspace"
 
@@ -56,6 +58,8 @@ export function SideChatPanel({ chatId, onClose }: Props) {
       ? undefined
       : (sides.find(({ id }) => id === selected) ?? sides.at(-1))
   const live = useSideChats(({ live }) => (side ? live[side.id] : undefined))
+  const draftId = draftKey(chatId, side?.id)
+  const draft = useSideChats(({ drafts }) => drafts[draftId] ?? "")
   const { keep, goTo } = useTabActions()
   const [isKeeping, setKeeping] = useState(false)
   const turns = side ? sideTurns(side, live) : []
@@ -192,7 +196,9 @@ export function SideChatPanel({ chatId, onClose }: Props) {
         key={side?.id ?? NEW}
         onAsk={(question) => askSideChat(chatId, side?.id ?? null, question)}
         onStop={() => side && stopSideChat(chatId, side.id)}
+        onTextChange={(text) => writeSideDraft(draftId, text)}
         placeholder={side ? "Ask a follow-up" : "Ask a side question"}
+        text={draft}
       />
     </section>
   )

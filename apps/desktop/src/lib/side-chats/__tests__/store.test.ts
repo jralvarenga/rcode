@@ -41,11 +41,13 @@ const { useChatStore } = await import("@/lib/chat/store")
 const {
   askSideChat,
   deleteSideChat,
+  draftKey,
   endSideChats,
   keepSideChat,
   openSideChat,
   stopSideChat,
   useSideChats,
+  writeSideDraft,
 } = await import("@/lib/side-chats/store")
 const { useWorkspacePanel } = await import("@/lib/chat/workspace-panel")
 
@@ -109,7 +111,7 @@ beforeEach(() => {
     requests: [],
   }
   useChatStore.setState({ chats: { [chatId]: chat } })
-  useSideChats.setState({ selected: {}, live: {} })
+  useSideChats.setState({ selected: {}, live: {}, drafts: {} })
 })
 
 test("asking leaves the chat, its agent and its queue as they were", async () => {
@@ -229,6 +231,23 @@ test("deleting one removes it and its agent", async () => {
   deleteSideChat(chatId, sideId)
   expect(getChat().sideChats).toEqual([])
   expect(closedOnly(sideId)).toBe(true)
+})
+
+test("drafts are kept by side chat, and go with the one deleted", async () => {
+  const sideId = askSideChat(chatId, null, "why?") as string
+  await settle()
+  writeSideDraft(draftKey(chatId), "a new one")
+  writeSideDraft(draftKey(chatId, sideId), "a follow-up")
+  expect(useSideChats.getState().drafts).toEqual({
+    [draftKey(chatId)]: "a new one",
+    [sideId]: "a follow-up",
+  })
+  deleteSideChat(chatId, sideId)
+  expect(useSideChats.getState().drafts).toEqual({
+    [draftKey(chatId)]: "a new one",
+  })
+  writeSideDraft(draftKey(chatId), "")
+  expect(useSideChats.getState().drafts).toEqual({})
 })
 
 test("keeping one makes a chat that starts with the chat and its answers", async () => {

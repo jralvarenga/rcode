@@ -27,9 +27,11 @@ import {
 import { morphTiming, prefersReducedMotion } from "@/lib/chat/motion"
 
 interface Props {
+  text: string
   isBusy: boolean
   isDisabled: boolean
   placeholder: string
+  onTextChange: (text: string) => void
   onAsk: (question: string) => void
   onStop: () => void
 }
@@ -46,13 +48,14 @@ const endInset = sendSize + COMPACT_END_GAP
  * Enter asks, Shift+Enter breaks the line, and Escape stops the reply.
  */
 export function SideChatComposer({
+  text,
   isBusy,
   isDisabled,
   placeholder,
+  onTextChange,
   onAsk,
   onStop,
 }: Props) {
-  const [text, setText] = useState("")
   const [groupWidth, setGroupWidth] = useState(0)
   const [font, setFont] = useState("")
   const groupRef = useRef<HTMLDivElement>(null)
@@ -123,7 +126,7 @@ export function SideChatComposer({
     event?.preventDefault()
     if (!canAsk) return
     onAsk(text)
-    setText("")
+    onTextChange("")
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -152,7 +155,7 @@ export function SideChatComposer({
           autoFocus
           className={composerField(compact)}
           disabled={isDisabled}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => onTextChange(event.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           ref={textareaRef}
