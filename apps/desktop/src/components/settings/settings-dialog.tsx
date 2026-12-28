@@ -7,8 +7,10 @@ import {
 import { useState } from "react"
 
 import { AccountsPage } from "@/components/settings/accounts/accounts-page"
+import { AppearancePage } from "@/components/settings/appearance/appearance-page"
 import { ArchivedPage } from "@/components/settings/archived/archived-page"
 import { GeneralPage } from "@/components/settings/general/general-page"
+import { KeyboardPage } from "@/components/settings/keyboard/keyboard-page"
 import { McpPage } from "@/components/settings/mcp/mcp-page"
 import { ModelsPage } from "@/components/settings/models/models-page"
 import { ProvidersPage } from "@/components/settings/providers/providers-page"
@@ -79,6 +81,10 @@ export function SettingsDialog() {
             <RemotePage />
           ) : sectionId === "sync" ? (
             <SyncPage />
+          ) : sectionId === "appearance" ? (
+            <AppearancePage />
+          ) : sectionId === "keyboard" ? (
+            <KeyboardPage />
           ) : (
             <SectionPlaceholder />
           )}

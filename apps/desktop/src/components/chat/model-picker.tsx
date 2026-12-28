@@ -15,6 +15,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { AgentIcon } from "@/components/agent-icon"
 import { ModelPickerEmpty } from "@/components/chat/model-picker-empty"
 import type { AgentModels } from "@/hooks/agents/use-agent-models"
+import { useShortcutLabels } from "@/hooks/shortcuts/use-shortcut"
 import {
   changeEffort,
   MAX_MODELS,
@@ -24,6 +25,8 @@ import {
 import { matchesModel } from "@/lib/chat/model-search"
 import { agentNames, resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
+import { pickModelIds } from "@/lib/shortcuts/registry"
+import { matchesShortcut } from "@/lib/shortcuts/store"
 import type { AgentId, ChatModel } from "@/models/chat"
 
 type Filter = "all" | "favorites" | AgentId
@@ -59,6 +62,7 @@ export function ModelPicker({
     : { model, effort }
   const effortModel = focused?.model
   const shownEffort = effortModel && resolveEffort(effortModel, focused?.effort)
+  const pickKeys = useShortcutLabels(pickModelIds)
   const previousRequest = useRef(openRequest)
   useEffect(() => {
     if (openRequest !== previousRequest.current) setOpen(true)
@@ -137,10 +141,9 @@ export function ModelPicker({
   pickRef.current = pick
   useEffect(() => {
     if (!open) return
-    /** Selects a visible model from ⌘1–⌘9 while the picker is open. */
+    /** Selects a visible model from its shortcut while the picker is open. */
     function onKeyDown(event: KeyboardEvent): void {
-      if (!event.metaKey && !event.ctrlKey) return
-      const index = Number(event.key) - 1
+      const index = pickModelIds.findIndex((id) => matchesShortcut(event, id))
       const next = visible[index]
       if (!next) return
       event.preventDefault()
@@ -347,9 +350,9 @@ export function ModelPicker({
                           )}
                         />
                       </Button>
-                      {index < 9 && (
+                      {pickKeys[index] && (
                         <Kbd className="mr-1.5 hidden sm:inline-flex">
-                          ⌘{index + 1}
+                          {pickKeys[index]}
                         </Kbd>
                       )}
                     </div>

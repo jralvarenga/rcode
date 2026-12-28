@@ -48,6 +48,7 @@ import {
   sendTiming,
 } from "@/lib/chat/motion"
 import { hasModifier } from "@/lib/platform"
+import { matchesShortcut } from "@/lib/shortcuts/store"
 import type { AgentCommand } from "@/models/agents/extras"
 import type { ChatAttachment, ChatModel, Mention } from "@/models/chat"
 
@@ -479,8 +480,8 @@ export function PromptComposer({
   }
 
   /**
-   * Sends with Enter, or with ⌘↵ (Ctrl+Enter) for the other follow-up
-   * behavior, and stops the agent with Escape. Preserves Shift+Enter line
+   * Sends with Enter, or with its shortcut (⌘↵, Ctrl+Enter by default) for
+   * the other follow-up behavior, and stops the agent with Escape. Preserves Shift+Enter line
    * breaks and IME candidate confirmation.
    */
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -503,18 +504,14 @@ export function PromptComposer({
         return
       }
     }
-    if (
-      event.key !== "Enter" ||
-      event.shiftKey ||
-      event.nativeEvent.isComposing ||
-      event.keyCode === 229
-    )
-      return
-    event.preventDefault()
-    if (hasModifier(event)) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (matchesShortcut(event, "chat.sendOtherWay")) {
+      event.preventDefault()
       if (canSend) onSend(true)
       return
     }
+    if (event.key !== "Enter" || event.shiftKey || hasModifier(event)) return
+    event.preventDefault()
     formRef.current?.requestSubmit()
   }
 

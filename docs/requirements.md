@@ -323,6 +323,8 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - A terminal-inspired, calm interface: monospace accents, a warm neutral palette, dark and light themes.
 - Keyboard-first, with a command palette (⌘K) and shortcuts for every main action.
+- Settings → Keyboard lists every shortcut by group and place, with a search. Each can get new keys, none, or its defaults again. Keys that can't work there are refused, and keys another shortcut in the same place has are offered to move. The macOS menu bar shows and uses the chosen keys. They sync with the settings (FR-UI-3).
+- Settings → Appearance has light, dark or system, and color themes: rcode's own and a few built in, each with a light and a dark side. The person can copy any into one of their own, name it, change its background, text and accent for each side, see it live, and is warned about text that is hard to read (WCAG AA). Themes can be shared as JSON. Every part of the app follows the theme: the sidebar, terminals, diffs, charts and the pages agents render. Themes sync with the settings (FR-UI-3).
 
 ### FR-UI-3 Settings sync
 

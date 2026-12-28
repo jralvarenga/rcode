@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { useThemeColors } from "@/hooks/appearance/use-theme-colors"
 import { useResolvedTheme } from "@/hooks/use-resolved-theme"
 import { readTheme, toDocument } from "@/lib/pages/document"
 import { fitHeight, readMessage } from "@/lib/pages/messages"
@@ -8,15 +9,17 @@ import type { HtmlPart } from "@/models/chat"
 export function ReplyHtml({ part }: { part: HtmlPart }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const theme = useResolvedTheme()
+  const colors = useThemeColors()
   const [height, setHeight] = useState(() => fitHeight(part.height))
   const [srcDoc] = useState(() => toDocument(part.html))
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a color theme changes the tokens it reads
   const syncTheme = useCallback(() => {
     frame.current?.contentWindow?.postMessage(
       { from: "rcode", type: "theme", css: readTheme(theme) },
       "*"
     )
-  }, [theme])
+  }, [theme, colors])
 
   useEffect(() => {
     const onMessage = ({ source, origin, data }: MessageEvent) => {

@@ -1,0 +1,116 @@
+import {
+  type Binding,
+  formatBinding,
+  type Platform,
+  parseBinding,
+} from "@/lib/shortcuts/keys"
+import {
+  type Shortcut,
+  sharePlace,
+  shortcutScopes,
+} from "@/lib/shortcuts/registry"
+
+/** Keys the system keeps for itself, whatever rcode asks. */
+const SYSTEM_KEYS: Record<Platform, readonly string[]> = {
+  mac: [
+    "meta+q",
+    "meta+h",
+    "alt+meta+h",
+    "meta+m",
+    "meta+tab",
+    "shift+meta+tab",
+    "meta+space",
+    "meta+`",
+    "ctrl+meta+q",
+    "ctrl+meta+f",
+    "alt+meta+escape",
+  ],
+  other: ["alt+f4", "alt+tab", "alt+shift+tab", "ctrl+alt+delete"],
+}
+
+/** What every text field does with these: copy, paste, undo and the rest. */
+const EDITING_KEYS: Record<Platform, readonly string[]> = {
+  mac: ["meta+c", "meta+v", "meta+x", "meta+z", "shift+meta+z", "meta+a"],
+  other: [
+    "ctrl+c",
+    "ctrl+v",
+    "ctrl+x",
+    "ctrl+z",
+    "ctrl+shift+z",
+    "ctrl+y",
+    "ctrl+a",
+  ],
+}
+
+/** Off a Mac, a terminal copies and pastes with these. */
+const TERMINAL_EDITING_KEYS = ["ctrl+shift+c", "ctrl+shift+v"]
+
+/** Keys that move around the page or close what's open, held on their own. */
+const MOVING_KEYS = new Set([
+  "tab",
+  "enter",
+  "escape",
+  "space",
+  "backspace",
+  "delete",
+  "arrowup",
+  "arrowdown",
+  "arrowleft",
+  "arrowright",
+])
+
+/**
+ * Why keys can't be a shortcut there, or `undefined` when they can: a key
+ * that types text where text is typed, the system's own, or the keys every
+ * text field copies, pastes and undoes with.
+ */
+export function refusal(
+  binding: Binding,
+  shortcut: Shortcut,
+  platform: Platform
+): string | undefined {
+  const parsed = parseBinding(binding)
+  if (!parsed) return "Those keys can’t be read."
+  const keys = formatBinding(binding, platform)
+  const isBare = !parsed.ctrl && !parsed.alt && !parsed.meta
+  if (isBare && MOVING_KEYS.has(parsed.key)) {
+    return `${keys} moves around the page, so it can’t be a shortcut.`
+  }
+  if (isBare && shortcutScopes[shortcut.scope].typesText) {
+    return `${keys} types text there. Hold ${platform === "mac" ? "⌘, ⌃ or ⌥" : "Ctrl or Alt"} with it.`
+  }
+  if (SYSTEM_KEYS[platform].includes(binding)) {
+    return `${keys} belongs to the system.`
+  }
+  if (platform === "other" && parsed.meta) {
+    return "Keys with the Windows key belong to the system."
+  }
+  const editing = [
+    ...EDITING_KEYS[platform],
+    ...(platform === "other" && shortcut.scope === "terminal"
+      ? TERMINAL_EDITING_KEYS
+      : []),
+  ]
+  if (editing.includes(binding)) {
+    return `${keys} copies, pastes or undoes, so it stays as it is.`
+  }
+  return undefined
+}
+
+/**
+ * The other shortcut that already has these keys in the same place, so the
+ * Keyboard page can offer to move them over.
+ */
+export function findConflict(
+  binding: Binding,
+  shortcut: Shortcut,
+  all: readonly Shortcut[],
+  bindings: (shortcut: Shortcut) => readonly Binding[]
+): Shortcut | undefined {
+  return all.find(
+    (other) =>
+      other.id !== shortcut.id &&
+      sharePlace(shortcut, other) &&
+      bindings(other).includes(binding)
+  )
+}

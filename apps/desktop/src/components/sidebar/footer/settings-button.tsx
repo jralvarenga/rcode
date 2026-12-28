@@ -1,3 +1,4 @@
+import { Kbd } from "@repo/ui/components/kbd"
 import {
   Tooltip,
   TooltipContent,
@@ -7,15 +8,18 @@ import { Settings } from "lucide-react"
 import { useEffect } from "react"
 
 import { FooterButton } from "@/components/sidebar/footer/footer-button"
+import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { useSettings } from "@/hooks/use-settings"
+import { matchesShortcut } from "@/lib/shortcuts/store"
 
-/** Opens Settings, also bound to ⌘,. */
+/** Opens Settings, also bound to its shortcut, ⌘, by default. */
 export function SettingsButton() {
   const { section, open } = useSettings()
+  const shortcut = useShortcutLabel("settings.open")
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.key !== ",") return
+      if (!matchesShortcut(event, "settings.open")) return
       event.preventDefault()
       // Already open: stay on the section being viewed.
       if (!section) open()
@@ -39,7 +43,10 @@ export function SettingsButton() {
       >
         <Settings />
       </TooltipTrigger>
-      <TooltipContent side="top">Settings</TooltipContent>
+      <TooltipContent side="top">
+        Settings
+        {shortcut ? <Kbd>{shortcut}</Kbd> : null}
+      </TooltipContent>
     </Tooltip>
   )
 }

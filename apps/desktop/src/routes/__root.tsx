@@ -26,6 +26,7 @@ import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
 import { useSidebarResize } from "@/hooks/use-sidebar-resize"
 import { settingsSectionIds } from "@/lib/settings/sections"
+import { matchesShortcut } from "@/lib/shortcuts/store"
 
 export const Route = createRootRoute({
   // Settings and Usage open over the current page.
@@ -47,6 +48,11 @@ function RootLayout() {
 }
 
 /** Sidebar, topbar, the current page and its dialogs. */
+/** Whether a key press toggles the sidebar: its shortcut, ⌘B by default. */
+function isSidebarKey(event: KeyboardEvent): boolean {
+  return matchesShortcut(event, "sidebar.toggle")
+}
+
 function WindowLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
@@ -64,6 +70,7 @@ function WindowLayout() {
       // While resizing, the panes follow the pointer without easing.
       className="h-svh overflow-hidden data-resizing:cursor-col-resize data-resizing:select-none data-resizing:**:cursor-col-resize! data-resizing:**:data-[slot=sidebar-container]:transition-none data-resizing:**:data-[slot=sidebar-gap]:transition-none"
       style={{ "--sidebar-width": `${width}px` } as CSSProperties}
+      isToggleKey={isSidebarKey}
     >
       <TopbarNav />
       <AppSidebar />
