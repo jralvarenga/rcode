@@ -41,7 +41,7 @@ export function GitStepButton({
       <TooltipTrigger
         render={
           <Button
-            className="min-w-0 data-disabled:opacity-50"
+            className="min-w-0 flex-auto data-disabled:opacity-50"
             disabled={isDisabled}
             focusableWhenDisabled
             onClick={onClick}
