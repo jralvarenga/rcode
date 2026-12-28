@@ -3,12 +3,14 @@
 mod branch;
 mod commit;
 mod hosts;
+mod publish;
 mod push;
 mod status;
 #[cfg(all(test, unix))]
 mod tests;
 
 use crate::cli::{environment, process};
+use crate::watches::remote::Host;
 use crate::workspaces::blocking;
 use serde::Serialize;
 use std::{
@@ -17,6 +19,7 @@ use std::{
     time::Duration,
 };
 
+pub use publish::{Published, Visibility};
 pub use status::GitStatus;
 
 /// Reads stay short. Hooks, signing and pushes can take much longer.
@@ -100,6 +103,19 @@ pub async fn create_pull_request(
             .map(|(url, existed)| Created { url, existed })
     })
     .await
+}
+
+/// Makes a repository on a host for a checkout without a remote, adds it as
+/// `origin` and pushes the branch. `repository` is `owner/name`.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn publish_repository(
+    folder: String,
+    host: Host,
+    hostname: String,
+    repository: String,
+    visibility: Visibility,
+) -> Result<Published, String> {
+    blocking(move || publish::publish(&folder, host, &hostname, &repository, visibility)).await
 }
 
 /// The repository a GitHub fork's pull request opens on, such as

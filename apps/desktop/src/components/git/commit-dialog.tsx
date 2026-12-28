@@ -14,11 +14,12 @@ import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { Spinner } from "@repo/ui/components/spinner"
 import { Textarea } from "@repo/ui/components/textarea"
+import { Sparkles } from "lucide-react"
 import { useId, useState } from "react"
 
 import { useBranches } from "@/hooks/chat/use-branches"
 import { useAgentWorking } from "@/hooks/git/use-agent-working"
-import { useCommit } from "@/hooks/git/use-git-mutations"
+import { useCommit, useSuggestMessage } from "@/hooks/git/use-git-mutations"
 import { useGitStatus } from "@/hooks/git/use-git-status"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
@@ -29,6 +30,7 @@ import {
   uniqueBranch,
 } from "@/lib/git/actions"
 import { closeGitDialog, type GitTarget } from "@/lib/git/dialogs"
+import { useGitProgress } from "@/lib/git/progress"
 import { hasModifier, isMac } from "@/lib/platform"
 import { branchName } from "@/lib/worktrees/branch-name"
 
@@ -38,9 +40,10 @@ interface Props {
 }
 
 /**
- * Commits the files the person ticks, all of them at first, with a message
- * that starts as the chat's title. On the default branch it offers a new
- * branch first, and only commits there when that's what was picked.
+ * Commits the files the person ticks, all of them at first. Without a message,
+ * the chat's model writes one, now to look at it or while it commits. On the
+ * default branch it offers a new branch first, and only commits there when
+ * that's what was picked.
  */
 export function CommitDialog({ target, open }: Props) {
   const commit = useCommit(target)
@@ -73,7 +76,9 @@ function CommitForm({ target, commit }: FormProps) {
   const status = useGitStatus(checkout, true)
   const { data: branches } = useBranches(checkout, true).branches
   const isAgentWorking = useAgentWorking(checkout)
-  const [message, setMessage] = useState(title ?? "")
+  const suggest = useSuggestMessage(target)
+  const progress = useGitProgress((state) => state[checkout])
+  const [message, setMessage] = useState("")
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set())
   const [place, setPlace] = useState<"new" | "current">("new")
   const [newName, setNewName] = useState<string>()
@@ -115,16 +120,14 @@ function CommitForm({ target, commit }: FormProps) {
   }
 
   function submit(andPush: boolean): void {
-    if (commit.isPending || !branch) return
+    if (commit.isPending || suggest.isPending || !branch) return
     const problem = !plan.commit.isEnabled
       ? plan.commit.reason
-      : !message.trim()
-        ? "Write a commit message first."
-        : chosen.length === 0
-          ? "Choose at least one file."
-          : makesBranch && !name
-            ? "Name the new branch."
-            : undefined
+      : chosen.length === 0
+        ? "Choose at least one file."
+        : makesBranch && !name
+          ? "Name the new branch."
+          : undefined
     if (problem) {
       showError(problem, "Couldn’t commit", { id: "git-commit" })
       return
@@ -141,6 +144,18 @@ function CommitForm({ target, commit }: FormProps) {
     )
   }
 
+  function write(): void {
+    if (!branch || chosen.length === 0) return
+    suggest.mutate(
+      {
+        branch: destination || branch,
+        paths: chosen.map(({ path }) => path),
+      },
+      { onSuccess: setMessage }
+    )
+  }
+
+  const isBusy = commit.isPending || suggest.isPending
   const allChosen = chosen.length === files.length
   const pushLabel =
     isOnDefault && !makesBranch
@@ -193,9 +208,21 @@ function CommitForm({ target, commit }: FormProps) {
         </RadioGroup>
       )}
       <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-medium" htmlFor={`${id}-message`}>
-          Message
-        </label>
+        <div className="flex items-center justify-between">
+          <label className="text-sm font-medium" htmlFor={`${id}-message`}>
+            Message
+          </label>
+          <Button
+            disabled={isBusy || chosen.length === 0}
+            onClick={write}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {suggest.isPending ? <Spinner /> : <Sparkles aria-hidden="true" />}
+            {suggest.isPending ? "Writing…" : "Write it for me"}
+          </Button>
+        </div>
         <Textarea
           autoFocus
           className="max-h-40 min-h-20 scroll-fade"
@@ -207,6 +234,8 @@ function CommitForm({ target, commit }: FormProps) {
               submit(false)
             }
           }}
+          placeholder="Leave it empty to have it written for you"
+          readOnly={suggest.isPending}
           value={message}
         />
       </div>
@@ -289,16 +318,16 @@ function CommitForm({ target, commit }: FormProps) {
           Cancel
         </Button>
         <Button
-          disabled={commit.isPending || !data.hasRemote}
+          disabled={isBusy || !data.hasRemote}
           onClick={() => submit(true)}
           type="button"
           variant="outline"
         >
           {pushLabel}
         </Button>
-        <Button disabled={commit.isPending} type="submit">
+        <Button disabled={isBusy} type="submit">
           {commit.isPending ? <Spinner /> : null}
-          {commit.isPending ? "Committing…" : "Commit"}
+          {commit.isPending ? (progress ?? "Committing…") : "Commit"}
           {!commit.isPending && (
             <KbdGroup className="ml-1">
               <Kbd>{isMac ? "⌘" : "Ctrl"}</Kbd>

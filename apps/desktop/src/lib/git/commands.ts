@@ -4,10 +4,18 @@ import { callDesktop } from "@/lib/desktop"
 import {
   type BranchCommit,
   branchCommitSchema,
+  type CommitContext,
   type CreatedPullRequest,
+  commitContextSchema,
   createdPullRequestSchema,
+  type GitHost,
   type GitStatus,
   gitStatusSchema,
+  type Published,
+  type PullRequestContext,
+  publishedSchema,
+  pullRequestContextSchema,
+  type Visibility,
 } from "@/models/git"
 
 /** Reads how a checkout stands, or `null` outside a git repository. */
@@ -75,4 +83,41 @@ export function fetchBranchCommits(
     { folder, base },
     z.array(branchCommitSchema)
   )
+}
+
+/** What a commit of these files would have, or `null` without changes. */
+export function fetchCommitContext(
+  folder: string,
+  paths: string[]
+): Promise<CommitContext | null> {
+  return callDesktop(
+    "checkout_commit_context",
+    { folder, paths },
+    commitContextSchema.nullable()
+  )
+}
+
+/** What a pull request into `base`, or where the branch started, would have. */
+export function fetchPullRequestContext(
+  folder: string,
+  base?: string
+): Promise<PullRequestContext> {
+  return callDesktop(
+    "checkout_pull_request_context",
+    { folder, base: base ?? null },
+    pullRequestContextSchema
+  )
+}
+
+/** Makes a repository on a host, adds it as the remote and pushes to it. */
+export function publishRepository(args: {
+  folder: string
+  host: GitHost
+  /** The instance, such as `gitlab.com`. */
+  hostname: string
+  /** `owner/name`. */
+  repository: string
+  visibility: Visibility
+}): Promise<Published> {
+  return callDesktop("publish_repository", args, publishedSchema)
 }

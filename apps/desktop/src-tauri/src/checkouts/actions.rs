@@ -621,22 +621,28 @@ pub struct PullRequestContext {
     pub patch: String,
 }
 
-/// What a pull request of this branch would have, and where it goes.
+/// What a pull request of this branch would have, and where it goes: `base`,
+/// or what the branch started from.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn checkout_pull_request_context(folder: String) -> Result<PullRequestContext, String> {
-    blocking(move || pull_request_context(&folder)).await
+pub async fn checkout_pull_request_context(
+    folder: String,
+    base: Option<String>,
+) -> Result<PullRequestContext, String> {
+    blocking(move || pull_request_context(&folder, base)).await
 }
 
-pub(super) fn pull_request_context(folder: &str) -> Result<PullRequestContext, String> {
+pub(super) fn pull_request_context(
+    folder: &str,
+    chosen: Option<String>,
+) -> Result<PullRequestContext, String> {
     let root = require_root(folder)?;
     let branch =
         current_branch(&root).ok_or("This checkout isn't on a branch. Switch to one first.")?;
     let remote = remote_of(&root, None).ok_or("This repository has no remote.")?;
     let prefix = format!("refs/remotes/{remote}/");
     // What it started from, unless that was never pushed.
-    let base = ["rcode-base", "gh-merge-base"]
-        .iter()
-        .find_map(|key| {
+    let started_from = || {
+        ["rcode-base", "gh-merge-base"].iter().find_map(|key| {
             let base = config(&root, &format!("branch.{branch}.{key}"))?;
             let name = base
                 .strip_prefix(&prefix)
@@ -645,6 +651,9 @@ pub(super) fn pull_request_context(folder: &str) -> Result<PullRequestContext, S
             (name != branch && has_reference(&root, &format!("{prefix}{name}")))
                 .then(|| name.to_owned())
         })
+    };
+    let base = chosen
+        .or_else(started_from)
         .or(default_branch(&root)?)
         .ok_or("rcode can't tell which branch the pull request goes into.")?;
     let onto = [format!("{prefix}{base}"), format!("refs/heads/{base}")]

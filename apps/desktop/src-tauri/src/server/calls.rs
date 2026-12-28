@@ -234,6 +234,7 @@ commands! {
     async result git_actions::pull_request_upstream(folder);
     async result git_actions::create_branch_here(folder, name);
     async result git_actions::branch_commits(folder, base);
+    async result git_actions::publish_repository(folder, host, hostname, repository, visibility);
     async result worktrees::list_worktrees(folder);
     async result worktrees::worktree_status(folder);
     async result worktrees::worktree_branches(folder);
@@ -255,7 +256,7 @@ commands! {
     async result checkouts::actions::checkout_commit(folder, message, paths, expected_branch);
     async result checkouts::actions::checkout_push(folder, expected_branch, action_id);
     sync plain checkouts::actions::checkout_cancel_push(action_id);
-    async result checkouts::actions::checkout_pull_request_context(folder);
+    async result checkouts::actions::checkout_pull_request_context(folder, base);
     async result checkouts::actions::checkout_open_pull_request(folder, title, body, base, head);
     async result checkouts::review::review_diffs(folder, request);
     async result checkouts::review::review_commits(folder, base);

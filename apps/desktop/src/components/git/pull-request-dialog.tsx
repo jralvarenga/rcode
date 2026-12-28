@@ -21,11 +21,15 @@ import { Switch } from "@repo/ui/components/switch"
 import { Textarea } from "@repo/ui/components/textarea"
 import { useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
+import { Sparkles } from "lucide-react"
 import { useId, useState } from "react"
 
 import { useBranches } from "@/hooks/chat/use-branches"
 import { useAgentWorking } from "@/hooks/git/use-agent-working"
-import { useCreatePullRequest } from "@/hooks/git/use-git-mutations"
+import {
+  useCreatePullRequest,
+  useSuggestPullRequest,
+} from "@/hooks/git/use-git-mutations"
 import { useGitStatus } from "@/hooks/git/use-git-status"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
@@ -50,8 +54,9 @@ interface Props {
 
 /**
  * Opens a pull request (a merge request on GitLab) for the chat's branch, its
- * text written from the branch's commits. It pushes first when the branch
- * needs it, and keeps what was written when it fails.
+ * text taken from the branch's commits, or written by the chat's model. It
+ * pushes first when the branch needs it, and keeps what was written when it
+ * fails.
  */
 export function PullRequestDialog({ target, open }: Props) {
   const { data } = useGitStatus(target.checkout, true)
@@ -119,6 +124,7 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
     staleTime: Number.POSITIVE_INFINITY,
     meta: { errorTitle: "Couldn’t read the repository" },
   })
+  const suggest = useSuggestPullRequest(target, noun)
   const isLocating = upstream.isLoading
   const suggested = commits.data
     ? pullRequestText(commits.data, chatTitle)
@@ -145,7 +151,7 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
   ].filter((name) => name !== head)
 
   function submit(): void {
-    if (create.isPending || isLocating || !branch) return
+    if (create.isPending || suggest.isPending || isLocating || !branch) return
     const problem = !plan.pullRequest.isEnabled
       ? plan.pullRequest.reason
       : !title.trim()
@@ -208,15 +214,34 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
         </div>
       )}
       <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-medium" htmlFor={`${id}-title`}>
-          Title
-        </label>
+        <div className="flex items-center justify-between">
+          <label className="text-sm font-medium" htmlFor={`${id}-title`}>
+            Title
+          </label>
+          <Button
+            disabled={create.isPending || suggest.isPending || !head}
+            onClick={() => {
+              if (!head) return
+              suggest.mutate(
+                { head, base },
+                { onSuccess: ({ title, body }) => setWritten({ title, body }) }
+              )
+            }}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {suggest.isPending ? <Spinner /> : <Sparkles aria-hidden="true" />}
+            {suggest.isPending ? "Writing…" : "Write it for me"}
+          </Button>
+        </div>
         {commits.isPending && written.title === undefined ? (
           <Skeleton className="h-9" />
         ) : (
           <Input
             autoFocus
             id={`${id}-title`}
+            readOnly={suggest.isPending}
             onChange={(event) =>
               setWritten((last) => ({ ...last, title: event.target.value }))
             }
@@ -234,6 +259,7 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
           <Textarea
             className="max-h-64 min-h-32 scroll-fade"
             id={`${id}-body`}
+            readOnly={suggest.isPending}
             onChange={(event) =>
               setWritten((last) => ({ ...last, body: event.target.value }))
             }
@@ -297,7 +323,10 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
         >
           Cancel
         </Button>
-        <Button disabled={create.isPending || isLocating} type="submit">
+        <Button
+          disabled={create.isPending || suggest.isPending || isLocating}
+          type="submit"
+        >
           {create.isPending && <Spinner />}
           {create.isPending
             ? pushesFirst
