@@ -123,6 +123,8 @@ pub fn run() {
             mcp::enable_mcp_server,
             mcp::remove_mcp_server,
             mcp::check_mcp_server,
+            mcp::mcp_server_icon,
+            mcp::mcp_site_icon,
             mcp::sign_in_mcp_server,
             mcp::cancel_mcp_sign_in,
             mcp::sign_out_mcp_server,

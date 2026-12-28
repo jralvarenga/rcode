@@ -4,6 +4,7 @@ import { cn } from "@repo/ui/lib/utils"
 import { Check, Plus } from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
+import { ServerIcon } from "@/components/settings/mcp/server-icon"
 import { useLeaveOutServer } from "@/hooks/mcp/use-mcp-servers"
 import { agentProviders } from "@/lib/agents/providers"
 import { describeServer } from "@/lib/mcp/describe"
@@ -63,6 +64,7 @@ export function AgentServerRow({ server, own, isOff, onAdd }: Props) {
 
   return (
     <li className="flex min-h-16 items-center gap-3 py-3">
+      <ServerIcon host={host} name={name} server={server.server} />
       <div className={cn("min-w-0 flex-1", isLeftOut && "opacity-70")}>
         <p className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium" title={from || undefined}>

@@ -188,11 +188,14 @@ fn pass_back(request: Request, mut response: blocking::Response) -> std::io::Res
     writer.flush()
 }
 
-/// Ends a session that was only opened to see whether a server answers.
-pub fn end_session(transport: &Transport, token: Option<&str>, response: &blocking::Response) {
-    if let Some(session) = response.headers().get(SESSION)
-        && let Some(request) = request(Method::DELETE, transport, token)
-    {
+/// The session a server opened with its answer.
+pub fn session(response: &blocking::Response) -> Option<header::HeaderValue> {
+    response.headers().get(SESSION).cloned()
+}
+
+/// Ends a session that was only opened to look at a server.
+pub fn end_session(transport: &Transport, token: Option<&str>, session: &header::HeaderValue) {
+    if let Some(request) = request(Method::DELETE, transport, token) {
         let _ = request
             .header(SESSION, session)
             .timeout(Duration::from_secs(5))

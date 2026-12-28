@@ -1,6 +1,6 @@
 #![cfg(unix)]
 use super::{config::tests::http, *};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -330,4 +330,72 @@ fn a_change_that_cant_be_saved_isnt_kept() {
     );
     let shown: Value = serde_json::to_value(setup.store.show().unwrap()).unwrap();
     assert_eq!(shown["servers"], json!([]));
+}
+
+/// A server that advertises `icon` to `Bearer hunter2`, and has a favicon.
+fn with_icon(icon: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", server.server_addr().to_ip().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let asked = Arc::clone(&seen);
+    thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let is_known = request.headers().iter().any(|one| {
+                one.field.equiv("Authorization") && one.value.as_str() == "Bearer hunter2"
+            });
+            let place = request.url().to_owned();
+            lock(&asked).push(format!("{place} {is_known}"));
+            let (status, kind, body) = match place.as_str() {
+                "/favicon.ico" => (200, "image/x-icon", "ico".to_owned()),
+                "/own.png" if is_known => (200, "image/png", "png".to_owned()),
+                "/mcp" if is_known => {
+                    let info = json!({"name": "web", "icons": [{"src": icon}]});
+                    let answer = json!({"id": 1, "result": {"serverInfo": info}});
+                    let event = format!("event: message\ndata: {answer}\n\n");
+                    (200, "text/event-stream", event)
+                }
+                _ => (401, "text/plain", String::new()),
+            };
+            let kind = Header::from_bytes("Content-Type", kind).unwrap();
+            let response = Response::from_string(body).with_status_code(status);
+            let _ = request.respond(response.with_header(kind));
+        }
+    });
+    (url, seen)
+}
+
+const FAVICON: &str = "data:image/x-icon;base64,aWNv";
+
+#[test]
+fn a_servers_own_icon_comes_before_its_favicon() {
+    for (icon, expected) in [
+        ("data:image/png;base64,AAAA", "data:image/png;base64,AAAA"),
+        ("/own.png", "data:image/png;base64,cG5n"),
+        // Another origin can be a private address.
+        ("http://127.0.0.1:9/own.png", FAVICON),
+    ] {
+        let setup = setup();
+        let (url, _seen) = with_icon(icon);
+        setup.add("web", with_header(&url, "Authorization", "Bearer hunter2"));
+        let found = icons::of_server(&setup.store, &setup.env, "web");
+        assert_eq!(found.as_deref(), Some(expected), "{icon}");
+    }
+}
+
+#[test]
+fn a_favicon_is_asked_for_without_credentials() {
+    let setup = setup();
+    let (url, seen) = with_icon("/own.png");
+    setup.add("web", with_header(&url, "Authorization", "Bearer hunter2"));
+    setup
+        .store
+        .change(|saved| {
+            saved.servers.get_mut("web").unwrap().is_enabled = false;
+            Ok(())
+        })
+        .unwrap();
+    let found = icons::of_server(&setup.store, &setup.env, "web");
+    assert_eq!(found.as_deref(), Some(FAVICON));
+    assert_eq!(icons::of_address(&url).as_deref(), Some(FAVICON));
+    assert_eq!(*lock(&seen), ["/favicon.ico false", "/favicon.ico false"]);
 }

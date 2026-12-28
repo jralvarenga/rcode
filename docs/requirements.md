@@ -92,6 +92,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 ### FR-AG-6 MCP servers
 
 - Settings lists rcode's own MCP servers and every one the agents already have, from their config files and from their CLIs.
+- Each server shows its own icon or the mark of the service it connects to. Only the server's own site is asked for it.
 - A server added in rcode reaches every agent's chats and tasks. It can be a command or an HTTP address, and it can be edited, turned off, removed, checked and signed in to with OAuth.
 - rcode never writes an agent's own config. Adding one of its servers to rcode copies it, without the values of its variables and headers, which are entered again.
 - Secrets stay on this computer, in a file only the user can read, and never return to the UI. HTTP servers are reached through rcode, so agents never get their credentials.

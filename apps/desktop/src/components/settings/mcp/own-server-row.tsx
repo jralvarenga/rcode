@@ -13,6 +13,7 @@ import { Ellipsis, LogIn, LogOut, Pencil, RotateCw, Trash2 } from "lucide-react"
 import { useState } from "react"
 
 import { RemoveServerDialog } from "@/components/settings/mcp/remove-server-dialog"
+import { ServerIcon } from "@/components/settings/mcp/server-icon"
 import {
   useEnableMcpServer,
   useMcpSignIn,
@@ -49,6 +50,7 @@ export function OwnServerRow({ own, onEdit }: Props) {
 
   return (
     <li className="flex min-h-16 items-center gap-3 py-3">
+      <ServerIcon name={name} own={own} server={server} />
       <div className={cn("min-w-0 flex-1", !isEnabled && "opacity-70")}>
         <p className="truncate font-medium">{name}</p>
         <p className="flex min-w-0 gap-1.5 text-muted-foreground">

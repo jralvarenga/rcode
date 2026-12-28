@@ -5,6 +5,7 @@
 //! CLI starts, and no CLI's own files are ever written.
 mod config;
 pub mod found;
+mod icons;
 mod oauth;
 mod relay;
 
@@ -17,7 +18,6 @@ use found::Found;
 pub use relay::relay;
 use reqwest::Method;
 use serde::Serialize;
-use serde_json::json;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -306,17 +306,12 @@ impl Store {
             Transport::Http { url, .. } => url.clone(),
         };
         let token = self.token(env, name, None);
-        let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "rcode", "version": env!("CARGO_PKG_VERSION")},
-        }});
         let response =
             relay::request(Method::POST, &transport, token.as_deref()).and_then(|request| {
                 request
                     .header("Accept", "application/json, text/event-stream")
                     .timeout(CHECK_TIMEOUT)
-                    .json(&hello)
+                    .json(&icons::hello("2025-06-18"))
                     .send()
                     .ok()
             });
@@ -325,7 +320,9 @@ impl Store {
         };
         Ok(match response.status().as_u16() {
             200..=299 => {
-                relay::end_session(&transport, token.as_deref(), &response);
+                if let Some(session) = relay::session(&response) {
+                    relay::end_session(&transport, token.as_deref(), &session);
+                }
                 Status::Connected
             }
             401 | 403 if oauth::offers_sign_in(&url) => Status::NeedsSignIn,
@@ -477,6 +474,23 @@ pub async fn check_mcp_server(app: AppHandle, name: String) -> Result<Status, St
         store.check(&environment::get(false), &name)
     })
     .await
+}
+
+/// The icon of one of rcode's servers, when it has one.
+#[tauri::command]
+pub async fn mcp_server_icon(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    run(app, move |store| {
+        Ok(icons::of_server(store, &environment::get(false), &name))
+    })
+    .await
+}
+
+/// The icon of the site at the address of an agent's own server.
+#[tauri::command]
+pub async fn mcp_site_icon(address: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || icons::of_address(&address))
+        .await
+        .map_err(|_| "The icon couldn't be read.".to_owned())
 }
 
 /// Opens a server's sign-in in the browser and waits until it's approved.
