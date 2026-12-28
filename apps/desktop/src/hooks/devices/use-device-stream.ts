@@ -5,7 +5,7 @@ import { showError } from "@/lib/errors"
 import type { DeviceInput, Platform } from "@/models/device"
 
 const RETRY_MS = 1000
-/** After this many tries without a picture, screenshots take over. */
+/** After this many tries without video, screenshots take over. */
 const MAX_TRIES = 4
 
 export type StreamStatus = "connecting" | "live" | "failed"
@@ -27,8 +27,8 @@ export function useDeviceStream(
     function open() {
       if (!canvas.current || hasFailed || document.hidden) return
       stream.current = new DeviceStream({ platform, id }, canvas.current, {
-        onFrame: () => {
-          tries = 0
+        onFrame: (isVideo) => {
+          if (isVideo) tries = 0
           setStatus("live")
         },
         onEnd: (error, isUnsupported) => {

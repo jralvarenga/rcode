@@ -7,6 +7,9 @@ use tokio_tungstenite::tungstenite::Message;
 
 /// serve-emu's own limit for one piece of text.
 const MAX_ANDROID_TEXT: usize = 300;
+/// The messages a simulator gets before it has to say it took them. The hub
+/// hangs up on one with too many waiting, and what was typed is lost.
+pub const IOS_BATCH: usize = 100;
 const SHIFT: u8 = 0xe1;
 const OPTION: u8 = 0xe2;
 
@@ -43,6 +46,53 @@ pub enum Input {
     Touch { phase: Phase, x: f64, y: f64 },
     Press { button: Button },
     Text { text: String },
+}
+
+/// How far a simulator's screen is turned. Its picture and its touches never
+/// turn with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Turn {
+    #[default]
+    Upright,
+    Left,
+    Right,
+    Over,
+}
+
+impl Turn {
+    /// Reads it from what the hub says about the screen.
+    pub fn read(screen: &Value) -> Self {
+        // Some apps turn what is already drawn turned.
+        if screen["width"].as_f64() > screen["height"].as_f64() {
+            return Self::Upright;
+        }
+        match screen["orientation"].as_str() {
+            Some("landscape_left") => Self::Left,
+            Some("landscape_right") => Self::Right,
+            Some("portrait_upside_down") => Self::Over,
+            _ => Self::Upright,
+        }
+    }
+
+    /// How to turn the picture to see it upright, clockwise.
+    pub fn degrees(self) -> i16 {
+        match self {
+            Self::Upright => 0,
+            Self::Left => 90,
+            Self::Right => -90,
+            Self::Over => 180,
+        }
+    }
+
+    /// Where a place on the screen as it's seen is on the unturned one.
+    pub fn unturned(self, x: f64, y: f64) -> (f64, f64) {
+        match self {
+            Self::Upright => (x, y),
+            Self::Left => (y, 1.0 - x),
+            Self::Right => (1.0 - y, x),
+            Self::Over => (1.0 - x, 1.0 - y),
+        }
+    }
 }
 
 fn tagged(tag: u8, body: &Value) -> Message {
@@ -249,9 +299,12 @@ pub fn android_pieces(text: &str) -> Vec<String> {
 }
 
 impl Input {
-    pub fn messages(&self, platform: Platform) -> Vec<Message> {
+    pub fn messages(&self, platform: Platform, turn: Turn) -> Vec<Message> {
         match self {
-            Self::Touch { phase, x, y } => vec![touch(platform, *phase, *x, *y)],
+            Self::Touch { phase, x, y } => {
+                let (x, y) = turn.unturned(*x, *y);
+                vec![touch(platform, *phase, x, y)]
+            }
             Self::Press { button } => press(platform, *button).unwrap_or_default(),
             Self::Text { text: typed } => text(platform, typed),
         }
@@ -308,6 +361,25 @@ mod tests {
         assert_eq!(ios_keys("hi 🙂 there").unwrap_err(), '🙂');
         let pasted = text(Platform::Ios, "🙂");
         assert_eq!((pasted.len(), pasted[0].clone().into_data()[0]), (1, 0x12));
+    }
+
+    #[test]
+    fn follows_a_turned_screen() {
+        let read = |orientation: &str, width: u32, height: u32| {
+            Turn::read(&json!({"orientation": orientation, "width": width, "height": height}))
+        };
+        // The top left as it's seen, on the upright picture.
+        for (orientation, degrees, place) in [
+            ("portrait", 0, (0.0, 0.0)),
+            ("landscape_left", 90, (0.0, 1.0)),
+            ("landscape_right", -90, (1.0, 0.0)),
+            ("portrait_upside_down", 180, (1.0, 1.0)),
+        ] {
+            let turn = read(orientation, 1206, 2622);
+            assert_eq!(turn.degrees(), degrees, "{orientation}");
+            assert_eq!(turn.unturned(0.0, 0.0), place, "{orientation}");
+        }
+        assert_eq!(read("landscape_left", 2622, 1206), Turn::Upright);
     }
 
     #[test]

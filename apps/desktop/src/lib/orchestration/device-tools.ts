@@ -15,8 +15,8 @@ import { center, describeElement, findAgain } from "@/lib/devices/elements"
 import {
   checkHold,
   holdDevice,
+  holderOf,
   releaseDevice,
-  useDeviceHolders,
 } from "@/lib/devices/holders"
 import { takePicture } from "@/lib/devices/picture"
 import { useDeviceSelection } from "@/lib/devices/selection"
@@ -48,8 +48,8 @@ const deviceId = z
 /** The device each chat's agent opened last, and what it saw there. */
 const opened = new Map<string, ListedDevice>()
 const seen = new Map<string, readonly DeviceElement[]>()
-/** The ones an agent turned on, which it may turn off again. */
-const booted = new Set<string>()
+/** The ones an agent turned on, and its chat, which may turn them off again. */
+const booted = new Map<string, string>()
 const seenKey = (chatId: string, device: ListedDevice) =>
   `${chatId} ${deviceKey(device)}`
 
@@ -82,14 +82,14 @@ function checkAllowed(): void {
 /** The device a call is about, which its chat opened and still has. */
 function openedDevice(
   wanted: string | undefined,
-  { chat, turnId }: Caller
+  { chat, askedId }: Caller
 ): ListedDevice {
   checkAllowed()
   const device = opened.get(chat.id)
   if (!device || (wanted && wanted !== device.id)) {
     throw new Error("Call device_open for this device first.")
   }
-  checkHold(deviceKey(device), chat.id, turnId)
+  checkHold(deviceKey(device), chat.id, askedId)
   return device
 }
 
@@ -117,12 +117,11 @@ function choose(
     if (device) return device
     throw new Error("There is no device with that id. See device_list.")
   }
-  const { held } = useDeviceHolders.getState()
   const fitting = devices.filter(
     (device) => !platform || device.platform === platform
   )
   const isLast = ({ id }: ListedDevice) => id === last?.id
-  const isFree = (device: ListedDevice) => !held[deviceKey(device)]
+  const isFree = (device: ListedDevice) => !holderOf(deviceKey(device))
   const device =
     fitting.find(isLast) ??
     fitting.find((one) => one.status === "running" && isFree(one)) ??
@@ -145,10 +144,9 @@ export const deviceTools: readonly AgentTool[] = [
     run: async (_input, { chat }) => {
       checkAllowed()
       const { devices, problems } = await listAll()
-      const { held } = useDeviceHolders.getState()
       return {
         devices: devices.map((device) => {
-          const holder = held[deviceKey(device)]?.chatId
+          const holder = holderOf(deviceKey(device))
           return {
             deviceId: device.id,
             platform: device.platform,
@@ -172,7 +170,7 @@ export const deviceTools: readonly AgentTool[] = [
         .optional()
         .describe("Which kind to open when you leave deviceId out."),
     }),
-    run: async (input, { chat, turnId }) => {
+    run: async (input, { chat, askedId }) => {
       checkAllowed()
       if (!(await readHub()).isInstalled) {
         throw new Error(
@@ -187,7 +185,7 @@ export const deviceTools: readonly AgentTool[] = [
         opened.get(chat.id)
       )
       const key = deviceKey(device)
-      holdDevice(key, chat.id, turnId)
+      holdDevice(key, chat.id, askedId)
       opened.set(chat.id, device)
       useDeviceSelection.getState().selectFor(chat.id, key)
       useWorkspacePanel.getState().showDevice(chat.id)
@@ -195,7 +193,7 @@ export const deviceTools: readonly AgentTool[] = [
       if (!isRunning) {
         if (device.status === "stopped") {
           await startDevice(device.platform, device.id, false)
-          booted.add(key)
+          booted.set(key, chat.id)
         }
         isRunning = await waitUntilRunning(device)
       }
@@ -312,7 +310,7 @@ export const deviceTools: readonly AgentTool[] = [
   tool({
     name: "device_type",
     description:
-      "Types text into the field that has the cursor, so tap the field first. It adds to what is there.",
+      "Types text into the field that has the cursor, so tap the field first. It adds to what is there. A simulator shows about 70 characters a second, so wait before you check a long text.",
     schema: z.object({
       deviceId,
       text: z.string().max(5000),
@@ -392,9 +390,9 @@ export const deviceTools: readonly AgentTool[] = [
       const device = openedDevice(deviceId, caller)
       const key = deviceKey(device)
       if (shutdown) {
-        if (!booted.has(key)) {
+        if (booted.get(key) !== caller.chat.id) {
           throw new Error(
-            "The person had this device running before you opened it, so leave it on."
+            "This device was running before you opened it, so leave it on."
           )
         }
         await stopDevice(device.platform, device.id)

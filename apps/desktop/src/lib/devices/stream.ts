@@ -15,8 +15,8 @@ const MAX_DECODING = 10
 const ACKNOWLEDGE_MS = 50
 
 type Events = {
-  /** A frame is on the canvas. */
-  onFrame: () => void
+  /** The screen is on the canvas, as video or as a still until it starts. */
+  onFrame: (isVideo: boolean) => void
   /** It ended on its own. `isUnsupported` when this webview can't play it. */
   onEnd: (error: Error, isUnsupported: boolean) => void
 }
@@ -40,6 +40,8 @@ export class DeviceStream {
   private decoder: VideoDecoder | undefined
   private needsKey = true
   private hasVideo = false
+  /** How far a simulator's picture is turned to see it upright, clockwise. */
+  private degrees = 0
   private isOver = false
   private time = 0
   private unread = 0
@@ -55,10 +57,13 @@ export class DeviceStream {
     this.canvas = canvas
     this.events = events
     this.context = canvas.getContext("2d")
-    const onEvent = new Channel<ArrayBuffer | { error: string }>()
+    const onEvent = new Channel<
+      ArrayBuffer | { error: string } | { degrees: number }
+    >()
     onEvent.onmessage = (message) => {
       if (this.isOver) return
       if (message instanceof ArrayBuffer) this.read(new Uint8Array(message))
+      else if ("degrees" in message) this.degrees = message.degrees
       else this.end(new Error(message.error))
     }
     void callDesktop(
@@ -187,10 +192,14 @@ export class DeviceStream {
   }
 
   private paint(source: CanvasImageSource, width: number, height: number) {
+    const isSideways = this.degrees % 180 !== 0
+    const [across, down] = isSideways ? [height, width] : [width, height]
     // Setting its size, even to the same one, clears a canvas.
-    if (this.canvas.width !== width) this.canvas.width = width
-    if (this.canvas.height !== height) this.canvas.height = height
-    this.context?.drawImage(source, 0, 0, width, height)
-    this.events.onFrame()
+    if (this.canvas.width !== across) this.canvas.width = across
+    if (this.canvas.height !== down) this.canvas.height = down
+    this.context?.setTransform(1, 0, 0, 1, across / 2, down / 2)
+    this.context?.rotate((this.degrees * Math.PI) / 180)
+    this.context?.drawImage(source, -width / 2, -height / 2, width, height)
+    this.events.onFrame(this.hasVideo)
   }
 }

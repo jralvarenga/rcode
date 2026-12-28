@@ -30,14 +30,13 @@ pub struct Screen {
     is_cut: bool,
 }
 
+/// Text, which says so when it's cut.
 fn text(value: &Value) -> String {
-    value
-        .as_str()
-        .unwrap_or_default()
-        .trim()
-        .chars()
-        .take(MAX_TEXT)
-        .collect()
+    let text = value.as_str().unwrap_or_default().trim();
+    match text.char_indices().nth(MAX_TEXT) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
 }
 
 fn number(value: &Value) -> f64 {
@@ -214,6 +213,13 @@ mod tests {
                 ("EditText", "Name", "typed")
             ]
         );
+    }
+
+    #[test]
+    fn says_when_text_is_cut() {
+        assert_eq!(text(&json!("ñ".repeat(MAX_TEXT))), "ñ".repeat(MAX_TEXT));
+        let cut = text(&json!("ñ".repeat(MAX_TEXT + 1)));
+        assert_eq!(cut, "ñ".repeat(MAX_TEXT) + "…");
     }
 
     #[test]

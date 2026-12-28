@@ -2,7 +2,8 @@ import { create } from "zustand"
 
 import { isRunning, useChatStore } from "@/lib/chat/store"
 
-type Hold = { chatId: string; turnId: string | undefined }
+/** A chat and the last message its person sent when its agent got the device. */
+type Hold = { chatId: string; askedId: string | undefined }
 
 /**
  * Which chat's agent uses each device, by `deviceKey`. Only one can at a time.
@@ -17,28 +18,33 @@ export const useDeviceHolders = create<{
 const isWorking = (chatId: string) =>
   isRunning(useChatStore.getState().chats[chatId])
 
+/** The chat whose agent is at work with a device. One that is done isn't. */
+export function holderOf(key: string): string | undefined {
+  const chatId = useDeviceHolders.getState().held[key]?.chatId
+  return chatId && isWorking(chatId) ? chatId : undefined
+}
+
 /** Lets a chat's agent use a device, or says why it can't. */
 export function holdDevice(
   key: string,
   chatId: string,
-  turnId: string | undefined
+  askedId: string | undefined
 ): void {
   const { held, taken } = useDeviceHolders.getState()
   const stopped = taken[key]
-  if (stopped?.chatId === chatId && stopped.turnId === turnId) {
+  if (stopped?.chatId === chatId && stopped.askedId === askedId) {
     throw new Error(
       "The person took this device back. Don't use it again until they ask you to."
     )
   }
-  const holder = held[key]
-  if (holder && holder.chatId !== chatId && isWorking(holder.chatId)) {
+  const holder = holderOf(key)
+  if (holder && holder !== chatId) {
     throw new Error(
       "The agent of another chat is using this device. Open another one, or go on once it's done."
     )
   }
   useDeviceHolders.setState({
-    held: { ...held, [key]: { chatId, turnId } },
-    taken: { ...taken, [key]: undefined },
+    held: { ...held, [key]: { chatId, askedId } },
   })
 }
 
@@ -46,11 +52,11 @@ export function holdDevice(
 export function checkHold(
   key: string,
   chatId: string,
-  turnId: string | undefined
+  askedId: string | undefined
 ): void {
   const { held } = useDeviceHolders.getState()
   // Its next message can go on where it was, unless another agent has it.
-  holdDevice(key, chatId, turnId)
+  holdDevice(key, chatId, askedId)
   if (held[key]?.chatId !== chatId) {
     throw new Error(
       "Someone else used this device since you opened it. Take a new device_snapshot before you go on."
@@ -64,7 +70,7 @@ export function releaseDevice(key: string, chatId: string): void {
   )
 }
 
-/** The person wants the device, so its agent can't use it for this reply. */
+/** The person wants the device, so its agent can't use it until they write again. */
 export function takeBack(key: string): void {
   useDeviceHolders.setState(({ held, taken }) => ({
     held: { ...held, [key]: undefined },

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
 
-import type { ChatModel } from "@/models/chat"
+import type { ChatModel, Conversation } from "@/models/chat"
 import type { DeviceElement } from "@/models/device"
 
 type Call = { command: string; args: Record<string, unknown> }
@@ -87,6 +87,31 @@ const actions = () =>
   calls
     .filter(({ command }) => command === "control_device")
     .map(({ args }) => args.action)
+
+const changeTurns = (
+  id: string,
+  change: (turns: Conversation["turns"]) => Conversation["turns"]
+) =>
+  useChatStore.setState(({ chats }) => {
+    const chat = chats[id]
+    if (!chat) return {}
+    const turns = [...change(chat.turns)]
+    return { chats: { ...chats, [id]: { ...chat, turns } } }
+  })
+/** Starts a reply to a message, the person's unless `more` says otherwise. */
+const addTurn = (id: string, turnId: string, more: object = {}) =>
+  changeTurns(id, (turns) => {
+    const [first] = turns
+    if (!first?.prompt) return turns
+    return [
+      ...turns,
+      { ...first, id: turnId, prompt: { ...first.prompt, ...more } },
+    ]
+  })
+const finish = (id: string) =>
+  changeTurns(id, (turns) =>
+    turns.map((turn) => ({ ...turn, status: "completed" as const }))
+  )
 
 beforeEach(() => {
   calls.length = 0
@@ -190,13 +215,12 @@ test("a device the person took back stays theirs until they write again", async 
     await expect(runTool(chat, name, input)).rejects.toThrow("took this device")
   }
   expect(actions()).toEqual([])
-  useChatStore.setState(({ chats }) => {
-    const current = chats[chat]
-    const last = current?.turns.at(-1)
-    if (!current || !last) return {}
-    const turns = [...current.turns, { ...last, id: "next" }]
-    return { chats: { ...chats, [chat]: { ...current, turns } } }
-  })
+  // A watch or another agent starting a reply isn't the person asking.
+  addTurn(chat, "woken", { watch: { id: "w", title: "Checks", events: [] } })
+  await expect(runTool(chat, "device_open", {})).rejects.toThrow("took this")
+  addTurn(chat, "sent", { sentBy: { kind: "chat", id: "x", title: "X" } })
+  await expect(runTool(chat, "device_open", {})).rejects.toThrow("took this")
+  addTurn(chat, "next")
   await runTool(chat, "device_open", {})
   await runTool(chat, "device_press", { button: "home" })
   expect(actions()).toEqual([{ kind: "press", button: "home" }])
@@ -213,6 +237,21 @@ test("only turns off a device it turned on", async () => {
   await runTool(chat, "device_open", {})
   await runTool(chat, "device_close", { shutdown: true })
   expect(status).toBe("stopped")
+})
+
+test("a chat that is done leaves its device free for the next one", async () => {
+  status = "stopped"
+  const [first, second] = [newChat(), newChat()]
+  await runTool(first, "device_open", {})
+  finish(first)
+  expect(await runTool(second, "device_list", {})).toMatchObject({
+    devices: [{ deviceId: "SIM-1", usedBy: undefined }],
+  })
+  await runTool(second, "device_open", {})
+  // The other chat turned it on, so it isn't this one's to turn off.
+  await expect(
+    runTool(second, "device_close", { shutdown: true })
+  ).rejects.toThrow("leave it on")
 })
 
 test("showing a device leaves other panels and what is being read alone", () => {

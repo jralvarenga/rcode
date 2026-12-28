@@ -7,6 +7,8 @@ import type { Conversation } from "@/models/chat"
 export type Caller = {
   chat: Conversation
   turnId: string | undefined
+  /** The last message the person sent, not a watch, a schedule or an agent. */
+  askedId: string | undefined
   own: Choice
 }
 

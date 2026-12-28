@@ -5,12 +5,12 @@
 use super::{
     Platform,
     hub::{self, Target},
-    input::Input,
+    input::{self, Input, Turn},
 };
 use futures_util::{SinkExt, StreamExt};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -42,6 +42,8 @@ const ABANDONED: Duration = Duration::from_secs(30);
 /// A simulator's stream can stop while its request stays open.
 const SILENT: Duration = Duration::from_secs(20);
 const LARGEST_FRAME: usize = 64 * 1024 * 1024;
+/// The flush between batches of input. A paste answers with 1.
+const BATCH_ID: u64 = 2;
 
 #[derive(Default)]
 pub struct Streams(Mutex<HashMap<String, Handle>>);
@@ -77,8 +79,7 @@ pub fn open_device_stream(
         };
         app.state::<Streams>().0.lock().unwrap().remove(&stream);
         if let Err(error) = result {
-            let event = json!({"error": error}).to_string();
-            let _ = feed.viewer.send(InvokeResponseBody::Json(event));
+            feed.say(&json!({"error": error}));
         }
     });
 }
@@ -131,8 +132,34 @@ struct Feed {
     unread: Arc<AtomicUsize>,
     /// Frames are left out until the next key frame.
     is_behind: bool,
+    /// Frames that build on one that was left out would only draw noise.
+    needs_key: bool,
     /// The last parameters sent, for an emulator.
     parameters: Vec<u8>,
+}
+
+/// Input on its way to a device. A simulator takes it in batches, and the next
+/// one waits until it says it's done with the last.
+#[derive(Default)]
+struct Outbox {
+    waiting: VecDeque<Message>,
+    sent: usize,
+    is_full: bool,
+}
+
+impl Outbox {
+    fn next(&mut self, is_ios: bool) -> Option<Message> {
+        if self.is_full {
+            return None;
+        }
+        if is_ios && self.sent == input::IOS_BATCH {
+            (self.sent, self.is_full) = (0, true);
+            return Some(input::flush(BATCH_ID));
+        }
+        let message = self.waiting.pop_front()?;
+        self.sent += 1;
+        Some(message)
+    }
 }
 
 impl Feed {
@@ -141,6 +168,7 @@ impl Feed {
             viewer,
             unread,
             is_behind: false,
+            needs_key: false,
             parameters: Vec::new(),
         }
     }
@@ -164,19 +192,33 @@ impl Feed {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         let (mut heard, mut read) = (Instant::now(), Instant::now());
         let mut last_unread = 0;
+        let mut outbox = Outbox::default();
+        let mut turn = Turn::default();
         let ended = || "The device stopped sending its screen.".to_owned();
         loop {
+            while let Some(message) = outbox.next(is_ios) {
+                socket.send(message).await.map_err(|_| ended())?;
+            }
             tokio::select! {
                 batch = inputs.recv() => {
                     let Some(batch) = batch else { return Ok(()) };
-                    for message in batch.iter().flat_map(|input| input.messages(platform)) {
-                        socket.send(message).await.map_err(|_| ended())?;
-                    }
+                    let messages = batch.iter().flat_map(|input| input.messages(platform, turn));
+                    outbox.waiting.extend(messages);
                 }
                 message = socket.next() => {
                     match message.ok_or_else(ended)?.map_err(|_| ended())? {
                         Message::Close(_) => return Err(ended()),
                         Message::Binary(bytes) if !is_ios => self.emulator_frame(&bytes),
+                        Message::Binary(bytes) => {
+                            let Some((tag, body)) = bytes.split_first() else { continue };
+                            let body: Value = serde_json::from_slice(body).unwrap_or_default();
+                            if *tag == 0x91 && body["requestId"] == BATCH_ID {
+                                outbox.is_full = false;
+                            } else if *tag == 0x82 {
+                                turn = Turn::read(&body);
+                                self.say(&json!({"degrees": turn.degrees()}));
+                            }
+                        }
                         // Its screen turned or changed size, so it starts over.
                         Message::Text(text) if !is_ios && text.contains("\"video-session\"") => {
                             self.parameters.clear();
@@ -200,7 +242,8 @@ impl Feed {
                     }
                     last_unread = unread;
                     if read.elapsed() > ABANDONED {
-                        return Ok(());
+                        // A page that is still there tries again.
+                        return Err(ended());
                     }
                     let has_caught_up = self.is_behind && unread <= CAUGHT_UP;
                     if is_ios && (has_caught_up || heard.elapsed() > SILENT) {
@@ -233,15 +276,23 @@ impl Feed {
         self.send([&[if is_key { KEY } else { DELTA }], data].concat());
     }
 
+    fn say(&self, event: &Value) {
+        let _ = self
+            .viewer
+            .send(InvokeResponseBody::Json(event.to_string()));
+    }
+
     /// Sends one message, unless the page can't keep up.
     fn send(&mut self, message: Vec<u8>) {
-        if matches!(message.first(), Some(&(KEY | DELTA))) {
+        if let Some(&kind @ (KEY | DELTA)) = message.first() {
             if self.unread.load(Ordering::SeqCst) >= MAX_UNREAD {
                 self.is_behind = true;
+                self.needs_key = true;
             }
-            if self.is_behind {
+            if self.is_behind || (self.needs_key && kind == DELTA) {
                 return;
             }
+            self.needs_key = false;
             self.unread.fetch_add(1, Ordering::SeqCst);
         }
         let _ = self.viewer.send(InvokeResponseBody::Raw(message));
@@ -413,5 +464,29 @@ pub mod tests {
         // What says how to decode always goes through.
         feed.send(vec![PARAMETERS]);
         assert_eq!(sent.load(Ordering::SeqCst), MAX_UNREAD + 1);
+        // Once it caught up, frames start again with a whole one.
+        feed.unread.store(0, Ordering::SeqCst);
+        feed.is_behind = false;
+        for kind in [DELTA, KEY, DELTA] {
+            feed.send(vec![kind]);
+        }
+        assert_eq!(sent.load(Ordering::SeqCst), MAX_UNREAD + 3);
+    }
+
+    #[test]
+    fn waits_for_a_simulator_between_batches() {
+        let mut outbox = Outbox::default();
+        let key = Message::text("key");
+        outbox
+            .waiting
+            .extend(vec![key.clone(); input::IOS_BATCH + 5]);
+        let sent: Vec<_> = std::iter::from_fn(|| outbox.next(true)).collect();
+        assert_eq!(sent.len(), input::IOS_BATCH + 1);
+        assert_eq!(sent.last(), Some(&input::flush(BATCH_ID)));
+        outbox.is_full = false;
+        assert_eq!(std::iter::from_fn(|| outbox.next(true)).count(), 5);
+        // An emulator has no such limit.
+        outbox.waiting.extend(vec![key; 300]);
+        assert_eq!(std::iter::from_fn(|| outbox.next(false)).count(), 300);
     }
 }

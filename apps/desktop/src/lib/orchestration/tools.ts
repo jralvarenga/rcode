@@ -567,6 +567,9 @@ export async function runTool(
   return tool.run(input, {
     chat,
     turnId: chat.turns.at(-1)?.id,
+    askedId: chat.turns.findLast(
+      ({ prompt }) => prompt && !prompt.watch && !prompt.sentBy
+    )?.id,
     own: { model, effort, access },
   })
 }

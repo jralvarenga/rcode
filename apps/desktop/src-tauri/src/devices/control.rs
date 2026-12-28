@@ -3,7 +3,7 @@
 use super::{
     Platform,
     hub::{self, Socket, Target},
-    input::{self, Button, Phase},
+    input::{self, Button, Phase, Turn},
     tree::Screen,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -208,8 +208,11 @@ async fn on_simulator(target: &Target, action: Action) -> Result<(), String> {
             let keys = input::ios_keys(&text).map_err(|character| {
                 format!("A simulator’s keyboard doesn’t have {character}, so nothing was typed.")
             })?;
-            for key in keys {
-                simulator.send(key).await?;
+            for batch in keys.chunks(input::IOS_BATCH) {
+                for key in batch {
+                    simulator.send(key.clone()).await?;
+                }
+                simulator.settle().await?;
             }
             if submit {
                 simulator.press(Button::Enter).await?;
@@ -218,15 +221,14 @@ async fn on_simulator(target: &Target, action: Action) -> Result<(), String> {
         Action::Press { button } => simulator.press(button).await?,
         Action::Launch { .. } | Action::Open { .. } => {}
     }
-    simulator.send(input::flush(1)).await?;
-    simulator.answer(1).await
+    simulator.settle().await
 }
 
 /// A simulator's input, open for one action.
 struct Simulator {
     socket: Socket,
-    /// How the screen is turned, since touches go by the unturned one.
-    orientation: String,
+    turn: Turn,
+    flushes: u64,
 }
 
 impl Simulator {
@@ -234,7 +236,8 @@ impl Simulator {
         let ((), socket) = tokio::join!(super::stream::wake_simulator(target), target.socket());
         let mut simulator = Self {
             socket: socket?,
-            orientation: String::new(),
+            turn: Turn::default(),
+            flushes: 0,
         };
         let (mut admitted, mut configured) = (false, false);
         while !admitted || !configured {
@@ -246,12 +249,7 @@ impl Simulator {
                         return Err("The simulator isn’t taking input right now.".into());
                     }
                     configured = true;
-                    simulator.orientation =
-                        body["orientation"].as_str().unwrap_or_default().to_owned();
-                    // Some apps turn what is already drawn turned.
-                    if body["width"].as_f64() > body["height"].as_f64() {
-                        simulator.orientation.clear();
-                    }
+                    simulator.turn = Turn::read(&body);
                 }
                 _ => {}
             }
@@ -283,7 +281,7 @@ impl Simulator {
     }
 
     async fn touch(&mut self, phase: Phase, x: f64, y: f64) -> Result<(), String> {
-        let (x, y) = unturned(&self.orientation, x, y);
+        let (x, y) = self.turn.unturned(x, y);
         self.send(input::touch(Platform::Ios, phase, x, y)).await
     }
 
@@ -294,8 +292,11 @@ impl Simulator {
         Ok(())
     }
 
-    /// Waits until everything sent before a flush is done.
-    async fn answer(&mut self, id: u64) -> Result<(), String> {
+    /// Waits until everything sent so far is done.
+    async fn settle(&mut self) -> Result<(), String> {
+        self.flushes += 1;
+        let id = self.flushes;
+        self.send(input::flush(id)).await?;
         loop {
             let (tag, body) = self.next().await?;
             if tag != 0x91 || body["requestId"] != id {
@@ -309,16 +310,6 @@ impl Simulator {
                 .unwrap_or("The simulator didn’t take the input.")
                 .to_owned());
         }
-    }
-}
-
-/// Where a place on the screen as it's seen is on the unturned one.
-fn unturned(orientation: &str, x: f64, y: f64) -> (f64, f64) {
-    match orientation {
-        "landscape_left" => (y, 1.0 - x),
-        "landscape_right" => (1.0 - y, x),
-        "portrait_upside_down" => (1.0 - x, 1.0 - y),
-        _ => (x, y),
     }
 }
 
@@ -352,14 +343,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn follows_a_turned_screen() {
-        assert_eq!(unturned("portrait", 0.2, 0.1), (0.2, 0.1));
-        assert_eq!(unturned("landscape_left", 0.0, 0.0), (0.0, 1.0));
-        assert_eq!(unturned("landscape_right", 0.0, 0.0), (1.0, 0.0));
-        assert_eq!(unturned("portrait_upside_down", 0.0, 0.0), (1.0, 1.0));
-    }
-
     /// Installs the hub in a temporary folder and uses every device that runs.
     #[test]
     #[ignore = "needs Node.js, the network and a running simulator or emulator"]
@@ -385,6 +368,15 @@ mod tests {
                         Platform::Android => on_emulator(&target, action).await.unwrap(),
                     }
                     println!("{platform:?} took it in {:?}", started.elapsed());
+                }
+                if matches!(platform, Platform::Ios) {
+                    // More than the hub lets wait at once.
+                    let text = "a".repeat(1500);
+                    let typed = Action::Type {
+                        text,
+                        submit: false,
+                    };
+                    on_simulator(&target, typed).await.unwrap();
                 }
                 let started = std::time::Instant::now();
                 let screen = elements(&target).await.unwrap();
