@@ -27,16 +27,19 @@ import { useBranches } from "@/hooks/chat/use-branches"
 import { useAgentWorking } from "@/hooks/git/use-agent-working"
 import { useCreatePullRequest } from "@/hooks/git/use-git-mutations"
 import { useGitStatus } from "@/hooks/git/use-git-status"
+import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
 import {
   describeUncommitted,
   planGitActions,
   pullRequestText,
+  uniqueBranch,
 } from "@/lib/git/actions"
-import { fetchBranchCommits } from "@/lib/git/commands"
+import { fetchBranchCommits, fetchUpstream } from "@/lib/git/commands"
 import { closeGitDialog, type GitTarget } from "@/lib/git/dialogs"
 import { hasModifier } from "@/lib/platform"
+import { branchName } from "@/lib/worktrees/branch-name"
 import type { GitStatus } from "@/models/git"
 
 interface Props {
@@ -96,7 +99,9 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
   const isAgentWorking = useAgentWorking(checkout)
   const { data: branches } = useBranches(checkout, true).branches
   // The branch it opened on, so a switch meanwhile is refused, not followed.
-  const [branch] = useState(status.branch)
+  const [branch, setBranch] = useState(status.branch)
+  const [newName, setNewName] = useState<string>()
+  const prefix = usePreferences((state) => state.worktreeBranchPrefix)
   const [base, setBase] = useState(status.defaultBranch ?? "main")
   const [draft, setDraft] = useState(false)
   const [written, setWritten] = useState<{ title?: string; body?: string }>({})
@@ -106,6 +111,14 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
     enabled: isTauri(),
     meta: { errorTitle: "Couldn’t read the branch’s commits" },
   })
+  const upstream = useQuery({
+    queryKey: ["pull-request-upstream", checkout, status.remote],
+    queryFn: () => fetchUpstream(checkout),
+    enabled: isTauri() && status.host === "github",
+    staleTime: Number.POSITIVE_INFINITY,
+    meta: { errorTitle: "Couldn’t read the repository" },
+  })
+  const isLocating = upstream.isLoading
   const suggested = commits.data
     ? pullRequestText(commits.data, chatTitle)
     : undefined
@@ -113,27 +126,48 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
   const body = written.body ?? suggested?.body ?? ""
   const plan = planGitActions({ status, isAgentWorking })
   const { pushesFirst } = plan.pullRequest
+  // The status can be a moment behind a branch this dialog just made.
+  const needsBranch = plan.pullRequest.needsBranch && status.branch === branch
+  const newBranch = needsBranch
+    ? (
+        newName ??
+        uniqueBranch(branchName(title, prefix), branches?.names ?? [])
+      ).trim()
+    : undefined
+  const head = newBranch ?? branch
   const uncommitted = describeUncommitted(status.files.length)
   const bases = [
     ...new Set([
       ...(status.defaultBranch ? [status.defaultBranch] : []),
       ...(branches?.names ?? []),
     ]),
-  ].filter((name) => name !== branch)
+  ].filter((name) => name !== head)
 
   function submit(): void {
-    if (create.isPending || !branch) return
+    if (create.isPending || isLocating || !branch) return
     const problem = !plan.pullRequest.isEnabled
       ? plan.pullRequest.reason
       : !title.trim()
         ? "Write a title first."
-        : undefined
+        : needsBranch && !newBranch
+          ? "Name the new branch."
+          : undefined
     if (problem) {
       showError(problem, `Couldn’t open the ${noun}`, { id: "git-pr" })
       return
     }
     create.mutate(
-      { title, body, base, draft, branch, pushesFirst },
+      {
+        title,
+        body,
+        base,
+        draft,
+        branch,
+        pushesFirst,
+        newBranch,
+        onBranchMade: setBranch,
+        upstream: upstream.data ?? null,
+      },
       { onSuccess: closeGitDialog }
     )
   }
@@ -152,10 +186,29 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
           {noun === "merge request" ? "a merge request" : "a pull request"}
         </DialogTitle>
         <DialogDescription className="wrap-anywhere">
-          From {branch}
+          From {head}
           {pushesFirst ? `, pushed to ${status.remote} first` : ""}.
+          {upstream.data &&
+            ` This repository is a fork, so it opens on ${upstream.data}, for everyone there to see.`}
         </DialogDescription>
       </DialogHeader>
+      {needsBranch && (
+        <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium" htmlFor={`${id}-branch`}>
+            New branch
+          </label>
+          <Input
+            className="font-mono text-xs"
+            id={`${id}-branch`}
+            onChange={(event) => setNewName(event.target.value)}
+            spellCheck={false}
+            value={newName ?? newBranch}
+          />
+          <p className="text-sm text-muted-foreground">
+            Your commits are on {branch}, so they go on a branch of their own.
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-1.5">
         <label className="text-sm font-medium" htmlFor={`${id}-title`}>
           Title
@@ -246,7 +299,7 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
         >
           Cancel
         </Button>
-        <Button disabled={create.isPending} type="submit">
+        <Button disabled={create.isPending || isLocating} type="submit">
           {create.isPending && <Spinner />}
           {create.isPending
             ? pushesFirst

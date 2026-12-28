@@ -458,6 +458,7 @@ fn request(title: &str, draft: bool) -> Request {
         body: "-body with `{owner}` and :id and @file".into(),
         base: "main".into(),
         draft,
+        upstream: None,
     }
 }
 
@@ -559,6 +560,36 @@ fn github_opens_a_pull_request_with_its_text_in_the_body() {
             .iter()
             .all(|call| !call.args.iter().any(|arg| arg.contains("-rf")))
     );
+}
+
+#[test]
+fn github_never_opens_on_a_forks_parent_unless_the_person_agreed() {
+    let place = place("git@github.com:me/app.git");
+    let answers = || {
+        vec![
+            json!({ "fork": true, "parent": { "full_name": "upstream/app" } }),
+            json!([]),
+            json!({ "html_url": "https://github.com/upstream/app/pull/4" }),
+        ]
+    };
+    for upstream in [None, Some("other/app".to_owned())] {
+        let (run, calls) = fake(answers());
+        let asked = Request {
+            upstream,
+            ..request("t", false)
+        };
+        let error = hosts::github::create(&place, "feat", &asked, run).unwrap_err();
+        assert!(error.contains("upstream/app"));
+        // Nothing was created.
+        assert_eq!(calls.borrow().len(), 2);
+    }
+    let (run, _) = fake(answers());
+    let agreed = Request {
+        upstream: Some("upstream/app".into()),
+        ..request("t", false)
+    };
+    let made = hosts::github::create(&place, "feat", &agreed, run).unwrap();
+    assert_eq!(made.0, "https://github.com/upstream/app/pull/4");
 }
 
 #[test]

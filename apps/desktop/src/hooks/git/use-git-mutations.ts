@@ -30,6 +30,11 @@ export type PullRequestVariables = {
   draft: boolean
   branch: string
   pushesFirst: boolean
+  /** A branch to make first, for commits made on the default one. */
+  newBranch?: string
+  /** Says the branch was made, so a second try doesn't make it again. */
+  onBranchMade: (branch: string) => void
+  upstream: string | null
 }
 
 /** What every git action of one checkout shares, so only one runs at a time. */
@@ -102,14 +107,23 @@ export function useCreatePullRequest(target: GitTarget, noun: string) {
     mutationKey: gitKey(checkout),
     scope: { id: `git:${checkout}` },
     mutationFn: async (variables: PullRequestVariables) => {
-      const { branch, pushesFirst, ...request } = variables
+      const { newBranch, onBranchMade, pushesFirst, ...request } = variables
+      const branch = newBranch ?? variables.branch
+      if (newBranch) {
+        await createBranchHere(checkout, newBranch)
+        onBranchMade(newBranch)
+      }
       if (pushesFirst) {
         await pushBranch({ folder: checkout, expectedBranch: branch })
       }
       const created = await createPullRequest({
         folder: checkout,
         expectedBranch: branch,
-        ...request,
+        title: request.title,
+        body: request.body,
+        base: request.base,
+        draft: request.draft,
+        upstream: request.upstream,
       })
       const { chats, saved } = useChatStore.getState()
       if (chats[chatId] ?? saved[chatId]) linkPullRequest(chatId, created.url)

@@ -47,8 +47,15 @@ export function createPullRequest(args: {
   base: string
   draft: boolean
   expectedBranch: string
+  /** The repository a fork's opens on, once the person saw it. */
+  upstream: string | null
 }): Promise<CreatedPullRequest> {
   return callDesktop("create_pull_request", args, createdPullRequestSchema)
+}
+
+/** The repository a GitHub fork's pull request opens on, or `null`. */
+export function fetchUpstream(folder: string): Promise<string | null> {
+  return callDesktop("pull_request_upstream", { folder }, z.string().nullable())
 }
 
 /** Makes a branch from what is checked out and switches to it. */

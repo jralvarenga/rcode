@@ -11,7 +11,12 @@ export type GitActions = {
   /** `needsApproval` asks first, because the branch is the default one. */
   push: StepState & { needsApproval: boolean }
   /** `pushesFirst` says the branch goes up before the pull request is opened. */
-  pullRequest: StepState & { pushesFirst: boolean; openUrl?: string }
+  pullRequest: StepState & {
+    pushesFirst: boolean
+    /** Its commits are on the default branch, so a new one takes them. */
+    needsBranch: boolean
+    openUrl?: string
+  }
   /** The step to emphasize, the first of the three that can act. */
   next: GitStep | undefined
   /** GitLab calls them merge requests. */
@@ -90,6 +95,10 @@ export function planGitActions({
                   )
                 : on
 
+  // Commits made on the default branch can still get a pull request, from a
+  // branch that takes them along.
+  const needsBranch =
+    !openPullRequestUrl && isOnDefault && isPublished && ahead > 0
   const noun = host === "gitlab" ? "MR" : "PR"
   const pullRequest: StepState = openPullRequestUrl
     ? on
@@ -101,7 +110,7 @@ export function planGitActions({
           ? off(
               "rcode opens pull requests on GitHub, GitLab, Bitbucket and Origin."
             )
-          : isOnDefault
+          : isOnDefault && !needsBranch
             ? off(
                 `${branch} is the default branch. Commit to a new branch first.`
               )
@@ -109,7 +118,13 @@ export function planGitActions({
               ? off("There are no commits for a pull request yet.")
               : isDiverged
                 ? off(diverged)
-                : on
+                : needsBranch && isRebasing
+                  ? off("A rebase is in progress. Finish it first.")
+                  : needsBranch && isAgentWorking
+                    ? off(
+                        "An agent is working in this checkout. Make a branch when it’s done."
+                      )
+                    : on
 
   const next: GitStep | undefined =
     files.length > 0 && commit.isEnabled
@@ -126,6 +141,7 @@ export function planGitActions({
     pullRequest: {
       ...pullRequest,
       pushesFirst: !openPullRequestUrl && (!isPublished || ahead > 0),
+      needsBranch,
       openUrl: openPullRequestUrl,
     },
     next,

@@ -86,6 +86,7 @@ pub async fn create_pull_request(
     base: String,
     draft: bool,
     expected_branch: String,
+    upstream: Option<String>,
 ) -> Result<Created, String> {
     blocking(move || {
         let request = hosts::Request {
@@ -93,11 +94,19 @@ pub async fn create_pull_request(
             body,
             base: base.trim().to_owned(),
             draft,
+            upstream,
         };
         hosts::create(&folder, &request, &expected_branch)
             .map(|(url, existed)| Created { url, existed })
     })
     .await
+}
+
+/// The repository a GitHub fork's pull request opens on, such as
+/// `owner/name`, so the person sees it first. `None` when it isn't a fork.
+#[tauri::command]
+pub async fn pull_request_upstream(folder: String) -> Result<Option<String>, String> {
+    blocking(move || hosts::upstream(&folder)).await
 }
 
 #[derive(Debug, PartialEq, Serialize)]

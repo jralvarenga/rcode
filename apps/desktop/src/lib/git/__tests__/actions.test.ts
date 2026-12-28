@@ -94,12 +94,24 @@ test("conflicts, a rebase and a detached head turn Commit off", () => {
   }
 })
 
-test("the default branch asks before pushing and can't have a pull request", () => {
+test("commits on the default branch get a pull request from a new branch", () => {
+  const onMain = status({ branch: "main", ahead: 1 })
+  const plan = planGitActions({ status: onMain, isAgentWorking: false })
+  expect(plan.push.needsApproval).toBe(true)
+  expect(plan.pullRequest).toMatchObject({
+    isEnabled: true,
+    needsBranch: true,
+    pushesFirst: true,
+  })
+  const working = planGitActions({ status: onMain, isAgentWorking: true })
+  expect(working.pullRequest.isEnabled).toBe(false)
+})
+
+test("the default branch without new commits can't have a pull request", () => {
   const plan = planGitActions({
-    status: status({ branch: "main", ahead: 1 }),
+    status: status({ branch: "main" }),
     isAgentWorking: false,
   })
-  expect(plan.push.needsApproval).toBe(true)
   expect(plan.pullRequest.isEnabled).toBe(false)
   expect(plan.pullRequest.reason).toContain("default branch")
 })

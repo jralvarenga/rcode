@@ -16,6 +16,9 @@ pub struct Request {
     pub body: String,
     pub base: String,
     pub draft: bool,
+    /// Whose repository it opens on, when the person agreed to open it on
+    /// the one their fork came from.
+    pub upstream: Option<String>,
 }
 
 /// One run of a host's CLI.
@@ -53,6 +56,23 @@ pub fn create(
         Host::Bitbucket => bitbucket::create(&place, &branch, request, run),
         Host::Origin => origin::create(&place, &branch, request, run),
     }
+}
+
+/// The repository a GitHub fork came from, where its pull requests open.
+pub fn upstream(folder: &str) -> Result<Option<String>, String> {
+    let status = read_status(folder)?.ok_or("This folder isn't in a Git repository.")?;
+    let Some(remote) = status.remote.as_deref() else {
+        return Ok(None);
+    };
+    let root = status.root.as_str();
+    let url = read(root, &["remote", "get-url", "--push", remote])?;
+    let place = locate(url.trim())?;
+    if place.host != Host::Github {
+        return Ok(None);
+    }
+    let repository = run_call(root, &github::repository(&place))?;
+    let plan = github::plan(&place, "", &repository);
+    Ok(plan.head_repo.is_some().then_some(plan.target))
 }
 
 /// The branch, when it can have a pull request now.
@@ -325,6 +345,14 @@ pub mod github {
             .and_then(|pr| link(&pr["html_url"]))
         {
             return Ok((url, true));
+        }
+        // It would show up in someone else's repository, so that's never a
+        // surprise.
+        if plan.head_repo.is_some() && request.upstream.as_deref() != Some(&plan.target) {
+            return Err(format!(
+                "This repository is a fork, so its pull request opens on {}. Open the dialog again to confirm that.",
+                plan.target
+            ));
         }
         let made = run(&make(&plan, request))?;
         link(&made["html_url"])
