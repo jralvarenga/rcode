@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as DocsRouteImport } from './routes/docs'
+import { Route as WorkflowsRouteImport } from './routes/workflows'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
@@ -41,6 +42,11 @@ const DevicesRoute = DevicesRouteImport.update({
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkflowsRoute = WorkflowsRouteImport.update({
+  id: '/workflows',
+  path: '/workflows',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatNewRoute = ChatNewRouteImport.update({
@@ -99,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
+  '/workflows': typeof WorkflowsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
@@ -114,6 +121,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
+  '/workflows': typeof WorkflowsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
@@ -131,6 +139,7 @@ export interface FileRoutesById {
   '/_chat': typeof ChatRouteWithChildren
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
+  '/workflows': typeof WorkflowsRoute
   '/_chat/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
@@ -148,6 +157,7 @@ export interface FileRouteTypes {
     | '/'
     | '/devices'
     | '/docs'
+    | '/workflows'
     | '/new'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
@@ -163,6 +173,7 @@ export interface FileRouteTypes {
     | '/'
     | '/devices'
     | '/docs'
+    | '/workflows'
     | '/new'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
@@ -179,6 +190,7 @@ export interface FileRouteTypes {
     | '/_chat'
     | '/devices'
     | '/docs'
+    | '/workflows'
     | '/_chat/new'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
@@ -196,6 +208,7 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
   DevicesRoute: typeof DevicesRoute
   DocsRoute: typeof DocsRoute
+  WorkflowsRoute: typeof WorkflowsRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   TerminalsTerminalIdRoute: typeof TerminalsTerminalIdRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
@@ -234,6 +247,13 @@ declare module '@tanstack/react-router' {
       path: '/docs'
       fullPath: '/docs'
       preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workflows': {
+      id: '/workflows'
+      path: '/workflows'
+      fullPath: '/workflows'
+      preLoaderRoute: typeof WorkflowsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_chat/new': {
@@ -326,6 +346,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
   DevicesRoute: DevicesRoute,
   DocsRoute: DocsRoute,
+  WorkflowsRoute: WorkflowsRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   TerminalsTerminalIdRoute: TerminalsTerminalIdRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,

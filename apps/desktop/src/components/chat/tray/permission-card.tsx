@@ -39,6 +39,10 @@ const ownRequests: Record<string, string> = {
   schedule_task: "schedule a task",
   run_scheduled_task: "run a scheduled task",
   delete_scheduled_task: "delete a scheduled task",
+  save_workflow: "save a workflow",
+  run_workflow: "run a workflow",
+  cancel_workflow_run: "cancel a workflow run",
+  delete_workflow: "delete a workflow",
 }
 
 /** Says what is asked. The card shows the exact call below it. */

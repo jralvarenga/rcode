@@ -32,17 +32,30 @@ import {
   useScheduleStore,
 } from "@/lib/orchestration/schedules"
 import {
-  type Choice,
   chooseAccess,
   chooseModel,
   lowestAccess,
   readProviders,
 } from "@/lib/orchestration/targets"
+import {
+  type AgentTool,
+  access,
+  type Caller,
+  chooseFolder,
+  findFolders,
+  id,
+  project,
+  projectOf,
+  target,
+  text,
+  title,
+  tool,
+} from "@/lib/orchestration/tool"
+import { workflowTools } from "@/lib/orchestration/workflow-tools"
 import { publishPage } from "@/lib/pages/publish"
-import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { isInWorkflow } from "@/lib/workflows/store"
 import { workFolder } from "@/lib/worktrees/workspace"
-import { agentIdSchema } from "@/models/agents/connection"
 import type { Conversation, Workspace } from "@/models/chat"
 import { type ScheduledTask, scheduleSchema } from "@/models/orchestration"
 
@@ -52,10 +65,6 @@ const MAX_NEW_CHATS = 20
 const MAX_LISTED = 50
 const MAX_SCHEDULES = 50
 
-const id = z.string().min(1).max(100)
-const title = z.string().trim().min(1).max(120)
-const text = z.string().trim().min(1).max(100_000)
-const access = z.enum(["ask", "edits", "full"])
 const waitSeconds = z
   .number()
   .int()
@@ -63,56 +72,6 @@ const waitSeconds = z
   .max(MAX_WAIT_SECONDS)
   .default(MAX_WAIT_SECONDS)
   .describe("Seconds to wait, 45 at most. The work goes on after that.")
-const target = z
-  .object({
-    provider: agentIdSchema
-      .optional()
-      .describe("`openai` is Codex and `claude` is Claude Code."),
-    model: z.string().optional().describe("A model id of that provider."),
-    effort: z.string().optional().describe("One of that model's efforts."),
-  })
-  .describe(
-    "Who does it, from orchestrator_capabilities. Your own provider and model when left out."
-  )
-const project = z
-  .string()
-  .describe("A project's name, id or folder. Yours when left out.")
-
-/** The chat that calls a tool, its latest message and what it may do. */
-type Caller = {
-  chat: Conversation
-  turnId: string | undefined
-  own: Choice
-}
-
-export type AgentTool = {
-  name: string
-  description: string
-  schema: z.ZodType
-  /** Whether it changes nothing, so an agent never has to ask to use it. */
-  isReadOnly: boolean
-  run: (input: unknown, caller: Caller) => Promise<unknown>
-}
-
-function tool<Schema extends z.ZodType>(
-  definition: Omit<AgentTool, "schema" | "run" | "isReadOnly"> & {
-    schema: Schema
-    isReadOnly?: boolean
-    run: (input: z.output<Schema>, caller: Caller) => Promise<unknown>
-  }
-): AgentTool {
-  const { schema, run, isReadOnly = false } = definition
-  return {
-    ...definition,
-    isReadOnly,
-    run: (input, caller) => {
-      const parsed = schema.safeParse(input)
-      if (!parsed.success) throw new Error(z.prettifyError(parsed.error))
-      return run(parsed.data, caller)
-    },
-  }
-}
-
 const pageSource = z.object({
   html: z.string().min(1).max(512_000).optional().describe("Inline HTML."),
   path: z
@@ -291,9 +250,9 @@ export const agentTools: readonly AgentTool[] = [
       const asked = chat.turns.findLast(
         ({ prompt }) => prompt && !prompt.watch
       )?.prompt
-      if (asked?.sentBy?.kind === "chat") {
+      if (asked?.sentBy?.kind === "chat" || isInWorkflow(chat.id)) {
         throw new Error(
-          "Another agent wrote to you last. Only the person can ask for new chats."
+          "Another agent or a workflow gave you this work. Only the person can ask for new chats."
         )
       }
       // All of them are checked before any starts.
@@ -579,6 +538,7 @@ export const agentTools: readonly AgentTool[] = [
       return { deleted: title }
     },
   }),
+  ...workflowTools,
 ]
 
 /** Runs a tool for the chat whose agent called it. */
@@ -662,36 +622,6 @@ async function taskWorkspace(
     throw new Error("Git doesn't track this folder, so use `shared`.")
   }
   return { kind: "new", base: branches.current ?? undefined, isLocal: true }
-}
-
-function projectOf(folder: string | undefined) {
-  return findProject(useProjectStore.getState().projects, folder)
-}
-
-function findFolders(wanted: string, chat: Conversation): string[] {
-  const { projects } = useProjectStore.getState()
-  const name = wanted.trim().toLowerCase()
-  const project = projects.find(
-    (project) =>
-      project.id === wanted ||
-      project.name.toLowerCase() === name ||
-      project.folders.includes(wanted)
-  )
-  if (project) return project.folders
-  if (wanted === chat.folder) return [wanted]
-  const names = projects.map(({ name }) => name).join(", ")
-  throw new Error(
-    `rcode has no project ${JSON.stringify(wanted)}. It has: ${names || "none"}.`
-  )
-}
-
-function chooseFolder(
-  wanted: string | undefined,
-  chat: Conversation
-): string | undefined {
-  if (!wanted) return chat.folder
-  const folders = findFolders(wanted, chat)
-  return folders.includes(wanted) ? wanted : folders[0]
 }
 
 function findSchedule(id: string): ScheduledTask {

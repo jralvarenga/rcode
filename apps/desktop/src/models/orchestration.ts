@@ -44,14 +44,14 @@ export type TaskStatus =
 
 /** Who sent a message, when the person didn't write it. */
 export type Sender = {
-  kind: "chat" | "schedule"
-  /** The chat whose agent sent it, or the scheduled task. */
+  kind: "chat" | "schedule" | "workflow"
+  /** The chat whose agent sent it, the scheduled task or the workflow's run. */
   id: string
   title: string
 }
 
 export const senderSchema = z.object({
-  kind: z.enum(["chat", "schedule"]),
+  kind: z.enum(["chat", "schedule", "workflow"]),
   id: z.string(),
   title: z.string(),
 }) satisfies z.ZodType<Sender>
