@@ -275,7 +275,8 @@ export function ChatPage({ chatId }: Props) {
     const input = inputRef.current
     if (input) originRef.current = input.getBoundingClientRect().top
     dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
-    const ids = sendToModels({
+    sendToModels({
+      pullRequest: about,
       chatId,
       folder,
       workspace: draft?.workspace,
@@ -287,7 +288,6 @@ export function ChatPage({ chatId }: Props) {
     })
     // The next new chat starts from one model again.
     changeDraft(chatId, { models: undefined })
-    if (about) for (const id of ids) linkPullRequest(id, about)
     input?.focus({ preventScroll: true })
     void navigate({ to: "/chats/$chatId", params: { chatId } })
   }

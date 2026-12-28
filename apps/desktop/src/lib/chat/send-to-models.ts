@@ -1,5 +1,6 @@
 import { copyFile } from "@/lib/chat/branch-off"
 import { comparedWorkspace } from "@/lib/chat/comparison"
+import { linkPullRequest } from "@/lib/chat/organize"
 import { startChat } from "@/lib/chat/store"
 import { keepTab } from "@/lib/chat/tabs"
 import { showError } from "@/lib/errors"
@@ -20,6 +21,8 @@ interface ComparedPrompt {
   /** What goes to every model, the same in each chat. */
   prompt: Omit<Prompt, "id" | "model" | "effort">
   models: readonly ModelChoice[]
+  /** The pull request it's about, linked to every chat once it's there. */
+  pullRequest?: string
 }
 
 /**
@@ -34,6 +37,7 @@ export function sendToModels({
   workspace,
   prompt,
   models,
+  pullRequest,
 }: ComparedPrompt): string[] {
   const ids = models.map((_, index) =>
     index === 0 ? chatId : crypto.randomUUID()
@@ -67,6 +71,7 @@ export function sendToModels({
           effort,
         },
       })
+      if (pullRequest) linkPullRequest(id, pullRequest)
     } catch {
       showError(`Couldn’t start ${model.name}.`)
     }

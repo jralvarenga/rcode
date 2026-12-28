@@ -1162,6 +1162,7 @@ test("one prompt goes to several models, each in a worktree of its own", async (
     workspace: { kind: "checkout" },
     prompt: { text: "Build it", attachments: [file], access: "edits" },
     models: [{ model: claude }, { model: codex, effort: "high" }],
+    pullRequest: "https://github.com/acme/app/pull/7",
   })
   await settle()
   await settle()
@@ -1171,6 +1172,8 @@ test("one prompt goes to several models, each in a worktree of its own", async (
   const group = chats[0]?.comparison
   expect(group?.chats.map(({ chatId }) => chatId)).toEqual(ids)
   expect(chats[1]?.comparison).toEqual(group)
+  // The second starts after its files are copied, and is linked all the same.
+  expect(chats.map((one) => one?.pullRequests?.length)).toEqual([1, 1])
   expect(chats.map((one) => one?.turns[0]?.prompt?.model.agent)).toEqual([
     "claude",
     "openai",
