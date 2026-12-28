@@ -9,7 +9,10 @@ use super::{
 };
 use crate::{
     app::{AppHandle, async_runtime},
-    remote::{self, CodeFor},
+    remote::{
+        self, CodeFor,
+        connect::{self, ConnectStatus, SignIn},
+    },
 };
 use axum::{
     Json, Router,
@@ -24,7 +27,11 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
 use tokio::{
     sync::mpsc::unbounded_channel,
     time::{Instant, sleep_until, timeout},
@@ -43,6 +50,8 @@ pub fn router(app: AppHandle) -> Router {
         .route("/rcode/status", get(status))
         .route("/rcode/stop", post(stop))
         .route("/rcode/pair", post(pair))
+        .route("/rcode/connect", get(connect_status).post(turn_on_connect))
+        .route("/rcode/connect/off", post(turn_off_connect))
         .with_state(app)
 }
 
@@ -86,11 +95,23 @@ async fn status(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
     .into_response()
 }
 
-async fn stop(State(app): State<AppHandle>, headers: HeaderMap) -> StatusCode {
+#[derive(Deserialize)]
+struct StopQuery {
+    #[serde(default)]
+    replaced: bool,
+}
+
+async fn stop(
+    State(app): State<AppHandle>,
+    Query(query): Query<StopQuery>,
+    headers: HeaderMap,
+) -> StatusCode {
     if !has_token(&app, &headers) {
         return StatusCode::UNAUTHORIZED;
     }
-    app.state::<Server>().stop.notify_one();
+    let server = app.state::<Server>();
+    server.is_replaced.store(query.replaced, Ordering::Relaxed);
+    server.stop.notify_one();
     StatusCode::ACCEPTED
 }
 
@@ -122,6 +143,36 @@ async fn pair(
         Ok(pairing) => Json(pairing).into_response(),
         Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
     }
+}
+
+fn connect_answer(made: Result<ConnectStatus, String>) -> Response {
+    match made {
+        Ok(status) => Json(status).into_response(),
+        Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
+    }
+}
+
+/// How T3 Connect is doing, for `rcode connect`.
+async fn connect_status(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
+    if !has_token(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    connect_answer(connect::connect_status(app.clone(), app.state()).await)
+}
+
+/// Signs in with a code, since the computer may have no browser.
+async fn turn_on_connect(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
+    if !has_token(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    connect_answer(connect::turn_on_connect(app.clone(), app.state(), SignIn::Code).await)
+}
+
+async fn turn_off_connect(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
+    if !has_token(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    connect_answer(connect::turn_off_connect(app.clone(), app.state()).await)
 }
 
 #[derive(Deserialize)]
@@ -323,6 +374,9 @@ mod tests {
             client.get(format!("http://{host}/rcode/status")),
             client.post(format!("http://{host}/rcode/stop")),
             client.post(format!("http://{host}/rcode/pair?computer=true")),
+            client.get(format!("http://{host}/rcode/connect")),
+            client.post(format!("http://{host}/rcode/connect")),
+            client.post(format!("http://{host}/rcode/connect/off")),
         ];
         for request in requests {
             let wrong = request.try_clone().unwrap().bearer_auth("another");
@@ -351,8 +405,18 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(status["isBusy"], false);
+        let connect: Value = client
+            .get(format!("http://{host}/rcode/connect"))
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(connect["phase"]["kind"], "off");
         let answer = client
-            .post(format!("http://{host}/rcode/stop"))
+            .post(format!("http://{host}/rcode/stop?replaced=true"))
             .bearer_auth(TOKEN)
             .send()
             .await
@@ -361,6 +425,7 @@ mod tests {
         let server = app.state::<Server>();
         let stopped = timeout(Duration::from_secs(5), server.stop.notified());
         assert!(stopped.await.is_ok());
+        assert!(server.is_replaced.load(Ordering::Relaxed));
     }
 
     #[tokio::test]

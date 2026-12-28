@@ -80,7 +80,7 @@ fn connect(paths: &Paths) -> Result<Option<String>, String> {
         if is_current || (health.is_busy && record.protocol == PROTOCOL) {
             return Ok(Some(record.address()));
         }
-        cli::stop(&record, &paths.data)?;
+        cli::stop(&record, &paths.data, true)?;
         return start(paths).map(Some);
     }
     if settings(&paths.data).is_enabled {
@@ -217,7 +217,7 @@ pub async fn set_server(
         }
         private_file::write(&paths.data.join(SETTINGS), &Settings { is_enabled })?;
         if !is_enabled && let Some((record, _)) = find(&paths.data) {
-            cli::stop(&record, &paths.data)?;
+            cli::stop(&record, &paths.data, false)?;
         }
         Ok(())
     })

@@ -96,6 +96,20 @@ impl Live {
     pub fn id(&self) -> u32 {
         self.child.id()
     }
+
+    /// Asks the process and its group to end. Dropping it kills what is left.
+    pub fn terminate(&self) {
+        #[cfg(unix)]
+        // SAFETY: a negative pid targets the process group created at spawn.
+        unsafe {
+            libc::kill(-(self.child.id() as i32), libc::SIGTERM);
+        }
+    }
+
+    /// Whether it has ended, without waiting.
+    pub fn has_ended(&mut self) -> bool {
+        !matches!(self.child.try_wait(), Ok(None))
+    }
 }
 
 impl Drop for Live {

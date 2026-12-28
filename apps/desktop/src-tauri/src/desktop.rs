@@ -52,6 +52,8 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::build).on_menu_event(menu::handle);
+    // An update starts rcode again.
+    let mut restarts = false;
     builder
         .on_menu_event(background::handle_menu)
         .on_window_event(background::handle_window)
@@ -243,6 +245,12 @@ pub fn run() {
             remote::set_remote_enabled,
             remote::create_remote_pairing,
             remote::revoke_remote_device,
+            remote::connect::connect_status,
+            remote::connect::turn_on_connect,
+            remote::connect::sign_in_connect,
+            remote::connect::cancel_connect_sign_in,
+            remote::connect::turn_off_connect,
+            remote::connect::sign_out_connect,
             remote::remote_send,
             remote::remote_close,
             remote::remote_answer,
@@ -266,11 +274,19 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| match event {
+        .run(move |app, event| match event {
+            tauri::RunEvent::ExitRequested { code, .. } => {
+                restarts = code == Some(tauri::RESTART_EXIT_CODE);
+            }
             tauri::RunEvent::Exit => {
                 // First, because this reads the processes with a command of its own.
                 terminals::shutdown(&app::of(app));
                 agents::shutdown();
+                // The person sees it closed while T3 is told.
+                for window in tauri::Manager::webview_windows(app).values() {
+                    let _ = window.hide();
+                }
+                app::async_runtime::block_on(remote::connect::close(&app::of(app), restarts));
             }
             // A click on the Dock icon, or opening rcode again.
             #[cfg(target_os = "macos")]

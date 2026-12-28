@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { LoadFailed } from "@/components/load-failed"
 import { ComputerLink } from "@/components/settings/remote/computer-link"
 import { Computers } from "@/components/settings/remote/computers"
+import { ConnectPanel } from "@/components/settings/remote/connect-panel"
 import { PairedDevices } from "@/components/settings/remote/paired-devices"
 import { PairingCode } from "@/components/settings/remote/pairing-code"
 import { RemoteToggle } from "@/components/settings/remote/remote-toggle"
@@ -75,6 +76,7 @@ export function RemotePage() {
         status={status}
       />
       <PairedDevices devices={status.devices} />
+      <ConnectPanel />
       {/* It's about this computer, not the one that is open. */}
       {isHere && <ServerPanel />}
       <Computers />

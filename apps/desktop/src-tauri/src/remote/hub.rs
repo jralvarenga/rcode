@@ -57,6 +57,13 @@ pub enum Notice {
     Changed,
 }
 
+/// What a connection may do besides reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Powers {
+    pub can_operate: bool,
+    pub can_use_terminals: bool,
+}
+
 /// Who ended a connection.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Closed {
@@ -180,6 +187,7 @@ impl Hub {
                 "threadStop": true,
                 "threadVisitedTracking": true,
                 "vcsBranchStatus": true,
+                "cloudMintKeyManifests": true,
             },
         })
     }
@@ -256,37 +264,56 @@ impl Hub {
             .collect()
     }
 
-    /// Adds a connection, unless there are too many or its device was just
-    /// removed.
+    /// Adds a paired device's connection, unless there are too many or it was
+    /// just removed.
     pub fn connect(&self, device: &Device) -> Option<(u64, Receiver<String>)> {
+        let powers = Powers {
+            can_operate: device.can_operate,
+            can_use_terminals: device.can_use_terminals,
+        };
+        self.open(&device.id, powers, || {
+            self.access(|access| {
+                let devices = &access.saved.devices;
+                access.saved.is_enabled && devices.iter().any(|known| known.id == device.id)
+            })
+        })
+    }
+
+    /// Adds a connection of `device` when `is_allowed` still says so. Whoever
+    /// removes one first forgets it and then disconnects it, so none is missed.
+    pub fn open(
+        &self,
+        device: &str,
+        powers: Powers,
+        is_allowed: impl FnOnce() -> bool,
+    ) -> Option<(u64, Receiver<String>)> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (outgoing, receiver) = mpsc::channel(MOST_WAITING);
         {
-            let access = lock(&self.access);
             let mut connections = lock(&self.connections);
-            let is_known = access
-                .saved
-                .devices
-                .iter()
-                .any(|known| known.id == device.id);
-            if !is_known || !access.saved.is_enabled || connections.len() >= MOST_CONNECTIONS {
+            if connections.len() >= MOST_CONNECTIONS || !is_allowed() {
                 return None;
             }
             connections.insert(
                 id,
                 Connection {
-                    device: device.id.clone(),
+                    device: device.to_owned(),
                     outgoing,
                 },
             );
         }
         (self.notify)(Notice::Opened {
             id,
-            can_operate: device.can_operate,
-            can_use_terminals: device.can_use_terminals,
+            can_operate: powers.can_operate,
+            can_use_terminals: powers.can_use_terminals,
         });
-        (self.notify)(Notice::Changed);
+        self.changed();
         Some((id, receiver))
+    }
+
+    /// Something Settings shows is different.
+    pub fn changed(&self) {
+        (self.notify)(Notice::Changed);
     }
 
     pub fn receive(&self, id: u64, text: &str) {

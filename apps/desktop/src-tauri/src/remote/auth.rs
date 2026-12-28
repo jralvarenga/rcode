@@ -272,7 +272,7 @@ impl Access {
 }
 
 /// Text from a device, short and on one line, since it's shown in Settings.
-fn clean(text: &str) -> Option<String> {
+pub fn clean(text: &str) -> Option<String> {
     let text: String = text
         .chars()
         .filter(|letter| !letter.is_control())
@@ -283,11 +283,11 @@ fn clean(text: &str) -> Option<String> {
 }
 
 /// Tokens are random and long, so a plain hash is enough to hide them.
-fn hash(secret: &str) -> String {
+pub fn hash(secret: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(secret.as_bytes()))
 }
 
-fn random_token(bytes: usize) -> Result<String, String> {
+pub fn random_token(bytes: usize) -> Result<String, String> {
     let mut token = vec![0_u8; bytes];
     getrandom::fill(&mut token).map_err(|error| error.to_string())?;
     Ok(URL_SAFE_NO_PAD.encode(token))

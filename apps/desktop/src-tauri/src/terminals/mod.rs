@@ -12,6 +12,8 @@ mod tail;
 mod takeover;
 
 use crate::app::{AppHandle, State};
+#[cfg(unix)]
+pub use processes::end_leftovers;
 use serde::Serialize;
 use session::{Grid, Launch, Tail, Terminal, Viewer};
 use std::{

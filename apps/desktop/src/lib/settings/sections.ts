@@ -66,10 +66,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "accounts",
         title: "Accounts",
         description:
-          "Where your code lives. rcode uses each host’s own CLI, so your sign-in stays there and rcode never sees it.",
+          "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. T3 Code is here too, to use rcode from its apps.",
         icon: CircleUser,
         keywords:
-          "github gh gitlab glab bitbucket bkt cursor origin git host sign in login out switch",
+          "github gh gitlab glab bitbucket bkt cursor origin git host t3 connect sign in login out switch",
       },
       {
         id: "appearance",
@@ -117,7 +117,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "Use rcode from your phone with the T3 Code app, keep it running without a window, and let it hand work to your other computers.",
         icon: Smartphone,
         keywords:
-          "remote mobile phone ios iphone ipad android t3 t3code tailscale server headless background login computer computers machine desktop hand off network lan wifi pair pairing qr code device devices",
+          "remote mobile phone ios iphone ipad android t3 t3code tailscale server headless background login computer computers machine desktop hand off network lan wifi pair pairing qr code device devices connect cloudflare tunnel account anywhere internet",
       },
     ],
   },
