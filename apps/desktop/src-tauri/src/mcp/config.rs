@@ -173,11 +173,27 @@ impl Saved {
         self.sign_ins.remove(name);
     }
 
+    /// Leaves out a server the agents have on their own, or brings it back.
+    pub fn leave_out(&mut self, name: String, is_off: bool) -> Result<(), String> {
+        if !is_off {
+            self.agent_servers_off.remove(&name);
+            return Ok(());
+        }
+        if name.starts_with(RESERVED) {
+            return Err(format!(
+                "{name} can't be left out, because rcode's own tools have that name too."
+            ));
+        }
+        self.agent_servers_off.insert(name);
+        Ok(())
+    }
+
     /// The agents' own servers to leave out. The CLIs go by name, so one that
-    /// rcode gives them too would be left out as well.
+    /// rcode gives them too, its own tools included, would be left out as well.
     pub fn left_out(&self) -> Vec<String> {
         self.agent_servers_off
             .iter()
+            .filter(|name| !name.starts_with(RESERVED))
             .filter(|name| !self.servers.get(*name).is_some_and(|own| own.is_enabled))
             .cloned()
             .collect()
@@ -470,6 +486,18 @@ fn is_local(url: &Url) -> bool {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn never_leaves_out_its_own_tools() {
+        let mut saved = Saved::default();
+        assert!(saved.leave_out("rcode".into(), true).is_err());
+        saved.leave_out("linear".into(), true).unwrap();
+        // One that was left out before it was refused.
+        saved.agent_servers_off.insert("rcode".into());
+        assert_eq!(saved.left_out(), ["linear"]);
+        saved.leave_out("linear".into(), false).unwrap();
+        assert!(saved.left_out().is_empty());
+    }
 
     pub fn http(url: &str) -> Form {
         Form::Http {

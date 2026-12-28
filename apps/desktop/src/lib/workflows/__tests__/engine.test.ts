@@ -9,6 +9,7 @@ import {
   createRun,
   currentStep,
   failStep,
+  holdsOpen,
   needsPerson,
   pauseRun,
   pickNext,
@@ -147,6 +148,29 @@ test("an approval waits, and its note reaches later steps", () => {
   expect(at(approved)).toBe("a")
   // Twice, like a double click.
   expect(answerApproval(approved, "ok", said, 3)).toBe(approved)
+})
+
+test("a run holds rcode open between steps and until it's approved", () => {
+  const wait: WorkflowStep = { id: "w", title: "w", kind: "wait", minutes: 10 }
+  const asking = beginStep(run([approval, wait, script("a", 1)]), "ok", 1)
+  expect(holdsOpen(asking)).toBe(true)
+  const said = { isApproved: true, note: "" }
+  const between = answerApproval(asking, "ok", said, 2)
+  expect(holdsOpen(between)).toBe(true)
+  // Its time is saved, so it goes on when rcode opens again.
+  const resting = beginStep(between, "w", 3)
+  expect(holdsOpen(resting)).toBe(false)
+  // What works counts by itself.
+  const working = beginStep(completeStep(resting, "w", "", 4), "a", 5)
+  expect(holdsOpen(working)).toBe(false)
+  const error = { error: "broke", now: 6 }
+  expect(holdsOpen(failStep(working, "a", { ...error, canRetry: true }))).toBe(
+    false
+  )
+  expect(holdsOpen(failStep(working, "a", { ...error, canRetry: false }))).toBe(
+    false
+  )
+  expect(holdsOpen(run([script("a")], { status: "queued" }))).toBe(false)
 })
 
 test("a rejection ends the run before the next step", () => {
