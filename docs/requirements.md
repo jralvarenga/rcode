@@ -85,7 +85,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - If I close the window while there's running work, rcode keeps the sidecar and agents alive in the background until the work and any follow-up memory pass or knowledge indexing it triggers finish (FR-ME-2, FR-KN-1, FR-KN-2), then quits. Running work means an active agent turn, an agent waiting for approval, or an unfinished orchestrated task. An idle orchestrator session (FR-OR-1) doesn't count.
 - While rcode runs in the background, a menu bar (tray) icon shows how many agents and tasks count as running work and lets me reopen the window or select "Stop everything", which triggers the global stop (FR-OR-5).
-- A system notification tells me when the background work finishes or fails, and when an agent is waiting for my approval, since that agent can't finish without me.
+- A system notification tells me when the background work finishes or fails, and when an agent is waiting for my approval, since that agent can't finish without me. With "Notifications on your phone" on, my phone says so too (FR-RM-1).
 - If I quit explicitly (⌘Q / Ctrl+Q, or Quit from the tray) while there's running work, rcode asks me to confirm before stopping it.
 - If nothing is running, closing the window quits the app.
 
@@ -279,6 +279,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - A device never gets more than rcode has: only known projects, worktrees and models, and no credentials or scripts. A device that says what it needs as it pairs gets only that. One that doesn't, as T3 Code's mobile app, can do everything rcode offers, terminals included. A device paired to read changes nothing.
 - It works while rcode is open, or all the time with a server (FR-RM-2). Plan mode and images in replies aren't covered yet.
 - With T3 Connect, the T3 Code apps signed in to my T3 Code account find this computer and reach it from anywhere, without pairing or a shared network. I sign in there or in Settings → Accounts, and signing in alone lets nobody in. It's off by default, has its own switch, and works from the app and from `rcode connect` on a computer without a screen. Turning it off takes this computer out of the account.
+- With T3 Connect on, a switch of its own, "Notifications on your phone", has the T3 Code apps of my account tell me when an agent finishes, fails or needs an answer, even when they're closed, with T3 Code's push notifications and Live Activities. It's off by default and isn't synced. Only each chat's title, its project's name, the model and what the agent is doing go to T3, never messages, code, paths, commands or what a permission asks. Turning it off, or T3 Connect off, clears what the phones show. The same rules as the system notifications decide what counts (FR-AG-5).
 
 ### FR-RM-2 A real server
 

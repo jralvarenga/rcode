@@ -288,6 +288,8 @@ commands! {
     async result remote::connect::cancel_connect_sign_in(app, state);
     async result remote::connect::turn_off_connect(app, state);
     async result remote::connect::sign_out_connect(app, state);
+    async result remote::connect::set_phone_notifications(app, state, on);
+    async result remote::connect::set_phone_activity(app, state, chats);
     async result remote::remote_send(app, state, connection, frames);
     async result remote::remote_close(app, state, connection);
     async result watches::watch_snapshot(target, folder);
