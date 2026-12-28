@@ -1,11 +1,11 @@
 import { Button } from "@repo/ui/components/button"
-import { Link } from "@tanstack/react-router"
 import { GitBranch } from "lucide-react"
 import { useState } from "react"
 
 import { CancelRunDialog } from "@/components/workflows/cancel-run-dialog"
 import { RunDock } from "@/components/workflows/run-dock"
 import { RunStep } from "@/components/workflows/run-step"
+import { TabLink } from "@/components/workflows/tab-link"
 import { ViewHeader } from "@/components/workflows/view-header"
 import { formatMoment } from "@/lib/orchestration/schedule"
 import { describeOrigin, readRunTitle } from "@/lib/workflows/describe"
@@ -83,12 +83,11 @@ export function RunView({ run }: Props) {
 
 function WorkflowLink({ id, children }: { id: string; children: string }) {
   return (
-    <Link
+    <TabLink
       className="w-fit max-w-full truncate rounded-sm text-sm text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-      search={{ workflow: id }}
-      to="/workflows"
+      target={{ workflowId: id }}
     >
       {children}
-    </Link>
+    </TabLink>
   )
 }

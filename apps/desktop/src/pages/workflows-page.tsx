@@ -1,102 +1,82 @@
 import { Skeleton } from "@repo/ui/components/skeleton"
-import { cn } from "@repo/ui/lib/utils"
-import { getRouteApi } from "@tanstack/react-router"
 import { isTauri } from "@tauri-apps/api/core"
+import { Workflow } from "lucide-react"
 
-import { LoadFailed } from "@/components/load-failed"
-import { RunView } from "@/components/workflows/run-view"
-import { WorkflowList } from "@/components/workflows/workflow-list"
-import { WorkflowView } from "@/components/workflows/workflow-view"
+import { ListItem } from "@/components/workflows/list-item"
+import { ListSection } from "@/components/workflows/list-section"
+import { RunItem } from "@/components/workflows/run-item"
+import { StepChain } from "@/components/workflows/step-chain"
 import { WorkflowsEmpty } from "@/components/workflows/workflows-empty"
-import { useShown } from "@/hooks/workflows/use-shown"
+import { WorkflowsFailed } from "@/components/workflows/workflows-failed"
 import { routes } from "@/lib/routes"
-import { retryWorkflows } from "@/lib/workflows/runner"
+import { describeWorkflow, groupRuns } from "@/lib/workflows/describe"
 import { useWorkflowStore } from "@/lib/workflows/store"
+import type { WorkflowRun } from "@/models/workflow"
 
-const route = getRouteApi("/workflows")
+/** The rest are listed with their workflow. */
+const MAX_RECENT = 10
 
 /**
- * Every workflow and its runs in a list, with one of them beside it (FR-OR-8).
- * Without room for both, the list gives way to the one that was chosen.
+ * Every workflow and its runs, over the whole page: what needs the person
+ * first, then what runs (FR-OR-8). Each one opens in a tab.
  */
 export function WorkflowsPage() {
-  const chosen = route.useSearch()
   const { workflows, runs, isLoaded, isFailed } = useWorkflowStore()
-  const shown = useShown(chosen)
-  const shownId = shown?.kind === "run" ? shown.run.id : shown?.workflow.id
+  const { waiting, active, ended } = groupRuns(runs)
+  const isEmpty = workflows.length === 0 && runs.length === 0
 
-  if (isFailed) {
-    return (
-      <main className="px-5 py-3">
-        <h1 className="mb-4 text-lg font-medium">{routes.workflows.title}</h1>
-        <LoadFailed
-          refetch={retryWorkflows}
-          title="Couldn’t read your workflows"
-        >
-          Your workflows aren’t available right now, and none will run.
-        </LoadFailed>
-      </main>
-    )
+  function listRuns(some: readonly WorkflowRun[]) {
+    return some.map((run) => <RunItem key={run.id} run={run} />)
   }
-  const isLoading = isTauri() && !isLoaded
-  if (!isLoading && !shown) {
-    return (
-      <main className="flex min-h-0 flex-1 flex-col">
-        <h1 className="sr-only">{routes.workflows.title}</h1>
-        <WorkflowsEmpty />
-      </main>
-    )
-  }
+
   return (
-    <main className="@container flex min-h-0 min-w-0 flex-1">
-      <div
-        className={cn(
-          "min-h-0 w-full shrink-0 flex-col @[820px]:flex @[820px]:w-76 @[820px]:border-r",
-          shown?.isChosen ? "hidden" : "flex"
-        )}
-      >
-        <h1 className="flex h-14 shrink-0 items-center px-5 text-lg font-medium">
-          {routes.workflows.title}
-        </h1>
-        <div className="no-scrollbar min-h-0 flex-1 scroll-fade overflow-y-auto px-2.5 pb-6">
-          {isLoading ? (
-            <ListSkeleton />
-          ) : (
-            <WorkflowList runs={runs} shownId={shownId} workflows={workflows} />
-          )}
-        </div>
-      </div>
-      {shown && (
-        <div
-          className={cn(
-            "min-h-0 min-w-0 flex-1 animate-appear flex-col motion-reduce:animate-none @[820px]:flex",
-            shown.isChosen ? "flex" : "hidden"
-          )}
-          key={shownId}
-        >
-          {shown.kind === "run" ? (
-            <RunView run={shown.run} />
-          ) : (
-            <WorkflowView workflow={shown.workflow} />
-          )}
+    <main className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="mx-auto flex h-16 w-full max-w-5xl shrink-0 items-center px-6">
+        <h1 className="px-1 text-lg font-medium">{routes.workflows.title}</h1>
+      </header>
+      {isFailed ? (
+        <WorkflowsFailed />
+      ) : isTauri() && !isLoaded ? (
+        <PageSkeleton />
+      ) : isEmpty ? (
+        <WorkflowsEmpty />
+      ) : (
+        <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-6 pt-3 pb-12">
+            <ListSection title="Needs you">{listRuns(waiting)}</ListSection>
+            <ListSection title="In progress">{listRuns(active)}</ListSection>
+            <ListSection title="Workflows">
+              {workflows.map((workflow) => (
+                <ListItem
+                  end={<StepChain steps={workflow.steps} />}
+                  key={workflow.id}
+                  line={describeWorkflow(workflow)}
+                  mark={<Workflow className="text-muted-foreground" />}
+                  target={{ workflowId: workflow.id }}
+                  title={workflow.title}
+                />
+              ))}
+            </ListSection>
+            <ListSection title="Recent runs">
+              {listRuns(ended.slice(0, MAX_RECENT))}
+            </ListSection>
+          </div>
         </div>
       )}
     </main>
   )
 }
 
-function ListSkeleton() {
+function PageSkeleton() {
   return (
     <div
       aria-label="Reading your workflows"
-      className="flex flex-col gap-4 px-2.5 pt-2"
+      className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-6 pt-4"
       role="status"
     >
-      {[70, 50, 60].map((width) => (
-        <div className="flex flex-col gap-2" key={width}>
-          <Skeleton className="h-4" style={{ width: `${width}%` }} />
-          <Skeleton className="h-3 w-2/5" />
-        </div>
+      <Skeleton className="mb-1 h-4 w-24" />
+      {[0, 1, 2].map((row) => (
+        <Skeleton className="h-15 rounded-xl" key={row} />
       ))}
     </div>
   )

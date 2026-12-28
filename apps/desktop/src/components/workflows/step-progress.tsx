@@ -11,7 +11,10 @@ interface Props {
 export function StepProgress({ run }: Props) {
   const isOver = isEnded(run)
   return (
-    <span aria-hidden="true" className="flex w-12 shrink-0 gap-0.5">
+    <span
+      aria-hidden="true"
+      className="flex w-16 shrink-0 gap-0.5 @[560px]:w-28"
+    >
       {run.steps.map((step, index) => (
         <span
           className={cn(

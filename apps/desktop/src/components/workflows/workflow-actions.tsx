@@ -7,12 +7,13 @@ import {
   DropdownMenuTrigger,
 } from "@repo/ui/components/dropdown-menu"
 import { useMutation } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
 import { Ellipsis, Pause, Play, Trash2 } from "lucide-react"
 import { useState } from "react"
 
 import { DeleteWorkflowDialog } from "@/components/workflows/delete-workflow-dialog"
 import { RunWorkflowDialog } from "@/components/workflows/run-workflow-dialog"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
+import { runTab } from "@/lib/chat/tabs"
 import { usesInput } from "@/lib/workflows/definition"
 import { enableWorkflow, runWorkflow } from "@/lib/workflows/runner"
 import type { Workflow } from "@/models/workflow"
@@ -24,7 +25,7 @@ interface Props {
 /** Runs a workflow, holds its triggers, or deletes it. */
 export function WorkflowActions({ workflow }: Props) {
   const { id, title, isEnabled, triggers } = workflow
-  const navigate = useNavigate()
+  const { goTo, keep } = useTabActions()
   const [isAsking, setAsking] = useState(false)
   const [isDeleting, setDeleting] = useState(false)
   const start = useMutation({
@@ -32,7 +33,10 @@ export function WorkflowActions({ workflow }: Props) {
       runWorkflow(id, { origin: "person", input }),
     onSuccess: (run) => {
       setAsking(false)
-      void navigate({ to: "/workflows", search: { run: run.id } })
+      // Started on purpose, so the next click doesn’t replace it.
+      const tab = runTab(run.id)
+      keep(tab)
+      void goTo(tab)
     },
     meta: { errorTitle: `Couldn’t run “${title}”` },
   })

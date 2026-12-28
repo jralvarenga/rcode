@@ -13,16 +13,18 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as DocsRouteImport } from './routes/docs'
-import { Route as WorkflowsRouteImport } from './routes/workflows'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as PullRequestsIndexRouteImport } from './routes/pull-requests.index'
 import { Route as TerminalsIndexRouteImport } from './routes/terminals.index'
 import { Route as TerminalsTerminalIdRouteImport } from './routes/terminals.$terminalId'
+import { Route as WorkflowsIndexRouteImport } from './routes/workflows.index'
+import { Route as WorkflowsWorkflowIdRouteImport } from './routes/workflows.$workflowId'
 import { Route as ChatChatsChatIdRouteImport } from './routes/_chat.chats.$chatId'
 import { Route as AgentsChatIdAgentIdRouteImport } from './routes/agents.$chatId.$agentId'
 import { Route as PlansChatIdPlanIdRouteImport } from './routes/plans.$chatId.$planId'
+import { Route as WorkflowsRunsRunIdRouteImport } from './routes/workflows.runs.$runId'
 import { Route as PullRequestsOwnerRepoNumberRouteImport } from './routes/pull-requests.$owner.$repo.$number'
 
 const IndexRoute = IndexRouteImport.update({
@@ -42,11 +44,6 @@ const DevicesRoute = DevicesRouteImport.update({
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const WorkflowsRoute = WorkflowsRouteImport.update({
-  id: '/workflows',
-  path: '/workflows',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatNewRoute = ChatNewRouteImport.update({
@@ -79,6 +76,16 @@ const TerminalsTerminalIdRoute = TerminalsTerminalIdRouteImport.update({
   path: '/terminals/$terminalId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkflowsIndexRoute = WorkflowsIndexRouteImport.update({
+  id: '/workflows/',
+  path: '/workflows/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkflowsWorkflowIdRoute = WorkflowsWorkflowIdRouteImport.update({
+  id: '/workflows/$workflowId',
+  path: '/workflows/$workflowId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatChatsChatIdRoute = ChatChatsChatIdRouteImport.update({
   id: '/chats/$chatId',
   path: '/chats/$chatId',
@@ -94,6 +101,11 @@ const PlansChatIdPlanIdRoute = PlansChatIdPlanIdRouteImport.update({
   path: '/plans/$chatId/$planId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkflowsRunsRunIdRoute = WorkflowsRunsRunIdRouteImport.update({
+  id: '/workflows/runs/$runId',
+  path: '/workflows/runs/$runId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PullRequestsOwnerRepoNumberRoute =
   PullRequestsOwnerRepoNumberRouteImport.update({
     id: '/pull-requests/$owner/$repo/$number',
@@ -105,32 +117,36 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
-  '/workflows': typeof WorkflowsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
+  '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/projects/': typeof ProjectsIndexRoute
   '/pull-requests/': typeof PullRequestsIndexRoute
   '/terminals/': typeof TerminalsIndexRoute
+  '/workflows/': typeof WorkflowsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
+  '/workflows/runs/$runId': typeof WorkflowsRunsRunIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
-  '/workflows': typeof WorkflowsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
+  '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/projects': typeof ProjectsIndexRoute
   '/pull-requests': typeof PullRequestsIndexRoute
   '/terminals': typeof TerminalsIndexRoute
+  '/workflows': typeof WorkflowsIndexRoute
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
+  '/workflows/runs/$runId': typeof WorkflowsRunsRunIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRoutesById {
@@ -139,16 +155,18 @@ export interface FileRoutesById {
   '/_chat': typeof ChatRouteWithChildren
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
-  '/workflows': typeof WorkflowsRoute
   '/_chat/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
+  '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/projects/': typeof ProjectsIndexRoute
   '/pull-requests/': typeof PullRequestsIndexRoute
   '/terminals/': typeof TerminalsIndexRoute
+  '/workflows/': typeof WorkflowsIndexRoute
   '/_chat/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
+  '/workflows/runs/$runId': typeof WorkflowsRunsRunIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
 export interface FileRouteTypes {
@@ -157,32 +175,36 @@ export interface FileRouteTypes {
     | '/'
     | '/devices'
     | '/docs'
-    | '/workflows'
     | '/new'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
+    | '/workflows/$workflowId'
     | '/projects/'
     | '/pull-requests/'
     | '/terminals/'
+    | '/workflows/'
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/plans/$chatId/$planId'
+    | '/workflows/runs/$runId'
     | '/pull-requests/$owner/$repo/$number'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/devices'
     | '/docs'
-    | '/workflows'
     | '/new'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
+    | '/workflows/$workflowId'
     | '/projects'
     | '/pull-requests'
     | '/terminals'
+    | '/workflows'
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/plans/$chatId/$planId'
+    | '/workflows/runs/$runId'
     | '/pull-requests/$owner/$repo/$number'
   id:
     | '__root__'
@@ -190,16 +212,18 @@ export interface FileRouteTypes {
     | '/_chat'
     | '/devices'
     | '/docs'
-    | '/workflows'
     | '/_chat/new'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
+    | '/workflows/$workflowId'
     | '/projects/'
     | '/pull-requests/'
     | '/terminals/'
+    | '/workflows/'
     | '/_chat/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/plans/$chatId/$planId'
+    | '/workflows/runs/$runId'
     | '/pull-requests/$owner/$repo/$number'
   fileRoutesById: FileRoutesById
 }
@@ -208,14 +232,16 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
   DevicesRoute: typeof DevicesRoute
   DocsRoute: typeof DocsRoute
-  WorkflowsRoute: typeof WorkflowsRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   TerminalsTerminalIdRoute: typeof TerminalsTerminalIdRoute
+  WorkflowsWorkflowIdRoute: typeof WorkflowsWorkflowIdRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   PullRequestsIndexRoute: typeof PullRequestsIndexRoute
   TerminalsIndexRoute: typeof TerminalsIndexRoute
+  WorkflowsIndexRoute: typeof WorkflowsIndexRoute
   AgentsChatIdAgentIdRoute: typeof AgentsChatIdAgentIdRoute
   PlansChatIdPlanIdRoute: typeof PlansChatIdPlanIdRoute
+  WorkflowsRunsRunIdRoute: typeof WorkflowsRunsRunIdRoute
   PullRequestsOwnerRepoNumberRoute: typeof PullRequestsOwnerRepoNumberRoute
 }
 
@@ -247,13 +273,6 @@ declare module '@tanstack/react-router' {
       path: '/docs'
       fullPath: '/docs'
       preLoaderRoute: typeof DocsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/workflows': {
-      id: '/workflows'
-      path: '/workflows'
-      fullPath: '/workflows'
-      preLoaderRoute: typeof WorkflowsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_chat/new': {
@@ -298,6 +317,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TerminalsTerminalIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/workflows/': {
+      id: '/workflows/'
+      path: '/workflows'
+      fullPath: '/workflows/'
+      preLoaderRoute: typeof WorkflowsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workflows/$workflowId': {
+      id: '/workflows/$workflowId'
+      path: '/workflows/$workflowId'
+      fullPath: '/workflows/$workflowId'
+      preLoaderRoute: typeof WorkflowsWorkflowIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat/chats/$chatId': {
       id: '/_chat/chats/$chatId'
       path: '/chats/$chatId'
@@ -317,6 +350,13 @@ declare module '@tanstack/react-router' {
       path: '/plans/$chatId/$planId'
       fullPath: '/plans/$chatId/$planId'
       preLoaderRoute: typeof PlansChatIdPlanIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workflows/runs/$runId': {
+      id: '/workflows/runs/$runId'
+      path: '/workflows/runs/$runId'
+      fullPath: '/workflows/runs/$runId'
+      preLoaderRoute: typeof WorkflowsRunsRunIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pull-requests/$owner/$repo/$number': {
@@ -346,14 +386,16 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
   DevicesRoute: DevicesRoute,
   DocsRoute: DocsRoute,
-  WorkflowsRoute: WorkflowsRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   TerminalsTerminalIdRoute: TerminalsTerminalIdRoute,
+  WorkflowsWorkflowIdRoute: WorkflowsWorkflowIdRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   PullRequestsIndexRoute: PullRequestsIndexRoute,
   TerminalsIndexRoute: TerminalsIndexRoute,
+  WorkflowsIndexRoute: WorkflowsIndexRoute,
   AgentsChatIdAgentIdRoute: AgentsChatIdAgentIdRoute,
   PlansChatIdPlanIdRoute: PlansChatIdPlanIdRoute,
+  WorkflowsRunsRunIdRoute: WorkflowsRunsRunIdRoute,
   PullRequestsOwnerRepoNumberRoute: PullRequestsOwnerRepoNumberRoute,
 }
 export const routeTree = rootRouteImport

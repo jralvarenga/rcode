@@ -1,3 +1,4 @@
+import { ListSection } from "@/components/workflows/list-section"
 import { RunItem } from "@/components/workflows/run-item"
 import { StepDetails } from "@/components/workflows/step-details"
 import { ViewHeader } from "@/components/workflows/view-header"
@@ -40,16 +41,11 @@ export function WorkflowView({ workflow }: Props) {
             <StepDetails key={step.id} step={step} steps={steps} />
           ))}
         </ol>
-        {runs.length > 0 && (
-          <section aria-label="Runs">
-            <h3 className="mb-1 text-base font-medium">Runs</h3>
-            <ul className="-mx-2.5 flex flex-col gap-0.5">
-              {runs.map((run) => (
-                <RunItem key={run.id} run={run} />
-              ))}
-            </ul>
-          </section>
-        )}
+        <ListSection title="Runs">
+          {runs.map((run) => (
+            <RunItem isInWorkflow key={run.id} run={run} />
+          ))}
+        </ListSection>
       </div>
     </div>
   )

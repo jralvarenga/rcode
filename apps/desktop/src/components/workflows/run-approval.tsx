@@ -6,6 +6,7 @@ import { useState } from "react"
 import { StepKindIcon } from "@/components/workflows/step-kind-icon"
 import { useStepScript } from "@/hooks/workflows/use-step-script"
 import { hasModifier, modifierKey } from "@/lib/platform"
+import { keepNote, readNote } from "@/lib/workflows/notes"
 import { answerRun } from "@/lib/workflows/runner"
 import type { ApprovalStep, WorkflowRun } from "@/models/workflow"
 
@@ -16,13 +17,14 @@ interface Props {
 
 /** What a run waits for the person to decide. No agent can answer it. */
 export function RunApproval({ run, step }: Props) {
-  const [note, setNote] = useState("")
+  const [note, setNote] = useState(() => readNote(run.id, step.id))
   // A script never asks, so this is where the person sees what will run.
   const next = run.steps[run.steps.indexOf(step) + 1]
   const script = useStepScript(next)
   const answer = useMutation({
     mutationFn: (isApproved: boolean) =>
       answerRun(run.id, step.id, { isApproved, note }),
+    onSuccess: () => keepNote(run.id, step.id, ""),
     meta: { errorTitle: `Couldn’t answer “${step.title}”` },
   })
   return (
@@ -56,7 +58,10 @@ export function RunApproval({ run, step }: Props) {
           className="max-h-40 min-h-8 min-w-48 px-1.5 py-1.5 leading-5"
           disabled={answer.isPending}
           maxLength={10_000}
-          onChange={(event) => setNote(event.target.value)}
+          onChange={(event) => {
+            setNote(event.target.value)
+            keepNote(run.id, step.id, event.target.value)
+          }}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || !hasModifier(event)) return
             event.preventDefault()

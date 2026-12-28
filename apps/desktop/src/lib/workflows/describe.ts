@@ -47,6 +47,25 @@ export function readRunTitle(
     : { title }
 }
 
+/** What a workflow's or a run's tab is called. */
+export function workflowTabTitle(
+  tab:
+    | { kind: "workflow"; workflowId: string }
+    | { kind: "run"; runId: string },
+  workflows: readonly Workflow[],
+  runs: readonly WorkflowRun[]
+): string {
+  if (tab.kind === "workflow") {
+    return (
+      workflows.find(({ id }) => id === tab.workflowId)?.title ?? "Workflow"
+    )
+  }
+  const run = runs.find(({ id }) => id === tab.runId)
+  if (!run) return "Run"
+  const workflow = workflows.find(({ id }) => id === run.workflowId)
+  return readRunTitle(run, workflow).title
+}
+
 /** The first line of a result as plain words, to know it before opening it. */
 export function firstLine(text: string): string {
   return (
@@ -145,26 +164,4 @@ export function groupRuns(runs: readonly WorkflowRun[]): {
       .filter(isEnded)
       .toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)),
   }
-}
-
-export type Shown =
-  { kind: "run"; run: WorkflowRun } | { kind: "workflow"; workflow: Workflow }
-
-/**
- * What the page shows beside its list: what a link points at, else what needs
- * the person, what is in progress, or the first workflow.
- */
-export function pickShown(
-  { workflows, runs }: { workflows: Workflow[]; runs: WorkflowRun[] },
-  chosen: { run?: string; workflow?: string }
-): (Shown & { isChosen: boolean }) | undefined {
-  const run = runs.find(({ id }) => id === chosen.run)
-  if (run) return { kind: "run", run, isChosen: true }
-  const workflow = workflows.find(({ id }) => id === chosen.workflow)
-  if (workflow) return { kind: "workflow", workflow, isChosen: true }
-  const { waiting, active } = groupRuns(runs)
-  const next = waiting[0] ?? active[0]
-  if (next) return { kind: "run", run: next, isChosen: false }
-  const first = workflows[0]
-  return first && { kind: "workflow", workflow: first, isChosen: false }
 }

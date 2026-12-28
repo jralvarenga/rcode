@@ -1,6 +1,3 @@
-import { Button } from "@repo/ui/components/button"
-import { Link } from "@tanstack/react-router"
-import { ArrowLeft } from "lucide-react"
 import type { ReactNode } from "react"
 
 interface Props {
@@ -16,20 +13,11 @@ interface Props {
 export function ViewHeader({ above, title, facts, children }: Props) {
   return (
     <header className="flex items-start gap-2">
-      <Button
-        aria-label="Back to the list"
-        className="-ml-2 text-muted-foreground @[820px]:hidden"
-        render={<Link search={{}} to="/workflows" />}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <ArrowLeft />
-      </Button>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {above}
-        <h2 className="text-xl leading-8 font-medium text-balance wrap-anywhere">
+        <h1 className="text-xl leading-8 font-medium text-balance wrap-anywhere">
           {title}
-        </h2>
+        </h1>
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
           {facts.map(
             (fact, index) =>

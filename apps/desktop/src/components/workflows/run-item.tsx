@@ -10,36 +10,39 @@ import type { WorkflowRun } from "@/models/workflow"
 
 interface Props {
   run: WorkflowRun
-  isShown?: boolean
+  /** Whether it's listed with its workflow, whose name says nothing there. */
+  isInWorkflow?: boolean
 }
 
 /** A run in a list: what it's about, where it is and how far it got. */
-export function RunItem({ run, isShown = false }: Props) {
+export function RunItem({ run, isInWorkflow = false }: Props) {
   const workflow = useWorkflowStore(({ workflows }) =>
     workflows.find(({ id }) => id === run.workflowId)
   )
   const isAsking = useRunAsking(run) !== undefined
-  const { title } = readRunTitle(run, workflow)
+  const { title, workflow: name } = readRunTitle(run, workflow)
   return (
     <ListItem
       age={formatRelativeTime(new Date(run.endedAt ?? run.startedAt))}
       end={<StepProgress run={run} />}
-      isShown={isShown}
       line={
-        <span
-          className={
-            isAsking || (needsPerson(run) && run.status !== "paused")
-              ? "text-question"
-              : run.status === "paused"
-                ? "text-warning"
-                : undefined
-          }
-        >
-          {isAsking ? "Its agent needs your answer" : describeRun(run)}
-        </span>
+        <>
+          <span
+            className={
+              isAsking || (needsPerson(run) && run.status !== "paused")
+                ? "text-question"
+                : run.status === "paused"
+                  ? "text-warning"
+                  : undefined
+            }
+          >
+            {isAsking ? "Its agent needs your answer" : describeRun(run)}
+          </span>
+          {name && !isInWorkflow && ` · ${name}`}
+        </>
       }
       mark={<RunMark run={run} />}
-      search={{ run: run.id }}
+      target={{ runId: run.id }}
       title={title}
     />
   )

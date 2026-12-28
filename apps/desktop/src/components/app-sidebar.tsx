@@ -52,6 +52,7 @@ const primaryNav = [
     route: routes.workflows,
     icon: Workflow,
     iconClassName: "text-nav-workflows",
+    hasPages: true,
     trailing: <WaitingRuns />,
   },
   {

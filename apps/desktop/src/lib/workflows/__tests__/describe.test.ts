@@ -4,8 +4,9 @@ import { splitPlaces } from "@/lib/workflows/definition"
 import {
   describeRun,
   firstLine,
-  pickShown,
+  groupRuns,
   readRunTitle,
+  workflowTabTitle,
 } from "@/lib/workflows/describe"
 import type { Workflow, WorkflowRun } from "@/models/workflow"
 
@@ -34,29 +35,30 @@ const run = (id: string, change: Partial<WorkflowRun> = {}): WorkflowRun => ({
   ...change,
 })
 
-test("shows what was chosen, else what needs the person first", () => {
-  const all = {
-    workflows: [workflow("a"), workflow("b")],
-    runs: [run("queued", { status: "queued", startedAt: 9 }), run("waits")],
-  }
-  expect(pickShown(all, {})).toMatchObject({
-    run: { id: "waits" },
-    isChosen: false,
-  })
-  expect(pickShown(all, { workflow: "b" })).toMatchObject({
-    workflow: { id: "b" },
-    isChosen: true,
-  })
-  // One that was deleted falls back to the same as nothing chosen.
-  expect(pickShown(all, { run: "gone" })).toMatchObject({
-    run: { id: "waits" },
-    isChosen: false,
-  })
-  const over = [run("over", { status: "completed" })]
-  expect(pickShown({ ...all, runs: over }, {})).toMatchObject({
-    workflow: { id: "a" },
-  })
-  expect(pickShown({ workflows: [], runs: [] }, {})).toBeUndefined()
+test("puts the runs that need the person apart from the rest", () => {
+  const groups = groupRuns([
+    run("old", { status: "completed", endedAt: 2 }),
+    run("queued", { status: "queued", startedAt: 9 }),
+    run("waits"),
+    run("new", { status: "cancelled", endedAt: 5 }),
+    run("paused", { status: "paused", startedAt: 3 }),
+  ])
+  const ids = (some: WorkflowRun[]) => some.map(({ id }) => id)
+  expect(ids(groups.waiting)).toEqual(["paused", "waits"])
+  expect(ids(groups.active)).toEqual(["queued"])
+  expect(ids(groups.ended)).toEqual(["new", "old"])
+})
+
+test("names a tab after its workflow, or what its run is about", () => {
+  const workflows = [workflow("a", "Review")]
+  const runs = [run("r", { title: "Review: #4 Fix" })]
+  const title = (tab: Parameters<typeof workflowTabTitle>[0]) =>
+    workflowTabTitle(tab, workflows, runs)
+  expect(title({ kind: "workflow", workflowId: "a" })).toBe("Review")
+  expect(title({ kind: "run", runId: "r" })).toBe("#4 Fix")
+  // Before they are read.
+  expect(title({ kind: "workflow", workflowId: "x" })).toBe("Workflow")
+  expect(title({ kind: "run", runId: "x" })).toBe("Run")
 })
 
 test("tells what a run is about from its workflow's name", () => {

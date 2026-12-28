@@ -32,7 +32,10 @@ startWatches()
 startBackground((id) => {
   const run = readRunNotice(id)
   void (run
-    ? router.navigate({ to: "/workflows", search: { run } })
+    ? router.navigate({
+        to: "/workflows/runs/$runId",
+        params: { runId: run },
+      })
     : router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
 })
 startOrchestration()

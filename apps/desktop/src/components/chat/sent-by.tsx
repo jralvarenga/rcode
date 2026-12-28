@@ -1,8 +1,8 @@
-import { useNavigate } from "@tanstack/react-router"
 import { CalendarClock, CornerDownRight, Workflow } from "lucide-react"
 
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useSettings } from "@/hooks/use-settings"
+import { runTab } from "@/lib/chat/tabs"
 import { hasModifier } from "@/lib/platform"
 import type { Sender } from "@/models/orchestration"
 
@@ -33,17 +33,15 @@ export function SentBy({ sender }: Props) {
   const { goTo, openInBackground } = useTabActions()
   const settings = useSettings()
   const { id, kind, title } = sender
-  const navigate = useNavigate()
+  const tab = kind === "workflow" ? runTab(id) : id
   const { icon: Icon, prefix, label } = kinds[kind]
   return (
     <button
       className="flex max-w-[85%] cursor-default items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground transition-colors duration-100 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
       onClick={(event) => {
         if (kind === "schedule") settings.open("schedules")
-        else if (kind === "workflow") {
-          void navigate({ to: "/workflows", search: { run: id } })
-        } else if (hasModifier(event)) openInBackground(id)
-        else void goTo(id)
+        else if (hasModifier(event)) openInBackground(tab)
+        else void goTo(tab)
       }}
       title={label}
       type="button"
