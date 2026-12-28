@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { FileDiff, FileText, Folder, Laptop, X } from "lucide-react"
 import { z } from "zod"
 import { ChatPullRequests } from "@/components/chat/workspace/chat-pull-requests"
+import { GitActions } from "@/components/chat/workspace/git-actions"
 import { MoreDetails } from "@/components/chat/workspace/more-details"
 import { OpenIn } from "@/components/chat/workspace/open-in"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
@@ -14,6 +15,7 @@ import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import type { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
 import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
+import type { PullRequest } from "@/lib/chat/pull-requests"
 import { folderName } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
 import { findProject } from "@/lib/projects/projects"
@@ -32,6 +34,8 @@ interface Props {
   chatId: string
   context: ContextUsage | undefined
   pullRequests: ChatPullRequest[]
+  /** The pull request of the checked-out branch, when there is one. */
+  branchPullRequest?: PullRequest
   changes: ReturnType<typeof useWorkspaceChanges>
   /** Asks for a pull request to link. Missing until the chat is sent. */
   onLinkPullRequest?: () => void
@@ -50,6 +54,7 @@ export function WorkspaceDetails({
   chatId,
   context,
   pullRequests,
+  branchPullRequest,
   changes,
   onLinkPullRequest,
   onPlans,
@@ -182,6 +187,16 @@ export function WorkspaceDetails({
                 </>
               )}
             </Button>
+          )}
+          {folder && checkout && (
+            <GitActions
+              branchPullRequest={branchPullRequest}
+              chatId={chatId}
+              checkout={checkout}
+              docked={docked}
+              folder={folder}
+              onClose={onClose}
+            />
           )}
         </div>
       )}
