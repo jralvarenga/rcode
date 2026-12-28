@@ -89,6 +89,15 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - If I quit explicitly (⌘Q / Ctrl+Q, or Quit from the tray) while there's running work, rcode asks me to confirm before stopping it.
 - If nothing is running, closing the window quits the app.
 
+### FR-AG-6 MCP servers
+
+- Settings lists rcode's own MCP servers and every one the agents already have, from their config files and from their CLIs.
+- Each server shows its own icon or the mark of the service it connects to. Only the server's own site is asked for it.
+- A server added in rcode reaches every agent's chats and tasks. It can be a command or an HTTP address, and it can be edited, turned off, removed, checked and signed in to with OAuth.
+- rcode never writes an agent's own config. Adding one of its servers to rcode copies it, without the values of its variables and headers, which are entered again.
+- Secrets stay on this computer, in a file only the user can read, and never return to the UI. HTTP servers are reached through rcode, so agents never get their credentials.
+- One of an agent's own servers can be left out of rcode's chats, where its CLI allows it (Claude Code and Codex).
+
 ## 5. Projects and repositories
 
 ### FR-PR-1 Projects
@@ -171,6 +180,16 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - An agent can schedule a prompt when I ask: once, at an interval, or daily on chosen days. It runs in a new chat each time or goes on in one chat.
 - They run while rcode is open. Settings lists them with their next and last run, to pause, run now or delete.
+
+### FR-OR-8 Durable workflows
+
+- When I ask, an agent saves a workflow: steps that run one after the other. A step is an agent with its own model and access, a script saved in the project, an approval of mine, or a wait.
+- It starts when I run it, on a schedule, or on each new pull request that isn't from a fork.
+- Every step is saved before it starts and when it ends. After a restart, a run goes on from there: steps that ended aren't done again, and an agent goes on in its own chat.
+- Something that failed is only tried again by itself when its step says that's safe. Otherwise the run pauses, and I resume or cancel it.
+- Only I approve a step. No agent can approve or resume a run, and none gets more access through a workflow than it has.
+- The Workflows page lists what waits for me first, then what is in progress, my workflows with everything their steps do, and the last runs with each step's result.
+- They run while rcode is open.
 
 ## 8. rstack skills
 
@@ -261,8 +280,8 @@ Each project has a persistent orchestrator session that knows the project's memo
 ### Still to come
 
 - Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
-- Scheduled tasks (FR-OR-7) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
-- MCP server management in the UI.
+- Scheduled tasks (FR-OR-7), workflows (FR-OR-8) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
+- MCP servers for one project only (FR-AG-6 covers every chat).
 
 ## 13. Mascot and look and feel
 

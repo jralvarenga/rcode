@@ -12,6 +12,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use tempfile::NamedTempFile;
 
 /// The request that reads the context window, which has an answer to use.
 const CONTEXT_REQUEST: &str = "context";
@@ -49,6 +50,9 @@ pub struct Claude {
     suggests: bool,
     /// rcode's own tools, when it was started with them.
     own_tools: Option<ToolAccess>,
+    /// The MCP servers it was started with, until it has read them. The file
+    /// has their secrets, and would stay behind if rcode quit.
+    servers: Option<NamedTempFile>,
 }
 
 /// Asks the CLI to predict the next message after each reply. Only versions
@@ -148,6 +152,7 @@ impl Claude {
             limit: None,
             suggests: false,
             own_tools: None,
+            servers: None,
         }
     }
 
@@ -155,6 +160,12 @@ impl Claude {
     /// rcode's own tools and not a server of the project's.
     pub fn with_tools(mut self, tools: ToolAccess) -> Self {
         self.own_tools = Some(tools);
+        self
+    }
+
+    /// Keeps the file of its MCP servers until the CLI has read it.
+    pub fn with_servers(mut self, file: NamedTempFile) -> Self {
+        self.servers = Some(file);
         self
     }
 
@@ -618,6 +629,10 @@ impl Adapter for Claude {
     }
 
     fn receive(&mut self, message: &Value, out: &mut Output) {
+        if message["type"] == "control_response" {
+            // It answers once it's started, with its servers read.
+            self.servers = None;
+        }
         let parent = string(message, "parent_tool_use_id");
         match message["type"].as_str() {
             Some("system") if message["subtype"] == "init" => {

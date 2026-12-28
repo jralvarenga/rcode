@@ -9,6 +9,7 @@ mod devices;
 mod editors;
 mod github_activity;
 mod history;
+mod mcp;
 #[cfg(target_os = "macos")]
 mod menu;
 mod projects;
@@ -81,6 +82,7 @@ pub fn run() {
         .manage(agents::TaskState::default())
         .manage(agents::sessions::SessionState::default())
         .manage(agents::tools::AgentTools::default())
+        .manage(mcp::McpState::default())
         .manage(accounts::TaskState::default())
         .manage(history::HistoryState::default())
         .manage(context_maps::ContextMaps::default())
@@ -123,6 +125,18 @@ pub fn run() {
             agents::sessions::find_file,
             agents::sessions::video_file,
             agents::sessions::page_file,
+            mcp::mcp_servers,
+            mcp::save_mcp_server,
+            mcp::enable_mcp_server,
+            mcp::remove_mcp_server,
+            mcp::check_mcp_server,
+            mcp::mcp_server_icon,
+            mcp::mcp_site_icon,
+            mcp::sign_in_mcp_server,
+            mcp::cancel_mcp_sign_in,
+            mcp::sign_out_mcp_server,
+            mcp::found_mcp_servers,
+            mcp::leave_out_agent_server,
             background::set_background_work,
             context_maps::context_index,
             context_maps::context_graph,
@@ -147,6 +161,11 @@ pub fn run() {
             history::load_schedules,
             history::save_schedule,
             history::delete_schedule,
+            history::load_workflows,
+            history::save_workflow,
+            history::delete_workflow,
+            history::save_workflow_run,
+            history::delete_workflow_run,
             descriptions::project_description,
             descriptions::save_project_description,
             projects::project_icons,

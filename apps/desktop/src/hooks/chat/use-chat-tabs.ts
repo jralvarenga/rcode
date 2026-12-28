@@ -23,9 +23,11 @@ import {
   projectTab,
   pruneTabs,
   readPageTab,
+  runTab,
   takeClosedTab,
   terminalTab,
   useTabStore,
+  workflowTab,
 } from "@/lib/chat/tabs"
 import { hasModifier } from "@/lib/platform"
 import {
@@ -40,6 +42,7 @@ import {
   requestClose,
   useTerminalStore,
 } from "@/lib/terminal/store"
+import { getRun, getWorkflow, useWorkflowStore } from "@/lib/workflows/store"
 
 /** The Knowledge page's map and project, so its tab opens it again. */
 type DocsSearch = { map?: string; project?: string }
@@ -56,6 +59,10 @@ export function useCurrentTab(): string | undefined {
   if (project) return projectTab(project.projectId)
   const terminal = matchRoute({ to: "/terminals/$terminalId" })
   if (terminal) return terminalTab(terminal.terminalId)
+  const run = matchRoute({ to: "/workflows/runs/$runId" })
+  if (run) return runTab(run.runId)
+  const workflow = matchRoute({ to: "/workflows/$workflowId" })
+  if (workflow) return workflowTab(workflow.workflowId)
   const plan = matchRoute({ to: "/plans/$chatId/$planId" })
   if (plan) return planTab(plan.chatId, plan.planId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
@@ -75,6 +82,13 @@ function tabExists(tab: string): boolean {
   const page = readPageTab(tab)
   if (page?.kind === "terminal" && isOwnTerminal(page.terminalId)) {
     return findGroup(useTerminalStore.getState(), page.terminalId) !== undefined
+  }
+  if (page?.kind === "workflow" || page?.kind === "run") {
+    // Until they're read, or when they can't be, they may still be there.
+    if (!useWorkflowStore.getState().isLoaded) return true
+    return page.kind === "run"
+      ? getRun(page.runId) !== undefined
+      : getWorkflow(page.workflowId) !== undefined
   }
   // The other pages say themselves when what they show is gone.
   if (page && page.kind !== "plan") return true
@@ -148,6 +162,20 @@ export function useTabActions(): TabActions {
         return navigate({
           to: "/terminals/$terminalId",
           params: { terminalId: page.terminalId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
+      if (page?.kind === "workflow") {
+        return navigate({
+          to: "/workflows/$workflowId",
+          params: { workflowId: page.workflowId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
+      if (page?.kind === "run") {
+        return navigate({
+          to: "/workflows/runs/$runId",
+          params: { runId: page.runId },
           search: ({ settings, usage }) => ({ settings, usage }),
         })
       }
@@ -308,19 +336,39 @@ export function useChatTabs(): void {
     if (search) docsSearch = { map: search.map, project: search.project }
   }, [search])
 
-  // A chat deleted, archived elsewhere, or a draft that was emptied.
+  const latest = useRef(actions)
+  latest.current = actions
+
+  // A chat deleted, archived elsewhere, or a draft that was emptied, and runs
+  // that newer ones took the place of.
   useEffect(() => {
+    const isRead = (id: string) => {
+      const kind = readPageTab(id)?.kind
+      // Its page says that it's gone, so it isn't taken from who reads it.
+      return (
+        id === latest.current.current && (kind === "run" || kind === "workflow")
+      )
+    }
     const prune = () => {
       // Chats that couldn't be listed may still be there.
       const { isListed, historyError } = useChatStore.getState()
-      if (isListed && !historyError) pruneTabs(tabExists)
+      if (isListed && !historyError) {
+        pruneTabs((id) => tabExists(id) || isRead(id))
+      }
     }
     prune()
-    return useChatStore.subscribe(prune)
+    const stops = [
+      useChatStore.subscribe(prune),
+      useWorkflowStore.subscribe((state, before) => {
+        if (state.runs !== before.runs || state.isLoaded !== before.isLoaded) {
+          prune()
+        }
+      }),
+    ]
+    return () => {
+      for (const stop of stops) stop()
+    }
   }, [])
-
-  const latest = useRef(actions)
-  latest.current = actions
 
   // A terminal that ended, or was closed anywhere, takes its tab with it.
   useEffect(
@@ -333,6 +381,28 @@ export function useChatTabs(): void {
           .map(({ id }) => terminalTab(id))
         const { ids } = useTabStore.getState()
         const closing = ended.filter((id) => ids.includes(id))
+        if (closing.length > 0) void latest.current.close(closing)
+      }),
+    []
+  )
+
+  // A deleted workflow takes its tab and those of its runs with it.
+  useEffect(
+    () =>
+      useWorkflowStore.subscribe((state, before) => {
+        if (state.workflows === before.workflows) return
+        const gone = before.workflows
+          .map(({ id }) => id)
+          .filter((id) => !state.workflows.some((one) => one.id === id))
+        if (gone.length === 0) return
+        const tabs = [
+          ...gone.map(workflowTab),
+          ...before.runs
+            .filter(({ workflowId }) => gone.includes(workflowId))
+            .map(({ id }) => runTab(id)),
+        ]
+        const { ids } = useTabStore.getState()
+        const closing = tabs.filter((id) => ids.includes(id))
         if (closing.length > 0) void latest.current.close(closing)
       }),
     []

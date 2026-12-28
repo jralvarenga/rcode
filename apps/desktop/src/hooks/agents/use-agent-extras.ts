@@ -35,12 +35,11 @@ export function useAgentExtras(
 }
 
 /** Its MCP servers, which some CLIs connect to one by one to list them. */
-export function useAgentServers(
+export function agentServersOptions(
   id: AgentId | undefined,
-  folder: string | undefined,
-  enabled: boolean
+  folder: string | undefined
 ) {
-  return useQuery({
+  return queryOptions({
     queryKey: ["agent-servers", id, folder ?? null],
     queryFn: () =>
       callDesktop(
@@ -48,8 +47,18 @@ export function useAgentServers(
         { id, folder: folder ?? null },
         z.array(agentServerSchema)
       ),
-    enabled: enabled && Boolean(id) && isTauri(),
     staleTime: FRESH_FOR_MS,
     meta: { errorTitle: "Couldn’t read the MCP servers" },
+  })
+}
+
+export function useAgentServers(
+  id: AgentId | undefined,
+  folder: string | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    ...agentServersOptions(id, folder),
+    enabled: enabled && Boolean(id) && isTauri(),
   })
 }
