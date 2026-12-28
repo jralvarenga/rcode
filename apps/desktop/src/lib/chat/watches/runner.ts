@@ -58,6 +58,8 @@ export function startWatches(): void {
       const wasLast = was?.turns.at(-1)
       if (
         last &&
+        // The computer that does the work watches for it too.
+        !chat.away &&
         last.status !== "running" &&
         wasLast?.id === last.id &&
         wasLast.status === "running"

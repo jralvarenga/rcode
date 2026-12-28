@@ -25,6 +25,12 @@ import type {
   Workspace,
 } from "@/models/chat"
 import {
+  askedFromSchema,
+  awayTaskSchema,
+  computerRefSchema,
+  movedFromSchema,
+} from "@/models/computer"
+import {
   type ScheduledTask,
   scheduleSchema,
   senderSchema,
@@ -79,20 +85,22 @@ const agentSchema = z.enum([
   "antigravity",
 ])
 
-const modelSchema = z.object({
+export const chatModelSchema = z.object({
   id: z.string(),
   agent: agentSchema,
   cliId: z.string(),
   name: z.string(),
   note: z.string().nullable(),
   isDefault: z.boolean(),
-  efforts: z.array(
-    z.object({
-      id: z.string(),
-      label: z.string(),
-      modelId: z.string().nullable(),
-    })
-  ),
+  efforts: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        modelId: z.string().nullable(),
+      })
+    )
+    .readonly(),
   defaultEffort: z.string().nullable(),
 }) satisfies z.ZodType<ChatModel>
 
@@ -129,11 +137,11 @@ const mentionsSchema = z
   .optional()
   .catch(undefined)
 
-const promptSchema = z.object({
+export const promptSchema = z.object({
   id: z.string(),
   text: z.string(),
   attachments: z.array(attachmentSchema),
-  model: modelSchema,
+  model: chatModelSchema,
   effort: z.string().optional(),
   access: z.enum(["ask", "edits", "full"]),
   mode: z.enum(["plan", "ask", "goal"]).optional().catch(undefined),
@@ -179,7 +187,7 @@ const partSchema = z.discriminatedUnion("type", [
 export const turnSchema = z.object({
   ...timed,
   prompt: promptSchema.optional(),
-  model: modelSchema,
+  model: chatModelSchema,
   parts: z.array(partSchema),
   status: z.enum(["running", "completed", "interrupted", "failed"]),
   error: z.string().optional(),
@@ -204,6 +212,17 @@ const workspaceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("new"), ...newWorktree }),
 ]) satisfies z.ZodType<Workspace>
 
+export const requestsSchema = z.array(
+  z.discriminatedUnion("type", [
+    permissionSchema.extend({ type: z.literal("permission") }),
+    z.object({
+      type: z.literal("question"),
+      id: z.string(),
+      questions: z.array(questionSchema),
+    }),
+  ])
+) satisfies z.ZodType<ChatRequest[]>
+
 /**
  * What the page that has a chat knows about its agent, for the page that goes
  * on with it (FR-RM-2). It means nothing once `run` is over.
@@ -217,16 +236,7 @@ export const liveSchema = z.object({
   steering: z.array(z.string()),
   steered: z.string().optional(),
   setupNote: z.string().optional(),
-  requests: z.array(
-    z.discriminatedUnion("type", [
-      permissionSchema.extend({ type: z.literal("permission") }),
-      z.object({
-        type: z.literal("question"),
-        id: z.string(),
-        questions: z.array(questionSchema),
-      }),
-    ])
-  ) satisfies z.ZodType<ChatRequest[]>,
+  requests: requestsSchema,
   /** Missing while it has no agent yet. */
   session: z
     .object({
@@ -277,6 +287,11 @@ export const chatDataSchema = z.object({
     })
     .optional() satisfies z.ZodType<AgentThread | undefined>,
   live: liveSchema.optional().catch(undefined),
+  // Without it, the chat would look like one whose agent was cut off.
+  away: awayTaskSchema.optional(),
+  askedFrom: askedFromSchema.optional().catch(undefined),
+  movedTo: computerRefSchema.optional().catch(undefined),
+  movedFrom: movedFromSchema.optional().catch(undefined),
   // One that can't be read is dropped, not the whole chat.
   watches: z
     .array(z.unknown())
@@ -309,7 +324,7 @@ export const scheduledTaskSchema = z.object({
   chatId: z.string().optional(),
   folder: z.string().optional(),
   inWorktree: z.boolean(),
-  model: modelSchema,
+  model: chatModelSchema,
   effort: z.string().optional(),
   access: z.enum(["ask", "edits", "full"]),
   isEnabled: z.boolean(),
@@ -326,7 +341,7 @@ export const draftSchema = z.object({
   attachments: z.array(attachmentSchema),
   folder: z.string().optional(),
   workspace: workspaceSchema.optional().catch(undefined),
-  model: modelSchema.optional(),
+  model: chatModelSchema.optional(),
   effort: z.string().optional(),
   pullRequest: z.string().optional(),
   updatedAt: z.number(),

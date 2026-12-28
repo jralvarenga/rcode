@@ -13,11 +13,13 @@ use serde_json::{Value, json};
 use std::{
     path::PathBuf,
     sync::{Mutex, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const FILE: &str = "computers.json";
 const PATIENCE: Duration = Duration::from_secs(10);
+/// How long another page can take to go on with the chats there.
+const HANDOVER: Duration = Duration::from_secs(15);
 /// The other one can take two minutes to make a worktree and copy files.
 const ASK_PATIENCE: Duration = Duration::from_secs(150);
 
@@ -208,13 +210,25 @@ pub async fn ask_computer(
         token,
         ..
     } = find(&app, &id)?;
-    let answer = client(ASK_PATIENCE)?
-        .post(format!("{address}/rcode/ask"))
-        .bearer_auth(token)
-        .json(&json!({"method": method, "payload": payload}))
-        .send()
-        .await
-        .map_err(|_| format!("{name} doesn’t answer. Check that it’s on and rcode runs there."))?;
+    let client = client(ASK_PATIENCE)?;
+    let question = json!({"method": method, "payload": payload});
+    let started = Instant::now();
+    let answer = loop {
+        let answer = client
+            .post(format!("{address}/rcode/ask"))
+            .bearer_auth(&token)
+            .json(&question)
+            .send()
+            .await
+            .map_err(|_| {
+                format!("{name} doesn’t answer. Check that it’s on and rcode runs there.")
+            })?;
+        // Nobody has its chats for a moment when a window opens or closes there.
+        if answer.status() != StatusCode::SERVICE_UNAVAILABLE || started.elapsed() > HANDOVER {
+            break answer;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
     match answer.status() {
         StatusCode::OK => {}
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -225,6 +239,9 @@ pub async fn ask_computer(
         StatusCode::PAYLOAD_TOO_LARGE => return Err(format!("That’s too much to send to {name}.")),
         StatusCode::SERVICE_UNAVAILABLE => {
             return Err(format!("{name} isn’t ready yet. Try again in a moment."));
+        }
+        StatusCode::BAD_GATEWAY => {
+            return Err(format!("{name} stopped answering in the middle of it."));
         }
         status => return Err(format!("{name} couldn’t answer ({status}).")),
     }

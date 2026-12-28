@@ -17,6 +17,7 @@ import {
 import { ChatsSection } from "@/components/sidebar/chats-section"
 import { AppUpdateButton } from "@/components/sidebar/footer/app-update-button"
 import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
+import { OpenComputer } from "@/components/sidebar/footer/open-computer"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
@@ -107,6 +108,7 @@ export function AppSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter>
+        <OpenComputer />
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1">
             <SettingsButton />

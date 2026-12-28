@@ -4,6 +4,7 @@ import { startBackground } from "@/lib/background/runner"
 import { startHistory } from "@/lib/chat/history"
 import { usePreferences } from "@/lib/chat/preferences"
 import { startWatches } from "@/lib/chat/watches/runner"
+import { startAwayTasks } from "@/lib/computers/follow"
 import { showError } from "@/lib/errors"
 import { loadSharedStorage } from "@/lib/host/shared-storage"
 import { startOrchestration } from "@/lib/orchestration/runner"
@@ -40,6 +41,7 @@ export async function startChats(
   startWatches()
   startBackground(openChat)
   startOrchestration()
+  startAwayTasks()
   startUpkeep()
   // Before any agent starts, which is told the tools there are.
   void startAgentTools()

@@ -76,6 +76,7 @@ export function taskStatus(chat: ChatSummary | Conversation): TaskStatus {
 /** Whether a reply asked for a watch that hasn't started yet. */
 function isAskingToWatch(chat: Conversation, turn: ChatTurn): boolean {
   return (
+    !chat.away &&
     turn.status === "completed" &&
     turn.parts.some(
       (part) => part.type === "text" && part.text.includes("```rcode-watch")

@@ -428,6 +428,7 @@ test("every tool is described, and only the ones that read say so", () => {
     "html_preview",
     "html_render",
     "orchestrator_capabilities",
+    "list_computers",
     "task_status",
     "list_chats",
     "read_chat",

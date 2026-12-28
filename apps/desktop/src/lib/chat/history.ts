@@ -237,6 +237,8 @@ async function read(chatId: string): Promise<void> {
  * the subagents still working.
  */
 function closeOpenTurn(chat: Conversation): Conversation {
+  // Its agent is on another computer, and went on.
+  if (chat.away) return chat
   const turn = chat.turns.at(-1)
   // Subagents that went on after their reply ended with the app too.
   if (turn?.status !== "running") return settleSubagents(chat, Date.now())
@@ -269,6 +271,7 @@ const chatSaver = createSaver(async (chatId) => {
   if (chat === before) return
   const { queue, context, thread, watches } = chat
   const { newWorktree, branchedFrom } = chat
+  const { away, askedFrom, movedTo, movedFrom } = chat
   // Read along with the chat, since both change while this is saved.
   const live = describeLive(chatId)
   await callDesktop(
@@ -285,6 +288,10 @@ const chatSaver = createSaver(async (chatId) => {
           watches,
           newWorktree,
           branchedFrom,
+          away,
+          askedFrom,
+          movedTo,
+          movedFrom,
           live,
         }),
         turns: chat.turns.flatMap((turn, position) =>

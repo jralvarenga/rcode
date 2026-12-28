@@ -281,7 +281,8 @@ async fn ask(State(hub): State<Arc<Hub>>, Json(ask): Json<Ask>) -> Response {
     match hub.ask(ask.method, ask.payload).await {
         Some(Ok(answer)) => Json(json!({ "ok": answer })).into_response(),
         Some(Err(error)) => Json(json!({ "error": error })).into_response(),
-        None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        // It can have been done, unlike when nobody was there to ask.
+        None => StatusCode::BAD_GATEWAY.into_response(),
     }
 }
 

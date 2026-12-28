@@ -163,3 +163,13 @@ export type SessionAnswer =
   | { type: "alwaysAllow" }
   | { type: "deny" }
   | { type: "answers"; answers: Record<string, string[]> }
+
+export const sessionAnswerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("allow") }),
+  z.object({ type: z.literal("alwaysAllow") }),
+  z.object({ type: z.literal("deny") }),
+  z.object({
+    type: z.literal("answers"),
+    answers: z.record(z.string(), z.array(z.string())),
+  }),
+]) satisfies z.ZodType<SessionAnswer>

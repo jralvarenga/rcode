@@ -23,13 +23,14 @@ interface Props {
 /** A device that can connect, and a way to stop it. */
 export function PairedDevice({ device }: Props) {
   const { id, label, deviceType, os, canOperate } = device
-  const { isConnected, lastSeenAt } = device
+  const { isConnected, lastSeenAt, isComputer } = device
   const remove = useRemoveDevice()
   const [isConfirming, setConfirming] = useState(false)
   const Icon =
     deviceType === "mobile" || deviceType === "tablet" ? Smartphone : Laptop
   const details = [
     os,
+    isComputer ? "rcode" : undefined,
     canOperate ? undefined : "Read only",
     isConnected ? undefined : `Last seen ${formatMoment(lastSeenAt)}`,
   ].filter(Boolean)

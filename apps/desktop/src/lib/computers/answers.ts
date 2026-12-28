@@ -1,0 +1,363 @@
+import { isOver, taskStatus } from "@/lib/chat/delegates"
+import { openChat, startHistory } from "@/lib/chat/history"
+import { isMainBranch } from "@/lib/chat/opened-pull-request"
+import { usePreferences } from "@/lib/chat/preferences"
+import {
+  answer as answerRequest,
+  receiveChat,
+  sendPrompt,
+  startChat,
+  stop,
+  useChatStore,
+} from "@/lib/chat/store"
+import { stopWatches } from "@/lib/chat/watches/runner"
+import { fetchBranches } from "@/lib/chat/workspaces"
+import {
+  applyWork,
+  fetchRepository,
+  packWork,
+  receiveWork,
+} from "@/lib/computers/commands"
+import { unpackFiles } from "@/lib/computers/files"
+import { findPlace } from "@/lib/computers/place"
+import {
+  type Answer,
+  type Method,
+  type Payload,
+  requests,
+} from "@/lib/computers/requests"
+import { chooseListedModel, readProviders } from "@/lib/orchestration/targets"
+import { useProjectStore } from "@/lib/projects/store"
+import { branchName } from "@/lib/worktrees/branch-name"
+import { removeWorktree } from "@/lib/worktrees/commands"
+import { makeWorktree, setUpWorktree } from "@/lib/worktrees/prepare"
+import { workFolder } from "@/lib/worktrees/workspace"
+import type { Conversation, Prompt } from "@/models/chat"
+import type { Work } from "@/models/computer"
+import { turnSchema } from "@/models/history"
+
+/** Shorter than any computer waits for an answer. */
+const LONGEST_LOOK_MS = 20_000
+
+/** Versions of a chat, which only this page knows. */
+const page = crypto.randomUUID()
+const versions = new WeakMap<Conversation, string>()
+let nextVersion = 0
+/** What is on its way in, so asking again doesn't do it twice. */
+const arriving = new Map<string, Promise<{ chatId: string }>>()
+
+/** Every method another computer can ask for (FR-RM-3). */
+const methods: { [M in Method]: (input: Payload<M>) => Promise<Answer<M>> } = {
+  describe,
+  prepare,
+  startTask: async (input) => {
+    const { chatId } = input
+    // From then on, the chat itself says that it came.
+    await once(chatId, () => startTask(input)).finally(() =>
+      arriving.delete(chatId)
+    )
+    return {}
+  },
+  sendTask,
+  readTask,
+  stopTask: async ({ chatId }) => {
+    const chat = await findTask(chatId)
+    if (!chat) return {}
+    // Or what waits would start it again.
+    useChatStore.setState(({ chats }) => {
+      const chat = chats[chatId]
+      return chat
+        ? { chats: { ...chats, [chatId]: { ...chat, queue: [] } } }
+        : {}
+    })
+    stopWatches(chatId)
+    stop(chatId)
+    return {}
+  },
+  answerTask: async ({ chatId, requestId, reply }) => {
+    const chat = await findTask(chatId)
+    // Someone can have answered it here.
+    if (chat?.requests.some(({ id }) => id === requestId)) {
+      answerRequest(chatId, requestId, reply)
+    }
+    return {}
+  },
+  collectTask: async ({ chatId, since }) => {
+    const chat = await findTask(chatId)
+    const folder = chat && workFolder(chat)
+    if (!folder) throw new Error("This task has no folder there.")
+    return packWork(folder, { withChanges: true, since })
+  },
+  receiveChat: (input) =>
+    once(input.chat.movedFrom.moveId, () => receive(input)),
+  findMoved: async ({ moveId, chatId }) => {
+    const arrived = await arriving.get(moveId)?.catch(() => undefined)
+    if (arrived) return arrived
+    // Another page can have taken it in.
+    await openChat(chatId)
+    const { movedFrom } = useChatStore.getState().chats[chatId] ?? {}
+    return { chatId: movedFrom?.moveId === moveId ? chatId : null }
+  },
+}
+
+/** Answers what another computer asked. */
+export async function answerComputer(
+  method: string,
+  payload: unknown
+): Promise<unknown> {
+  if (!Object.hasOwn(methods, method)) {
+    throw new Error("The rcode there is older. Update it and try again.")
+  }
+  const known = method as Method
+  const input = requests[known].payload.safeParse(payload)
+  if (!input.success) {
+    throw new Error("The rcode there is of another version. Update both.")
+  }
+  // It can ask before the chats and projects are read.
+  await startHistory()
+  const run = methods[known] as (input: unknown) => Promise<unknown>
+  return run(input.data)
+}
+
+function once(
+  key: string,
+  run: () => Promise<{ chatId: string }>
+): Promise<{ chatId: string }> {
+  const known = arriving.get(key)
+  if (known) return known
+  const arrival = run()
+  arriving.set(key, arrival)
+  arrival.catch(() => arriving.delete(key))
+  return arrival
+}
+
+async function describe(): Promise<Answer<"describe">> {
+  const { projects } = useProjectStore.getState()
+  const [providers, repositories] = await Promise.all([
+    readProviders(),
+    Promise.all(
+      projects.map(({ folders: [folder] }) =>
+        folder ? fetchRepository(folder).catch(() => null) : null
+      )
+    ),
+  ])
+  return {
+    projects: projects.map(({ name }, index) => ({
+      name,
+      repository: repositories[index] ?? null,
+    })),
+    providers: providers.map(({ id, problem, models }) => ({
+      provider: id,
+      problem,
+      models: models.map(({ cliId, name, efforts }) => ({
+        model: cliId,
+        name,
+        efforts: efforts.map(({ id }) => id),
+      })),
+    })),
+  }
+}
+
+async function prepare({
+  place,
+  target,
+}: Payload<"prepare">): Promise<Answer<"prepare">> {
+  if (place) await findPlace(place)
+  if (!target) return {}
+  return chooseListedModel(target.provider, target.model, target.effort)
+}
+
+/** Reads the chat of a task that was handed to this computer. */
+async function findTask(chatId: string): Promise<Conversation | undefined> {
+  await openChat(chatId)
+  const chat = useChatStore.getState().chats[chatId]
+  return chat?.askedFrom && chat
+}
+
+async function startTask({
+  chatId,
+  title,
+  prompt,
+  askedFrom,
+  place,
+  work,
+}: Payload<"startTask">): Promise<{ chatId: string }> {
+  // It can have come before a restart.
+  if (await findTask(chatId)) return { chatId }
+  const folder = place && (await findPlace(place))
+  const { worktreeBranchPrefix } = usePreferences.getState()
+  const branch =
+    folder &&
+    work &&
+    (await receiveWork(
+      folder,
+      work,
+      branchName(title, worktreeBranchPrefix),
+      false
+    ))
+  startChat({
+    chatId,
+    title,
+    folder,
+    workspace: branch
+      ? { kind: "new", branch, isLocal: true }
+      : { kind: "checkout" },
+    askedFrom,
+    prompt,
+  })
+  return { chatId }
+}
+
+async function sendTask({
+  chatId,
+  prompt,
+  files,
+}: Payload<"sendTask">): Promise<Answer<"sendTask">> {
+  const chat = await findTask(chatId)
+  if (!chat) throw new Error("This task isn’t there anymore.")
+  const isKnown = [...chat.queue, ...chat.turns].some(
+    ({ id }) => id === prompt.id
+  )
+  if (!isKnown) {
+    const received = await unpackFiles(prompt, chatId, files)
+    sendPrompt(chatId, chat.folder, received, "queue")
+  }
+  return {}
+}
+
+/** Names how a chat is now, so asking again only answers with news. */
+function versionOf(chat: Conversation): string {
+  const known = versions.get(chat)
+  if (known) return known
+  const version = `${page}-${++nextVersion}`
+  versions.set(chat, version)
+  return version
+}
+
+/** Waits until a chat isn't at a version anymore, or for a while. */
+function waitForNews(chatId: string, version: string): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => {
+      const chat = useChatStore.getState().chats[chatId]
+      if (chat && versionOf(chat) === version) return
+      clearTimeout(timer)
+      unsubscribe()
+      resolve()
+    }
+    const unsubscribe = useChatStore.subscribe(look)
+    const timer = setTimeout(() => {
+      unsubscribe()
+      resolve()
+    }, LONGEST_LOOK_MS)
+    look()
+  })
+}
+
+async function readTask({
+  chatId,
+  version,
+  from,
+}: Payload<"readTask">): Promise<Answer<"readTask">> {
+  if (!(await findTask(chatId))) return { state: "missing" }
+  if (version) await waitForNews(chatId, version)
+  const chat = useChatStore.getState().chats[chatId]
+  if (!chat) return { state: "missing" }
+  const now = versionOf(chat)
+  if (now === version) return { state: "same" }
+  const start = chat.turns.findIndex(({ id }) => id === from)
+  return {
+    state: "new",
+    version: now,
+    isOver: isOver(taskStatus(chat)),
+    isPart: start >= 0,
+    // Checked here too, which leaves out what only this page can use.
+    turns: chat.turns
+      .slice(Math.max(0, start))
+      .map((turn) => turnSchema.parse(turn)),
+    requests: chat.requests,
+  }
+}
+
+/** Makes a chat of another computer this one's, with its work and files. */
+async function receive({
+  chat,
+  files,
+  place,
+  work,
+  goesOn,
+}: Payload<"receiveChat">): Promise<{ chatId: string }> {
+  await openChat(chat.id)
+  const { chats, saved } = useChatStore.getState()
+  const before = chats[chat.id]
+  // One that comes back takes the place it left.
+  const isFree = before ? Boolean(before.movedTo) : !saved[chat.id]
+  const id = isFree ? chat.id : crypto.randomUUID()
+  const folder = place && (await findPlace(place))
+  const workspace = folder && work && (await unpack(folder, work, chat.title))
+  const unpackPrompt = async <T extends { prompt?: Prompt }>(turn: T) =>
+    turn.prompt
+      ? { ...turn, prompt: await unpackFiles(turn.prompt, id, files) }
+      : turn
+  const turns = await Promise.all(chat.turns.map(unpackPrompt))
+  const queue = await Promise.all(
+    chat.queue.map((prompt) => unpackFiles(prompt, id, files))
+  )
+  const setupNote =
+    folder &&
+    workspace &&
+    (await setUpWorktree(folder, workspace.worktree).catch(() => undefined))
+  const now = new Date()
+  receiveChat(
+    {
+      id,
+      title: chat.title,
+      isPinned: chat.isPinned,
+      pullRequests: chat.pullRequests,
+      watches: chat.watches,
+      movedFrom: chat.movedFrom,
+      folder,
+      ...workspace,
+      updatedAt: now,
+      askedAt: chat.askedAt === undefined ? undefined : new Date(chat.askedAt),
+      // Its pull request can be merged already, which would settle it.
+      unsettledAt: now,
+      isUnread: !goesOn,
+      turns: turns.map((turn) => ({
+        ...turn,
+        // The computer it comes from notes what was done there.
+        record: turn.record ?? { skip: true },
+      })),
+      queue,
+      requests: [],
+    },
+    { goesOn, setupNote }
+  )
+  return { chatId: id }
+}
+
+/** Makes a worktree here that is just as the work was left there. */
+async function unpack(
+  folder: string,
+  work: Work,
+  title: string
+): Promise<{ worktree: string; branch?: string }> {
+  const { worktreeBranchPrefix } = usePreferences.getState()
+  const branches = await fetchBranches(folder)
+  const isOwn =
+    work.branch && !isMainBranch(work.branch, branches?.main ?? null)
+  const name =
+    isOwn && work.branch ? work.branch : branchName(title, worktreeBranchPrefix)
+  const branch = await receiveWork(folder, work, name, false)
+  const made = await makeWorktree(folder, { branch, isLocal: true }, title)
+  if (!made) throw new Error("Git doesn’t track that project there.")
+  if (work.changes) {
+    try {
+      await applyWork(made.folder, work.changes)
+    } catch (error) {
+      const options = { force: true, deleteBranch: true }
+      await removeWorktree(folder, made.path, options).catch(() => undefined)
+      throw error
+    }
+  }
+  return { worktree: made.folder, branch: made.branch ?? branch }
+}

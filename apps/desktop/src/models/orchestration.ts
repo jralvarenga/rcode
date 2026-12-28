@@ -48,12 +48,15 @@ export type Sender = {
   /** The chat whose agent sent it, or the scheduled task. */
   id: string
   title: string
+  /** Set when that chat is on another computer. */
+  computerName?: string
 }
 
 export const senderSchema = z.object({
   kind: z.enum(["chat", "schedule"]),
   id: z.string(),
   title: z.string(),
+  computerName: z.string().optional(),
 }) satisfies z.ZodType<Sender>
 
 export const MIN_INTERVAL_SECONDS = 60

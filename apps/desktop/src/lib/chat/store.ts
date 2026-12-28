@@ -34,7 +34,9 @@ import {
 import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
 import { keepTab } from "@/lib/chat/tabs"
 import { type Branches, fetchBranches } from "@/lib/chat/workspaces"
+import { awayAgent } from "@/lib/computers/away"
 import { callDesktop } from "@/lib/desktop"
+import { showError } from "@/lib/errors"
 import { findDescription } from "@/lib/projects/description"
 import {
   findProject,
@@ -60,6 +62,7 @@ import type {
   Prompt,
   Workspace,
 } from "@/models/chat"
+import type { AskedFrom, AwayTask } from "@/models/computer"
 import type { LiveChat } from "@/models/history"
 import type { Delegation } from "@/models/orchestration"
 import type { Watch } from "@/models/watch"
@@ -432,7 +435,7 @@ function connect(
         resume: known?.id,
         suggests,
         // One that was handed a task does it itself.
-        hasTools: !getChat(chatId)?.delegation,
+        hasTools: !isHandedTask(getChat(chatId)),
         onEvents: receiveFrom(chatId, connection),
       })
     }),
@@ -586,7 +589,8 @@ export function warmUp(
 ): void {
   const chat = getChat(chatId)
   // One that waits for its worktree has nowhere to start yet.
-  if (!isRunning(chat) && !chat?.newWorktree) connect(chatId, workplace, choice)
+  if (isRunning(chat) || chat?.newWorktree || chat?.away) return
+  connect(chatId, workplace, choice)
 }
 
 /**
@@ -623,6 +627,11 @@ export function sendPrompt(
   else startChat({ chatId, folder, prompt, workspace })
 }
 
+/** Whether a chat's agent works on what another agent handed it. */
+function isHandedTask(chat: Conversation | undefined): boolean {
+  return Boolean(chat?.delegation || chat?.askedFrom)
+}
+
 interface NewChat {
   chatId?: string
   /** Without one, it's named after its first message. */
@@ -631,6 +640,10 @@ interface NewChat {
   workspace?: Workspace
   /** The task it was handed, for a chat another one's agent starts. */
   delegation?: Delegation
+  /** Set when that agent is on another computer. */
+  askedFrom?: AskedFrom
+  /** Set when the work is done on another computer. */
+  away?: AwayTask
   prompt: Prompt
 }
 
@@ -641,6 +654,8 @@ export function startChat({
   folder,
   workspace,
   delegation,
+  askedFrom,
+  away,
   prompt,
 }: NewChat): string {
   const created: Conversation = {
@@ -650,6 +665,8 @@ export function startChat({
     folder,
     ...placeOf(folder ? workspace : undefined),
     delegation,
+    askedFrom,
+    away,
     turns: [],
     queue: [],
     requests: [],
@@ -702,8 +719,11 @@ export function resumeWork(chatId: string, choice: SessionChoice): void {
   const chat = getChat(chatId)
   if (chat?.turns.at(-1)?.status !== "interrupted") return
 
+  const { model, effort, access } = choice
   sendPrompt(chatId, chat.folder, {
-    ...choice,
+    model,
+    effort,
+    access,
     mode: resumeMode(chat),
     id: crypto.randomUUID(),
     text: RESUME_TEXT,
@@ -748,6 +768,8 @@ function start(chatId: string, prompt: Prompt): void {
     settledAt: undefined,
     unsettledAt: undefined,
     limit: undefined,
+    // Writing in it here goes on here.
+    movedTo: undefined,
     askedAt: prompt.watch || prompt.sentBy ? chat.askedAt : new Date(now),
     // Going on with a task that was called off takes that back.
     delegation: chat.delegation && { ...chat.delegation, isCanceled: false },
@@ -766,7 +788,11 @@ function start(chatId: string, prompt: Prompt): void {
 function dispatch(chatId: string, prompt: Prompt): void {
   undelivered.add(prompt.id)
   unread.add(prompt.id)
-  deliver(chatId, prompt)
+  const chat = getChat(chatId)
+  const delivered = chat?.away
+    ? awayAgent().send(chat, prompt)
+    : deliver(chatId, prompt)
+  delivered
     .catch((error: unknown) => {
       const last = getChat(chatId)?.turns.at(-1)
       if (last?.id !== prompt.id || last.status !== "running") return
@@ -923,8 +949,16 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   }
   // An agent that goes on with its own conversation was told already.
   if (!informed)
-    notes.push(chat.delegation ? `${videoNote}\n\n${watchNote}` : newAgentNote)
-  if (!informed && chat.delegation) notes.push(delegateNote)
+    notes.push(
+      isHandedTask(chat) ? `${videoNote}\n\n${watchNote}` : newAgentNote
+    )
+  if (!informed && isHandedTask(chat)) notes.push(delegateNote)
+  if (!informed && chat.movedFrom) {
+    const { folder } = chat.movedFrom
+    notes.push(
+      `[This chat was moved here from another computer, and you have its work.${folder ? ` It worked in ${JSON.stringify(folder)} there, so read paths under it as paths in your working directory.` : ""} Dependencies, processes and files git ignores didn't come along.]`
+    )
+  }
   if (informed && !connection.watchInstructions) notes.push(watchNote)
   if (chat.worktree && !informed) {
     notes.push(
@@ -1079,7 +1113,7 @@ export function removeQueued(chatId: string, promptId: string): void {
 export function retry(chatId: string, choice?: SessionChoice): void {
   const chat = getChat(chatId)
   const last = chat?.turns.at(-1)
-  if (!last?.prompt || last.status === "running") return
+  if (!last?.prompt || last.status === "running" || chat?.away) return
   for (const { id } of chat?.queue ?? []) steering.delete(id)
   const prompt = { ...last.prompt, ...choice, id: crypto.randomUUID() }
   update(chatId, (chat) => ({ ...chat, turns: chat.turns.slice(0, -1) }))
@@ -1098,7 +1132,9 @@ export function stop(chatId: string): void {
     sendNext(chatId)
     return
   }
-  interruptTurn(chatId).catch(() => {
+  const chat = getChat(chatId)
+  const stopped = chat?.away ? awayAgent().stop(chat) : interruptTurn(chatId)
+  stopped.catch(() => {
     if (getChat(chatId)?.turns.at(-1)?.id !== turn.id) return
     unread.delete(turn.id)
     steered.delete(chatId)
@@ -1124,6 +1160,13 @@ export function endSession(chatId: string, endsCommands = false): void {
   steered.delete(chatId)
   pending.delete(chatId)
   clearSessionCommands(chatId)
+  const chat = getChat(chatId)
+  if (chat?.away && isRunning(chat)) {
+    // One that can't be reached goes on, and nobody here follows it anymore.
+    awayAgent()
+      .stop(chat)
+      .catch(() => undefined)
+  }
   const connection = connections.get(chatId)
   if (connection) {
     connections.delete(chatId)
@@ -1190,7 +1233,7 @@ function steerNext(chatId: string): void {
 export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   const chat = getChat(chatId)
   const turn = chat?.turns.find(({ id }) => id === turnId)
-  if (!chat || !turn || turn.isUndone || isRunning(chat)) return
+  if (!chat || !turn || turn.isUndone || isRunning(chat) || chat.away) return
   const { projects } = useProjectStore.getState()
   const others = otherFolders(projects, chat.folder)
   await undoChanges(chatId, workFolder(chat), others, listEdits(turn))
@@ -1209,7 +1252,7 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
 export function restore(chatId: string, turnId: string): void {
   const chat = getChat(chatId)
   const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
-  if (index < 1 || isRunning(chat)) return
+  if (index < 1 || isRunning(chat) || chat?.away) return
   dropTurns(chatId, index)
 }
 
@@ -1226,7 +1269,7 @@ export function resendEdited(
   const chat = getChat(chatId)
   const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
   const prompt = chat?.turns[index]?.prompt
-  if (!chat || !prompt || isRunning(chat)) return
+  if (!chat || !prompt || isRunning(chat) || chat.away) return
   dropTurns(chatId, index, prompt.attachments)
   sendPrompt(chatId, chat.folder, {
     ...prompt,
@@ -1283,11 +1326,73 @@ export function answer(
     ...chat,
     requests: chat.requests.filter(({ id }) => id !== requestId),
   }))
+  const chat = getChat(chatId)
+  if (chat?.away) {
+    // It's asked again with the next look, when this didn't get there.
+    awayAgent()
+      .answer(chat, requestId, reply)
+      .catch((error: unknown) => showError(error, "Couldn’t send your answer"))
+    return
+  }
   answerRequest(chatId, requestId, reply).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error)
     forgetAgent(chatId)
     update(chatId, (chat) => endTurn(chat, "failed", message, Date.now()))
   })
+}
+
+/**
+ * Shows what the computer that works on a chat says of it. A reply that ended
+ * there ends here too, and what waited goes out.
+ */
+export function showAway(
+  chatId: string,
+  news: Partial<
+    Pick<Conversation, "turns" | "requests" | "away" | "branch" | "preparing">
+  >
+): void {
+  const wasRunning = isRunning(getChat(chatId))
+  update(chatId, (chat) => ({
+    ...chat,
+    ...news,
+    updatedAt: news.turns ? new Date() : chat.updatedAt,
+  }))
+  const last = getChat(chatId)?.turns.at(-1)
+  if (!last || !news.turns) return
+  undelivered.delete(last.id)
+  unread.delete(last.id)
+  if (last.status === "running") {
+    steerNext(chatId)
+    return
+  }
+  if (!wasRunning) return
+  steered.delete(chatId)
+  if (last.status !== "interrupted") markUnread(chatId)
+  sendNext(chatId)
+}
+
+/** Ends a reply on another computer that nobody can follow anymore. */
+export function endAway(chatId: string, error: string): void {
+  update(chatId, (chat) =>
+    loseAgent(endTurn(chat, "failed", error, Date.now()), Date.now())
+  )
+  markUnread(chatId)
+}
+
+/**
+ * Takes a chat that another computer had. One whose agent was at work goes on
+ * right away, and then what waits in it. `setupNote` is for its next agent.
+ */
+export function receiveChat(
+  chat: Conversation,
+  { goesOn, setupNote }: { goesOn: boolean; setupNote?: string }
+): void {
+  const { id } = chat
+  if (setupNote) setupNotes.set(id, setupNote)
+  useChatStore.setState(({ chats }) => ({ chats: { ...chats, [id]: chat } }))
+  const last = chat.turns.findLast(({ prompt }) => prompt)?.prompt
+  if (goesOn && last) resumeWork(id, last)
+  else sendNext(id)
 }
 
 /** Names a chat after the first line of its first message. */

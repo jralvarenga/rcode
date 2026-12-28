@@ -63,6 +63,15 @@ export async function chooseModel(
       effort: pickEffort(own.model, effort, own.effort),
     }
   }
+  return chooseListedModel(agent, wanted, effort)
+}
+
+/** Picks a model a provider's CLI lists, the person's default without one. */
+export async function chooseListedModel(
+  agent: AgentId,
+  wanted?: string,
+  effort?: string
+): Promise<Pick<Choice, "model" | "effort">> {
   const { models, problem } = await readProvider(agent)
   if (problem) throw new Error(`${agentNames[agent]} can't be used. ${problem}`)
   const model = wanted

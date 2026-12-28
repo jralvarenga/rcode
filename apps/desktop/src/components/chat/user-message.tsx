@@ -20,8 +20,11 @@ interface Props {
   sentAt: number
   /** Whether the agent is working, so the chat can't change under it. */
   isBusy: boolean
-  /** Sends it again with another text, in place of what came after it. */
-  onEdit: (turnId: string, text: string) => void
+  /**
+   * Sends it again with another text, in place of what came after it. Without
+   * it the message can only be read.
+   */
+  onEdit: ((turnId: string, text: string) => void) | undefined
 }
 
 /**
@@ -56,7 +59,7 @@ export const UserMessage = memo(function UserMessage({
             ))}
           </div>
         )}
-        {isEditing && (
+        {isEditing && onEdit && (
           <MessageEditor
             allowsEmpty={attachments.length > 0 && mode !== "goal"}
             from={bubbleSize}
@@ -101,7 +104,7 @@ export const UserMessage = memo(function UserMessage({
             <MessageTime at={sentAt} />
             {text && <CopyAction label="Copy message" text={text} />}
             {/* Another agent's words aren't the person's to change. */}
-            {!sentBy && (
+            {!sentBy && onEdit && (
               <MessageAction
                 autoFocus={isEditing === false}
                 label="Edit message"

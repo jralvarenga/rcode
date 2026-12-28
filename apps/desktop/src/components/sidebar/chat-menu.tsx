@@ -13,6 +13,7 @@ import {
   Copy,
   ExternalLink,
   GitPullRequest,
+  Monitor,
   Pencil,
   Pin,
   PinOff,
@@ -23,6 +24,7 @@ import {
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { isSettled } from "@/lib/chat/list"
 import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
+import { openMoveDialog } from "@/lib/computers/move-dialog"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
 
@@ -84,6 +86,12 @@ export function ChatMenu({
             <GitPullRequest />
             Link pull request…
           </ContextMenuItem>
+          {!archivedAt && (
+            <ContextMenuItem onSelect={() => openMoveDialog(chat)}>
+              <Monitor />
+              Continue on another computer…
+            </ContextMenuItem>
+          )}
           <ContextMenuSeparator />
         </>
       )}

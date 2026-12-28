@@ -5,6 +5,8 @@ import { z } from "zod"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { WorkspaceFrame } from "@/components/chat/workspace-frame"
+import { MoveChatDialog } from "@/components/computers/move-chat-dialog"
+import { HostNotice } from "@/components/host/host-notice"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
 import { WindowError } from "@/components/route-error"
@@ -16,6 +18,7 @@ import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
 import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
+import { useHostNotice } from "@/hooks/host/use-host-notice"
 import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
@@ -36,8 +39,13 @@ export const Route = createRootRoute({
   errorComponent: WindowError,
 })
 
-/** The window: sidebar, topbar, the current page and its dialogs. */
+/** The window, or why it can't show the chats. */
 function RootLayout() {
+  return useHostNotice() ? <HostNotice /> : <WindowLayout />
+}
+
+/** Sidebar, topbar, the current page and its dialogs. */
+function WindowLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
   useChatTabs()
@@ -67,6 +75,7 @@ function RootLayout() {
       <UsageDialog />
       <ProjectDialogs />
       <LinkPullRequestDialog />
+      <MoveChatDialog />
     </SidebarProvider>
   )
 }

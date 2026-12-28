@@ -21,6 +21,7 @@ export const instructions = `rcode runs you in one of its chats, and these tools
 - A task's agent sees nothing of this chat: put the goal, the files, the decisions and what to answer with in the task.
 - After delegate_task, go on with other work or end your reply. You're woken with the answer. Never poll with task_status, sleep or a watch.
 - An answer is that agent's claim. Check it before you tell the person it's done.
+- To hand work to another of the person's computers, call list_computers, then delegate_task with its id as computer. Only when they ask for it, or the work needs that computer.
 - create_chats, send_to_chat to someone else's chat, stop_chat and the schedule tools are only for when the person asks for that.`
 
 /** The tools as MCP describes them. */

@@ -79,6 +79,16 @@ function readComputer(): OpenComputer | undefined {
   }
 }
 
+/** Has the next page show the chats of another computer, or of this one. */
+export function saveOpenComputer(computer: OpenComputer | undefined): void {
+  if (computer) {
+    const { id, name } = computer
+    localStorage.setItem(COMPUTER_KEY, JSON.stringify({ id, name }))
+  } else {
+    localStorage.removeItem(COMPUTER_KEY)
+  }
+}
+
 /** Whether the chats are on another computer than this window. */
 export function isElsewhere(): boolean {
   return Boolean(useHost.getState().computer)
@@ -109,9 +119,7 @@ export function connectHost(
         onEvent: (name, payload) => {
           for (const listener of listeners.get(name) ?? []) listener(payload)
         },
-        onLeave: async () => {
-          await Promise.all([...beforeLeaving].map((save) => save()))
-        },
+        onLeave: prepareToLeave,
         onLost,
       })
       isConnected = true
@@ -124,6 +132,9 @@ export function connectHost(
           status: "lost",
           error: error instanceof Error ? error.message : String(error),
         })
+        // It can be off or out of reach for a while. One on this computer
+        // that can't start won't get better by itself.
+        if (useHost.getState().computer) void comeBack()
       }
       // Nothing can run without it, and the window says what to do.
       await new Promise(() => undefined)
@@ -164,6 +175,11 @@ async function comeBack(): Promise<void> {
 /** Saves something before another page takes the chats. */
 export function onLeaving(save: () => Promise<void>): void {
   beforeLeaving.add(save)
+}
+
+/** Saves everything that isn't saved yet, before this page goes. */
+export async function prepareToLeave(): Promise<void> {
+  await Promise.all([...beforeLeaving].map((save) => save()))
 }
 
 function toTauri(args: Record<string, unknown>): Record<string, unknown> {
