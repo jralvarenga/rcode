@@ -100,6 +100,56 @@ pub async fn create_pull_request(
     .await
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Commit {
+    subject: String,
+    body: String,
+}
+
+/// The commits of the checked-out branch that `base` doesn't have, newest
+/// first, at most 100, to write a pull request's description from.
+#[tauri::command]
+pub async fn branch_commits(folder: String, base: String) -> Result<Vec<Commit>, String> {
+    blocking(move || commits(&folder, &base)).await
+}
+
+fn commits(folder: &str, base: &str) -> Result<Vec<Commit>, String> {
+    let root = root_of(folder)?.ok_or("This folder isn't in a Git repository.")?;
+    if base.is_empty() || base.starts_with('-') {
+        return Ok(Vec::new());
+    }
+    let remote = status::push_remote(&root, None);
+    let candidates = remote
+        .iter()
+        .map(|remote| format!("refs/remotes/{remote}/{base}"))
+        .chain([format!("refs/heads/{base}")]);
+    let Some(reference) = candidates.into_iter().find(|reference| {
+        try_read(&root, &["show-ref", "--verify", "--quiet", reference]).is_some()
+    }) else {
+        return Ok(Vec::new());
+    };
+    let range = format!("{reference}..HEAD");
+    let log = read(
+        &root,
+        &["log", "--max-count=100", "--format=%s%x1f%b%x1e", &range],
+    )?;
+    Ok(parse_log(&log))
+}
+
+/// Each commit ends with RS, and its subject ends with US.
+fn parse_log(log: &str) -> Vec<Commit> {
+    log.split('\x1e')
+        .filter_map(|entry| {
+            let (subject, body) = entry.trim_start_matches('\n').split_once('\x1f')?;
+            Some(Commit {
+                subject: subject.trim().to_owned(),
+                body: body.trim().to_owned(),
+            })
+        })
+        .collect()
+}
+
 /// Makes a branch from what is checked out, keeping uncommitted files and
 /// every commit, and switches to it. The branch it came from doesn't move.
 #[tauri::command]

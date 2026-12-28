@@ -2,7 +2,7 @@
 //! here reaches a host.
 use super::hosts::{self, Call, Place, Request};
 use super::status::{FileStatus, Operation, parse, read_status};
-use super::{READ_TIMEOUT, branch, commit, push, run};
+use super::{READ_TIMEOUT, branch, commit, commits, push, run};
 use crate::watches::remote::Host;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -736,4 +736,28 @@ fn a_pull_request_needs_a_pushed_branch_that_isnt_the_default() {
     };
     assert!(hosts::check(&status(), &same, "feat").is_err());
     assert!(hosts::check(&status(), &ask, "other").is_err());
+}
+
+#[test]
+fn lists_the_commits_a_base_doesnt_have() {
+    let (_dir, work, _remote) = with_remote();
+    let path = Path::new(&work);
+    git(path, &["switch", "-q", "-c", "feat"]);
+    fs::write(path.join("f.txt"), "f\n").unwrap();
+    commit::commit(
+        &work,
+        "Add f\n\nWhy it matters.",
+        &strings(&["f.txt"]),
+        "feat",
+    )
+    .unwrap();
+    fs::write(path.join("g.txt"), "g\n").unwrap();
+    commit::commit(&work, "Add g", &strings(&["g.txt"]), "feat").unwrap();
+    let listed = commits(&work, "main").unwrap();
+    let read: Vec<_> = listed
+        .iter()
+        .map(|commit| (commit.subject.as_str(), commit.body.as_str()))
+        .collect();
+    assert_eq!(read, [("Add g", ""), ("Add f", "Why it matters.")]);
+    assert!(commits(&work, "missing").unwrap().is_empty());
 }

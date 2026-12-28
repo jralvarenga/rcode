@@ -169,6 +169,7 @@ pub fn run() {
             git_actions::git_push,
             git_actions::create_pull_request,
             git_actions::create_branch_here,
+            git_actions::branch_commits,
             worktrees::list_worktrees,
             worktrees::worktree_status,
             worktrees::worktree_branches,
