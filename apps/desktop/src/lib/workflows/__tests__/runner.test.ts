@@ -265,7 +265,7 @@ const { endSession, sendPrompt, useChatStore } = await import(
   "@/lib/chat/store"
 )
 const { flushHistory, startHistory } = await import("@/lib/chat/history")
-const { changeLimit } = await import("@/lib/chat/organize")
+const { changeLimit, deleteChat } = await import("@/lib/chat/organize")
 const { checkLimits } = await import("@/lib/chat/limit-resets")
 const { startWatches, stopWatches } = await import("@/lib/chat/watches/runner")
 const { cancelTask, startOrchestration, startTask } = await import(
@@ -1031,4 +1031,121 @@ test("Stop Everything pauses a run, and quitting leaves it to go on", async () =
     states: [{ status: "running" }],
   })
   holdWorkflows(false)
+})
+
+test("a task that is called off isn't forgotten after another's update", async () => {
+  for (const callOff of [cancelTask, deleteChat]) {
+    const id = await started([review, approve])
+    const chatId = chatOf(id)
+    const chat = useChatStore.getState().chats[chatId]
+    const extra = startTask({
+      parent: chat as never,
+      turnId: chat?.turns.at(-1)?.id as never,
+      text: "Look at B",
+      choice: { model: claude, effort: undefined, access: "edits" },
+      workspace: { kind: "checkout" },
+    })
+    const task = await handOut(chatId)
+    tick()
+    callOff(task)
+    await settle()
+    if (callOff === cancelTask) {
+      const ended = { type: "turnEnded", outcome: "interrupted" } as const
+      await report(task, { ...ended, message: null })
+    }
+    await finish(extra, "B is fine")
+    expect(lastTurn(chatId)?.prompt?.watch).toBeDefined()
+    await finish(chatId, "B is fine. Still waiting for A")
+    expect(statuses(id)).toEqual(["running", "pending"])
+    expect(lastTurn(chatId)?.prompt?.text).toStartWith("Go on with your step")
+    await finish(chatId, "Did A myself")
+    expect(getRun(id)?.states[0]?.output).toBe("Did A myself")
+  }
+})
+
+test("deleting the only task a step waits for asks its agent to go on", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  const task = await handOut(chatId)
+  tick()
+  deleteChat(task)
+  await pass(1)
+  expect(statuses(id)).toEqual(["running", "pending"])
+  expect(lastTurn(chatId)?.prompt?.text).toStartWith("Go on with your step")
+})
+
+test("resuming asks for the result after a task's update that waited", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  const chat = useChatStore.getState().chats[chatId]
+  const task = startTask({
+    parent: chat as never,
+    turnId: chat?.turns.at(-1)?.id as never,
+    text: "Look",
+    choice: { model: claude, effort: undefined, access: "edits" },
+    workspace: { kind: "checkout" },
+  })
+  await settle()
+  await report(chatId, { type: "text", id: "w", delta: "Working" })
+  await finish(task, "Fine")
+  expect(useChatStore.getState().chats[chatId]?.queue).toHaveLength(1)
+  stopEverything(false)
+  await settle()
+  await resumeWorkflowRun(id)
+  await settle()
+  expect(lastTurn(chatId)?.prompt?.watch).toBeDefined()
+  await finish(chatId, "Noted, the task is fine")
+  expect(statuses(id)).toEqual(["running", "pending"])
+  expect(lastTurn(chatId)?.prompt?.text).toStartWith("Go on with your step")
+  await finish(chatId, "All of it")
+  expect(getRun(id)?.states[0]?.output).toBe("All of it")
+})
+
+test("a subagent that ends in the reply that started it can start another", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  await report(chatId, subagent("a", "running"))
+  await report(chatId, subagent("a", "done"))
+  await finish(chatId, "Started one, waiting for it")
+  expect(statuses(id)).toEqual(["running", "pending"])
+  await report(chatId, { type: "turnStarted" })
+  await finish(chatId, "It found one")
+  await pass(1)
+  expect(getRun(id)?.states[0]?.output).toBe("It found one")
+})
+
+test("Stop Everything holds a step that waits for a plan limit", async () => {
+  const id = await started([review])
+  const chatId = chatOf(id)
+  await limitReached(chatId)
+  const chat = () => useChatStore.getState().chats[chatId]
+  expect(chat()?.limit?.resumes).toBe(true)
+  stopEverything(false)
+  await settle()
+  expect(getRun(id)?.status).toBe("paused")
+  setSystemTime(Date.now() + 2 * 3_600_000)
+  await checkLimits(Date.now())
+  await settle()
+  expect(chat()?.turns).toHaveLength(1)
+  await resumeWorkflowRun(id)
+  await settle()
+  expect(chat()?.turns).toHaveLength(2)
+  await finish(chatId, "All of it")
+  expect(getRun(id)?.states[0]?.output).toBe("All of it")
+})
+
+test("a limit during a task's update still ends with the step's result", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  const task = await handOut(chatId)
+  await finish(task, "Fine")
+  expect(lastTurn(chatId)?.prompt?.watch).toBeDefined()
+  await limitReached(chatId)
+  setSystemTime(Date.now() + 2 * 3_600_000)
+  await checkLimits(Date.now())
+  await settle()
+  const turns = useChatStore.getState().chats[chatId]?.turns.length
+  await finish(chatId, "All of it")
+  expect(getRun(id)?.states[0]?.output).toBe("All of it")
+  expect(useChatStore.getState().chats[chatId]?.turns).toHaveLength(turns ?? 0)
 })

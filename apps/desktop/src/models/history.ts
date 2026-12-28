@@ -226,6 +226,7 @@ export const chatDataSchema = z.object({
       watchInstructions: z.boolean().optional(),
     })
     .optional() satisfies z.ZodType<AgentThread | undefined>,
+  taskDeletedAt: z.number().optional().catch(undefined),
   // One that can't be read is dropped, not the whole chat.
   watches: z
     .array(z.unknown())

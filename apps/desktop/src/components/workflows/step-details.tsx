@@ -56,7 +56,11 @@ export function StepDetails({ step, steps }: Props) {
         </p>
       )}
       {text && (
-        <div className="max-h-48 scroll-fade overflow-y-auto">
+        <div
+          className="max-h-48 scroll-fade overflow-y-auto rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls
+          tabIndex={0}
+        >
           <StepText steps={steps} text={text} />
         </div>
       )}

@@ -1,15 +1,20 @@
 import { Button } from "@repo/ui/components/button"
 import { GitBranch } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { CancelRunDialog } from "@/components/workflows/cancel-run-dialog"
 import { RunDock } from "@/components/workflows/run-dock"
 import { RunStep } from "@/components/workflows/run-step"
 import { TabLink } from "@/components/workflows/tab-link"
 import { ViewHeader } from "@/components/workflows/view-header"
+import { useKeepFocus } from "@/hooks/use-keep-focus"
 import { formatMoment } from "@/lib/orchestration/schedule"
-import { describeOrigin, readRunTitle } from "@/lib/workflows/describe"
-import { isEnded } from "@/lib/workflows/engine"
+import {
+  describeOrigin,
+  describeRun,
+  readRunTitle,
+} from "@/lib/workflows/describe"
+import { currentStep, isEnded } from "@/lib/workflows/engine"
 import { useWorkflowStore } from "@/lib/workflows/store"
 import type { WorkflowRun } from "@/models/workflow"
 
@@ -24,8 +29,27 @@ export function RunView({ run }: Props) {
     workflows.find(({ id }) => id === run.workflowId)
   )
   const { title, workflow: name } = readRunTitle(run, workflow)
+  const view = useRef<HTMLDivElement>(null)
+  const at = currentStep(run)
+  // The button that was pressed goes with its step, and the focus with it.
+  useKeepFocus(view, `${at?.step.id}:${run.status}`)
+
+  // A long run opens at the step it's at.
+  useEffect(() => {
+    view.current
+      ?.querySelector("[aria-current=step]")
+      ?.scrollIntoView({ block: "center" })
+  }, [])
+
   return (
-    <>
+    <div
+      className="flex min-h-0 flex-1 flex-col outline-none"
+      ref={view}
+      tabIndex={-1}
+    >
+      <p className="sr-only" role="status">
+        {describeRun(run)}
+      </p>
       <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-5 pb-8">
           <ViewHeader
@@ -77,7 +101,7 @@ export function RunView({ run }: Props) {
         open={isCancelling}
         run={run}
       />
-    </>
+    </div>
   )
 }
 

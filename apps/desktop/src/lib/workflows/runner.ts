@@ -540,7 +540,11 @@ function goOn(run: WorkflowRun, step: AgentStep, chatId: string): void {
   if (chat.queue.length && last?.status !== "failed") {
     // Nothing else sends what waited when its agent was cut off. The step goes
     // on once that is answered.
+    const isOnlyNews = chat.queue.every(({ watch }) => watch)
     sendNext(chatId)
+    // What a task or a watch found isn't what it was asked, and its answer to
+    // that isn't the step's result.
+    if (isOnlyNews) askAgain()
     return
   }
   // One that is at work is told once it ends.
@@ -555,17 +559,26 @@ function goOn(run: WorkflowRun, step: AgentStep, chatId: string): void {
       return
     }
   }
-  const text = `${GO_ON}\n\n${stepNote(run, step)}`
-  sendPrompt(chatId, chat.folder, toPrompt(run, step, text), "queue")
+  askAgain()
+
+  function askAgain(): void {
+    const text = `${GO_ON}\n\n${stepNote(run, step)}`
+    sendPrompt(chatId, chat?.folder, toPrompt(run, step, text), "queue")
+  }
 }
 
 /**
  * Whether the last message of a chat came from this run. What rcode or its CLI
  * told the agent meanwhile is part of the same work.
  */
-function isAskedBy({ turns }: Conversation, { id }: WorkflowRun): boolean {
-  const asked = turns.findLast(({ prompt }) => prompt && !prompt.watch)?.prompt
-  return asked?.sentBy?.kind === "workflow" && asked.sentBy.id === id
+function isAskedBy(chat: Conversation, { id }: WorkflowRun): boolean {
+  const sender = lastAsked(chat)?.prompt?.sentBy
+  return sender?.kind === "workflow" && sender.id === id
+}
+
+/** The last turn somebody asked for, instead of what rcode found out. */
+function lastAsked({ turns }: Conversation): ChatTurn | undefined {
+  return turns.findLast(({ prompt }) => prompt && !prompt.watch)
 }
 
 type Outcome =
@@ -598,14 +611,16 @@ function readOutcome(
     if (!isAskedBy(chat, run)) return { kind: "unfinished" }
     const answeredAt = last?.endedAt ?? Number.POSITIVE_INFINITY
     const calledOffAt = Math.max(
-      0,
+      chat.taskDeletedAt ?? 0,
       ...tasks.map(({ delegation }) => delegation.canceledAt ?? 0),
       ...(chat.watches ?? []).map(({ status, endedAt }) =>
         status === "stopped" ? (endedAt ?? 0) : 0
       )
     )
-    // The person stopped what it waited for, and nobody told it.
-    if (calledOffAt > answeredAt) return { kind: "unfinished" }
+    // What it waited for was stopped and nobody told it, also when it answered
+    // to something else since.
+    if (calledOffAt > (lastAsked(chat)?.startedAt ?? 0))
+      return { kind: "unfinished" }
     const subagentsEndedAt = lastSubagentEnd(chat.turns)
     if (subagentsEndedAt > answeredAt) {
       // Its answer came before theirs. Some CLIs go on by themselves then.
@@ -613,9 +628,9 @@ function readOutcome(
         ? undefined
         : { kind: "unfinished" }
     }
-    // One of an earlier reply that ended during this one can start another.
+    // One that ended during this reply can start another.
     if (
-      lastSubagentEnd(chat.turns.slice(0, -1)) > (last?.startedAt ?? 0) &&
+      subagentsEndedAt > (last?.startedAt ?? 0) &&
       Date.now() - answeredAt < SUBAGENT_GRACE_MS
     ) {
       return undefined
@@ -818,7 +833,11 @@ export function pauseWorkflows(): void {
   for (const run of useWorkflowStore.getState().runs) {
     if (run.status !== "running") continue
     void attempt(`pause:${run.id}`, `Couldn’t pause “${run.title}”`, () =>
-      changeRun(run.id, pauseRun).then(() => undefined)
+      changeRun(run.id, pauseRun).then((paused) => {
+        // Or it would go on by itself once its plan limit resets.
+        const chatId = paused && currentStep(paused)?.state.chatId
+        if (chatId) changeLimit(chatId, { resumes: false })
+      })
     )
   }
 }

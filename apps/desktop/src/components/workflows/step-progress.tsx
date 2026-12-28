@@ -13,7 +13,11 @@ export function StepProgress({ run }: Props) {
   return (
     <span
       aria-hidden="true"
-      className="flex w-16 shrink-0 gap-0.5 @[560px]:w-28"
+      className={cn(
+        "flex w-16 shrink-0 @[560px]:w-28",
+        // Many steps need the room for their bars.
+        run.steps.length > 10 ? "gap-px" : "gap-0.5"
+      )}
     >
       {run.steps.map((step, index) => (
         <span

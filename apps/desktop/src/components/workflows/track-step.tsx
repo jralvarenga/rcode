@@ -17,15 +17,27 @@ interface Props {
   tone: TrackTone
   mark: ReactNode
   title: string
+  /** Whether the run is at it, to bring it into view. */
+  isCurrent?: boolean
   /** At the end of the title's line. */
   end?: ReactNode
   children?: ReactNode
 }
 
 /** A stop on the line that joins the steps of a workflow. */
-export function TrackStep({ tone, mark, title, end, children }: Props) {
+export function TrackStep({
+  tone,
+  mark,
+  title,
+  isCurrent = false,
+  end,
+  children,
+}: Props) {
   return (
-    <li className="group/track relative flex gap-3.5 pb-6 last:pb-0">
+    <li
+      aria-current={isCurrent ? "step" : undefined}
+      className="group/track relative flex gap-3.5 pb-6 last:pb-0"
+    >
       <span
         aria-hidden="true"
         className={cn(

@@ -530,6 +530,9 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
   const chosen = choice ?? last
   if (!chosen) return
   const { model, effort, access } = chosen
+  // What rcode told it in between is part of the same work.
+  const asked = chat.turns.findLast(({ prompt }) => prompt && !prompt.watch)
+  const sender = asked?.prompt?.sentBy
   sendPrompt(chatId, chat.folder, {
     model,
     effort,
@@ -539,7 +542,7 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
     text: RESUME_TEXT,
     attachments: [],
     // Still the same step, so its workflow reads the answer.
-    sentBy: last?.sentBy?.kind === "workflow" ? last.sentBy : undefined,
+    sentBy: sender?.kind === "workflow" ? sender : undefined,
   })
 }
 

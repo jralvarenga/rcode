@@ -39,7 +39,11 @@ export function StepResult({ step, output, isOpen }: Props) {
       </CollapsibleTrigger>
       <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-250 ease-panel data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none">
         <div className="mt-1.5 rounded-lg bg-muted/50">
-          <div className="max-h-80 scroll-fade overflow-y-auto px-3.5 py-3">
+          <div
+            className="max-h-80 scroll-fade overflow-y-auto rounded-lg px-3.5 py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls
+            tabIndex={0}
+          >
             {step.kind === "agent" ? (
               <Markdown isStreaming={false} look="quiet" text={output} />
             ) : (

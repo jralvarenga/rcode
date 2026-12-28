@@ -3,6 +3,7 @@ import { Check, UserRound, X } from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { Markdown } from "@/components/chat/reply/markdown"
+import { ErrorDetails } from "@/components/error-details"
 import { StepKindIcon } from "@/components/workflows/step-kind-icon"
 import { StepResult } from "@/components/workflows/step-result"
 import { TrackStep, type TrackTone } from "@/components/workflows/track-step"
@@ -13,7 +14,7 @@ import { formatDuration } from "@/lib/chat/activity"
 import { useChatStore } from "@/lib/chat/store"
 import { fillIn } from "@/lib/workflows/definition"
 import { describeStep } from "@/lib/workflows/describe"
-import { isEnded } from "@/lib/workflows/engine"
+import { currentStep, isEnded } from "@/lib/workflows/engine"
 import type { StepState, WorkflowRun, WorkflowStep } from "@/models/workflow"
 
 interface Props {
@@ -25,7 +26,7 @@ interface Props {
 /** A step of a run: how it stands, who did it, and what it ended with. */
 export function RunStep({ run, step, state }: Props) {
   const { goTo } = useTabActions()
-  const { chatId, output, status, startedAt, endedAt } = state
+  const { chatId, error, output, status, startedAt, endedAt } = state
   const hasChat = useChatStore(({ chats, saved }) =>
     Boolean(chatId && (chats[chatId] ?? saved[chatId]))
   )
@@ -40,6 +41,10 @@ export function RunStep({ run, step, state }: Props) {
       end={
         <>
           {words && <span>{words}</span>}
+          {/* A paused run says it in its dock. */}
+          {status === "failed" && error && run.status !== "paused" && (
+            <ErrorDetails message={error} title={`“${step.title}” stopped`} />
+          )}
           {isTimed && startedAt && (endedAt || tone === "working") && (
             <Elapsed endedAt={endedAt} startedAt={startedAt} />
           )}
@@ -66,6 +71,7 @@ export function RunStep({ run, step, state }: Props) {
           )}
         </>
       }
+      isCurrent={!isEnded(run) && currentStep(run)?.step === step}
       mark={<StepMark step={step} tone={tone} />}
       title={step.title}
       tone={tone}
