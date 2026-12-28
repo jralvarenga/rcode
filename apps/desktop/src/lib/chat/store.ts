@@ -3,9 +3,12 @@ import { create } from "zustand"
 
 import {
   answerRequest,
-  closeAllSessions,
+  attachSession,
   closeSession,
   interruptTurn,
+  listSessions,
+  noteSessionSaved,
+  type OpenSessions,
   openSession,
   sendTurn,
   undoChanges,
@@ -57,6 +60,7 @@ import type {
   Prompt,
   Workspace,
 } from "@/models/chat"
+import type { LiveChat } from "@/models/history"
 import type { Delegation } from "@/models/orchestration"
 import type { Watch } from "@/models/watch"
 
@@ -110,6 +114,10 @@ function clearSessionCommands(chatId: string): void {
 }
 
 type Connection = {
+  /** Names its session, for the page that goes on with it. */
+  session: string
+  /** The last batch of its events that is in the chat. */
+  seq: number
   agent: AgentId
   folder: string | undefined
   /** The git worktree of that folder it works in, when it isn't there. */
@@ -151,11 +159,16 @@ const making = new Map<string, Promise<void>>()
 const setupNotes = new Map<string, string>()
 /** Follow-ups being edited, which wait until the edit ends. */
 const editing = new Set<string>()
-const pending = new Map<string, SessionEvent[]>()
+const pending = new Map<string, { events: SessionEvent[]; seq: number }>()
 let frame: { cancel: () => void } | undefined
 
-// After a reload, the agents of the page before have nobody to answer to.
-const ready = closeAllSessions().catch(() => undefined)
+/** What the page before this one left running, once it's known. */
+let left: OpenSessions | undefined
+let letAgentsStart: () => void = () => undefined
+/** No agent starts before the ones that are running are taken over. */
+const ready = new Promise<void>((resolve) => {
+  letAgentsStart = resolve
+})
 
 function update(
   chatId: string,
@@ -184,7 +197,10 @@ function flush(): void {
   const batches = [...pending]
   pending.clear()
   const now = Date.now()
-  for (const [chatId, events] of batches) {
+  for (const [chatId, { events, seq }] of batches) {
+    const connection = connections.get(chatId)
+    // Saved along with what these change, so neither is without the other.
+    if (connection) connection.seq = seq
     // A new session is told what was said, which the old one can't recall.
     if (events.some(({ type }) => type === "forgotten")) {
       forgetAgent(chatId)
@@ -306,10 +322,14 @@ function rememberAgent(chatId: string, connection: Connection): void {
   }))
 }
 
-function receive(chatId: string, events: SessionEvent[]): void {
+function receive(chatId: string, events: SessionEvent[], seq: number): void {
   const waiting = pending.get(chatId)
-  if (waiting) waiting.push(...events)
-  else pending.set(chatId, [...events])
+  if (waiting) {
+    waiting.events.push(...events)
+    waiting.seq = seq
+  } else {
+    pending.set(chatId, { events: [...events], seq })
+  }
   if (frame) return
   // A hidden window gets no frames, but its agents still make progress.
   const request = requestAnimationFrame(flush)
@@ -319,6 +339,19 @@ function receive(chatId: string, events: SessionEvent[]): void {
       cancelAnimationFrame(request)
       clearTimeout(timer)
     },
+  }
+}
+
+/** Takes what a chat's agent said, unless another agent took its place. */
+function receiveFrom(chatId: string, connection: Connection) {
+  return (events: SessionEvent[], seq: number): void => {
+    if (connections.get(chatId) !== connection) return
+    const ready = events.findLast(({ type }) => type === "ready")
+    if (ready?.type === "ready") {
+      connection.nativeId = ready.nativeId
+      rememberAgent(chatId, connection)
+    }
+    receive(chatId, events, seq)
   }
 }
 
@@ -373,6 +406,8 @@ function connect(
   const thread = !current || isSame ? getChat(chatId)?.thread : undefined
   const known = thread?.agent === agent ? thread : undefined
   const connection: Connection = {
+    session: crypto.randomUUID(),
+    seq: 0,
     agent,
     folder,
     worktree,
@@ -389,6 +424,7 @@ function connect(
       }
       await openSession({
         chatId,
+        session: connection.session,
         provider: agent,
         folder: worktree ?? folder,
         otherFolders: others,
@@ -397,15 +433,7 @@ function connect(
         suggests,
         // One that was handed a task does it itself.
         hasTools: !getChat(chatId)?.delegation,
-        onEvents: (events) => {
-          if (connections.get(chatId) !== connection) return
-          const ready = events.findLast(({ type }) => type === "ready")
-          if (ready?.type === "ready") {
-            connection.nativeId = ready.nativeId
-            rememberAgent(chatId, connection)
-          }
-          receive(chatId, events)
-        },
+        onEvents: receiveFrom(chatId, connection),
       })
     }),
   }
@@ -420,6 +448,134 @@ function connect(
   connections.set(chatId, connection)
   if (current) update(chatId, (chat) => loseAgent(chat, Date.now()))
   return connection
+}
+
+/** What the page that has the chat next needs to go on with its agent. */
+export function describeLive(chatId: string): LiveChat | undefined {
+  const chat = getChat(chatId)
+  const connection = connections.get(chatId)
+  const last = chat?.turns.at(-1)?.id
+  const isKnown = connection && !connection.isStale
+  const isWaiting = last !== undefined && undelivered.has(last)
+  if (!left || !chat || (!isKnown && !isWaiting)) return undefined
+  const live: LiveChat = {
+    run: left.run,
+    undelivered: isWaiting ? last : undefined,
+    unread: last !== undefined && unread.has(last) ? last : undefined,
+    steering: chat.queue.flatMap(({ id }) => (steering.has(id) ? [id] : [])),
+    steered: steered.get(chatId),
+    setupNote: setupNotes.get(chatId),
+    requests: chat.requests,
+  }
+  if (!isKnown) return live
+  const { session: id, opened, isOpen, isStale, ...known } = connection
+  return { ...live, session: { id, ...known } }
+}
+
+/** Lets a session forget what is saved with its chat. */
+export function noteSaved(chatId: string, live: LiveChat | undefined): void {
+  if (!live?.session) return
+  const { id: session, seq } = live.session
+  // It only holds on to more until the next one.
+  noteSessionSaved({ chatId, session }, seq).catch(() => undefined)
+}
+
+/** Lists the agents that go on from the page before this one. */
+export async function findAgents(): Promise<string[]> {
+  left = await listSessions()
+  return left.sessions.map(({ chatId }) => chatId)
+}
+
+/**
+ * Goes on with a chat right where the page before this one was: with its agent,
+ * what it said since, and a message that was still on its way. Returns false
+ * when there is nothing to go on with, and then the chat isn't shown yet.
+ */
+export async function takeOver(
+  chat: Conversation,
+  live: LiveChat
+): Promise<boolean> {
+  if (!left || live.run !== left.run) return false
+  const { id: chatId } = chat
+  const last = chat.turns.at(-1)
+  const isWaiting =
+    last?.status === "running" && live.undelivered === last.id && last.prompt
+  const session = left.sessions.find(
+    (open) => open.chatId === chatId && open.session === live.session?.id
+  )
+  const show = () => {
+    for (const id of live.steering) steering.add(id)
+    if (live.steered) steered.set(chatId, live.steered)
+    if (live.setupNote) setupNotes.set(chatId, live.setupNote)
+    if (live.unread) unread.add(live.unread)
+    useChatStore.setState(({ chats }) => ({
+      chats: { ...chats, [chatId]: { ...chat, requests: live.requests } },
+    }))
+  }
+  if (!live.session || !session) {
+    if (!isWaiting) return false
+    show()
+    dispatch(chatId, isWaiting)
+    return true
+  }
+  const { id, ...known } = live.session
+  const connection: Connection = {
+    folder: undefined,
+    worktree: undefined,
+    ...known,
+    session: id,
+    opened: Promise.resolve(),
+    isOpen: true,
+  }
+  connections.set(chatId, connection)
+  // What comes in before it's shown waits for the frame after.
+  const early: [SessionEvent[], number][] = []
+  let isShown = false
+  const receiveNow = receiveFrom(chatId, connection)
+  const attached = await attachSession(session, known.seq, (events, seq) => {
+    if (isShown) receiveNow(events, seq)
+    else early.push([events, seq])
+  }).catch(() => null)
+  if (!attached) {
+    connections.delete(chatId)
+    // Its agent got the message, and nobody knows what it did since.
+    if (!isWaiting) return false
+    show()
+    dispatch(chatId, isWaiting)
+    return true
+  }
+  left.sessions = left.sessions.filter((open) => open !== session)
+  show()
+  isShown = true
+  for (const [events, seq] of early) receiveNow(events, seq)
+  // The page before can have left right between the two.
+  const isMissing =
+    last?.status === "running" && last.prompt && attached.lastTurn !== last.id
+  if (isMissing && last.prompt) dispatch(chatId, last.prompt)
+  else steerNext(chatId)
+  return true
+}
+
+/** Ends the agents nobody took over, and lets others start. */
+export async function closeLeftAgents(): Promise<void> {
+  const sessions = left?.sessions ?? []
+  await Promise.all(
+    sessions.map(({ chatId }) => closeSession(chatId).catch(() => undefined))
+  )
+  letAgentsStart()
+}
+
+/**
+ * Brings every chat with an agent up to date, for the page that has them next,
+ * and has them saved.
+ */
+export async function settleChats(): Promise<void> {
+  // Git goes on making them, and the next page would make others.
+  await Promise.allSettled(making.values())
+  flush()
+  for (const chatId of connections.keys()) {
+    update(chatId, (chat) => ({ ...chat }))
+  }
 }
 
 /** Starts the agent while the message is still being written. */
@@ -585,8 +741,6 @@ export function continueChat(chatId: string, text: string): boolean {
 function start(chatId: string, prompt: Prompt): void {
   const now = Date.now()
   clearSuggestion(chatId)
-  undelivered.add(prompt.id)
-  unread.add(prompt.id)
   update(chatId, (chat) => ({
     ...chat,
     // Writing in it brings it back to the list.
@@ -605,6 +759,13 @@ function start(chatId: string, prompt: Prompt): void {
     updatedAt: new Date(now),
     turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
   }))
+  dispatch(chatId, prompt)
+}
+
+/** Brings a message to its agent, and says in the chat when it can't be. */
+function dispatch(chatId: string, prompt: Prompt): void {
+  undelivered.add(prompt.id)
+  unread.add(prompt.id)
   deliver(chatId, prompt)
     .catch((error: unknown) => {
       const last = getChat(chatId)?.turns.at(-1)
@@ -816,6 +977,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   rememberAgent(chatId, connection)
   await sendTurn(
     chatId,
+    prompt.id,
     [...notes, text].filter(Boolean).join("\n\n"),
     names,
     toSettings(prompt),

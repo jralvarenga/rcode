@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
-import { invoke } from "@tauri-apps/api/core"
 import type { PointerEvent } from "react"
 import { useEffect, useRef, useState } from "react"
-
 import { showError } from "@/lib/errors"
+import { invoke } from "@/lib/host/host"
 
 export type Platform = "ios" | "android"
 

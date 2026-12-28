@@ -89,7 +89,7 @@ export async function describeProject({
       folders: project.folders,
       current: before,
     })
-    await sendTurn(id, prompt, [], settings)
+    await sendTurn(id, id, prompt, [], settings)
   } catch (error) {
     if (isAtWork(project.id, id)) fail(project.id, errorMessage(error))
     endSession(id)

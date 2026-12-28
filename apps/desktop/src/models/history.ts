@@ -1,12 +1,19 @@
 import { z } from "zod"
 
-import { diffSchema, planStepSchema, toolSchema } from "@/models/agents/session"
+import {
+  diffSchema,
+  permissionSchema,
+  planStepSchema,
+  questionSchema,
+  toolSchema,
+} from "@/models/agents/session"
 import { changeRecordSchema } from "@/models/change-record"
 import type {
   AgentThread,
   BranchOrigin,
   ChatAttachment,
   ChatModel,
+  ChatRequest,
   ChatTurn,
   Draft,
   Mention,
@@ -34,10 +41,8 @@ export const historySchema = z.object({
       updatedAt: z.number(),
       isPinned: z.boolean(),
       archivedAt: z.number().nullable(),
-      // One still running when rcode closed was cut off.
       status: z
         .enum(["running", "completed", "interrupted", "failed"])
-        .transform((status) => (status === "running" ? "interrupted" : status))
         .nullable()
         .catch(null),
       isUnread: z.boolean(),
@@ -199,6 +204,53 @@ const workspaceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("new"), ...newWorktree }),
 ]) satisfies z.ZodType<Workspace>
 
+/**
+ * What the page that has a chat knows about its agent, for the page that goes
+ * on with it (FR-RM-2). It means nothing once `run` is over.
+ */
+export const liveSchema = z.object({
+  run: z.string(),
+  /** The message that hasn't reached its agent. */
+  undelivered: z.string().optional(),
+  /** The message its agent hasn't started on. */
+  unread: z.string().optional(),
+  steering: z.array(z.string()),
+  steered: z.string().optional(),
+  setupNote: z.string().optional(),
+  requests: z.array(
+    z.discriminatedUnion("type", [
+      permissionSchema.extend({ type: z.literal("permission") }),
+      z.object({
+        type: z.literal("question"),
+        id: z.string(),
+        questions: z.array(questionSchema),
+      }),
+    ])
+  ) satisfies z.ZodType<ChatRequest[]>,
+  /** Missing while it has no agent yet. */
+  session: z
+    .object({
+      id: z.string(),
+      /** The last batch of events that is in the chat. */
+      seq: z.number(),
+      agent: agentSchema,
+      folder: z.string().optional(),
+      worktree: z.string().optional(),
+      otherFolders: z.array(z.string()),
+      knowsProject: z.boolean().optional(),
+      contextMap: z.string().optional(),
+      suggests: z.boolean(),
+      nativeId: z.string().optional(),
+      informed: z.boolean(),
+      watchInstructions: z.boolean().optional(),
+      hasUndone: z.boolean().optional(),
+      branch: z.string().optional(),
+    })
+    .optional(),
+})
+
+export type LiveChat = z.infer<typeof liveSchema>
+
 /** Everything about a chat besides its messages and what the list shows. */
 export const chatDataSchema = z.object({
   queue: z.array(promptSchema),
@@ -224,6 +276,7 @@ export const chatDataSchema = z.object({
       watchInstructions: z.boolean().optional(),
     })
     .optional() satisfies z.ZodType<AgentThread | undefined>,
+  live: liveSchema.optional().catch(undefined),
   // One that can't be read is dropped, not the whole chat.
   watches: z
     .array(z.unknown())

@@ -44,9 +44,9 @@ pub struct AuthoredPullRequest {
 }
 
 /// Reads the account's contributions and its latest pull requests.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn github_activity() -> Result<GithubActivity, String> {
-    tauri::async_runtime::spawn_blocking(read)
+    crate::app::async_runtime::spawn_blocking(read)
         .await
         .map_err(|_| "GitHub didn't answer.".to_owned())?
 }

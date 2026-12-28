@@ -38,12 +38,12 @@ pub struct PullRequest {
 /// Finds the pull request of each branch, of each link to one, and of each
 /// number (`#17`) in the folder's repository. What has none is left out. Only
 /// links can be asked for without a folder.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_requests(
     folder: Option<PathBuf>,
     wanted: Vec<String>,
 ) -> Result<Vec<PullRequest>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         let mut found = Vec::new();
         // Links are found without a repository in the folder, and the rest isn't.
         let (links, others): (Vec<_>, Vec<_>) =

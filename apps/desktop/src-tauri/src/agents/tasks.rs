@@ -5,6 +5,7 @@ use super::{
     locate::{Cli, Flavor, locate, source},
     probe, process, sessions,
 };
+use crate::app::{AppHandle, State};
 use crate::cli::stream::{self, Transcript};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,7 +18,6 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,7 +57,7 @@ struct Entry {
 #[derive(Default)]
 pub struct TaskState(Mutex<HashMap<ProviderId, Entry>>);
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn agent_tasks(state: State<'_, TaskState>) -> Vec<AgentTask> {
     state
         .0
@@ -68,7 +68,7 @@ pub fn agent_tasks(state: State<'_, TaskState>) -> Vec<AgentTask> {
         .collect()
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn cancel_agent_task(id: ProviderId, state: State<'_, TaskState>) {
     if let Some(entry) = state.0.lock().unwrap().get(&id)
         && entry.task.status == Status::Running
@@ -77,13 +77,13 @@ pub fn cancel_agent_task(id: ProviderId, state: State<'_, TaskState>) {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn start_agent_task(
     id: ProviderId,
     kind: Kind,
     app: AppHandle,
 ) -> Result<AgentTask, String> {
-    tauri::async_runtime::spawn_blocking(move || start(id, kind, app))
+    crate::app::async_runtime::spawn_blocking(move || start(id, kind, app))
         .await
         .map_err(|_| "Could not start the task. Try again.".to_owned())?
 }
@@ -136,7 +136,9 @@ fn start(id: ProviderId, kind: Kind, app: AppHandle) -> Result<AgentTask, String
         let _ = app.emit("agent-task", &task);
     }
     let initial = task.clone();
-    tauri::async_runtime::spawn_blocking(move || execute(app, initial, env, cli.as_ref(), cancel));
+    crate::app::async_runtime::spawn_blocking(move || {
+        execute(app, initial, env, cli.as_ref(), cancel)
+    });
     Ok(task)
 }
 

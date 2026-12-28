@@ -3,10 +3,10 @@
 //! The webview owns what a chat looks like, so messages are stored as the JSON
 //! it sends. Only what lists and finds chats has columns of its own.
 use crate::agents::sessions::{SessionState, attachment_bytes, delete_chat_files};
+use crate::app::{AppHandle, State};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::Path, sync::Mutex, time::Duration};
-use tauri::{AppHandle, Manager, State};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
 const VERSION: i64 = 10;
@@ -113,7 +113,7 @@ pub struct ChangedTurn {
 }
 
 /// Lists every project, every chat without its messages, and what was written but not sent.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn load_history(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -141,7 +141,7 @@ pub struct ChatHead {
 }
 
 /// Reads the first and last message of every chat, for devices that list them.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chat_heads(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -149,7 +149,7 @@ pub async fn chat_heads(
     with(&app, &state, |db| read_heads(db))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn load_chat(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -167,9 +167,9 @@ pub struct ChatStorage {
 }
 
 /// Measures the saved payloads, excluding SQLite overhead shared by all chats.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chat_storage(app: AppHandle, chat_id: String) -> Result<ChatStorage, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         let attachment_bytes = attachment_bytes(&app, &chat_id)?;
         let state = app.state::<HistoryState>();
         let (history_bytes, draft_bytes) = with(&app, &state, |db| storage_bytes(db, &chat_id))?;
@@ -194,7 +194,7 @@ fn storage_bytes(db: &Connection, chat_id: &str) -> rusqlite::Result<(i64, i64)>
     )
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_chat(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -225,7 +225,7 @@ pub async fn save_chat(
 }
 
 /// Renames, pins, archives, restores or marks a chat as read without reading its messages.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn update_chat(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -251,7 +251,7 @@ pub async fn update_chat(
 
 /// Deletes a chat for good, with its files. Without a project, that includes
 /// what its agent made in the chat's own folder. A project is never touched.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_chat(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -266,7 +266,7 @@ pub async fn delete_chat(
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_draft(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -275,7 +275,7 @@ pub async fn save_draft(
     with(&app, &state, |db| write_draft(db, &draft))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_draft(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -287,7 +287,7 @@ pub async fn delete_draft(
     })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_project(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -354,7 +354,7 @@ fn read_workspace_script(
 }
 
 /// Lists what agents scheduled, the oldest first (FR-OR-7).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn load_schedules(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -362,7 +362,7 @@ pub async fn load_schedules(
     with(&app, &state, |db| list_schedules(db))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_schedule(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -372,7 +372,7 @@ pub async fn save_schedule(
     with(&app, &state, |db| write_schedule(db, &id, &data))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_schedule(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -385,7 +385,7 @@ pub async fn delete_schedule(
 }
 
 /// Forgets a project. Its folders and chats stay as they are.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_project(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -865,9 +865,8 @@ mod tests {
         )
         .unwrap();
 
-        let lookup = |project, folder, script| {
-            read_workspace_script(&db, project, folder, script).unwrap()
-        };
+        let lookup =
+            |project, folder, script| read_workspace_script(&db, project, folder, script).unwrap();
         assert_eq!(
             lookup("project", "/work/docs", "build").unwrap(),
             "bun run build"

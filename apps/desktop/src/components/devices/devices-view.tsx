@@ -12,7 +12,7 @@ import {
 } from "@repo/ui/components/dropdown-menu"
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { invoke, isTauri } from "@tauri-apps/api/core"
+import { isTauri } from "@tauri-apps/api/core"
 import { openUrl } from "@tauri-apps/plugin-opener"
 import {
   ArrowLeft,
@@ -28,13 +28,13 @@ import {
   Smartphone,
 } from "lucide-react"
 import type { ReactNode } from "react"
-
 import { DeviceFrame } from "@/components/devices/device-frame"
 import { DeviceScreen, type Platform } from "@/components/devices/device-screen"
 import { LoadFailed } from "@/components/load-failed"
 import { TopbarAction } from "@/components/topbar-action"
 import { useDeviceSelection } from "@/lib/devices/selection"
 import { showError } from "@/lib/errors"
+import { invoke } from "@/lib/host/host"
 
 type Device = {
   id: string

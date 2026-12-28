@@ -1,6 +1,7 @@
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
+import { createJSONStorage, persist } from "zustand/middleware"
 
+import { sharedStorage } from "@/lib/host/shared-storage"
 import type { ToldConflicts } from "@/lib/pull-requests/conflicts"
 
 const KEPT = 200
@@ -9,6 +10,7 @@ const KEPT = 200
 export const useToldConflicts = create<{ told: ToldConflicts }>()(
   persist((): { told: ToldConflicts } => ({ told: {} }), {
     name: "rcode-told-conflicts",
+    storage: createJSONStorage(() => sharedStorage),
   })
 )
 

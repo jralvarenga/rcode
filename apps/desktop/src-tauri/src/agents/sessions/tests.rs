@@ -1137,22 +1137,55 @@ fn files_with_one_name_saved_together_all_stay() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn sessions_end_when_replaced_and_when_the_page_goes() {
-    let state = SessionState::default();
-    // Each session keeps a sender of its own, as the real ones do.
-    let session = || {
-        let (sender, receiver) = mpsc::channel();
-        (sender.clone(), sender, receiver)
+/// A session whose agent only notes what it's told.
+fn quiet_session(id: &str) -> (Session, mpsc::Receiver<Input>) {
+    let (input, inputs) = mpsc::channel();
+    let session = Session {
+        id: id.into(),
+        input,
+        journal: Arc::new(Journal::new(Channel::new(|_| Ok(())))),
+        last_turn: None,
     };
-    let (_own, first, first_inputs) = session();
-    let (_other, second, second_inputs) = session();
+    (session, inputs)
+}
+
+#[test]
+fn a_session_ends_when_it_is_replaced_or_closed() {
+    let state = SessionState::default();
+    let (first, first_inputs) = quiet_session("one");
+    let (second, second_inputs) = quiet_session("two");
     state.insert("chat".into(), first);
     state.insert("chat".into(), second);
     assert!(matches!(first_inputs.try_recv(), Ok(Input::Stop)));
     assert!(second_inputs.try_recv().is_err());
-    state.stop_all();
+    state.stop("chat");
     assert!(matches!(second_inputs.try_recv(), Ok(Input::Stop)));
+}
+
+#[test]
+fn a_page_takes_over_only_the_session_it_knows() {
+    let state = SessionState::default();
+    let (session, _inputs) = quiet_session("one");
+    let journal = Arc::clone(&session.journal);
+    state.insert("chat".into(), session);
+    let nothing = || Channel::new(|_| Ok(()));
+    let turn = Turn {
+        id: "turn".into(),
+        ..Turn::default()
+    };
+    state.send("chat", Input::Turn(turn)).unwrap();
+    state.send("chat", Input::Interrupt).unwrap();
+    let attached = state.attach("chat", "one", 0, nothing()).unwrap();
+    assert_eq!(attached.last_turn.as_deref(), Some("turn"));
+    assert!(state.attach("chat", "another", 0, nothing()).is_none());
+    assert!(state.attach("elsewhere", "one", 0, nothing()).is_none());
+
+    journal.push(Vec::new());
+    // What another session's page saved says nothing about this one.
+    state.saved("chat", "another", 1);
+    assert!(state.attach("chat", "one", 0, nothing()).is_some());
+    state.saved("chat", "one", 1);
+    assert!(state.attach("chat", "one", 0, nothing()).is_none());
 }
 
 /// Sends two short messages to a CLI installed here. It uses a little of the

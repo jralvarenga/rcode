@@ -3,6 +3,7 @@
 //! The shell lives here, not in the page, so it goes on while its view is
 //! hidden, moved or reloaded. Its environment and how it's closed follow T3
 //! Code (MIT, see `THIRD_PARTY_NOTICES`).
+use crate::app::{Channel, InvokeResponseBody};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::{
     collections::VecDeque,
@@ -13,7 +14,6 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::ipc::{Channel, InvokeResponseBody};
 
 pub type Viewer = Channel<InvokeResponseBody>;
 

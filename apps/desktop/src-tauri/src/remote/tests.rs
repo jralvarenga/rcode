@@ -62,7 +62,7 @@ impl Fixture {
 
     fn code(&self) -> String {
         self.hub
-            .access(|access| access.create_code(now()))
+            .access(|access| access.create_code(now(), CodeFor::Device))
             .unwrap()
             .0
     }
@@ -216,7 +216,9 @@ async fn a_device_that_cannot_be_saved_is_not_paired() {
         "Studio".into(),
         |_| {},
     );
-    let (code, _) = hub.access(|access| access.create_code(now())).unwrap();
+    let (code, _) = hub
+        .access(|access| access.create_code(now(), CodeFor::Device))
+        .unwrap();
     assert!(hub.pair(&code, Introduction::default()).is_err());
     assert!(hub.access(|access| access.saved.devices.is_empty()));
 }

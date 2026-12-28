@@ -1,5 +1,6 @@
 //! What creating a project needs from the computer (FR-PR-1): an empty folder,
 //! a clone of a repository, and the icons a folder already has.
+use crate::app::{AppHandle, Channel, State};
 use crate::cli::{environment, stream};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
@@ -13,7 +14,6 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{State, ipc::Channel};
 
 const CLONE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// Icons are kept with the project, so a huge one isn't worth offering.
@@ -62,20 +62,26 @@ pub struct FoundIcon {
 }
 
 /// Finds the icons a folder has, such as its `favicon.ico`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn project_icons(folder: String) -> Result<Vec<FoundIcon>, String> {
     blocking(move || Ok(find_icons(Path::new(&folder)))).await
 }
 
+/// Where new projects go until another folder is chosen.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn projects_folder(app: AppHandle) -> String {
+    app.path().home.join("rcode").to_string_lossy().into_owned()
+}
+
 /// Creates an empty folder and returns its path.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_project_folder(parent: String, name: String) -> Result<String, String> {
     blocking(move || new_folder(&parent, &name)).await
 }
 
 /// Clones a repository into a new folder and returns its path. Git's latest
 /// line of progress goes to `progress`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn clone_repository(
     state: State<'_, CloneState>,
     id: String,
@@ -97,7 +103,7 @@ pub async fn clone_repository(
     result
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn cancel_clone(state: State<'_, CloneState>, id: String) {
     let clones = state.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(cancel) = clones.get(&id) {
@@ -108,7 +114,7 @@ pub fn cancel_clone(state: State<'_, CloneState>, id: String) {
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "Something went wrong. Try again.".to_owned())?
 }

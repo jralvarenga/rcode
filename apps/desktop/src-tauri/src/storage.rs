@@ -1,4 +1,5 @@
 //! How full the disk is, what rcode keeps on it, and freeing some of that.
+use crate::app::AppHandle;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
@@ -7,7 +8,6 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Manager};
 
 /// A volume that holds rcode's data or a project's folder.
 #[derive(Serialize, Debug, PartialEq)]
@@ -21,7 +21,7 @@ pub struct Volume {
 
 /// Reads the volumes under rcode's data and the given folders, one entry per
 /// volume, rcode's own first. A volume that can't be read is left out.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn disk_space(app: AppHandle, folders: Vec<String>) -> Result<Vec<Volume>, String> {
     let mut paths = vec![data_dir(&app)?];
     paths.extend(
@@ -30,7 +30,7 @@ pub async fn disk_space(app: AppHandle, folders: Vec<String>) -> Result<Vec<Volu
             .map(PathBuf::from)
             .filter(|path| path.is_absolute()),
     );
-    tauri::async_runtime::spawn_blocking(move || volumes(&paths))
+    crate::app::async_runtime::spawn_blocking(move || volumes(&paths))
         .await
         .map_err(|_| "Disk space couldn't be read.".to_owned())
 }
@@ -134,9 +134,9 @@ pub struct StorageUsage {
     cache_bytes: u64,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn storage_usage(app: AppHandle) -> Result<StorageUsage, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         let data = data_dir(&app)?;
         let history_bytes = ["rcode.db", "rcode.db-wal", "rcode.db-shm"]
             .iter()
@@ -166,9 +166,9 @@ pub enum Clear {
     History,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn clear_storage(app: AppHandle, target: Clear) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || match target {
+    crate::app::async_runtime::spawn_blocking(move || match target {
         Clear::Caches => {
             let data = data_dir(&app)?;
             crate::context_maps::clear(&app, &data.join("context"))?;

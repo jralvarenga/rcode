@@ -32,7 +32,7 @@ export function startOrchestration(): void {
   if (isStarted) return
   isStarted = true
   useChatStore.subscribe((state, before) => {
-    if (state.saved !== before.saved && !before.isListed && state.isListed) {
+    if (!before.isListed && state.isListed) {
       reportCutOff()
     }
     if (state.chats === before.chats) return

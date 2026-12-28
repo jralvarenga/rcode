@@ -183,7 +183,7 @@ fn parse_bitbucket(json: &str) -> Option<Vec<Account>> {
         .map(|host| {
             let key = host["key"].as_str()?;
             let url = host["base_url"].as_str().unwrap_or_default();
-            let hostname = tauri::Url::parse(url)
+            let hostname = reqwest::Url::parse(url)
                 .ok()
                 .and_then(|url| url.host_str().map(str::to_owned))
                 .unwrap_or_else(|| key.to_owned());

@@ -20,7 +20,7 @@ pub struct Branches {
 }
 
 /// Lists a folder's local branches, or `None` when git doesn't track it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn workspace_branches(folder: String) -> Result<Option<Branches>, String> {
     blocking(move || branches(&folder)).await
 }
@@ -28,14 +28,14 @@ pub async fn workspace_branches(folder: String) -> Result<Option<Branches>, Stri
 /// Switches branches the way `git switch` does. Git refuses when that would
 /// lose changes, and its reason is returned. A new branch starts from the
 /// default one, whatever is checked out.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn switch_branch(folder: String, name: String, create: bool) -> Result<(), String> {
     blocking(move || switch(&folder, &name, create)).await
 }
 
 /// The branch a folder was on at some moment (in milliseconds), from what git
 /// remembers of switching between them.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn workspace_branch_at(folder: String, at: i64) -> Result<Option<String>, String> {
     blocking(move || branch_at(&folder, at / 1000)).await
 }
@@ -43,7 +43,7 @@ pub async fn workspace_branch_at(folder: String, at: i64) -> Result<Option<Strin
 pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "Git didn't answer. Try again.".to_owned())?
 }

@@ -3,13 +3,12 @@
 //!
 //! Only a hash of each device's token is kept, so what is on disk can't be used
 //! to connect.
+use crate::private_file;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
-    fs,
-    io::Write,
     path::Path,
 };
 
@@ -39,6 +38,9 @@ pub struct Device {
     token_hash: String,
     /// Whether it may do more than read.
     pub can_operate: bool,
+    /// Whether it's another computer with rcode, which may do everything here.
+    #[serde(default)]
+    pub is_computer: bool,
     pub created_at: i64,
     pub last_seen_at: i64,
 }
@@ -73,25 +75,12 @@ impl Saved {
 
     /// Reads the file, or starts a new one when there is none yet.
     pub fn read(path: &Path) -> Result<Self, String> {
-        match fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|error| format!("{} can't be read: {error}", path.display())),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::new(),
-            Err(error) => Err(error.to_string()),
-        }
+        private_file::read(path)?.map_or_else(Self::new, Ok)
     }
 
     /// Replaces the file at once, readable only by this user.
     pub fn write(&self, path: &Path) -> Result<(), String> {
-        let folder = path.parent().ok_or("rcode has no data folder.")?;
-        fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-        // Temporary files start out readable only by their owner.
-        let mut file =
-            tempfile::NamedTempFile::new_in(folder).map_err(|error| error.to_string())?;
-        let json = serde_json::to_vec_pretty(self).map_err(|error| error.to_string())?;
-        file.write_all(&json).map_err(|error| error.to_string())?;
-        file.persist(path).map_err(|error| error.to_string())?;
-        Ok(())
+        private_file::write(path, self)
     }
 }
 
@@ -102,6 +91,18 @@ pub struct Introduction {
     pub device_type: Option<String>,
     pub os: Option<String>,
     pub can_operate: bool,
+    /// Whether it asks for all that another computer may do.
+    pub is_computer: bool,
+}
+
+/// What a code pairs. One for a device never lets a computer in, since that
+/// may do much more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CodeFor {
+    #[default]
+    Device,
+    Computer,
 }
 
 #[derive(Debug, PartialEq)]
@@ -121,7 +122,7 @@ struct Ticket {
 pub struct Access {
     pub saved: Saved,
     /// The one code that works now. A new one replaces it.
-    code: Option<(String, i64)>,
+    code: Option<(String, i64, CodeFor)>,
     tickets: HashMap<String, Ticket>,
     failures: VecDeque<i64>,
 }
@@ -143,7 +144,7 @@ impl Access {
     }
 
     /// Makes a code that pairs one device, and says until when it works.
-    pub fn create_code(&mut self, now: i64) -> Result<(String, i64), String> {
+    pub fn create_code(&mut self, now: i64, kind: CodeFor) -> Result<(String, i64), String> {
         let mut bytes = [0_u8; CODE_LENGTH];
         getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
         // 256 is a multiple of the alphabet's 32 letters, so each is as likely.
@@ -152,7 +153,7 @@ impl Access {
             .map(|byte| char::from(ALPHABET[usize::from(*byte) % ALPHABET.len()]))
             .collect();
         let expires_at = now + CODE_MS;
-        self.code = Some((hash(&code), expires_at));
+        self.code = Some((hash(&code), expires_at, kind));
         Ok((code, expires_at))
     }
 
@@ -178,14 +179,15 @@ impl Access {
             return Err(PairError::TooManyTries);
         }
         let given = hash(&code.trim().to_ascii_uppercase());
-        let is_right = self
+        let kind = self
             .code
             .as_ref()
-            .is_some_and(|(code, expires_at)| *code == given && now < *expires_at);
-        if !is_right {
+            .filter(|(code, expires_at, _)| *code == given && now < *expires_at)
+            .map(|(_, _, kind)| *kind);
+        let Some(kind) = kind else {
             self.failures.push_back(now);
             return Err(PairError::Invalid);
-        }
+        };
         let token = random_token(32).map_err(PairError::Failed)?;
         let id = random_token(12).map_err(PairError::Failed)?;
         self.code = None;
@@ -202,6 +204,7 @@ impl Access {
             os: device.os.and_then(|os| clean(&os)),
             token_hash: hash(&token),
             can_operate: device.can_operate,
+            is_computer: device.is_computer && device.can_operate && kind == CodeFor::Computer,
             created_at: now,
             last_seen_at: now,
         };
@@ -287,6 +290,7 @@ fn random_token(bytes: usize) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn access() -> Access {
         Access::new(Saved::new().unwrap())
@@ -303,7 +307,7 @@ mod tests {
     #[test]
     fn a_code_pairs_one_device() {
         let mut access = access();
-        let (code, _) = access.create_code(0).unwrap();
+        let (code, _) = access.create_code(0, CodeFor::Device).unwrap();
         assert_eq!(code.len(), CODE_LENGTH);
         let (token, device) = access.pair(&code.to_lowercase(), phone(), 1).unwrap();
         assert_eq!(device.label, "Phone");
@@ -312,10 +316,26 @@ mod tests {
     }
 
     #[test]
+    fn only_a_code_for_computers_lets_one_do_everything() {
+        let computer = || Introduction {
+            is_computer: true,
+            ..phone()
+        };
+        let mut access = access();
+        let (code, _) = access.create_code(0, CodeFor::Device).unwrap();
+        assert!(!access.pair(&code, computer(), 1).unwrap().1.is_computer);
+        let (code, _) = access.create_code(2, CodeFor::Computer).unwrap();
+        assert!(access.pair(&code, computer(), 3).unwrap().1.is_computer);
+        // A phone that uses it gets what a phone asks for.
+        let (code, _) = access.create_code(4, CodeFor::Computer).unwrap();
+        assert!(!access.pair(&code, phone(), 5).unwrap().1.is_computer);
+    }
+
+    #[test]
     fn a_code_stops_working_after_a_while_or_with_a_new_one() {
         let mut access = access();
-        let (old, _) = access.create_code(0).unwrap();
-        let (code, expires_at) = access.create_code(1).unwrap();
+        let (old, _) = access.create_code(0, CodeFor::Device).unwrap();
+        let (code, expires_at) = access.create_code(1, CodeFor::Device).unwrap();
         assert_eq!(access.pair(&old, phone(), 2), Err(PairError::Invalid));
         assert_eq!(
             access.pair(&code, phone(), expires_at),
@@ -326,7 +346,7 @@ mod tests {
     #[test]
     fn guessing_is_cut_off_for_a_while() {
         let mut access = access();
-        let (code, _) = access.create_code(0).unwrap();
+        let (code, _) = access.create_code(0, CodeFor::Device).unwrap();
         for _ in 0..MOST_FAILURES {
             assert_eq!(access.pair("WRONG", phone(), 1), Err(PairError::Invalid));
         }
@@ -337,7 +357,7 @@ mod tests {
     #[test]
     fn a_ticket_opens_one_socket() {
         let mut access = access();
-        let (code, _) = access.create_code(0).unwrap();
+        let (code, _) = access.create_code(0, CodeFor::Device).unwrap();
         let (_, device) = access.pair(&code, phone(), 0).unwrap();
         let (ticket, expires_at) = access.create_ticket(&device.id, 0).unwrap();
         assert_eq!(access.take_ticket(&ticket, 1).unwrap().id, device.id);
@@ -349,7 +369,7 @@ mod tests {
     #[test]
     fn a_removed_device_is_out_at_once() {
         let mut access = access();
-        let (code, _) = access.create_code(0).unwrap();
+        let (code, _) = access.create_code(0, CodeFor::Device).unwrap();
         let (token, device) = access.pair(&code, phone(), 0).unwrap();
         let (ticket, _) = access.create_ticket(&device.id, 0).unwrap();
         access.revoke(&device.id);
@@ -360,7 +380,7 @@ mod tests {
     #[test]
     fn a_device_that_stays_away_has_to_pair_again() {
         let mut access = access();
-        let (code, _) = access.create_code(0).unwrap();
+        let (code, _) = access.create_code(0, CodeFor::Device).unwrap();
         let (token, _) = access.pair(&code, phone(), 0).unwrap();
         // A visit starts the wait again.
         assert!(access.device(&token, IDLE_MS - 1).unwrap().1);
@@ -374,7 +394,7 @@ mod tests {
         let path = folder.path().join("data/remote.json");
         assert!(Saved::read(&path).unwrap().devices.is_empty());
         let mut access = access();
-        let (code, _) = access.create_code(0).unwrap();
+        let (code, _) = access.create_code(0, CodeFor::Device).unwrap();
         let (token, _) = access.pair(&code, phone(), 0).unwrap();
         access.saved.write(&path).unwrap();
         assert_eq!(Saved::read(&path).unwrap(), access.saved);

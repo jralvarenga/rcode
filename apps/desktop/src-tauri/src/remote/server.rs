@@ -30,11 +30,15 @@ const SILENCE: Duration = Duration::from_secs(60);
 /// A connection that takes this long to accept a message is dropped.
 const SLOWEST_WRITE: Duration = Duration::from_secs(30);
 
-const TOKEN_EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
-const PAIRING_CODE: &str = "urn:t3:params:oauth:token-type:environment-bootstrap";
+pub const TOKEN_EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
+pub const PAIRING_CODE: &str = "urn:t3:params:oauth:token-type:environment-bootstrap";
 const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
-const READ: &str = "orchestration:read";
-const OPERATE: &str = "orchestration:operate";
+pub const READ: &str = "orchestration:read";
+pub const OPERATE: &str = "orchestration:operate";
+/// All that another computer with rcode may do.
+pub const COMPUTER_SCOPE: &str = "rcode:computer";
+/// A chat with its files and the work that isn't pushed.
+const LARGEST_ASK: usize = 128 * 1024 * 1024;
 
 pub fn router(hub: Arc<Hub>) -> Router {
     Router::new()
@@ -46,6 +50,12 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/api/auth/websocket-ticket/{use}", post(ticket_for))
         .route("/ws", get(socket))
         .layer(DefaultBodyLimit::max(LARGEST_FORM))
+        .route(
+            "/rcode/ask",
+            // The token is checked before the body is read.
+            post(ask).layer(middleware::from_fn_with_state(hub.clone(), only_computers)),
+        )
+        .layer(DefaultBodyLimit::max(LARGEST_ASK))
         .layer(middleware::from_fn(guard))
         .with_state(hub)
 }
@@ -126,6 +136,7 @@ async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) ->
         device_type: request.client_device_type,
         os: request.client_os,
         can_operate,
+        is_computer: asked.is_some_and(|asked| asked.contains(&COMPUTER_SCOPE)),
     };
     match hub.pair(&request.subject_token, introduction) {
         Ok((token, device)) => Json(json!({
@@ -146,7 +157,9 @@ async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) ->
 }
 
 fn scopes(device: &Device) -> Vec<&'static str> {
-    if device.can_operate {
+    if device.is_computer {
+        vec![READ, OPERATE, COMPUTER_SCOPE]
+    } else if device.can_operate {
         vec![READ, OPERATE]
     } else {
         vec![READ]
@@ -241,6 +254,35 @@ fn invalid_request(reason: &str) -> Response {
         "traceId": trace_id(),
     });
     (StatusCode::BAD_REQUEST, Json(body)).into_response()
+}
+
+async fn only_computers(State(hub): State<Arc<Hub>>, request: Request, next: Next) -> Response {
+    let device = bearer(request.headers()).and_then(|token| hub.device(token));
+    match device {
+        Some(device) if device.is_computer => {}
+        Some(_) => return StatusCode::FORBIDDEN.into_response(),
+        None => return unauthorized("invalid_credential"),
+    }
+    if !hub.is_ready() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    next.run(request).await
+}
+
+#[derive(Deserialize)]
+struct Ask {
+    method: String,
+    #[serde(default)]
+    payload: Value,
+}
+
+/// Another computer's rcode asks this one's page something.
+async fn ask(State(hub): State<Arc<Hub>>, Json(ask): Json<Ask>) -> Response {
+    match hub.ask(ask.method, ask.payload).await {
+        Some(Ok(answer)) => Json(json!({ "ok": answer })).into_response(),
+        Some(Err(error)) => Json(json!({ "error": error })).into_response(),
+        None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
 }
 
 #[derive(Deserialize)]

@@ -42,7 +42,7 @@ pub struct Description {
 
 /// Reads a project's description: the file it chose, or `PROJECT.md` in its
 /// first folder.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn project_description(
     folders: Vec<PathBuf>,
     path: Option<PathBuf>,
@@ -52,7 +52,7 @@ pub async fn project_description(
 
 /// Saves the description. `expected` is what the file held when it was read, or
 /// `None` when it didn't exist, so nobody's changes are lost.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_project_description(
     folders: Vec<PathBuf>,
     path: PathBuf,
@@ -70,7 +70,7 @@ pub async fn save_project_description(
 async fn blocking<T: Send + 'static>(
     run: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(run)
+    crate::app::async_runtime::spawn_blocking(run)
         .await
         .map_err(|_| "The description couldn't be opened. Try again.".to_owned())?
 }

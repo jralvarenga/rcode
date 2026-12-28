@@ -85,7 +85,7 @@ export function useSignOutAccount(
   return useAccountChange(id, signOutAccount)
 }
 
-function accountChangeKey(id: HostId): readonly string[] {
+export function accountChangeKey(id: HostId): readonly string[] {
   return ["account-change", id]
 }
 

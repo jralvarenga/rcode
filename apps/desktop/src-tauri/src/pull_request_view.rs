@@ -2,6 +2,7 @@
 //! conversation, checks and files, and its diff. Every call goes through
 //! GitHub's own CLI (FR-PR-2), which keeps its credentials to itself. Only
 //! `pull_request_edit` writes, and only what the person just asked for.
+use crate::app::AppHandle;
 use crate::cli::{environment, process};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,6 @@ use std::{
     sync::{LazyLock, atomic::AtomicBool},
     time::Duration,
 };
-use tauri::AppHandle;
 
 static SENSITIVE_PR_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -320,7 +320,7 @@ pub struct PullRequestDetail {
 /// The pull requests this account has something to do with, each in the first
 /// list it fits and the latest first. Each list is a request of its own, all
 /// at once: together in one, GitHub takes twice as long.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_inbox(app: AppHandle) -> Result<PullRequestInbox, String> {
     read_inbox(Some(app)).await
 }
@@ -380,7 +380,7 @@ fn merge_inbox(answers: Vec<Value>) -> Value {
 
 /// What the list knows about one pull request, for one opened from elsewhere:
 /// enough to show it while the rest is read, in half the time.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_preview(
     app: AppHandle,
     url: String,
@@ -407,7 +407,7 @@ async fn read_preview(app: Option<AppHandle>, url: String) -> Result<PullRequest
 
 /// One pull request, with its conversation, checks, commits and files. The
 /// slow parts are requests of their own, at the same time as the rest.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_detail(app: AppHandle, url: String) -> Result<PullRequestDetail, String> {
     read_detail(Some(app), url).await
 }
@@ -468,7 +468,7 @@ fn can_bypass(link: &Link, pr: &Value) -> bool {
 }
 
 /// The pull request's whole diff, as one unified patch.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_diff(url: String) -> Result<String, String> {
     run_blocking(move || {
         let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
@@ -495,7 +495,7 @@ pub struct PullRequestChoices {
     labels: Vec<Label>,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, String> {
     run_blocking(move || {
         let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
@@ -579,7 +579,7 @@ pub enum Verdict {
     RequestChanges,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_edit(url: String, change: Change) -> Result<(), String> {
     run_blocking(move || {
         let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
@@ -830,7 +830,7 @@ fn write_failure(timed_out: bool, output: &str) -> String {
 async fn run_blocking<T: Send + 'static>(
     read: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(read)
+    crate::app::async_runtime::spawn_blocking(read)
         .await
         .map_err(|_| "GitHub didn't answer.".to_owned())?
 }
@@ -1865,7 +1865,7 @@ mod tests {
     fn live_pull_request_view() {
         let url = std::env::var("RCODE_PR")
             .unwrap_or("https://github.com/jralvarenga/rcode/pull/15".into());
-        let runtime = tauri::async_runtime::block_on(async {
+        let runtime = crate::app::async_runtime::block_on(async {
             (
                 timed("inbox", read_inbox(None)).await,
                 timed("preview", read_preview(None, url.clone())).await,

@@ -13,15 +13,17 @@ pub struct Changes {
     truncated: bool,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn workspace_changes(
     folder: String,
     pull_request_base: Option<String>,
     patch: bool,
 ) -> Result<Option<Changes>, String> {
-    tauri::async_runtime::spawn_blocking(move || changes(&folder, pull_request_base.as_deref(), patch))
-        .await
-        .map_err(|_| "Git didn't answer. Try again.".to_owned())?
+    crate::app::async_runtime::spawn_blocking(move || {
+        changes(&folder, pull_request_base.as_deref(), patch)
+    })
+    .await
+    .map_err(|_| "Git didn't answer. Try again.".to_owned())?
 }
 
 fn read(folder: &str, args: &[&str]) -> Option<String> {
@@ -76,7 +78,11 @@ pub(crate) fn resolve_base(
     })
 }
 
-fn changes(folder: &str, pr_base: Option<&str>, include_patch: bool) -> Result<Option<Changes>, String> {
+fn changes(
+    folder: &str,
+    pr_base: Option<&str>,
+    include_patch: bool,
+) -> Result<Option<Changes>, String> {
     let root = git(folder, &["rev-parse", "--show-toplevel"])?;
     if !root.success() {
         return if root.status.is_none() {
@@ -180,10 +186,10 @@ fn changes(folder: &str, pr_base: Option<&str>, include_patch: bool) -> Result<O
     }))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn workspace_machine() -> String {
     #[cfg(target_os = "macos")]
-    if let Ok(Some(name)) = tauri::async_runtime::spawn_blocking(|| {
+    if let Ok(Some(name)) = crate::app::async_runtime::spawn_blocking(|| {
         let mut command = std::process::Command::new("/usr/sbin/scutil");
         command.args(["--get", "ComputerName"]);
         let output = crate::cli::process::run(
@@ -212,15 +218,15 @@ pub struct ScriptResult {
     timed_out: bool,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn run_workspace_script(
-    app: tauri::AppHandle,
+    app: crate::app::AppHandle,
     project_id: String,
     project_folder: String,
     folder: String,
     script_id: String,
 ) -> Result<ScriptResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         use crate::cli::{environment, process};
         let path = Path::new(&folder);
         if !path.is_absolute() || !path.is_dir() {
@@ -312,9 +318,12 @@ mod tests {
         let index = std::fs::read(path.join(".git/index")).unwrap();
 
         assert!(
-            git(folder, &["config", "branch.child.rcode-base", "refs/heads/main"])
-                .unwrap()
-                .success()
+            git(
+                folder,
+                &["config", "branch.child.rcode-base", "refs/heads/main"]
+            )
+            .unwrap()
+            .success()
         );
         let summary = changes(folder, Some("parent"), false).unwrap().unwrap();
         assert_eq!(summary.base, "parent");

@@ -209,7 +209,7 @@ async function report(...events: SessionEvent[]): Promise<void> {
     ?.args.events as { id: number }
   const index = received.get(channel) ?? 0
   received.set(channel, index + 1)
-  callbacks[channel.id]?.({ message: events, index })
+  callbacks[channel.id]?.({ message: { seq: index + 1, events }, index })
   await settle()
 }
 

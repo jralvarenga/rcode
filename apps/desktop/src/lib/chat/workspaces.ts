@@ -1,8 +1,10 @@
-import { invoke, isTauri } from "@tauri-apps/api/core"
+import { isTauri } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { assertHere } from "@/lib/host/here"
+import { invoke } from "@/lib/host/host"
 
 const branchesSchema = z
   .object({
@@ -44,6 +46,7 @@ export function relativePath(path: string, folder: string | undefined): string {
 /** Asks for a folder with the system's own dialog. */
 export async function pickFolder(): Promise<string | undefined> {
   if (!isTauri()) return undefined
+  assertHere()
   const folder = await open({ directory: true, title: "Open folder" })
   return folder ?? undefined
 }

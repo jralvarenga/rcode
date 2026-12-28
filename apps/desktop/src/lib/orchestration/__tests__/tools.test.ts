@@ -62,7 +62,11 @@ const { agentStatusOptions } = await import("@/hooks/agents/use-agent-status")
 const { stopEverything } = await import("@/lib/background/runner")
 const { appendHtml } = await import("@/lib/chat/events")
 const { turnSchema } = await import("@/models/history")
-const { sendPrompt, startChat, useChatStore } = await import("@/lib/chat/store")
+const { closeLeftAgents, sendPrompt, startChat, useChatStore } = await import(
+  "@/lib/chat/store"
+)
+// Nothing was running before.
+await closeLeftAgents()
 const { cancelTasksFrom, startOrchestration, stopWork } = await import(
   "@/lib/orchestration/runner"
 )
@@ -106,7 +110,7 @@ async function report(
   const { id } = opened.args.events as { id: number }
   const index = received.get(id) ?? 0
   received.set(id, index + 1)
-  callbacks[id]?.({ message: events, index })
+  callbacks[id]?.({ message: { seq: index + 1, events }, index })
   await settle()
 }
 

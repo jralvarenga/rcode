@@ -49,7 +49,7 @@ export const planStepSchema = z.object({
   status: z.enum(["pending", "running", "done"]),
 })
 
-const permissionSchema = z.object({
+export const permissionSchema = z.object({
   id: z.string(),
   toolId: z.string().nullable(),
   kind: toolKindSchema,
@@ -59,7 +59,7 @@ const permissionSchema = z.object({
   canAlwaysAllow: z.boolean(),
 })
 
-const questionSchema = z.object({
+export const questionSchema = z.object({
   id: z.string(),
   header: z.string(),
   text: z.string(),

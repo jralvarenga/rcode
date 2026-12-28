@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
+import { startHistory } from "@/lib/chat/history"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import { errorMessage, showError } from "@/lib/errors"
 import { agentTools, runTool } from "@/lib/orchestration/tools"
@@ -43,16 +44,14 @@ export async function startAgentTools(): Promise<void> {
   const { ready } = onDesktopEvent("agent-tool-call", callSchema, (call) => {
     void answer(call)
   })
-  await Promise.all([
-    ready,
-    callDesktop(
-      "offer_agent_tools",
-      { instructions, tools: describeTools() },
-      z.null()
-    ),
-  ]).catch((error: unknown) =>
+  try {
+    // Offering them sends the calls the page before this one didn't answer.
+    await ready
+    const args = { instructions, tools: describeTools() }
+    await callDesktop("offer_agent_tools", args, z.null())
+  } catch (error) {
     showError(error, "Agents can’t use rcode’s tools")
-  )
+  }
 }
 
 async function answer({
@@ -61,6 +60,8 @@ async function answer({
   tool,
   arguments: input,
 }: z.infer<typeof callSchema>): Promise<void> {
+  // The chat it's from may still be on its way back.
+  await startHistory().catch(() => undefined)
   const reply = await runTool(chatId, tool, input).then(
     (result) => ({ text: JSON.stringify(result, null, 2), isError: false }),
     (error: unknown) => ({ text: errorMessage(error), isError: true })

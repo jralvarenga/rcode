@@ -1,0 +1,280 @@
+//! The socket a page reaches rcode's commands through, and the few requests
+//! the app and the command line make themselves.
+use super::{
+    PROTOCOL, Server,
+    calls::{self, Call},
+    is_busy, lock,
+    place::Health,
+    seat::{Candidate, Kind, Outgoing, frame, parts},
+};
+use crate::{
+    app::{AppHandle, async_runtime},
+    remote::{self, CodeFor},
+};
+use axum::{
+    Json, Router,
+    extract::{
+        Query, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::{collections::HashMap, sync::Arc, time::Duration};
+use tokio::{sync::mpsc::unbounded_channel, time::timeout};
+
+/// The largest file that can be added to a chat from another page.
+const LARGEST_MESSAGE: usize = 256 * 1024 * 1024;
+/// Pages say something every 15 seconds, so a silent one is gone.
+const SILENCE: Duration = Duration::from_secs(90);
+const SLOWEST_WRITE: Duration = Duration::from_secs(30);
+
+/// What only this computer reaches, with the server's own token.
+pub fn router(app: AppHandle) -> Router {
+    Router::new()
+        .route("/rcode/host", get(own_page))
+        .route("/rcode/status", get(status))
+        .route("/rcode/stop", post(stop))
+        .route("/rcode/pair", post(pair))
+        .with_state(app)
+}
+
+/// What paired computers reach, along with the rest of remote access.
+pub fn device_router(app: AppHandle) -> Router {
+    Router::new()
+        .route("/rcode/host", get(device_page))
+        .with_state(app)
+}
+
+/// Compares hashes, so the time it takes says nothing about the token.
+fn is_own(app: &AppHandle, token: &str) -> bool {
+    Sha256::digest(token.as_bytes()) == Sha256::digest(app.state::<Server>().token.as_bytes())
+}
+
+fn has_token(app: &AppHandle, headers: &HeaderMap) -> bool {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "))
+        .is_some_and(|token| is_own(app, token))
+}
+
+async fn status(State(app): State<AppHandle>, headers: HeaderMap) -> Response {
+    if !has_token(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let server = app.state::<Server>();
+    let page = match *server.seat.changes().borrow() {
+        Some((_, Kind::Window)) => Some("window".to_owned()),
+        Some((_, Kind::Engine)) => Some("engine".to_owned()),
+        None => None,
+    };
+    let work = *lock(&server.work);
+    Json(Health {
+        version: env!("CARGO_PKG_VERSION").into(),
+        is_busy: is_busy(&app),
+        page,
+        working: work.working,
+        waiting: work.waiting,
+    })
+    .into_response()
+}
+
+async fn stop(State(app): State<AppHandle>, headers: HeaderMap) -> StatusCode {
+    if !has_token(&app, &headers) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    app.state::<Server>().stop.notify_one();
+    StatusCode::ACCEPTED
+}
+
+#[derive(Deserialize)]
+struct PairQuery {
+    #[serde(default)]
+    computer: bool,
+}
+
+/// Turns remote access on and makes a code, for `rcode pair`.
+async fn pair(
+    State(app): State<AppHandle>,
+    Query(query): Query<PairQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !has_token(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let kind = if query.computer {
+        CodeFor::Computer
+    } else {
+        CodeFor::Device
+    };
+    let made = async {
+        remote::set_remote_enabled(app.clone(), app.state(), true).await?;
+        remote::create_remote_pairing(app.clone(), app.state(), Some(kind)).await
+    };
+    match made.await {
+        Ok(pairing) => Json(pairing).into_response(),
+        Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct OwnQuery {
+    #[serde(default)]
+    token: String,
+    #[serde(default)]
+    engine: bool,
+}
+
+async fn own_page(
+    State(app): State<AppHandle>,
+    Query(query): Query<OwnQuery>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    if !is_own(&app, &query.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let kind = if query.engine {
+        Kind::Engine
+    } else {
+        Kind::Window
+    };
+    accept(app, upgrade, kind, None)
+}
+
+#[derive(Deserialize)]
+struct DeviceQuery {
+    #[serde(rename = "wsTicket", default)]
+    ticket: String,
+}
+
+/// A paired computer's window, which can do everything one here can.
+async fn device_page(
+    State(app): State<AppHandle>,
+    Query(query): Query<DeviceQuery>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let device = remote::take_computer_ticket(&app, &query.ticket).await;
+    match device {
+        Some(device) => accept(app, upgrade, Kind::Window, Some(device)),
+        None => StatusCode::UNAUTHORIZED.into_response(),
+    }
+}
+
+fn accept(
+    app: AppHandle,
+    upgrade: WebSocketUpgrade,
+    kind: Kind,
+    device: Option<String>,
+) -> Response {
+    upgrade
+        .max_message_size(LARGEST_MESSAGE)
+        .max_frame_size(LARGEST_MESSAGE)
+        .on_upgrade(move |socket| serve(app, socket, kind, device))
+}
+
+/// What a page asks for.
+#[derive(Deserialize)]
+struct Request {
+    id: u64,
+    command: String,
+    #[serde(default)]
+    arguments: Map<String, Value>,
+    #[serde(default)]
+    headers: HashMap<String, String>,
+}
+
+/// Runs a page's commands until it leaves or another one takes its place.
+async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option<String>) {
+    let (outgoing, mut waiting) = unbounded_channel();
+    let candidate = Candidate {
+        kind,
+        device: device.clone(),
+        outgoing: outgoing.clone(),
+    };
+    let server = app.state::<Server>();
+    let id = match server.seat.take(candidate).await {
+        Ok(id) => id,
+        Err(reason) => {
+            let refusal = json!({"refused": reason}).to_string();
+            let _ = timeout(SLOWEST_WRITE, socket.send(Message::Text(refusal.into()))).await;
+            return;
+        }
+    };
+    // Its computer can be removed while it waits for the seat.
+    if let Some(device) = &device
+        && !remote::is_computer(&app, device).await
+    {
+        server.seat.remove(id);
+        return;
+    }
+    let hello = json!({"ready": {"protocol": PROTOCOL, "version": env!("CARGO_PKG_VERSION")}});
+    let _ = outgoing.send(Outgoing::Text(hello.to_string()));
+    let pass: calls::Pass = {
+        let outgoing = outgoing.clone();
+        Arc::new(move |channel, body| {
+            outgoing
+                .send(frame(&format!("\"channel\":{channel}"), body))
+                .map_err(|_| "The page is gone.".to_owned())
+        })
+    };
+    loop {
+        tokio::select! {
+            message = waiting.recv() => {
+                let message = match message {
+                    Some(Outgoing::Text(text)) => Message::Text(text.into()),
+                    Some(Outgoing::Bytes(bytes)) => Message::Binary(bytes.into()),
+                    Some(Outgoing::Close) | None => break,
+                };
+                if !matches!(timeout(SLOWEST_WRITE, socket.send(message)).await, Ok(Ok(()))) {
+                    break;
+                }
+            }
+            message = timeout(SILENCE, socket.recv()) => {
+                let Ok(Some(Ok(message))) = message else { break };
+                let request = match &message {
+                    Message::Text(text) if text.as_str() == "ping" => {
+                        let _ = outgoing.send(Outgoing::Text("\"pong\"".into()));
+                        continue;
+                    }
+                    Message::Text(text) => read(text.as_bytes(), None),
+                    Message::Binary(bytes) => {
+                        parts(bytes).and_then(|(header, bytes)| read(header, Some(bytes)))
+                    }
+                    Message::Close(_) => break,
+                    Message::Ping(_) | Message::Pong(_) => continue,
+                };
+                let Some((id, call)) = request.map(|(request, bytes)| (request.id, Call {
+                    app: app.clone(),
+                    command: request.command,
+                    arguments: request.arguments,
+                    headers: request.headers,
+                    bytes,
+                    pass: Arc::clone(&pass),
+                })) else {
+                    eprintln!("rcode left out a request it can't read.");
+                    continue;
+                };
+                let outgoing = outgoing.clone();
+                // It goes on when the page leaves, so what it saves is saved.
+                async_runtime::spawn(async move {
+                    let answer = match calls::run(call).await {
+                        Ok(body) => frame(&format!("\"id\":{id}"), body),
+                        Err(error) => Outgoing::Text(json!({"id": id, "error": error}).to_string()),
+                    };
+                    let _ = outgoing.send(answer);
+                });
+            }
+        }
+    }
+    server.seat.remove(id);
+    let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(None))).await;
+}
+
+fn read(header: &[u8], bytes: Option<&[u8]>) -> Option<(Request, Option<Vec<u8>>)> {
+    let request = serde_json::from_slice(header).ok()?;
+    Some((request, bytes.map(<[u8]>::to_vec)))
+}

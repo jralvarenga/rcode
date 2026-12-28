@@ -296,9 +296,13 @@ async function requestSummary(
     await Promise.race([opened, result.promise])
     if (signal?.aborted) stop()
     else
-      void sendTurn(id, summaryPrompt(chat, turn, areas), [], settings).catch(
-        result.reject
-      )
+      void sendTurn(
+        id,
+        id,
+        summaryPrompt(chat, turn, areas),
+        [],
+        settings
+      ).catch(result.reject)
     return await result.promise
   } finally {
     finished = true

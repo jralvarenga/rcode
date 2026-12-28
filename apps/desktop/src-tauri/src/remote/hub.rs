@@ -12,11 +12,19 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::mpsc::{self, Receiver, Sender};
+use tokio::{
+    sync::{
+        mpsc::{self, Receiver, Sender},
+        oneshot,
+    },
+    time::timeout,
+};
 
 /// Messages that may wait for a slow connection. The page waits past that.
 const MOST_WAITING: usize = 32;
 const SLOWEST_SEND: Duration = Duration::from_secs(40);
+/// Copying a chat's work and making its worktree are the slowest things asked.
+const SLOWEST_ANSWER: Duration = Duration::from_secs(140);
 /// Far more than one person's devices, and few enough to not run out.
 const MOST_CONNECTIONS: usize = 24;
 
@@ -38,6 +46,12 @@ pub enum Notice {
         id: u64,
         text: String,
     },
+    /// Another computer asks for something, and waits for the answer.
+    Asked {
+        id: u64,
+        method: String,
+        payload: Value,
+    },
     /// Something Settings shows is different.
     Changed,
 }
@@ -49,6 +63,9 @@ pub enum Closed {
     ByRcode,
 }
 
+/// What the page answered another computer, or why it couldn't.
+pub type Answer = Result<Value, String>;
+
 struct Connection {
     device: String,
     outgoing: Sender<String>,
@@ -59,6 +76,7 @@ pub struct Hub {
     path: PathBuf,
     label: String,
     connections: Mutex<HashMap<u64, Connection>>,
+    asked: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
     next: AtomicU64,
     is_ready: AtomicBool,
     notify: Box<dyn Fn(Notice) + Send + Sync>,
@@ -89,6 +107,7 @@ impl Hub {
             path,
             label,
             connections: Mutex::default(),
+            asked: Mutex::default(),
             next: AtomicU64::new(1),
             is_ready: AtomicBool::new(false),
             notify: Box::new(notify),
@@ -182,6 +201,36 @@ impl Hub {
 
     pub fn set_ready(&self) {
         self.is_ready.store(true, Ordering::Release);
+    }
+
+    /// Nobody answers until the next page is ready.
+    pub fn pause(&self) {
+        self.is_ready.store(false, Ordering::Release);
+        self.disconnect_all(|_| true);
+        // Dropping them says that no answer comes.
+        lock(&self.asked).clear();
+    }
+
+    /// Asks the page something for another computer. `None` means that nobody
+    /// answered.
+    pub async fn ask(&self, method: String, payload: Value) -> Option<Answer> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (answer, answered) = oneshot::channel();
+        lock(&self.asked).insert(id, answer);
+        (self.notify)(Notice::Asked {
+            id,
+            method,
+            payload,
+        });
+        let answer = timeout(SLOWEST_ANSWER, answered).await;
+        lock(&self.asked).remove(&id);
+        answer.ok()?.ok()
+    }
+
+    pub fn answer(&self, id: u64, answer: Answer) {
+        if let Some(asked) = lock(&self.asked).remove(&id) {
+            let _ = asked.send(answer);
+        }
     }
 
     pub fn connected_devices(&self) -> Vec<String> {

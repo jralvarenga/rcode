@@ -1,5 +1,6 @@
 //! A repository's git worktrees, so several chats can work on it without
 //! sharing a checkout (FR-PR-2).
+use crate::app::AppHandle;
 use crate::{
     cli::{
         environment,
@@ -16,7 +17,6 @@ use std::{
     sync::{Mutex, PoisonError, atomic::AtomicBool},
     time::Duration,
 };
-use tauri::{AppHandle, Manager};
 
 /// Checking out a large repository, or its submodules, takes a while.
 const CHECKOUT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -120,17 +120,17 @@ pub struct NewWorktree {
 
 /// Lists a repository's worktrees, its own checkout first, or `None` when git
 /// doesn't track the folder.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_worktrees(folder: String) -> Result<Option<Vec<Worktree>>, String> {
     blocking(move || list(&folder)).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn worktree_status(folder: String) -> Result<WorktreeStatus, String> {
     blocking(move || status(&folder)).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_worktree(app: AppHandle, worktree: NewWorktree) -> Result<Worktree, String> {
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
     blocking(move || create(&home, &worktree)).await
@@ -138,7 +138,7 @@ pub async fn create_worktree(app: AppHandle, worktree: NewWorktree) -> Result<Wo
 
 /// Removes a worktree's folder. Without `force`, git refuses when files in it
 /// aren't committed.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn remove_worktree(
     folder: String,
     path: String,
@@ -152,7 +152,7 @@ pub async fn remove_worktree(
 /// it. Its branch stays, so it can come back. `locations` are where rcode makes
 /// worktrees: one anywhere else isn't its to delete. `force` gives up the files
 /// that aren't committed, and nothing else.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn clean_worktree(
     app: AppHandle,
     folder: String,
@@ -166,13 +166,13 @@ pub async fn clean_worktree(
 }
 
 /// The branches a worktree has had checked out, the latest first.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn worktree_branches(folder: String) -> Result<Vec<WorktreeBranch>, String> {
     blocking(move || used_branches(&folder)).await
 }
 
 /// The open pull requests of a folder's repository on GitHub.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn repository_pull_requests(folder: String) -> Result<Vec<OpenPullRequest>, String> {
     blocking(move || {
         let fields = "number,title,url,headRefName,isDraft,isCrossRepository,mergeable";
@@ -184,14 +184,14 @@ pub async fn repository_pull_requests(folder: String) -> Result<Vec<OpenPullRequ
 }
 
 /// Checks a pull request's branch out in a folder, forks included.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_pull_request(folder: String, number: u32) -> Result<(), String> {
     blocking(move || open_pull_request(&folder, number)).await
 }
 
 /// Brings back a chat's worktree that was removed, from its branch. Returns
 /// whether it had to.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn restore_worktree(
     folder: String,
     worktree: String,

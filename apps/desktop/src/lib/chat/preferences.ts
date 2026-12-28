@@ -1,6 +1,7 @@
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
+import { createJSONStorage, persist } from "zustand/middleware"
 
+import { sharedStorage } from "@/lib/host/shared-storage"
 import type { Access, ChatModel } from "@/models/chat"
 
 const MAX_FOLDERS = 20
@@ -149,6 +150,7 @@ export const usePreferences = create<Preferences>()(
     }),
     {
       name: "rcode-preferences",
+      storage: createJSONStorage(() => sharedStorage),
       version: 4,
       migrate: migratePreferences,
     }
