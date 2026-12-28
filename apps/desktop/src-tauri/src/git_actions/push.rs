@@ -27,7 +27,14 @@ pub fn push(folder: &str, expected_branch: &str) -> Result<(String, String), Str
         .clone()
         .ok_or("This repository has no remote to push to.")?;
     let root = status.root.as_str();
-    let args = arguments(&remote, &branch);
+    // What a branch pulls from stays when it's pushed to another remote.
+    let follows = try_read(
+        root,
+        &["config", "--get", &format!("branch.{branch}.remote")],
+    );
+    let is_followed =
+        follows.is_none_or(|follows| [remote.as_str(), "."].contains(&follows.trim()));
+    let args = arguments(&remote, &branch, is_followed);
     let env = environment::get(false);
     let git = env.resolve("git").ok_or("Git isn't installed.")?;
     let mut command = env.command(&git);
@@ -60,11 +67,14 @@ pub fn push(folder: &str, expected_branch: &str) -> Result<(String, String), Str
 
 /// Never forced, and always to the branch's own name, even when it tracks
 /// another one, like `origin/main` for a branch made from it.
-pub fn arguments(remote: &str, branch: &str) -> Vec<String> {
+pub fn arguments(remote: &str, branch: &str, sets_upstream: bool) -> Vec<String> {
     let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
-    ["push", "--porcelain", "--set-upstream", remote, &refspec]
-        .map(str::to_owned)
-        .to_vec()
+    let mut args = vec!["push", "--porcelain"];
+    if sets_upstream {
+        args.push("--set-upstream");
+    }
+    args.extend([remote, &refspec]);
+    args.into_iter().map(str::to_owned).collect()
 }
 
 /// What `--porcelain` says about a refused branch: `!` starts its line.

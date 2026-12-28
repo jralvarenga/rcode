@@ -537,6 +537,22 @@ pub(super) struct Cli {
     pub(super) host: Host,
 }
 
+/// Runs a command with `input`, which ends there: a CLI reads all of it before
+/// it sends anything.
+fn feed(command: std::process::Command, input: Option<&str>) -> Option<process::Capture> {
+    process::run_with_stdout_limit(
+        command,
+        TIMEOUT,
+        &AtomicBool::new(false),
+        input,
+        MAX_ANSWER_BYTES,
+        |_, _, stdin| {
+            stdin.take();
+            false
+        },
+    )
+}
+
 impl Cli {
     /// Runs the CLI from the home folder, so it never takes a repository from
     /// the current folder, and feeds it `input` when there is some.
@@ -555,15 +571,7 @@ impl Cli {
         if let Some(home) = std::env::var_os("HOME") {
             command.current_dir(home);
         }
-        process::run_with_stdout_limit(
-            command,
-            TIMEOUT,
-            &AtomicBool::new(false),
-            input,
-            MAX_ANSWER_BYTES,
-            |_, _, _| false,
-        )
-        .ok_or_else(|| format!("{name}'s CLI couldn't start."))
+        feed(command, input).ok_or_else(|| format!("{name}'s CLI couldn't start."))
     }
 
     /// Reads something, and says why it couldn't.
@@ -950,6 +958,18 @@ fn collect_found(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cli_that_reads_its_whole_input_answers() {
+        let started = Instant::now();
+        // As `glab api --input -` does, which waits for the end of it.
+        let body = json!({"body": "x".repeat(200_000)}).to_string();
+        let result = feed(std::process::Command::new("cat"), Some(&body)).unwrap();
+        assert!(result.success());
+        assert_eq!(result.text(), body);
+        assert!(started.elapsed() < TIMEOUT / 2);
+    }
 
     fn summary(url: &str, updated: &str) -> PullRequestSummary {
         PullRequestSummary {

@@ -3,6 +3,7 @@
 //! repository itself, sends its text as a JSON body, and never prompts.
 use super::status::{GitStatus, read_status};
 use super::{read, run_command};
+use crate::accounts;
 use crate::cli::environment;
 use crate::watches::remote::{Host, guess, parse_remote};
 use serde_json::{Value, json};
@@ -52,10 +53,27 @@ pub fn create(
     let run = |call: &Call| run_call(root, call);
     match place.host {
         Host::Github => github::create(&place, &branch, request, run),
-        Host::Gitlab => gitlab::create(&place, &branch, request, run),
+        Host::Gitlab => {
+            // A remote can name any host, and glab would send it a token of
+            // the environment.
+            let accounts = accounts::signed_in(accounts::HostId::Gitlab);
+            require_account(&place.hostname, &accounts)?;
+            gitlab::create(&place, &branch, request, run)
+        }
         Host::Bitbucket => bitbucket::create(&place, &branch, request, run),
         Host::Origin => origin::create(&place, &branch, request, run),
     }
+}
+
+pub fn require_account(
+    hostname: &str,
+    accounts: &[(String, Option<String>)],
+) -> Result<(), String> {
+    accounts
+        .iter()
+        .any(|(known, _)| known.eq_ignore_ascii_case(hostname))
+        .then_some(())
+        .ok_or_else(|| format!("Sign in to {hostname} with GitLab's CLI first: glab auth login --hostname {hostname}"))
 }
 
 /// The repository a GitHub fork came from, where its pull requests open.
