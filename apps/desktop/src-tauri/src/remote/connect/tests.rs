@@ -666,7 +666,7 @@ async fn stops_and_says_what_it_needs() {
     assert_eq!(
         phase,
         Phase::Stopped {
-            reason: "Your T3 account already has 3 computers linked.".into(),
+            reason: "Your T3 Code account already has 3 computers linked.".into(),
             needs_sign_in: false
         }
     );

@@ -9,7 +9,7 @@ import {
 } from "@/hooks/accounts/use-host-status"
 import { codeHosts } from "@/lib/accounts/hosts"
 
-/** Every code host and T3 as tiles, and the selected one's accounts below. */
+/** Every code host and T3 Code as tiles, and the selected one's accounts below. */
 export function AccountsPage() {
   const statuses = useHostStatuses()
   const { isRefreshing, refresh } = useRefreshHosts()

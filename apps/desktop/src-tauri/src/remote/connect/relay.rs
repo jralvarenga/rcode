@@ -33,7 +33,7 @@ impl RelayError {
             Self::Unauthorized => "T3 didn't accept the sign-in.".into(),
             Self::Forbidden {
                 max_tunnels: Some(most),
-            } => format!("Your T3 account already has {most} computers linked."),
+            } => format!("Your T3 Code account already has {most} computers linked."),
             Self::Forbidden { max_tunnels: None } => "T3 refused to link this computer.".into(),
             Self::Rejected => "T3 refused the request.".into(),
             Self::Unavailable { .. } => "T3's service couldn't be reached.".into(),
@@ -357,6 +357,6 @@ mod tests {
             max_tunnels: Some(2),
         }
         .describe();
-        assert_eq!(reason, "Your T3 account already has 2 computers linked.");
+        assert_eq!(reason, "Your T3 Code account already has 2 computers linked.");
     }
 }

@@ -66,7 +66,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "accounts",
         title: "Accounts",
         description:
-          "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. Your T3 account is here too, to reach rcode from anywhere.",
+          "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. T3 Code is here too, to use rcode from its apps.",
         icon: CircleUser,
         keywords:
           "github gh gitlab glab bitbucket bkt cursor origin git host t3 connect sign in login out switch",

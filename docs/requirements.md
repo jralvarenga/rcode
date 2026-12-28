@@ -276,7 +276,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - I can also open terminals in a chat, use git in its checkout (branches, worktrees, pull, commit, push and pull requests), and read the diffs of what isn't committed, of its branch and of one commit.
 - A device never gets more than rcode has: only known projects, worktrees and models, and no credentials or scripts. A device that says what it needs as it pairs gets only that. One that doesn't, as T3 Code's mobile app, can do everything rcode offers, terminals included. A device paired to read changes nothing.
 - It works while rcode is open, or all the time with a server (FR-RM-2). Plan mode and images in replies aren't covered yet.
-- With T3 Connect, the T3 Code apps signed in to my T3 account find this computer and reach it from anywhere, without pairing or a shared network. I sign in there or in Settings → Accounts, and signing in alone lets nobody in. It's off by default, has its own switch, and works from the app and from `rcode connect` on a computer without a screen. Turning it off takes this computer out of the account.
+- With T3 Connect, the T3 Code apps signed in to my T3 Code account find this computer and reach it from anywhere, without pairing or a shared network. I sign in there or in Settings → Accounts, and signing in alone lets nobody in. It's off by default, has its own switch, and works from the app and from `rcode connect` on a computer without a screen. Turning it off takes this computer out of the account.
 
 ### FR-RM-2 A real server
 

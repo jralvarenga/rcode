@@ -94,7 +94,7 @@ export function useSignInConnect(): UseMutationResult<
   return useChangeConnect(
     (how: ConnectSignIn) =>
       callDesktop("sign_in_connect", { how }, connectStatusSchema),
-    "Couldn’t sign in to T3",
+    "Couldn’t sign in to T3 Code",
     openSignIn
   )
 }
@@ -110,7 +110,7 @@ export function useCancelConnectSignIn(): UseMutationResult<
   )
 }
 
-/** Takes this computer out of the T3 account, and stays signed in. */
+/** Takes this computer out of the T3 Code account, and stays signed in. */
 export function useTurnOffConnect(): UseMutationResult<
   ConnectStatus,
   Error,
@@ -129,6 +129,6 @@ export function useSignOutConnect(): UseMutationResult<
 > {
   return useChangeConnect(
     () => callDesktop("sign_out_connect", {}, connectStatusSchema),
-    "Couldn’t sign out of T3 cleanly"
+    "Couldn’t sign out of T3 Code cleanly"
   )
 }

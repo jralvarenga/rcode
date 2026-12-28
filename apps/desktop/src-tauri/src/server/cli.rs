@@ -216,7 +216,7 @@ fn running(given: Option<PathBuf>) -> Result<Record, String> {
 /// Turns T3 Connect on, and waits until this computer can be reached.
 fn connect(record: &Record) -> Result<(), String> {
     println!(
-        "The T3 Code apps signed in to your T3 account will be able to use rcode here, terminals included. The connection goes through T3 and Cloudflare."
+        "The T3 Code apps signed in to your T3 Code account will be able to use rcode here, terminals included. The connection goes through T3 and Cloudflare."
     );
     let mut answer = record.ask_within(T3_PATIENCE, Method::POST, "/rcode/connect")?;
     let mut said = String::new();
@@ -260,7 +260,7 @@ fn describe_connect(status: &Value) -> String {
         Some("connecting") => "Connecting…".into(),
         Some("online") => format!(
             "T3 Connect is on, as {}. Apps connected: {}.",
-            status["account"].as_str().unwrap_or("your T3 account"),
+            status["account"].as_str().unwrap_or("your T3 Code account"),
             status["apps"].as_array().map_or(0, |apps| {
                 apps.iter().filter(|app| app["isConnected"] == true).count()
             })

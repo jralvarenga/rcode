@@ -20,7 +20,7 @@ import {
 import { useSettings } from "@/hooks/use-settings"
 import type { ConnectStatus } from "@/models/remote"
 
-/** The T3 account, which T3 Connect uses (FR-RM-1). */
+/** The T3 Code account, which T3 Connect uses (FR-RM-1). */
 export function T3Panel() {
   const { data: status, isError, refetch } = useConnectStatus()
 
@@ -28,9 +28,9 @@ export function T3Panel() {
     <TabsContent value="t3">
       {status ? (
         <Panel
-          name="T3"
-          title={status.account ? "T3 account" : "Connect T3"}
-          description="Lets the T3 Code apps signed in to the same account reach rcode from anywhere, once you turn on T3 Connect. rcode isn’t made by T3, and keeps this sign-in on this computer."
+          name="T3 Code"
+          title={status.account ? "T3 Code account" : "Connect T3 Code"}
+          description="Only connects rcode to T3 Code, so its apps can reach your chats once you turn on T3 Connect. rcode itself needs no account, and isn’t affiliated with T3."
           message={null}
           status={status.account ? "Signed in" : "Signed out"}
           step={`${status.account} ${status.phase.kind}`}
@@ -38,13 +38,13 @@ export function T3Panel() {
           <T3Account status={status} />
         </Panel>
       ) : isError ? (
-        <section aria-label="T3">
-          <LoadFailed refetch={refetch} title="Couldn’t check T3">
-            The T3 account isn’t available right now.
+        <section aria-label="T3 Code">
+          <LoadFailed refetch={refetch} title="Couldn’t check T3 Code">
+            The T3 Code account isn’t available right now.
           </LoadFailed>
         </section>
       ) : (
-        <PanelSkeleton name="T3" />
+        <PanelSkeleton name="T3 Code" />
       )}
     </TabsContent>
   )
@@ -94,13 +94,16 @@ function T3Account({ status: { account, isOn, phase } }: Props) {
           ) : problem ? (
             <p className="flex items-center gap-1.5 text-muted-foreground">
               Needs attention
-              <ErrorDetails message={problem} title="Couldn’t sign in to T3" />
+              <ErrorDetails
+                message={problem}
+                title="Couldn’t sign in to T3 Code"
+              />
             </p>
           ) : (
             <p className="text-muted-foreground">
               {account
                 ? `T3 Connect is ${isOn ? "on" : "off"}`
-                : "Opens T3’s sign-in page in your browser."}
+                : "Opens T3 Code’s sign-in page in your browser."}
             </p>
           )}
         </div>
@@ -134,7 +137,7 @@ function T3Account({ status: { account, isOn, phase } }: Props) {
                 size="sm"
               >
                 {signIn.isPending && <Spinner />}
-                {account ? "Sign in again" : "Sign in"}
+                {account ? "Sign in again" : "Sign in to T3 Code"}
               </Button>
             ) : (
               <Button

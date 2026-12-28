@@ -1,4 +1,4 @@
-//! This computer's link with a T3 account: turning T3 Connect on and off, the
+//! This computer's link with a T3 Code account: turning T3 Connect on and off, the
 //! sign-in, and what the relay asks. `keeper` keeps the tunnel going.
 //!
 //! Adapted from T3 Code's `apps/server/src/cloud/CloudLink.ts` (MIT).
@@ -87,7 +87,7 @@ impl Trouble {
 
     pub fn describe(&self) -> String {
         match self {
-            Self::SignIn => "Sign in to T3 again.".into(),
+            Self::SignIn => "Sign in to T3 Code again.".into(),
             Self::Revoked => "T3 no longer accepts this computer’s link.".into(),
             Self::Room(reason) | Self::Refused(reason) | Self::Passing { reason, .. } => {
                 reason.clone()
@@ -257,7 +257,7 @@ impl Connect {
             let saved = lock(&self.saved);
             let account = saved.tokens.as_ref().map(|tokens| {
                 let name = tokens.identity.clone();
-                name.unwrap_or_else(|| "T3 account".into())
+                name.unwrap_or_else(|| "T3 Code account".into())
             });
             (saved.is_wanted, account)
         };

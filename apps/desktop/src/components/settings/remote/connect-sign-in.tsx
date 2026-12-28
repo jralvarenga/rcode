@@ -37,13 +37,13 @@ export function ConnectSignIn({ url, code }: Props) {
     <div className="flex flex-col items-start gap-3 rounded-xl border px-4 py-3.5">
       <p className="flex items-center gap-2 font-medium" role="status">
         <Spinner />
-        {code ? "Enter this code to sign in" : "Finish signing in to T3"}
+        {code ? "Enter this code to sign in" : "Finish signing in to T3 Code"}
       </p>
       {code && <OneTimeCode code={code} />}
       <p className="text-muted-foreground">
         {code
-          ? "Open the page on any device. It may say T3 Code instead of rcode."
-          : "The page is open in your browser, and may say T3 Code instead of rcode. rcode goes on once you’re done."}
+          ? "Open T3 Code’s sign-in page on any device and enter it there."
+          : "T3 Code’s sign-in page is open in your browser. rcode goes on once you’re done."}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button

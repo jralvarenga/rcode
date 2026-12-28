@@ -1,4 +1,4 @@
-//! T3 Connect (FR-RM-1): the T3 Code apps signed in to the person's T3 account
+//! T3 Connect (FR-RM-1): the T3 Code apps signed in to the person's T3 Code account
 //! list this computer and reach it from anywhere, without pairing.
 //!
 //! T3's relay only introduces them. What they say goes through a Cloudflare

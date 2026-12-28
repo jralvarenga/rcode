@@ -14,7 +14,7 @@ import {
 } from "@/hooks/remote/use-connect"
 import type { ConnectPhase, ConnectStatus } from "@/models/remote"
 
-/** Reaches this computer from the T3 Code apps of a T3 account (FR-RM-1). */
+/** Reaches this computer from the T3 Code apps of a T3 Code account (FR-RM-1). */
 export function ConnectPanel() {
   const { data: status, isError } = useConnectStatus()
   // Its toast says why, and the rest of the page works.
@@ -25,7 +25,7 @@ export function ConnectPanel() {
       <header className="flex flex-col gap-1">
         <h3 className="text-base font-medium">T3 Connect</h3>
         <p className="text-muted-foreground">
-          Use rcode from anywhere in the T3 Code apps signed in to your T3
+          Use rcode from anywhere in the T3 Code apps signed in to your T3 Code
           account, without pairing them. They can read chats, run agents and use
           terminals. What they send goes through T3’s service and a Cloudflare
           tunnel.

@@ -88,13 +88,13 @@ pub enum ClerkError {
 impl ClerkError {
     pub fn describe(&self) -> &'static str {
         match self {
-            Self::SignInAgain => "Sign in to T3 again.",
-            Self::Unavailable => "T3's sign-in couldn't be reached. Try again.",
+            Self::SignInAgain => "Sign in to T3 Code again.",
+            Self::Unavailable => "T3 Code's sign-in couldn't be reached. Try again.",
             Self::Canceled => "The sign-in was canceled.",
             Self::TimedOut => "Nobody finished the sign-in in time. Try again.",
             Self::Denied => "The sign-in was declined.",
             Self::PortTaken => {
-                "Another app is using the port T3's sign-in comes back to (34338). Close it and try again."
+                "Another app is using the port T3 Code's sign-in comes back to (34338). Close it and try again."
             }
         }
     }
@@ -176,7 +176,7 @@ fn respond(request: tiny_http::Request, is_done: bool) {
     let (status, text) = if is_done {
         (200, "You can close this page and go back to rcode.")
     } else {
-        (400, "This isn't the T3 sign-in rcode is waiting for.")
+        (400, "This isn't the T3 Code sign-in rcode is waiting for.")
     };
     let page = format!(
         "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\">\
