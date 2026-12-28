@@ -12,6 +12,7 @@ import {
   GitPullRequest,
   House,
   SquareTerminal,
+  Workflow,
 } from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
@@ -25,6 +26,7 @@ import { NavItem } from "@/components/sidebar/nav-item"
 import { ProjectsSection } from "@/components/sidebar/projects-section"
 import { RunningTerminals } from "@/components/sidebar/running-terminals"
 import { SettledSection } from "@/components/sidebar/settled-section"
+import { WaitingRuns } from "@/components/sidebar/waiting-runs"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatStore } from "@/lib/chat/store"
@@ -46,6 +48,13 @@ const primaryNav = [
     iconClassName: "text-nav-prs",
     // A pull request has no row of its own.
     hasPages: true,
+  },
+  {
+    route: routes.workflows,
+    icon: Workflow,
+    iconClassName: "text-nav-workflows",
+    hasPages: true,
+    trailing: <WaitingRuns />,
   },
   {
     route: routes.terminals,

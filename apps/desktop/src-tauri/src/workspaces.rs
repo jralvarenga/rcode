@@ -167,7 +167,7 @@ pub(crate) fn default_branch(folder: &str) -> Result<Option<String>, String> {
 
 /// A branch here or else on the remote, as a full reference, so a tag with the
 /// same name can't take its place.
-fn find_branch(folder: &str, name: &str) -> Option<String> {
+pub(crate) fn find_branch(folder: &str, name: &str) -> Option<String> {
     [
         format!("refs/heads/{name}"),
         format!("refs/remotes/origin/{name}"),
@@ -218,7 +218,7 @@ fn left_after(log: &str, at: i64) -> Option<String> {
     })
 }
 
-fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
+pub(crate) fn switch(folder: &str, name: &str, create: bool) -> Result<(), String> {
     if name.is_empty() || name.starts_with('-') {
         return Err("That isn't a valid branch name.".into());
     }

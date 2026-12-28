@@ -1,6 +1,11 @@
 import { discardAttachment } from "@/lib/chat/attachments"
 import { changeChats } from "@/lib/chat/change-chats"
-import { delegatesOf, withDelegates } from "@/lib/chat/delegates"
+import {
+  delegatesOf,
+  isOver,
+  taskStatus,
+  withDelegates,
+} from "@/lib/chat/delegates"
 import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
@@ -125,11 +130,32 @@ export function unsettleChat(id: string): void {
   changeLimit(id, { isSnoozed: false })
 }
 
+/** Notes on the chat that waits for a task that it will never hear of it. */
+function noteDeletedTask(id: string): void {
+  const { chats, saved } = useChatStore.getState()
+  const task = chats[id] ?? saved[id]
+  if (!task?.delegation) return
+  const { parentId, isPending, canceledAt } = task.delegation
+  if (!isPending && !canceledAt && isOver(taskStatus(task))) return
+  // One that was called off before goes with its record of that.
+  const deletedAt = canceledAt ?? Date.now()
+  useChatStore.setState(({ chats }) => {
+    const parent = chats[parentId]
+    if (!parent) return {}
+    const noted = {
+      ...parent,
+      taskDeletedAt: Math.max(parent.taskDeletedAt ?? 0, deletedAt),
+    }
+    return { chats: { ...chats, [parentId]: noted } }
+  })
+}
+
 /** Deletes a chat or a draft for good, along with its files. */
 export function deleteChat(id: string): void {
   for (const task of delegatesOf(useChatStore.getState(), id)) {
     deleteChat(task.id)
   }
+  noteDeletedTask(id)
   endSession(id)
   closeScope(id)
   const { chats, drafts } = useChatStore.getState()

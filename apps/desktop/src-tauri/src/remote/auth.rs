@@ -41,6 +41,10 @@ pub struct Device {
     /// Whether it's another computer with rcode, which may do everything here.
     #[serde(default)]
     pub is_computer: bool,
+    /// Whether it may use terminals, which can do anything here. Devices that
+    /// paired before rcode had this never asked for it, so they pair again.
+    #[serde(default)]
+    pub can_use_terminals: bool,
     pub created_at: i64,
     pub last_seen_at: i64,
 }
@@ -91,6 +95,7 @@ pub struct Introduction {
     pub device_type: Option<String>,
     pub os: Option<String>,
     pub can_operate: bool,
+    pub can_use_terminals: bool,
     /// Whether it asks for all that another computer may do.
     pub is_computer: bool,
 }
@@ -205,6 +210,7 @@ impl Access {
             token_hash: hash(&token),
             can_operate: device.can_operate,
             is_computer: device.is_computer && device.can_operate && kind == CodeFor::Computer,
+            can_use_terminals: device.can_operate && device.can_use_terminals,
             created_at: now,
             last_seen_at: now,
         };

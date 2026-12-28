@@ -9,6 +9,7 @@ pub(super) use event::CommandOption;
 mod host;
 mod journal;
 pub(crate) mod risk;
+mod servers;
 mod shell;
 pub mod snapshot;
 mod text;
@@ -21,7 +22,11 @@ use super::{
     tools::{AgentTools, TOKEN_VARIABLE, ToolAccess},
 };
 use crate::app::{AppHandle, Channel, Response, State, Upload};
-use crate::{cli::environment::Environment, workspaces};
+use crate::{
+    cli::environment::Environment,
+    mcp::{ServerAccess, found},
+    workspaces,
+};
 use base64::Engine;
 use event::{Answer, Attachment, Mention, Settings, Turn};
 use host::{Input, Launch};
@@ -30,6 +35,7 @@ use serde::Serialize;
 use snapshot::Snapshots;
 use std::{
     collections::HashMap,
+    ffi::OsString,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -164,8 +170,9 @@ impl SessionState {
 /// changed, which one that only reads doesn't need. `suggest` offers what the
 /// person may write next after each reply, which a session nobody types in
 /// doesn't need. `tools` lets the agent start and follow other chats through
-/// rcode's own tools (FR-OR-6). `session` names it, so that a page that starts
-/// later can go on with it.
+/// rcode's own tools (FR-OR-6), and `servers` gives it the MCP servers of
+/// Settings (FR-AG-6). `session` names it, so that a page that starts later can
+/// go on with it.
 #[cfg_attr(feature = "desktop", tauri::command)]
 #[expect(clippy::too_many_arguments, reason = "each is part of the command")]
 pub async fn open_session(
@@ -181,6 +188,7 @@ pub async fn open_session(
     follow_changes: bool,
     suggest: bool,
     tools: bool,
+    servers: bool,
     session: String,
     events: Channel<Batch>,
 ) -> Result<(), String> {
@@ -190,9 +198,14 @@ pub async fn open_session(
     // It becomes an argument of the CLI, so it can't look like an option.
     let resume = resume.filter(|id| is_session_id(id));
     // Without them the agent still works, it just works alone.
-    let tools = tools
-        .then(|| agent_tools.admit(&app, &chat_id).ok())
+    let access = (tools || servers)
+        .then(|| agent_tools.admit(&app, &chat_id, tools).ok())
         .flatten();
+    let servers = access
+        .as_ref()
+        .filter(|_| servers)
+        .and_then(|access| ServerAccess::new(&app, access).ok());
+    let tools = access.filter(|_| tools);
     let launch: Launch = Box::new(move |settings, resume| {
         prepare(
             provider,
@@ -202,6 +215,7 @@ pub async fn open_session(
             resume,
             suggest,
             tools.as_ref(),
+            servers.as_ref(),
             &environment::get(false),
         )
     });
@@ -818,6 +832,7 @@ fn prepare(
     resume: Option<String>,
     suggest: bool,
     tools: Option<&ToolAccess>,
+    servers: Option<&ServerAccess>,
     env: &Environment,
 ) -> Result<(Command, Box<dyn adapter::Adapter>), String> {
     let cli = locate(provider, env, &AtomicBool::new(false))
@@ -829,16 +844,26 @@ fn prepare(
     };
     let mut command = env.command(&cli.path);
     command.current_dir(cwd);
-    if let Some(tools) = tools {
+    let token = tools
+        .map(|tools| &tools.token)
+        .or(servers.map(|servers| &servers.token));
+    if let Some(token) = token {
         // Not an argument, since every user of the computer can read those.
-        command.env(TOKEN_VARIABLE, &tools.token);
+        command.env(TOKEN_VARIABLE, token);
     }
+    let (launches, left_out) = servers
+        .map(|servers| (servers.servers(env), servers.left_out()))
+        .unwrap_or_default();
     let adapter: Box<dyn adapter::Adapter> = match provider {
         ProviderId::Openai => {
             command.args(cli.handshake(provider));
             let mut codex = codex::Codex::new(names(), resume);
             if let Some(tools) = tools {
                 codex = codex.with_tools(tools.clone());
+            }
+            if servers.is_some() {
+                let known = found::codex_servers(env, cwd);
+                codex = codex.with_servers(servers::codex_config(&launches, &left_out, &known));
             }
             Box::new(if suggest { codex.suggesting() } else { codex })
         }
@@ -850,6 +875,17 @@ fn prepare(
             if let Some(tools) = tools {
                 command.arg(claude::tools_flag(&tools.url));
                 claude = claude.with_tools(tools.clone());
+            }
+            if !launches.is_empty() {
+                let file = servers::claude_file(&launches)
+                    .map_err(|error| format!("The MCP servers couldn't be passed on. {error}"))?;
+                let mut flag = OsString::from("--mcp-config=");
+                flag.push(file.path());
+                command.arg(flag);
+                claude = claude.with_servers(file);
+            }
+            if !left_out.is_empty() {
+                command.arg(servers::claude_left_out(&left_out));
             }
             if suggest && knows_flag(env, &cli.path, claude::SUGGESTIONS_FLAG) {
                 command.args([claude::SUGGESTIONS_FLAG, "true"]);
@@ -878,6 +914,9 @@ fn prepare(
             let mut acp = acp::Acp::new(provider, cli.flavor, names(), settings.clone(), resume);
             if let Some(tools) = tools {
                 acp = acp.with_tools(tools.clone());
+            }
+            if let Some(servers) = servers {
+                acp = acp.with_servers(launches, servers.token.clone());
             }
             Box::new(if suggest { acp.suggesting() } else { acp })
         }

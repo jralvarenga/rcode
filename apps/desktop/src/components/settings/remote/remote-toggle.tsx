@@ -128,7 +128,7 @@ export function RemoteToggle({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t px-5 py-3 @min-[27rem]:px-6">
         <p className="max-w-80 flex-1 basis-52 text-xs leading-relaxed text-muted-foreground">
-          Paired devices can read chats and run agents while{" "}
+          Paired devices can read chats, run agents and use terminals while{" "}
           {goesOn
             ? "the computer is on and awake, also without the app."
             : "rcode is open and this computer is awake."}

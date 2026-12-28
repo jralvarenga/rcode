@@ -108,6 +108,7 @@ const { usePreferences } = await import("@/lib/chat/preferences")
 const { changeLimit, markChatRead, putAwayChats, settleChats, snoozeChat } =
   await import("@/lib/chat/organize")
 const { checkLimits } = await import("@/lib/chat/limit-resets")
+const { noteMcpChange } = await import("@/lib/mcp/revision")
 const { useProjectStore } = await import("@/lib/projects/store")
 
 const claude = {
@@ -284,6 +285,21 @@ test("steering to another agent stops the first and hands over its work", async 
   expect(text).toContain("stopped this before it was finished")
   expect(text).toEndWith("take over")
   expect(getChat()?.queue[0]?.id).toBe("later")
+})
+
+test("a change of the MCP servers starts the agent again in its conversation", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report({ type: "ready", nativeId: "native" }, end("completed"))
+  noteMcpChange()
+  sendPrompt(chat, undefined, prompt("two"))
+  await settle()
+  const opened = calls.filter(({ command }) => command === "open_session")
+  expect(opened.map(({ args }) => [args.resume, args.servers])).toEqual([
+    [null, true],
+    ["native", true],
+  ])
+  expect(sent()).toEqual(["one", "two"])
 })
 
 test("steering the same agent keeps its session", async () => {

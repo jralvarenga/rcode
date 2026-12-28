@@ -85,6 +85,8 @@ const agentSchema = z.enum([
   "antigravity",
 ])
 
+export const accessSchema = z.enum(["ask", "edits", "full"])
+
 export const chatModelSchema = z.object({
   id: z.string(),
   agent: agentSchema,
@@ -143,7 +145,7 @@ export const promptSchema = z.object({
   attachments: z.array(attachmentSchema),
   model: chatModelSchema,
   effort: z.string().optional(),
-  access: z.enum(["ask", "edits", "full"]),
+  access: accessSchema,
   mode: z.enum(["plan", "ask", "goal"]).optional().catch(undefined),
   mentions: mentionsSchema,
   watch: watchOriginSchema.optional(),
@@ -250,6 +252,7 @@ export const liveSchema = z.object({
       knowsProject: z.boolean().optional(),
       contextMap: z.string().optional(),
       suggests: z.boolean(),
+      mcpRevision: z.number().catch(0),
       nativeId: z.string().optional(),
       informed: z.boolean(),
       watchInstructions: z.boolean().optional(),
@@ -292,6 +295,7 @@ export const chatDataSchema = z.object({
   askedFrom: askedFromSchema.optional().catch(undefined),
   movedTo: movedToSchema.optional().catch(undefined),
   movedFrom: movedFromSchema.optional().catch(undefined),
+  taskDeletedAt: z.number().optional().catch(undefined),
   // One that can't be read is dropped, not the whole chat.
   watches: z
     .array(z.unknown())
@@ -326,7 +330,7 @@ export const scheduledTaskSchema = z.object({
   inWorktree: z.boolean(),
   model: chatModelSchema,
   effort: z.string().optional(),
-  access: z.enum(["ask", "edits", "full"]),
+  access: accessSchema,
   isEnabled: z.boolean(),
   createdAt: z.number(),
   nextRunAt: z.number().optional(),

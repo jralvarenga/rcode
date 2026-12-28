@@ -38,6 +38,7 @@ pub enum Notice {
     Opened {
         id: u64,
         can_operate: bool,
+        can_use_terminals: bool,
     },
     Closed {
         id: u64,
@@ -168,6 +169,7 @@ impl Hub {
                 "threadSettlement": true,
                 "threadStop": true,
                 "threadVisitedTracking": true,
+                "vcsBranchStatus": true,
             },
         })
     }
@@ -267,6 +269,7 @@ impl Hub {
         (self.notify)(Notice::Opened {
             id,
             can_operate: device.can_operate,
+            can_use_terminals: device.can_use_terminals,
         });
         (self.notify)(Notice::Changed);
         Some((id, receiver))

@@ -89,6 +89,15 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - If I quit explicitly (⌘Q / Ctrl+Q, or Quit from the tray) while there's running work, rcode asks me to confirm before stopping it.
 - If nothing is running, closing the window quits the app.
 
+### FR-AG-6 MCP servers
+
+- Settings lists rcode's own MCP servers and every one the agents already have, from their config files and from their CLIs.
+- Each server shows its own icon or the mark of the service it connects to. Only the server's own site is asked for it.
+- A server added in rcode reaches every agent's chats and tasks. It can be a command or an HTTP address, and it can be edited, turned off, removed, checked and signed in to with OAuth.
+- rcode never writes an agent's own config. Adding one of its servers to rcode copies it, without the values of its variables and headers, which are entered again.
+- Secrets stay on this computer, in a file only the user can read, and never return to the UI. HTTP servers are reached through rcode, so agents never get their credentials.
+- One of an agent's own servers can be left out of rcode's chats, where its CLI allows it (Claude Code and Codex).
+
 ## 5. Projects and repositories
 
 ### FR-PR-1 Projects
@@ -105,7 +114,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Each agent task gets its own **git worktree and branch** so parallel agents never edit the same checkout.
 - By default each chat starts in the main checkout, on its current branch. The branch only changes when the person wants, and a chat can go over several branches and pull requests. A chat can also start in a new worktree, which gets a new branch, or in a worktree that exists, on the branch that is there, and Settings picks the default. A new branch starts from the default branch unless the person picks another. When a chat settles, its worktree is deleted unless something else uses it or it has uncommitted files. Its branch stays, and a new message brings the worktree back. A project's scripts can set up each new worktree.
 - The project page and the workspace panel show the repository's worktrees with their branches, pull requests, uncommitted work and chats, and switch between them. Where new ones are saved is a setting (`~/.rcode/worktrees` by default).
-- Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees.
+- Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees. A chat's workspace card commits the chosen files, pushes the branch to its own name and opens a pull request (merge request on GitLab) on GitHub, GitLab, Bitbucket Cloud or Origin. It never force-pushes, asks before pushing the default branch, and offers a new branch before committing there.
 
 ### FR-PR-3 Workspace views
 
@@ -170,7 +179,17 @@ Each project has a persistent orchestrator session that knows the project's memo
 ### FR-OR-7 Scheduled tasks
 
 - An agent can schedule a prompt when I ask: once, at an interval, or daily on chosen days. It runs in a new chat each time or goes on in one chat.
-- They run while rcode is open. Settings lists them with their next and last run, to pause, run now or delete.
+- They run while rcode is open, or all the time with a server (FR-RM-2). Settings lists them with their next and last run, to pause, run now or delete.
+
+### FR-OR-8 Durable workflows
+
+- When I ask, an agent saves a workflow: steps that run one after the other. A step is an agent with its own model and access, a script saved in the project, an approval of mine, or a wait.
+- It starts when I run it, on a schedule, or on each new pull request that isn't from a fork.
+- Every step is saved before it starts and when it ends. After a restart, a run goes on from there: steps that ended aren't done again, and an agent goes on in its own chat.
+- Something that failed is only tried again by itself when its step says that's safe. Otherwise the run pauses, and I resume or cancel it.
+- Only I approve a step. No agent can approve or resume a run, and none gets more access through a workflow than it has.
+- The Workflows page lists what waits for me first, then what is in progress, my workflows with everything their steps do, and the last runs with each step's result.
+- They run while rcode is open, or all the time with a server (FR-RM-2). A script that is running when the app opens or closes on a server pauses its run.
 
 ## 8. rstack skills
 
@@ -254,8 +273,9 @@ Each project has a persistent orchestrator session that knows the project's memo
 - rcode speaks T3 Code's server protocol (orchestration version 2), so the T3 Code mobile and desktop apps work with it unchanged, on the local network or over Tailscale.
 - It's off by default. Each device pairs with a one-time code, shown as a QR code, and can be removed at any time.
 - From a paired device I can see projects and chats, follow replies live, start chats, send, queue and steer messages, attach images, answer permissions and questions, stop agents, and rename, pin, settle, archive or delete chats.
-- A device never gets more than rcode has: only known projects, worktrees and models, and no credentials, scripts or terminals.
-- It works while rcode is open, or all the time with a server (FR-RM-2). Terminals, git actions, diffs of a whole branch, plan mode and T3 Connect aren't covered yet.
+- I can also open terminals in a chat, use git in its checkout (branches, worktrees, pull, commit, push and pull requests), and read the diffs of what isn't committed, of its branch and of one commit.
+- A device never gets more than rcode has: only known projects, worktrees and models, and no credentials or scripts. A device that says what it needs as it pairs gets only that. One that doesn't, as T3 Code's mobile app, can do everything rcode offers, terminals included. A device paired to read changes nothing.
+- It works while rcode is open, or all the time with a server (FR-RM-2). Plan mode, images in replies and T3 Connect aren't covered yet.
 
 ### FR-RM-2 A real server
 
@@ -275,7 +295,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 ### Still to come
 
 - Web access at `code.jralvarenga.com` through TanStack Start in full mode.
-- MCP server management in the UI.
+- MCP servers for one project only (FR-AG-6 covers every chat).
 
 ## 13. Mascot and look and feel
 

@@ -73,6 +73,8 @@ describe("subagents", () => {
     // A pull request's link has the separator too.
     const pr = "https://github.com/me/app/pull/1"
     expect(parseTab(pr)).toEqual({ chatId: pr })
+    const mr = "https://gitlab.com/g/sub/app/-/merge_requests/1"
+    expect(parseTab(mr)).toEqual({ chatId: mr })
   })
 
   test("a chat's subagent tabs close with it, and no other chat's", () => {

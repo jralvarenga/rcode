@@ -65,10 +65,18 @@ interface Props {
   isFiltered: boolean
   stacks: Map<string, StackPlace>
   now: Date
+  /** Whether more than one host is connected, so rows say theirs. */
+  showsHost: boolean
 }
 
 /** One section as a card: its title, and its pull requests in a table. */
-export function InboxCard({ section, isFiltered, stacks, now }: Props) {
+export function InboxCard({
+  section,
+  isFiltered,
+  stacks,
+  now,
+  showsHost,
+}: Props) {
   const { id, title, rows, isPartial, isFoldedAtFirst } = section
   const isOpen = useInboxView((view) => view.open[id] ?? !isFoldedAtFirst)
   const sort = useInboxView((view) => view.sorts[id] ?? defaultSort)
@@ -200,6 +208,7 @@ export function InboxCard({ section, isFiltered, stacks, now }: Props) {
                     now={now}
                     hasStacks={hasStacks}
                     pr={pr}
+                    showsHost={showsHost}
                     stack={stacks.get(pr.url.toLowerCase())}
                   />
                 ))}

@@ -14,6 +14,9 @@ import { endSession, useChatStore } from "@/lib/chat/store"
 import { useSummaryProgress } from "@/lib/context/summarize"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import { dropTask, holdReports } from "@/lib/orchestration/runner"
+import { runNotices } from "@/lib/workflows/describe"
+import { holdWorkflows, pauseWorkflows } from "@/lib/workflows/runner"
+import { useWorkflowStore } from "@/lib/workflows/store"
 
 type Work = AgentWork & { isFinishing: boolean; keepsAwake: boolean }
 
@@ -21,10 +24,10 @@ let isStarted = false
 
 /**
  * Tells the desktop side what goes on, so closing the window doesn't stop it,
- * and what a person who closed it should know. `openChat` shows the chat of a
- * notification they clicked.
+ * and what a person who closed it should know. `openChat` shows the chat, or
+ * the workflow's run, of a notification they clicked.
  */
-export function startBackground(openChat: (chatId: string) => void): void {
+export function startBackground(openChat: (id: string) => void): void {
   if (isStarted || !isTauri()) return
   isStarted = true
   let seen = useChatStore.getState().chats
@@ -36,12 +39,17 @@ export function startBackground(openChat: (chatId: string) => void): void {
     const { chats } = useChatStore.getState()
     const work: Work = {
       ...countWork(chats),
-      isFinishing: useSummaryProgress.getState().pending > 0,
+      isFinishing:
+        useSummaryProgress.getState().pending > 0 ||
+        useWorkflowStore.getState().working > 0,
       keepsAwake: usePreferences.getState().keepAwake,
     }
     const finished = findNotices(seen, chats)
     seen = chats
-    const pending = pendingNotices(chats)
+    const pending = [
+      ...pendingNotices(chats),
+      ...runNotices(useWorkflowStore.getState().runs),
+    ]
     const words = JSON.stringify({ work, pending })
     if (words === told && finished.length === 0) return
     told = words
@@ -64,6 +72,7 @@ export function startBackground(openChat: (chatId: string) => void): void {
     if (state.chats !== before.chats) plan()
   })
   useSummaryProgress.subscribe(plan)
+  useWorkflowStore.subscribe(plan)
   usePreferences.subscribe(plan)
   onDesktopEvent("stop-everything", z.boolean(), stopEverything).ready.catch(
     warn
@@ -75,15 +84,21 @@ export function startBackground(openChat: (chatId: string) => void): void {
 /**
  * Stops every agent. Messages that wait stay in their chats, unsent. The end
  * of a task would wake the agent that handed it out, so tasks are called off,
- * or told at the next launch when rcode quits.
+ * or told at the next launch when rcode quits. Workflows pause, or go on at the
+ * next launch.
  */
 export function stopEverything(quits: boolean): void {
   const { chats } = useChatStore.getState()
   // The ones on other computers don't need this one to go on.
   const away = quits ? [] : Object.values(chats).filter(isWorkingAway)
   const busy = [...new Set([...listBusy(chats), ...away])]
-  if (quits) holdReports()
-  else for (const { id } of busy) dropTask(id)
+  if (quits) {
+    holdReports()
+    holdWorkflows()
+  } else {
+    pauseWorkflows()
+    for (const { id } of busy) dropTask(id)
+  }
   for (const { id } of busy) endSession(id, true)
 }
 

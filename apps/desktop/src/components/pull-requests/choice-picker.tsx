@@ -11,7 +11,8 @@ import { Check, Plus } from "lucide-react"
 import { useState } from "react"
 
 import { LoadFailed } from "@/components/load-failed"
-import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useAccountOf } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { hostName, hostOf } from "@/lib/pull-requests/hosts"
 import {
   changePullRequest,
   pullRequestChoicesOptions,
@@ -22,7 +23,10 @@ import type {
 } from "@/models/pull-request"
 
 export interface Choice {
+  /** What a change names it by. */
   id: string
+  /** What people know it by, when it isn't its id. */
+  label?: string
   icon: React.ReactNode
   isOn: boolean
 }
@@ -36,11 +40,11 @@ interface Props {
   toChange: (id: string, add: boolean) => PullRequestChange
 }
 
-/** A plus that opens a list to search. Each click changes it on GitHub. */
+/** A plus that opens a list to search. Each click changes it on its host. */
 export function ChoicePicker({ url, label, choices, toChange }: Props) {
   const [isOpen, setOpen] = useState(false)
   const [filter, setFilter] = useState("")
-  const account = useGithubAccountKey()
+  const account = useAccountOf(url).account?.key
   const options = useQuery({
     ...pullRequestChoicesOptions(url, account),
     enabled: isOpen && Boolean(account),
@@ -52,7 +56,9 @@ export function ChoicePicker({ url, label, choices, toChange }: Props) {
   })
   const query = filter.trim().toLowerCase()
   const found = options.data
-    ? choices(options.data).filter(({ id }) => id.toLowerCase().includes(query))
+    ? choices(options.data).filter(({ id, label = id }) =>
+        label.toLowerCase().includes(query)
+      )
     : []
 
   return (
@@ -94,7 +100,7 @@ export function ChoicePicker({ url, label, choices, toChange }: Props) {
         />
         {options.isPending ? (
           <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
-            <Spinner /> Reading GitHub
+            <Spinner /> Reading {hostName(hostOf(url))}
           </p>
         ) : found.length ? (
           <ul className="flex flex-col">
@@ -110,7 +116,7 @@ export function ChoicePicker({ url, label, choices, toChange }: Props) {
                 >
                   {choice.icon}
                   <span className="min-w-0 flex-1 truncate text-left">
-                    {choice.id}
+                    {choice.label ?? choice.id}
                   </span>
                   {change.isPending && change.variables.id === choice.id ? (
                     <Spinner />

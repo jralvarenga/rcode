@@ -9,6 +9,7 @@ import { useState } from "react"
 import { AccountsPage } from "@/components/settings/accounts/accounts-page"
 import { ArchivedPage } from "@/components/settings/archived/archived-page"
 import { GeneralPage } from "@/components/settings/general/general-page"
+import { McpPage } from "@/components/settings/mcp/mcp-page"
 import { ModelsPage } from "@/components/settings/models/models-page"
 import { ProvidersPage } from "@/components/settings/providers/providers-page"
 import { RemotePage } from "@/components/settings/remote/remote-page"
@@ -62,6 +63,8 @@ export function SettingsDialog() {
             <GeneralPage />
           ) : sectionId === "models" ? (
             <ModelsPage />
+          ) : sectionId === "mcp" ? (
+            <McpPage />
           ) : sectionId === "schedules" ? (
             <SchedulesPage />
           ) : sectionId === "archived" ? (

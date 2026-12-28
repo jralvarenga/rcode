@@ -44,6 +44,8 @@ interface OpenOptions {
   suggests?: boolean
   /** Whether it may start and follow other chats with rcode's own tools. */
   hasTools?: boolean
+  /** Whether it gets the MCP servers of Settings. */
+  hasServers?: boolean
   onEvents: OnEvents
 }
 
@@ -75,6 +77,7 @@ export async function openSession({
   followsChanges = true,
   suggests = false,
   hasTools = false,
+  hasServers = false,
   onEvents,
 }: OpenOptions): Promise<void> {
   await call("open_session", {
@@ -87,6 +90,7 @@ export async function openSession({
     followChanges: followsChanges,
     suggest: suggests,
     tools: hasTools,
+    servers: hasServers,
     session,
     events: eventChannel(onEvents),
   })

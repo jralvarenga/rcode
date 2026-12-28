@@ -1,6 +1,8 @@
-//! The pull requests chats lead to, read from GitHub through its own CLI
-//! (FR-PR-2). One request covers every chat of a folder.
+//! The pull requests chats lead to, read through each host's own CLI
+//! (FR-PR-2). On GitHub one request covers every chat of a folder.
 use crate::cli::{environment, process};
+use crate::pull_request_view::{self, Found, Link, Repository};
+use crate::watches::remote;
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -36,35 +38,96 @@ pub struct PullRequest {
 }
 
 /// Finds the pull request of each branch, of each link to one, and of each
-/// number (`#17`) in the folder's repository. What has none is left out. Only
-/// links can be asked for without a folder.
+/// number (`#17`) in the folder's repository, on GitHub, GitLab, Bitbucket
+/// Cloud or Origin: links on their own host, branches and numbers on the host
+/// of the folder's remote. What has none is left out, and a host that fails
+/// doesn't lose what the others answered. Only links can be asked for without
+/// a folder.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_requests(
     folder: Option<PathBuf>,
     wanted: Vec<String>,
 ) -> Result<Vec<PullRequest>, String> {
-    crate::app::async_runtime::spawn_blocking(move || {
-        let mut found = Vec::new();
-        // Links are found without a repository in the folder, and the rest isn't.
-        let (links, others): (Vec<_>, Vec<_>) =
-            wanted.into_iter().partition(|value| is_link(value));
-        for some in links.chunks(MAX_WANTED) {
-            found.extend(read(None, some)?);
+    crate::app::async_runtime::spawn_blocking(move || find(folder.as_deref(), wanted))
+        .await
+        .map_err(|_| "The pull requests couldn't be read.".to_owned())?
+}
+
+fn find(folder: Option<&Path>, wanted: Vec<String>) -> Result<Vec<PullRequest>, String> {
+    let mut found = Vec::new();
+    let mut failure = None;
+    let mut keep = |answer: Result<Vec<PullRequest>, String>| match answer {
+        Ok(more) => found.extend(more),
+        Err(error) => {
+            failure.get_or_insert(error);
         }
-        let Some(folder) = folder else {
-            return Ok(found);
-        };
-        for some in others.chunks(MAX_WANTED) {
-            match read(Some(&folder), some) {
-                Ok(more) => found.extend(more),
-                Err(error) if found.is_empty() => return Err(error),
-                Err(_) => break,
+    };
+    // Links are found without a repository in the folder, and the rest isn't.
+    let (links, others): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|value| is_link(value));
+    let (github, elsewhere): (Vec<_>, Vec<_>) = links
+        .into_iter()
+        .filter_map(|value| Some((Link::parse(&value).ok()?, value)))
+        .partition(|(link, _)| matches!(link, Link::Github(_)));
+    let github: Vec<String> = github.into_iter().map(|(_, value)| value).collect();
+    for some in github.chunks(MAX_WANTED) {
+        keep(read(None, some));
+    }
+    let elsewhere: Vec<(String, Link)> = elsewhere
+        .into_iter()
+        .map(|(link, value)| (value, link))
+        .collect();
+    for answer in pull_request_view::find_links(&elsewhere) {
+        keep(answer.map(|one| one.into_iter().map(from_found).collect()));
+    }
+    if let Some(folder) = folder.filter(|_| !others.is_empty()) {
+        match repository(folder) {
+            Some(repository) => keep(
+                pull_request_view::find_in(&repository, &others)
+                    .map(|more| more.into_iter().map(from_found).collect()),
+            ),
+            None => {
+                for some in others.chunks(MAX_WANTED) {
+                    let answer = read(Some(folder), some);
+                    let failed = answer.is_err();
+                    keep(answer);
+                    if failed {
+                        break;
+                    }
+                }
             }
         }
-        Ok(found)
-    })
-    .await
-    .map_err(|_| "GitHub didn't answer.".to_owned())?
+    }
+    match failure {
+        Some(error) if found.is_empty() => Err(error),
+        _ => Ok(found),
+    }
+}
+
+/// The folder's repository when its remote is on GitLab, Bitbucket Cloud or
+/// Origin. Any other folder is GitHub's, as `gh` finds it.
+fn repository(folder: &Path) -> Option<Repository> {
+    if !folder.is_absolute() || !folder.is_dir() {
+        return None;
+    }
+    let (hostname, path) = remote::parse_remote(&remote::read_remote(folder)?)?;
+    Repository::from_remote(&hostname, &path)
+}
+
+fn from_found(found: Found) -> PullRequest {
+    let pr = found.summary;
+    PullRequest {
+        wanted: found.wanted,
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        state: pr.state,
+        base_ref: Some(pr.base_ref).filter(|base| !base.is_empty()),
+        head_ref: pr.head_ref,
+        head_sha: pr.head_sha,
+        mergeable: pr.mergeable,
+        is_mine: found.is_mine,
+        closed_at: pr.closed_at.or(pr.merged_at),
+    }
 }
 
 fn read(folder: Option<&Path>, wanted: &[String]) -> Result<Vec<PullRequest>, String> {

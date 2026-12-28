@@ -270,7 +270,7 @@ const chatSaver = createSaver(async (chatId) => {
   const before = written.get(chatId)
   if (chat === before) return
   const { queue, context, thread, watches } = chat
-  const { newWorktree, branchedFrom } = chat
+  const { newWorktree, branchedFrom, taskDeletedAt } = chat
   const { away, askedFrom, movedTo, movedFrom } = chat
   // Read along with the chat, since both change while this is saved.
   const live = describeLive(chatId)
@@ -293,6 +293,7 @@ const chatSaver = createSaver(async (chatId) => {
           movedTo,
           movedFrom,
           live,
+          taskDeletedAt,
         }),
         turns: chat.turns.flatMap((turn, position) =>
           turn === before?.turns[position]

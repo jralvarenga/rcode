@@ -3,14 +3,16 @@
 //! The shell lives here, not in the page, so it goes on while its view is
 //! hidden, moved or reloaded. Its environment and how it's closed follow T3
 //! Code (MIT, see `THIRD_PARTY_NOTICES`).
+use super::tail;
 use crate::app::{Channel, InvokeResponseBody};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use serde::Serialize;
 use std::{
     collections::VecDeque,
     ffi::{OsStr, OsString},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex, MutexGuard, Weak},
+    sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -115,10 +117,45 @@ struct Output {
     /// Nothing more will come from the shell.
     is_drained: bool,
     exit: Option<u32>,
+    /// How much the shell has written so far, in bytes.
+    written: u64,
+    /// How often it was cleared.
+    clears: u64,
+    /// The devices that follow it, the first one first.
+    followers: Vec<Follower>,
+    /// They were told that there is something new, and haven't read it.
+    is_told: bool,
+}
+
+struct Follower {
+    id: String,
+    /// `None` for one that only looks.
+    grid: Option<Grid>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grid {
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// What a terminal wrote since a device last asked.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tail {
+    pub data: String,
+    pub sequence: u64,
+    /// Whether it starts over, instead of going on from what was read.
+    pub is_whole: bool,
+    pub clears: u64,
+    pub cols: u16,
+    pub rows: u16,
+    pub exit_code: Option<u32>,
 }
 
 impl Output {
     fn keep(&mut self, bytes: &[u8]) {
+        self.written += bytes.len() as u64;
         self.history.extend(bytes);
         let extra = self.history.len().saturating_sub(HISTORY_BYTES);
         if extra == 0 {
@@ -132,12 +169,63 @@ impl Output {
             .map_or(extra, |at| extra + at + 1);
         self.history.drain(..cut);
     }
+
+    /// Reads on from `after`, or starts over when that is gone or too far back.
+    fn tail(&mut self, after: Option<u64>, most: usize, grid: Grid) -> Tail {
+        self.is_told = false;
+        let first = self.written - self.history.len() as u64;
+        let goes_on = after.filter(|after| {
+            (first..=self.written).contains(after) && self.written - after <= most as u64
+        });
+        let skipped = match goes_on {
+            Some(after) => (after - first) as usize,
+            None => {
+                let extra = self.history.len().saturating_sub(most);
+                if extra == 0 {
+                    0
+                } else {
+                    // From the start of a line, as the history itself.
+                    self.history
+                        .range(extra..)
+                        .position(|byte| *byte == b'\n')
+                        .map_or(extra, |at| extra + at + 1)
+                }
+            }
+        };
+        let mut bytes: Vec<u8> = self.history.range(skipped..).copied().collect();
+        // The rest of a letter comes with the next read.
+        let held = if self.exit.is_some() {
+            0
+        } else {
+            tail::unfinished(&bytes)
+        };
+        bytes.truncate(bytes.len() - held);
+        if goes_on.is_none() {
+            bytes = tail::without_queries(&bytes);
+        }
+        Tail {
+            data: String::from_utf8_lossy(&bytes).into_owned(),
+            sequence: self.written - held as u64,
+            is_whole: goes_on.is_none(),
+            clears: self.clears,
+            cols: grid.cols,
+            rows: grid.rows,
+            exit_code: self.exit,
+        }
+    }
+
+    /// Whether the devices have to be told, which is once until they read.
+    fn has_news(&mut self) -> bool {
+        !self.followers.is_empty() && !std::mem::replace(&mut self.is_told, true)
+    }
 }
 
 #[derive(Default)]
 struct Stream {
     output: Mutex<Output>,
     changed: Condvar,
+    /// Tells the devices that follow it that there is something to read.
+    tell: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Stream {
@@ -159,6 +247,41 @@ impl Stream {
             output.pending.extend_from_slice(bytes);
             self.changed.notify_all();
         }
+        let has_news = output.has_news();
+        drop(output);
+        self.tell_if(has_news);
+    }
+
+    fn tell_if(&self, has_news: bool) {
+        if has_news && let Some(tell) = self.tell.get() {
+            tell();
+        }
+    }
+
+    /// The page that showed it is gone, so nothing waits for it anymore.
+    fn detach(&self) {
+        let mut output = self.lock();
+        output.viewer = None;
+        output.pending.clear();
+        output.unread = 0;
+        output.followers.clear();
+        self.changed.notify_all();
+    }
+
+    /// Forgets what was written, here and wherever it's shown.
+    fn clear(&self) {
+        let mut output = self.lock();
+        output.history.clear();
+        output.clears += 1;
+        if output.viewer.is_some() {
+            // Only for the page: the shell knows nothing of it.
+            output.pending.clear();
+            output.pending.extend_from_slice(b"\x1b[H\x1b[2J\x1b[3J");
+            self.changed.notify_all();
+        }
+        let has_news = output.has_news();
+        drop(output);
+        self.tell_if(has_news);
     }
 
     /// Shows the terminal in a page: what it wrote before, then what comes.
@@ -188,6 +311,9 @@ impl Stream {
             .unwrap();
         output.exit = Some(code);
         self.changed.notify_all();
+        let has_news = output.has_news();
+        drop(output);
+        self.tell_if(has_news);
     }
 
     /// Sends output to the page until the shell is gone.
@@ -244,9 +370,24 @@ pub struct Terminal {
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     writer: Mutex<Box<dyn Write + Send>>,
     stream: Arc<Stream>,
+    size: Mutex<Size>,
 }
 
-fn size(cols: u16, rows: u16) -> PtySize {
+struct Size {
+    /// The page's, while it shows the terminal.
+    page: Option<Grid>,
+    now: Grid,
+}
+
+/// The largest grid that everyone who shows the terminal has room for.
+fn shared(grids: impl Iterator<Item = Grid>) -> Option<Grid> {
+    grids.reduce(|a, b| Grid {
+        cols: a.cols.min(b.cols),
+        rows: a.rows.min(b.rows),
+    })
+}
+
+fn pty_size(Grid { cols, rows }: Grid) -> PtySize {
     PtySize {
         cols: cols.clamp(2, 1000),
         rows: rows.clamp(1, 1000),
@@ -256,10 +397,13 @@ fn size(cols: u16, rows: u16) -> PtySize {
 }
 
 impl Terminal {
-    /// Starts a shell. `on_exit` runs once, after it's gone.
+    /// Starts a shell, for the page that shows it or for a paired device.
+    /// `on_news` runs when those that follow it have something to read, and
+    /// `on_exit` once, after it's gone.
     pub fn open(
         launch: Launch,
-        viewer: Viewer,
+        viewer: Option<Viewer>,
+        on_news: impl Fn(&str) + Send + Sync + 'static,
         on_exit: impl FnOnce(&str) + Send + 'static,
     ) -> Result<Arc<Self>, String> {
         let Launch {
@@ -276,7 +420,7 @@ impl Terminal {
             return Err(format!("{} isn’t there anymore.", folder.display()));
         }
         let pair = native_pty_system()
-            .openpty(size(cols, rows))
+            .openpty(pty_size(Grid { cols, rows }))
             .map_err(|error| error.to_string())?;
         // Its own shell, as a login shell.
         let mut command = CommandBuilder::new_default_prog();
@@ -302,7 +446,15 @@ impl Terminal {
             .take_writer()
             .map_err(|error| error.to_string())?;
         let stream = Arc::new(Stream::default());
-        stream.attach(viewer);
+        let now_shown = Grid { cols, rows };
+        let page = viewer.is_some().then_some(now_shown);
+        if let Some(viewer) = viewer {
+            stream.attach(viewer);
+        }
+        let _ = stream.tell.set({
+            let id = id.clone();
+            Box::new(move || on_news(&id))
+        });
         let terminal = Arc::new(Self {
             pid: child.process_id().unwrap_or_default(),
             id,
@@ -312,6 +464,10 @@ impl Terminal {
             master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(writer),
             stream: stream.clone(),
+            size: Mutex::new(Size {
+                page,
+                now: now_shown,
+            }),
         });
         follow(stream, reader, child, {
             let id = terminal.id.clone();
@@ -358,13 +514,88 @@ impl Terminal {
             .map_err(|error| error.to_string())
     }
 
-    pub fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
-        match self.master.lock().unwrap().as_ref() {
+    /// Sizes the page's view, or takes it out while it's hidden.
+    pub fn resize(&self, page: Option<Grid>) -> Result<(), String> {
+        self.size.lock().unwrap().page = page;
+        self.fit()
+    }
+
+    /// Makes the shell as large as everyone who shows it can draw. Without
+    /// anyone, it stays as it was.
+    fn fit(&self) -> Result<(), String> {
+        let mut size = self.size.lock().unwrap();
+        let mut output = self.stream.lock();
+        let followed = output.followers.iter().filter_map(|one| one.grid);
+        let Some(wanted) = shared(size.page.into_iter().chain(followed)) else {
+            return Ok(());
+        };
+        if wanted == size.now {
+            return Ok(());
+        }
+        size.now = wanted;
+        let has_news = output.has_news();
+        drop(output);
+        let resized = match self.master.lock().unwrap().as_ref() {
             Some(master) => master
-                .resize(size(cols, rows))
+                .resize(pty_size(wanted))
                 .map_err(|error| error.to_string()),
             None => Ok(()),
+        };
+        drop(size);
+        self.stream.tell_if(has_news);
+        resized
+    }
+
+    /// Adds a device that follows it. With a grid, it shows it too.
+    pub fn follow(&self, id: &str, grid: Option<Grid>) -> Result<(), String> {
+        let mut output = self.stream.lock();
+        output.followers.retain(|one| one.id != id);
+        output.followers.push(Follower {
+            id: id.to_owned(),
+            grid,
+        });
+        drop(output);
+        self.fit()
+    }
+
+    pub fn resize_follower(&self, id: &str, grid: Grid) -> Result<(), String> {
+        let mut output = self.stream.lock();
+        if let Some(one) = output.followers.iter_mut().find(|one| one.id == id) {
+            one.grid = Some(grid);
         }
+        drop(output);
+        self.fit()
+    }
+
+    pub fn unfollow(&self, id: &str) -> Result<(), String> {
+        self.stream.lock().followers.retain(|one| one.id != id);
+        self.fit()
+    }
+
+    pub fn tail(&self, after: Option<u64>, most: usize) -> Tail {
+        let grid = self.size.lock().unwrap().now;
+        self.stream.lock().tail(after, most, grid)
+    }
+
+    /// Whether this device is the one whose terminal answers what a program
+    /// asks. With more than one, the program would get as many answers.
+    pub fn answers(&self, id: &str) -> bool {
+        let output = self.stream.lock();
+        output.viewer.is_none()
+            && output
+                .followers
+                .iter()
+                .find(|one| one.grid.is_some())
+                .is_some_and(|one| one.id == id)
+    }
+
+    pub fn detach(&self) {
+        self.stream.detach();
+        self.size.lock().unwrap().page = None;
+    }
+
+    pub fn clear(&self) {
+        self.stream.clear();
     }
 
     /// Ends the shell and everything still running in it.
@@ -505,9 +736,14 @@ mod tests {
             cols: 100,
             rows: 30,
         };
-        let terminal = Terminal::open(launch, viewer, move |id| {
-            let _ = sender.send(id.to_owned());
-        })
+        let terminal = Terminal::open(
+            launch,
+            Some(viewer),
+            |_| {},
+            move |id| {
+                let _ = sender.send(id.to_owned());
+            },
+        )
         .unwrap();
         (terminal, exits)
     }
@@ -527,7 +763,7 @@ mod tests {
         let wanted = format!("at:{} size:30 100 prog:rcode", folder.display());
         wait_for(&output, &wanted);
 
-        terminal.resize(80, 20).unwrap();
+        terminal.resize(Some(Grid { cols: 80, rows: 20 })).unwrap();
         terminal
             .write(b"printf 'now:%s\\n' \"$(stty size)\"\r")
             .unwrap();
@@ -629,6 +865,140 @@ mod tests {
             }
         }
         stream.finish(0);
+    }
+
+    fn grid(cols: u16, rows: u16) -> Grid {
+        Grid { cols, rows }
+    }
+
+    #[test]
+    fn devices_follow_a_shell_without_a_page() {
+        let folder = tempfile::tempdir().unwrap();
+        let (news, told) = mpsc::channel();
+        let (exit, _exits) = mpsc::channel();
+        let launch = Launch {
+            id: "one".into(),
+            scope: "chat".into(),
+            folder: Some(folder.path().to_owned()),
+            command: None,
+            cols: 100,
+            rows: 30,
+        };
+        let terminal = Terminal::open(
+            launch,
+            None,
+            move |id| {
+                let _ = news.send(id.to_owned());
+            },
+            move |_| {
+                let _ = exit.send(());
+            },
+        )
+        .unwrap();
+        terminal.follow("phone", Some(grid(60, 40))).unwrap();
+        let mut seen = String::new();
+        let mut after = None;
+        let mut until = |wanted: &str| {
+            let started = Instant::now();
+            loop {
+                assert!(started.elapsed() < Duration::from_secs(20), "{seen}");
+                let tail = terminal.tail(after, 1024 * 1024);
+                assert_eq!(tail.is_whole, after.is_none());
+                after = Some(tail.sequence);
+                seen.push_str(&tail.data);
+                if let Some(code) = tail.exit_code {
+                    seen.push_str(&format!("exit:{code}"));
+                }
+                if seen.contains(wanted) {
+                    return;
+                }
+                let _ = told.recv_timeout(Duration::from_millis(500));
+            }
+        };
+        terminal
+            .write("printf 'size:%s ñ\\n' \"$(stty size)\"\r".as_bytes())
+            .unwrap();
+        until("size:40 60 ñ");
+        // The one with less room decides, and its room comes back after it.
+        terminal.resize(Some(grid(50, 50))).unwrap();
+        assert_eq!(terminal.tail(None, 10).cols, 50);
+        terminal.resize(None).unwrap();
+        terminal.follow("tablet", Some(grid(90, 20))).unwrap();
+        terminal.follow("watch", None).unwrap();
+        let tail = terminal.tail(None, 10);
+        assert_eq!((tail.cols, tail.rows), (60, 20));
+        assert!(terminal.answers("phone") && !terminal.answers("tablet"));
+        terminal.unfollow("phone").unwrap();
+        assert!(terminal.answers("tablet") && !terminal.answers("watch"));
+        assert_eq!(terminal.tail(None, 10).cols, 90);
+        terminal.write(b"exit 5\r").unwrap();
+        until("exit:5");
+    }
+
+    #[test]
+    fn a_tail_goes_on_or_starts_over() {
+        let mut output = Output::default();
+        let read = |output: &mut Output, after| output.tail(after, 12, grid(80, 24));
+        output.keep("one\nñ".as_bytes());
+        let all = read(&mut output, None);
+        assert_eq!((all.data.as_str(), all.sequence), ("one\nñ", 6));
+        // Half a letter waits for the rest.
+        output.keep(&"é".as_bytes()[..1]);
+        let none = read(&mut output, Some(6));
+        assert_eq!((none.data.as_str(), none.sequence), ("", 6));
+        output.keep(&"é".as_bytes()[1..]);
+        assert_eq!(read(&mut output, Some(6)).data, "é");
+        // Too far behind, it gets the latest whole lines.
+        output.keep(b"\ntwo\nthree\nfour\n");
+        let late = read(&mut output, Some(6));
+        assert!(late.is_whole);
+        assert_eq!(late.data, "three\nfour\n");
+        assert!(read(&mut output, Some(9999)).is_whole);
+    }
+
+    #[test]
+    fn devices_never_hold_the_shell_and_are_told_once() {
+        let stream = Stream::default();
+        let (news, told) = mpsc::channel();
+        let _ = stream.tell.set(Box::new(move || {
+            let _ = news.send(());
+        }));
+        stream.push(b"before");
+        stream.lock().followers.push(Follower {
+            id: "phone".into(),
+            grid: None,
+        });
+        // Far more than a page may leave unread.
+        for _ in 0..40 {
+            stream.push(&[b'x'; 64 * 1024]);
+        }
+        assert_eq!(told.try_iter().count(), 1);
+        stream.lock().tail(None, 10, grid(80, 24));
+        stream.push(b"more");
+        assert_eq!(told.try_iter().count(), 1);
+
+        stream.lock().tail(None, 10, grid(80, 24));
+        stream.clear();
+        assert_eq!(told.try_iter().count(), 1);
+        let after = stream.lock().tail(None, 10, grid(80, 24));
+        assert_eq!((after.data.as_str(), after.clears), ("", 1));
+    }
+
+    #[test]
+    fn a_page_that_is_gone_no_longer_holds_the_shell() {
+        let stream = Arc::new(Stream::default());
+        let (viewer, _output) = viewer();
+        stream.attach(viewer);
+        let pushing = stream.clone();
+        let flood = thread::spawn(move || {
+            for _ in 0..40 {
+                pushing.push(&[b'x'; 64 * 1024]);
+            }
+        });
+        thread::sleep(Duration::from_millis(100));
+        assert!(!flood.is_finished());
+        stream.detach();
+        flood.join().unwrap();
     }
 
     #[test]

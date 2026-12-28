@@ -72,7 +72,11 @@ fn locate(repository: &Repository, is_link: bool) -> Result<(String, Option<Stri
 }
 
 fn read(path: &str, params: &[&str]) -> Result<Value, String> {
-    let mut args = vec!["api".to_owned(), path.to_owned()];
+    let mut args = vec![
+        "api".to_owned(),
+        path.to_owned(),
+        format!("--context={}", crate::cli::bitbucket::context()?),
+    ];
     for param in params {
         args.extend(["--param".to_owned(), (*param).to_owned()]);
     }

@@ -4,9 +4,9 @@
 use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
-    carry, computers, context_maps, descriptions, github_activity, history, projects,
-    pull_request_view, pull_requests, remote, shared_storage, storage, terminals, usage, watches,
-    workspace_changes, workspace_files, workspaces, worktrees,
+    carry, checkouts, computers, context_maps, descriptions, git_actions, github_activity, history,
+    mcp, projects, pull_request_view, pull_requests, remote, shared_storage, storage, terminals,
+    usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -152,7 +152,7 @@ commands! {
     async plain agents::test_agent_connection(id);
     sync plain agents::tools::offer_agent_tools(app, state, instructions, tools);
     sync plain agents::tools::answer_agent_tool(state, id, text, is_error);
-    async result agents::sessions::open_session(app, state, agent_tools, chat_id, provider, folder, other_folders, settings, resume, follow_changes, suggest, tools, session, events);
+    async result agents::sessions::open_session(app, state, agent_tools, chat_id, provider, folder, other_folders, settings, resume, follow_changes, suggest, tools, servers, session, events);
     async result agents::sessions::send_turn(app, state, chat_id, turn_id, text, attachments, settings, suggest, mentions, goal, command);
     sync result agents::sessions::interrupt_turn(state, chat_id);
     sync result agents::sessions::answer_request(state, chat_id, request_id, answer);
@@ -166,6 +166,18 @@ commands! {
     async result agents::sessions::undo_changes(app, chat_id, folder, other_folders, diffs);
     async result agents::sessions::find_file(app, chat_id, folder, other_folders, path);
     async result agents::sessions::page_file(app, chat_id, folder, other_folders, path, is_image);
+    async result mcp::mcp_servers(app);
+    async result mcp::save_mcp_server(app, name, server, is_new);
+    async result mcp::enable_mcp_server(app, name, is_enabled);
+    async result mcp::remove_mcp_server(app, name);
+    async result mcp::check_mcp_server(app, name);
+    async result mcp::mcp_server_icon(app, name);
+    async result mcp::mcp_site_icon(address);
+    async result mcp::sign_in_mcp_server(app, name);
+    sync plain mcp::cancel_mcp_sign_in(state, name);
+    async result mcp::sign_out_mcp_server(app, name);
+    async result mcp::found_mcp_servers(folders);
+    async result mcp::leave_out_agent_server(app, name, is_off);
     sync result context_maps::context_index(app, state);
     async result context_maps::context_graph(app, id);
     async result context_maps::context_note(app, id, node_id);
@@ -188,11 +200,16 @@ commands! {
     async result history::load_schedules(app, state);
     async result history::save_schedule(app, state, id, data);
     async result history::delete_schedule(app, state, id);
+    async result history::load_workflows(app, state);
+    async result history::save_workflow(app, state, id, data);
+    async result history::delete_workflow(app, state, id);
+    async result history::save_workflow_run(app, state, id, workflow_id, key, data);
+    async result history::delete_workflow_run(app, state, id);
     async result descriptions::project_description(folders, path);
     async result descriptions::save_project_description(folders, path, text, expected);
     async result projects::project_icons(folder);
     async result pull_requests::pull_requests(folder, wanted);
-    async result pull_request_view::pull_request_inbox(app);
+    async result pull_request_view::pull_request_inbox(app, host, hostname);
     async result pull_request_view::pull_request_preview(app, url);
     async result pull_request_view::pull_request_detail(app, url);
     async result pull_request_view::pull_request_diff(url);
@@ -209,6 +226,13 @@ commands! {
     async result workspaces::workspace_branches(folder);
     async result workspaces::workspace_branch_at(folder, at);
     async result workspaces::switch_branch(folder, name, create);
+    async result git_actions::git_status(folder);
+    async result git_actions::git_commit(folder, message, paths, expected_branch);
+    async result git_actions::git_push(folder, expected_branch);
+    async result git_actions::create_pull_request(folder, title, body, base, draft, expected_branch, upstream);
+    async result git_actions::pull_request_upstream(folder);
+    async result git_actions::create_branch_here(folder, name);
+    async result git_actions::branch_commits(folder, base);
     async result worktrees::list_worktrees(folder);
     async result worktrees::worktree_status(folder);
     async result worktrees::worktree_branches(folder);
@@ -218,8 +242,32 @@ commands! {
     async result worktrees::clean_worktree(app, folder, worktree, branches, locations, force);
     async result worktrees::remove_worktree(folder, path, force, delete_branch);
     async result worktrees::restore_worktree(folder, worktree, branch);
+    async result checkouts::status::checkout_status(folder);
+    async result checkouts::status::checkout_refs(folder);
+    async result checkouts::status::checkout_fetch(folder);
+    async result checkouts::actions::checkout_init(folder);
+    async result checkouts::actions::checkout_pull(folder);
+    async result checkouts::actions::checkout_switch(folder, name);
+    async result checkouts::actions::checkout_create_branch(folder, name);
+    async result checkouts::actions::checkout_feature_branch(folder, name, expected_branch);
+    async result checkouts::actions::checkout_commit_context(folder, paths);
+    async result checkouts::actions::checkout_commit(folder, message, paths, expected_branch);
+    async result checkouts::actions::checkout_push(folder, expected_branch, action_id);
+    sync plain checkouts::actions::checkout_cancel_push(action_id);
+    async result checkouts::actions::checkout_pull_request_context(folder);
+    async result checkouts::actions::checkout_open_pull_request(folder, title, body, base, head);
+    async result checkouts::review::review_diffs(folder, request);
+    async result checkouts::review::review_commits(folder, base);
+    async result checkouts::review::review_file(folder, request);
     async result terminals::open_terminal(app, id, scope, folder, command, cols, rows, on_event);
-    async result terminals::write_terminal(state, id, data);
+    async result terminals::start_terminal(app, id, scope, folder, cols, rows);
+    async result terminals::follow_terminal(app, id, viewer, cols, rows);
+    async result terminals::tail_terminal(app, viewer, after, most);
+    async result terminals::resize_followed(app, viewer, cols, rows);
+    async result terminals::unfollow_terminal(app, viewer);
+    async result terminals::clear_terminal(app, id);
+    async result terminals::hide_terminal(app, id);
+    async result terminals::write_terminal(state, id, data, is_binary, answers_for);
     sync plain terminals::read_terminal(state, id, bytes);
     sync result terminals::resize_terminal(state, id, cols, rows);
     async result terminals::close_terminal(state, id);

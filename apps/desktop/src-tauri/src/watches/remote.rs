@@ -63,7 +63,8 @@ pub fn locate(host: Option<Host>, pr: Option<&str>, folder: Option<&Path>) -> Re
     }
 }
 
-fn guess(hostname: &str, path: &str) -> Host {
+/// The host a repository's hostname and path most likely belong to.
+pub(crate) fn guess(hostname: &str, path: &str) -> Host {
     let hostname = hostname.to_lowercase();
     if path.contains("/-/merge_requests/") || hostname.contains("gitlab") {
         Host::Gitlab
@@ -124,7 +125,7 @@ pub fn parse_remote(url: &str) -> Option<(String, String)> {
 }
 
 /// The folder's `origin` remote, or its first one.
-fn read_remote(folder: &Path) -> Option<String> {
+pub fn read_remote(folder: &Path) -> Option<String> {
     let url = git(folder, &["remote", "get-url", "origin"]).or_else(|| {
         let names = git(folder, &["remote"])?;
         let first = names.lines().next()?.trim().to_owned();

@@ -133,6 +133,15 @@ fn run(env: &Environment, path: &Path, args: &[&str]) -> Option<Capture> {
     .filter(|output| output.status.is_some())
 }
 
+/// The instances (`gitlab.com`, …) and logins the host's CLI is signed in to
+/// right now, leaving out sign-ins that failed.
+pub(crate) fn signed_in(id: HostId) -> Vec<(String, Option<String>)> {
+    status::signed_in(id, &environment::get(false))
+        .into_iter()
+        .map(|account| (account.hostname, account.login))
+        .collect()
+}
+
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn account_status(id: HostId, refresh_env: bool) -> Result<HostStatus, String> {
     blocking(move || Ok(status::read(id, &environment::get(refresh_env)))).await

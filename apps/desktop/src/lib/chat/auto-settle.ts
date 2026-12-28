@@ -13,11 +13,12 @@ import {
   type SettleSettings,
 } from "@/lib/chat/settling"
 import { useChatStore } from "@/lib/chat/store"
+import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
 import { queryClient } from "@/lib/query-client"
 import type { ListedChat } from "@/models/chat"
 
 const EVERY_MS = 60_000
-/** Long enough for everything GitHub answers at once to be in. */
+/** Long enough for everything the hosts answer at once to be in. */
 const SOON_MS = 300
 /** Someone coming back may have just merged one in the browser. */
 const JUST_NOW_MS = 10_000
@@ -28,11 +29,11 @@ const JUST_NOW_MS = 10_000
  * follow T3 Code's. Returns how to stop.
  */
 export function startAutoSettle(
-  account: string | undefined,
+  accounts: readonly PullRequestAccount[],
   settings: SettleSettings
 ): () => void {
   const run = (freshFor?: number) =>
-    void settleDone(settings, account, freshFor)
+    void settleDone(settings, accounts, freshFor)
   run()
   const timer = setInterval(run, EVERY_MS)
   let soon: ReturnType<typeof setTimeout> | undefined
@@ -65,28 +66,28 @@ function canEndChat(event: QueryCacheNotifyEvent): boolean {
 
 async function settleDone(
   settings: SettleSettings,
-  account: string | undefined,
+  accounts: readonly PullRequestAccount[],
   freshFor?: number
 ): Promise<void> {
   const now = Date.now()
   const chats = findSettleable()
   const quiet = chats.filter((chat) => isQuiet(chat, settings, now))
   if (quiet.length) putAwayChats(quiet.map(({ id }) => id))
-  if (!settings.onMerge || !account) return
+  if (!settings.onMerge || !accounts.length) return
 
   await Promise.all(
     chats.map(async (chat) => {
       if (quiet.includes(chat)) return
       // Without an answer for all of them, one could still be open.
-      const found = await findPullRequests(chat, account, freshFor).catch(
+      const found = await findPullRequests(chat, accounts, freshFor).catch(
         () => []
       )
       if (!isMerged(chat, found, settings)) return
-      // It can be written in or pinned while GitHub answers, and its branch can
+      // It can be written in or pinned while its host answers, and its branch can
       // have a new pull request since it was last read.
       const asked = findSettleable().find(({ id }) => id === chat.id)
       if (!asked) return
-      const latest = await findPullRequests(asked, account, JUST_NOW_MS).catch(
+      const latest = await findPullRequests(asked, accounts, JUST_NOW_MS).catch(
         () => []
       )
       const current = findSettleable().find(({ id }) => id === chat.id)

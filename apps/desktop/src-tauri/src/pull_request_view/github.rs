@@ -1,27 +1,31 @@
-//! The Pull requests page: the account's pull requests, one pull request's
-//! conversation, checks and files, and its diff. Every call goes through
-//! GitHub's own CLI (FR-PR-2), which keeps its credentials to itself. Only
-//! `pull_request_edit` writes, and only what the person just asked for.
+//! GitHub, through its own CLI. GraphQL for reads, REST for writes.
+use super::{
+    Change, ChangedFile, Check, Commit, Event, Host, Label, Merging, Method, Person,
+    PullRequestChoices, PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer,
+    SENSITIVE_TEXT, StackedOn, Supports, Thread, ThreadComment, Verdict, encode, is_commit,
+    is_same_text, optional, run_blocking, text,
+};
 use crate::app::AppHandle;
 use crate::cli::{environment, process};
-use regex::Regex;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    sync::{LazyLock, atomic::AtomicBool},
-    time::Duration,
-};
+use std::{collections::HashSet, sync::atomic::AtomicBool};
 
-static SENSITIVE_PR_TEXT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"(?i)-----BEGIN |\bbearer\s+|\b(?:password|passwd|secret|token|credential|api[ _-]?key|",
-        r"authorization|private[ _-]?key)\s*[:=]|\.env\b|\beyJ[\w-]+\.|",
-        r"\b(?:gh[pousr]_|github_pat_|sk-|AKIA|ASIA|xox[baprs]-)\w+|",
-        r"[a-z0-9+/=_-]{28,}|://[^\s/]+@",
-    ))
-    .expect("valid context secret pattern")
-});
+use super::{LISTED, LISTED_CLOSED, TIMEOUT};
+
+const HOST: Host = Host::Github;
+
+/// What GitHub can do, all of it.
+const SUPPORTS: Supports = Supports {
+    labels: true,
+    assignees: true,
+    reviewers: true,
+    drafts: true,
+    reopen: true,
+    approve: true,
+    request_changes: true,
+    comment: true,
+    cubic: true,
+};
 
 fn context_pr(
     url: &str,
@@ -31,7 +35,7 @@ fn context_pr(
     state: &str,
 ) -> (String, String, String) {
     let keep = |text: &str, limit| {
-        if SENSITIVE_PR_TEXT.is_match(text) {
+        if SENSITIVE_TEXT.is_match(text) {
             String::new()
         } else {
             text.chars().take(limit).collect::<String>()
@@ -62,108 +66,11 @@ impl PullRequestSummary {
     }
 }
 
-const TIMEOUT: Duration = Duration::from_secs(30);
-/// How many pull requests each list of the page holds.
-const LISTED: usize = 30;
-const LISTED_CLOSED: usize = 50;
-/// A diff past this is cut, so a vendored folder can't freeze the page.
-const MAX_DIFF_BYTES: usize = 12 * 1024 * 1024;
-
 const SUMMARY_FIELDS: &str = "... on PullRequest { number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles baseRefName headRefName headRefOid isCrossRepository reviewDecision mergeable \
      author { login avatarUrl } repository { nameWithOwner } \
      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }";
 
 const PERSON: &str = "author { __typename login avatarUrl }";
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Person {
-    login: String,
-    avatar_url: Option<String>,
-    is_bot: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PullRequestSummary {
-    number: i64,
-    title: String,
-    url: String,
-    state: &'static str,
-    repository: String,
-    author: Option<Person>,
-    /// Kept with the list so opening one shows it at once.
-    body: String,
-    created_at: String,
-    updated_at: String,
-    merged_at: Option<String>,
-    closed_at: Option<String>,
-    additions: i64,
-    deletions: i64,
-    changed_files: i64,
-    base_ref: String,
-    head_ref: String,
-    head_sha: String,
-    /// Whether its branch is in a fork, whose names say nothing about stacks.
-    is_fork: bool,
-    review_decision: Option<String>,
-    /// `mergeable`, `conflicting`, or `unknown` while GitHub works it out.
-    mergeable: Option<String>,
-    /// `passing`, `failing` or `pending`, when the last commit has checks.
-    checks: Option<&'static str>,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PullRequestInbox {
-    login: String,
-    /// Those that wait for this account's review.
-    review: Vec<PullRequestSummary>,
-    mine: Vec<PullRequestSummary>,
-    assigned: Vec<PullRequestSummary>,
-    /// Those it reviewed, commented on or was mentioned in, and those of the
-    /// repositories it watches.
-    watching: Vec<PullRequestSummary>,
-    /// Merged and closed ones it opened, was assigned or took part in.
-    closed: Vec<PullRequestSummary>,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Check {
-    name: String,
-    workflow: Option<String>,
-    status: &'static str,
-    url: Option<String>,
-    started_at: Option<String>,
-    completed_at: Option<String>,
-    /// Whether the base branch's rules ask for it before a merge.
-    is_required: bool,
-}
-
-/// What it takes to merge it, as GitHub sees it for this account.
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Merging {
-    /// GitHub's `mergeStateStatus`, lowercased: `clean`, `blocked`, `dirty`…
-    status: String,
-    /// The ways the repository and the branch's rules allow.
-    methods: Vec<Method>,
-    default_method: Option<Method>,
-    required_approvals: i64,
-    /// Whether this account can merge into the repository at all.
-    can_merge: bool,
-    /// Whether it may merge past the branch's rules.
-    can_bypass: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Method {
-    Merge,
-    Squash,
-    Rebase,
-}
 
 impl Method {
     /// The name GitHub's REST API has for it.
@@ -186,147 +93,11 @@ impl Method {
     }
 }
 
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Commit {
-    sha: String,
-    headline: String,
-    at: String,
-    author: Person,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Reviewer {
-    person: Person,
-    /// `approved`, `changes_requested`, `commented`, `dismissed` or `requested`.
-    state: String,
-    /// Who is in it, when it's a team. The first 30.
-    members: Vec<Person>,
-    /// How many people the team has past those.
-    more_members: usize,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Event {
-    id: String,
-    /// `comment` or `review`.
-    kind: &'static str,
-    person: Option<Person>,
-    /// A review's state, lowercased.
-    state: Option<String>,
-    body: String,
-    at: String,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadComment {
-    id: String,
-    person: Option<Person>,
-    body: String,
-    at: String,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Thread {
-    id: String,
-    path: String,
-    line: Option<i64>,
-    /// `additions` for the new file's side, `deletions` for the old one's.
-    side: &'static str,
-    resolved: bool,
-    outdated: bool,
-    comment_count: usize,
-    comments: Vec<ThreadComment>,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Label {
-    name: String,
-    /// GitHub's hex color, without the `#`.
-    color: String,
-}
-
-/// The pull request whose branch this one is based on, when it's stacked.
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StackedOn {
-    number: i64,
-    title: String,
-    url: String,
-    state: &'static str,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChangedFile {
-    path: String,
-    additions: i64,
-    deletions: i64,
-    /// GitHub's change type, lowercased: `added`, `modified`, `deleted`…
-    change: String,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PullRequestDetail {
-    number: i64,
-    title: String,
-    url: String,
-    state: &'static str,
-    body: String,
-    repository: String,
-    author: Option<Person>,
-    created_at: String,
-    updated_at: String,
-    merged_at: Option<String>,
-    closed_at: Option<String>,
-    additions: i64,
-    deletions: i64,
-    changed_files: i64,
-    base_ref: String,
-    head_ref: String,
-    head_sha: String,
-    review_decision: Option<String>,
-    mergeable: Option<String>,
-    merging: Merging,
-    commit_count: i64,
-    commits: Vec<Commit>,
-    checks: Vec<Check>,
-    reviewers: Vec<Reviewer>,
-    timeline: Vec<Event>,
-    threads: Vec<Thread>,
-    files: Vec<ChangedFile>,
-    labels: Vec<Label>,
-    assignees: Vec<Person>,
-    /// The repository's default branch, the bottom of any stack.
-    trunk: Option<String>,
-    stacked_on: Option<StackedOn>,
-    /// Whether this account may change the title and description.
-    can_edit: bool,
-    /// Whether it may close it, or reopen it once it's closed.
-    can_close: bool,
-    can_reopen: bool,
-    /// Whether it may change reviewers, labels and assignees.
-    can_manage: bool,
-    /// Whether this account opened it. GitHub only lets it comment then.
-    is_mine: bool,
-}
-
 /// The pull requests this account has something to do with, each in the first
 /// list it fits and the latest first. Each list is a request of its own, all
 /// at once: together in one, GitHub takes twice as long.
-#[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_inbox(app: AppHandle) -> Result<PullRequestInbox, String> {
-    read_inbox(Some(app)).await
-}
-
-async fn read_inbox(app: Option<AppHandle>) -> Result<PullRequestInbox, String> {
-    run_blocking(move || {
+pub(super) async fn read_inbox(app: Option<AppHandle>) -> Result<PullRequestInbox, String> {
+    run_blocking(HOST, move || {
         let answers = read_together(&inbox_queries(), &[])?;
         let inbox = parse_inbox(&merge_inbox(answers))?;
         if let Some(app) = app {
@@ -380,16 +151,11 @@ fn merge_inbox(answers: Vec<Value>) -> Value {
 
 /// What the list knows about one pull request, for one opened from elsewhere:
 /// enough to show it while the rest is read, in half the time.
-#[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_preview(
-    app: AppHandle,
+pub(super) async fn read_preview(
+    app: Option<AppHandle>,
     url: String,
 ) -> Result<PullRequestSummary, String> {
-    read_preview(Some(app), url).await
-}
-
-async fn read_preview(app: Option<AppHandle>, url: String) -> Result<PullRequestSummary, String> {
-    run_blocking(move || {
+    run_blocking(HOST, move || {
         let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
         let answer = read_answer(&gh_query(
             &pull_request_query(SUMMARY_FIELDS),
@@ -407,13 +173,11 @@ async fn read_preview(app: Option<AppHandle>, url: String) -> Result<PullRequest
 
 /// One pull request, with its conversation, checks, commits and files. The
 /// slow parts are requests of their own, at the same time as the rest.
-#[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_detail(app: AppHandle, url: String) -> Result<PullRequestDetail, String> {
-    read_detail(Some(app), url).await
-}
-
-async fn read_detail(app: Option<AppHandle>, url: String) -> Result<PullRequestDetail, String> {
-    run_blocking(move || {
+pub(super) async fn read_detail(
+    app: Option<AppHandle>,
+    url: String,
+) -> Result<PullRequestDetail, String> {
+    run_blocking(HOST, move || {
         let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
         let variables = link.variables();
         let read = |fields: &str| -> Result<Value, String> {
@@ -468,37 +232,15 @@ fn can_bypass(link: &Link, pr: &Value) -> bool {
 }
 
 /// The pull request's whole diff, as one unified patch.
-#[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_diff(url: String) -> Result<String, String> {
-    run_blocking(move || {
-        let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
-        let path = format!("repos/{}/{}/pulls/{}", link.owner, link.name, link.number);
-        let mut diff = gh(&["api", &path, "-H", "Accept: application/vnd.github.v3.diff"])?;
-        if diff.len() > MAX_DIFF_BYTES {
-            // Cut at the last file that fits whole.
-            let boundary = diff.floor_char_boundary(MAX_DIFF_BYTES);
-            let end = diff[..boundary]
-                .rfind("\ndiff --git ")
-                .ok_or("The first file exceeds the diff size limit.")?;
-            diff.truncate(end + 1);
-        }
-        Ok(diff)
-    })
-    .await
+pub(super) fn diff(link: &Link) -> Result<String, String> {
+    let path = format!("repos/{}/{}/pulls/{}", link.owner, link.name, link.number);
+    let diff = gh(&["api", &path, "-H", "Accept: application/vnd.github.v3.diff"])?;
+    super::cut_diff(diff)
 }
 
 /// Who can review or be assigned, and the labels the repository has.
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PullRequestChoices {
-    people: Vec<Person>,
-    labels: Vec<Label>,
-}
-
-#[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, String> {
-    run_blocking(move || {
-        let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
+pub(super) fn choices(link: &Link) -> Result<PullRequestChoices, String> {
+    {
         let answer = read_answer(&gh(&[
             "api",
             "graphql",
@@ -519,93 +261,32 @@ pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, Str
                 .collect(),
             labels: labels(&repository["labels"]),
         })
-    })
-    .await
+    }
 }
 
-/// The only things rcode changes on GitHub. Each is one click of the person.
-#[derive(Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum Change {
-    /// `expected` is the description the person started from.
-    Body {
-        body: String,
-        expected: String,
-    },
-    Label {
-        name: String,
-        add: bool,
-    },
-    Assignee {
-        login: String,
-        add: bool,
-    },
-    /// Adding one who already reviewed asks for another review.
-    Reviewer {
-        login: String,
-        add: bool,
-    },
-    /// cubic isn't a reviewer GitHub can ask, but it answers a mention.
-    AskCubic,
-    /// `commit` is the one the person was looking at, so an approval never
-    /// covers what was pushed since.
-    Review {
-        verdict: Verdict,
-        body: String,
-        commit: String,
-    },
-    /// Turns it into a draft, or says it's ready for review.
-    Draft {
-        on: bool,
-    },
-    /// Closes it without merging, or opens it again.
-    Close {
-        on: bool,
-    },
-    /// Merges `commit`, the head the person was looking at. GitHub lets an
-    /// admin past the rules without a word, so that takes `bypass`.
-    Merge {
-        method: Method,
-        commit: String,
-        bypass: bool,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Verdict {
-    Approve,
-    Comment,
-    RequestChanges,
-}
-
-#[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_edit(url: String, change: Change) -> Result<(), String> {
-    run_blocking(move || {
-        let link = Link::parse(&url).ok_or("That isn't a GitHub pull request link.")?;
-        if let Change::Body { expected, .. } = &change {
-            let path = format!("repos/{}/{}/pulls/{}", link.owner, link.name, link.number);
-            let current: Value = serde_json::from_str(&gh(&["api", &path])?)
-                .map_err(|_| "GitHub couldn't be read.")?;
-            if !is_same_text(&text(&current["body"]), expected) {
-                return Err(
-                    "The description changed on GitHub while you were writing, so it wasn't saved."
-                        .into(),
-                );
-            }
+/// Makes one change the person asked for.
+pub(super) fn edit(link: &Link, change: &Change) -> Result<(), String> {
+    if let Change::Body { expected, .. } = change {
+        let path = format!("repos/{}/{}/pulls/{}", link.owner, link.name, link.number);
+        let current: Value =
+            serde_json::from_str(&gh(&["api", &path])?).map_err(|_| "GitHub couldn't be read.")?;
+        if !is_same_text(&text(&current["body"]), expected) {
+            return Err(
+                "The description changed on GitHub while you were writing, so it wasn't saved."
+                    .into(),
+            );
         }
-        if let Change::Merge { bypass, .. } = &change {
-            check_mergeable(&merge_status(&link)?, *bypass)?;
-        }
-        let args = change_args(&link, &change)?;
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let result = run_gh(&args)?;
-        if result.success() {
-            return Ok(());
-        }
-        Err(write_failure(result.status.is_none(), &result.combined()))
-    })
-    .await
+    }
+    if let Change::Merge { bypass, .. } = change {
+        check_mergeable(&merge_status(link)?, *bypass)?;
+    }
+    let args = change_args(link, change)?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let result = run_gh(&args)?;
+    if result.success() {
+        return Ok(());
+    }
+    Err(write_failure(result.status.is_none(), &result.combined()))
 }
 
 /// How GitHub sees the merge right now, since the page can be minutes old.
@@ -638,11 +319,6 @@ fn check_mergeable(status: &str, bypass: bool) -> Result<(), String> {
         "BEHIND" => Err("The branch is behind its base, so it wasn't merged.".into()),
         _ => Err("GitHub is still checking if it can merge. Try again in a moment.".into()),
     }
-}
-
-/// GitHub turns line ends into `\r\n` when a text is written on its site.
-fn is_same_text(a: &str, b: &str) -> bool {
-    a.replace("\r\n", "\n").trim_end() == b.replace("\r\n", "\n").trim_end()
 }
 
 fn change_args(link: &Link, change: &Change) -> Result<Vec<String>, String> {
@@ -748,10 +424,6 @@ fn change_args(link: &Link, change: &Change) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
-fn is_commit(sha: &str) -> bool {
-    !sha.is_empty() && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
 fn review_args(
     repo: &str,
     number: u32,
@@ -787,18 +459,6 @@ fn review_args(
     Ok(args)
 }
 
-/// Percent-encodes one part of a path.
-fn encode(part: &str) -> String {
-    part.bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'~' => {
-                (byte as char).to_string()
-            }
-            _ => format!("%{byte:02X}"),
-        })
-        .collect()
-}
-
 /// Why a change wasn't made, in GitHub's words when it gives them.
 fn write_failure(timed_out: bool, output: &str) -> String {
     if timed_out {
@@ -825,14 +485,6 @@ fn write_failure(timed_out: bool, output: &str) -> String {
         }
         _ => "Couldn't change it on GitHub. Try again in a moment.".into(),
     }
-}
-
-async fn run_blocking<T: Send + 'static>(
-    read: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    crate::app::async_runtime::spawn_blocking(read)
-        .await
-        .map_err(|_| "GitHub didn't answer.".to_owned())?
 }
 
 fn gh(args: &[&str]) -> Result<String, String> {
@@ -880,11 +532,12 @@ fn run_gh(args: &[&str]) -> Result<process::Capture, String> {
     if let Some(home) = std::env::var_os("HOME") {
         command.current_dir(home);
     }
-    process::run(
+    process::run_with_stdout_limit(
         command,
         TIMEOUT,
         &AtomicBool::new(false),
         None,
+        super::MAX_ANSWER_BYTES,
         |_, _, _| false,
     )
     .ok_or_else(|| "GitHub's CLI couldn't start.".into())
@@ -916,14 +569,22 @@ fn failure(timed_out: bool, output: &str) -> String {
 }
 
 /// `https://github.com/owner/name/pull/17`, and nothing else.
-#[derive(Debug, PartialEq)]
-struct Link {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Link {
     owner: String,
     name: String,
     number: u32,
 }
 
 impl Link {
+    #[cfg(test)]
+    pub(crate) fn url(&self) -> String {
+        format!(
+            "https://github.com/{}/{}/pull/{}",
+            self.owner, self.name, self.number
+        )
+    }
+
     /// Itself, as the variables of a query.
     fn variables(&self) -> Vec<(&'static str, String)> {
         vec![
@@ -933,7 +594,7 @@ impl Link {
         ]
     }
 
-    fn parse(url: &str) -> Option<Self> {
+    pub(crate) fn parse(url: &str) -> Option<Self> {
         let rest = url.strip_prefix("https://github.com/")?;
         let rest = rest.split(['?', '#']).next()?;
         let parts: Vec<&str> = rest.split('/').collect();
@@ -1008,17 +669,6 @@ fn read_answer(json: &str) -> Result<Value, String> {
     Ok(answer)
 }
 
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_owned()
-}
-
-fn optional(value: &Value) -> Option<String> {
-    value
-        .as_str()
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
-}
-
 fn nodes(value: &Value) -> &[Value] {
     value["nodes"].as_array().map(Vec::as_slice).unwrap_or(&[])
 }
@@ -1026,6 +676,7 @@ fn nodes(value: &Value) -> &[Value] {
 fn person(value: &Value) -> Option<Person> {
     Some(Person {
         login: value["login"].as_str()?.to_owned(),
+        id: None,
         avatar_url: optional(&value["avatarUrl"]),
         is_bot: value["__typename"] == "Bot",
     })
@@ -1082,6 +733,7 @@ fn parse_inbox(answer: &Value) -> Result<PullRequestInbox, String> {
     watching.truncate(LISTED);
     let closed = list(nodes(&data["closed"]).iter().collect());
     Ok(PullRequestInbox {
+        notice: None,
         login: data["viewer"]["login"]
             .as_str()
             .ok_or("GitHub couldn't be read.")?
@@ -1096,6 +748,7 @@ fn parse_inbox(answer: &Value) -> Result<PullRequestInbox, String> {
 
 fn summary(node: &Value) -> Option<PullRequestSummary> {
     Some(PullRequestSummary {
+        host: HOST,
         number: node["number"].as_i64()?,
         title: text(&node["title"]),
         url: node["url"].as_str()?.to_owned(),
@@ -1107,9 +760,9 @@ fn summary(node: &Value) -> Option<PullRequestSummary> {
         updated_at: text(&node["updatedAt"]),
         merged_at: optional(&node["mergedAt"]),
         closed_at: optional(&node["closedAt"]),
-        additions: node["additions"].as_i64().unwrap_or(0),
-        deletions: node["deletions"].as_i64().unwrap_or(0),
-        changed_files: node["changedFiles"].as_i64().unwrap_or(0),
+        additions: node["additions"].as_i64(),
+        deletions: node["deletions"].as_i64(),
+        changed_files: node["changedFiles"].as_i64(),
         base_ref: text(&node["baseRefName"]),
         head_ref: text(&node["headRefName"]),
         head_sha: text(&node["headRefOid"]),
@@ -1142,6 +795,7 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
                 at: text(&commit["committedDate"]),
                 author: person(&author["user"]).unwrap_or(Person {
                     login: text(&author["name"]),
+                    id: None,
                     avatar_url: optional(&author["avatarUrl"]),
                     is_bot: false,
                 }),
@@ -1165,6 +819,7 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
         let found = person(requested).or_else(|| {
             Some(Person {
                 login: requested["name"].as_str()?.to_owned(),
+                id: None,
                 avatar_url: None,
                 is_bot: false,
             })
@@ -1259,6 +914,8 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
 
     let trunk = optional(&pr["repository"]["defaultBranchRef"]["name"]);
     Ok(PullRequestDetail {
+        host: HOST,
+        supports: SUPPORTS,
         number: pr["number"].as_i64().ok_or("GitHub couldn't be read.")?,
         title: text(&pr["title"]),
         url: text(&pr["url"]),
@@ -1870,8 +1527,8 @@ mod tests {
                 timed("inbox", read_inbox(None)).await,
                 timed("preview", read_preview(None, url.clone())).await,
                 timed("detail", read_detail(None, url.clone())).await,
-                pull_request_diff(url.clone()).await,
-                pull_request_choices(url).await,
+                super::super::pull_request_diff(url.clone()).await,
+                super::super::pull_request_choices(url).await,
             )
         });
         let (inbox, preview, detail, diff, choices) = runtime;

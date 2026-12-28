@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router"
 import { CircleCheck, CircleX, Clock, Minus, SquarePen } from "lucide-react"
 import type { ReactNode } from "react"
 
+import { HostIcon } from "@/components/host-icon"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { StackPopover } from "@/components/pull-requests/stack-popover"
 import {
@@ -13,6 +14,7 @@ import {
 import { WorkingRing } from "@/components/working-ring"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { usePreloadOnPoint } from "@/hooks/pull-requests/use-preload"
+import { formatNumber, hostName } from "@/lib/pull-requests/hosts"
 import type { StackPlace } from "@/lib/pull-requests/inbox"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 import { isUnseen, useSeenPullRequests } from "@/lib/pull-requests/seen"
@@ -28,10 +30,12 @@ interface Props {
   /** Whether its section has a column for the stacks. */
   hasStacks: boolean
   now: Date
+  /** Whether to say which host it's on, when more than one is connected. */
+  showsHost: boolean
 }
 
 /** One pull request. The whole row is the link that opens it in a tab. */
-export function InboxRow({ pr, stack, hasStacks, now }: Props) {
+export function InboxRow({ pr, stack, hasStacks, now, showsHost }: Props) {
   const { linkClick, keep, openInBackground } = useTabActions()
   const preload = usePreloadOnPoint(pr)
   const isNew = useSeenPullRequests((seen) => isUnseen(seen, pr))
@@ -83,11 +87,21 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
           </span>
           {/* The number always shows, however long the rest is. */}
           <span className="flex items-center gap-1 text-sm text-muted-foreground">
+            {showsHost ? (
+              <span
+                aria-label={hostName(pr.host)}
+                className="flex shrink-0"
+                role="img"
+                title={hostName(pr.host)}
+              >
+                <HostIcon className="size-3.5" host={pr.host} />
+              </span>
+            ) : null}
             <span className="truncate">
               {pr.author ? `${pr.author.login} · ` : ""}
               {pr.repository}
             </span>
-            <span className="shrink-0">#{pr.number}</span>
+            <span className="shrink-0">{formatNumber(pr.host, pr.number)}</span>
             <span className="flex shrink-0 pl-1 empty:hidden">
               <ConflictsBadge mergeable={pr.mergeable} state={pr.state} />
             </span>
@@ -119,9 +133,13 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
         </Centered>
       </TableCell>
       <TableCell className="hidden text-right tabular-nums @[560px]:table-cell">
-        <span className="text-success">+{pr.additions}</span>
-        <span className="text-muted-foreground"> / </span>
-        <span className="text-destructive">−{pr.deletions}</span>
+        {pr.additions !== null && pr.deletions !== null ? (
+          <>
+            <span className="text-success">+{pr.additions}</span>
+            <span className="text-muted-foreground"> / </span>
+            <span className="text-destructive">−{pr.deletions}</span>
+          </>
+        ) : null}
       </TableCell>
       <TableCell
         className={cn(

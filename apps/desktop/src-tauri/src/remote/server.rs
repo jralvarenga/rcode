@@ -35,6 +35,10 @@ pub const PAIRING_CODE: &str = "urn:t3:params:oauth:token-type:environment-boots
 const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
 pub const READ: &str = "orchestration:read";
 pub const OPERATE: &str = "orchestration:operate";
+const READ_FILES: &str = "filesystem:read";
+const CHANGE_GIT: &str = "source-control:write";
+const READ_TERMINALS: &str = "terminal:read";
+const USE_TERMINALS: &str = "terminal:operate";
 /// All that another computer with rcode may do.
 pub const COMPUTER_SCOPE: &str = "rcode:computer";
 /// A chat with its files and the work that isn't pushed.
@@ -131,12 +135,16 @@ async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) ->
         .map(|scope| scope.split_whitespace().collect());
     // An app that names what it needs is refused here, not later one by one.
     let can_operate = asked.as_ref().is_none_or(|asked| asked.contains(&OPERATE));
+    let can_use_terminals = asked
+        .as_ref()
+        .is_none_or(|asked| asked.contains(&USE_TERMINALS));
     let introduction = Introduction {
         label: request.client_label,
         device_type: request.client_device_type,
         os: request.client_os,
         can_operate,
         is_computer: asked.is_some_and(|asked| asked.contains(&COMPUTER_SCOPE)),
+        can_use_terminals,
     };
     match hub.pair(&request.subject_token, introduction) {
         Ok((token, device)) => Json(json!({
@@ -156,14 +164,34 @@ async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) ->
     }
 }
 
+/// What a device may do, in the scopes every version of T3 Code's apps knows.
+/// Older ones can't read an answer with another.
 fn scopes(device: &Device) -> Vec<&'static str> {
-    if device.is_computer {
-        vec![READ, OPERATE, COMPUTER_SCOPE]
-    } else if device.can_operate {
-        vec![READ, OPERATE]
-    } else {
-        vec![READ]
+    let mut scopes = vec![READ];
+    if device.can_operate {
+        scopes.push(OPERATE);
     }
+    if device.is_computer {
+        scopes.push(COMPUTER_SCOPE);
+    }
+    if device.can_use_terminals {
+        scopes.push(USE_TERMINALS);
+    }
+    scopes
+}
+
+/// The same with the finer ones, which apps look at to show diffs, git and
+/// terminals. Once there is a list, an app takes what isn't in it as refused.
+fn permissions(device: &Device) -> Vec<&'static str> {
+    let mut permissions = scopes(device);
+    permissions.push(READ_FILES);
+    if device.can_operate {
+        permissions.push(CHANGE_GIT);
+    }
+    if device.can_use_terminals {
+        permissions.push(READ_TERMINALS);
+    }
+    permissions
 }
 
 /// How apps sign in, which they read along with the settings of the computer.
@@ -189,7 +217,7 @@ async fn session(State(hub): State<Arc<Hub>>, headers: HeaderMap) -> Response {
         "authenticated": true,
         "auth": auth_descriptor(),
         "scopes": scopes(&device),
-        "permissions": scopes(&device),
+        "permissions": permissions(&device),
         "sessionMethod": "bearer-access-token",
         "sessionId": device.id,
         "expiresAt": iso(device.expires_at()),

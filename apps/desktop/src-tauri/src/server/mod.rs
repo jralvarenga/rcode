@@ -191,6 +191,8 @@ async fn tidy(app: AppHandle) {
         if last.is_some() && now != last {
             app.state::<AgentTools>().pause();
             remote::pause(&app.state());
+            // Its terminals would wait for it to draw what they write.
+            terminals::forget_page(&app);
         }
         last = now;
     }

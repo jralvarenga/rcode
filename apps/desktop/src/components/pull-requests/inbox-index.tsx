@@ -66,7 +66,7 @@ interface CountProps {
   className?: string
 }
 
-/** How many a section has, in a pill. `+` when GitHub has more. */
+/** How many a section has, in a pill. `+` when a host has more. */
 export function SectionCount({ count, isPartial, className }: CountProps) {
   return (
     <span

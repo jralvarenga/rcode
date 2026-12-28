@@ -4,6 +4,7 @@ mod app;
 #[cfg(feature = "desktop")]
 mod background;
 mod carry;
+mod checkouts;
 mod cli;
 mod computers;
 mod context_maps;
@@ -12,8 +13,10 @@ mod descriptions;
 mod devices;
 #[cfg(feature = "desktop")]
 mod editors;
+mod git_actions;
 mod github_activity;
 mod history;
+mod mcp;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod menu;
 mod private_file;

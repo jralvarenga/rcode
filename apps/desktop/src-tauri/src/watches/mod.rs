@@ -9,7 +9,7 @@ mod bitbucket;
 mod github;
 mod gitlab;
 mod origin;
-mod remote;
+pub(crate) mod remote;
 
 use crate::agents::sessions::risk::Guard;
 use crate::cli::{environment, process};

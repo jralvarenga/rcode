@@ -46,6 +46,7 @@ pub struct RemoteDevice {
     can_operate: bool,
     /// Whether it's another computer with rcode.
     is_computer: bool,
+    can_use_terminals: bool,
     created_at: i64,
     last_seen_at: i64,
     is_connected: bool,
@@ -193,6 +194,7 @@ fn status(hub: &Hub, state: &Remote) -> RemoteStatus {
                 os: device.os,
                 can_operate: device.can_operate,
                 is_computer: device.is_computer,
+                can_use_terminals: device.can_use_terminals,
                 created_at: device.created_at,
                 last_seen_at: device.last_seen_at,
             })

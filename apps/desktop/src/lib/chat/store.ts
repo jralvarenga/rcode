@@ -37,6 +37,7 @@ import { type Branches, fetchBranches } from "@/lib/chat/workspaces"
 import { awayAgent } from "@/lib/computers/away"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
+import { mcpRevision } from "@/lib/mcp/revision"
 import { findDescription } from "@/lib/projects/description"
 import {
   findProject,
@@ -132,6 +133,8 @@ type Connection = {
   contextMap?: string
   /** Whether it predicts the next message after each reply. */
   suggests: boolean
+  /** The MCP servers it started with. */
+  mcpRevision: number
   opened: Promise<void>
   isOpen?: boolean
   /** The id the agent's CLI gave the conversation. */
@@ -308,6 +311,21 @@ function forgetAgent(chatId: string): void {
   )
 }
 
+/**
+ * Moves a chat to another checkout of its project. Its agent can't change the
+ * folder it runs in, so another one takes over with the next message.
+ */
+export function moveChat(chatId: string, worktree: string | undefined): void {
+  const chat = getChat(chatId)
+  if (!chat || chat.worktree === worktree) return
+  if (isRunning(chat)) {
+    throw new Error("The agent is working. Stop it first.")
+  }
+  endSession(chatId)
+  forgetAgent(chatId)
+  update(chatId, (chat) => ({ ...chat, worktree }))
+}
+
 /** Keeps which conversation to go on with after a restart. */
 function rememberAgent(chatId: string, connection: Connection): void {
   const {
@@ -398,14 +416,15 @@ function connect(
   if (
     isSame &&
     current.otherFolders.join("\n") === others.join("\n") &&
-    current.suggests === suggests
+    current.suggests === suggests &&
+    current.mcpRevision === mcpRevision()
   ) {
     return current
   }
   // One at a time, or the agent that opens last could be the one left behind.
   const before = current ? current.opened.catch(() => undefined) : ready
-  // The same agent goes on when only its project's folders or suggestions
-  // changed.
+  // The same agent goes on when only its project's folders, its MCP servers or
+  // suggestions changed.
   const thread = !current || isSame ? getChat(chatId)?.thread : undefined
   const known = thread?.agent === agent ? thread : undefined
   const connection: Connection = {
@@ -416,6 +435,7 @@ function connect(
     worktree,
     otherFolders: others,
     suggests,
+    mcpRevision: mcpRevision(),
     nativeId: known?.id,
     informed: Boolean(known),
     watchInstructions: known?.watchInstructions,
@@ -436,6 +456,7 @@ function connect(
         suggests,
         // One that was handed a task does it itself.
         hasTools: !isHandedTask(getChat(chatId)),
+        hasServers: true,
         onEvents: receiveFrom(chatId, connection),
       })
     }),
@@ -703,6 +724,9 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
   const chosen = choice ?? last
   if (!chosen) return
   const { model, effort, access } = chosen
+  // What rcode told it in between is part of the same work.
+  const asked = chat.turns.findLast(({ prompt }) => prompt && !prompt.watch)
+  const sender = asked?.prompt?.sentBy
   sendPrompt(chatId, chat.folder, {
     model,
     effort,
@@ -711,6 +735,8 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
     id: crypto.randomUUID(),
     text: RESUME_TEXT,
     attachments: [],
+    // Still the same step, so its workflow reads the answer.
+    sentBy: sender?.kind === "workflow" ? sender : undefined,
   })
 }
 
@@ -1053,7 +1079,7 @@ export const newAgentNote = `${videoNote}
 ${watchNote}`
 
 /** Sends the next held message, unless the last one went wrong. */
-function sendNext(chatId: string): void {
+export function sendNext(chatId: string): void {
   const chat = getChat(chatId)
   if (!chat || isRunning(chat) || chat.turns.at(-1)?.status === "failed") return
   const next = chat.queue[0]

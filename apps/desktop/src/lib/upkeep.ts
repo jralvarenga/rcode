@@ -1,15 +1,20 @@
-import { QueryObserver } from "@tanstack/react-query"
+import { QueriesObserver } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 
 import {
   accountChangeKey,
   hostStatusOptions,
 } from "@/hooks/accounts/use-host-status"
+import { codeHosts } from "@/lib/accounts/hosts"
 import { startAutoSettle } from "@/lib/chat/auto-settle"
 import { startConflictMessages } from "@/lib/chat/conflict-messages"
 import { startLimitResets } from "@/lib/chat/limit-resets"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
+import {
+  type PullRequestAccount,
+  pullRequestAccounts,
+} from "@/lib/pull-requests/accounts"
 import { queryClient } from "@/lib/query-client"
 import { cleanWorktrees } from "@/lib/worktrees/cleanup"
 
@@ -23,17 +28,17 @@ type Job = {
 }
 
 let isStarted = false
-let account: string | undefined
+let accounts: readonly PullRequestAccount[] = []
 
 const jobs: Job[] = [
   {
     read: () => {
       const { settleAfterDays, settleOnMerge } = usePreferences.getState()
-      return [account, settleAfterDays, settleOnMerge]
+      return [accounts, settleAfterDays, settleOnMerge]
     },
     start: () => {
       const { settleAfterDays, settleOnMerge } = usePreferences.getState()
-      return startAutoSettle(account, {
+      return startAutoSettle(accounts, {
         afterDays: settleAfterDays,
         onMerge: settleOnMerge,
       })
@@ -41,10 +46,10 @@ const jobs: Job[] = [
   },
   {
     read: () =>
-      account && usePreferences.getState().resolveConflicts
-        ? [account]
+      accounts.length && usePreferences.getState().resolveConflicts
+        ? accounts
         : undefined,
-    start: () => (account ? startConflictMessages(account) : () => undefined),
+    start: () => startConflictMessages(accounts),
   },
   { read: () => [], start: startLimitResets },
   { read: () => [], start: startWorktreeCleanup },
@@ -61,16 +66,26 @@ function startWorktreeCleanup(): () => void {
   return () => clearInterval(timer)
 }
 
-/** Follows the GitHub account in use, which is nobody's while it changes. */
-function followAccount(look: () => void): void {
-  const observer = new QueryObserver(queryClient, hostStatusOptions("github"))
+/**
+ * Follows the accounts of every host, once each one answered or failed. GitHub's
+ * is left out while it switches, so another account's data is never used.
+ */
+function followAccounts(look: () => void): void {
+  const observer = new QueriesObserver(
+    queryClient,
+    codeHosts.map(({ id }) => hostStatusOptions(id))
+  )
   const read = () => {
-    const isChanging =
+    const isSwitching =
       queryClient.isMutating({ mutationKey: accountChangeKey("github") }) > 0
-    const accounts = observer.getCurrentResult().data?.accounts
-    account = isChanging
-      ? undefined
-      : accounts?.find(({ active }) => active)?.key
+    // Each change starts every look over, so they come together.
+    if (observer.getCurrentResult().some(({ isPending }) => isPending)) return
+    const statuses = codeHosts.map(({ id }) =>
+      queryClient.getQueryData(hostStatusOptions(id).queryKey)
+    )
+    accounts = pullRequestAccounts(statuses).filter(
+      ({ host }) => !(isSwitching && host === "github")
+    )
     look()
   }
   observer.subscribe(read)
@@ -107,7 +122,7 @@ export function startUpkeep(): void {
       }
     }
   }
-  followAccount(look)
+  followAccounts(look)
   usePreferences.subscribe(look)
   useChatStore.subscribe((state, before) => {
     if (state.isListed !== before.isListed) look()

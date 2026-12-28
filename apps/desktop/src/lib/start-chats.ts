@@ -7,6 +7,7 @@ import { startWatches } from "@/lib/chat/watches/runner"
 import { startAwayTasks } from "@/lib/computers/follow"
 import { showError } from "@/lib/errors"
 import { loadSharedStorage } from "@/lib/host/shared-storage"
+import { useMcpRevision } from "@/lib/mcp/revision"
 import { startOrchestration } from "@/lib/orchestration/runner"
 import { startSchedules } from "@/lib/orchestration/schedules"
 import { startAgentTools } from "@/lib/orchestration/server"
@@ -14,14 +15,17 @@ import { useAgentReviews } from "@/lib/pull-requests/agent-reviews"
 import { useToldConflicts } from "@/lib/pull-requests/told-conflicts"
 import { startRemote } from "@/lib/remote/server"
 import { startUpkeep } from "@/lib/upkeep"
+import { startWorkflows } from "@/lib/workflows/runner"
 
 /**
- * Runs the chats: their history, watches, queues, tools, schedules and devices.
+ * Runs the chats: their history, watches, queues, tools, schedules, workflows
+ * and devices.
  * The window does while it's open, and the engine otherwise (FR-RM-2).
- * `openChat` shows the chat of a notification someone clicked.
+ * `openChat` shows the chat, or the workflow's run, of a notification someone
+ * clicked.
  */
 export async function startChats(
-  openChat: (chatId: string) => void
+  openChat: (id: string) => void
 ): Promise<void> {
   if (isTauri()) {
     // First, since everything after follows the preferences.
@@ -30,6 +34,7 @@ export async function startChats(
         usePreferences,
         useToldConflicts,
         useAgentReviews,
+        useMcpRevision,
       ]) {
         void persist.rehydrate()
       }
@@ -47,6 +52,10 @@ export async function startChats(
   void startAgentTools()
   // It lists the chats once they come back.
   void startRemote()
+  // It waits for the chats too, and its page says so when they can't be read.
+  startWorkflows().catch((error: unknown) =>
+    showError(error, "Couldn’t read your workflows")
+  )
   // A toast says what went wrong.
   await startHistory()
     // What is due may go on in a chat that was saved.

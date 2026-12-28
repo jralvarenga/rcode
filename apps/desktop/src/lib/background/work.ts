@@ -9,7 +9,7 @@ export type AgentWork = { working: number; waiting: number }
 
 /** Something to tell a person who closed the window. */
 export type Notice = { chatId: string; title: string; body: string }
-type PendingNotice = Notice & { requestId: string }
+export type PendingNotice = Notice & { requestId: string }
 
 type Activity = "working" | "waiting" | undefined
 

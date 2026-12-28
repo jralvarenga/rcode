@@ -43,6 +43,12 @@ import { usePullRequestChats } from "@/hooks/pull-requests/use-pull-request-chat
 import { useCopy } from "@/hooks/use-copy"
 import { openLink } from "@/lib/external"
 import {
+  formatNumber,
+  hostName,
+  hostWords,
+  openOnHost,
+} from "@/lib/pull-requests/hosts"
+import {
   changePullRequest,
   refreshPullRequest,
 } from "@/lib/pull-requests/queries"
@@ -58,6 +64,7 @@ interface Props {
 /** Everything else to do with a pull request, besides merging and reviewing. */
 export function PullRequestMenu({ pr }: Props) {
   const { chat, ask, send, state } = useAskAgent(pr)
+  const { term, short } = hostWords(pr.host)
   const { linked } = usePullRequestChats(pr)
   const [isLinking, setLinking] = useState(false)
   const [isCopied, copy] = useCopy()
@@ -68,7 +75,7 @@ export function PullRequestMenu({ pr }: Props) {
   const change = useMutation({
     mutationFn: (next: PullRequestChange) => changePullRequest(pr.url, next),
     onSuccess: () => setDialogOpen(false),
-    meta: { errorTitle: "The pull request wasn’t changed" },
+    meta: { errorTitle: `The ${term} wasn’t changed` },
   })
 
   const isOpen = pr.state === "open" || pr.state === "draft"
@@ -143,7 +150,7 @@ export function PullRequestMenu({ pr }: Props) {
               note={
                 chat
                   ? `Goes to “${chat.title}”.`
-                  : "Starts a chat linked to this pull request."
+                  : `Starts a chat linked to this ${term}.`
               }
             >
               Ask a question
@@ -162,7 +169,7 @@ export function PullRequestMenu({ pr }: Props) {
                   : "A walk through the diff and what to read closely."
               }
             >
-              Explain this PR
+              Explain this {short}
             </Described>
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -178,7 +185,7 @@ export function PullRequestMenu({ pr }: Props) {
                   : "What could break, and what to change first."
               }
             >
-              Review this PR
+              Review this {short}
             </Described>
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -188,7 +195,7 @@ export function PullRequestMenu({ pr }: Props) {
             <Wrench />
             Fix findings in a chat
           </DropdownMenuItem>
-          {isOpen && pr.canEdit ? (
+          {isOpen && pr.canEdit && pr.supports.drafts ? (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
@@ -203,7 +210,7 @@ export function PullRequestMenu({ pr }: Props) {
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => openLink(pr.url)}>
             <ArrowUpRight />
-            Open on GitHub
+            {openOnHost(pr.host)}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => copy(pr.url)}>
             <Link2 />
@@ -212,12 +219,12 @@ export function PullRequestMenu({ pr }: Props) {
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => copy(String(pr.number))}>
             <Copy />
-            Copy PR number
+            Copy {short} number
             <DropdownMenuShortcut>⇧⌘K</DropdownMenuShortcut>
           </DropdownMenuItem>
           {(
             pr.state === "closed"
-              ? pr.canReopen
+              ? pr.canReopen && pr.supports.reopen
               : pr.state !== "merged" && pr.canClose
           ) ? (
             <>
@@ -228,7 +235,7 @@ export function PullRequestMenu({ pr }: Props) {
                   variant="destructive"
                 >
                   <GitPullRequestClosed />
-                  Close pull request…
+                  Close {term}…
                 </DropdownMenuItem>
               ) : (
                 <DropdownMenuItem
@@ -236,7 +243,7 @@ export function PullRequestMenu({ pr }: Props) {
                   onSelect={() => change.mutate({ kind: "close", on: false })}
                 >
                   <GitPullRequestArrow />
-                  Reopen pull request
+                  Reopen {term}
                 </DropdownMenuItem>
               )}
             </>
@@ -254,9 +261,12 @@ export function PullRequestMenu({ pr }: Props) {
       >
         <AlertDialogContent className="motion-reduce:animate-none">
           <AlertDialogHeader>
-            <AlertDialogTitle>Close #{pr.number}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Close {formatNumber(pr.host, pr.number)}?
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              It closes on GitHub without merging. You can reopen it later.
+              It closes on {hostName(pr.host)} without merging.
+              {pr.supports.reopen ? " You can reopen it later." : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -266,14 +276,14 @@ export function PullRequestMenu({ pr }: Props) {
             <AlertDialogAction
               disabled={change.isPending}
               onClick={(event) => {
-                // It stays until GitHub answers.
+                // It stays until the host answers.
                 event.preventDefault()
                 change.mutate({ kind: "close", on: true })
               }}
               variant="destructive"
             >
               {change.isPending ? <Spinner /> : null}
-              Close pull request
+              Close {term}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
