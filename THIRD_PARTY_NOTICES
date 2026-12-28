@@ -23,7 +23,9 @@ reading of the agents' own config files, its gateway, its OAuth client and its
 server icons.
 Remote access in apps/desktop/src-tauri/src/remote and
 apps/desktop/src/lib/remote implements the T3 Code server protocol, following
-its contracts, so that the T3 Code apps can connect.
+its contracts, so that the T3 Code apps can connect. T3 Connect in
+apps/desktop/src-tauri/src/remote/connect adapts the T3 Code link with
+its relay, its tunnel supervision and its cloudflared installer.
 Running the chats in a server that outlives the window, and handing work between
 computers, follow how T3 Code does it.
 

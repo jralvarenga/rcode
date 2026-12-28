@@ -53,6 +53,7 @@ Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the
 ```bash
 ./rcode serve --remote         # keep it running; --remote lets paired devices in
 ./rcode pair --computer        # a link for Settings → Remote access → Add computer
+./rcode connect                # T3 Connect: reach it from the T3 Code apps signed in to your account
 ./rcode service install        # start it at sign-in instead
 ./rcode status
 ./rcode stop
@@ -60,7 +61,7 @@ Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the
 
 On Linux, `loginctl enable-linger` keeps the service running after you sign out, which includes closing an SSH session.
 
-Paired devices connect over plain HTTP, so use Tailscale or a network you trust.
+Paired devices connect over plain HTTP, so use Tailscale or a network you trust. T3 Connect goes over HTTPS, through T3 and a Cloudflare tunnel.
 
 ## Adding components
 
