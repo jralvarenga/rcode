@@ -22,7 +22,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 
 import { EditorToolbar } from "@/components/projects/description/editor-toolbar"
-import { markdownStyle, mergeEdit } from "@/lib/projects/markdown"
+import { escapeTags, markdownStyle, mergeEdit } from "@/lib/projects/markdown"
 
 const codeExtensions = [
   syntaxHighlighting(
@@ -83,6 +83,8 @@ interface Props {
   /** Where menus and dialogs open, inside the dialog that holds the page. */
   popups: HTMLElement
   placeholder: string
+  /** Fewer tools, under the text, and the focus stays where it was. */
+  isCompact?: boolean
   /** What goes at the end of the toolbar. */
   children: ReactNode
 }
@@ -94,6 +96,7 @@ export function MarkdownPage({
   onError,
   popups,
   placeholder,
+  isCompact = false,
   children,
 }: Props) {
   const [opened] = useState(value)
@@ -125,29 +128,37 @@ export function MarkdownPage({
       markdownShortcutPlugin(),
       toolbarPlugin({
         toolbarClassName: "rcode-editor-toolbar",
-        toolbarContents: () => <EditorToolbar>{children}</EditorToolbar>,
+        toolbarPosition: isCompact ? "bottom" : "top",
+        toolbarContents: () => (
+          <EditorToolbar isCompact={isCompact}>{children}</EditorToolbar>
+        ),
       }),
     ],
-    [children]
+    [children, isCompact]
   )
 
   // The editor's own autofocus only sets its selection, and WebKit doesn't
   // move the focus for that.
   useEffect(() => {
+    if (isCompact) return
     const timer = setTimeout(() => {
       popups
         .querySelector<HTMLElement>(".rcode-editor-page[contenteditable]")
         ?.focus({ preventScroll: true })
     }, 50)
     return () => clearTimeout(timer)
-  }, [popups])
+  }, [popups, isCompact])
 
   return (
     <MDXEditor
-      autoFocus={{ defaultSelection: "rootStart", preventScroll: true }}
+      autoFocus={
+        isCompact
+          ? false
+          : { defaultSelection: "rootStart", preventScroll: true }
+      }
       className="rcode-editor"
       contentEditableClassName="rcode-editor-page"
-      markdown={opened}
+      markdown={escapeTags(opened)}
       onChange={(next, isNormalizing) => {
         if (isNormalizing) untouched.current = next
         else onChange(mergeEdit(opened, untouched.current, next))

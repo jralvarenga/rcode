@@ -1,29 +1,20 @@
 import { Button } from "@repo/ui/components/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@repo/ui/components/dialog"
 import { Input } from "@repo/ui/components/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@repo/ui/components/select"
+import { Kbd } from "@repo/ui/components/kbd"
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { Spinner } from "@repo/ui/components/spinner"
 import { Switch } from "@repo/ui/components/switch"
-import { Textarea } from "@repo/ui/components/textarea"
 import { useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
-import { Sparkles } from "lucide-react"
+import { ArrowRight } from "lucide-react"
 import { useId, useState } from "react"
 
+import { BasePicker } from "@/components/git/base-picker"
+import { BranchName } from "@/components/git/branch-name"
+import { ComposeDialog } from "@/components/git/compose-dialog"
+import { MessageEditor } from "@/components/git/message-editor"
+import { SideGroup } from "@/components/git/side-group"
+import { WriteButton } from "@/components/git/write-button"
 import { useBranches } from "@/hooks/chat/use-branches"
 import { useAgentWorking } from "@/hooks/git/use-agent-working"
 import {
@@ -31,6 +22,8 @@ import {
   useSuggestPullRequest,
 } from "@/hooks/git/use-git-mutations"
 import { useGitStatus } from "@/hooks/git/use-git-status"
+import { useMessageDraft } from "@/hooks/git/use-message-draft"
+import { useSingleRun } from "@/hooks/git/use-single-run"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
@@ -42,7 +35,7 @@ import {
 } from "@/lib/git/actions"
 import { fetchBranchCommits, fetchUpstream } from "@/lib/git/commands"
 import { closeGitDialog, type GitTarget } from "@/lib/git/dialogs"
-import { hasModifier } from "@/lib/platform"
+import { isMac } from "@/lib/platform"
 import { hostWords, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import { branchName } from "@/lib/worktrees/branch-name"
 import type { GitStatus } from "@/models/git"
@@ -60,45 +53,36 @@ interface Props {
  */
 export function PullRequestDialog({ target, open }: Props) {
   const { data } = useGitStatus(target.checkout, true)
-  const noun = pullRequestTerm(data?.host ?? undefined)
-  const create = useCreatePullRequest(target, noun)
+  if (data) return <PullRequestForm open={open} status={data} target={target} />
   return (
-    <Dialog
-      onOpenChange={(next) => {
-        if (!next && !create.isPending) closeGitDialog()
-      }}
+    <ComposeDialog
+      description="Reading the branch"
+      isBusy={false}
+      onClose={closeGitDialog}
+      onSubmit={() => undefined}
       open={open}
+      side={<Skeleton className="h-32" />}
+      title="New pull request"
     >
-      <DialogContent className="gap-4 motion-reduce:animate-none sm:max-w-lg">
-        {data ? (
-          <PullRequestForm
-            create={create}
-            noun={noun}
-            status={data}
-            target={target}
-          />
-        ) : (
-          <div aria-hidden="true" className="flex flex-col gap-3">
-            <Skeleton className="h-5 w-48" />
-            <Skeleton className="h-9" />
-            <Skeleton className="h-32" />
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+      <div aria-hidden="true" className="flex flex-col gap-3 p-5">
+        <Skeleton className="h-7 w-2/3" />
+        <Skeleton className="h-24" />
+      </div>
+    </ComposeDialog>
   )
 }
 
-interface FormProps {
-  target: GitTarget
+interface FormProps extends Props {
   status: GitStatus
-  noun: string
-  create: ReturnType<typeof useCreatePullRequest>
 }
 
-function PullRequestForm({ target, status, noun, create }: FormProps) {
+function PullRequestForm({ target, status, open }: FormProps) {
   const id = useId()
   const { chatId, checkout } = target
+  const noun = pullRequestTerm(status.host ?? undefined)
+  const { short } = hostWords(status.host ?? undefined)
+  const create = useCreatePullRequest(target, noun)
+  const suggest = useSuggestPullRequest(target, noun)
   const chatTitle = useChatStore(
     ({ chats, saved }) => chats[chatId]?.title ?? saved[chatId]?.title ?? ""
   )
@@ -110,7 +94,6 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
   const prefix = usePreferences((state) => state.worktreeBranchPrefix)
   const [base, setBase] = useState(status.defaultBranch ?? "main")
   const [draft, setDraft] = useState(false)
-  const [written, setWritten] = useState<{ title?: string; body?: string }>({})
   const commits = useQuery({
     queryKey: ["branch-commits", checkout, base, status.head],
     queryFn: () => fetchBranchCommits(checkout, base),
@@ -124,25 +107,24 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
     staleTime: Number.POSITIVE_INFINITY,
     meta: { errorTitle: "Couldn’t read the repository" },
   })
-  const suggest = useSuggestPullRequest(target, noun)
+  const text = useMessageDraft(
+    commits.data
+      ? pullRequestText(commits.data, chatTitle)
+      : { title: "", body: "" }
+  )
+  const runOnce = useSingleRun()
   const isLocating = upstream.isLoading
-  const suggested = commits.data
-    ? pullRequestText(commits.data, chatTitle)
-    : undefined
-  const title = written.title ?? suggested?.title ?? ""
-  const body = written.body ?? suggested?.body ?? ""
   const plan = planGitActions({ status, isAgentWorking })
   const { pushesFirst } = plan.pullRequest
   // The status can be a moment behind a branch this dialog just made.
   const needsBranch = plan.pullRequest.needsBranch && status.branch === branch
-  const newBranch = needsBranch
-    ? (
-        newName ??
-        uniqueBranch(branchName(title, prefix), branches?.names ?? [])
-      ).trim()
-    : undefined
-  const head = newBranch ?? branch
+  const branchField =
+    newName ??
+    uniqueBranch(branchName(text.title, prefix), branches?.names ?? [])
+  const newBranch = needsBranch ? branchField.trim() : undefined
+  const head = newBranch || branch
   const uncommitted = describeUncommitted(status.files.length)
+  const isBusy = create.isPending || suggest.isPending
   const bases = [
     ...new Set([
       ...(status.defaultBranch ? [status.defaultBranch] : []),
@@ -150,11 +132,12 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
     ]),
   ].filter((name) => name !== head)
 
-  function submit(): void {
-    if (create.isPending || suggest.isPending || isLocating || !branch) return
+  async function submit(): Promise<void> {
+    if (isBusy || isLocating || !branch) return
+    const { title, body } = await text.settle()
     const problem = !plan.pullRequest.isEnabled
       ? plan.pullRequest.reason
-      : !title.trim()
+      : !title
         ? "Write a title first."
         : needsBranch && !newBranch
           ? "Name the new branch."
@@ -163,8 +146,8 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
       showError(problem, `Couldn’t open the ${noun}`, { id: "git-pr" })
       return
     }
-    create.mutate(
-      {
+    await create
+      .mutateAsync({
         title,
         body,
         base,
@@ -174,169 +157,149 @@ function PullRequestForm({ target, status, noun, create }: FormProps) {
         newBranch,
         onBranchMade: setBranch,
         upstream: upstream.data ?? null,
-      },
-      { onSuccess: closeGitDialog }
-    )
+      })
+      // A failed one shows its toast and keeps what was written.
+      .then(closeGitDialog, () => undefined)
   }
 
+  function write(): void {
+    if (!head) return
+    suggest.mutate({ head, base }, { onSuccess: text.replace })
+  }
+
+  const createLabel = draft ? `Create draft ${short}` : `Create ${short}`
   return (
-    <form
-      className="flex min-w-0 flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        submit()
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>Create a {noun}</DialogTitle>
-        <DialogDescription className="wrap-anywhere">
-          From {head}
-          {pushesFirst ? `, pushed to ${status.remote} first` : ""}.
-          {upstream.data &&
-            ` This repository is a fork, so it opens on ${upstream.data}, for everyone there to see.`}
-        </DialogDescription>
-      </DialogHeader>
-      {needsBranch && (
-        <div className="flex flex-col gap-1.5">
-          <label className="text-sm font-medium" htmlFor={`${id}-branch`}>
-            New branch
-          </label>
-          <Input
-            className="font-mono text-xs"
-            id={`${id}-branch`}
-            onChange={(event) => setNewName(event.target.value)}
-            spellCheck={false}
-            value={newName ?? newBranch}
-          />
-          <p className="text-sm text-muted-foreground">
-            Your commits are on {branch}, so they go on a branch of their own.
-          </p>
-        </div>
-      )}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between">
-          <label className="text-sm font-medium" htmlFor={`${id}-title`}>
-            Title
-          </label>
-          <Button
-            disabled={create.isPending || suggest.isPending || !head}
-            onClick={() => {
-              if (!head) return
-              suggest.mutate(
-                { head, base },
-                { onSuccess: ({ title, body }) => setWritten({ title, body }) }
-              )
-            }}
-            size="sm"
-            type="button"
-            variant="ghost"
+    <ComposeDialog
+      actions={
+        <>
+          <label
+            className="mr-2 flex items-center gap-2 text-muted-foreground"
+            htmlFor={`${id}-draft`}
           >
-            {suggest.isPending ? <Spinner /> : <Sparkles aria-hidden="true" />}
-            {suggest.isPending ? "Writing…" : "Write it for me"}
-          </Button>
-        </div>
-        {commits.isPending && written.title === undefined ? (
-          <Skeleton className="h-9" />
-        ) : (
-          <Input
-            autoFocus
-            id={`${id}-title`}
-            readOnly={suggest.isPending}
-            onChange={(event) =>
-              setWritten((last) => ({ ...last, title: event.target.value }))
-            }
-            value={title}
-          />
-        )}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-medium" htmlFor={`${id}-body`}>
-          Description
-        </label>
-        {commits.isPending && written.body === undefined ? (
-          <Skeleton className="h-32" />
-        ) : (
-          <Textarea
-            className="max-h-64 min-h-32 scroll-fade"
-            id={`${id}-body`}
-            readOnly={suggest.isPending}
-            onChange={(event) =>
-              setWritten((last) => ({ ...last, body: event.target.value }))
-            }
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && hasModifier(event)) {
-                event.preventDefault()
-                submit()
-              }
-            }}
-            value={body}
-          />
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="text-sm font-medium" id={`${id}-base`}>
-            Into
-          </span>
-          <Select
-            onValueChange={(value) => {
-              if (value) setBase(value)
-            }}
-            value={base}
-          >
-            <SelectTrigger
-              aria-labelledby={`${id}-base`}
-              className="max-w-56"
+            <Switch
+              checked={draft}
+              disabled={create.isPending}
+              id={`${id}-draft`}
+              onCheckedChange={setDraft}
               size="sm"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              {bases.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex items-center gap-2">
-          <Switch
-            checked={draft}
-            id={`${id}-draft`}
-            onCheckedChange={setDraft}
-          />
-          <label className="text-sm" htmlFor={`${id}-draft`}>
+            />
             Draft
           </label>
-        </div>
-      </div>
-      {uncommitted && (
-        <p className="text-sm text-muted-foreground">{uncommitted}</p>
-      )}
-      <DialogFooter>
-        <Button
-          disabled={create.isPending}
-          onClick={closeGitDialog}
-          type="button"
-          variant="ghost"
-        >
-          Cancel
-        </Button>
-        <Button
-          disabled={create.isPending || suggest.isPending || isLocating}
-          type="submit"
-        >
-          {create.isPending && <Spinner />}
-          {create.isPending
-            ? pushesFirst
-              ? "Pushing and opening…"
-              : "Opening…"
-            : pushesFirst
-              ? `Push and create ${hostWords(status.host ?? undefined).short}`
-              : `Create ${hostWords(status.host ?? undefined).short}`}
-        </Button>
-      </DialogFooter>
-    </form>
+          <Button disabled={isBusy || isLocating} size="sm" type="submit">
+            {create.isPending && <Spinner />}
+            {create.isPending
+              ? pushesFirst
+                ? "Pushing and opening…"
+                : "Opening…"
+              : createLabel}
+            {!create.isPending && (
+              <Kbd className="bg-primary-foreground/15 text-primary-foreground">
+                {isMac ? "⌘↵" : "Ctrl ↵"}
+              </Kbd>
+            )}
+          </Button>
+        </>
+      }
+      context={
+        <>
+          {head && <BranchName name={head} />}
+          <ArrowRight
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+          <BasePicker
+            base={base}
+            branches={bases}
+            isDisabled={isBusy}
+            onChange={setBase}
+          />
+        </>
+      }
+      description={`From ${head} into ${base}`}
+      isBusy={create.isPending}
+      onClose={closeGitDialog}
+      onSubmit={() => void runOnce(submit)}
+      open={open}
+      side={
+        <>
+          {needsBranch && (
+            <SideGroup className="shrink-0" title="New branch">
+              <Input
+                aria-label="New branch name"
+                className="h-8 font-mono md:text-xs"
+                onChange={(event) => setNewName(event.target.value)}
+                spellCheck={false}
+                value={branchField}
+              />
+              <p className="text-xs text-muted-foreground">
+                Your commits are on {branch}, so they go on a branch of their
+                own.
+              </p>
+            </SideGroup>
+          )}
+          <SideGroup
+            className="min-h-0 flex-1"
+            end={
+              commits.data && (
+                <span className="font-mono text-xs tabular-nums">
+                  {commits.data.length}
+                </span>
+              )
+            }
+            title="Commits"
+          >
+            {commits.isPending ? (
+              <Skeleton className="h-16" />
+            ) : (
+              <ol className="min-h-0 scroll-fade overflow-y-auto">
+                {commits.data?.map(({ subject }, index) => (
+                  <li
+                    className="relative flex min-w-0 gap-2.5 pb-3 before:absolute before:top-3 before:bottom-0 before:left-[3px] before:w-px before:bg-border last:pb-0 last:before:hidden"
+                    // biome-ignore lint/suspicious/noArrayIndexKey: subjects repeat, and the list is only replaced whole
+                    key={`${index}:${subject}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="mt-1.5 size-[7px] shrink-0 rounded-full border border-muted-foreground"
+                    />
+                    <span className="line-clamp-2 wrap-anywhere">
+                      {subject}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </SideGroup>
+          <div className="flex shrink-0 flex-col gap-2 text-xs text-muted-foreground empty:hidden">
+            {pushesFirst && <p>Pushes to {status.remote} first.</p>}
+            {uncommitted && <p>{uncommitted}</p>}
+            {upstream.data && (
+              <p className="wrap-anywhere">
+                This repository is a fork, so it opens on {upstream.data}, for
+                everyone there to see.
+              </p>
+            )}
+          </div>
+        </>
+      }
+      title={`New ${noun}`}
+      tools={
+        <WriteButton
+          hasText={Boolean(text.title.trim() || text.body.trim())}
+          isDisabled={create.isPending || !head}
+          isWriting={suggest.isPending}
+          onWrite={write}
+        />
+      }
+    >
+      <MessageEditor
+        bodyPlaceholder="Say what it does and why, in Markdown."
+        draft={text}
+        isLoading={commits.isLoading}
+        isWriting={isBusy}
+        titleLabel="Title"
+        titlePlaceholder="Title"
+      />
+    </ComposeDialog>
   )
 }

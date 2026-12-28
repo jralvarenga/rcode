@@ -313,6 +313,60 @@
   }
 }
 
+/* One part of a dialog, with the title above it and the tools under it. */
+.rcode-editor-pane {
+  .rcode-editor .rcode-editor-toolbar.rcode-editor-toolbar {
+    height: calc(var(--spacing) * 10);
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+    padding: 0 calc(var(--spacing) * 2.5);
+  }
+
+  .rcode-editor .rcode-editor-page.rcode-editor-page,
+  .rcode-editor.rcode-editor .rcode-editor-page[class*="_placeholder_"],
+  .rcode-editor.rcode-editor [class*="_placeholder_"] {
+    max-width: none;
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 5)
+      calc(var(--spacing) * 6);
+    font-size: 0.875rem;
+    line-height: 1.625;
+  }
+
+  .rcode-editor .rcode-editor-page.rcode-editor-page {
+    min-height: 100%;
+
+    > * + * {
+      margin-top: 0.65rem;
+    }
+
+    > * + :is(h1, h2, h3, h4) {
+      margin-top: 1.25rem;
+    }
+
+    > :first-child:is(h1, h2, h3, h4) {
+      margin-top: 0.25rem;
+    }
+
+    h1 {
+      font-size: 1.125rem;
+      line-height: 1.4;
+    }
+
+    h2 {
+      font-size: 1rem;
+    }
+
+    :is(h3, h4) {
+      font-size: 0.875rem;
+    }
+
+    ul:not([class*="listItem"]),
+    ol {
+      padding-left: 1.25rem;
+    }
+  }
+}
+
 /* Inside a page that scrolls, the editor grows with its text and its toolbar
    stays in reach. The text starts where the plain description does. */
 .rcode-editor-inline {
