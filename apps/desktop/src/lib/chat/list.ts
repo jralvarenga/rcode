@@ -16,7 +16,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
   const { isPinned, archivedAt, isUnread, branch, pullRequests } = chat
   const { worktree, settledAt, unsettledAt, askedAt, delegation, limit } = chat
-  const { snoozedUntil } = chat
+  const { snoozedUntil, sideOf } = chat
   const status = turns.at(-1)?.status
   return {
     id,
@@ -34,6 +34,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     askedAt,
     snoozedUntil,
     delegation,
+    sideOf,
     limit,
     status: status === "running" ? undefined : status,
     activity:
@@ -75,7 +76,7 @@ export function listDraft(id: string, draft: Draft): ListedChat | undefined {
  * each project under it, and the rest on their own. A chat that was never sent
  * is listed by its draft. Archived chats are only listed in their own view,
  * and settled ones apart from the rest, all together and by project. Tasks
- * agents handed out are apart too, since they show in the chat that did.
+ * agents handed out and side chats are apart too, since they show in their chat.
  */
 export function groupChats(
   chats: readonly ListedChat[],
@@ -97,7 +98,7 @@ export function groupChats(
   )
   const listed = [
     ...viewed
-      .filter(({ delegation }) => !delegation)
+      .filter((chat) => !isPartOfAnother(chat))
       .map((chat) => ({
         ...chat,
         activity: activityWith(chat, tasks.get(chat.id)),
@@ -159,16 +160,23 @@ export function groupChats(
     chats: pinnedFirst(alone),
     settled: latestSettled(settled),
     snoozed: soonestBack(snoozed),
-    tasks: viewed.filter(({ delegation }) => delegation),
+    tasks: viewed.filter(isPartOfAnother),
   }
 }
 
-/** The tasks each chat's agent handed out, by chat. */
+/** Whether a chat is a task or a side chat of another one, which lists it. */
+export function isPartOfAnother(
+  chat: Pick<ChatSummary, "delegation" | "sideOf">
+): boolean {
+  return Boolean(chat.delegation || chat.sideOf)
+}
+
+/** The tasks each chat's agent handed out and its side chats, by chat. */
 function groupTasks(chats: readonly ListedChat[]): Map<string, ListedChat[]> {
   const tasks = new Map<string, ListedChat[]>()
   for (const chat of chats) {
-    if (!chat.delegation || chat.archivedAt) continue
-    const { parentId } = chat.delegation
+    const parentId = chat.delegation?.parentId ?? chat.sideOf?.chatId
+    if (!parentId || chat.archivedAt) continue
     tasks.set(parentId, [...(tasks.get(parentId) ?? []), chat])
   }
   return tasks
@@ -228,8 +236,8 @@ export function listActive(
 export function listArchived(chats: Record<string, ChatSummary>): ListedChat[] {
   return (
     Object.values(chats)
-      // A task comes back, and goes, with the chat that handed it out.
-      .filter(({ archivedAt, delegation }) => archivedAt && !delegation)
+      // A task or side chat comes back, and goes, with its chat.
+      .filter((chat) => chat.archivedAt && !isPartOfAnother(chat))
       .sort((a, b) => Number(b.archivedAt) - Number(a.archivedAt))
   )
 }

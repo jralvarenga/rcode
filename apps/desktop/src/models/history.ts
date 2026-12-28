@@ -23,7 +23,7 @@ import type {
   PullRequestLink,
   ReachedLimit,
   ReplyPart,
-  SideChat,
+  SideOrigin,
   Workspace,
 } from "@/models/chat"
 import {
@@ -67,6 +67,8 @@ export const historySchema = z.object({
       /** JSON of the plan limit that stopped it, for the same reason. */
       limit: z.string().nullable().catch(null),
       snoozedUntil: z.number().nullable().catch(null),
+      /** JSON of the chat it's a side chat of. */
+      sideOf: z.string().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
@@ -267,14 +269,6 @@ export const liveSchema = z.object({
 
 export type LiveChat = z.infer<typeof liveSchema>
 
-const sideChatSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  startedAt: z.number(),
-  fromTurnId: z.string().optional(),
-  turns: z.array(turnSchema),
-}) satisfies z.ZodType<SideChat>
-
 /** Everything about a chat besides its messages and what the list shows. */
 export const chatDataSchema = z.object({
   queue: z.array(promptSchema),
@@ -317,16 +311,6 @@ export const chatDataSchema = z.object({
   movedFrom: movedFromSchema.optional().catch(undefined),
   taskDeletedAt: z.number().optional().catch(undefined),
   // One that can't be read is dropped, not the whole chat.
-  sideChats: z
-    .array(z.unknown())
-    .optional()
-    .transform((items) =>
-      items?.flatMap((item) => {
-        const side = sideChatSchema.safeParse(item)
-        return side.success ? [side.data] : []
-      })
-    ),
-  // One that can't be read is dropped, not the whole chat.
   watches: z
     .array(z.unknown())
     .optional()
@@ -341,6 +325,11 @@ export const chatDataSchema = z.object({
 export const pullRequestLinksSchema = z.array(
   z.object({ url: z.string(), isHidden: z.boolean().optional() })
 ) satisfies z.ZodType<PullRequestLink[]>
+
+export const sideOriginSchema = z.object({
+  chatId: z.string(),
+  turnId: z.string().optional(),
+}) satisfies z.ZodType<SideOrigin>
 
 export const reachedLimitSchema = z.object({
   resetsAt: z.number().optional(),

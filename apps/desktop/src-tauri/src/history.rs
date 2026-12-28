@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::Path, sync::Mutex, time::Duration};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 12;
+const VERSION: i64 = 13;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -60,6 +60,9 @@ pub struct ChatSummary {
     /// When it comes back from being snoozed, or `None` while it isn't.
     #[serde(default)]
     snoozed_until: Option<i64>,
+    /// JSON of the chat it's a side chat of, for one opened from another.
+    #[serde(default)]
+    side_of: Option<String>,
 }
 
 fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
@@ -709,6 +712,9 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         if version < 12 {
             step.execute_batch("ALTER TABLE chats ADD COLUMN snoozed_until INTEGER;")?;
         }
+        if version < 13 {
+            step.execute_batch("ALTER TABLE chats ADD COLUMN side_of TEXT;")?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -729,7 +735,8 @@ fn list(db: &Connection) -> rusqlite::Result<History> {
         .prepare(
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
-                worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit, snoozed_until
+                worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit,
+                snoozed_until, side_of
             FROM chats ORDER BY updated_at DESC",
         )?
         .query_map([], read_summary)?
@@ -780,6 +787,7 @@ fn read_summary(row: &Row) -> rusqlite::Result<ChatSummary> {
         delegation: row.get(15)?,
         limit: row.get(16)?,
         snoozed_until: row.get(17)?,
+        side_of: row.get(18)?,
     })
 }
 
@@ -789,13 +797,13 @@ fn read_chat(db: &Connection, id: &str) -> rusqlite::Result<Option<SavedChat>> {
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
                 worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit,
-                snoozed_until, data
+                snoozed_until, side_of, data
             FROM chats WHERE id = ?1",
             [id],
             |row| {
                 Ok(SavedChat {
                     summary: read_summary(row)?,
-                    data: row.get(18)?,
+                    data: row.get(19)?,
                     turns: Vec::new(),
                 })
             },
@@ -818,8 +826,10 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
     step.execute(
         "INSERT INTO chats (id, folder, title, updated_at, is_pinned, archived_at, data,
             status, is_unread, branch, pull_requests, is_watching,
-            worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit, snoozed_until)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+            worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit, snoozed_until,
+            side_of)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+            ?20)
         ON CONFLICT (id) DO UPDATE SET
             folder = excluded.folder,
             title = excluded.title,
@@ -838,7 +848,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             asked_at = excluded.asked_at,
             delegation = excluded.delegation,
             usage_limit = excluded.usage_limit,
-            snoozed_until = excluded.snoozed_until",
+            snoozed_until = excluded.snoozed_until,
+            side_of = excluded.side_of",
         params![
             summary.id,
             summary.folder,
@@ -858,7 +869,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             summary.asked_at,
             summary.delegation,
             summary.limit,
-            summary.snoozed_until
+            summary.snoozed_until,
+            summary.side_of
         ],
     )?;
     write_turns(&step, chat)?;
@@ -886,7 +898,7 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
         "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6,
             pull_requests = ?7, is_watching = ?8, worktree = ?9, settled_at = ?10,
             unsettled_at = ?11, asked_at = ?12, delegation = ?13, usage_limit = ?14,
-            snoozed_until = ?15, updated_at = ?16
+            snoozed_until = ?15, updated_at = ?16, side_of = ?17
         WHERE id = ?1",
         params![
             chat.id,
@@ -904,7 +916,8 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             chat.delegation,
             chat.limit,
             chat.snoozed_until,
-            chat.updated_at
+            chat.updated_at,
+            chat.side_of
         ],
     )
     .map(drop)
@@ -1059,6 +1072,7 @@ mod tests {
                 delegation: Some(r#"{"parentId":"b"}"#.into()),
                 limit: Some(r#"{"resetsAt":9}"#.into()),
                 snoozed_until: Some(7),
+                side_of: Some(r#"{"chatId":"b"}"#.into()),
             },
             data: "{}".into(),
             turns: turns
@@ -1216,6 +1230,7 @@ mod tests {
             delegation: None,
             limit: None,
             snoozed_until: None,
+            side_of: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
@@ -1238,6 +1253,7 @@ mod tests {
             ALTER TABLE chats DROP COLUMN delegation;
             ALTER TABLE chats DROP COLUMN usage_limit;
             ALTER TABLE chats DROP COLUMN snoozed_until;
+            ALTER TABLE chats DROP COLUMN side_of;
             DROP TABLE schedules;
             DROP TABLE workflow_runs;
             DROP TABLE workflows;
@@ -1253,6 +1269,7 @@ mod tests {
             delegation: None,
             limit: None,
             snoozed_until: None,
+            side_of: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);

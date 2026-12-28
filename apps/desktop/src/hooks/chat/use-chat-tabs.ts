@@ -23,7 +23,6 @@ import {
   pruneTabs,
   readPageTab,
   runTab,
-  sideChatTab,
   takeClosedTab,
   terminalTab,
   useTabStore,
@@ -38,6 +37,7 @@ import {
 } from "@/lib/pull-requests/links"
 import { goToTabIds, type ShortcutId } from "@/lib/shortcuts/registry"
 import { matchShortcut } from "@/lib/shortcuts/store"
+import { dropUnusedSides } from "@/lib/side-chats/store"
 import { focusedTerminal } from "@/lib/terminal/focus"
 import { findGroup } from "@/lib/terminal/groups"
 import {
@@ -68,8 +68,6 @@ export function useCurrentTab(): string | undefined {
   if (workflow) return workflowTab(workflow.workflowId)
   const plan = matchRoute({ to: "/plans/$chatId/$planId" })
   if (plan) return planTab(plan.chatId, plan.planId)
-  const side = matchRoute({ to: "/side-chats/$chatId/$sideId" })
-  if (side) return sideChatTab(side.chatId, side.sideId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
   if (pr) return pullRequestUrl(pr)
   const elsewhere = matchRoute({ to: "/pull-requests/$" })
@@ -98,7 +96,7 @@ function tabExists(tab: string): boolean {
       : getWorkflow(page.workflowId) !== undefined
   }
   // The other pages say themselves when what they show is gone.
-  if (page && page.kind !== "plan" && page.kind !== "side") return true
+  if (page && page.kind !== "plan") return true
   if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
   const { chats, saved, drafts, draftId } = useChatStore.getState()
   const id = page?.chatId ?? parseTab(tab).chatId
@@ -196,13 +194,6 @@ export function useTabActions(): TabActions {
           search: ({ settings, usage }) => ({ settings, usage }),
         })
       }
-      if (page?.kind === "side") {
-        return navigate({
-          to: "/side-chats/$chatId/$sideId",
-          params: { chatId: page.chatId, sideId: page.sideId },
-          search: ({ settings, usage }) => ({ settings, usage }),
-        })
-      }
       if (isPullRequestTab(id)) {
         return navigate({
           ...pullRequestLink(id),
@@ -241,12 +232,15 @@ export function useTabActions(): TabActions {
         ids.slice(at + 1).find(isOpen) ??
         ids.slice(0, at).reverse().find(isOpen)
       closeTabs(closing)
-      if (current === undefined || !closing.includes(current)) return
-      if (next) await goTo(next)
-      else {
-        startNewChat()
-        await navigate({ to: "/", search: (search) => search })
+      if (current !== undefined && closing.includes(current)) {
+        if (next) await goTo(next)
+        else {
+          startNewChat()
+          await navigate({ to: "/", search: (search) => search })
+        }
       }
+      // After leaving, so the page never shows one that is gone.
+      dropUnusedSides(closing)
     },
     [current, goTo, navigate]
   )

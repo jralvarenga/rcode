@@ -89,7 +89,8 @@ export function toThread(
   chat: ChatSummary | Conversation,
   context: RemoteContext
 ): Row {
-  const { id, folder, worktree, delegation, updatedAt } = chat
+  const { id, folder, worktree, delegation, sideOf, updatedAt } = chat
+  const parentId = delegation?.parentId ?? sideOf?.chatId
   const { model, effort, access } = chatChoice(chat, context)
   const project = findProject(context.projects, folder)
   const createdAt =
@@ -113,9 +114,11 @@ export function toThread(
     worktreePath: worktree ?? elsewhere,
     activeProviderThreadId: null,
     lineage: {
-      rootThreadId: delegation?.parentId ?? id,
-      parentThreadId: delegation?.parentId ?? null,
-      relationshipToParent: delegation ? "subagent" : null,
+      rootThreadId: parentId ?? id,
+      parentThreadId: parentId ?? null,
+      relationshipToParent: delegation ? "subagent" : sideOf ? "fork" : null,
+      // Apps list it in its chat, not with the rest.
+      ...(sideOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
     createdAt: iso(createdAt),

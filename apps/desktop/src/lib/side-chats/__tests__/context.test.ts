@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test"
 
 import {
-  keptTurns,
   readSideQuestion,
-  sidePrompt,
-  sideTitle,
+  settleTurn,
+  sideContext,
   turnsUntil,
 } from "@/lib/side-chats/context"
-import type { ChatModel, ChatTurn, SideChat } from "@/models/chat"
+import type { ChatModel, ChatTurn, Conversation } from "@/models/chat"
 
 const model = {
   id: "claude:m",
@@ -43,13 +42,6 @@ test("leaves anything that isn't /btw to the chat", () => {
   expect(readSideQuestion("/plan /btw")).toBeUndefined()
 })
 
-test("names a side chat after its first question, on one line", () => {
-  expect(sideTitle("why\n  this?")).toBe("why this?")
-  const long = sideTitle("a".repeat(200))
-  expect(long).toHaveLength(80)
-  expect(long.endsWith("…")).toBe(true)
-})
-
 test("knows the chat up to the turn it started at", () => {
   const turns = [turn("a"), turn("b"), turn("c")]
   expect(turnsUntil(turns, "b").map(({ id }) => id)).toEqual(["a", "b"])
@@ -58,37 +50,21 @@ test("knows the chat up to the turn it started at", () => {
   expect(turnsUntil(turns, undefined)).toHaveLength(3)
 })
 
-test("tells a new agent to only read, then the chat, then the question", () => {
-  const text = sidePrompt({
-    question: "what is left?",
-    chatTurns: [
-      turn("a"),
-      turn("b", { status: "running", endedAt: undefined }),
-    ],
-    sideTurns: [turn("s")],
-    folder: undefined,
-  })
-  expect(text).toContain("Only read")
-  expect(text.indexOf("said a")).toBeLessThan(text.indexOf("said b"))
-  expect(text.indexOf("said b")).toBeLessThan(text.indexOf("asked s"))
-  expect(text.endsWith("what is left?")).toBe(true)
+test("a side chat's context is its chat up to it, and no other chat has one", () => {
+  const parent = { turns: [turn("a"), turn("b"), turn("c")] } as Conversation
+  const sideOf = { chatId: "p", turnId: "b" }
+  const known = sideContext({ sideOf }, { p: parent })
+  expect(known.map(({ id }) => id)).toEqual(["a", "b"])
+  expect(sideContext({}, { p: parent })).toEqual([])
+  expect(sideContext({ sideOf }, {})).toEqual([])
 })
 
-test("a kept side chat starts with the chat up to it, and nothing runs", () => {
-  const side: SideChat = {
-    id: "side",
-    title: "why",
-    startedAt: 1,
-    fromTurnId: "b",
-    turns: [turn("s", { status: "running", endedAt: undefined })],
-  }
-  const chat = [
-    turn("a"),
-    turn("b", { status: "running", endedAt: undefined }),
-    turn("c"),
-  ]
-  const { fromChat, fromSide } = keptTurns(chat, side, 5)
-  expect(fromChat.map(({ id }) => id)).toEqual(["a", "b"])
-  expect(fromChat[1]).toMatchObject({ status: "interrupted", endedAt: 5 })
-  expect(fromSide[0]).toMatchObject({ id: "s", status: "interrupted" })
+test("a copied reply that was being written ends there", () => {
+  const running = turn("a", { status: "running", endedAt: undefined })
+  expect(settleTurn(running, 5)).toMatchObject({
+    status: "interrupted",
+    endedAt: 5,
+  })
+  const over = turn("b")
+  expect(settleTurn(over, 5)).toBe(over)
 })

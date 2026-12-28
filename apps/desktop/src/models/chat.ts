@@ -284,7 +284,12 @@ export type ChatSummary = Pick<
   snoozedUntil?: Date
   /** The task it works on, when another chat's agent started it. */
   delegation?: Delegation
+  /** The chat it's a side chat of (`/btw`). Lists leave it to that chat. */
+  sideOf?: SideOrigin
 }
+
+/** The chat a side chat is about, which it knows up to `turnId`. */
+export type SideOrigin = { chatId: string; turnId?: string }
 
 /** A chat as the sidebar lists it, with what decides where. */
 export type ListedChat = Chat &
@@ -298,6 +303,7 @@ export type ListedChat = Chat &
     | "askedAt"
     | "snoozedUntil"
     | "delegation"
+    | "sideOf"
   >
 
 /** Which chats a list shows. */
@@ -348,20 +354,4 @@ export type Conversation = ChatSummary & {
   watches?: Watch[]
   /** When a task it waited for was deleted, which its agent isn’t told. */
   taskDeletedAt?: number
-  /** Quick questions asked about it, which its agent never sees. */
-  sideChats?: SideChat[]
-}
-
-/**
- * A quick question about a chat, asked without reaching its agent
- * (`/btw`). Its own agent only reads, and knows the chat up to `fromTurnId`.
- */
-export type SideChat = {
-  id: string
-  /** Its first question. */
-  title: string
-  startedAt: number
-  /** The chat's last turn when it was first asked. */
-  fromTurnId?: string
-  turns: ChatTurn[]
 }

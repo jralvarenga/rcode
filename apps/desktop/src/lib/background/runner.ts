@@ -14,7 +14,6 @@ import { endSession, useChatStore } from "@/lib/chat/store"
 import { useSummaryProgress } from "@/lib/context/summarize"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import { dropTask, holdReports } from "@/lib/orchestration/runner"
-import { endSideChats } from "@/lib/side-chats/store"
 import { runNotices } from "@/lib/workflows/describe"
 import { holdsOpen } from "@/lib/workflows/engine"
 import { holdWorkflows, pauseWorkflows } from "@/lib/workflows/runner"
@@ -103,7 +102,6 @@ export function stopEverything(quits: boolean): void {
     for (const { id } of busy) dropTask(id)
   }
   for (const { id } of busy) endSession(id, true)
-  for (const id of Object.keys(chats)) endSideChats(id)
 }
 
 /** Nobody may be looking, and the agents go on without it. */

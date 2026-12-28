@@ -67,11 +67,10 @@ import {
   offeredSuggestion,
   useSuggestions,
 } from "@/lib/chat/suggestions"
-import { sideChatTab } from "@/lib/chat/tabs"
 import { showError } from "@/lib/errors"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
 import { readSideQuestion } from "@/lib/side-chats/context"
-import { askSideChat } from "@/lib/side-chats/store"
+import { askSideChat, startSideChat } from "@/lib/side-chats/store"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access, ChatModel } from "@/models/chat"
 
@@ -90,7 +89,15 @@ interface Props {
 export function ChatPage({ chatId }: Props) {
   const navigate = useNavigate()
   const chat = useChatStore(({ chats }) => chats[chatId])
-  const lastPrompt = chat?.turns.findLast(({ prompt }) => prompt)?.prompt
+  const sideOf = chat?.sideOf
+  /** Until it has messages, a side chat makes the choices of its chat. */
+  const sidePrompt = useChatStore(
+    ({ chats }) =>
+      sideOf &&
+      chats[sideOf.chatId]?.turns.findLast(({ prompt }) => prompt)?.prompt
+  )
+  const lastPrompt =
+    chat?.turns.findLast(({ prompt }) => prompt)?.prompt ?? sidePrompt
   const preferences = usePreferences()
   const draft = useChatStore(({ drafts }) => drafts[chatId])
   const folder = chat ? chat.folder : (draft ?? preferences).folder
@@ -142,7 +149,10 @@ export function ChatPage({ chatId }: Props) {
     const { [chatId]: opened } = useChatStore.getState().chats
     // So is one just branched off, until something is asked in it.
     const branchedAt = opened?.branchedFrom?.turnId
-    if (!opened || (branchedAt && branchedAt === opened.turns.at(-1)?.id)) {
+    if (
+      !opened?.turns.length ||
+      (branchedAt && branchedAt === opened.turns.at(-1)?.id)
+    ) {
       focus()
     }
     return onFocusComposer(() => {
@@ -204,21 +214,36 @@ export function ChatPage({ chatId }: Props) {
     )
   }
 
-  /** Opens a side chat in a tab of its own, asking it the question if any. */
-  function openSideChat(question = ""): void {
-    const id = question ? askSideChat(chatId, null, question) : undefined
-    openInTab(sideChatTab(chatId, id ?? crypto.randomUUID()))
+  /** The chat side chats started here are about: a side chat has none. */
+  const sideParent = sideOf?.chatId ?? chatId
+
+  /** Shows a side chat in a tab of its own. Returns whether there was one. */
+  function showSide(id: string | undefined): boolean {
+    if (id) openInTab(id)
+    else {
+      showError("This chat’s worktree isn’t ready yet. Try again in a moment.")
+    }
+    return id !== undefined
   }
 
   function send(isAlternate = false): void {
     // `/btw` is rcode's own: it never reaches this chat's agent.
-    const side = chat?.turns.length ? readSideQuestion(text) : undefined
-    if (side !== undefined) {
-      openSideChat(side)
-      changeDraft(chatId, { text: "", mentions: [] })
+    const side = chat ? readSideQuestion(text) : undefined
+    // In an empty side chat, it's already where the question goes.
+    const isAside = side !== undefined && Boolean(chat?.turns.length)
+    const written = readTokens(side ?? text, draft?.mentions)
+    if (isAside) {
+      const files = draft?.attachments ?? []
+      if (!side && !files.length) {
+        if (showSide(startSideChat(sideParent))) takeDraft(chatId)
+      } else if (!model) {
+        showError("Connect a provider in Settings to choose a model.")
+      } else {
+        const prompt = { ...written, attachments: files, model, effort, access }
+        if (showSide(askSideChat(sideParent, prompt))) takeDraft(chatId)
+      }
       return
     }
-    const written = readTokens(text, draft?.mentions)
     const input = inputRef.current
     if (
       !input ||
@@ -440,7 +465,14 @@ export function ChatPage({ chatId }: Props) {
       {chat?.comparison && (
         <ComparisonRow chatId={chatId} comparison={chat.comparison} />
       )}
-      {chat ? (
+      {sideOf && !chat.turns.length ? (
+        <div className="mx-auto flex min-h-0 w-full max-w-[688px] flex-1 flex-col justify-end gap-1 px-10 pb-4">
+          <h1 className="text-sm font-medium">Ask about this chat</h1>
+          <p className="text-sm text-muted-foreground">
+            Get an answer without interrupting its agent.
+          </p>
+        </div>
+      ) : chat ? (
         <TasksProvider tasks={tasks}>
           <ChatThread chat={chat} onEdit={handleEdit} originRef={originRef} />
         </TasksProvider>
@@ -518,7 +550,9 @@ export function ChatPage({ chatId }: Props) {
                 onArchive={chat ? () => void archive([chatId]) : undefined}
                 onNewChat={() => openNewChat(folder)}
                 onSideChat={
-                  chat?.turns.length ? () => openSideChat() : undefined
+                  chat?.turns.length
+                    ? () => showSide(startSideChat(sideParent))
+                    : undefined
                 }
                 onAdd={addFiles}
                 onEffortChange={(effort) =>
@@ -542,6 +576,11 @@ export function ChatPage({ chatId }: Props) {
                 onSend={send}
                 onStop={() => stopWork(chatId)}
                 onSuggestionDismiss={() => clearSuggestion(chatId)}
+                placeholder={
+                  sideOf && !chat.turns.length
+                    ? "Ask a side question"
+                    : undefined
+                }
                 suggestion={suggestion}
                 onTextChange={(text, mentions) => {
                   setWriting(true)

@@ -20,7 +20,8 @@ const stubs = {
     unregisterCallback: () => undefined,
     invoke: async (command: string, args: Record<string, unknown>) => {
       calls.push({ command, args })
-      return null
+      if (command === "restore_worktree") return false
+      return command === "save_attachment" ? "copy.txt" : null
     },
   },
 }
@@ -37,16 +38,17 @@ afterAll(async () => {
   }
 })
 
-const { useChatStore } = await import("@/lib/chat/store")
-const {
-  askSideChat,
-  deleteSideChat,
-  endSideChats,
-  keepSideChat,
-  stopSideChat,
-  useSideChats,
-  writeSideDraft,
-} = await import("@/lib/side-chats/store")
+const { closeLeftAgents, endSession, sendPrompt, useChatStore } = await import(
+  "@/lib/chat/store"
+)
+const { groupChats, listOpenChat } = await import("@/lib/chat/list")
+const { archiveChats, deleteChat } = await import("@/lib/chat/organize")
+const { branchOff } = await import("@/lib/chat/branch-off")
+const { askSideChat, dropUnusedSides, keepSideChat, startSideChat } =
+  await import("@/lib/side-chats/store")
+
+// Agents wait until the ones the last page left are known.
+await closeLeftAgents()
 
 const model = {
   id: "claude:m",
@@ -61,11 +63,6 @@ const commands = (name: string) =>
   calls.filter(({ command }) => command === name)
 
 let chatId = ""
-/** Whether only this side chat's agent was closed, not the chat. */
-const closedOnly = (sideId: unknown) => {
-  const ids = commands("delete_chat").map(({ args }) => args.chatId)
-  return ids.includes(sideId) && !ids.includes(chatId)
-}
 const getChat = () => useChatStore.getState().chats[chatId] as Conversation
 
 function chatTurn(id: string, status: ChatTurn["status"]): ChatTurn {
@@ -107,158 +104,164 @@ beforeEach(() => {
     queue: [],
     requests: [],
   }
-  useChatStore.setState({ chats: { [chatId]: chat } })
-  useSideChats.setState({ live: {}, drafts: {} })
+  useChatStore.setState({ chats: { [chatId]: chat }, saved: {}, drafts: {} })
 })
+
+const end: SessionEvent = {
+  type: "turnEnded",
+  outcome: "completed",
+  message: null,
+}
+
+const question = (text = "why this way?") => ({
+  text,
+  attachments: [],
+  model,
+  access: "full" as const,
+})
+const sideOf = (id: string) => useChatStore.getState().chats[id]
 
 test("asking leaves the chat, its agent and its queue as they were", async () => {
   const before = getChat()
-  const sideId = askSideChat(chatId, null, "why this way?")
+  const id = askSideChat(chatId, question()) as string
   await settle()
 
-  const after = getChat()
-  expect(after.turns).toBe(before.turns)
-  expect(after.queue).toBe(before.queue)
-  expect(after.updatedAt).toBe(before.updatedAt)
-  expect(after.askedAt).toBe(before.askedAt)
-  expect(after.isUnread).toBe(false)
-  expect(after.sideChats).toMatchObject([
-    { id: sideId, title: "why this way?", fromTurnId: "t1" },
-  ])
-  // Its own session, which only reads, in the chat's checkout.
-  const [opened] = commands("open_session")
-  expect(opened?.args).toMatchObject({
-    chatId: sideId,
-    folder: "/trees/app/one",
-    followChanges: false,
-    tools: false,
-    servers: false,
-    suggest: false,
-    settings: { access: "ask", mode: "ask" },
-  })
-  const [sent] = commands("send_turn")
-  expect(sent?.args.chatId).toBe(sideId)
-  expect(String(sent?.args.text)).toContain("Working on it")
-})
-
-test("a reply streams aside and is saved with the chat when it ends", async () => {
-  const sideId = askSideChat(chatId, null, "why?") as string
-  await settle()
-  await report({ type: "text", id: "a", delta: "Because" })
-  expect(
-    useSideChats.getState().live[sideId]?.turns.at(-1)?.parts
-  ).toHaveLength(1)
-
-  await report({ type: "turnEnded", outcome: "completed", message: null })
-  expect(useSideChats.getState().live[sideId]).toBeUndefined()
-  expect(getChat().sideChats?.[0]?.turns.at(-1)).toMatchObject({
-    status: "completed",
-    parts: [{ type: "text", text: "Because" }],
-  })
-})
-
-test("permission requests of a side chat are denied", async () => {
-  askSideChat(chatId, null, "fix it")
-  await settle()
-  await report({
-    type: "permission",
-    request: {
-      id: "p1",
-      toolId: null,
-      kind: "edit",
-      subject: "src/app.ts",
-      reason: null,
-      diffs: [],
-      canAlwaysAllow: false,
-    },
-  })
-  expect(commands("answer_request")[0]?.args).toMatchObject({
-    requestId: "p1",
-    answer: { type: "deny" },
-  })
-})
-
-test("a follow-up goes to the same agent without the chat again", async () => {
-  const sideId = askSideChat(chatId, null, "why?") as string
-  await settle()
-  await report({ type: "turnEnded", outcome: "completed", message: null })
-  askSideChat(chatId, sideId, "and then?")
-  await settle()
-  expect(commands("open_session")).toHaveLength(1)
-  expect(commands("send_turn").at(-1)?.args.text).toBe("and then?")
-  expect(getChat().sideChats?.[0]?.turns).toHaveLength(2)
-})
-
-test("an empty side chat starts with its first question, under its own id", () => {
-  expect(askSideChat(chatId, "side-1", "why?")).toBe("side-1")
-  expect(getChat().sideChats).toMatchObject([{ id: "side-1", title: "why?" }])
-})
-
-test("nothing is asked in a chat with no messages", () => {
-  useChatStore.setState({ chats: { [chatId]: { ...getChat(), turns: [] } } })
-  expect(askSideChat(chatId, null, "why?")).toBeUndefined()
-})
-
-test("stopping ends the reply where it got to", async () => {
-  const sideId = askSideChat(chatId, null, "why?") as string
-  await settle()
-  stopSideChat(chatId, sideId)
-  await settle()
-  expect(closedOnly(sideId)).toBe(true)
-  expect(getChat().sideChats?.[0]?.turns.at(-1)?.status).toBe("interrupted")
-})
-
-test("ending a chat's side chats stops them and closes their agents", async () => {
-  const sideId = askSideChat(chatId, null, "why?")
-  await settle()
-  endSideChats(chatId)
-  await settle()
-  expect(getChat().sideChats?.[0]?.turns.at(-1)?.status).toBe("interrupted")
-  expect(closedOnly(sideId)).toBe(true)
-})
-
-test("deleting one removes it and its agent", async () => {
-  const sideId = askSideChat(chatId, null, "why?") as string
-  await settle()
-  deleteSideChat(chatId, sideId)
-  expect(getChat().sideChats).toEqual([])
-  expect(closedOnly(sideId)).toBe(true)
-})
-
-test("drafts are kept by side chat, and go with the one deleted", async () => {
-  const sideId = askSideChat(chatId, null, "why?") as string
-  await settle()
-  writeSideDraft("side-1", "a new one")
-  writeSideDraft(sideId, "a follow-up")
-  expect(useSideChats.getState().drafts).toEqual({
-    "side-1": "a new one",
-    [sideId]: "a follow-up",
-  })
-  deleteSideChat(chatId, sideId)
-  expect(useSideChats.getState().drafts).toEqual({ "side-1": "a new one" })
-  writeSideDraft("side-1", "")
-  expect(useSideChats.getState().drafts).toEqual({})
-})
-
-test("keeping one makes a chat that starts with the chat and its answers", async () => {
-  const sideId = askSideChat(chatId, null, "why?") as string
-  await settle()
-  await report({ type: "turnEnded", outcome: "completed", message: null })
-  const id = (await keepSideChat(chatId, sideId)) as string
-
-  const kept = useChatStore.getState().chats[id]
-  expect(kept?.turns.map(({ prompt }) => prompt?.text)).toEqual([
-    "build it",
-    "why?",
-  ])
-  expect(kept?.turns.every(({ status }) => status !== "running")).toBe(true)
-  expect(kept).toMatchObject({
-    title: "why?",
+  expect(getChat()).toBe(before)
+  expect(sideOf(id)).toMatchObject({
+    title: "why this way?",
     folder: "/work/app",
     worktree: "/trees/app/one",
-    branchedFrom: { chatId, turnId: kept?.turns[0]?.id },
+    sideOf: { chatId, turnId: "t1" },
+    turns: [{ record: { skip: true } }],
   })
-  expect(getChat().sideChats).toEqual([])
-  // The chat's own reply goes on.
-  expect(getChat().turns.at(-1)?.status).toBe("running")
+  // Everything a chat has, except following what its chat's agent changes.
+  expect(commands("open_session")[0]?.args).toMatchObject({
+    chatId: id,
+    folder: "/trees/app/one",
+    followChanges: false,
+    tools: true,
+    servers: true,
+    settings: { access: "full" },
+  })
+  const [sent] = commands("send_turn")
+  expect(sent?.args.chatId).toBe(id)
+  expect(String(sent?.args.text)).toContain("side chat")
+  expect(String(sent?.args.text)).toContain("Working on it")
+  endSession(id)
+})
+
+test("its agent is told the chat once, and goes on from there", async () => {
+  const id = askSideChat(chatId, question("one")) as string
+  await settle()
+  await report({ type: "turnStarted" }, end)
+  sendPrompt(id, "/work/app", { ...question("two"), id: "two" })
+  await settle()
+  const texts = commands("send_turn").map(({ args }) => String(args.text))
+  expect(texts).toHaveLength(2)
+  expect(texts[1]).not.toContain("Working on it")
+  expect(texts[1]).toEndWith("two")
+  endSession(id)
+})
+
+test("files go along, as copies of its own", async () => {
+  const file = new File(["hi"], "a.txt", { type: "text/plain" })
+  const attachment = {
+    id: "f",
+    chatId,
+    name: "a.txt",
+    size: 2,
+    type: "text/plain",
+    kind: "text" as const,
+    file,
+  }
+  const id = askSideChat(chatId, {
+    ...question(),
+    attachments: [attachment],
+  }) as string
+  await settle()
+  expect(sideOf(id)?.turns[0]?.prompt?.attachments).toMatchObject([
+    { chatId: id, name: "a.txt", saved: "copy.txt" },
+  ])
+  expect(commands("send_turn")[0]?.args.attachments).toEqual(["copy.txt"])
+  endSession(id)
+})
+
+test("lists never show it, but its chat says when it needs an answer", async () => {
+  const id = startSideChat(chatId) as string
+  const side = sideOf(id) as Conversation
+  const rows = [
+    { ...listOpenChat(getChat()), activity: undefined },
+    { ...listOpenChat(side), activity: "waiting" as const },
+  ]
+  const { projects, tasks } = groupChats(rows, [], [])
+  expect(projects[0]?.recentChats).toMatchObject([
+    { id: chatId, activity: "waiting" },
+  ])
+  expect(tasks.map(({ id }) => id)).toEqual([id])
+})
+
+test("an unused one is opened again, and dropped when its tab closes", () => {
+  const id = startSideChat(chatId) as string
+  expect(startSideChat(chatId)).toBe(id)
+  // A side chat has none of its own.
+  expect(startSideChat(id)).toBeUndefined()
+  dropUnusedSides([chatId, id])
+  expect(sideOf(id)).toBeUndefined()
+  expect(getChat()).toBeDefined()
+
+  const written = startSideChat(chatId) as string
+  const draft = { text: "hm", attachments: [], folder: "", updatedAt: 1 }
+  useChatStore.setState({ drafts: { [written]: draft } })
+  dropUnusedSides([written])
+  expect(sideOf(written)).toBeDefined()
+})
+
+test("it's archived and deleted with its chat", async () => {
+  const id = askSideChat(chatId, question()) as string
+  await settle()
+  archiveChats([chatId])
+  expect(sideOf(id)?.archivedAt).toBeDefined()
+  deleteChat(chatId)
+  expect(useChatStore.getState().chats).toEqual({})
+})
+
+test("kept as a chat, it starts with what it was about and its agent goes on", async () => {
+  const id = askSideChat(chatId, question()) as string
+  await settle()
+  // Not while it answers.
+  await keepSideChat(id)
+  expect(sideOf(id)?.sideOf).toBeDefined()
+  await report({ type: "turnStarted" }, end)
+  await keepSideChat(id)
+
+  const kept = sideOf(id)
+  expect(kept?.sideOf).toBeUndefined()
+  expect(kept?.turns).toMatchObject([
+    { status: "interrupted", record: { skip: true } },
+    { prompt: { text: "why this way?" } },
+  ])
+  expect(kept?.branchedFrom).toEqual({
+    chatId,
+    title: "Build it",
+    turnId: kept?.turns[0]?.id as string,
+  })
+  sendPrompt(id, "/work/app", { ...question("next"), id: "next" })
+  await settle()
+  expect(commands("open_session")).toHaveLength(1)
+  expect(String(commands("send_turn").at(-1)?.args.text)).toEndWith("next")
+  endSession(id)
+})
+
+test("branching off from it takes along the chat it's about", async () => {
+  const id = askSideChat(chatId, question()) as string
+  await settle()
+  await report({ type: "turnStarted" }, end)
+  const turnId = sideOf(id)?.turns[0]?.id as string
+  const branched = sideOf((await branchOff(id, turnId)) as string)
+  expect(branched?.sideOf).toBeUndefined()
+  expect(branched?.turns.map(({ prompt }) => prompt?.text)).toEqual([
+    "build it",
+    "why this way?",
+  ])
+  endSession(id)
 })

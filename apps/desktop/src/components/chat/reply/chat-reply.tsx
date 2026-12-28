@@ -39,8 +39,6 @@ interface Props {
   /** Both are left out where the chat can't change. */
   onRetry: (() => void) | undefined
   onUndo: ((turnId: string) => Promise<void>) | undefined
-  /** Left out for a side chat, which can't be branched off or hand out tasks. */
-  showsActions?: boolean
 }
 
 /** Everything an agent did and said to answer one message, in order. */
@@ -56,7 +54,6 @@ export const ChatReply = memo(function ChatReply({
   isLimited,
   onRetry,
   onUndo,
-  showsActions = true,
 }: Props) {
   const isRunning = turn.status === "running"
   const blocks = useMemo(() => {
@@ -155,7 +152,7 @@ export const ChatReply = memo(function ChatReply({
           </PieceIn>
         )
       )}
-      {showsActions && <TaskBranch turnId={turn.id} />}
+      <TaskBranch turnId={turn.id} />
       <TurnOutcome
         isLimited={isLimited}
         onRetry={isLast ? onRetry : undefined}
@@ -168,9 +165,7 @@ export const ChatReply = memo(function ChatReply({
         onUndo={onUndo}
         turn={turn}
       />
-      {showsActions && (
-        <ReplyActions chatId={chatId} isLast={isLast} turn={turn} />
-      )}
+      <ReplyActions chatId={chatId} isLast={isLast} turn={turn} />
     </div>
   )
 })

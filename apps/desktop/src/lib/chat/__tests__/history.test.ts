@@ -321,28 +321,26 @@ test("a chat remembers which one it was branched off from", async () => {
   expect(getChat(app)?.branchedFrom).toEqual(branchedFrom)
 })
 
-test("side chats come back with their chat after a restart", async () => {
+test("a side chat comes back with the chat it's about after a restart", async () => {
   let app = await launch()
   app.sendPrompt("a", "/work/app", prompt("Fix it"))
   await wait()
   await report(end)
   const chat = getChat(app)
   if (!chat) throw new Error("The chat isn't open")
-  const asked = chat.turns[0]
-  if (!asked) throw new Error("The chat has no turn")
-  const side = {
-    id: "side",
-    title: "Why?",
-    startedAt: 1,
-    fromTurnId: asked.id,
-    turns: [asked],
-  }
-  app.useChatStore.setState({ chats: { a: { ...chat, sideChats: [side] } } })
+  const sideOf = { chatId: "a", turnId: "Fix it" }
+  const side = { ...chat, id: "side", title: "Why?", sideOf }
+  app.useChatStore.setState({ chats: { a: chat, side } })
   await wait()
 
   app = await launch()
-  await app.openChat("a")
-  expect(getChat(app)?.sideChats).toEqual([side])
+  // Known from the list, so it's never listed as a chat of its own.
+  expect(app.useChatStore.getState().saved.side?.sideOf).toEqual(sideOf)
+  await app.openChat("side")
+  const { chats } = app.useChatStore.getState()
+  expect(chats.side).toMatchObject({ title: "Why?", sideOf })
+  // Its agent is told that chat, so it's read along.
+  expect(chats.a?.turns).toHaveLength(1)
 })
 
 test("summarizes a finished turn in a separate session and saves its record", async () => {

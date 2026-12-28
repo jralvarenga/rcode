@@ -30,6 +30,7 @@ import {
   pullRequestLinksSchema,
   reachedLimitSchema,
   savedChatSchema,
+  sideOriginSchema,
   turnSchema,
 } from "@/models/history"
 import { delegationSchema } from "@/models/orchestration"
@@ -160,6 +161,10 @@ function readSummary(
       .optional()
       .catch(undefined)
       .parse(chat.delegation ? parseRow(chat.delegation) : undefined),
+    sideOf: sideOriginSchema
+      .optional()
+      .catch(undefined)
+      .parse(chat.sideOf ? parseRow(chat.sideOf) : undefined),
     limit: reachedLimitSchema
       .optional()
       .catch(undefined)
@@ -193,6 +198,7 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
     askedAt: chat.askedAt?.getTime() ?? null,
     snoozedUntil: chat.snoozedUntil?.getTime() ?? null,
     delegation: chat.delegation ? JSON.stringify(chat.delegation) : null,
+    sideOf: chat.sideOf ? JSON.stringify(chat.sideOf) : null,
     limit: chat.limit ? JSON.stringify(chat.limit) : null,
   }
 }
@@ -212,9 +218,23 @@ export function openChat(chatId: string): Promise<void> | undefined {
   return reading
 }
 
-async function read(chatId: string): Promise<void> {
+const reading = new Map<string, Promise<void>>()
+
+/** Reads a chat once, however many ask for it at the same time. */
+function read(chatId: string): Promise<void> {
+  const known = reading.get(chatId)
+  if (known) return known
+  const started = readSaved(chatId).finally(() => reading.delete(chatId))
+  reading.set(chatId, started)
+  return started
+}
+
+async function readSaved(chatId: string): Promise<void> {
   const { chats, saved: known } = useChatStore.getState()
   if (!known[chatId] || chats[chatId]) return
+  // A side chat's agent is told the chat it's about.
+  const parentId = known[chatId].sideOf?.chatId
+  if (parentId) await read(parentId).catch(() => undefined)
   const saved = await callDesktop("load_chat", { chatId }, savedChatSchema)
   // It can be renamed, archived or deleted in the meantime.
   const summary = useChatStore.getState().saved[chatId]
@@ -273,7 +293,7 @@ const chatSaver = createSaver(async (chatId) => {
   if (chat === before) return
   const { queue, context, thread, watches } = chat
   const { newWorktree, branchedFrom, comparison, taskDeletedAt } = chat
-  const { away, askedFrom, movedTo, movedFrom, sideChats } = chat
+  const { away, askedFrom, movedTo, movedFrom } = chat
   // Read along with the chat, since both change while this is saved.
   const live = describeLive(chatId)
   await callDesktop(
@@ -297,7 +317,6 @@ const chatSaver = createSaver(async (chatId) => {
           movedFrom,
           live,
           taskDeletedAt,
-          sideChats,
         }),
         turns: chat.turns.flatMap((turn, position) =>
           turn === before?.turns[position]

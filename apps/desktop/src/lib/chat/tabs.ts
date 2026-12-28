@@ -6,7 +6,7 @@ import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
  * The open tabs in the topbar, in order, like VS Code's editor tabs. A tab is
  * a chat id, a subagent's `chatId/agentId`, a pull request's link, or a page's
  * path (`/docs`, `/projects/<id>`, `/terminals/<id>`, `/workflows/<id>`,
- * `/workflows/runs/<id>`, `/side-chats/<chatId>/<id>`). What the page shows decides which one is current, so
+ * `/workflows/runs/<id>`). What the page shows decides which one is current, so
  * tabs and navigation never disagree.
  *
  * A plain click opens what it points at in the preview tab: there is at most
@@ -109,11 +109,6 @@ export function planTab(chatId: string, planId: string): string {
   return `/plans/${chatId}/${encodeURIComponent(planId)}`
 }
 
-/** A side chat's tab, which lasts as long as its chat. */
-export function sideChatTab(chatId: string, sideId: string): string {
-  return `/side-chats/${chatId}/${sideId}`
-}
-
 /** A page that isn't a chat or a pull request, known by its path. */
 export type PageTab =
   | { kind: "docs" }
@@ -123,7 +118,6 @@ export type PageTab =
   | { kind: "workflow"; workflowId: string }
   | { kind: "run"; runId: string }
   | { kind: "plan"; chatId: string; planId: string }
-  | { kind: "side"; chatId: string; sideId: string }
 
 /** Reads a page's tab, or nothing for a chat, subagent or pull request. */
 export function readPageTab(id: string): PageTab | undefined {
@@ -144,10 +138,6 @@ export function readPageTab(id: string): PageTab | undefined {
       chatId: plan[1],
       planId: decodeURIComponent(plan[2]),
     }
-  }
-  const side = /^\/side-chats\/([^/]+)\/([^/]+)$/.exec(id)
-  if (side?.[1] && side[2]) {
-    return { kind: "side", chatId: side[1], sideId: side[2] }
   }
   const project = /^\/projects\/([^/]+)$/.exec(id)
   return project?.[1] ? { kind: "project", projectId: project[1] } : undefined

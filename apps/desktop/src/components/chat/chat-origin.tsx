@@ -1,6 +1,7 @@
 import { CornerDownRight } from "lucide-react"
 import type { ReactNode } from "react"
 
+import { SideChatMenu } from "@/components/side-chats/side-chat-menu"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatStore } from "@/lib/chat/store"
 import type { Conversation } from "@/models/chat"
@@ -27,7 +28,7 @@ export function OriginRow({ chatId, label, title, children }: RowProps) {
   const name = source?.title ?? title
   if (!name) return null
   return (
-    <div className="mx-auto flex w-full max-w-[688px] shrink-0 items-center gap-1 px-6 pt-2">
+    <div className="mx-auto flex min-h-10 w-full max-w-[688px] shrink-0 items-center gap-1 px-6 pt-2">
       <p className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-1 text-xs text-muted-foreground">
         <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="shrink-0">{label}</span>
@@ -52,11 +53,18 @@ export function OriginRow({ chatId, label, title, children }: RowProps) {
   )
 }
 
-/** The chat that handed this one its task, or that it was branched off from. */
+/** The chat this one came from: as a task, a side chat or a branch. */
 export function ChatOrigin({ chat }: { chat: Conversation }) {
-  const { delegation, branchedFrom } = chat
+  const { delegation, sideOf, branchedFrom } = chat
   if (delegation) {
     return <OriginRow chatId={delegation.parentId} label="Task from" />
+  }
+  if (sideOf) {
+    return (
+      <OriginRow chatId={sideOf.chatId} label="Side chat of">
+        {chat.turns.length > 0 && <SideChatMenu chat={chat} />}
+      </OriginRow>
+    )
   }
   if (branchedFrom) {
     return (

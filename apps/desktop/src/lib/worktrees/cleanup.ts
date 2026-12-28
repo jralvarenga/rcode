@@ -112,8 +112,8 @@ async function clean(
 }
 
 /**
- * Every chat, with the tasks agents handed out settled along with the chat that
- * did. Until a task ended and its answer was told, both are at work.
+ * Every chat, with side chats and the tasks agents handed out settled along with
+ * their chat. Until a task ended and its answer was told, both are at work.
  */
 function listWithTasks(): ListedChat[] {
   const chats = listChats()
@@ -126,12 +126,11 @@ function listWithTasks(): ListedChat[] {
     )
   )
   return chats.map((chat) => {
-    const { id, activity, delegation } = chat
+    const { id, activity, delegation, sideOf } = chat
+    const parentId = delegation?.parentId ?? sideOf?.chatId
     return {
       ...chat,
-      settledAt: delegation
-        ? parents.get(delegation.parentId)?.settledAt
-        : chat.settledAt,
+      settledAt: parentId ? parents.get(parentId)?.settledAt : chat.settledAt,
       activity: activity ?? (busy.has(id) ? "running" : undefined),
     }
   })

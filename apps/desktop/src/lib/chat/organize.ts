@@ -9,7 +9,7 @@ import {
 import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
-import { endSideChats } from "@/lib/side-chats/store"
+import { sideChatsOf } from "@/lib/side-chats/context"
 import { closeScope } from "@/lib/terminal/store"
 import { cleanWorktrees } from "@/lib/worktrees/cleanup"
 import type { PullRequestLink, ReachedLimit } from "@/models/chat"
@@ -57,12 +57,9 @@ export async function findMissingBranches(): Promise<void> {
 
 /** Takes chats off the list, and stops the agents that work in them. */
 export function archiveChats(chats: readonly string[]): void {
-  // The tasks its agent handed out are part of a chat.
+  // Its side chats and the tasks its agent handed out are part of a chat.
   const ids = withDelegates(useChatStore.getState(), chats)
-  for (const id of ids) {
-    endSession(id)
-    endSideChats(id)
-  }
+  for (const id of ids) endSession(id)
   // Out of sight, nothing should start by itself.
   changeChats(ids, {
     archivedAt: new Date(),
@@ -183,12 +180,15 @@ function noteDeletedTask(id: string): void {
 
 /** Deletes a chat or a draft for good, along with its files. */
 export function deleteChat(id: string): void {
-  for (const task of delegatesOf(useChatStore.getState(), id)) {
-    deleteChat(task.id)
+  const state = useChatStore.getState()
+  for (const { id: part } of [
+    ...sideChatsOf(state, id),
+    ...delegatesOf(state, id),
+  ]) {
+    deleteChat(part)
   }
   noteDeletedTask(id)
   endSession(id)
-  endSideChats(id)
   closeScope(id)
   const { chats, drafts } = useChatStore.getState()
   const prompts = [

@@ -84,12 +84,11 @@ export function readFont(textarea: HTMLTextAreaElement): string {
 }
 
 /**
- * Reads the live geometry and animated box styles of the composer slots. A
- * composer without attachments passes no `attach`.
+ * Reads the live geometry and animated box styles of the composer slots.
  */
 export function readMetrics(
   group: HTMLElement,
-  attach: HTMLElement | null,
+  attach: HTMLElement,
   textarea: HTMLTextAreaElement
 ): ComposerMetrics {
   const groupStyle = getComputedStyle(group)

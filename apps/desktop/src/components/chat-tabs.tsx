@@ -98,11 +98,10 @@ import {
 import { accountFor, accountKeyOf } from "@/lib/pull-requests/accounts"
 import { shortName } from "@/lib/pull-requests/hosts"
 import { findListed } from "@/lib/pull-requests/queries"
-import { useSideChats } from "@/lib/side-chats/store"
 import { terminalName } from "@/lib/terminal/describe"
 import { workflowTabTitle } from "@/lib/workflows/describe"
 import { useWorkflowStore } from "@/lib/workflows/store"
-import type { Conversation, ListedChat } from "@/models/chat"
+import type { ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
 
 // `ease-panel`, like the sidebar's rows.
@@ -979,9 +978,6 @@ function useTabTitles(
             "Plan"
           )
         }
-        if (page?.kind === "side") {
-          return sideTitleOf(open[page.chatId], page.sideId)
-        }
         const { chatId, agentId } = parseTab(id)
         if (agentId === undefined || isPullRequestTab(id)) return undefined
         const chat = open[chatId]
@@ -1034,11 +1030,6 @@ function useTabTitles(
   return titles
 }
 
-/** A side chat's name, which it gets with its first question. */
-function sideTitleOf(chat: Conversation | undefined, sideId: string): string {
-  return chat?.sideChats?.find(({ id }) => id === sideId)?.title ?? "Side chat"
-}
-
 /** What a tab shows: its title, its icon and anything after the title. */
 function useTabView(
   id: string,
@@ -1067,32 +1058,6 @@ function useTabView(
       chat && listPlans(chat.turns).find(({ id }) => id === page.planId)?.title
     )
   })
-  const sideTitle = useChatStore(({ chats }) =>
-    page?.kind === "side"
-      ? sideTitleOf(chats[page.chatId], page.sideId)
-      : undefined
-  )
-  const isAnswering = useSideChats(
-    ({ live }) => page?.kind === "side" && live[page.sideId] !== undefined
-  )
-  if (sideTitle !== undefined) {
-    return {
-      title: sideTitle,
-      icon: (
-        <span
-          aria-label={isAnswering ? "Side chat, working" : "Side chat"}
-          className="flex shrink-0"
-          role="img"
-        >
-          {isAnswering ? (
-            <WorkingRing className="size-3.5" />
-          ) : (
-            <MessageCircleQuestion aria-hidden="true" className="size-3.5" />
-          )}
-        </span>
-      ),
-    }
-  }
   if (page?.kind === "plan") {
     return {
       title: planTitle ?? "Plan",
@@ -1198,6 +1163,11 @@ function TabIcon({ chat }: { chat: ListedChat | undefined }) {
     return <SquarePen aria-hidden="true" className="size-3.5 shrink-0" />
   }
   if (chat.activity || chat.status) return <ChatActivity chat={chat} />
+  if (chat.sideOf) {
+    return (
+      <MessageCircleQuestion aria-hidden="true" className="size-3.5 shrink-0" />
+    )
+  }
   return <MessageCircle aria-hidden="true" className="size-3.5 shrink-0" />
 }
 

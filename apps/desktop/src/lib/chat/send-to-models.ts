@@ -1,4 +1,4 @@
-import { copyFile } from "@/lib/chat/branch-off"
+import { copyFile } from "@/lib/chat/attachments"
 import { comparedWorkspace } from "@/lib/chat/comparison"
 import { linkPullRequest } from "@/lib/chat/organize"
 import { startChat, toTitle } from "@/lib/chat/store"

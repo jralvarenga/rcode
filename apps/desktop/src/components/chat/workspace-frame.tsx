@@ -98,10 +98,13 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const chatBranch = useChatStore(({ chats }) => chats[id]?.branch)
   const context = useChatStore(({ chats }) => chats[id]?.context)
   const links = useChatStore(({ chats }) => chats[id]?.pullRequests)
-  // A side chat asks about what was said, so a chat needs a message first.
-  const canSideChat = useChatStore(({ chats }) =>
-    Boolean(chats[id]?.turns.length)
-  )
+  // A side chat lists the ones of its own chat, to go from one to another.
+  const sideParent = useChatStore(({ chats }) => {
+    const parentId = chats[id]?.sideOf?.chatId ?? id
+    const parent = chats[parentId]
+    // It asks about what was said, in a checkout that is there.
+    return parent?.turns.length && !parent.newWorktree ? parentId : undefined
+  })
   const hasDraft = useChatStore(({ drafts }) => Boolean(drafts[id]))
   const draftFolder = useChatStore(({ drafts }) => drafts[id]?.folder)
   const preferredFolder = usePreferences((state) => state.folder)
@@ -322,7 +325,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         devices={
           scope && (
             <>
-              {canSideChat && <SideChatsButton chatId={id} />}
+              {sideParent && <SideChatsButton chatId={sideParent} />}
               <TopbarAction
                 label={view === "devices" ? "Hide devices" : "Show devices"}
                 aria-expanded={view === "devices"}
