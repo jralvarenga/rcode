@@ -35,7 +35,10 @@ Private secret prompts in apps/desktop/src/lib/orchestration/secrets.ts,
 secret-tools.ts and mcp-tools.ts, and apps/desktop/src-tauri/src/secrets, follow
 the T3 Code secret requests, its secret references, its 1Password reader and
 its MCP server update tool. apps/desktop/src/lib/secrets/detect.ts adapts its
-pasted-key detection and patterns.
+pasted-key detection and patterns. The source picker in
+apps/desktop/src/components/secrets and the 1Password mark in
+apps/desktop/src/assets/hosts/1password.svg come from its secret providers. The
+mark is a trademark of 1Password.
 
 MIT License
 

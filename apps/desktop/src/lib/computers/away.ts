@@ -2,7 +2,7 @@ import type { SessionAnswer } from "@/models/agents/session"
 import type { Conversation, Prompt } from "@/models/chat"
 
 /** A secret as a card gives it: the value, or a 1Password reference. */
-type SecretSource = string | { reference: string }
+type SecretSource = string | { reference: string; account?: string }
 
 /** What a chat does through the computer its agent works on. */
 export type AwayAgent = {

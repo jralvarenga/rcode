@@ -2,6 +2,7 @@ import { Checkbox } from "@repo/ui/components/checkbox"
 import { Input } from "@repo/ui/components/input"
 import { useId } from "react"
 
+import { KeyInput } from "@/components/secrets/key-input"
 import { FormField } from "@/components/settings/mcp/form-field"
 import type { ServerDraft } from "@/lib/mcp/draft"
 
@@ -51,18 +52,23 @@ export function ClientFields({ draft, onChange }: Props) {
           </FormField>
           <FormField label="Client secret">
             {(ids) => (
-              <Input
-                {...ids}
-                autoComplete="off"
-                onChange={({ target }) =>
-                  onChange({ clientSecret: target.value })
+              <KeyInput
+                account={draft.clientSecretAccount}
+                id={ids.id}
+                label="the client secret"
+                onAccountChange={(clientSecretAccount) =>
+                  onChange({
+                    clientSecretAccount,
+                    ...((!clientSecretAccount ||
+                      !draft.clientSecretAccount) && { clientSecret: "" }),
+                  })
                 }
+                onChange={(clientSecret) => onChange({ clientSecret })}
                 placeholder={
                   draft.hasSavedSecret
                     ? "Saved. Type to replace it"
                     : "Only if it has one"
                 }
-                type="password"
                 value={draft.clientSecret}
               />
             )}

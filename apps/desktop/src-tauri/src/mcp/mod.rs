@@ -13,7 +13,10 @@ use crate::{
     agents::tools::ToolAccess,
     app::{AppHandle, State},
     cli::environment::{self, Environment},
-    secrets::{self, refs},
+    secrets::{
+        self, op, refs,
+        vault::{Vault, VaultRef},
+    },
 };
 use config::{Form, Saved, Transport};
 use found::Found;
@@ -30,6 +33,11 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+/// How old a key from 1Password can be when a session starts, so one that
+/// changed there gets to the next chats.
+const KEY_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
+/// A key read just now that a server refuses is wrong, not old.
+const KEY_JUST_READ: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The servers in `mcp.json`, read once.
@@ -41,6 +49,14 @@ pub struct Store {
     renewing: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// The sign-ins waiting for the browser.
     waiting: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// The keys the servers read from 1Password.
+    vault: Vault,
+}
+
+/// Why a server can't be used yet.
+enum Missing {
+    Variables(Vec<String>),
+    Key(VaultRef),
 }
 
 #[derive(Default)]
@@ -136,6 +152,10 @@ pub enum Status {
     MissingVariables {
         names: Vec<String>,
     },
+    /// 1Password is locked, or doesn't have one of its keys.
+    UnreadableKey {
+        reference: String,
+    },
 }
 
 impl Store {
@@ -186,17 +206,31 @@ impl Store {
         self.read(|saved| Some(saved.servers.get(name)?.transport.clone()))?
     }
 
-    /// A server that is on, with its variables filled in.
+    /// A server with its variables and its keys filled in.
+    fn fill(&self, env: &Environment, transport: &Transport) -> Result<Transport, Missing> {
+        let transport = transport.expand(env).map_err(Missing::Variables)?;
+        let keys = self.vault.read(env, &transport.vault_refs(), None);
+        transport.with_vault(&keys).map_err(Missing::Key)
+    }
+
+    /// Reads a server's keys again after it refused them.
+    fn forget_keys(&self, name: &str) {
+        if let Some(transport) = self.transport(name) {
+            self.vault.forget(&transport.vault_refs(), KEY_JUST_READ);
+        }
+    }
+
+    /// A server that is on, with everything filled in.
     fn usable(&self, env: &Environment, name: &str) -> Option<Transport> {
         let transport = self.read(|saved| {
             let server = saved.servers.get(name)?;
             server.is_enabled.then(|| server.transport.clone())
         })??;
-        transport.expand(env).ok()
+        self.fill(env, &transport).ok()
     }
 
-    /// What a new session gets. A server that names a variable that isn't set
-    /// is left out, and Settings says so.
+    /// What a new session gets. A server that names a variable that isn't set,
+    /// or a key 1Password doesn't give, is left out, and Settings says so.
     fn launch(&self, shell: &Environment, relay: &str) -> Vec<Launch> {
         let servers = self
             .read(|saved| {
@@ -205,10 +239,17 @@ impl Store {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
+        // All together, so 1Password asks once.
+        let wanted: Vec<_> = servers
+            .iter()
+            .flat_map(|(_, one)| one.vault_refs())
+            .collect();
+        let keys = self.vault.read(shell, &wanted, Some(KEY_FRESH_FOR));
         servers
             .into_iter()
             .filter_map(|(name, transport)| {
-                Some(match transport.expand(shell).ok()? {
+                let transport = transport.expand(shell).ok()?.with_vault(&keys).ok()?;
+                Some(match transport {
                     Transport::Stdio { command, args, env } => Launch::Command {
                         name,
                         // Some CLIs only start a whole path.
@@ -240,7 +281,7 @@ impl Store {
             let grant = saved.sign_ins.get(name)?.clone();
             Some((grant, saved.servers.get(name)?.transport.clone()))
         })??;
-        let Ok(Transport::Http { url, oauth, .. }) = transport.expand(env) else {
+        let Ok(Transport::Http { url, .. }) = transport.expand(env) else {
             return None;
         };
         // A variable in the address can lead somewhere else than it did.
@@ -252,7 +293,11 @@ impl Store {
         if !is_refused && grant.is_fresh(now()) {
             return Some(grant.access_token);
         }
-        let result = oauth::renew(&grant, oauth.as_ref(), now());
+        // Its client's secret can be in 1Password, which only a renewal needs.
+        let result = match self.fill(env, &transport) {
+            Ok(Transport::Http { oauth, .. }) => oauth::renew(&grant, oauth.as_ref(), now()),
+            _ => return (!is_refused && !grant.is_over(now())).then_some(grant.access_token),
+        };
         let is_current = |saved: &Saved| {
             saved
                 .sign_ins
@@ -291,9 +336,14 @@ impl Store {
         let transport = self
             .transport(name)
             .ok_or_else(|| format!("{name} was removed."))?;
-        let transport = match transport.expand(env) {
+        self.vault.retry(&transport.vault_refs());
+        let transport = match self.fill(env, &transport) {
             Ok(transport) => transport,
-            Err(names) => return Ok(Status::MissingVariables { names }),
+            Err(Missing::Variables(names)) => return Ok(Status::MissingVariables { names }),
+            Err(Missing::Key(key)) => {
+                let reference = key.reference;
+                return Ok(Status::UnreadableKey { reference });
+            }
         };
         let url = match &transport {
             Transport::Stdio { command, .. } => {
@@ -326,7 +376,10 @@ impl Store {
                 Status::Connected
             }
             401 | 403 if oauth::offers_sign_in(&url) => Status::NeedsSignIn,
-            401 | 403 => Status::Refused,
+            401 | 403 => {
+                self.forget_keys(name);
+                Status::Refused
+            }
             code => Status::Unreachable { code: Some(code) },
         })
     }
@@ -340,9 +393,12 @@ impl Store {
         let transport = self
             .transport(name)
             .ok_or_else(|| format!("{name} was removed."))?;
-        let expanded = transport
-            .expand(env)
-            .map_err(|names| format!("{} isn't set.", names.join(", ")))?;
+        let expanded = self
+            .fill(env, &transport)
+            .map_err(|missing| match missing {
+                Missing::Variables(names) => format!("{} isn't set.", names.join(", ")),
+                Missing::Key(key) => op::unreadable(&key.reference),
+            })?;
         let Transport::Http { url, oauth, .. } = expanded else {
             return Err(format!("{name} is a command, which has no sign-in."));
         };
@@ -431,6 +487,10 @@ pub async fn save_mcp_server(
 ) -> Result<Servers, String> {
     run(app, move |store| {
         store.change(|saved| saved.put(&name, server, is_new))?;
+        // Saving it again is a way to get a key that changed.
+        if let Some(transport) = store.transport(&name) {
+            store.vault.forget(&transport.vault_refs(), Duration::ZERO);
+        }
         store.show()
     })
     .await
@@ -470,6 +530,9 @@ fn put_with_refs(
              Ask for it again with request_secret."
                 .into(),
         );
+    }
+    if server.names_vault() {
+        return Err("Only the person can point a server at 1Password.".into());
     }
     let wanted = server.refs();
     let taking = refs::taking(folder);

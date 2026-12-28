@@ -122,7 +122,7 @@ export const requests = {
   /**
    * Answers a task's secret card from the computer that handed it out. The
    * secret is saved where the task runs, and a 1Password reference is read
-   * there with that computer's account. `null` declines it.
+   * there with an account that is on there. `null` declines it.
    */
   answerTaskSecret: {
     payload: z.object({
@@ -133,7 +133,10 @@ export const requests = {
           z.string(),
           z.union([
             z.string().max(65_536),
-            z.object({ reference: z.string().max(1024) }),
+            z.object({
+              reference: z.string().max(1024),
+              account: z.string().max(253).optional(),
+            }),
           ])
         )
         .nullable(),

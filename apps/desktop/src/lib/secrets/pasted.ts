@@ -12,6 +12,8 @@ export type PastedSecret = {
   name: string
   value?: string
   reference?: string
+  /** The 1Password account it's read with. */
+  account?: string
   /** The line it came from, to paste as it was after all. */
   line?: string
 }
@@ -105,9 +107,9 @@ export async function sendPastedSecrets(
   const kept = await saveSecrets(
     draftId,
     Object.fromEntries(
-      secrets.map(({ name, value, reference }) => [
+      secrets.map(({ name, value, reference, account }) => [
         name,
-        reference ? { reference } : (value ?? ""),
+        reference ? { reference, account } : (value ?? ""),
       ])
     )
   )

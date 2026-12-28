@@ -614,6 +614,7 @@ pub mod tests {
         let mut own = Client {
             id: "mine".into(),
             secret: Some("hunter2".into()),
+            reference: None,
             issuer: None,
             token_endpoint: None,
         };

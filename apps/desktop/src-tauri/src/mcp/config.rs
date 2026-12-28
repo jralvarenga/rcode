@@ -4,12 +4,12 @@
 //! gets them back: it sees which values are saved, and sends their names to
 //! keep them. T3 Code's settings work the same way.
 use super::oauth::Grant;
-use crate::cli::environment::Environment;
+use crate::{cli::environment::Environment, secrets::vault::VaultRef};
 use regex::Regex;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     io::Write,
     net::IpAddr,
@@ -65,6 +65,9 @@ pub struct Variable {
     pub name: String,
     pub value: String,
     pub is_secret: bool,
+    /// Where 1Password keeps it, in place of `value`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<VaultRef>,
 }
 
 /// A client the person registered with the server's sign-in, for the servers
@@ -74,6 +77,9 @@ pub struct Variable {
 pub struct Client {
     pub id: String,
     pub secret: Option<String>,
+    /// Where 1Password keeps the secret, in place of `secret`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<VaultRef>,
     /// Who the client belongs to, when it isn't the server's own address.
     pub issuer: Option<String>,
     /// Where the secret may go, when it isn't the issuer's own address.
@@ -106,6 +112,9 @@ pub struct Field {
     pub is_secret: bool,
     /// The name its secret is saved under.
     pub saved_as: Option<String>,
+    /// Where 1Password keeps it. It isn't a secret, so the page gets it back.
+    #[serde(default)]
+    pub reference: Option<VaultRef>,
     /// A one-use reference an agent got from `request_secret`, in place of
     /// the value. Only agents send it, and it never comes back.
     #[serde(default, skip_serializing)]
@@ -140,6 +149,8 @@ pub struct ClientForm {
     /// What was typed. Never sent to the page.
     secret: Option<String>,
     has_saved_secret: bool,
+    #[serde(default)]
+    reference: Option<VaultRef>,
     issuer: Option<String>,
     token_endpoint: Option<String>,
     /// What an agent sends in place of `secret`.
@@ -273,13 +284,47 @@ impl Transport {
                 oauth: oauth.as_ref().map(|client| ClientForm {
                     id: client.id.clone(),
                     secret: None,
-                    has_saved_secret: client.secret.is_some(),
+                    has_saved_secret: client.secret.is_some() || client.reference.is_some(),
+                    reference: client.reference.clone(),
                     issuer: client.issuer.clone(),
                     token_endpoint: client.token_endpoint.clone(),
                     secret_ref: None,
                 }),
             },
         }
+    }
+
+    /// What it reads from 1Password.
+    pub fn vault_refs(&self) -> Vec<VaultRef> {
+        let (variables, client) = match self {
+            Self::Stdio { env, .. } => (env, None),
+            Self::Http { headers, oauth, .. } => (headers, oauth.as_ref()),
+        };
+        let variables = variables.iter().filter_map(|one| one.reference.clone());
+        variables
+            .chain(client.and_then(|client| client.reference.clone()))
+            .collect()
+    }
+
+    /// Puts what was read from 1Password in its place, or says which one is
+    /// missing, since a server would start without its credential.
+    pub fn with_vault(mut self, values: &HashMap<VaultRef, String>) -> Result<Self, VaultRef> {
+        let find = |one: &VaultRef| values.get(one).cloned().ok_or_else(|| one.clone());
+        let (variables, client) = match &mut self {
+            Self::Stdio { env, .. } => (env, None),
+            Self::Http { headers, oauth, .. } => (headers, oauth.as_mut()),
+        };
+        for variable in variables {
+            if let Some(reference) = &variable.reference {
+                variable.value = find(reference)?;
+            }
+        }
+        if let Some(client) = client
+            && let Some(reference) = &client.reference
+        {
+            client.secret = Some(find(reference)?);
+        }
+        Ok(self)
     }
 
     /// Puts the variables of the login shell where it names them. A server
@@ -347,6 +392,7 @@ impl Variable {
             },
             is_secret: self.is_secret,
             saved_as: self.is_secret.then(|| self.name.clone()),
+            reference: self.reference.clone(),
             secret_ref: None,
         }
     }
@@ -372,6 +418,18 @@ impl Form {
             .chain(client)
             .map(|used| used.secret_ref.clone())
             .collect()
+    }
+
+    /// Whether it says itself where 1Password keeps something. Only the person
+    /// may: an agent could have any of their passwords sent to a server.
+    pub fn names_vault(&self) -> bool {
+        match self {
+            Self::Stdio { env, .. } => env.iter().any(|field| field.reference.is_some()),
+            Self::Http { headers, oauth, .. } => {
+                headers.iter().any(|field| field.reference.is_some())
+                    || oauth.as_ref().is_some_and(|form| form.reference.is_some())
+            }
+        }
     }
 
     /// Whether it keeps a saved secret and gives it to another command or
@@ -513,11 +571,25 @@ fn fill_all(
             if are_headers && field.value.contains(['\r', '\n']) {
                 return Err(format!("{name} can't have more than one line."));
             }
+            if let Some(reference) = field.reference {
+                return Ok(Variable {
+                    name,
+                    value: String::new(),
+                    is_secret: true,
+                    reference: Some(reference.check()?),
+                });
+            }
             let kept = field
                 .saved_as
                 .filter(|_| field.value.is_empty() && field.is_secret)
                 .and_then(|name| saved.iter().find(|old| old.name == name && old.is_secret));
-            let value = kept.map_or(field.value, |old| old.value.clone());
+            if let Some(old) = kept {
+                return Ok(Variable {
+                    name,
+                    ..old.clone()
+                });
+            }
+            let value = field.value;
             if value.is_empty() && field.is_secret {
                 return Err(format!("Enter a value for {name}, or remove it."));
             }
@@ -525,6 +597,7 @@ fn fill_all(
                 name,
                 value,
                 is_secret: field.is_secret,
+                reference: None,
             })
         })
         .collect()
@@ -562,14 +635,18 @@ impl ClientForm {
                 return Err(format!("{address} isn't an https:// address."));
             }
         }
-        let secret = text(self.secret).or_else(|| {
-            before
+        let (secret, reference) = match (self.reference, text(self.secret)) {
+            (Some(reference), _) => (None, Some(reference.check()?)),
+            (None, Some(secret)) => (Some(secret), None),
+            (None, None) => before
                 .filter(|_| self.has_saved_secret)
-                .and_then(|client| client.secret.clone())
-        });
+                .map(|client| (client.secret.clone(), client.reference.clone()))
+                .unwrap_or_default(),
+        };
         Ok(Client {
             id,
             secret,
+            reference,
             issuer,
             token_endpoint,
         })
@@ -628,6 +705,7 @@ pub mod tests {
             is_secret: true,
             saved_as: saved_as.map(str::to_owned),
             secret_ref: None,
+            reference: None,
         }
     }
 
@@ -661,6 +739,7 @@ pub mod tests {
                 id: "me".into(),
                 secret: Some("hunter2".into()),
                 has_saved_secret: false,
+                reference: None,
                 issuer: None,
                 token_endpoint: None,
                 secret_ref: None,

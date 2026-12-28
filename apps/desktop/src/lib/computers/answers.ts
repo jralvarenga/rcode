@@ -29,6 +29,7 @@ import {
 import { answerSecret } from "@/lib/orchestration/secrets"
 import { chooseListedModel, readProviders } from "@/lib/orchestration/targets"
 import { useProjectStore } from "@/lib/projects/store"
+import { allowedAccount } from "@/lib/secrets/one-password"
 import { branchName } from "@/lib/worktrees/branch-name"
 import { removeWorktree } from "@/lib/worktrees/commands"
 import { makeWorktree } from "@/lib/worktrees/prepare"
@@ -95,7 +96,17 @@ const methods: { [M in Method]: (input: Payload<M>) => Promise<Answer<M>> } = {
     )
     // Someone can have answered it here.
     if (request?.type === "secret") {
-      await answerSecret(chatId, request, values ?? undefined)
+      const allowed = Object.entries(values ?? {}).map(([name, value]) => [
+        name,
+        typeof value === "string"
+          ? value
+          : { ...value, account: allowedAccount(value.account) },
+      ])
+      await answerSecret(
+        chatId,
+        request,
+        values ? Object.fromEntries(allowed) : undefined
+      )
     }
     return {}
   },

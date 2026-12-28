@@ -1,36 +1,36 @@
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@repo/ui/components/input-group"
-import { Eye, EyeOff } from "lucide-react"
-import { useId, useState } from "react"
+import { useId } from "react"
 
+import { KeyInput } from "@/components/secrets/key-input"
 import type { SecretField } from "@/models/secret"
 
 interface Props {
   field: SecretField
   value: string
+  account: string | null
+  /** Whether it can come from 1Password, as the only value of a card. */
+  canPickSource: boolean
   /** Whether the card's title says what it is already. */
   hidesLabel: boolean
   isDisabled: boolean
   /** The id of what says where the value goes. */
   describedBy: string
   onChange: (value: string) => void
+  onAccountChange: (account: string | null) => void
 }
 
-/** One value of a secret card, hidden unless it's shown on purpose. */
+/** One value of a secret card. */
 export function SecretInput({
   field,
   value,
+  account,
+  canPickSource,
   hidesLabel,
   isDisabled,
   describedBy,
   onChange,
+  onAccountChange,
 }: Props) {
-  const { label, placeholder, isVisible = false, isOptional } = field
-  const [isShown, setShown] = useState(false)
+  const { label, placeholder, isVisible, isOptional } = field
   const id = useId()
 
   return (
@@ -44,38 +44,19 @@ export function SecretInput({
         {label}
         {isOptional && " (optional)"}
       </label>
-      <InputGroup>
-        <InputGroupInput
-          aria-describedby={describedBy}
-          autoCapitalize="off"
-          autoComplete="off"
-          autoCorrect="off"
-          className="font-mono placeholder:font-sans"
-          disabled={isDisabled}
-          id={id}
-          onChange={({ target }) => onChange(target.value)}
-          placeholder={
-            placeholder ?? (hidesLabel ? "Paste it here" : undefined)
-          }
-          spellCheck={false}
-          type={isVisible || isShown ? "text" : "password"}
-          value={value}
-        />
-        {!isVisible && (
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              aria-label={isShown ? `Hide ${label}` : `Show ${label}`}
-              disabled={isDisabled}
-              onClick={() => setShown(!isShown)}
-              // Keeps the cursor in the input.
-              onMouseDown={(event) => event.preventDefault()}
-              size="icon-xs"
-            >
-              {isShown ? <EyeOff /> : <Eye />}
-            </InputGroupButton>
-          </InputGroupAddon>
-        )}
-      </InputGroup>
+      <KeyInput
+        account={account}
+        describedBy={describedBy}
+        id={id}
+        isDisabled={isDisabled}
+        isTypedOnly={!canPickSource}
+        isVisible={isVisible}
+        label={label}
+        onAccountChange={onAccountChange}
+        onChange={onChange}
+        placeholder={placeholder ?? (hidesLabel ? "Paste it here" : undefined)}
+        value={value}
+      />
     </div>
   )
 }

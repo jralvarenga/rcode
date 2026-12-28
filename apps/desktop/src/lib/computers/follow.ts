@@ -168,7 +168,10 @@ async function answer(
 async function answerSecret(
   { id, away }: Conversation,
   requestId: string,
-  values: Record<string, string | { reference: string }> | null
+  values: Record<
+    string,
+    string | { reference: string; account?: string }
+  > | null
 ): Promise<void> {
   if (!away) return
   try {

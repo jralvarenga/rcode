@@ -7,6 +7,7 @@
 //! own tools behind a one-use reference ([`refs`]).
 pub mod op;
 pub mod refs;
+pub mod vault;
 
 use crate::{app::AppHandle, cli::environment};
 use serde::Deserialize;
@@ -39,7 +40,11 @@ pub fn refs_folder(app: &AppHandle) -> PathBuf {
 #[serde(untagged)]
 pub enum Source {
     Value(String),
-    Reference { reference: String },
+    Reference {
+        reference: String,
+        /// The 1Password account it's read with.
+        account: Option<String>,
+    },
 }
 
 /// How the agent gets it.
@@ -54,20 +59,18 @@ pub enum Delivery {
 }
 
 /// Keeps what was given, by the name of its field, and returns each file, or
-/// each reference with `secretRef`, which only `owner` may use. `account` is
-/// the 1Password account references are read with.
+/// each reference with `secretRef`, which only `owner` may use.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_secrets(
     app: AppHandle,
     secrets: BTreeMap<String, Source>,
     delivery: Option<Delivery>,
     owner: Option<refs::Owner>,
-    account: Option<String>,
 ) -> Result<BTreeMap<String, String>, String> {
     let (files, refs) = (folder(&app), refs_folder(&app));
     let delivery = delivery.unwrap_or_default();
     crate::app::async_runtime::spawn_blocking(move || {
-        let values = resolve(secrets, account.as_deref(), || environment::get(false))?;
+        let values = resolve(secrets, || environment::get(false))?;
         match delivery {
             Delivery::File => save(&files, &values),
             Delivery::SecretRef => {
@@ -93,33 +96,58 @@ pub async fn sweep_secrets(app: AppHandle) -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
-/// The values, with the references read from 1Password. All are read before
-/// any is saved, so nothing is kept when one can't be.
+/// Says whether a reference can be read, so a typo shows where it's written.
+/// What it holds goes nowhere.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn check_secret_reference(source: vault::VaultRef) -> Result<(), String> {
+    crate::app::async_runtime::spawn_blocking(move || {
+        let source = source.check()?;
+        let (_, reference) = op::split(&source.reference).unwrap_or_default();
+        op::read(&environment::get(false), &source.account, reference).map(drop)
+    })
+    .await
+    .map_err(|_| "1Password couldn't be asked. Try again.".to_owned())?
+}
+
+/// The values, with the references read from 1Password, those of an account
+/// together. All are read before any is saved, so nothing is kept when one
+/// can't be.
 fn resolve(
     secrets: BTreeMap<String, Source>,
-    account: Option<&str>,
     env: impl FnOnce() -> environment::Environment,
 ) -> Result<BTreeMap<String, String>, String> {
-    let mut env = Some(env);
-    let mut known = None;
-    secrets
-        .into_iter()
-        .map(|(name, source)| {
-            let value = match source {
-                Source::Value(value) => value,
-                Source::Reference { reference } => {
-                    let account = account
-                        .ok_or("Add your 1Password account in Settings → Accounts first.")?;
-                    let env = known.get_or_insert_with(|| (env.take().expect("read once"))());
-                    op::read(env, account, &reference)?
-                }
-            };
-            if value.trim().is_empty() {
-                return Err(format!("{name} is empty."));
+    let mut values = BTreeMap::new();
+    let mut by_account: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    for (name, source) in secrets {
+        match source {
+            Source::Value(value) => {
+                values.insert(name, value);
             }
-            Ok((name, value))
-        })
-        .collect()
+            Source::Reference { reference, account } => {
+                let account =
+                    account.ok_or("Turn on a 1Password account in Settings → Accounts first.")?;
+                by_account
+                    .entry(account)
+                    .or_default()
+                    .push((name, reference));
+            }
+        }
+    }
+    if !by_account.is_empty() {
+        let env = env();
+        for (account, asked) in by_account {
+            let references: Vec<_> = asked.iter().map(|(_, one)| one.as_str()).collect();
+            let read = op::read_all(&env, &account, &references)?;
+            for ((name, reference), value) in asked.iter().zip(read) {
+                let value = value.ok_or_else(|| op::unreadable(reference))?;
+                values.insert(name.clone(), value);
+            }
+        }
+    }
+    match values.iter().find(|(_, value)| value.trim().is_empty()) {
+        Some((name, _)) => Err(format!("{name} is empty.")),
+        None => Ok(values),
+    }
 }
 
 fn save(
@@ -237,11 +265,12 @@ mod tests {
                 "b".to_owned(),
                 Source::Reference {
                     reference: "op://a/b/c".into(),
+                    account: None,
                 },
             ),
         ]);
         let unused = || panic!("op isn't needed without an account");
-        let error = resolve(secrets, None, unused).err().unwrap();
+        let error = resolve(secrets, unused).err().unwrap();
         assert!(error.contains("1Password account"));
     }
 
@@ -258,9 +287,10 @@ mod tests {
             "token".to_owned(),
             Source::Reference {
                 reference: "op://Private/GitHub/token".into(),
+                account: Some("work".into()),
             },
         )]);
-        let values = resolve(secrets, Some("work"), || env).unwrap();
+        let values = resolve(secrets, || env).unwrap();
         assert_eq!(values["token"], "from-1password");
     }
 

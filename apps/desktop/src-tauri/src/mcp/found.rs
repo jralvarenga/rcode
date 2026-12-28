@@ -267,6 +267,7 @@ impl Fields {
             is_secret,
             saved_as: None,
             secret_ref: None,
+            reference: None,
         });
     }
 

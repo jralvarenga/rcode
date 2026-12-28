@@ -95,7 +95,6 @@ const { answerSecret, patienceOf, requestSecret } = await import(
   "@/lib/orchestration/secrets"
 )
 const { describeTools } = await import("@/lib/orchestration/server")
-const { setOnePasswordAccount } = await import("@/lib/secrets/one-password")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { holdWorkflows } = await import("@/lib/workflows/runner")
 const { useWorkflowStore } = await import("@/lib/workflows/store")
@@ -926,18 +925,16 @@ test("a secretRef stays in Rust, for the chat that asked", async () => {
 })
 
 test("a key read from 1Password never passes through the page", async () => {
-  setOnePasswordAccount("my.1password.com")
   const asked = askSecret(parent, 1000)
   const reference = "op://Private/GitHub/token"
-  await answerSecret(parent, secretOf(parent), { value: { reference } })
+  await answerSecret(parent, secretOf(parent), {
+    value: { reference, account: "work" },
+  })
   expect(await asked).toMatchObject({ status: "saved", file: "/s/value" })
   const saved = calls.find(({ command }) => command === "save_secrets")
   expect(saved?.args).toMatchObject({
-    secrets: { value: { reference } },
-    account: "my.1password.com",
+    secrets: { value: { reference, account: "work" } },
   })
-  setOnePasswordAccount("")
-  expect(() => setOnePasswordAccount("--help")).toThrow()
 })
 
 test("a secret pasted in the chat is saved with no card", async () => {

@@ -121,6 +121,7 @@ const { usePreferences } = await import("@/lib/chat/preferences")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { startRemote } = await import("@/lib/remote/server")
 const { requestSecret } = await import("@/lib/orchestration/secrets")
+const { offerAccount } = await import("@/lib/secrets/one-password")
 const { z } = await import("zod")
 const { addTerminal } = await import("@/lib/terminal/groups")
 const { useTerminalStore } = await import("@/lib/terminal/store")
@@ -1491,26 +1492,69 @@ test("a card with several values takes them by field, and nothing else", async (
   expect(await answer({ values: { user: "me", other: KEY } })).toMatchObject(
     mismatch
   )
-  expect(
-    await app.ask("secrets.answerRequest", {
-      threadId: chat,
-      turnItemId: item?.id,
-      answer: {
-        type: "reference",
-        reference: { provider: "1password", reference: "op://a/b/c" },
-      },
-    })
-  ).toMatchObject({
-    cause: [
-      { error: { reason: "reference_unreadable", provider: "1password" } },
-    ],
-  })
   // None of those failures said what was typed.
   expect(JSON.stringify(frames.get(connection))).not.toContain(KEY)
   expect(await answer({ values: { user: "me", token: KEY } })).toMatchObject({
     _tag: "Success",
   })
   expect(await asked).toMatchObject({ status: "saved" })
+})
+
+test("a card and a pasted key take a reference to an account that is on", async () => {
+  const app = nextApp()
+  const config = app.follow("subscribeServerConfig")
+  await config()
+  const account = { id: "acme.1password.com", label: "me@acme.com" }
+  offerAccount(account, true)
+  expect(await config()).toMatchObject([
+    {
+      type: "settingsUpdated",
+      payload: {
+        settings: {
+          secretProviders: {
+            "acme-1password-com": {
+              kind: "one_password",
+              label: account.label,
+              config: { account: account.id },
+            },
+          },
+        },
+      },
+    },
+  ])
+
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  const asked = askForSecret()
+  const answer = (provider: string, reference: string) =>
+    app.ask("secrets.answerRequest", {
+      threadId: chat,
+      turnItemId: `request:${getChat()?.requests[0]?.id}`,
+      answer: { type: "reference", reference: { provider, reference } },
+    })
+  const unreadable = {
+    cause: [{ error: { reason: "reference_unreadable" } }],
+  }
+  const reference = "op://a/b/c"
+  expect(await answer("other", reference)).toMatchObject(unreadable)
+  expect(await answer("acme-1password-com", "--help")).toMatchObject(unreadable)
+  expect(calls.some(({ command }) => command === "save_secrets")).toBe(false)
+  expect(await answer("acme-1password-com", reference)).toMatchObject({
+    _tag: "Success",
+  })
+  expect(await asked).toMatchObject({ status: "saved" })
+  expect(
+    await app.ask("secrets.storePasted", {
+      threadId: chat,
+      reference: { provider: "acme-1password-com", reference },
+    })
+  ).toMatchObject({ _tag: "Success" })
+  const saved = calls.filter(({ command }) => command === "save_secrets")
+  expect(saved.map(({ args }) => args)).toMatchObject([
+    { secrets: { value: { reference, account: account.id } } },
+    { secrets: { value: { reference, account: account.id } } },
+  ])
+  offerAccount(account, false)
 })
 
 test("a declined card says so on the device", async () => {

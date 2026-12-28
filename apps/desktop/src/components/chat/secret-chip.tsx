@@ -18,9 +18,10 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@repo/ui/components/popover"
-import { Eye, EyeOff, KeyRound, LockKeyhole, Trash2 } from "lucide-react"
+import { Eye, EyeOff, KeyRound, Trash2 } from "lucide-react"
 import { useId, useState } from "react"
 
+import { OnePasswordLogo } from "@/components/one-password-logo"
 import { showError } from "@/lib/errors"
 import { nameProblem } from "@/lib/secrets/detect"
 import {
@@ -93,7 +94,7 @@ export function SecretChip({ draftId, secret, taken, onPasteAsIs }: Props) {
           }
         >
           {reference ? (
-            <LockKeyhole className="text-warning" />
+            <OnePasswordLogo className="size-3.5" />
           ) : (
             <KeyRound className="text-warning" />
           )}

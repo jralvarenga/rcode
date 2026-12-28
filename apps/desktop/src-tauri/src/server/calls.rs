@@ -303,7 +303,8 @@ commands! {
     async result settings_sync::write_synced_settings(app, url, content, revision);
     async result settings_sync::create_settings_repository(name);
     async result settings_sync::forget_settings_repository(app);
-    async result secrets::save_secrets(app, secrets, delivery, owner, account);
+    async result secrets::save_secrets(app, secrets, delivery, owner);
+    async result secrets::check_secret_reference(source);
     async result secrets::sweep_secrets(app);
     async result shared_storage::load_shared_storage(app);
     async result shared_storage::save_shared_storage(app, key, value);

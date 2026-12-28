@@ -10,6 +10,11 @@ import { readChat } from "@/lib/remote/commands"
 import { parsePayload } from "@/lib/remote/payload"
 import { RpcFailure } from "@/lib/remote/rpc"
 import { secretItemId } from "@/lib/remote/threads"
+import {
+  isOnePasswordReference,
+  onePasswordAccounts,
+  toProviderId,
+} from "@/lib/secrets/one-password"
 import type { SecretRequest } from "@/models/secret"
 
 /** T3 Code's reasons, which its apps turn into their own words. */
@@ -23,6 +28,11 @@ type Reason =
 
 const value = z.string().trim().min(1)
 
+const referenceSchema = z.object({
+  provider: z.string(),
+  reference: z.string().trim(),
+})
+
 /** T3 Code's `SecretRequestAnswerInput`. */
 const answerSchema = z.object({
   threadId: z.string().min(1),
@@ -33,16 +43,16 @@ const answerSchema = z.object({
     z.object({ type: z.literal("decline") }),
     z.object({
       type: z.literal("reference"),
-      reference: z.object({ provider: z.string(), reference: z.string() }),
+      reference: referenceSchema,
     }),
   ]),
 })
 
-/** T3 Code's `SecretStorePastedInput`, without references, which rcode doesn't advertise. */
-const pastedSchema = z.object({
-  threadId: z.string().min(1),
-  value: value.max(4096),
-})
+/** T3 Code's `SecretStorePastedInput`. */
+const pastedSchema = z.union([
+  z.object({ threadId: z.string().min(1), value: value.max(4096) }),
+  z.object({ threadId: z.string().min(1), reference: referenceSchema }),
+])
 
 /**
  * Fails the way T3 Code's apps read, with only a reason. What was typed is
@@ -58,6 +68,20 @@ function failure(reason: Reason, provider?: string): RpcFailure {
   // Apps word it from the reason, and their schema has no field for it.
   Reflect.deleteProperty(failed.error, "message")
   return failed
+}
+
+/** Where 1Password keeps a key, when the provider is an account that is on. */
+function toSource({
+  provider,
+  reference,
+}: z.infer<typeof referenceSchema>): SecretSource {
+  const account = onePasswordAccounts().find(
+    ({ id }) => toProviderId(id) === provider
+  )
+  if (!account || !isOnePasswordReference(reference)) {
+    throw failure("reference_unreadable", provider)
+  }
+  return { reference, account: account.id }
 }
 
 /** The values to save by field, or `null` when they don't fit the card. */
@@ -81,6 +105,20 @@ function toValues(
     : null
 }
 
+/** What an app gave, nothing when it declined, or `null` when it doesn't fit. */
+function readAnswer(
+  request: SecretRequest,
+  answer: z.infer<typeof answerSchema>["answer"]
+): Record<string, SecretSource> | undefined | null {
+  if (answer.type === "decline") return undefined
+  if (answer.type === "save") return toValues(request, answer)
+  const [only] = request.fields
+  // Only a card with one value takes a reference, as in rcode.
+  return request.isSingle && only
+    ? { [only.name]: toSource(answer.reference) }
+    : null
+}
+
 /**
  * Answers a secret card from a paired app, as the card in rcode would. The
  * value goes to Rust like a typed one, and the app learns only how it ended.
@@ -97,19 +135,17 @@ export async function answerSecretRequest(payload: unknown): Promise<null> {
       asked.type === "secret" && secretItemId(asked.id) === turnItemId
   )
   if (!request) throw failure("already_answered")
-  if (answer.type === "reference") {
-    // Only servers that advertise `secretRequestReferences` get one.
-    throw failure("reference_unreadable", answer.reference.provider)
-  }
-  const values =
-    answer.type === "decline" ? undefined : toValues(request, answer)
+  const values = readAnswer(request, answer)
   if (values === null) throw failure("fields_mismatch")
   try {
     await answerSecret(threadId, request, values)
   } catch (error) {
     // Whatever else it says stays here, since it could quote a reference.
     const isStopped = errorMessage(error).includes("was stopped")
-    throw failure(isStopped ? "agent_stopped" : "store_failed")
+    if (isStopped) throw failure("agent_stopped")
+    throw answer.type === "reference"
+      ? failure("reference_unreadable", answer.reference.provider)
+      : failure("store_failed")
   }
   return null
 }
@@ -127,11 +163,17 @@ export async function storePastedSecret(
   await readChat(threadId).catch(() => {
     throw failure("not_found")
   })
-  const kept = await saveSecrets(threadId, { value: input.data.value }).catch(
-    () => {
-      throw failure("store_failed")
-    }
-  )
+  const given = "reference" in input.data ? input.data.reference : undefined
+  const source = "value" in input.data ? input.data.value : given
+  if (!source) throw failure("store_failed")
+  const kept = await saveSecrets(threadId, {
+    value: typeof source === "string" ? source : toSource(source),
+  }).catch((error: unknown) => {
+    if (error instanceof RpcFailure) throw error
+    throw given
+      ? failure("reference_unreadable", given.provider)
+      : failure("store_failed")
+  })
   const file = kept.value
   if (!file) throw failure("store_failed")
   return { file }

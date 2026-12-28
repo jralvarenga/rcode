@@ -1,4 +1,8 @@
-import type { HostAccount, HostId } from "@/models/accounts/connection"
+import type {
+  AccountId,
+  HostAccount,
+  HostId,
+} from "@/models/accounts/connection"
 
 export type CodeHost = {
   id: HostId
@@ -15,6 +19,9 @@ export type CodeHost = {
   /** Whether its CLI keeps several accounts and switches between them. */
   hasManyAccounts: boolean
 }
+
+/** Anything Settings → Accounts connects through its CLI. */
+export type AccountHost = Omit<CodeHost, "id"> & { id: AccountId }
 
 /** Every code host rcode connects to, in the order Settings lists them. */
 export const codeHosts: readonly CodeHost[] = [
@@ -60,6 +67,22 @@ export const codeHosts: readonly CodeHost[] = [
     hasManyAccounts: false,
   },
 ]
+
+/** Where keys can be read from, instead of saving them in rcode. */
+export const onePassword: AccountHost = {
+  id: "onepassword",
+  name: "1Password",
+  cli: "op",
+  hostname: "1password.com",
+  docsUrl: "https://developer.1password.com/docs/cli/app-integration/",
+  note: "Use keys from your vaults in agents’ cards, messages and MCP servers. You pick the key by its reference, and never paste it.",
+  signInHint:
+    "In the 1Password app, open Settings → Developer and turn on “Integrate with 1Password CLI”.",
+  hasManyAccounts: true,
+}
+
+/** Everything Settings → Accounts reads a status of. */
+export const accountHosts: readonly AccountHost[] = [...codeHosts, onePassword]
 
 /** An account's main label: its name, else its login, else where it lives. */
 export function accountTitle({ name, login, hostname }: HostAccount): string {

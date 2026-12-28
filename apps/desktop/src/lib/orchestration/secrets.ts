@@ -6,7 +6,6 @@ import { wakeAgent } from "@/lib/chat/watches/runner"
 import { awayAgent } from "@/lib/computers/away"
 import { callDesktop } from "@/lib/desktop"
 import { projectOf } from "@/lib/orchestration/tool"
-import { onePasswordAccount } from "@/lib/secrets/one-password"
 import type { AgentId, Conversation } from "@/models/chat"
 import type { SecretDelivery, SecretRequest } from "@/models/secret"
 
@@ -42,7 +41,7 @@ export type Outcome = {
 }
 
 /** What the person gave for one value: the value, or where 1Password has it. */
-export type SecretSource = string | { reference: string }
+export type SecretSource = string | { reference: string; account?: string }
 
 const notes = {
   saved:
@@ -183,7 +182,6 @@ export function saveSecrets(
       secrets,
       delivery,
       owner: delivery === "secretRef" ? ownerOf(chatId) : null,
-      account: onePasswordAccount() ?? null,
     },
     z.record(z.string(), z.string())
   )

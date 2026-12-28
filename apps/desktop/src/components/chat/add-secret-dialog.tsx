@@ -8,15 +8,12 @@ import {
   DialogTitle,
 } from "@repo/ui/components/dialog"
 import { Input } from "@repo/ui/components/input"
-import { LockKeyhole } from "lucide-react"
 import { type FormEvent, useId, useState } from "react"
 
+import { KeyInput } from "@/components/secrets/key-input"
 import { showError } from "@/lib/errors"
 import { detectSecret, nameProblem } from "@/lib/secrets/detect"
-import {
-  isOnePasswordReference,
-  useOnePassword,
-} from "@/lib/secrets/one-password"
+import { isOnePasswordReference } from "@/lib/secrets/one-password"
 import { addPastedSecrets, pastedSecrets } from "@/lib/secrets/pasted"
 
 interface Props {
@@ -26,33 +23,31 @@ interface Props {
 }
 
 /**
- * Adds a key to the message from the composer's plus menu, by its value or,
- * with an account in Settings, by its 1Password reference.
+ * Adds a key to the message from the composer's plus menu, typed or read from
+ * 1Password.
  */
 export function AddSecretDialog({ draftId, isOpen, onOpenChange }: Props) {
-  const account = useOnePassword((state) => state.account)
   const [name, setName] = useState("")
   const [value, setValue] = useState("")
-  const [usesOnePassword, setUsesOnePassword] = useState(false)
+  const [account, setAccount] = useState<string | null>(null)
   const id = useId()
-  const isReference = Boolean(account) && usesOnePassword
   const given = value.trim()
   const canAdd =
     Boolean(name.trim()) &&
-    (isReference ? isOnePasswordReference(given) : Boolean(given))
+    (account ? isOnePasswordReference(given) : Boolean(given))
 
   function changeOpen(open: boolean): void {
     onOpenChange(open)
     if (open) return
     setName("")
     setValue("")
-    setUsesOnePassword(false)
+    setAccount(null)
   }
 
   /** Guesses the name from a value shaped like a known key. */
   function changeValue(next: string): void {
     setValue(next)
-    if (name || isReference) return
+    if (name || account) return
     const found = detectSecret(next)
     if (found) setName(found.name)
   }
@@ -71,8 +66,8 @@ export function AddSecretDialog({ draftId, isOpen, onOpenChange }: Props) {
       return
     }
     addPastedSecrets(draftId, [
-      isReference
-        ? { name: name.trim(), reference: given }
+      account
+        ? { name: name.trim(), reference: given, account }
         : { name: name.trim(), value: given },
     ])
     changeOpen(false)
@@ -105,33 +100,19 @@ export function AddSecretDialog({ draftId, isOpen, onOpenChange }: Props) {
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium" htmlFor={`${id}-value`}>
-              {isReference ? "1Password reference" : "Value"}
+              {account ? "1Password reference" : "Value"}
             </label>
-            <Input
-              autoComplete="off"
-              className="font-mono"
+            <KeyInput
+              account={account}
               id={`${id}-value`}
-              onChange={(event) => changeValue(event.target.value)}
-              placeholder={isReference ? "op://vault/item/field" : undefined}
-              spellCheck={false}
-              type={isReference ? "text" : "password"}
+              label={name.trim() || "the secret"}
+              onAccountChange={(next) => {
+                if (!next || !account) setValue("")
+                setAccount(next)
+              }}
+              onChange={changeValue}
               value={value}
             />
-            {account && (
-              <Button
-                className="self-start text-muted-foreground"
-                onClick={() => {
-                  setUsesOnePassword(!usesOnePassword)
-                  setValue("")
-                }}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                <LockKeyhole />
-                {isReference ? "Enter the value instead" : "Use 1Password"}
-              </Button>
-            )}
           </div>
           <DialogFooter>
             <Button

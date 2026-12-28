@@ -7,7 +7,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@repo/ui/components/item"
-import { ArrowUpRight, KeyRound, LockKeyhole, ShieldCheck } from "lucide-react"
+import { ArrowUpRight, KeyRound, ShieldCheck } from "lucide-react"
 import { type FormEvent, useId, useRef, useState } from "react"
 
 import { SecretInput } from "@/components/chat/tray/secret-input"
@@ -15,12 +15,9 @@ import { agentNames } from "@/lib/chat/options"
 import { showError } from "@/lib/errors"
 import { openLink } from "@/lib/external"
 import type { SecretSource } from "@/lib/orchestration/secrets"
-import {
-  isOnePasswordReference,
-  useOnePassword,
-} from "@/lib/secrets/one-password"
+import { isOnePasswordReference } from "@/lib/secrets/one-password"
 import type { AgentId } from "@/models/chat"
-import type { SecretField, SecretRequest } from "@/models/secret"
+import type { SecretRequest } from "@/models/secret"
 
 interface Props {
   request: SecretRequest
@@ -29,32 +26,20 @@ interface Props {
   onAnswer: (values?: Record<string, SecretSource>) => Promise<void>
 }
 
-/** The field a 1Password reference is written in, in place of the value. */
-const referenceField: SecretField = {
-  name: "value",
-  label: "1Password reference",
-  placeholder: "op://vault/item/field",
-  isVisible: true,
-}
-
 /**
  * Asks for a key or a password without it entering the chat. What is typed
  * stays in this card until it's saved, and is lost when the card is left.
  */
 export function SecretCard({ request, agent, onAnswer }: Props) {
   const { label, reason, url, fields, isSingle, delivery } = request
-  const account = useOnePassword((state) => state.account)
   const [values, setValues] = useState<Record<string, string>>({})
-  const [reference, setReference] = useState("")
-  const [usesOnePassword, setUsesOnePassword] = useState(false)
+  /** The 1Password account it's read from, when it isn't typed. */
+  const [account, setAccount] = useState<string | null>(null)
   const [isSending, setSending] = useState(false)
   // Enter and a click can both come before the next render.
   const isSent = useRef(false)
   const id = useId()
   const host = url && URL.canParse(url) ? new URL(url).host : undefined
-  // Only one value can come from a reference, as in T3 Code.
-  const canUseOnePassword = Boolean(account) && isSingle
-  const isReference = canUseOnePassword && usesOnePassword
 
   const typed = Object.fromEntries(
     fields.flatMap(({ name }) => {
@@ -62,11 +47,12 @@ export function SecretCard({ request, agent, onAnswer }: Props) {
       return value ? [[name, value]] : []
     })
   )
-  const canSave = isReference
-    ? isOnePasswordReference(reference.trim())
+  const reference = Object.values(typed)[0] ?? ""
+  const canSave = account
+    ? isOnePasswordReference(reference)
     : Object.keys(typed).length > 0 &&
       fields.every(({ name, isOptional }) => isOptional || typed[name])
-  const privacy = isReference
+  const privacy = account
     ? "Read once with 1Password on this computer, and kept out of the chat."
     : delivery === "secretRef"
       ? "Kept out of the chat. Only rcode’s own tools can use it, once, for 24 hours."
@@ -88,7 +74,7 @@ export function SecretCard({ request, agent, onAnswer }: Props) {
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     if (!canSave) return
-    void send(isReference ? { value: { reference: reference.trim() } } : typed)
+    void send(account ? { value: { reference, account } } : typed)
   }
 
   return (
@@ -122,44 +108,27 @@ export function SecretCard({ request, agent, onAnswer }: Props) {
       )}
       {/* However many there are, the buttons below stay in view. */}
       <div className="-m-1 flex max-h-[36svh] w-[calc(100%+0.5rem)] min-w-0 scroll-fade flex-col gap-2.5 overflow-y-auto p-1">
-        {isReference ? (
+        {fields.map((field) => (
           <SecretInput
+            account={account}
+            // Only one value can come from a reference, as in T3 Code.
+            canPickSource={isSingle}
             describedBy={`${id}-privacy`}
-            field={referenceField}
-            hidesLabel
+            field={field}
+            hidesLabel={isSingle}
             isDisabled={isSending}
-            key="reference"
-            onChange={setReference}
-            value={reference}
+            key={field.name}
+            onAccountChange={(next) => {
+              // A key is no reference, nor the other way around.
+              if (!next || !account) setValues({})
+              setAccount(next)
+            }}
+            onChange={(value) =>
+              setValues((all) => ({ ...all, [field.name]: value }))
+            }
+            value={values[field.name] ?? ""}
           />
-        ) : (
-          fields.map((field) => (
-            <SecretInput
-              describedBy={`${id}-privacy`}
-              field={field}
-              hidesLabel={isSingle}
-              isDisabled={isSending}
-              key={field.name}
-              onChange={(value) =>
-                setValues((all) => ({ ...all, [field.name]: value }))
-              }
-              value={values[field.name] ?? ""}
-            />
-          ))
-        )}
-        {canUseOnePassword && (
-          <Button
-            className="self-start text-muted-foreground"
-            disabled={isSending}
-            onClick={() => setUsesOnePassword(!usesOnePassword)}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            <LockKeyhole />
-            {isReference ? "Enter the value instead" : "Use 1Password"}
-          </Button>
-        )}
+        ))}
       </div>
       <ItemFooter className="flex-wrap">
         <p

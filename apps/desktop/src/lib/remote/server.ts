@@ -11,6 +11,7 @@ import { createHandlers } from "@/lib/remote/methods"
 import { createPeer, type Peer } from "@/lib/remote/rpc"
 import { startTerminalNews } from "@/lib/remote/terminals"
 import { readHeads, setHost } from "@/lib/remote/world"
+import { useOnePassword } from "@/lib/secrets/one-password"
 import {
   type RemoteEvent,
   remoteEventSchema,
@@ -159,6 +160,7 @@ export async function startRemote(): Promise<void> {
   )
   useChatStore.subscribe(touchSoon)
   useProjectStore.subscribe(touchSoon)
+  useOnePassword.subscribe(touchSoon)
   try {
     await ready
     await startTerminalNews()

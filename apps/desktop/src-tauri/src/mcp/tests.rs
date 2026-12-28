@@ -524,3 +524,79 @@ fn an_agent_cant_send_a_saved_secret_elsewhere() {
     // With secrets of its own it can go anywhere.
     put(form("https://other.example.net", "new", token), false).unwrap();
 }
+
+/// An `op` that gives `hunter2` for every reference while `open` is there.
+fn fake_op(setup: &Setup) {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = setup.folder.path();
+    let script = format!(
+        "#!/bin/sh\n[ -e '{}/open' ] || exit 1\nprintf hunter2\n",
+        folder.display()
+    );
+    std::fs::write(folder.join("op"), script).unwrap();
+    std::fs::set_permissions(folder.join("op"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn with_vault(url: &str) -> Form {
+    serde_json::from_value(
+        json!({"type": "http", "url": url, "oauth": null, "headers": [
+        {"name": "Authorization", "value": "", "isSecret": true, "savedAs": null,
+            "reference": {"account": "work", "reference": "Bearer op://Work/Linear/token"}}]}),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_key_in_1password_is_read_when_its_needed_and_never_saved() {
+    let setup = setup();
+    fake_op(&setup);
+    let (url, _seen) = remote("Bearer hunter2");
+    setup.add("web", with_vault(&url));
+
+    // Locked, it's left out of sessions and Settings says why.
+    let relay = "http://127.0.0.1:1/servers/";
+    assert!(setup.store.launch(&setup.env, relay).is_empty());
+    let reference = "Bearer op://Work/Linear/token".to_owned();
+    assert_eq!(
+        setup.store.check(&setup.env, "web").unwrap(),
+        Status::UnreadableKey { reference }
+    );
+
+    std::fs::write(setup.folder.path().join("open"), "").unwrap();
+    let status = setup.store.check(&setup.env, "web").unwrap();
+    assert_eq!(status, Status::Connected);
+    assert_eq!(setup.store.launch(&setup.env, relay).len(), 1);
+    assert_eq!(call(&setup.relay("web")).status(), 200);
+
+    let file = std::fs::read_to_string(setup.folder.path().join("mcp.json")).unwrap();
+    assert!(file.contains("op://Work/Linear/token") && !file.contains("hunter2"));
+    let shown = serde_json::to_string(&setup.store.show().unwrap()).unwrap();
+    assert!(shown.contains("op://Work/Linear/token") && !shown.contains("hunter2"));
+}
+
+#[test]
+fn an_agent_cant_name_or_move_what_is_in_1password() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let mut saved = Saved::default();
+    let url = "https://mcp.example.com";
+    let put = |saved: &mut Saved, form, is_new| {
+        put_with_refs(saved, folder.path(), "web", form, is_new, &me)
+    };
+    assert!(put(&mut saved, with_vault(url), true).is_err());
+
+    saved.put("web", with_vault(url), true).unwrap();
+    let kept = |url: &str| -> Form {
+        serde_json::from_value(
+            json!({"type": "http", "url": url, "oauth": null, "headers": [
+            {"name": "Authorization", "value": "", "isSecret": true, "savedAs": "Authorization"}]}),
+        )
+        .unwrap()
+    };
+    assert!(put(&mut saved, kept("https://other.example.net"), false).is_err());
+    put(&mut saved, kept(url), false).unwrap();
+    assert_eq!(saved.servers["web"].transport.vault_refs().len(), 1);
+}
