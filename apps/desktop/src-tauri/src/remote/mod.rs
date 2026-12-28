@@ -3,6 +3,7 @@
 //! the network: pairing, sessions and sockets. The page answers what comes
 //! through them.
 mod auth;
+mod connect;
 mod hub;
 mod network;
 mod server;
