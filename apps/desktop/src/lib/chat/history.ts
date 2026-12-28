@@ -155,6 +155,7 @@ function readSummary(
     settledAt: toDate(chat.settledAt),
     unsettledAt: toDate(chat.unsettledAt),
     askedAt: toDate(chat.askedAt),
+    snoozedUntil: toDate(chat.snoozedUntil),
     delegation: delegationSchema
       .optional()
       .catch(undefined)
@@ -190,6 +191,7 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
     settledAt: chat.settledAt?.getTime() ?? null,
     unsettledAt: chat.unsettledAt?.getTime() ?? null,
     askedAt: chat.askedAt?.getTime() ?? null,
+    snoozedUntil: chat.snoozedUntil?.getTime() ?? null,
     delegation: chat.delegation ? JSON.stringify(chat.delegation) : null,
     limit: chat.limit ? JSON.stringify(chat.limit) : null,
   }

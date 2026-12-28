@@ -198,3 +198,29 @@ test("a task shows in the chat that handed it out, and what it needs", () => {
   const waiting = { ...running, activity: "waiting" }
   expect(list(waiting).chats).toMatchObject([{ activity: "waiting" }])
 })
+
+test("snoozed chats leave their section, the first to come back first", () => {
+  const chat = (id: string, more = {}) => ({
+    id,
+    title: id,
+    folder: "/work/app",
+    updatedAt: at(1),
+    ...more,
+  })
+  const chats = [
+    chat("a"),
+    chat("b", { snoozedUntil: at(30), isPinned: true }),
+    chat("c", { snoozedUntil: at(20), folder: undefined }),
+    chat("d", { snoozedUntil: at(10), activity: "running" as const }),
+    // Settling or archiving ends a snooze, so neither shows as one.
+    chat("e", { snoozedUntil: at(5), settledAt: at(2) }),
+    chat("f", { snoozedUntil: at(5), archivedAt: at(2) }),
+  ]
+  const active = groupChats(chats, [], [])
+  const ids = (list: { id: string }[] | undefined) => list?.map(({ id }) => id)
+  expect(ids(active.projects[0]?.recentChats)).toEqual(["a"])
+  expect(ids(active.projects[0]?.snoozedChats)).toEqual(["d", "b"])
+  expect(active.chats).toEqual([])
+  expect(ids(active.snoozed)).toEqual(["d", "c", "b"])
+  expect(ids(active.settled)).toEqual(["e"])
+})

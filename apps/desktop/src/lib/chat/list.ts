@@ -1,4 +1,5 @@
 import { isWritten } from "@/lib/chat/drafts"
+import { isSnoozed } from "@/lib/chat/snooze"
 import { toTitle, useChatStore } from "@/lib/chat/store"
 import { isWatching } from "@/lib/chat/watches/state"
 import { findProject, folderProject } from "@/lib/projects/projects"
@@ -15,6 +16,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
   const { isPinned, archivedAt, isUnread, branch, pullRequests } = chat
   const { worktree, settledAt, unsettledAt, askedAt, delegation, limit } = chat
+  const { snoozedUntil } = chat
   const status = turns.at(-1)?.status
   return {
     id,
@@ -30,6 +32,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     settledAt,
     unsettledAt,
     askedAt,
+    snoozedUntil,
     delegation,
     limit,
     status: status === "running" ? undefined : status,
@@ -83,6 +86,7 @@ export function groupChats(
   projects: ListedProject[]
   chats: ListedChat[]
   settled: ListedChat[]
+  snoozed: ListedChat[]
   tasks: ListedChat[]
 } {
   const drafted = new Set(drafts.map(({ id }) => id))
@@ -104,21 +108,25 @@ export function groupChats(
 
   const alone: ListedChat[] = []
   const settled: ListedChat[] = []
+  const snoozed: ListedChat[] = []
   const groups = new Map<string, ListedProject>()
   for (const project of saved) {
     groups.set(project.id, {
       ...project,
       recentChats: [],
       settledChats: [],
+      snoozedChats: [],
       isSaved: true,
     })
   }
   for (const chat of listed) {
     const { folder } = chat
     const isDone = view === "active" && isSettled(chat)
+    const isAway = view === "active" && isSnoozed(chat)
     if (isDone) settled.push(chat)
+    if (isAway) snoozed.push(chat)
     if (!folder) {
-      if (!isDone) alone.push(chat)
+      if (!isDone && !isAway) alone.push(chat)
       continue
     }
     const { id } = findProject(saved, folder) ?? { id: folder }
@@ -126,10 +134,16 @@ export function groupChats(
       ...folderProject(folder),
       recentChats: [],
       settledChats: [],
+      snoozedChats: [],
       isSaved: false,
     }
     groups.set(id, group)
-    ;(isDone ? group.settledChats : group.recentChats).push(chat)
+    ;(isDone
+      ? group.settledChats
+      : isAway
+        ? group.snoozedChats
+        : group.recentChats
+    ).push(chat)
   }
   return {
     projects: [...groups.values()]
@@ -140,9 +154,11 @@ export function groupChats(
         ...project,
         recentChats: pinnedFirst(project.recentChats),
         settledChats: latestSettled(project.settledChats),
+        snoozedChats: soonestBack(project.snoozedChats),
       })),
     chats: pinnedFirst(alone),
     settled: latestSettled(settled),
+    snoozed: soonestBack(snoozed),
     tasks: viewed.filter(({ delegation }) => delegation),
   }
 }
@@ -190,6 +206,12 @@ export function isSettled(
 
 function latestSettled(chats: readonly ListedChat[]): ListedChat[] {
   return chats.toSorted((a, b) => Number(b.settledAt) - Number(a.settledAt))
+}
+
+function soonestBack(chats: readonly ListedChat[]): ListedChat[] {
+  return chats.toSorted(
+    (a, b) => Number(a.snoozedUntil) - Number(b.snoozedUntil)
+  )
 }
 
 /** The chats that work in some folders and aren't archived. */

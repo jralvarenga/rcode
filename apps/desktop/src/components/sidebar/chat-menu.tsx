@@ -20,7 +20,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react"
-
+import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { isSettled } from "@/lib/chat/list"
 import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
@@ -121,6 +121,7 @@ export function ChatMenu({
       )}
       {!isUnsent && !archivedAt && (
         <>
+          <SnoozeMenu chat={chat} />
           {isDone ? (
             <ContextMenuItem onSelect={() => unsettleChat(id)}>
               <Undo2 />

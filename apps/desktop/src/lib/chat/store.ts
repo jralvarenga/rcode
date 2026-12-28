@@ -817,6 +817,8 @@ function start(chatId: string, prompt: Prompt): void {
     archivedAt: undefined,
     settledAt: undefined,
     unsettledAt: undefined,
+    // Only the person's own message wakes it here. A reply wakes it as it ends.
+    snoozedUntil: prompt.watch || prompt.sentBy ? chat.snoozedUntil : undefined,
     limit: undefined,
     // Writing in it here goes on here.
     movedTo: undefined,

@@ -4,6 +4,7 @@ import { type CSSProperties, useRef } from "react"
 import { z } from "zod"
 
 import { AppSidebar } from "@/components/app-sidebar"
+import { SnoozeDialog } from "@/components/chat/snooze-dialog"
 import { WorkspaceFrame } from "@/components/chat/workspace-frame"
 import { MoveChatDialog } from "@/components/computers/move-chat-dialog"
 import { FolderDialog } from "@/components/host/folder-dialog"
@@ -77,6 +78,7 @@ function WindowLayout() {
       <ProjectDialogs />
       <FolderDialog />
       <LinkPullRequestDialog />
+      <SnoozeDialog />
       <MoveChatDialog />
     </SidebarProvider>
   )

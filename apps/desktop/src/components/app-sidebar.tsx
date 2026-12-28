@@ -26,6 +26,7 @@ import { NavItem } from "@/components/sidebar/nav-item"
 import { ProjectsSection } from "@/components/sidebar/projects-section"
 import { RunningTerminals } from "@/components/sidebar/running-terminals"
 import { SettledSection } from "@/components/sidebar/settled-section"
+import { SnoozedSection } from "@/components/sidebar/snoozed-section"
 import { WaitingRuns } from "@/components/sidebar/waiting-runs"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
@@ -112,7 +113,11 @@ export function AppSidebar() {
               archived={archived.projects}
             />
             <ChatsSection active={active.chats} archived={archived.chats} />
-            <SettledSection chats={active.settled} />
+            {/* Both sit at the bottom, what comes back first above. */}
+            <div className="mt-auto">
+              <SnoozedSection chats={active.snoozed} />
+              <SettledSection chats={active.settled} />
+            </div>
           </>
         )}
       </SidebarContent>

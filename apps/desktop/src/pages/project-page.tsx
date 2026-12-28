@@ -38,7 +38,8 @@ export function ProjectPage({ projectId }: Props) {
     )
   }
 
-  const { name, icon, folders, recentChats, settledChats } = project
+  const { name, icon, folders, recentChats, settledChats, snoozedChats } =
+    project
   return (
     <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-8 pb-12">
@@ -92,12 +93,25 @@ export function ProjectPage({ projectId }: Props) {
             <ProjectChats chats={recentChats} />
           ) : (
             <p className="text-sm text-muted-foreground">
-              {settledChats.length > 0
-                ? "Nothing going on. Every chat here is settled."
-                : "No chats yet. The first one you start here shows up in this list."}
+              {snoozedChats.length > 0
+                ? "Nothing going on. The snoozed chats come back here."
+                : settledChats.length > 0
+                  ? "Nothing going on. Every chat here is settled."
+                  : "No chats yet. The first one you start here shows up in this list."}
             </p>
           )}
         </section>
+        {snoozedChats.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h2 className="flex items-center gap-2 text-sm text-muted-foreground">
+              Snoozed
+              <span className="font-mono text-xs tabular-nums">
+                {snoozedChats.length}
+              </span>
+            </h2>
+            <ProjectChats chats={snoozedChats} />
+          </section>
+        )}
         {settledChats.length > 0 && (
           <section className="flex flex-col gap-2">
             <h2 className="flex items-center gap-2 text-sm text-muted-foreground">

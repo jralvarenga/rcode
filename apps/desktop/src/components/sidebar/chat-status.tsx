@@ -6,6 +6,7 @@ import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { usePullRequestStack } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { formatWait, isLimited } from "@/lib/chat/limits"
+import { formatSnooze, isSnoozed } from "@/lib/chat/snooze"
 import { hasConflicts } from "@/lib/pull-requests/conflicts"
 import { formatRelativeTime } from "@/lib/utils"
 import type { ListedChat } from "@/models/chat"
@@ -19,7 +20,8 @@ interface Props {
 
 /**
  * What came out of a chat: its pull request, and a dot for a reply nobody has
- * seen. One stopped by a plan limit counts down to its reset. Without any of
+ * seen. One stopped by a plan limit counts down to its reset, and a snoozed one
+ * to when it comes back. Without any of
  * them it says when it was last used, or that it has a draft.
  */
 export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
@@ -40,8 +42,10 @@ export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
 
   const isDraft = chat.hasDraft && !isActive
   const resetsAt = isLimited(chat.limit) ? chat.limit.resetsAt : undefined
-  const kind =
-    resetsAt && !pullRequest
+  const wakesAt = isSnoozed(chat) ? chat.snoozedUntil : undefined
+  const kind = wakesAt
+    ? "snooze"
+    : resetsAt && !pullRequest
       ? "limit"
       : pullRequest || chat.isUnread
         ? `${pullRequest?.state ?? "none"}-${pullRequest ? hasConflicts(pullRequest) : false}-${chat.isUnread ?? false}`
@@ -64,7 +68,17 @@ export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
             ease: [0.32, 0.72, 0, 1],
           }}
         >
-          {pullRequest && (
+          {kind === "snooze" && wakesAt && (
+            <time
+              className="font-mono text-xs text-sidebar-foreground/65 tabular-nums"
+              dateTime={wakesAt.toISOString()}
+              title={`Comes back ${formatSnooze(wakesAt, now)}`}
+            >
+              <span className="sr-only">Comes back in </span>
+              {formatWait(wakesAt.getTime(), now.getTime())}
+            </time>
+          )}
+          {pullRequest && kind !== "snooze" && (
             <PullRequestIcon
               mergeable={pullRequest.mergeable}
               state={pullRequest.state}
@@ -84,7 +98,7 @@ export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
               {formatWait(resetsAt, now.getTime())}
             </time>
           )}
-          {stack && pullRequest && (
+          {stack && pullRequest && kind !== "snooze" && (
             <span data-slot="chat-pr-stack">
               <StackPopover compact stack={stack} url={pullRequest.url} />
             </span>
