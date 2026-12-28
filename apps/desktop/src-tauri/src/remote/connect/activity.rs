@@ -109,7 +109,8 @@ impl ChatActivity {
         self.project = text(&self.project, "No project");
         self.model = text(&self.model, "Agent");
         if let Some(wait) = &mut self.wait_id {
-            wait.truncate(LONGEST_ID * 4);
+            // By letters: cutting inside one would panic.
+            *wait = wait.chars().take(LONGEST_ID * 4).collect();
         }
         Some(self)
     }
@@ -666,6 +667,14 @@ mod tests {
             wait_id: phase.is_wait().then(|| "request-1".into()),
             ended_at: phase.is_result().then_some(2_000),
         }
+    }
+
+    #[test]
+    fn a_long_id_is_cut_between_letters() {
+        let mut long = chat("a", Phase::WaitingForInput);
+        long.wait_id = Some(format!("x{}", "é".repeat(LONGEST_ID * 4)));
+        let wait = long.cleaned().and_then(|chat| chat.wait_id).unwrap();
+        assert_eq!(wait.chars().count(), LONGEST_ID * 4);
     }
 
     fn told(chats: Vec<ChatActivity>) -> Book {
