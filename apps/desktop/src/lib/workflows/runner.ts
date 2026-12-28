@@ -9,10 +9,13 @@ import {
   taskStatus,
 } from "@/lib/chat/delegates"
 import { openChat, startHistory } from "@/lib/chat/history"
+import { isLimited } from "@/lib/chat/limits"
 import { changeLimit } from "@/lib/chat/organize"
 import {
+  endSession,
   resumeLimited,
   retry,
+  sendNext,
   sendPrompt,
   startChat,
   useChatStore,
@@ -76,7 +79,7 @@ const SUBAGENT_GRACE_MS = 15_000
 const CUT_OFF =
   "rcode closed while this ran, so it may have done part of its work. Look at what it did before you resume."
 const GO_ON =
-  "Go on with your step of the workflow from where you left off. Look at what is already done first, and don't repeat it. If all of it is done, only answer with its result."
+  "Go on with your step of the workflow from where you left off. Look at what is already done first, and don't repeat it. What you were waiting for may have been stopped, so don't count on it. If all of it is done, only answer with its result."
 
 let isStarted = false
 /** While rcode quits, runs stay as they are for the next launch. */
@@ -527,9 +530,21 @@ function launch(run: WorkflowRun, step: AgentStep, chatId: string): void {
 /** Has an agent go on in its own chat, where it knows what it did already. */
 function goOn(run: WorkflowRun, step: AgentStep, chatId: string): void {
   const chat = getChat(chatId)
-  // One that is at work is told once it ends.
-  if (!chat || !isOver(taskStatus(chat))) return
+  if (!chat) return
+  if (isLimited(chat.limit)) {
+    // Sent now, it would wait along with what is sent at the reset.
+    changeLimit(chatId, { resumes: true })
+    return
+  }
   const last = chat.turns.at(-1)
+  if (chat.queue.length && last?.status !== "failed") {
+    // Nothing else sends what waited when its agent was cut off. The step goes
+    // on once that is answered.
+    sendNext(chatId)
+    return
+  }
+  // One that is at work is told once it ends.
+  if (!isOver(taskStatus(chat))) return
   if (last?.status !== "completed" && isAskedBy(chat, run)) {
     if (chat.limit && last?.status === "failed") {
       resumeLimited(chatId)
@@ -570,7 +585,8 @@ function readOutcome(
   const status = taskStatus(chat)
   if (!isOver(status) || runningSubagents(chat).length) return undefined
   // Agents it handed work to wake it when they end.
-  const isHelped = delegatesOf(useChatStore.getState(), chat.id).some(
+  const tasks = delegatesOf(useChatStore.getState(), chat.id)
+  const isHelped = tasks.some(
     (task) =>
       !task.archivedAt &&
       (task.delegation.isPending || !isOver(taskStatus(task)))
@@ -580,12 +596,29 @@ function readOutcome(
   if (status === "completed") {
     // The answer to something the person asked in between.
     if (!isAskedBy(chat, run)) return { kind: "unfinished" }
-    const subagentsEndedAt = lastSubagentEnd(last)
-    if (subagentsEndedAt > (last?.endedAt ?? Number.POSITIVE_INFINITY)) {
+    const answeredAt = last?.endedAt ?? Number.POSITIVE_INFINITY
+    const calledOffAt = Math.max(
+      0,
+      ...tasks.map(({ delegation }) => delegation.canceledAt ?? 0),
+      ...(chat.watches ?? []).map(({ status, endedAt }) =>
+        status === "stopped" ? (endedAt ?? 0) : 0
+      )
+    )
+    // The person stopped what it waited for, and nobody told it.
+    if (calledOffAt > answeredAt) return { kind: "unfinished" }
+    const subagentsEndedAt = lastSubagentEnd(chat.turns)
+    if (subagentsEndedAt > answeredAt) {
       // Its answer came before theirs. Some CLIs go on by themselves then.
       return Date.now() - subagentsEndedAt < SUBAGENT_GRACE_MS
         ? undefined
         : { kind: "unfinished" }
+    }
+    // One of an earlier reply that ended during this one can start another.
+    if (
+      lastSubagentEnd(chat.turns.slice(0, -1)) > (last?.startedAt ?? 0) &&
+      Date.now() - answeredAt < SUBAGENT_GRACE_MS
+    ) {
+      return undefined
     }
     const answer = finalAnswer(last)
     const reason = BLOCKED.exec(answer)?.[1]
@@ -616,10 +649,12 @@ function readOutcome(
     : { kind: "failed", error: "Its agent was stopped.", canRetry: false }
 }
 
-/** When the last subagent of a reply ended, or 0 when it had none. */
-function lastSubagentEnd(turn: ChatTurn | undefined): number {
-  const ends = (turn?.parts ?? []).flatMap((part) =>
-    part.type === "tool" && isSubagentCall(part) ? (part.endedAt ?? 0) : []
+/** When the last subagent of some replies ended, or 0 when they had none. */
+function lastSubagentEnd(turns: readonly ChatTurn[]): number {
+  const ends = turns.flatMap(({ parts }) =>
+    parts.flatMap((part) =>
+      part.type === "tool" && isSubagentCall(part) ? (part.endedAt ?? 0) : []
+    )
   )
   return Math.max(0, ...ends)
 }
@@ -640,9 +675,10 @@ async function follow(
     // It was saved that it starts, but it never did.
     if (!chat) launch(run, step, chatId)
     else if (
+      chat.queue.length ||
       // One that ended by saying it's blocked said so to the person.
-      chat.turns.at(-1)?.status !== "completed" &&
-      readOutcome(run, chat)?.kind === "failed"
+      (chat.turns.at(-1)?.status !== "completed" &&
+        readOutcome(run, chat)?.kind === "failed")
     ) {
       goOn(run, step, chatId)
     }
@@ -758,7 +794,8 @@ export async function cancelWorkflowRun(id: string): Promise<void> {
   const after = await changeRun(id, (run) => cancelRun(run, Date.now()))
   if (!before || !after || isEnded(before)) return
   const chatId = currentStep(after)?.state.chatId
-  if (chatId && getChat(chatId)) {
+  const working = chatId ? getChat(chatId) : undefined
+  if (chatId && working) {
     // Or what waits would start it again. Its reply can be over while the
     // tasks it handed out aren't.
     useChatStore.setState(({ chats }) => {
@@ -768,6 +805,8 @@ export async function cancelWorkflowRun(id: string): Promise<void> {
         : {}
     })
     stopWatches(chatId)
+    // Interrupting a reply leaves the subagents that went on after another.
+    if (runningSubagents(working).length) endSession(chatId, true)
     stopWork(chatId)
     changeLimit(chatId, { resumes: false })
   }

@@ -15,6 +15,7 @@ export type Delegation = {
   isPending: boolean
   /** Whether the agent that asked, or the person, called it off. */
   isCanceled?: boolean
+  canceledAt?: number
   /** Named by the agent, so asking twice doesn't start it twice. */
   requestId?: string
 }
@@ -26,6 +27,7 @@ export const delegationSchema = z.object({
   startedAt: z.number(),
   isPending: z.boolean(),
   isCanceled: z.boolean().optional(),
+  canceledAt: z.number().optional(),
   requestId: z.string().optional(),
 }) satisfies z.ZodType<Delegation>
 

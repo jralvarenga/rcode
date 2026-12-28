@@ -859,7 +859,7 @@ export const newAgentNote = `${videoNote}
 ${watchNote}`
 
 /** Sends the next held message, unless the last one went wrong. */
-function sendNext(chatId: string): void {
+export function sendNext(chatId: string): void {
   const chat = getChat(chatId)
   if (!chat || isRunning(chat) || chat.turns.at(-1)?.status === "failed") return
   const next = chat.queue[0]

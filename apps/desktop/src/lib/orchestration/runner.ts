@@ -232,7 +232,11 @@ export function holdReports(): void {
 
 /** Marks a task as called off, so nobody is told how it ended. */
 export function dropTask(id: string): void {
-  changeDelegation(id, { isCanceled: true, isPending: false })
+  changeDelegation(id, {
+    isCanceled: true,
+    canceledAt: Date.now(),
+    isPending: false,
+  })
 }
 
 /** Calls a task off. Its agent stops, and nobody is told. */

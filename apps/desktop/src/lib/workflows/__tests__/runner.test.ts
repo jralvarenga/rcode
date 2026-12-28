@@ -138,6 +138,7 @@ const savedTurn = (status: string, runId: string) =>
 
 // What the last launch left behind.
 cutOff("half-done", review, { chatId: "half-done-chat" })
+cutOff("held-back", review, { chatId: "held-back-chat" })
 cutOff("just-done", review, { chatId: "just-done-chat" })
 cutOff("never-started", review, { chatId: "never-started-chat" })
 cutOff("risky-script", build)
@@ -153,11 +154,24 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   load_history: () => ({ chats: [], projects: [], drafts: [] }),
   load_chat: ({ chatId }) => ({
     ...savedChat(String(chatId)),
-    data: JSON.stringify({ queue: [] }),
+    data: JSON.stringify({
+      queue:
+        chatId === "held-back-chat"
+          ? [
+              {
+                id: "held",
+                text: "Look at the tests too",
+                attachments: [],
+                model: claude,
+                access: "edits",
+              },
+            ]
+          : [],
+    }),
     turns: [
-      chatId === "half-done-chat"
-        ? savedTurn("running", "half-done")
-        : savedTurn("completed", "just-done"),
+      chatId === "just-done-chat"
+        ? savedTurn("completed", "just-done")
+        : savedTurn("running", String(chatId).replace("-chat", "")),
     ],
   }),
   load_workflows: () => ({
@@ -251,7 +265,10 @@ const { endSession, sendPrompt, useChatStore } = await import(
   "@/lib/chat/store"
 )
 const { flushHistory, startHistory } = await import("@/lib/chat/history")
-const { startOrchestration, startTask } = await import(
+const { changeLimit } = await import("@/lib/chat/organize")
+const { checkLimits } = await import("@/lib/chat/limit-resets")
+const { startWatches, stopWatches } = await import("@/lib/chat/watches/runner")
+const { cancelTask, startOrchestration, startTask } = await import(
   "@/lib/orchestration/runner"
 )
 const { finalAnswer, taskStatus } = await import("@/lib/chat/delegates")
@@ -282,6 +299,9 @@ const chatOf = (runId: string, step = 0) =>
 const lastTurn = (chatId: string) =>
   useChatStore.getState().chats[chatId]?.turns.at(-1)
 
+/** Moves the clock a little, which stands still once it was set. */
+const tick = () => setSystemTime(Date.now() + 10)
+
 /** Reports events as the session of a chat. */
 async function report(
   chatId: string,
@@ -293,6 +313,7 @@ async function report(
   if (!opened) throw new Error("Its agent never started")
   const { id } = opened.args.events as { id: number }
   const index = received.get(id) ?? 0
+  tick()
   received.set(id, index + 1)
   callbacks[id]?.({ message: events, index })
   await settle()
@@ -340,6 +361,31 @@ async function handOut(chatId: string): Promise<string> {
   return task
 }
 
+const subagent = (id: string, status: "running" | "done"): SessionEvent => ({
+  type: "tool",
+  tool: {
+    id,
+    kind: "agent",
+    subject: "Look",
+    status,
+    output: null,
+    diffs: [],
+    parentId: null,
+  } as never,
+})
+
+const limitReached = (chatId: string) =>
+  report(
+    chatId,
+    { type: "text", id: "l", delta: "Half" },
+    {
+      type: "limitReached",
+      resetsAt: Date.now() + 3_600_000,
+      windowMinutes: 300,
+    },
+    { type: "turnEnded", outcome: "failed", message: "Limit reached" }
+  )
+
 const statuses = (id: string) => getRun(id)?.states.map(({ status }) => status)
 const started = async (steps: WorkflowStep[], change = {}) => {
   const id = crypto.randomUUID()
@@ -365,7 +411,7 @@ beforeAll(async () => {
   useChatStore.setState({
     chats: {},
     saved: Object.fromEntries(
-      ["half-done-chat", "just-done-chat"].map((id) => [
+      ["half-done-chat", "held-back-chat", "just-done-chat"].map((id) => [
         id,
         {
           ...summary(id),
@@ -378,6 +424,7 @@ beforeAll(async () => {
   useWorkflowStore.setState({ workflows: [], runs: [] })
   holdWorkflows(false)
   startOrchestration()
+  startWatches()
   await startWorkflows()
   await settle()
 })
@@ -392,6 +439,15 @@ test("after a restart, an agent goes on in its own chat", async () => {
     status: "completed",
     states: [{ output: "All of it is fine" }],
   })
+})
+
+test("after a restart, a message that waited is sent before the step goes on", async () => {
+  expect(lastTurn("held-back-chat")?.prompt?.text).toBe("Look at the tests too")
+  await finish("held-back-chat", "Looked at them")
+  expect(getRun("held-back")?.states[0]?.status).toBe("running")
+  expect(lastTurn("held-back-chat")?.prompt?.text).toStartWith("Go on with")
+  await finish("held-back-chat", "All fine")
+  expect(getRun("held-back")?.states[0]?.output).toBe("All fine")
 })
 
 test("after a restart, a step that had finished isn't done again", () => {
@@ -604,29 +660,99 @@ test("a step waits for the tasks and subagents its agent started", async () => {
 
   const id = await started([review, approve])
   const chatId = chatOf(id)
-  const subagent = (status: "running" | "done"): SessionEvent => ({
-    type: "tool",
-    tool: {
-      id: "sub",
-      kind: "agent",
-      subject: "Look",
-      status,
-      output: null,
-      diffs: [],
-      parentId: null,
-    } as never,
-  })
-  await report(chatId, subagent("running"))
+  await report(chatId, subagent("sub", "running"))
   await finish(chatId, "Started one, will report")
   await pass(5)
   expect(statuses(id)).toEqual(["running", "pending"])
-  await report(chatId, subagent("done"))
+  await report(chatId, subagent("sub", "done"))
   expect(statuses(id)).toEqual(["running", "pending"])
   // This CLI didn't go on by itself, so its agent is asked to.
   await pass(1)
   expect(lastTurn(chatId)?.prompt?.text).toStartWith("Go on with your step")
   await finish(chatId, "It found two")
   expect(getRun(id)?.states[0]?.output).toBe("It found two")
+})
+
+test("a step waits for every subagent, also after a reply about one", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  await report(chatId, subagent("a", "running"), subagent("b", "running"))
+  await finish(chatId, "Started two")
+  await report(chatId, subagent("a", "done"))
+  // Claude goes on by itself, without a message.
+  await report(chatId, { type: "turnStarted" })
+  await finish(chatId, "A is fine. Still waiting for B")
+  expect(useChatStore.getState().chats[chatId]?.turns).toHaveLength(2)
+  // Long after that reply, so only when B ended says it was missed.
+  await pass(1)
+  await report(chatId, subagent("b", "done"))
+  expect(statuses(id)).toEqual(["running", "pending"])
+  await report(chatId, { type: "turnStarted" })
+  await finish(chatId, "B found one")
+  expect(getRun(id)?.states[0]?.output).toBe("B found one")
+})
+
+test("a subagent that ends during a reply about another isn't missed", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  await report(chatId, subagent("a", "running"), subagent("b", "running"))
+  await finish(chatId, "Started two")
+  await report(chatId, subagent("a", "done"))
+  await report(chatId, { type: "turnStarted" })
+  await report(chatId, subagent("b", "done"))
+  await finish(chatId, "A is fine. Still waiting for B")
+  expect(statuses(id)).toEqual(["running", "pending"])
+  await report(chatId, { type: "turnStarted" })
+  await finish(chatId, "Both are fine")
+  // No other reply follows this one.
+  await pass(1)
+  expect(getRun(id)?.states[0]?.output).toBe("Both are fine")
+})
+
+test("a task or watch the person stops doesn't end the step", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  const task = await handOut(chatId)
+  tick()
+  cancelTask(task)
+  await settle()
+  await report(task, {
+    type: "turnEnded",
+    outcome: "interrupted",
+    message: null,
+  })
+  await pass(1)
+  expect(statuses(id)).toEqual(["running", "pending"])
+  expect(lastTurn(chatId)?.prompt?.text).toStartWith("Go on with your step")
+
+  await finish(
+    chatId,
+    'Waiting\n```rcode-watch\n{"kind":"timer","after":30}\n```'
+  )
+  const chat = () => useChatStore.getState().chats[chatId]
+  expect(chat()?.watches?.[0]?.status).toBe("watching")
+  const turns = chat()?.turns.length ?? 0
+  tick()
+  stopWatches(chatId)
+  await settle()
+  expect(statuses(id)).toEqual(["running", "pending"])
+  expect(chat()?.turns).toHaveLength(turns + 1)
+  await finish(chatId, "Did it myself")
+  expect(getRun(id)?.states[0]?.output).toBe("Did it myself")
+})
+
+test("cancelling ends the subagents that outlived their reply", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  await report(chatId, subagent("sub", "running"))
+  await finish(chatId, "Started one")
+  const before = calls.length
+  await cancelWorkflowRun(id)
+  await settle()
+  expect(calls.slice(before)).toContainEqual({
+    command: "close_session",
+    args: { chatId, endsCommands: true },
+  })
 })
 
 test("an answer to the person isn't the step's result", async () => {
@@ -691,21 +817,35 @@ test("every way of writing BLOCKED holds the run", async () => {
 test("a plan limit is waited out instead of failing the step", async () => {
   const id = await started([review])
   const chatId = chatOf(id)
-  await report(
-    chatId,
-    { type: "text", id: "l", delta: "Half" },
-    {
-      type: "limitReached",
-      resetsAt: Date.now() + 3_600_000,
-      windowMinutes: 300,
-    },
-    { type: "turnEnded", outcome: "failed", message: "Limit reached" }
-  )
+  await limitReached(chatId)
   expect(getRun(id)).toMatchObject({
     status: "running",
     states: [{ status: "running" }],
   })
   expect(useChatStore.getState().chats[chatId]?.limit?.resumes).toBe(true)
+})
+
+test("resuming before a plan limit resets sends nothing until then", async () => {
+  const id = await started([review])
+  const chatId = chatOf(id)
+  await limitReached(chatId)
+  changeLimit(chatId, { resumes: false })
+  await settle()
+  expect(getRun(id)?.status).toBe("paused")
+  await resumeWorkflowRun(id)
+  await settle()
+  const chat = () => useChatStore.getState().chats[chatId]
+  expect(getRun(id)?.status).toBe("running")
+  expect(chat()?.queue).toEqual([])
+  expect(chat()?.turns).toHaveLength(1)
+  expect(chat()?.limit?.resumes).toBe(true)
+  setSystemTime(Date.now() + 2 * 3_600_000)
+  await checkLimits(Date.now())
+  await settle()
+  expect(chat()?.turns).toHaveLength(2)
+  await finish(chatId, "The real result")
+  expect(chat()?.turns).toHaveLength(2)
+  expect(getRun(id)?.states[0]?.output).toBe("The real result")
 })
 
 test("a script runs in the run's worktree, brought back when it's gone", async () => {
