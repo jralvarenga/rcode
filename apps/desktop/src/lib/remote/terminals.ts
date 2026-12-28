@@ -55,6 +55,23 @@ const reopenings = new Map<string, Set<() => void>>()
 /** The ones that ended since rcode started, which don't come back alone. */
 const ended = new Set<string>()
 const closedByHand = new Set<string>()
+/** The ones being closed, until their shell is gone. */
+const leaving = new Map<string, { gone: Promise<void>; finish: () => void }>()
+/** Longer than a shell gets before it's killed. */
+const LEAVE_MS = 3000
+
+/** An app can use the id of a terminal again as soon as it closed it. */
+function leave(id: string): void {
+  if (leaving.has(id)) return
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const finish = () => {
+    clearTimeout(timer)
+    leaving.delete(id)
+    resolve()
+  }
+  const timer = setTimeout(finish, LEAVE_MS)
+  leaving.set(id, { gone: promise, finish })
+}
 
 function listen(
   listeners: Map<string, Set<() => void>>,
@@ -150,11 +167,15 @@ async function ensureOpen(
   // Opening and attaching arrive together, and only one may start it.
   let start = opening.get(id)
   if (!start) {
-    start = callDesktop(
-      "start_terminal",
-      { id, scope: threadId, folder, ...DEFAULT_SIZE, ...size },
-      z.boolean()
-    )
+    const launch = () =>
+      callDesktop(
+        "start_terminal",
+        { id, scope: threadId, folder, ...DEFAULT_SIZE, ...size },
+        z.boolean()
+      )
+    // It would find the shell that is about to end.
+    const last = leaving.get(id)
+    start = (last ? last.gone.then(launch) : launch())
       .catch(() => {
         throw new RpcFailure({
           _tag: "TerminalCwdNotFoundError",
@@ -444,6 +465,7 @@ export function closeTerminalFor({
     if (wanted && id !== wanted) continue
     closedByHand.add(id)
     ended.add(id)
+    leave(id)
     closeTerminal(id)
   }
 }
@@ -541,6 +563,7 @@ export async function startTerminalNews(): Promise<void> {
     onDesktopEvent("terminal-ended", terminalNewsSchema, ({ id }) => {
       ended.add(id)
       seenAt.delete(id)
+      leaving.get(id)?.finish()
       // One that nothing here ever showed has no view that takes it out.
       setTimeout(() => {
         if (ended.has(id)) dropTerminal(id)

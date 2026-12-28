@@ -13,7 +13,7 @@ use crate::cli::{
 use crate::workspaces::{git_error, run_git};
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
@@ -28,6 +28,17 @@ fn run(
     timeout: Duration,
     input: Option<&str>,
 ) -> Result<Capture, String> {
+    run_until(folder, args, timeout, input, &AtomicBool::new(false))
+}
+
+/// The same, until someone cancels it.
+fn run_until(
+    folder: &str,
+    args: &[&str],
+    timeout: Duration,
+    input: Option<&str>,
+    cancel: &AtomicBool,
+) -> Result<Capture, String> {
     let path = PathBuf::from(folder);
     if !path.is_absolute() || !path.is_dir() {
         return Err(format!("{folder} doesn't exist anymore."));
@@ -41,13 +52,16 @@ fn run(
         .env("GIT_EDITOR", "true")
         .args(args)
         .current_dir(path);
-    let cancel = AtomicBool::new(false);
-    process::run(command, timeout, &cancel, input, |_, _, stdin| {
+    let result = process::run(command, timeout, cancel, input, |_, _, stdin| {
         // All of the input is in by now, and git waits for its end.
         stdin.take();
         false
-    })
-    .ok_or_else(|| "Git couldn't start.".to_owned())
+    });
+    match result {
+        Some(result) if result.success() || !cancel.load(Ordering::SeqCst) => Ok(result),
+        _ if cancel.load(Ordering::SeqCst) => Err("Canceled.".into()),
+        _ => Err("Git couldn't start.".into()),
+    }
 }
 
 /// The same, where failing is an error with git's own reason.
@@ -90,7 +104,15 @@ fn read(folder: &str, args: &[&str]) -> Option<String> {
     (result.success() && !text.is_empty()).then_some(text)
 }
 
-/// The top of a folder's checkout, or `None` when git doesn't track it.
+/// Whether a repository has the person's whole home folder in it, as dotfiles
+/// can. A device must never get to read or commit all of that.
+fn holds_home(root: &Path, home: Option<&Path>) -> bool {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    home.is_some_and(|home| real(home).starts_with(real(root)))
+}
+
+/// The top of a folder's checkout, or `None` when git doesn't track it. One
+/// that has the home folder in it counts as none.
 fn root_of(folder: &str) -> Result<Option<String>, String> {
     let result = run(
         folder,
@@ -102,7 +124,10 @@ fn root_of(folder: &str) -> Result<Option<String>, String> {
         return Err("Git took too long to find the repository.".into());
     }
     let root = result.text().trim_end_matches(['\r', '\n']).to_owned();
-    Ok((result.success() && !root.is_empty()).then_some(root))
+    let is_usable = result.success()
+        && !root.is_empty()
+        && !holds_home(Path::new(&root), crate::terminals::home().as_deref());
+    Ok(is_usable.then_some(root))
 }
 
 fn require_root(folder: &str) -> Result<String, String> {

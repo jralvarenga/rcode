@@ -196,6 +196,7 @@ pub fn run() {
             checkouts::actions::checkout_commit_context,
             checkouts::actions::checkout_commit,
             checkouts::actions::checkout_push,
+            checkouts::actions::checkout_cancel_push,
             checkouts::actions::checkout_pull_request_context,
             checkouts::actions::checkout_open_pull_request,
             checkouts::review::review_diffs,

@@ -10,6 +10,8 @@ import { workFolder } from "@/lib/worktrees/workspace"
 const ASK_AGAIN_MS = 5000
 
 let worktrees: ReadonlySet<string> = new Set()
+/** The folders those are worktrees of. */
+let askedFor = ""
 let askedAt = 0
 
 /** The folders apps were told about: projects, where chats work, and home. */
@@ -25,10 +27,11 @@ function listedFolders(): Set<string> {
   ])
 }
 
-async function readWorktrees(): Promise<void> {
+async function readWorktrees(listed: Set<string>): Promise<void> {
   askedAt = Date.now()
+  askedFor = keyOf(listed)
   const { home } = getHost()
-  const folders = [...listedFolders()].filter((folder) => folder !== home)
+  const folders = [...listed].filter((folder) => folder !== home)
   const lists = await Promise.all(
     folders.map((folder) => fetchWorktrees(folder).catch(() => null))
   )
@@ -37,6 +40,10 @@ async function readWorktrees(): Promise<void> {
       (list ?? []).flatMap(({ path, folder }) => [path, folder])
     )
   )
+}
+
+function keyOf(folders: Set<string>): string {
+  return [...folders].sort().join("\0")
 }
 
 /** Forgets what git said, after a worktree was made or removed. */
@@ -51,12 +58,25 @@ export function forgetWorktrees(): void {
  */
 export async function requireFolder(cwd: string): Promise<string> {
   const folder = cwd.length > 1 ? cwd.replace(/\/+$/, "") || "/" : cwd
-  if (listedFolders().has(folder) || worktrees.has(folder)) return folder
-  if (Date.now() - askedAt > ASK_AGAIN_MS) {
-    await readWorktrees()
+  const listed = listedFolders()
+  if (listed.has(folder)) return folder
+  // The worktrees of a project that was removed go with it.
+  const isStale = askedFor !== keyOf(listed)
+  if (!isStale && worktrees.has(folder)) return folder
+  if (isStale || Date.now() - askedAt > ASK_AGAIN_MS) {
+    await readWorktrees(listed)
     if (worktrees.has(folder)) return folder
   }
   throw refusal("This folder isn’t one of rcode’s projects.")
+}
+
+/** The same, for git and diffs. Home is only there to open terminals in. */
+export async function requireCheckout(cwd: string): Promise<string> {
+  const folder = await requireFolder(cwd)
+  if (folder === getHost().home) {
+    throw refusal("Your home folder isn’t a project.")
+  }
+  return folder
 }
 
 /** Refuses to change what is checked out under an agent that is working. */

@@ -2,12 +2,22 @@
 //! pull requests. Nothing here ever forces git past a refusal.
 use super::{
     DIFF, READ_TIMEOUT, Scratch, checked, commit_of, current_branch, cut, default_reference,
-    empty_tree, has_reference, must, read, remotes, require_root, run,
-    status::{porcelain, status},
+    empty_tree, has_reference, holds_home, must, read, remotes, require_root, run, run_until,
+    status::porcelain,
 };
 use crate::workspaces::{blocking, default_branch, switch};
 use serde::Serialize;
-use std::{io::Write, time::Duration};
+use std::{
+    collections::HashMap,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 /// Hooks can run tests, and a push can have a lot to send.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -34,6 +44,17 @@ pub(super) fn remote_of(root: &str, branch: Option<&str>) -> Option<String> {
         .or_else(|| all.first().cloned())
 }
 
+/// Where a push goes: a remote's name, or an address when the branch has one
+/// of its own, as `gh pr checkout` sets for a pull request from a fork.
+fn push_target(root: &str, branch: &str) -> Option<String> {
+    config(root, &format!("branch.{branch}.pushRemote"))
+        .or_else(|| config(root, "remote.pushDefault"))
+        .or_else(|| config(root, &format!("branch.{branch}.remote")))
+        // `.` is this repository, for a branch that follows another one here.
+        .filter(|name| name != ".")
+        .or_else(|| remote_of(root, None))
+}
+
 /// The branch on the remote that this one goes to, when it was pushed before.
 /// One that only starts from the default branch must never be pushed to it.
 fn upstream_of(root: &str, branch: &str, remote: &str) -> Option<String> {
@@ -42,6 +63,10 @@ fn upstream_of(root: &str, branch: &str, remote: &str) -> Option<String> {
     }
     let merge = config(root, &format!("branch.{branch}.merge"))?;
     let name = merge.strip_prefix("refs/heads/")?;
+    if !remotes(root).iter().any(|known| known == remote) {
+        // An address has no branches here to look at, and was set on purpose.
+        return Some(name.to_owned());
+    }
     let is_foreign = name != branch && default_branch(root).ok().flatten().as_deref() == Some(name);
     (!is_foreign && has_reference(root, &format!("refs/remotes/{remote}/{name}")))
         .then(|| name.to_owned())
@@ -74,6 +99,9 @@ fn require_name(root: &str, name: &str) -> Result<(), String> {
 #[tauri::command]
 pub async fn checkout_init(folder: String) -> Result<(), String> {
     blocking(move || {
+        if holds_home(Path::new(&folder), crate::terminals::home().as_deref()) {
+            return Err("rcode doesn't make a repository of your home folder.".into());
+        }
         if super::root_of(&folder)?.is_some() {
             return Ok(());
         }
@@ -301,6 +329,71 @@ pub struct Committed {
     pub subject: String,
 }
 
+/// The person's index as it was, to put back when a commit isn't made.
+struct Staged {
+    index: PathBuf,
+    /// `None` when there was no index yet.
+    before: Option<Vec<u8>>,
+    head: Option<String>,
+}
+
+impl Staged {
+    fn keep(root: &str) -> Result<Self, String> {
+        let index = read(
+            root,
+            &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+        )
+        .map(PathBuf::from)
+        .ok_or("Git couldn't find its index.")?;
+        let before = index
+            .is_file()
+            .then(|| fs::read(&index))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let head = commit_of(root, "HEAD");
+        Ok(Self {
+            index,
+            before,
+            head,
+        })
+    }
+
+    /// Goes through git's own lock, so it never writes over another git.
+    fn put_back(&self, root: &str) {
+        let Some(before) = &self.before else { return };
+        // One that was stopped late can have made the commit after all.
+        if commit_of(root, "HEAD") != self.head {
+            return;
+        }
+        let mut lock = self.index.clone().into_os_string();
+        lock.push(".lock");
+        let Ok(mut file) = fs::File::create_new(&lock) else {
+            return;
+        };
+        let is_written = file.write_all(before).and_then(|()| file.sync_all());
+        drop(file);
+        if is_written.is_err() || fs::rename(&lock, &self.index).is_err() {
+            let _ = fs::remove_file(&lock);
+        }
+    }
+}
+
+/// The ones `git add` can take. A file whose rename or removal is staged is
+/// neither here nor in the index, and `git add` fails for all of them then.
+fn addable(root: &str, paths: &[String]) -> Result<Vec<String>, String> {
+    let is_here = |path: &&String| Path::new(root).join(path).symlink_metadata().is_ok();
+    let (mut found, gone): (Vec<_>, Vec<_>) = paths.iter().partition(is_here);
+    let mut tracked = Vec::new();
+    for some in gone.chunks(200) {
+        let mut args = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+        args.extend(some.iter().map(|path| path.as_str()));
+        let list = must(root, &args, READ_TIMEOUT, None)?.text();
+        tracked.extend(list.split('\0').map(str::to_owned));
+    }
+    found.extend(gone.into_iter().filter(|path| tracked.contains(path)));
+    Ok(found.into_iter().cloned().collect())
+}
+
 /// Commits everything, or only some files, whatever was staged before. `None`
 /// when there is nothing to commit.
 #[tauri::command]
@@ -333,6 +426,19 @@ pub(super) fn commit(
     if porcelain(&root)?.has_conflicts {
         return Err("There are conflicts here. Resolve them first.".into());
     }
+    let staged = Staged::keep(&root)?;
+    let made = add_and_commit(&root, message, paths);
+    if made.is_err() {
+        staged.put_back(&root);
+    }
+    made
+}
+
+fn add_and_commit(
+    root: &str,
+    message: &str,
+    paths: Option<&[String]>,
+) -> Result<Option<Committed>, String> {
     // There can be more of them than fit in a command.
     let list = paths.map(|paths| paths.join("\0"));
     let input = list.as_deref();
@@ -344,15 +450,23 @@ pub(super) fn commit(
         }
         all
     };
-    must(&root, &with_paths(&["add", "-A"]), WRITE_TIMEOUT, input)?;
+    let adds = paths
+        .map(|paths| addable(root, paths))
+        .transpose()?
+        .map(|paths| paths.join("\0"));
+    // An empty list would add nothing, which git calls a mistake.
+    if adds.as_deref() != Some("") {
+        let args = with_paths(&["add", "-A"]);
+        must(root, &args, WRITE_TIMEOUT, adds.as_deref())?;
+    }
 
     let mut check = vec!["--literal-pathspecs", "diff", "--cached", "--quiet", "--"];
     // `git diff` takes no list of files, so past some it looks at everything.
     if let Some(paths) = paths.filter(|paths| paths.len() <= 500) {
         check.extend(paths.iter().map(String::as_str));
     }
-    let is_merging = read(&root, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_some();
-    if !is_merging && run(&root, &check, READ_TIMEOUT, None)?.success() {
+    let is_merging = read(root, &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).is_some();
+    if !is_merging && run(root, &check, READ_TIMEOUT, None)?.success() {
         return Ok(None);
     }
 
@@ -366,10 +480,10 @@ pub(super) fn commit(
         &["commit"]
     });
     args.extend(["--quiet", "-F", &file]);
-    must(&root, &args, WRITE_TIMEOUT, input)?;
+    must(root, &args, WRITE_TIMEOUT, input)?;
     Ok(Some(Committed {
-        sha: commit_of(&root, "HEAD").ok_or("Git didn't make the commit.")?,
-        subject: read(&root, &["log", "-1", "--format=%s"]).unwrap_or_default(),
+        sha: commit_of(root, "HEAD").ok_or("Git didn't make the commit.")?,
+        subject: read(root, &["log", "-1", "--format=%s"]).unwrap_or_default(),
     }))
 }
 
@@ -382,28 +496,62 @@ pub struct Pushed {
     pub is_new_upstream: bool,
 }
 
+/// The pushes that run, by the action they are part of.
+static PUSHES: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = LazyLock::new(Mutex::default);
+
 #[tauri::command]
-pub async fn checkout_push(folder: String, expected_branch: String) -> Result<Pushed, String> {
-    blocking(move || push(&folder, &expected_branch)).await
+pub async fn checkout_push(
+    folder: String,
+    expected_branch: String,
+    action_id: String,
+) -> Result<Pushed, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    PUSHES
+        .lock()
+        .unwrap()
+        .insert(action_id.clone(), cancel.clone());
+    let pushed = blocking(move || push(&folder, &expected_branch, &cancel)).await;
+    PUSHES.lock().unwrap().remove(&action_id);
+    pushed
 }
 
-pub(super) fn push(folder: &str, expected: &str) -> Result<Pushed, String> {
+/// Stops an action's push, when one runs.
+#[tauri::command]
+pub fn checkout_cancel_push(action_id: String) {
+    if let Some(cancel) = PUSHES.lock().unwrap().get(&action_id) {
+        cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+pub(super) fn push(folder: &str, expected: &str, cancel: &AtomicBool) -> Result<Pushed, String> {
     let root = require_root(folder)?;
     require_branch(&root, Some(expected))?;
     if commit_of(&root, "HEAD").is_none() {
         return Err("There are no commits to push yet.".into());
     }
-    let remote = remote_of(&root, Some(expected))
+    let remote = push_target(&root, expected)
         .ok_or("This repository has no remote to push to. Add one first.")?;
+    let has_name = remotes(&root).contains(&remote);
+    // What a branch pulls from stays when it's pushed somewhere else.
+    let follows = config(&root, &format!("branch.{expected}.remote"));
     let known = upstream_of(&root, expected, &remote);
     let target = known.clone().unwrap_or_else(|| expected.to_owned());
+    let sets_upstream = has_name
+        && known.is_none()
+        && follows.is_none_or(|follows| follows == remote || follows == ".");
+    // An address can have a token in it, so it's never shown.
+    let shown = if has_name {
+        format!("{remote}/{target}")
+    } else {
+        target.clone()
+    };
     let done = |is_up_to_date| Pushed {
         is_up_to_date,
         branch: expected.to_owned(),
-        upstream: format!("{remote}/{target}"),
-        is_new_upstream: known.is_none(),
+        upstream: shown.clone(),
+        is_new_upstream: sets_upstream,
     };
-    if known.is_some() {
+    if has_name && known.is_some() {
         let range = format!("refs/remotes/{remote}/{target}..HEAD");
         if read(&root, &["rev-list", "--count", &range, "--"]).as_deref() == Some("0") {
             return Ok(done(true));
@@ -411,16 +559,16 @@ pub(super) fn push(folder: &str, expected: &str) -> Result<Pushed, String> {
     }
     let spec = format!("refs/heads/{expected}:refs/heads/{target}");
     let mut args = vec!["push", "--quiet"];
-    if known.is_none() {
+    if sets_upstream {
         args.push("--set-upstream");
     }
     args.extend(["--end-of-options", &remote, &spec]);
-    let result = run(&root, &args, WRITE_TIMEOUT, None)?;
+    let result = run_until(&root, &args, WRITE_TIMEOUT, None, cancel)?;
     let said = String::from_utf8_lossy(&result.stderr).into_owned();
     if !result.success() && (said.contains("(fetch first)") || said.contains("(non-fast-forward)"))
     {
         return Err(format!(
-            "{remote}/{target} has commits that aren't here. Pull them first."
+            "{shown} has commits that aren't here. Pull them first."
         ));
     }
     checked(result)?;
@@ -484,6 +632,50 @@ pub(super) fn pull_request_context(folder: &str) -> Result<PullRequestContext, S
     })
 }
 
+/// Who has the repository at an address: `someone` in
+/// `https://github.com/someone/app.git` and `git@github.com:someone/app.git`.
+pub(super) fn owner_of(address: &str) -> Option<&str> {
+    let address = address.trim_end_matches('/');
+    let (before, _) = address.rsplit_once('/')?;
+    let owner = before.rsplit(['/', ':']).next()?;
+    (!owner.is_empty() && (address.contains("://") || address.contains('@'))).then_some(owner)
+}
+
+/// The branch as GitHub finds it: with its owner when it's in a fork.
+pub(super) fn head_for(root: &str, branch: &str) -> String {
+    let Some(target) = push_target(root, branch) else {
+        return branch.to_owned();
+    };
+    let name = upstream_of(root, branch, &target).unwrap_or_else(|| branch.to_owned());
+    let all = remotes(root);
+    let address = |remote: &str| {
+        if all.iter().any(|known| known == remote) {
+            read(root, &["remote", "get-url", "--push", remote])
+        } else {
+            Some(remote.to_owned())
+        }
+    };
+    // The one `gh` opens pull requests in, chosen the way it does.
+    let base = all
+        .iter()
+        .find(|remote| config(root, &format!("remote.{remote}.gh-resolved")).is_some())
+        .map(String::as_str)
+        .or_else(|| {
+            ["upstream", "github", "origin"]
+                .into_iter()
+                .find(|name| all.iter().any(|known| known == name))
+        });
+    let into = base.and_then(address);
+    let from = address(&target);
+    match (
+        from.as_deref().and_then(owner_of),
+        into.as_deref().and_then(owner_of),
+    ) {
+        (Some(from), Some(into)) if !from.eq_ignore_ascii_case(into) => format!("{from}:{name}"),
+        _ => name,
+    }
+}
+
 /// Opens a pull request on GitHub, and answers with its link.
 #[tauri::command]
 pub async fn checkout_open_pull_request(
@@ -496,12 +688,8 @@ pub async fn checkout_open_pull_request(
     blocking(move || {
         let root = require_root(&folder)?;
         require_branch(&root, Some(&head))?;
-        let known = status(&root)?.is_some_and(|status| status.has_upstream);
         // It can have another name on the remote.
-        let head = remote_of(&root, Some(&head))
-            .filter(|_| known)
-            .and_then(|remote| upstream_of(&root, &head, &remote))
-            .unwrap_or(head);
+        let head = head_for(&root, &head);
         // Joined, so a title that starts with a dash is still a title.
         let args = [
             "pr".to_owned(),

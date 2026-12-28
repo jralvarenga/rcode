@@ -58,6 +58,8 @@ impl Terminals {
     }
 }
 
+pub use session::home;
+
 /// Runs work that can wait on the system away from the window's thread.
 async fn away<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,

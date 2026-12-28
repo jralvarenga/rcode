@@ -6,7 +6,7 @@ use super::{
     status::{references, status},
     *,
 };
-use std::fs;
+use std::{fs, path::Path, sync::atomic::AtomicBool};
 
 struct Repo {
     _folder: tempfile::TempDir,
@@ -134,11 +134,15 @@ fn commits_pushes_and_never_reaches_the_default_branch() {
     commit(&here, "The rest", None, None).unwrap().unwrap();
     assert!(commit(&here, "Nothing", None, None).unwrap().is_none());
     let main = repo.git(&["ls-remote", "origin", "refs/heads/main"]);
-    let pushed = push(&here, "work").unwrap();
+    let pushed = push(&here, "work", &AtomicBool::new(false)).unwrap();
     assert!(pushed.is_new_upstream && !pushed.is_up_to_date);
     assert_eq!(pushed.upstream, "origin/work");
     assert_eq!(repo.git(&["ls-remote", "origin", "refs/heads/main"]), main);
-    assert!(push(&here, "work").unwrap().is_up_to_date);
+    assert!(
+        push(&here, "work", &AtomicBool::new(false))
+            .unwrap()
+            .is_up_to_date
+    );
 
     let context = pull_request_context(&here).unwrap();
     assert_eq!(context.base, "main");
@@ -151,7 +155,7 @@ fn a_push_that_would_need_force_is_refused() {
     let here = repo.here();
     repo.write("a.txt", "theirs\n");
     commit(&here, "Theirs", None, None).unwrap().unwrap();
-    push(&here, "main").unwrap();
+    push(&here, "main", &AtomicBool::new(false)).unwrap();
     repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
     let pulled = pull(&here).unwrap();
     assert!(!pulled.is_up_to_date);
@@ -159,7 +163,11 @@ fn a_push_that_would_need_force_is_refused() {
     repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
     repo.write("a.txt", "mine\n");
     commit(&here, "Mine", None, None).unwrap().unwrap();
-    assert!(push(&here, "main").unwrap_err().contains("Pull them first"));
+    assert!(
+        push(&here, "main", &AtomicBool::new(false))
+            .unwrap_err()
+            .contains("Pull them first")
+    );
     assert!(pull(&here).unwrap_err().contains("commits of their own"));
 }
 
@@ -229,7 +237,7 @@ fn makes_lists_and_switches_branches() {
     assert!(find("only-there").is_current);
     assert_eq!(
         find("only-there").upstream.as_deref(),
-        Some("origin/only-there")
+        Some("refs/remotes/origin/only-there")
     );
     assert_eq!(find("only-there").worktree.as_deref(), Some(here.as_str()));
     assert!(find("main").is_default && find("origin/main").is_default);
@@ -349,7 +357,24 @@ fn reads_both_sides_of_a_file_and_nothing_else() {
         (both.before.as_str(), both.after.as_str()),
         ("one\ntwo\n", "now\n")
     );
+    repo.write("app/.env", "KEY=2\n");
+    std::os::unix::fs::symlink("app", Path::new(&here).join("current")).unwrap();
+    std::os::unix::fs::symlink(".git", Path::new(&here).join("own")).unwrap();
+    // Another repository in this one, as a submodule is.
+    repo.write("module/.gitignore", ".env\n");
+    repo.write("module/.env", "KEY=3\n");
+    must(
+        &format!("{here}/module"),
+        &["init", "-q"],
+        READ_TIMEOUT,
+        None,
+    )
+    .unwrap();
     for path in [
+        "app/.env",
+        "current/.env",
+        "own/config",
+        "module/.env",
         "../outside.txt",
         "link/outside.txt",
         ".git/config",
@@ -375,4 +400,136 @@ fn reads_lists_and_cuts_between_files() {
     let patch = format!("{first}diff --git a/b b/b\n+ñññññññ\n");
     assert_eq!(cut_patch(patch.clone(), 45), (first.to_owned(), true));
     assert_eq!(cut_patch(patch.clone(), 1000), (patch, false));
+}
+
+#[test]
+fn a_repository_of_the_home_folder_is_never_used() {
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path().join("me");
+    fs::create_dir_all(home.join("app")).unwrap();
+    assert!(holds_home(&home, Some(&home)));
+    assert!(holds_home(folder.path(), Some(&home)));
+    assert!(!holds_home(&home.join("app"), Some(&home)));
+    assert!(!holds_home(&home, None));
+}
+
+#[test]
+fn commits_files_whose_rename_or_removal_is_staged() {
+    let repo = Repo::new();
+    let here = repo.here();
+    repo.write("gone.txt", "gone\n");
+    repo.write("later.txt", "later\n");
+    commit(&here, "More", None, None).unwrap().unwrap();
+    repo.git(&["mv", "a.txt", "b.txt"]);
+    repo.git(&["rm", "-q", "gone.txt"]);
+    fs::remove_file(Path::new(&here).join("later.txt")).unwrap();
+    let paths = ["a.txt", "b.txt", "gone.txt", "later.txt"].map(str::to_owned);
+    commit(&here, "Move", Some(&paths), None).unwrap().unwrap();
+    assert_eq!(repo.git(&["ls-files"]), "b.txt");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+
+    // With nothing left to add, a removal alone is still committed.
+    repo.git(&["rm", "-q", "b.txt"]);
+    commit(&here, "Remove", Some(&["b.txt".into()]), None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(repo.git(&["ls-files"]), "");
+}
+
+#[test]
+fn a_refused_commit_leaves_what_was_staged() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = Repo::new();
+    let here = repo.here();
+    let hook = repo.base.join("hooks/pre-commit");
+    fs::create_dir(repo.base.join("hooks")).unwrap();
+    fs::write(&hook, "#!/bin/sh\necho no >&2\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    repo.git(&["config", "core.hooksPath", "../hooks"]);
+    repo.write("a.txt", "staged\n");
+    repo.git(&["add", "a.txt"]);
+    repo.write("a.txt", "not staged\n");
+    let paths = ["a.txt".to_owned()];
+    for paths in [None, Some(&paths[..])] {
+        assert!(commit(&here, "x", paths, None).unwrap_err().contains("no"));
+        assert_eq!(repo.git(&["show", ":a.txt"]), "staged");
+        assert!(!Path::new(&here).join(".git/index.lock").exists());
+    }
+}
+
+#[test]
+fn a_branch_from_a_fork_is_pushed_there() {
+    let repo = Repo::new();
+    let here = repo.here();
+    repo.git(&["init", "-q", "--bare", "-b", "main", "../fork"]);
+    let fork = repo.base.join("fork").to_str().unwrap().to_owned();
+    // As `gh pr checkout` leaves it, here with the fork's own main.
+    repo.git(&["switch", "-qc", "theirs"]);
+    repo.git(&["push", "-q", &fork, "theirs:main"]);
+    repo.git(&["config", "branch.theirs.remote", &fork]);
+    repo.git(&["config", "branch.theirs.merge", "refs/heads/main"]);
+    repo.write("a.txt", "fixed\n");
+    let made = commit(&here, "Fix", None, None).unwrap().unwrap();
+    let pushed = push(&here, "theirs", &AtomicBool::new(false)).unwrap();
+    assert_eq!(
+        (pushed.upstream.as_str(), pushed.is_new_upstream),
+        ("main", false)
+    );
+    assert!(
+        repo.git(&["ls-remote", &fork, "main"])
+            .starts_with(&made.sha)
+    );
+    assert_eq!(repo.git(&["ls-remote", "origin", "theirs"]), "");
+    assert_eq!(repo.git(&["config", "branch.theirs.remote"]), fork);
+}
+
+#[test]
+fn pushing_somewhere_else_keeps_what_a_branch_pulls_from() {
+    let repo = Repo::new();
+    let here = repo.here();
+    repo.git(&["init", "-q", "--bare", "-b", "main", "../fork"]);
+    repo.git(&["remote", "add", "fork", "../fork"]);
+    repo.git(&["config", "remote.pushDefault", "fork"]);
+    repo.git(&["switch", "-q", "--track", "-c", "work", "origin/main"]);
+    repo.write("a.txt", "work\n");
+    commit(&here, "Work", None, None).unwrap().unwrap();
+    let pushed = push(&here, "work", &AtomicBool::new(false)).unwrap();
+    assert_eq!(
+        (pushed.upstream.as_str(), pushed.is_new_upstream),
+        ("fork/work", false)
+    );
+    assert_eq!(repo.git(&["config", "branch.work.remote"]), "origin");
+    assert_ne!(repo.git(&["ls-remote", "fork", "work"]), "");
+
+    repo.git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://github.com/team/app.git",
+    ]);
+    repo.git(&["remote", "set-url", "fork", "git@github.com:me/app.git"]);
+    assert_eq!(head_for(&here, "work"), "me:work");
+    repo.git(&["config", "--unset", "remote.pushDefault"]);
+    assert_eq!(head_for(&here, "work"), "work");
+}
+
+#[test]
+fn reads_who_has_a_repository() {
+    for (address, owner) in [
+        ("https://github.com/me/app.git", Some("me")),
+        ("git@github.com:me/app.git", Some("me")),
+        ("ssh://git@github.com/me/app/", Some("me")),
+        ("../remote", None),
+    ] {
+        assert_eq!(owner_of(address), owner, "{address}");
+    }
+}
+
+#[test]
+fn a_canceled_push_sends_nothing() {
+    let repo = Repo::new();
+    repo.git(&["switch", "-qc", "work"]);
+    let error = push(&repo.here(), "work", &AtomicBool::new(true)).unwrap_err();
+    assert_eq!(error, "Canceled.");
+    assert_eq!(repo.git(&["ls-remote", "origin", "work"]), "");
 }

@@ -234,6 +234,7 @@ pub struct Reference {
     pub is_remote: bool,
     /// The remote's name, in front of the branch's.
     pub remote: Option<String>,
+    /// The full name of what it follows, like `refs/remotes/origin/main`.
     pub upstream: Option<String>,
     pub is_current: bool,
     pub is_default: bool,
@@ -265,7 +266,7 @@ pub(super) fn references(folder: &str) -> Result<Option<References>, String> {
         &[
             "for-each-ref",
             "--sort=-committerdate",
-            "--format=%(refname)%00%(symref)%00%(upstream:short)%00%(HEAD)%00%(worktreepath)",
+            "--format=%(refname)%00%(symref)%00%(upstream)%00%(HEAD)%00%(worktreepath)",
             "refs/heads",
             "refs/remotes",
         ],

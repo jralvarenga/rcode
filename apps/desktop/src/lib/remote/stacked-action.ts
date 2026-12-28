@@ -34,42 +34,64 @@ const SKIPPED = { status: "skipped_not_requested" }
 
 /** Actions that ran or run, so one sent twice isn't done twice. */
 const actions = new Map<string, Promise<Row>>()
+/** The ones the app canceled, until they stopped. */
+const canceled = new Set<string>()
 const MOST_REMEMBERED = 100
 
-/** Commits, pushes and opens a pull request, telling the app each step. */
+/**
+ * Commits, pushes and opens a pull request, telling the app each step. It goes
+ * on when the app is gone, and stops when the app cancels it.
+ */
 export function stackedActionStream(
   findFolder: () => Promise<string>,
   input: StackedActionInput
 ): RemoteStream {
   const { actionId, cwd, action } = input
-  return liveStream(async ({ emit }) => {
-    const tell: Emit = (event) => emit({ actionId, cwd, action, ...event })
-    const known = actions.get(actionId)
-    const place: { phase: Phase | null; createdBranch?: string } = {
-      phase: null,
-    }
-    const run =
-      known ??
-      findFolder().then((folder) => runSteps(folder, input, tell, place))
-    if (!known) remember(actionId, run)
-    try {
-      tell({ kind: "action_finished", result: await run })
-    } catch (error) {
-      const { phase, createdBranch } = place
-      tell({
-        kind: "action_failed",
-        phase,
-        message: cleanGitError(error),
-        ...(createdBranch && { createdBranch }),
-      })
-      throw managerFailure("runStackedAction", cwd, error)
-    }
-  })
+  return liveStream(
+    async ({ emit }) => {
+      const tell: Emit = (event) => emit({ actionId, cwd, action, ...event })
+      const known = actions.get(actionId)
+      const place: { phase: Phase | null; createdBranch?: string } = {
+        phase: null,
+      }
+      const run =
+        known ??
+        findFolder().then((folder) => runSteps(folder, input, tell, place))
+      if (!known) remember(actionId, run)
+      try {
+        tell({ kind: "action_finished", result: await run })
+      } catch (error) {
+        const { phase, createdBranch } = place
+        tell({
+          kind: "action_failed",
+          phase,
+          message: cleanGitError(error),
+          ...(createdBranch && { createdBranch }),
+        })
+        throw managerFailure("runStackedAction", cwd, error)
+      }
+    },
+    () => cancel(actionId)
+  )
+}
+
+/** Stops a push that runs, and any step that didn't start. */
+function cancel(actionId: string): void {
+  if (!actions.has(actionId)) return
+  canceled.add(actionId)
+  callDesktop("checkout_cancel_push", { actionId }, z.null()).catch(
+    (error: unknown) =>
+      console.warn("Couldn't cancel a push.", cleanGitError(error))
+  )
+}
+
+function requireWanted(actionId: string): void {
+  if (canceled.has(actionId)) throw new Error("Canceled.")
 }
 
 function remember(id: string, run: Promise<Row>): void {
   actions.set(id, run)
-  run.catch(() => actions.delete(id))
+  run.catch(() => actions.delete(id)).finally(() => canceled.delete(id))
   for (const old of actions.keys()) {
     if (actions.size <= MOST_REMEMBERED) break
     actions.delete(old)
@@ -118,6 +140,7 @@ async function runSteps(
   }
 
   const begin = (phase: Phase, label: string) => {
+    requireWanted(input.actionId)
     place.phase = phase
     const { createdBranch } = place
     tell({
@@ -181,7 +204,7 @@ async function runSteps(
       begin("push", "Pushing...")
       const pushed = await callDesktop(
         "checkout_push",
-        { folder, expectedBranch: branch },
+        { folder, expectedBranch: branch, actionId: input.actionId },
         pushedSchema
       )
       push = {

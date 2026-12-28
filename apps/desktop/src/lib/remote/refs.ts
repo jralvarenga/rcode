@@ -256,6 +256,32 @@ export async function resolvePullRequest(
   return { pullRequest: toResolved(await readPullRequest(folder, reference)) }
 }
 
+/**
+ * Whether a worktree was made for a pull request and still has its branch,
+ * which git keeps to one worktree. A fork's can be named `owner/branch`.
+ */
+function isMadeFor(
+  { path, branch, isMain, isMissing }: Worktree,
+  { number, headRef }: FoundPullRequest
+): boolean {
+  const isIts = new RegExp(`[\\\\/]pr-${number}(-\\d+)?$`).test(path)
+  const hasBranch = branch === headRef || branch?.endsWith(`/${headRef}`)
+  return isIts && Boolean(hasBranch) && !isMain && !isMissing
+}
+
+/** Gets what was pushed since, unless someone's work there is in the way. */
+async function catchUp(folder: string, number: number): Promise<boolean> {
+  try {
+    requireIdle(folder)
+    await checkoutPullRequest(folder, number)
+    return true
+  } catch {
+    return false
+  } finally {
+    noteGitChange(folder)
+  }
+}
+
 /** Checks a pull request out, here or in a worktree of its own. */
 export async function preparePullRequest(
   folder: string,
@@ -279,6 +305,17 @@ export async function preparePullRequest(
       branch: named(here?.branch, found.headRef),
       worktreePath: null,
       isOnPullRequestHead: true,
+    }
+  }
+  const kept = (await fetchWorktrees(folder))?.find((one) =>
+    isMadeFor(one, found)
+  )
+  if (kept) {
+    return {
+      pullRequest,
+      branch: named(kept.branch, found.headRef),
+      worktreePath: kept.folder,
+      isOnPullRequestHead: await catchUp(kept.folder, found.number),
     }
   }
   const worktree = await createWorktree({ folder, pullRequest: found.number })

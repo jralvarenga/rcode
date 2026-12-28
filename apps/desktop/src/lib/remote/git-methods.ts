@@ -6,8 +6,13 @@ import {
   refreshCheckout,
   statusStream,
 } from "@/lib/remote/checkouts"
-import { requireFolder } from "@/lib/remote/folders"
-import { gitFailure, managerFailure, readInput } from "@/lib/remote/git-errors"
+import { requireCheckout, requireFolder } from "@/lib/remote/folders"
+import {
+  gitFailure,
+  managerFailure,
+  processFailure,
+  readInput,
+} from "@/lib/remote/git-errors"
 import {
   addWorktree,
   createRef,
@@ -45,6 +50,13 @@ export type PartialHandlers = {
   call: (method: string, payload: unknown) => Promise<unknown> | undefined
 }
 
+/** What apps ask about any chat's folder, home included, to say it has no git. */
+const ANYWHERE = new Set([
+  "vcs.refreshBranch",
+  "vcs.refreshStatus",
+  "vcs.listRefs",
+])
+
 /** Git and diffs, in the folders rcode lists. */
 export function createGitHandlers(canWrite: boolean): PartialHandlers {
   const requireWrite = () => {
@@ -62,8 +74,12 @@ export function createGitHandlers(canWrite: boolean): PartialHandlers {
   ): Promise<unknown> => {
     const input = readInput(schema, payload)
     try {
-      return await work(await requireFolder(input.cwd), input)
+      const find = ANYWHERE.has(method) ? requireFolder : requireCheckout
+      return await work(await find(input.cwd), input)
     } catch (error) {
+      if (method === "vcs.init") {
+        throw processFailure(method, input.cwd, error)
+      }
       throw method.startsWith("git.")
         ? managerFailure(method, input.cwd, error)
         : gitFailure(method, input.cwd, error)
@@ -87,7 +103,7 @@ export function createGitHandlers(canWrite: boolean): PartialHandlers {
         case "git.runStackedAction": {
           requireWrite()
           const input = readInput(stackedActionInputSchema, payload)
-          return stackedActionStream(() => requireFolder(input.cwd), input)
+          return stackedActionStream(() => requireCheckout(input.cwd), input)
         }
         default:
           return undefined

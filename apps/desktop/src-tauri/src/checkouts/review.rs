@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
     time::UNIX_EPOCH,
 };
 
@@ -495,13 +495,30 @@ fn read_here(root: &str, path: &str) -> Result<String, String> {
     if !is_plain {
         return Err(missing());
     }
+    // Git has nothing past a linked folder, and what is in another repository
+    // is up to that one. It can't say there whether a file is ignored.
+    let mut inside = PathBuf::from(root);
+    for part in Path::new(path)
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+    {
+        inside.push(part);
+        let is_own = inside
+            .symlink_metadata()
+            .is_ok_and(|about| about.is_dir() && inside.join(".git").symlink_metadata().is_err());
+        if !is_own {
+            return Err(missing());
+        }
+    }
     let ignored = run(
         root,
         &["check-ignore", "--quiet", "--", path],
         READ_TIMEOUT,
         None,
     )?;
-    if ignored.success() {
+    // Only this says that it isn't ignored. Anything else is a failure.
+    if ignored.status.and_then(|status| status.code()) != Some(1) {
         return Err(missing());
     }
     let full = Path::new(root).join(path);

@@ -39,7 +39,8 @@ export function refuseFor(permission: string, message: string): RpcFailure {
  */
 export type RemoteStream = {
   pull: () => unknown[]
-  close?: () => void
+  /** `isCanceled` when the app asked to stop, not when it's just gone. */
+  close?: (isCanceled: boolean) => void
   /** Gets a way to say that something is new, for what can't wait its turn. */
   start?: (touch: () => void) => void
   /** Whether nothing more will come once `pull` returns nothing. */
@@ -93,8 +94,8 @@ export function createPeer(
       exit: { _tag: "Success", value: value ?? null },
     })
 
-  const end = (requestId: RequestId): void => {
-    streams.get(requestId)?.close?.()
+  const end = (requestId: RequestId, isCanceled = false): void => {
+    streams.get(requestId)?.close?.(isCanceled)
     streams.delete(requestId)
   }
 
@@ -146,7 +147,7 @@ export function createPeer(
           if (stream) stream.isWaiting = false
           pump(message.requestId)
         } else if (message._tag === "Interrupt") {
-          end(message.requestId)
+          end(message.requestId, true)
         } else if (message._tag === "Ping") {
           send({ _tag: "Pong" })
         }

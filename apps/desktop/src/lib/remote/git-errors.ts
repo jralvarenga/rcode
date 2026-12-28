@@ -33,6 +33,25 @@ export function gitFailure(
   })
 }
 
+/** The same, for the one method that only knows this kind of error. */
+export function processFailure(
+  operation: string,
+  cwd: string,
+  error: unknown
+): RpcFailure {
+  if (error instanceof RpcFailure) return error
+  const detail = cleanGitError(error)
+  return new RpcFailure({
+    _tag: "VcsProcessExitError",
+    operation,
+    command: "git",
+    cwd,
+    exitCode: 1,
+    detail,
+    message: detail,
+  })
+}
+
 /** The same, for what takes several steps. */
 export function managerFailure(
   operation: string,

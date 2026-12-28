@@ -17,7 +17,8 @@ export type Outlet = {
  * what the work throws, after everything it said before.
  */
 export function liveStream(
-  work: (outlet: Outlet) => Promise<void>
+  work: (outlet: Outlet) => Promise<void>,
+  onCancel?: () => void
 ): RemoteStream {
   const controller = new AbortController()
   let values: unknown[] = []
@@ -66,7 +67,8 @@ export function liveStream(
       return taken
     },
     isDone: () => isDone,
-    close: () => {
+    close: (isCanceled) => {
+      if (isCanceled && !isDone) onCancel?.()
       controller.abort()
       values = []
       release()

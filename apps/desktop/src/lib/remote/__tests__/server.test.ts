@@ -157,6 +157,10 @@ function connect(id: number, canOperate = true, canUseTerminals = canOperate) {
   const answersTo = (requestId: string) =>
     (frames.get(id) ?? []).filter((frame) => frame.requestId === requestId)
   return {
+    /** Cancels what was asked last. */
+    interrupt: () => say({ _tag: "Interrupt", requestId: String(last) }),
+    /** Loses the connection. */
+    leave: () => onRemoteEvent?.({ type: "closed", id }),
     /** Asks once, and returns how it ended. */
     ask: async (tag: string, payload: Row = {}): Promise<Row> => {
       const requestId = request(tag, payload)
@@ -1008,6 +1012,95 @@ test("says which step failed, without a token in the address", async () => {
   })
 })
 
+test("stops a push the app cancels, but not when the app is gone", async () => {
+  for (const isCanceled of [true, false]) {
+    calls.length = 0
+    let finish: (value: unknown) => void = () => undefined
+    Object.assign(answers, {
+      checkout_status: () => ({ ...checkout, files: [] }),
+      pull_requests: () => [],
+      checkout_cancel_push: () => null,
+      checkout_push: () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    })
+    const app = nextApp()
+    const actionId = `action-cancel-${isCanceled}`
+    app.follow("git.runStackedAction", {
+      actionId,
+      cwd: FOLDER,
+      action: "push",
+    })
+    await settle()
+    expect(calls.some(({ command }) => command === "checkout_push")).toBe(true)
+    if (isCanceled) app.interrupt()
+    else app.leave()
+    await settle()
+    const stops = calls.filter(
+      ({ command }) => command === "checkout_cancel_push"
+    )
+    expect(stops.map(({ args }) => args)).toEqual(
+      isCanceled ? [{ actionId }] : []
+    )
+    finish({
+      isUpToDate: false,
+      branch: "fix",
+      upstream: "origin/fix",
+      isNewUpstream: false,
+    })
+    await settle()
+  }
+})
+
+test("keeps git and diffs out of the home folder", async () => {
+  const app = nextApp()
+  for (const [method, rest] of [
+    ["vcs.init", {}],
+    ["review.getDiffPreview", {}],
+    ["vcs.pull", {}],
+  ] as const) {
+    expect(await app.ask(method, { cwd: HOME, ...rest })).toMatchObject(
+      failure("EnvironmentAuthorizationError")
+    )
+  }
+  expect(calls.some(({ command }) => command === "checkout_init")).toBe(false)
+  answers.checkout_init = () => {
+    throw "no"
+  }
+  expect(await app.ask("vcs.init", { cwd: FOLDER })).toMatchObject(
+    failure("VcsProcessExitError")
+  )
+})
+
+test("forgets the worktrees of a project that was removed", async () => {
+  const app = nextApp()
+  answers.checkout_status = () => checkout
+  const ask = () => app.ask("vcs.refreshStatus", { cwd: worktree.path })
+  expect(await ask()).toMatchObject({ _tag: "Success" })
+  useProjectStore.setState({ projects: [] })
+  expect(await ask()).toMatchObject({ _tag: "Failure" })
+})
+
+test("opens a terminal again only once the one closed is gone", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  const shell = openShell()
+  const app = nextApp()
+  const place = { threadId: chat, terminalId: "term-1", cwd: FOLDER }
+  const starts = () =>
+    calls.filter(({ command }) => command === "start_terminal").length
+  answers.close_terminal = () => null
+  await app.ask("terminal.open", place)
+  const before = starts()
+  await app.ask("terminal.close", place)
+  const again = app.ask("terminal.open", place)
+  await settle()
+  expect(starts()).toBe(before)
+  tellShell.get("terminal-ended")?.({ id: shell.id })
+  await again
+  expect(starts()).toBe(before + 1)
+})
+
 test("shows the diffs of a checkout, also to who can only read", async () => {
   const source = {
     kind: "branch-range",
@@ -1184,6 +1277,26 @@ test("makes, opens and removes branches and worktrees", async () => {
       worktreePath: mode === "local" ? null : worktree.folder,
     })
   }
+  // Asked again, it opens the worktree made the first time.
+  const path = "/trees/app/pr-7"
+  answers.list_worktrees = () => [
+    { ...worktree, path, folder: path, branch: pr.headRef },
+  ]
+  calls.length = 0
+  const again = { reference: "7", mode: "worktree" }
+  expect(await value("git.preparePullRequestThread", again)).toMatchObject({
+    worktreePath: path,
+    isOnPullRequestHead: true,
+  })
+  expect(calls.some(({ command }) => command === "create_worktree")).toBe(false)
+  answers.checkout_pull_request = () => {
+    throw "Not possible to fast-forward"
+  }
+  expect(await value("git.preparePullRequestThread", again)).toMatchObject({
+    worktreePath: path,
+    isOnPullRequestHead: false,
+  })
+  answers.list_worktrees = wasListed as never
   expect(await value("review.getBranchCommits")).toMatchObject({
     commits: [{ sha: "abcdef1" }],
     truncated: false,
