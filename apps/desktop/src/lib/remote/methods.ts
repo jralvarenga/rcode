@@ -25,7 +25,7 @@ import {
   threadStream,
 } from "@/lib/remote/streams"
 import { createTerminalHandlers } from "@/lib/remote/terminal-methods"
-import type { Row } from "@/lib/remote/threads"
+import { type Row, remoteRequests } from "@/lib/remote/threads"
 import { takeUploads } from "@/lib/remote/uploads"
 import { getContext } from "@/lib/remote/world"
 import {
@@ -165,7 +165,7 @@ async function readProjection(threadId: string): Promise<Row> {
   const chat = await readChat(threadId).catch((error: unknown) => {
     throw notFound(threadId, errorMessage(error))
   })
-  const asked = chat.requests.flatMap(
+  const asked = remoteRequests(chat).flatMap(
     (request) => placeRequest(chat, request, Date.now()) ?? []
   )
   const records = chatRecords(chat, asked, () => "short")

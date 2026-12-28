@@ -70,7 +70,9 @@ export function pendingNotices(chats: Chats): PendingNotice[] {
         body:
           request.type === "question"
             ? "The agent has a question for you."
-            : "The agent needs your approval to go on.",
+            : request.type === "secret"
+              ? "The agent asks for something private, such as a key."
+              : "The agent needs your approval to go on.",
       })
     }
   }

@@ -22,12 +22,14 @@ export const instructions = `rcode runs you in one of its chats, and these tools
 - After delegate_task, go on with other work or end your reply. You're woken with the answer. Never poll with task_status, sleep or a watch.
 - An answer is that agent's claim. Check it before you tell the person it's done.
 - To hand work to another of the person's computers, call list_computers, then delegate_task with its id as computer. Only when they ask for it, or the work needs that computer.
+- When you need a key, token, password, PIN or pairing code that only the person has, call request_secret right away. Never ask for one in the chat, nor for access you already have.
 - For several steps that have to go on after a restart, with approvals or triggers, save a workflow with save_workflow. Only the person can approve a step, on the Workflows page.
 - create_chats, send_to_chat to someone else's chat, stop_chat, and the schedule and workflow tools are only for when the person asks for that.`
 
 /** The tools as MCP describes them. */
 export function describeTools(): Record<string, unknown>[] {
-  return agentTools.map(({ name, description, schema, isReadOnly }) => {
+  return agentTools.map((tool) => {
+    const { name, description, schema, isReadOnly, isAlwaysLoaded } = tool
     const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, {
       io: "input",
     })
@@ -36,6 +38,8 @@ export function describeTools(): Record<string, unknown>[] {
       description,
       inputSchema,
       annotations: { readOnlyHint: isReadOnly, openWorldHint: false },
+      // Claude Code looks tools up, and would ask in the chat without it.
+      ...(isAlwaysLoaded && { _meta: { "anthropic/alwaysLoad": true } }),
     }
   })
 }

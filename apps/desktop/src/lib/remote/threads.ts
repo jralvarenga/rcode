@@ -157,18 +157,28 @@ export function toThreadRow(
   }
 }
 
+type Asked = Conversation["requests"][number]
+export type RemoteRequest = Exclude<Asked, { type: "secret" }>
+
+/** What a device can answer. A secret is only typed in rcode itself. */
+export function remoteRequests({
+  requests,
+}: Pick<Conversation, "requests">): RemoteRequest[] {
+  return requests.filter((request) => request.type !== "secret")
+}
+
 /** How the reply that is being written stands. */
 export function runStatus(
   chat: Pick<Conversation, "requests" | "preparing">
 ): string {
-  if (chat.requests.length) return "waiting"
+  if (remoteRequests(chat).length) return "waiting"
   return chat.preparing ? "starting" : "running"
 }
 
 function openState(chat: Conversation): Record<string, unknown> {
   const turn = chat.turns.at(-1)
   const isRunning = turn?.status === "running"
-  const [request] = chat.requests
+  const [request] = remoteRequests(chat)
   const count = chat.turns.reduce((sum, { parts }) => sum + parts.length, 0)
   return {
     latestRunId: turn ? toRunId(turn.id) : null,
@@ -260,7 +270,7 @@ const requestKinds: Record<string, string> = {
   read: "file-read",
 }
 
-export function requestKind(request: Conversation["requests"][number]): string {
+export function requestKind(request: RemoteRequest): string {
   if (request.type === "question") return "user_input"
   return requestKinds[request.kind] ?? "permission"
 }

@@ -5,6 +5,7 @@ import { toPatch } from "@/lib/remote/patch"
 import type { RemoteContext } from "@/lib/remote/threads"
 import {
   messageId,
+  type RemoteRequest,
   type Row,
   requestKind,
   runStatus,
@@ -13,7 +14,6 @@ import {
 import type { FileDiff } from "@/models/agents/session"
 import type {
   ChatAttachment,
-  ChatRequest,
   ChatTurn,
   Conversation,
   Prompt,
@@ -516,7 +516,7 @@ function fileChange(base: Row, diff: FileDiff, detail: Detail): Row {
 
 /** Something the agent asked, and where in the reply it did. */
 export type AskedRequest = {
-  request: ChatRequest
+  request: RemoteRequest
   turnId: string
   ordinal: number
   askedAt: number
@@ -527,7 +527,7 @@ export type AskedRequest = {
 /** Notes where a request belongs, which its reply grows past later. */
 export function placeRequest(
   chat: Conversation,
-  request: ChatRequest,
+  request: RemoteRequest,
   now: number
 ): AskedRequest | undefined {
   const index = chat.turns.length - 1

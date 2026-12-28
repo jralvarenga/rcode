@@ -11,6 +11,7 @@ import { startConflictMessages } from "@/lib/chat/conflict-messages"
 import { startLimitResets } from "@/lib/chat/limit-resets"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
+import { startSecretSweep } from "@/lib/orchestration/secrets"
 import {
   type PullRequestAccount,
   pullRequestAccounts,
@@ -53,6 +54,7 @@ const jobs: Job[] = [
   },
   { read: () => [], start: startLimitResets },
   { read: () => [], start: startWorktreeCleanup },
+  { read: () => [], start: startSecretSweep },
 ]
 
 /**
@@ -95,8 +97,8 @@ function followAccounts(look: () => void): void {
 
 /**
  * Does what chats need without being asked, once they're listed: settles the
- * ones that are done, has conflicts resolved, goes on after limits and deletes
- * worktrees. The window and the engine both run it (FR-RM-2).
+ * ones that are done, has conflicts resolved, goes on after limits, and deletes
+ * worktrees and old secrets. The window and the engine both run it (FR-RM-2).
  */
 export function startUpkeep(): void {
   if (isStarted || !isTauri()) return

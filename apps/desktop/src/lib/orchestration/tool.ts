@@ -41,6 +41,8 @@ export type AgentTool = {
   schema: z.ZodType
   /** Whether it changes nothing, so an agent never has to ask to use it. */
   isReadOnly: boolean
+  /** Whether agents that look tools up have it from the start. */
+  isAlwaysLoaded?: boolean
   run: (input: unknown, caller: Caller) => Promise<unknown>
 }
 

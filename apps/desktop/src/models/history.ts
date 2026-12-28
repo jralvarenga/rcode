@@ -35,6 +35,7 @@ import {
   scheduleSchema,
   senderSchema,
 } from "@/models/orchestration"
+import { secretRequestSchema } from "@/models/secret"
 import { watchOriginSchema, watchSchema } from "@/models/watch"
 
 /** What the desktop side returns. The `data` in it is JSON of its own. */
@@ -222,6 +223,7 @@ export const requestsSchema = z.array(
       id: z.string(),
       questions: z.array(questionSchema),
     }),
+    secretRequestSchema,
   ])
 ) satisfies z.ZodType<ChatRequest[]>
 
@@ -290,6 +292,8 @@ export const chatDataSchema = z.object({
     })
     .optional() satisfies z.ZodType<AgentThread | undefined>,
   live: liveSchema.optional().catch(undefined),
+  /** The cards that wait for a secret, which outlast the agent's session. */
+  secrets: z.array(secretRequestSchema).optional().catch(undefined),
   // Without it, the chat would look like one whose agent was cut off.
   away: awayTaskSchema.optional(),
   askedFrom: askedFromSchema.optional().catch(undefined),

@@ -232,7 +232,11 @@ export function endTurn(
   const next = {
     ...chat,
     turns: [...chat.turns.slice(0, -1), ended],
-    requests: [],
+    // A card for a secret goes on after the reply, unless that was cut off.
+    requests: chat.requests.filter(
+      (request) =>
+        request.type === "secret" && (isDone || request.turnId !== turn.id)
+    ),
     updatedAt: new Date(now),
   }
   // A reply that failed or was stopped took its session's subagents along.
@@ -274,11 +278,15 @@ export function settleSubagents(chat: Conversation, now: number): Conversation {
 
 /**
  * Ends what outlived its reply when the agent is gone: its subagents, and what
- * they asked. Nobody would close those requests anymore.
+ * they asked. Nobody would close those requests anymore, except the cards for
+ * a secret, which rcode answers itself.
  */
 export function loseAgent(chat: Conversation, now: number): Conversation {
   const settled = settleSubagents(chat, now)
-  return settled.requests.length ? { ...settled, requests: [] } : settled
+  const secrets = settled.requests.filter(({ type }) => type === "secret")
+  return secrets.length < settled.requests.length
+    ? { ...settled, requests: secrets }
+    : settled
 }
 
 /**

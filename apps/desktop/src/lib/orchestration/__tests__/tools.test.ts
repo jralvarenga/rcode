@@ -8,6 +8,7 @@ import type {
   HtmlPart,
   Prompt,
 } from "@/models/chat"
+import type { SecretRequest } from "@/models/secret"
 
 type Call = { command: string; args: Record<string, unknown> }
 
@@ -38,6 +39,10 @@ const stubs = {
       if (command === "load_history")
         return { chats: [], projects: [], drafts: [] }
       if (command === "context_for_folder") return null
+      if (command === "save_secrets") {
+        const names = Object.keys(args.secrets as Record<string, string>)
+        return Object.fromEntries(names.map((name) => [name, `/s/${name}`]))
+      }
       if (command === "list_worktrees") return []
       if (command === "workspace_branches") {
         return { current: "feat/a", main: "main", names: [] }
@@ -79,6 +84,9 @@ const { cancelTasksFrom, startOrchestration, stopWork } = await import(
   "@/lib/orchestration/runner"
 )
 const { agentTools, runTool } = await import("@/lib/orchestration/tools")
+const { answerSecret, requestSecret } = await import(
+  "@/lib/orchestration/secrets"
+)
 const { describeTools } = await import("@/lib/orchestration/server")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { holdWorkflows } = await import("@/lib/workflows/runner")
@@ -449,6 +457,7 @@ test("every tool is described, and only the ones that read say so", () => {
     "read_chat",
     "wait_for_chat",
     "list_scheduled_tasks",
+    "request_secret",
     "list_workflows",
     "read_workflow_run",
   ])
@@ -720,4 +729,105 @@ test("turning a workflow off changes nothing else without the access for it", as
   expect(useWorkflowStore.getState().workflows).toEqual([
     { ...workflow, isEnabled: false },
   ] as never)
+})
+
+const secretOf = (chatId: string): SecretRequest => {
+  const request = getChat(chatId)?.requests[0]
+  if (request?.type !== "secret") throw new Error("There is no card")
+  return request
+}
+const askSecret = (chatId: string, patience: number) =>
+  requestSecret(
+    chatId,
+    {
+      turnId: getChat(chatId)?.turns.at(-1)?.id ?? "",
+      label: "GitHub token",
+      reason: "To push",
+      fields: [{ name: "value", label: "GitHub token" }],
+      isSingle: true,
+    },
+    patience
+  )
+
+test("a secret reaches the agent as a file and never the chat", async () => {
+  const asked = call(parent, "request_secret", {
+    label: "Registry",
+    reason: "To publish",
+    url: "https://npmjs.com/tokens",
+    fields: [
+      { name: "email", label: "Email", secret: false },
+      { name: "token", label: "Token" },
+    ],
+  })
+  await settle()
+  const request = secretOf(parent)
+  expect(request.fields).toMatchObject([
+    { name: "email", isVisible: true },
+    { name: "token", isVisible: false },
+  ])
+  await answerSecret(parent, request, { email: "a@b.c", token: "hunter2" })
+  const result = await asked
+  expect(result).toMatchObject({
+    status: "saved",
+    files: { email: "/s/email", token: "/s/token" },
+  })
+  expect(getChat(parent)?.requests).toEqual([])
+  expect(getChat(parent)?.turns[0]?.parts).toMatchObject([
+    { type: "notice", text: "Registry · Saved privately" },
+  ])
+  const kept = JSON.stringify([result, useChatStore.getState()])
+  expect(kept).not.toContain("hunter2")
+  // Only the command that writes the file gets it.
+  const sent = calls.filter((call) => JSON.stringify(call).includes("hunter2"))
+  expect(sent.map(({ command }) => command)).toEqual(["save_secrets"])
+})
+
+test("a card nobody answered in time stays, and wakes the agent", async () => {
+  expect(await askSecret(parent, 5)).toMatchObject({ status: "waiting" })
+  await report(parent, end())
+  const request = secretOf(parent)
+  // The agent's session closes when it's idle.
+  await report(parent, { type: "closed" })
+  expect(getChat(parent)?.requests).toEqual([request])
+
+  await answerSecret(parent, request, { value: "hunter2" })
+  const chat = getChat(parent)
+  expect(chat?.requests).toEqual([])
+  expect(chat?.turns).toHaveLength(2)
+  expect(chat?.turns[1]?.prompt).toMatchObject({
+    watch: { kind: "secret", subject: "GitHub token" },
+  })
+  expect(chat?.turns[1]?.prompt?.text).toContain('"file": "/s/value"')
+  expect(JSON.stringify(chat)).not.toContain("hunter2")
+})
+
+test("declining is told without saving anything", async () => {
+  const asked = askSecret(parent, 1000)
+  await answerSecret(parent, secretOf(parent))
+  expect(await asked).toMatchObject({ status: "declined" })
+  expect(calls.some(({ command }) => command === "save_secrets")).toBe(false)
+})
+
+test("a stopped reply takes its card along", async () => {
+  const asked = askSecret(parent, 1000)
+  const request = secretOf(parent)
+  await report(parent, end("interrupted"))
+  expect(await asked).toMatchObject({ status: "cancelled" })
+  expect(getChat(parent)?.requests).toEqual([])
+  await expect(answerSecret(parent, request, { value: "x" })).rejects.toThrow(
+    "was stopped"
+  )
+})
+
+test("the same call sent again keeps one card", async () => {
+  void askSecret(parent, 5)
+  const again = askSecret(parent, 1000)
+  expect(getChat(parent)?.requests).toHaveLength(1)
+  await answerSecret(parent, secretOf(parent), { value: "x" })
+  expect(await again).toMatchObject({ status: "saved", file: "/s/value" })
+})
+
+test("a secret's page can only be a web address", async () => {
+  const input = { label: "Key", reason: "To deploy", url: "file:///etc/hosts" }
+  await expect(call(parent, "request_secret", input)).rejects.toThrow()
 })

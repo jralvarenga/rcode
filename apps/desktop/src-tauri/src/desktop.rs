@@ -264,6 +264,8 @@ pub fn run() {
             settings_sync::write_synced_settings,
             settings_sync::create_settings_repository,
             settings_sync::forget_settings_repository,
+            secrets::save_secrets,
+            secrets::sweep_secrets,
             shared_storage::load_shared_storage,
             shared_storage::save_shared_storage,
             projects::projects_folder,

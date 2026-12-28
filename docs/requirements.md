@@ -98,6 +98,12 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Secrets stay on this computer, in a file only the user can read, and never return to the UI. HTTP servers are reached through rcode, so agents never get their credentials.
 - One of an agent's own servers can be left out of rcode's chats, where its CLI allows it (Claude Code and Codex).
 
+### FR-AG-7 Private secret prompts
+
+- An agent that needs a key, a password or a code only I have asks for it in a card, with what it's for and a link to where I get it. I can decline.
+- What I type never enters the chat, the history or anything sent to a model provider by rcode. The agent gets the path of a file only I can read, for the one command that needs it, and it's deleted after 24 hours.
+- The card waits as long as I need, also after a restart, and answering it lets the agent go on.
+
 ## 5. Projects and repositories
 
 ### FR-PR-1 Projects

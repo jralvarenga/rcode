@@ -9,6 +9,7 @@ import type { ContextUsage } from "@/models/agents/usage"
 import type { ChangeRecord } from "@/models/change-record"
 import type { AskedFrom, AwayTask, MovedFrom, MovedTo } from "@/models/computer"
 import type { Delegation, Sender } from "@/models/orchestration"
+import type { SecretRequest } from "@/models/secret"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
 export type AgentId = "claude" | "openai" | "grok" | "gemini" | "antigravity"
@@ -151,6 +152,7 @@ export type ChatTurn = Timed & {
 export type ChatRequest =
   | ({ type: "permission" } & AgentPermission)
   | { type: "question"; id: string; questions: AgentQuestion[] }
+  | SecretRequest
 
 /** A worktree still to be made, with what was chosen for it. */
 export type NewWorktree = {

@@ -1229,9 +1229,10 @@ export function endSession(chatId: string, endsCommands = false): void {
     }
   }
   const now = Date.now()
-  update(chatId, (chat) =>
-    loseAgent(endTurn(chat, "interrupted", undefined, now), now)
-  )
+  update(chatId, (chat) => ({
+    ...loseAgent(endTurn(chat, "interrupted", undefined, now), now),
+    requests: [],
+  }))
 }
 
 /**
@@ -1354,6 +1355,11 @@ function dropTurns(
       turns: chat.turns.slice(0, index),
       watches: chat.watches?.filter(({ id }) => !ended.has(id)),
       queue: chat.queue.filter(({ watch }) => !watch || !ended.has(watch.id)),
+      requests: chat.requests.filter(
+        (request) =>
+          request.type !== "secret" ||
+          !dropped.some(({ id }) => id === request.turnId)
+      ),
       context: undefined,
       limit: undefined,
       thread: undefined,
