@@ -81,6 +81,8 @@ pub fn run() {
         .manage(usage::UsageState::default())
         .manage(terminals::Terminals::default())
         .manage(remote::Remote::default())
+        .manage(devices::hub::Hub::default())
+        .manage(devices::stream::Streams::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             can_update_app,
@@ -178,6 +180,14 @@ pub fn run() {
             devices::device_frame,
             devices::save_device_screenshot,
             devices::android_input,
+            devices::hub::device_hub_status,
+            devices::hub::install_device_hub,
+            devices::stream::open_device_stream,
+            devices::stream::close_device_stream,
+            devices::stream::send_device_input,
+            devices::stream::read_device_stream,
+            devices::control::device_elements,
+            devices::control::control_device,
             terminals::open_terminal,
             terminals::write_terminal,
             terminals::read_terminal,

@@ -429,6 +429,9 @@ test("every tool is described, and only the ones that read say so", () => {
     "read_chat",
     "wait_for_chat",
     "list_scheduled_tasks",
+    "device_list",
+    "device_snapshot",
+    "device_screenshot",
   ])
   for (const { inputSchema } of describeTools()) {
     expect(inputSchema).toMatchObject({ type: "object" })

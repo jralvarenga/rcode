@@ -145,6 +145,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       : { scope: APP_SCOPE }
   const selection = useWorkspacePanel((state) => state.selection)
   const select = useWorkspacePanel((state) => state.select)
+  // Its agent opened a device, and the person hasn’t chosen a view since.
+  const hasDevice = useWorkspacePanel(({ withDevice }) =>
+    withDevice.includes(id)
+  )
   const { keep, goTo } = useTabActions()
 
   const body = useRef<HTMLDivElement>(null)
@@ -163,7 +167,12 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const dockDiff = width >= 1040
   const dockDevices = width >= 640
   const deviceWidth = Math.min(340, Math.round(width * 0.42))
-  const requested = selection?.scope === scope ? selection?.view : undefined
+  const requested =
+    hasDevice && dockDevices
+      ? "devices"
+      : selection?.scope === scope
+        ? selection?.view
+        : undefined
   const view =
     !scope || requested === "closed"
       ? undefined
@@ -286,6 +295,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const devicePanel = () => (
     <DevicesView
       compact
+      chatId={scope}
       actions={
         <>
           <TopbarAction

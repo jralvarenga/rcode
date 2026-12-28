@@ -13,6 +13,7 @@ import {
   Settings2,
   Smartphone,
   Sparkles,
+  TabletSmartphone,
 } from "lucide-react"
 
 export const settingsSectionIds = [
@@ -27,6 +28,7 @@ export const settingsSectionIds = [
   "providers",
   "models",
   "schedules",
+  "devices",
   "skills",
   "memory",
 ] as const
@@ -148,6 +150,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: CalendarClock,
         keywords:
           "schedule scheduled recurring repeat daily interval cron automation orchestrator run later",
+      },
+      {
+        id: "devices",
+        title: "Devices",
+        description:
+          "See and use iOS simulators and Android emulators live in rcode, and let agents use them too.",
+        icon: TabletSmartphone,
+        keywords:
+          "device simulator emulator ios iphone android live stream touch tap agents control expo hub",
       },
       {
         id: "skills",

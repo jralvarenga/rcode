@@ -8,6 +8,7 @@ import { useState } from "react"
 
 import { AccountsPage } from "@/components/settings/accounts/accounts-page"
 import { ArchivedPage } from "@/components/settings/archived/archived-page"
+import { DevicesPage } from "@/components/settings/devices/devices-page"
 import { GeneralPage } from "@/components/settings/general/general-page"
 import { ModelsPage } from "@/components/settings/models/models-page"
 import { ProvidersPage } from "@/components/settings/providers/providers-page"
@@ -64,6 +65,8 @@ export function SettingsDialog() {
             <ModelsPage />
           ) : sectionId === "schedules" ? (
             <SchedulesPage />
+          ) : sectionId === "devices" ? (
+            <DevicesPage />
           ) : sectionId === "archived" ? (
             <ArchivedPage />
           ) : sectionId === "worktrees" ? (

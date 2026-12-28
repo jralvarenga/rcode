@@ -13,6 +13,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { sendPrompt, startChat, stop, useChatStore } from "@/lib/chat/store"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
+import { deviceTools } from "@/lib/orchestration/device-tools"
 import {
   cancelTask,
   changeDelegation,
@@ -32,12 +33,12 @@ import {
   useScheduleStore,
 } from "@/lib/orchestration/schedules"
 import {
-  type Choice,
   chooseAccess,
   chooseModel,
   lowestAccess,
   readProviders,
 } from "@/lib/orchestration/targets"
+import { type AgentTool, type Caller, tool } from "@/lib/orchestration/tool"
 import { publishPage } from "@/lib/pages/publish"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
@@ -77,41 +78,6 @@ const target = z
 const project = z
   .string()
   .describe("A project's name, id or folder. Yours when left out.")
-
-/** The chat that calls a tool, its latest message and what it may do. */
-type Caller = {
-  chat: Conversation
-  turnId: string | undefined
-  own: Choice
-}
-
-export type AgentTool = {
-  name: string
-  description: string
-  schema: z.ZodType
-  /** Whether it changes nothing, so an agent never has to ask to use it. */
-  isReadOnly: boolean
-  run: (input: unknown, caller: Caller) => Promise<unknown>
-}
-
-function tool<Schema extends z.ZodType>(
-  definition: Omit<AgentTool, "schema" | "run" | "isReadOnly"> & {
-    schema: Schema
-    isReadOnly?: boolean
-    run: (input: z.output<Schema>, caller: Caller) => Promise<unknown>
-  }
-): AgentTool {
-  const { schema, run, isReadOnly = false } = definition
-  return {
-    ...definition,
-    isReadOnly,
-    run: (input, caller) => {
-      const parsed = schema.safeParse(input)
-      if (!parsed.success) throw new Error(z.prettifyError(parsed.error))
-      return run(parsed.data, caller)
-    },
-  }
-}
 
 const pageSource = z.object({
   html: z.string().min(1).max(512_000).optional().describe("Inline HTML."),
@@ -579,6 +545,7 @@ export const agentTools: readonly AgentTool[] = [
       return { deleted: title }
     },
   }),
+  ...deviceTools,
 ]
 
 /** Runs a tool for the chat whose agent called it. */

@@ -5,7 +5,7 @@
 //! this computer, and tells which chat is calling. T3 Code gives its agents
 //! theirs the same way.
 use super::sessions::event::Access;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -71,7 +71,21 @@ struct Call {
     arguments: Value,
 }
 
-type Handler = dyn Fn(Call) -> Result<String, String> + Send + Sync;
+/// What a call gets back: text, and a picture when the tool took one.
+struct Answer {
+    text: String,
+    image: Option<Image>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    /// Base64, as MCP sends it.
+    data: String,
+    mime_type: String,
+}
+
+type Handler = dyn Fn(Call) -> Result<Answer, String> + Send + Sync;
 
 /// What the server and the window share.
 #[derive(Default)]
@@ -100,7 +114,7 @@ pub struct AgentTools {
 #[derive(Default)]
 struct Calls {
     next: AtomicU64,
-    waiting: Mutex<HashMap<u64, mpsc::Sender<Result<String, String>>>>,
+    waiting: Mutex<HashMap<u64, mpsc::Sender<Result<Answer, String>>>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -168,7 +182,7 @@ impl Shared {
 }
 
 impl Calls {
-    fn ask_window(&self, app: &AppHandle, call: Call) -> Result<String, String> {
+    fn ask_window(&self, app: &AppHandle, call: Call) -> Result<Answer, String> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = mpsc::channel();
         lock(&self.waiting).insert(id, answer);
@@ -206,9 +220,19 @@ pub fn offer_agent_tools(state: State<'_, AgentTools>, instructions: String, too
 
 /// Answers a call an agent made, with what it gets to read.
 #[tauri::command]
-pub fn answer_agent_tool(state: State<'_, AgentTools>, id: u64, text: String, is_error: bool) {
+pub fn answer_agent_tool(
+    state: State<'_, AgentTools>,
+    id: u64,
+    text: String,
+    is_error: bool,
+    image: Option<Image>,
+) {
     if let Some(answer) = lock(&state.calls.waiting).remove(&id) {
-        let _ = answer.send(if is_error { Err(text) } else { Ok(text) });
+        let _ = answer.send(if is_error {
+            Err(text)
+        } else {
+            Ok(Answer { text, image })
+        });
     }
 }
 
@@ -316,8 +340,13 @@ fn reply(message: &Value, chat: &str, shared: &Shared, handler: &Handler) -> Opt
                     arguments: params.get("arguments").cloned().unwrap_or(json!({})),
                 });
                 let is_error = answer.is_err();
-                let text = answer.unwrap_or_else(|error| error);
-                Ok(json!({"content": [{"type": "text", "text": text}], "isError": is_error}))
+                let Answer { text, image } =
+                    answer.unwrap_or_else(|text| Answer { text, image: None });
+                let mut content = vec![json!({"type": "text", "text": text})];
+                if let Some(Image { data, mime_type }) = image {
+                    content.push(json!({"type": "image", "data": data, "mimeType": mime_type}));
+                }
+                Ok(json!({"content": content, "isError": is_error}))
             } else {
                 Err((-32602, "rcode has no tool with that name"))
             }
@@ -357,7 +386,13 @@ pub mod tests {
         let sender = Mutex::new(sender);
         let handler = Arc::new(move |call: Call| {
             let _ = lock(&sender).send((call.chat, call.tool, call.arguments));
-            Ok("The secret word is marmalade.".to_owned())
+            Ok(Answer {
+                text: "The secret word is marmalade.".to_owned(),
+                image: Some(Image {
+                    data: "AAAA".to_owned(),
+                    mime_type: "image/jpeg".to_owned(),
+                }),
+            })
         });
         let port = serve(Arc::clone(&shared), handler).unwrap();
         (shared.admit(port, chat).unwrap(), calls)
@@ -389,6 +424,10 @@ pub mod tests {
             "params": {"name": "delegate_task", "arguments": {"task": "x"}}});
         let (_, answer) = post(&tools, &tools.token, &call);
         assert_eq!(answer["result"]["isError"], false);
+        assert_eq!(
+            answer["result"]["content"][1],
+            json!({"type": "image", "data": "AAAA", "mimeType": "image/jpeg"})
+        );
         assert_eq!(
             calls.try_recv().unwrap(),
             ("chat-1".into(), "delegate_task".into(), json!({"task": "x"}))
