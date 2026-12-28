@@ -3,7 +3,10 @@ import { Spinner } from "@repo/ui/components/spinner"
 import { Copy, ExternalLink } from "lucide-react"
 
 import { OneTimeCode } from "@/components/settings/accounts/one-time-code"
-import { useCancelConnectSignIn } from "@/hooks/remote/use-connect"
+import {
+  useCancelConnectSignIn,
+  useSignInConnect,
+} from "@/hooks/remote/use-connect"
 import { showError } from "@/lib/errors"
 import { openLink } from "@/lib/external"
 
@@ -11,13 +14,13 @@ interface Props {
   url: string
   /** What to type there. Without one, this computer's browser comes back. */
   code: string | null
-  isBusy: boolean
-  onUseCode: () => void
 }
 
 /** Waits for the person to sign in to T3. */
-export function ConnectSignIn({ url, code, isBusy, onUseCode }: Props) {
+export function ConnectSignIn({ url, code }: Props) {
   const cancel = useCancelConnectSignIn()
+  const signIn = useSignInConnect()
+  const isBusy = signIn.isPending || cancel.isPending
 
   async function openPage(): Promise<void> {
     if (code) {
@@ -55,7 +58,7 @@ export function ConnectSignIn({ url, code, isBusy, onUseCode }: Props) {
         {!code && (
           <Button
             disabled={isBusy}
-            onClick={onUseCode}
+            onClick={() => signIn.mutate("code")}
             size="sm"
             variant="ghost"
           >
@@ -63,7 +66,7 @@ export function ConnectSignIn({ url, code, isBusy, onUseCode }: Props) {
           </Button>
         )}
         <Button
-          disabled={isBusy || cancel.isPending}
+          disabled={isBusy}
           onClick={() => cancel.mutate()}
           size="sm"
           variant="ghost"

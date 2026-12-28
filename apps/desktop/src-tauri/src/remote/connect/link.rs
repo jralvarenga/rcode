@@ -167,6 +167,8 @@ struct Running {
 }
 
 struct Signing {
+    /// Whether T3 Connect turns on once the person signed in.
+    turns_on: bool,
     is_canceled: Arc<AtomicBool>,
     task: JoinHandle<()>,
 }
@@ -319,16 +321,32 @@ impl Connect {
             needs_sign_in
         })?;
         if needs_sign_in {
-            self.sign_in(how).await
+            self.start_sign_in(how, true).await
         } else {
             self.start().await
         }
     }
 
+    /// Signs in without turning T3 Connect on, since that lets apps in from
+    /// anywhere. A sign-in that is under way, or one T3 Connect waits for,
+    /// still turns it on.
+    pub async fn sign_in(self: &Arc<Self>, how: SignIn) -> Result<(), String> {
+        let _turn = self.switch.lock().await;
+        let is_wanted = lock(&self.saved).is_wanted;
+        let signing = self.stop_signing();
+        let turns_on = is_wanted || signing.is_some_and(|signing| signing.turns_on);
+        if is_wanted {
+            self.stop().await;
+            // What T3 refused isn't tried again as it is.
+            self.change(|saved| saved.link = None)?;
+        }
+        self.start_sign_in(how, turns_on).await
+    }
+
     /// Stops waiting for the person to sign in.
     pub async fn cancel_sign_in(&self) {
         let _turn = self.switch.lock().await;
-        if self.stop_signing() {
+        if self.stop_signing().is_some() {
             let is_wanted = lock(&self.saved).is_wanted;
             self.set_phase(if is_wanted {
                 // It was on, and only waited for another sign-in.
@@ -474,13 +492,14 @@ impl Connect {
 
     // Signing in.
 
-    async fn sign_in(self: &Arc<Self>, how: SignIn) -> Result<(), String> {
+    async fn start_sign_in(self: &Arc<Self>, how: SignIn, turns_on: bool) -> Result<(), String> {
         let is_canceled = Arc::new(AtomicBool::new(false));
         let work = match how {
-            SignIn::Browser => self.open_browser(is_canceled.clone()).await?,
-            SignIn::Code => self.show_code(is_canceled.clone()).await?,
+            SignIn::Browser => self.open_browser(is_canceled.clone(), turns_on).await?,
+            SignIn::Code => self.show_code(is_canceled.clone(), turns_on).await?,
         };
         *lock(&self.signing) = Some(Signing {
+            turns_on,
             is_canceled,
             task: work,
         });
@@ -490,6 +509,7 @@ impl Connect {
     async fn open_browser(
         self: &Arc<Self>,
         is_canceled: Arc<AtomicBool>,
+        turns_on: bool,
     ) -> Result<JoinHandle<()>, String> {
         let pkce = Pkce::new(&self.endpoints)?;
         let mut listener = clerk::listen(&self.endpoints);
@@ -516,13 +536,14 @@ impl Connect {
                 Ok(Err(error)) => Err(error),
                 Err(_) => Err(ClerkError::Unavailable),
             };
-            this.signed_in(tokens, &is_canceled).await;
+            this.signed_in(tokens, turns_on, &is_canceled).await;
         }))
     }
 
     async fn show_code(
         self: &Arc<Self>,
         is_canceled: Arc<AtomicBool>,
+        turns_on: bool,
     ) -> Result<JoinHandle<()>, String> {
         let grant: DeviceGrant = clerk::start_device_grant(&self.endpoints)
             .await
@@ -535,13 +556,14 @@ impl Connect {
         let this = self.clone();
         Ok(spawn(async move {
             let tokens = clerk::finish_device_grant(&this.endpoints, &grant, &is_canceled).await;
-            this.signed_in(tokens, &is_canceled).await;
+            this.signed_in(tokens, turns_on, &is_canceled).await;
         }))
     }
 
     async fn signed_in(
         self: &Arc<Self>,
         tokens: Result<Tokens, ClerkError>,
+        turns_on: bool,
         canceled: &AtomicBool,
     ) {
         let _turn = self.switch.lock().await;
@@ -554,9 +576,13 @@ impl Connect {
             Ok(tokens) => {
                 let kept = self.change(|saved| {
                     saved.tokens = Some(tokens);
-                    saved.is_wanted = true;
+                    saved.is_wanted |= turns_on;
                 });
                 match kept {
+                    Ok(()) if !turns_on => {
+                        self.set_phase(Phase::Off);
+                        Ok(())
+                    }
                     Ok(()) => self.start().await,
                     Err(message) => Err(message),
                 }
@@ -571,13 +597,11 @@ impl Connect {
         }
     }
 
-    fn stop_signing(&self) -> bool {
-        let Some(signing) = lock(&self.signing).take() else {
-            return false;
-        };
+    fn stop_signing(&self) -> Option<Signing> {
+        let signing = lock(&self.signing).take()?;
         signing.is_canceled.store(true, Ordering::Relaxed);
         signing.task.abort();
-        true
+        Some(signing)
     }
 
     /// The person's token, renewed when it's about to end. Renewing goes on by

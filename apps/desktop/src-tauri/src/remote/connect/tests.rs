@@ -236,9 +236,13 @@ impl Fixture {
         self.until(|phase| *phase == Phase::Online).await;
     }
 
-    /// Finishes the browser's part of a sign-in.
     async fn sign_in(&self) {
         self.connect.turn_on(SignIn::Browser).await.unwrap();
+        self.finish_in_browser().await;
+    }
+
+    /// Finishes the browser's part of a sign-in.
+    async fn finish_in_browser(&self) {
         let Phase::SigningIn { url, code: None } = self.connect.status().phase else {
             panic!("it doesn't wait for a sign-in");
         };
@@ -760,6 +764,37 @@ async fn a_sign_in_can_be_canceled_or_done_with_a_code() {
         }
     );
     fixture.online().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signing_in_alone_lets_nobody_in() {
+    let fixture = Fixture::new().await;
+    fixture.connect.sign_in(SignIn::Browser).await.unwrap();
+    fixture.finish_in_browser().await;
+    fixture.until(|phase| *phase == Phase::Off).await;
+    let status = fixture.connect.status();
+    assert!(status.account.is_some());
+    assert!(!status.is_on);
+    assert!(fixture.connect.saved().link.is_none());
+
+    // It doesn't ask to sign in again when it's turned on.
+    fixture.connect.turn_on(SignIn::Browser).await.unwrap();
+    fixture.online().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_way_to_sign_in_keeps_what_was_asked() {
+    let fixture = Fixture::new().await;
+    fixture.connect.turn_on(SignIn::Browser).await.unwrap();
+    fixture.connect.sign_in(SignIn::Code).await.unwrap();
+    fixture.online().await;
+
+    let fixture = Fixture::new().await;
+    fixture.connect.sign_in(SignIn::Browser).await.unwrap();
+    fixture.connect.sign_in(SignIn::Code).await.unwrap();
+    fixture.until(|phase| *phase == Phase::Off).await;
+    let status = fixture.connect.status();
+    assert!(status.account.is_some() && !status.is_on);
 }
 
 #[tokio::test(flavor = "multi_thread")]

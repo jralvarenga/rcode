@@ -89,6 +89,18 @@ pub async fn turn_on_connect(
     Ok(connect.status())
 }
 
+/// Signs in to T3 and leaves T3 Connect as it is.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn sign_in_connect(
+    app: AppHandle,
+    state: State<'_, Remote>,
+    how: SignIn,
+) -> Result<ConnectStatus, String> {
+    let connect = connect(&app, &state).await?;
+    connect.sign_in(how).await?;
+    Ok(connect.status())
+}
+
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn cancel_connect_sign_in(
     app: AppHandle,

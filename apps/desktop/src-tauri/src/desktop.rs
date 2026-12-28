@@ -247,6 +247,7 @@ pub fn run() {
             remote::revoke_remote_device,
             remote::connect::connect_status,
             remote::connect::turn_on_connect,
+            remote::connect::sign_in_connect,
             remote::connect::cancel_connect_sign_in,
             remote::connect::turn_off_connect,
             remote::connect::sign_out_connect,

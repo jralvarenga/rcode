@@ -283,6 +283,7 @@ commands! {
     async result remote::revoke_remote_device(app, state, device_id);
     async result remote::connect::connect_status(app, state);
     async result remote::connect::turn_on_connect(app, state, how);
+    async result remote::connect::sign_in_connect(app, state, how);
     async result remote::connect::cancel_connect_sign_in(app, state);
     async result remote::connect::turn_off_connect(app, state);
     async result remote::connect::sign_out_connect(app, state);

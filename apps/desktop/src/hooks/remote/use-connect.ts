@@ -10,6 +10,8 @@ import { useEffect } from "react"
 import { z } from "zod"
 
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
+import { openLink } from "@/lib/external"
+import { useHost } from "@/lib/host/host"
 import { type ConnectStatus, connectStatusSchema } from "@/models/remote"
 
 const queryKey = ["connect-status"]
@@ -38,19 +40,33 @@ export function useConnectStatus(): UseQueryResult<ConnectStatus> {
 
 function useChangeConnect<T>(
   change: (value: T) => Promise<ConnectStatus>,
-  errorTitle: string
+  errorTitle: string,
+  onDone?: (status: ConnectStatus) => void
 ): UseMutationResult<ConnectStatus, Error, T> {
   const client = useQueryClient()
   return useMutation({
     mutationFn: change,
     meta: { errorTitle },
-    onSuccess: (status) => client.setQueryData(queryKey, status),
+    onSuccess: (status) => {
+      client.setQueryData(queryKey, status)
+      onDone?.(status)
+    },
     onError: () => void client.invalidateQueries({ queryKey }),
   })
 }
 
 /** In this computer's browser, or with a code on any device. */
 export type ConnectSignIn = "browser" | "code"
+
+/** How to sign in first. The browser comes back to the computer it runs on. */
+export function useConnectSignInWay(): ConnectSignIn {
+  return useHost((state) => (state.computer ? "code" : "browser"))
+}
+
+/** Opens T3's page. With a code, the person opens it once they copied it. */
+function openSignIn({ phase }: ConnectStatus): void {
+  if (phase.kind === "signingIn" && !phase.code) openLink(phase.url)
+}
 
 /** Turns T3 Connect on or tries again. A sign-in can come first. */
 export function useTurnOnConnect(): UseMutationResult<
@@ -61,7 +77,25 @@ export function useTurnOnConnect(): UseMutationResult<
   return useChangeConnect(
     (how: ConnectSignIn) =>
       callDesktop("turn_on_connect", { how }, connectStatusSchema),
-    "Couldn’t turn on T3 Connect"
+    "Couldn’t turn on T3 Connect",
+    openSignIn
+  )
+}
+
+/**
+ * Signs in to T3 without turning T3 Connect on. While a sign-in is under way
+ * it's another way to do that one.
+ */
+export function useSignInConnect(): UseMutationResult<
+  ConnectStatus,
+  Error,
+  ConnectSignIn
+> {
+  return useChangeConnect(
+    (how: ConnectSignIn) =>
+      callDesktop("sign_in_connect", { how }, connectStatusSchema),
+    "Couldn’t sign in to T3",
+    openSignIn
   )
 }
 

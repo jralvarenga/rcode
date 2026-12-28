@@ -6,14 +6,12 @@ import { Laptop, Smartphone } from "lucide-react"
 
 import { ConnectSignIn } from "@/components/settings/remote/connect-sign-in"
 import {
-  type ConnectSignIn as SignInWay,
+  useConnectSignInWay,
   useConnectStatus,
   useSignOutConnect,
   useTurnOffConnect,
   useTurnOnConnect,
 } from "@/hooks/remote/use-connect"
-import { openLink } from "@/lib/external"
-import { useHost } from "@/lib/host/host"
 import type { ConnectPhase, ConnectStatus } from "@/models/remote"
 
 /** Reaches this computer from the T3 Code apps of a T3 account (FR-RM-1). */
@@ -51,27 +49,11 @@ function ConnectState({ status }: StateProps) {
   const turnOn = useTurnOnConnect()
   const turnOff = useTurnOffConnect()
   const signOut = useSignOutConnect()
-  // The browser would come back to the computer it runs on.
-  const isElsewhere = useHost((state) => Boolean(state.computer))
+  const signInWay = useConnectSignInWay()
   const isBusy = turnOn.isPending || turnOff.isPending || signOut.isPending
 
-  function start(how: SignInWay): void {
-    turnOn.mutate(how, {
-      onSuccess: ({ phase }) => {
-        if (phase.kind === "signingIn" && !phase.code) openLink(phase.url)
-      },
-    })
-  }
-
   if (phase.kind === "signingIn") {
-    return (
-      <ConnectSignIn
-        code={phase.code}
-        isBusy={isBusy}
-        onUseCode={() => start("code")}
-        url={phase.url}
-      />
-    )
+    return <ConnectSignIn code={phase.code} url={phase.url} />
   }
 
   const { title, detail } = describe(phase, account)
@@ -124,12 +106,12 @@ function ConnectState({ status }: StateProps) {
           {canStart && (
             <Button
               disabled={isBusy}
-              onClick={() => start(isElsewhere ? "code" : "browser")}
+              onClick={() => turnOn.mutate(signInWay)}
               size="sm"
               variant={isOn ? "outline" : "default"}
             >
               {turnOn.isPending && <Spinner />}
-              {startLabel(phase, account)}
+              {startLabel(status)}
             </Button>
           )}
         </div>
@@ -171,8 +153,8 @@ function ConnectState({ status }: StateProps) {
   )
 }
 
-function startLabel(phase: ConnectPhase, account: string | null): string {
-  if (phase.kind === "stopped") {
+function startLabel({ phase, account, isOn }: ConnectStatus): string {
+  if (isOn && phase.kind === "stopped") {
     return phase.needsSignIn ? "Sign in again" : "Try again"
   }
   return account ? "Turn on" : "Sign in and turn on"
