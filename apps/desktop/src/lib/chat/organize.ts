@@ -135,12 +135,17 @@ function noteDeletedTask(id: string): void {
   const { chats, saved } = useChatStore.getState()
   const task = chats[id] ?? saved[id]
   if (!task?.delegation) return
-  const { parentId, isPending } = task.delegation
-  if (!isPending && isOver(taskStatus(task))) return
+  const { parentId, isPending, canceledAt } = task.delegation
+  if (!isPending && !canceledAt && isOver(taskStatus(task))) return
+  // One that was called off before goes with its record of that.
+  const deletedAt = canceledAt ?? Date.now()
   useChatStore.setState(({ chats }) => {
     const parent = chats[parentId]
     if (!parent) return {}
-    const noted = { ...parent, taskDeletedAt: Date.now() }
+    const noted = {
+      ...parent,
+      taskDeletedAt: Math.max(parent.taskDeletedAt ?? 0, deletedAt),
+    }
     return { chats: { ...chats, [parentId]: noted } }
   })
 }

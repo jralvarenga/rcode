@@ -1149,3 +1149,39 @@ test("a limit during a task's update still ends with the step's result", async (
   expect(getRun(id)?.states[0]?.output).toBe("All of it")
   expect(useChatStore.getState().chats[chatId]?.turns).toHaveLength(turns ?? 0)
 })
+
+test("deleting a task that was called off keeps that it was", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  const task = await handOut(chatId)
+  await report(chatId, { type: "turnStarted" })
+  tick()
+  cancelTask(task)
+  await report(task, {
+    type: "turnEnded",
+    outcome: "interrupted",
+    message: null,
+  })
+  deleteChat(task)
+  await finish(chatId, "Still waiting for A")
+  expect(statuses(id)).toEqual(["running", "pending"])
+  expect(lastTurn(chatId)?.prompt?.text).toStartWith("Go on with your step")
+  await finish(chatId, "Did A myself")
+  expect(getRun(id)?.states[0]?.output).toBe("Did A myself")
+})
+
+test("an agent that calls off its own task is done when it says so", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  const task = await handOut(chatId)
+  await report(chatId, { type: "turnStarted" })
+  tick()
+  cancelTask(task, true)
+  await report(task, {
+    type: "turnEnded",
+    outcome: "interrupted",
+    message: null,
+  })
+  await finish(chatId, "Didn't need it. Two bugs")
+  expect(getRun(id)?.states[0]?.output).toBe("Didn't need it. Two bugs")
+})

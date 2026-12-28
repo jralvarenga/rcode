@@ -336,19 +336,39 @@ export function useChatTabs(): void {
     if (search) docsSearch = { map: search.map, project: search.project }
   }, [search])
 
-  // A chat deleted, archived elsewhere, or a draft that was emptied.
+  const latest = useRef(actions)
+  latest.current = actions
+
+  // A chat deleted, archived elsewhere, or a draft that was emptied, and runs
+  // that newer ones took the place of.
   useEffect(() => {
+    const isRead = (id: string) => {
+      const kind = readPageTab(id)?.kind
+      // Its page says that it's gone, so it isn't taken from who reads it.
+      return (
+        id === latest.current.current && (kind === "run" || kind === "workflow")
+      )
+    }
     const prune = () => {
       // Chats that couldn't be listed may still be there.
       const { isListed, historyError } = useChatStore.getState()
-      if (isListed && !historyError) pruneTabs(tabExists)
+      if (isListed && !historyError) {
+        pruneTabs((id) => tabExists(id) || isRead(id))
+      }
     }
     prune()
-    return useChatStore.subscribe(prune)
+    const stops = [
+      useChatStore.subscribe(prune),
+      useWorkflowStore.subscribe((state, before) => {
+        if (state.runs !== before.runs || state.isLoaded !== before.isLoaded) {
+          prune()
+        }
+      }),
+    ]
+    return () => {
+      for (const stop of stops) stop()
+    }
   }, [])
-
-  const latest = useRef(actions)
-  latest.current = actions
 
   // A terminal that ended, or was closed anywhere, takes its tab with it.
   useEffect(

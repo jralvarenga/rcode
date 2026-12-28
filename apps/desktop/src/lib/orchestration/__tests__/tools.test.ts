@@ -282,6 +282,8 @@ test("a task called off stops, and nobody is woken", async () => {
   })
   expect(getChat(parent)?.queue).toEqual([])
   expect(getChat(parent)?.turns).toHaveLength(1)
+  // Only for what the agent didn't do itself.
+  expect(getChat(taskId)?.delegation?.canceledAt).toBeUndefined()
 })
 
 test("stopping a chat stops the tasks it handed out", async () => {

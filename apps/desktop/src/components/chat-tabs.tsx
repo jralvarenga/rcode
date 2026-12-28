@@ -970,7 +970,16 @@ function useTabTitles(
 
   const { terminals } = useTerminals("none")
 
-  const { workflows, runs } = useWorkflowStore()
+  const workflowTitles = useWorkflowStore(
+    useShallow(({ workflows, runs }) =>
+      ids.map((id) => {
+        const page = readPageTab(id)
+        return page?.kind === "workflow" || page?.kind === "run"
+          ? workflowTabTitle(page, workflows, runs)
+          : undefined
+      })
+    )
+  )
 
   const titles = new Map<string, string>()
   ids.forEach((id, index) => {
@@ -983,7 +992,7 @@ function useTabTitles(
       const terminal = terminals.find((one) => one.id === page.terminalId)
       titles.set(id, terminal ? terminalName(terminal) : "Terminal")
     } else if (page?.kind === "workflow" || page?.kind === "run") {
-      titles.set(id, workflowTabTitle(page, workflows, runs))
+      titles.set(id, workflowTitles[index] ?? "Workflow")
     } else if (isPullRequestTab(id)) {
       const known =
         read[pullRequests.indexOf(id)]?.data ?? findListed(id, account)
@@ -1019,7 +1028,14 @@ function useTabView(
   const page = readPageTab(id)
   const { terminals } = useTerminals("none")
 
-  const { workflows, runs } = useWorkflowStore()
+  const workflowTitle = useWorkflowStore(({ workflows, runs }) =>
+    page?.kind === "workflow" || page?.kind === "run"
+      ? workflowTabTitle(page, workflows, runs)
+      : undefined
+  )
+  const run = useWorkflowStore(({ runs }) =>
+    page?.kind === "run" ? runs.find(({ id }) => id === page.runId) : undefined
+  )
 
   const planTitle = useChatStore(({ chats }) => {
     if (page?.kind !== "plan") return undefined
@@ -1041,11 +1057,9 @@ function useTabView(
       icon: <TerminalGlyph className="size-3.5" terminal={terminal} />,
     }
   }
-  if (page?.kind === "workflow" || page?.kind === "run") {
-    const run =
-      page.kind === "run" ? runs.find(({ id }) => id === page.runId) : undefined
+  if (workflowTitle !== undefined) {
     return {
-      title: workflowTabTitle(page, workflows, runs),
+      title: workflowTitle,
       icon: run ? (
         <span className="flex shrink-0 [&_svg]:size-3.5">
           <RunMark run={run} />

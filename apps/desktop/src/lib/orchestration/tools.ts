@@ -213,7 +213,7 @@ export const agentTools: readonly AgentTool[] = [
     schema: z.object({ taskId: id }),
     run: async ({ taskId }, { chat }) => {
       await readTask(taskId, chat)
-      cancelTask(taskId)
+      cancelTask(taskId, true)
       return taskResult(await readChat(taskId))
     },
   }),
