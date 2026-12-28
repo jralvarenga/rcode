@@ -3,7 +3,6 @@ import { Kbd } from "@repo/ui/components/kbd"
 import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { useQuery } from "@tanstack/react-query"
 import { getVersion } from "@tauri-apps/api/app"
-import { isTauri } from "@tauri-apps/api/core"
 import { useId } from "react"
 
 import { DefaultEditor } from "@/components/settings/general/default-editor"
@@ -11,7 +10,7 @@ import { KeepAwake } from "@/components/settings/general/keep-awake"
 import { MergeConflicts } from "@/components/settings/general/merge-conflicts"
 import { Settling } from "@/components/settings/general/settling"
 import { usePreferences } from "@/lib/chat/preferences"
-import { isMacTauri, modifierKey } from "@/lib/platform"
+import { isDesktopApp, isMacTauri, modifierKey } from "@/lib/platform"
 
 const options = [
   {
@@ -37,17 +36,16 @@ export function GeneralPage() {
   const setSuggestions = usePreferences((state) => state.setSuggestions)
   const showCat = usePreferences((state) => state.showCat)
   const setShowCat = usePreferences((state) => state.setShowCat)
-  const isDesktop = isTauri()
   const version = useQuery({
     queryKey: ["app-version"],
     queryFn: getVersion,
-    enabled: isDesktop,
+    enabled: isDesktopApp,
     staleTime: Number.POSITIVE_INFINITY,
   })
 
   return (
     <div className="flex max-w-xl flex-col gap-8">
-      {isDesktop && (
+      {isDesktopApp && (
         <dl className="flex items-center justify-between gap-4">
           <dt className="font-medium">App version</dt>
           <dd className="font-mono text-muted-foreground">

@@ -1,7 +1,7 @@
-import { isTauri } from "@tauri-apps/api/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import * as React from "react"
 
+import { isDesktopApp } from "@/lib/platform"
 import { loadTheme, onThemeChange, saveTheme, type Theme } from "@/lib/theme"
 
 type ResolvedTheme = "dark" | "light"
@@ -54,7 +54,7 @@ function disableTransitionsTemporarily() {
  * vibrancy switches with it. `system` hands control back to the OS.
  */
 function syncNativeTheme(theme: Theme): Promise<void> {
-  if (!isTauri()) {
+  if (!isDesktopApp) {
     return Promise.resolve()
   }
 

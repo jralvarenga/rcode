@@ -33,7 +33,7 @@ export function ServerPanel() {
             title="Run as a server"
           >
             Everything goes on after you quit rcode, and other devices still
-            reach it. rcode restarts to change this.
+            reach it, also from a browser. rcode restarts to change this.
           </Option>
           {shown.isEnabled && server.canStartAtLogin && (
             <Option

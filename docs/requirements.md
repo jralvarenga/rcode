@@ -32,7 +32,7 @@ Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over AC
 - Building a new agent runtime or model.
 - Multiplayer or team collaboration.
 - A full IDE. rcode has an editor, but it is not trying to replace VS Code or Zed.
-- Mobile apps of its own. T3 Code's apps connect to rcode instead (FR-RM-1), and web access comes later (see §12).
+- Mobile apps of its own. T3 Code's apps connect to rcode instead (FR-RM-1), and its own page works in a browser (FR-RM-4).
 
 ## 3. Platforms and stack
 
@@ -282,6 +282,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - rcode can run as a server: chats, queues, watches, schedules, tools and remote access go on without the app open, after it quits, and optionally from sign-in on.
 - It's off by default. Turned on, the app is a window on that server. Agents go on while the window opens, closes, reloads or crashes, and nothing is sent twice.
+- It can start on its own on macOS, Linux and Windows.
 - `rcode serve` runs it on a computer without a screen, and `status`, `stop`, `pair` and `service` look after it.
 - Only this user can reach it on this computer. Others need a pairing code (FR-RM-1, FR-RM-3).
 
@@ -293,9 +294,16 @@ Each project has a persistent orchestrator session that knows the project's memo
 - I can open another computer's chats in this window when rcode runs there as a server.
 - Both computers need the same repository. No credentials, scripts or projects travel, a task never gets more access than the chat that handed it out, and a chat that moves keeps the access it had.
 
+### FR-RM-4 In a browser
+
+- With a server, I can use rcode itself from any browser on the local network, over Tailscale, through an SSH tunnel or behind my own HTTPS proxy, with the same pages as the app.
+- A browser signs in with a one-time code or its link, stays signed in until it's away for 30 days, and can be removed at any time. The page never sees its session.
+- It's never open to the internet by itself: rcode refuses public addresses.
+- The chats are in one window or browser at a time. What needs the computer's screen only works in the app.
+
 ### Still to come
 
-- Web access at `code.jralvarenga.com` through TanStack Start in full mode.
+- A hosted page at `code.jralvarenga.com` that connects to my computers.
 - MCP servers for one project only (FR-AG-6 covers every chat).
 
 ## 13. Mascot and look and feel

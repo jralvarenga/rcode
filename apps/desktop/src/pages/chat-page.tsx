@@ -466,7 +466,7 @@ export function ChatPage({ chatId }: Props) {
               />
             </div>
             <div
-              className="flex items-center justify-between gap-2 pt-1.5"
+              className="flex items-center justify-between gap-2 pt-1.5 max-sm:flex-wrap max-sm:justify-end"
               ref={setupRef}
             >
               <ChatContext

@@ -17,5 +17,10 @@ export function useHostNotice(): boolean {
     return () => window.clearTimeout(timer)
   }, [isConnecting])
 
-  return status === "taken" || status === "lost" || (isConnecting && isSlow)
+  return (
+    status === "taken" ||
+    status === "lost" ||
+    status === "signedOut" ||
+    (isConnecting && isSlow)
+  )
 }

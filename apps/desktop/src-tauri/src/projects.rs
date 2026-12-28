@@ -76,6 +76,13 @@ pub fn projects_folder(app: AppHandle) -> String {
     app.path().home.join("rcode").to_string_lossy().into_owned()
 }
 
+/// Finds a folder someone typed, and returns its whole path.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn check_folder(app: AppHandle, path: String) -> Result<String, String> {
+    let home = app.path().home.clone();
+    blocking(move || typed_folder(&home, &path)).await
+}
+
 /// Creates an empty folder and returns its path.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_project_folder(parent: String, name: String) -> Result<String, String> {
@@ -120,6 +127,30 @@ async fn blocking<T: Send + 'static>(
     crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "Something went wrong. Try again.".to_owned())?
+}
+
+fn typed_folder(home: &Path, path: &str) -> Result<String, String> {
+    let path = path.trim();
+    let folder = match path.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) if rest.starts_with(['/', '\\']) => home.join(&rest[1..]),
+        _ => Path::new(path).to_path_buf(),
+    };
+    if !folder.is_absolute() {
+        return Err("Type the whole path, from / or ~.".into());
+    }
+    if folder
+        .components()
+        .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err("Type the path without “..”.".into());
+    }
+    if !folder.is_dir() {
+        return Err(format!("There is no folder at {}.", folder.display()));
+    }
+    // Chats are told apart by folder, so each has one spelling.
+    let folder: std::path::PathBuf = folder.components().collect();
+    Ok(folder.to_string_lossy().into_owned())
 }
 
 fn new_folder(parent: &str, name: &str) -> Result<String, String> {
@@ -317,6 +348,20 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn a_typed_folder_has_to_be_there() {
+        let home = temp("typed");
+        fs::create_dir_all(home.join("code/app")).unwrap();
+        let app = home.join("code/app").to_string_lossy().into_owned();
+        assert_eq!(typed_folder(&home, " ~/code/app/ ").unwrap(), app);
+        assert_eq!(typed_folder(&home, &format!("{app}/")).unwrap(), app);
+        assert_eq!(typed_folder(&home, "~").unwrap(), home.to_string_lossy());
+        for wrong in ["", "code/app", "~/nothing", "~someone", "~/code/../code"] {
+            assert!(typed_folder(&home, wrong).is_err(), "{wrong}");
+        }
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

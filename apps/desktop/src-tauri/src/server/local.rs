@@ -11,8 +11,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::File,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
@@ -116,7 +115,7 @@ fn start(paths: &Paths) -> Result<String, String> {
     let arguments = place::serve_command(paths)?;
     let (program, arguments) = arguments.split_first().ok_or("There is no program.")?;
     std::fs::create_dir_all(&paths.data).map_err(|error| error.to_string())?;
-    let log = open_log(&paths.data.join("server.log")).map_err(|error| error.to_string())?;
+    let log = place::open_log(&place::log_file(&paths.data)).map_err(|error| error.to_string())?;
     let errors = log.try_clone().map_err(|error| error.to_string())?;
     let mut command = Command::new(program);
     command
@@ -154,6 +153,10 @@ fn start(paths: &Paths) -> Result<String, String> {
         let _ = server.wait();
     }
     let record = record.ok_or("rcode’s server couldn’t start. Its log is in server.log.")?;
+    // `rcode stop` can have turned it off, and Settings says that it's on.
+    if let Err(error) = service::resume(&paths.home, &paths.data) {
+        eprintln!("rcode couldn't turn its task on again: {error}");
+    }
     // Waited for, so it leaves nothing behind when it ends before this app.
     std::thread::spawn(move || server.wait());
     Ok(record.address())
@@ -170,20 +173,6 @@ fn wait_for_server(data: &Path, patience: Duration) -> Option<Record> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-}
-
-/// Starts over once it's large, since nobody reads that far back.
-fn open_log(path: &PathBuf) -> std::io::Result<File> {
-    const LARGEST: u64 = 5 * 1024 * 1024;
-    let is_large = path.metadata().is_ok_and(|file| file.len() > LARGEST);
-    let mut options = File::options();
-    options.create(true);
-    if is_large {
-        options.write(true).truncate(true);
-    } else {
-        options.append(true);
-    }
-    options.open(path)
 }
 
 #[tauri::command]

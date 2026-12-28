@@ -57,7 +57,7 @@ export function useEnableRemote(): UseMutationResult<
   })
 }
 
-export type PairingKind = "device" | "computer"
+export type PairingKind = "device" | "computer" | "browser"
 
 /** Makes a code that pairs one device. A new one replaces the last. */
 export function usePairDevice(): UseMutationResult<

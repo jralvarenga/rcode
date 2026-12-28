@@ -48,18 +48,26 @@ Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the
 
 ## Running rcode as a server
 
-`rcode serve` runs chats, agents, watches and schedules without a window (FR-RM-2). In the app, turn it on in Settings → Remote access. On a computer without a screen, use the `rcode-server-linux-*.tar.gz` of a release, and install and sign in to the agent CLIs there:
+`rcode serve` runs chats, agents, watches and schedules without a window (FR-RM-2). In the app, turn it on in Settings → Remote access. On a computer without a screen, use the `rcode-server-*` package of a release (Linux or Windows), and install and sign in to the agent CLIs there:
 
 ```bash
 ./rcode serve --remote         # keep it running; --remote lets paired devices in
 ./rcode pair --computer        # a link for Settings → Remote access → Add computer
 ./rcode connect                # T3 Connect: reach it from the T3 Code apps signed in to your account
+./rcode pair --browser         # a link that opens rcode in a browser
 ./rcode service install        # start it at sign-in instead
+./rcode service status         # whether it does, and where its log is
 ./rcode status
 ./rcode stop
 ```
 
-On Linux, `loginctl enable-linger` keeps the service running after you sign out, which includes closing an SSH session.
+On Linux, installing the service also turns on lingering, so it starts with the computer and goes on after you close an SSH session. When that needs `sudo`, it prints the command.
+
+On a VPS, rcode refuses connections from the internet. Open it over Tailscale, or through SSH from your computer, and then open the `localhost` link that `pair --browser` prints:
+
+```bash
+ssh -L 3783:localhost:3783 you@your-server
+```
 
 Paired devices connect over plain HTTP, so use Tailscale or a network you trust. T3 Connect goes over HTTPS, through T3 and a Cloudflare tunnel.
 

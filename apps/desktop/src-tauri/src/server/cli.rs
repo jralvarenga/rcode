@@ -23,14 +23,18 @@ Commands:
   stop               Stop it, along with the agents at work
   pair               Pair a device with T3 Code's app
   pair --computer    Pair another computer that has rcode
+  pair --browser     Use rcode itself from a browser
   connect            Turn on T3 Connect, and sign in when it's needed
   connect status     Say how T3 Connect is doing
   connect off        Turn it off, and take this computer out of T3
   service install    Start it on its own when you sign in
+  service status     Say whether it does, and where its log is
+  service restart    Start it again, along with its agents
   service uninstall  Stop starting it on its own
 
 Options:
   --remote           With serve, let paired devices and computers connect
+  --log <file>       With serve, write there instead of the terminal
   --data <folder>    Where rcode keeps its data
   --resources <folder>  Where the engine that comes with rcode is
   --help, --version";
@@ -45,14 +49,35 @@ enum Command {
     Serve,
     Status,
     Stop,
-    Pair { is_computer: bool },
+    Pair(PairKind),
     Connect,
     ConnectStatus,
     ConnectOff,
     Install,
+    ServiceStatus,
+    Restart,
     Uninstall,
     Help,
     Version,
+}
+
+/// What `rcode pair` lets in, as the server calls it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum PairKind {
+    #[default]
+    Device,
+    Computer,
+    Browser,
+}
+
+impl PairKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Device => "device",
+            Self::Computer => "computer",
+            Self::Browser => "browser",
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -60,7 +85,8 @@ struct Flags {
     data: Option<PathBuf>,
     resources: Option<PathBuf>,
     is_remote: bool,
-    is_computer: bool,
+    pairs: PairKind,
+    log: Option<PathBuf>,
 }
 
 /// Runs what the arguments ask for, or returns `None` when they ask for the
@@ -102,16 +128,18 @@ fn parse(arguments: &[String]) -> Result<(Command, Flags), String> {
     let mut flags = Flags::default();
     let mut rest = arguments.iter();
     while let Some(argument) = rest.next() {
-        let mut folder = || {
+        let mut path = |what: &str| {
             rest.next()
                 .map(PathBuf::from)
-                .ok_or_else(|| format!("{argument} needs a folder."))
+                .ok_or_else(|| format!("{argument} needs a {what}."))
         };
         match argument.as_str() {
-            "--data" => flags.data = Some(folder()?),
-            "--resources" => flags.resources = Some(folder()?),
+            "--data" => flags.data = Some(path("folder")?),
+            "--resources" => flags.resources = Some(path("folder")?),
+            "--log" => flags.log = Some(path("file")?),
             "--remote" => flags.is_remote = true,
-            "--computer" => flags.is_computer = true,
+            "--computer" => flags.pairs = PairKind::Computer,
+            "--browser" => flags.pairs = PairKind::Browser,
             "--help" | "-h" => return Ok((Command::Help, flags)),
             "--version" | "-V" => return Ok((Command::Version, flags)),
             word => words.push(word),
@@ -121,13 +149,13 @@ fn parse(arguments: &[String]) -> Result<(Command, Flags), String> {
         ["serve"] => Command::Serve,
         ["status"] => Command::Status,
         ["stop"] => Command::Stop,
-        ["pair"] => Command::Pair {
-            is_computer: flags.is_computer,
-        },
+        ["pair"] => Command::Pair(flags.pairs),
         ["connect"] | ["connect", "on"] => Command::Connect,
         ["connect", "status"] => Command::ConnectStatus,
         ["connect", "off"] => Command::ConnectOff,
         ["service", "install"] => Command::Install,
+        ["service"] | ["service", "status"] => Command::ServiceStatus,
+        ["service", "restart"] => Command::Restart,
         ["service", "uninstall"] => Command::Uninstall,
         [] | ["help"] => Command::Help,
         words => {
@@ -145,6 +173,9 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
         Command::Help => println!("{HELP}"),
         Command::Version => println!("rcode {}", env!("CARGO_PKG_VERSION")),
         Command::Serve => {
+            if let Some(log) = &flags.log {
+                return serve_into(log, &flags);
+            }
             return super::run(Options {
                 data: flags.data,
                 resources: flags.resources,
@@ -157,18 +188,28 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
         },
         Command::Stop => {
             let data = data(flags.data)?;
-            let Some((record, _)) = place::find(&data) else {
+            // First, also when it doesn't run: it could be about to.
+            let paused = service::pause(&home()?, &data);
+            if let Some((record, _)) = place::find(&data) {
+                stop(&record, &data, false)?;
+                println!("rcode stopped.");
+            } else {
                 println!("rcode isn't running as a server.");
-                return Ok(());
-            };
-            stop(&record, &data, false)?;
-            println!("rcode stopped.");
+            }
+            match paused {
+                Ok(true) => {
+                    println!("It stays off until you open the app or run `rcode service restart`.")
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    return Err(format!("It could start again on its own. {error}"));
+                }
+            }
         }
-        Command::Pair { is_computer } => {
+        Command::Pair(kind) => {
             let record = running(flags.data)?;
-            let answer =
-                record.ask(Method::POST, &format!("/rcode/pair?computer={is_computer}"))?;
-            print_pairing(&answer, *is_computer)?;
+            let path = format!("/rcode/pair?kind={}", kind.name());
+            print_pairing(&record.ask(Method::POST, &path)?, *kind)?;
         }
         Command::Connect => connect(&running(flags.data)?)?,
         Command::ConnectStatus => {
@@ -184,11 +225,32 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
             let paths = place::paths(flags.data, flags.resources)?;
             service::install(&paths)?;
             println!("rcode starts on its own from now on, and is starting now.");
-            if cfg!(target_os = "linux") {
-                println!(
-                    "It ends when you sign out. To keep it running, also run `loginctl enable-linger`."
-                );
+            if let Err(advice) = service::linger() {
+                println!("{advice}");
             }
+        }
+        Command::ServiceStatus => {
+            println!(
+                "{}",
+                service::describe(&home()?, &data(flags.data.clone())?)
+            );
+            match found(flags.data)? {
+                Some((_, health)) => println!("{}", describe(&health)),
+                None => println!("It isn't running now."),
+            }
+        }
+        Command::Restart => {
+            let data = data(flags.data)?;
+            if !service::is_installed(&home()?, &data) {
+                return Err("Install the service first, with `rcode service install`.".into());
+            }
+            // Before the server stops, so one that can't start again goes on.
+            service::resume(&home()?, &data)?;
+            if let Some((record, _)) = place::find(&data) {
+                stop(&record, &data, true)?;
+            }
+            service::start(&home()?, &data)?;
+            println!("rcode is starting again.");
         }
         Command::Uninstall => {
             service::uninstall(flags.data)?;
@@ -196,6 +258,47 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn home() -> Result<PathBuf, String> {
+    std::env::home_dir().ok_or_else(|| "This user has no home folder.".into())
+}
+
+/// Runs the server with a log in a file, for Windows' tasks, which can't say
+/// where a program writes. It ends well when a server is there already, since
+/// such a task looks every minute.
+fn serve_into(log: &std::path::Path, flags: &Flags) -> Result<(), String> {
+    let data = data(flags.data.clone())?;
+    if Lock::take(&data)?.is_none() {
+        return Ok(());
+    }
+    let log = place::open_log(log).map_err(|error| error.to_string())?;
+    let errors = log.try_clone().map_err(|error| error.to_string())?;
+    let program = place::program().ok_or("rcode can't find its own program.")?;
+    let mut command = std::process::Command::new(program);
+    command.arg("serve").arg("--data").arg(&data);
+    if let Some(resources) = &flags.resources {
+        command.arg("--resources").arg(resources);
+    }
+    if flags.is_remote {
+        command.arg("--remote");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(place::NO_WINDOW);
+    }
+    let ended = command
+        .stdin(std::process::Stdio::null())
+        .stdout(log)
+        .stderr(errors)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if ended.success() {
+        Ok(())
+    } else {
+        Err(format!("rcode's server ended: {ended}"))
+    }
 }
 
 fn data(given: Option<PathBuf>) -> Result<PathBuf, String> {
@@ -300,20 +403,43 @@ fn describe(health: &Health) -> String {
     format!("rcode {} is running, {page}. {agents}", health.version)
 }
 
-fn print_pairing(answer: &str, is_computer: bool) -> Result<(), String> {
+fn print_pairing(answer: &str, kind: PairKind) -> Result<(), String> {
     let pairing: Value = serde_json::from_str(answer).map_err(|error| error.to_string())?;
     let links = pairing["links"].as_array().cloned().unwrap_or_default();
+    if kind == PairKind::Browser {
+        // It works without a network, and through a tunnel to a server.
+        let (port, code) = (
+            &pairing["port"],
+            pairing["code"].as_str().unwrap_or_default(),
+        );
+        println!("Open rcode in a browser on this computer:");
+        println!("  http://localhost:{port}/#token={code}");
+        println!(
+            "From another one, `ssh -L {port}:localhost:{port} <this computer>` makes that link work there."
+        );
+        if !links.is_empty() {
+            println!("\nOr open one of these on any device, or scan the first:");
+        }
+    }
     let Some(first) = links.first().and_then(|link| link["url"].as_str()) else {
+        if kind == PairKind::Browser {
+            println!("\nIt works once, for five minutes.");
+            return Ok(());
+        }
         return Err("This computer isn't on a network others can reach it over.".into());
     };
-    if is_computer {
+    if kind == PairKind::Computer {
         println!("On the other computer, open Settings → Remote access → Add computer and paste:");
     } else {
-        println!("Scan this with T3 Code's app:\n");
+        if kind == PairKind::Device {
+            println!("Scan this with T3 Code's app:\n");
+        }
         let code = QrCode::with_error_correction_level(first, EcLevel::L)
             .map_err(|error| error.to_string())?;
         println!("{}", code.render::<unicode::Dense1x2>().build());
-        println!("Or open one of these there:");
+        if kind == PairKind::Device {
+            println!("Or open one of these there:");
+        }
     }
     for link in &links {
         let network = match link["kind"].as_str() {
@@ -346,9 +472,18 @@ mod tests {
         assert_eq!(flags.data, Some("/srv/rcode".into()));
         assert_eq!(
             read("--data /srv pair --computer").unwrap().0,
-            Command::Pair { is_computer: true }
+            Command::Pair(PairKind::Computer)
         );
+        let browser = Command::Pair(PairKind::Browser);
+        assert_eq!(read("pair --browser").unwrap().0, browser);
+        assert_eq!(read("service restart").unwrap().0, Command::Restart);
         assert_eq!(read("service install").unwrap().0, Command::Install);
+        for line in ["service", "service status"] {
+            assert_eq!(read(line).unwrap().0, Command::ServiceStatus);
+        }
+        let (command, flags) = read("serve --log /srv/log").unwrap();
+        assert_eq!(command, Command::Serve);
+        assert_eq!(flags.log, Some("/srv/log".into()));
         assert_eq!(read("connect").unwrap().0, Command::Connect);
         assert_eq!(read("connect off").unwrap().0, Command::ConnectOff);
         assert_eq!(read("").unwrap().0, Command::Help);

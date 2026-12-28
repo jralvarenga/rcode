@@ -296,9 +296,12 @@ fn draws_the_pairing_link() {
         address: Ipv4Addr::new(192, 168, 1, 8),
         kind: AddressKind::Local,
     };
-    let link = pairing_link(&found, 3783, "ABCDEFGHJKLM").unwrap();
+    let link = pairing_link(&found, 3783, "ABCDEFGHJKLM", CodeFor::Device).unwrap();
     assert_eq!(link.url, "http://192.168.1.8:3783/pair#token=ABCDEFGHJKLM");
     assert!(link.qr_size >= 21 && link.qr_path.starts_with("M0 0h1v1h-1z"));
+    // A browser opens it itself, without an app.
+    let link = pairing_link(&found, 3783, "ABCDEFGHJKLM", CodeFor::Browser).unwrap();
+    assert_eq!(link.url, "http://192.168.1.8:3783/#token=ABCDEFGHJKLM");
 }
 
 /// Remote access of a server, with another computer's window let in.

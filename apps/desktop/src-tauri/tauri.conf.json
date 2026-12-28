@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "uv run --project graphify --locked python graphify/build.py && bun run build:engine && bun run dev:web",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "uv run --project graphify --locked python graphify/build.py && bun run build:engine && bun run build",
+    "beforeBuildCommand": "uv run --project graphify --locked python graphify/build.py && bun run build:engine && bun run build:web",
     "frontendDist": "../dist"
   },
   "app": {
@@ -34,7 +34,7 @@
   },
   "bundle": {
     "active": true,
-    "resources": ["graphify/", "engine/"],
+    "resources": ["graphify/", "engine/", "web/"],
     "targets": "all",
     "icon": [
       "icons/32x32.png",

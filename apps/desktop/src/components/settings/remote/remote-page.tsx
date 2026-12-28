@@ -23,6 +23,7 @@ export function RemotePage() {
   const { data: status, isError, refetch } = useRemoteStatus()
 
   const isHere = useHost((state) => !state.computer)
+  const hasServer = useHost((state) => state.status === "server")
   const pair = usePairDevice()
   const trigger = useRef<HTMLButtonElement>(null)
   const [known, setKnown] = useState<readonly string[]>([])
@@ -71,6 +72,7 @@ export function RemotePage() {
       <RemoteToggle
         isPairing={pair.isPending}
         onPair={() => startPairing("device")}
+        onPairBrowser={hasServer ? () => startPairing("browser") : undefined}
         onPairComputer={() => startPairing("computer")}
         pairButton={trigger}
         status={status}
@@ -89,12 +91,13 @@ export function RemotePage() {
           pairing={pairing}
         />
       )}
-      {pairing && kind === "device" && (
+      {pairing && kind !== "computer" && (
         <PairingCode
+          isForBrowser={kind === "browser"}
           isOpen={status.isRunning && !isUsed}
           isRenewing={pair.isPending}
           onClose={closePairing}
-          onRenew={() => startPairing("device")}
+          onRenew={() => startPairing(kind)}
           pairing={pairing}
           returnFocus={trigger}
         />

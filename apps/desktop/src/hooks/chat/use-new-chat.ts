@@ -1,5 +1,4 @@
 import { useNavigate } from "@tanstack/react-router"
-import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { useCallback, useEffect } from "react"
 
@@ -8,7 +7,7 @@ import { focusComposer } from "@/lib/chat/composer-focus"
 import { changeDraft, startNewChat } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
 import { openTab } from "@/lib/chat/tabs"
-import { hasModifier } from "@/lib/platform"
+import { hasModifier, isDesktopApp } from "@/lib/platform"
 
 /**
  * Opens an empty New chat in a new tab after the current one, like a
@@ -45,7 +44,7 @@ export function useNewChat(): () => void {
       open()
     }
     window.addEventListener("keydown", onKeyDown)
-    const stopListening = isTauri()
+    const stopListening = isDesktopApp
       ? listen("new-tab", () => {
           if (!hasDialog()) open()
         })

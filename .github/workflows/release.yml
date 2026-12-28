@@ -140,9 +140,11 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-22.04
-            arch: x86_64
+            name: linux-x86_64
           - runner: ubuntu-22.04-arm
-            arch: aarch64
+            name: linux-aarch64
+          - runner: windows-2025
+            name: windows-x86_64
     steps:
       - uses: actions/checkout@v6
         with:
@@ -152,27 +154,36 @@ jobs:
           bun-version: "1.2.23"
       - uses: astral-sh/setup-uv@v7
       - run: rustup update stable && rustup default stable
-      - run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config
       - run: bun install --frozen-lockfile
       - name: Build and pack
         working-directory: apps/desktop
+        shell: bash
         env:
-          ARCH: ${{ matrix.arch }}
+          NAME: ${{ matrix.name }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           sed -i "0,/^version = .*/s//version = \"$version\"/" src-tauri/Cargo.toml
           uv run --project graphify --locked python graphify/build.py
           bun run build:engine
+          bun run build:web
           (cd src-tauri && cargo build --release --no-default-features)
           mkdir -p rcode-server release-assets
-          cp src-tauri/target/release/rcode rcode-server/
-          cp -R src-tauri/engine src-tauri/graphify rcode-server/
+          program=rcode
+          if [[ "$RUNNER_OS" == Windows ]]; then program=rcode.exe; fi
+          cp "src-tauri/target/release/$program" rcode-server/
+          cp -R src-tauri/engine src-tauri/graphify src-tauri/web rcode-server/
           cp ../../THIRD_PARTY_NOTICES rcode-server/
-          ./rcode-server/rcode status
-          tar -czf "release-assets/rcode-server-linux-$ARCH.tar.gz" rcode-server
+          "./rcode-server/$program" status
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z a "release-assets/rcode-server-$NAME.zip" rcode-server
+          else
+            tar -czf "release-assets/rcode-server-$NAME.tar.gz" rcode-server
+          fi
       - uses: actions/upload-artifact@v6
         with:
-          name: server-linux-${{ matrix.arch }}
+          name: server-${{ matrix.name }}
           path: apps/desktop/release-assets/
           if-no-files-found: error
 

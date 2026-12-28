@@ -36,8 +36,8 @@ export function ChatContext({
   return (
     <div
       className={cn(
-        "flex min-w-0 items-center gap-0.5 transition-[opacity,visibility] duration-150 motion-reduce:transition-none",
-        hidden && "invisible opacity-0"
+        "flex min-w-0 items-center gap-0.5 transition-[opacity,visibility] duration-150 motion-reduce:transition-none max-sm:mr-auto",
+        hidden && "invisible opacity-0 max-sm:hidden"
       )}
       inert={hidden}
     >

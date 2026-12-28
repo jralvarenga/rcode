@@ -171,6 +171,7 @@ pub fn run() {
             pull_request_view::pull_request_choices,
             pull_request_view::pull_request_edit,
             github_activity::github_activity,
+            projects::check_folder,
             projects::create_project_folder,
             projects::clone_repository,
             projects::cancel_clone,
