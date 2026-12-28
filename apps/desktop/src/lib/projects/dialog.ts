@@ -1,11 +1,21 @@
 import { create } from "zustand"
 
-import type { ListedProject } from "@/models/project"
+import type { ListedProject, Project } from "@/models/project"
+import type { ProjectRemote, SyncedProject } from "@/models/synced-project"
 
 type Target =
   | { kind: "create" }
   | { kind: "edit"; project: ListedProject }
   | { kind: "remove"; project: ListedProject }
+  /** Brings what isn't here, of a whole project or of one that is. */
+  | {
+      kind: "fetch"
+      entry: SyncedProject
+      project?: Project
+      /** What of the project isn't here. */
+      missing?: ProjectRemote[]
+    }
+  | { kind: "unsync"; entry: SyncedProject }
 
 type ProjectDialogState = {
   /** The dialog that is open, or `undefined` for none. */

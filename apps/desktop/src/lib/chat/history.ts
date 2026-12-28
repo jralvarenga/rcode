@@ -92,7 +92,7 @@ async function list(): Promise<void> {
     // What was saved while this loaded is newer.
     const added = new Set(state.projects.map(({ id }) => id))
     const others = projects.filter(({ id }) => !added.has(id))
-    return { projects: [...others, ...state.projects] }
+    return { projects: [...others, ...state.projects], isLoaded: true }
   })
   useChatStore.setState((state) => ({
     saved,

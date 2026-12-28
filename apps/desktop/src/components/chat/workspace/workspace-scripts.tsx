@@ -63,10 +63,10 @@ export function WorkspaceScripts({ folder, checkout, project }: Props) {
   })
   return (
     <>
-      {project.scripts?.map(({ id, name, command }) => (
+      {project.scripts?.map(({ id, name, command, isPending }) => (
         <Button
           className="w-full justify-start gap-2 px-2 font-normal"
-          disabled={run.isPending}
+          disabled={run.isPending || isPending}
           key={id}
           onClick={() => run.mutate(id)}
           size="sm"
@@ -75,6 +75,9 @@ export function WorkspaceScripts({ folder, checkout, project }: Props) {
         >
           <Play className="text-nav-docs" />{" "}
           <span className="truncate">{name}</span>
+          {isPending && (
+            <span className="ml-auto shrink-0 text-xs">Not allowed yet</span>
+          )}
         </Button>
       ))}
       {run.isPending && (

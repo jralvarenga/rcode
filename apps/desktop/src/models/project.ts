@@ -16,7 +16,7 @@ export const projectColors = [
 
 export type ProjectColor = (typeof projectColors)[number]
 
-const projectIconSchema = z.discriminatedUnion("kind", [
+export const projectIconSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("symbol"),
     /** An id from the icon list. One it no longer has shows the default. */
@@ -45,9 +45,13 @@ export const projectSchema = z.object({
         command: z.string(),
         /** Whether it sets up each new worktree, like installing packages. */
         runsInWorktrees: z.boolean().optional(),
+        /** Came with the synced settings, and doesn't run until it's allowed. */
+        isPending: z.boolean().optional(),
       })
     )
     .optional(),
+  /** False when it stays out of the synced settings (FR-UI-3). */
+  isSynced: z.boolean().optional(),
   createdAt: z.number(),
 })
 

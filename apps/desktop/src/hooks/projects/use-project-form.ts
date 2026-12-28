@@ -37,6 +37,7 @@ export function useProjectForm(
   const [source, setSource] = useState<ProjectSourceKind>("folders")
   const [folders, setFolders] = useState<string[]>(project?.folders ?? [])
   const [repository, setRepository] = useState("")
+  const [isSynced, setSynced] = useState(project?.isSynced !== false)
   /** Git's latest line while it clones, and empty while anything else runs. */
   const [progress, setProgress] = useState<string>()
   const cloneId = useRef<string>(undefined)
@@ -143,7 +144,13 @@ export function useProjectForm(
         )
           ? project?.description
           : undefined,
-        scripts: project?.scripts,
+        // As they are now, since a sync can change them meanwhile.
+        scripts:
+          useProjectStore
+            .getState()
+            .projects.find(({ id }) => id === project?.id)?.scripts ??
+          project?.scripts,
+        isSynced: isSynced ? undefined : false,
         createdAt: project?.isSaved ? project.createdAt : Date.now(),
       }
       await saveProject(saved)
@@ -162,6 +169,7 @@ export function useProjectForm(
     source,
     folders,
     repository,
+    isSynced,
     destination: `${parent}/${newFolder || "…"}`,
     progress,
     isBusy,
@@ -175,6 +183,7 @@ export function useProjectForm(
       } else setName(next)
     },
     changeIcon: setPicked,
+    changeSynced: setSynced,
     changeSource,
     changeRepository,
     changeParent: async () => {

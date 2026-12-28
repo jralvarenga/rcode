@@ -325,6 +325,8 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Settings can live in a `settings.json` in any remote Git repository. rcode fetches it and pushes what changes, so every connected computer has the same settings.
 - Settings offers three choices: don't sync, connect a repository, or create one.
 - It syncs without saying so: no progress, no "synced" messages.
+- Projects sync too, by the Git remote of their folders, and each one can be left out. A project or repository that isn't on a computer is listed there, to fetch when the person wants. A folder without a remote isn't included, and rcode says that it isn't available elsewhere.
+- A project's script that was written on another computer runs only after the person allows it.
 - Permissions, credentials, MCP servers and paths never sync.
 
 ## 14. Non-functional requirements

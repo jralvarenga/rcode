@@ -256,6 +256,7 @@ pub fn run() {
             remote::remote_close,
             remote::remote_answer,
             carry::repository_key,
+            carry::folder_remote,
             carry::pack_work,
             carry::receive_work,
             carry::apply_work,

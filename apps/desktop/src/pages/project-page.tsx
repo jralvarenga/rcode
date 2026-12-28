@@ -1,14 +1,15 @@
 import { Button } from "@repo/ui/components/button"
 import { Link } from "@tanstack/react-router"
-import { Folder, Network, Pencil, SquarePen } from "lucide-react"
+import { Network, Pencil, SquarePen } from "lucide-react"
 
 import { DescriptionSection } from "@/components/projects/description/description-section"
+import { PendingScripts } from "@/components/projects/pending-scripts"
 import { ProjectChats } from "@/components/projects/project-chats"
+import { ProjectFolders } from "@/components/projects/project-folders"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { WorktreesSection } from "@/components/worktrees/worktrees-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
-import { folderName, relativePath } from "@/lib/chat/workspaces"
 import { openProjectDialog } from "@/lib/projects/dialog"
 
 interface Props {
@@ -60,6 +61,7 @@ export function ProjectPage({ projectId }: Props) {
             New chat
           </Button>
         </header>
+        <PendingScripts project={project} />
         <WorktreesSection project={project} />
         <DescriptionSection key={project.id} project={project} />
         <section className="flex flex-col gap-2">
@@ -82,35 +84,7 @@ export function ProjectPage({ projectId }: Props) {
               them.
             </p>
           )}
-          <ul className="divide-y overflow-hidden rounded-xl border">
-            {folders.map((folder) => (
-              <li
-                className="group flex h-14 items-center gap-3 px-4"
-                key={folder}
-              >
-                <Folder
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-                <span className="flex min-w-0 flex-1 flex-col text-sm">
-                  <span className="truncate">{folderName(folder)}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {relativePath(folder, undefined)}
-                  </span>
-                </span>
-                {folders.length > 1 && (
-                  <Button
-                    aria-label={`New chat in ${folderName(folder)}`}
-                    onClick={() => void startChat(folder)}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    New chat
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <ProjectFolders project={project} />
         </section>
         <section className="flex flex-col gap-2">
           <h2 className="text-sm text-muted-foreground">Chats</h2>

@@ -7,6 +7,7 @@ import { callDesktop } from "@/lib/desktop"
 import { errorMessage } from "@/lib/errors"
 import { isElsewhere } from "@/lib/host/host"
 import { sharedStorageLoaded } from "@/lib/host/shared-storage"
+import { saveProject, useProjectStore } from "@/lib/projects/store"
 import {
   applyLocalSettings,
   onLocalSettings,
@@ -17,12 +18,20 @@ import {
   mergeSettings,
   readSettingsFile,
 } from "@/lib/settings/merge"
+import { mergeProjects } from "@/lib/settings/projects"
+import { readRemotes } from "@/lib/settings/remotes"
+import type { Project } from "@/models/project"
 import {
   type SettingsFile,
   type SettingsRevision,
   type SyncedSettings,
   settingsFileSchema,
 } from "@/models/settings-sync"
+import {
+  type LinkedProjects,
+  type SyncedProject,
+  syncedProjectSchema,
+} from "@/models/synced-project"
 
 /** Long enough to change a few settings, or type one, in a single commit. */
 const SETTLE_MS = 1500
@@ -38,8 +47,21 @@ type SettingsSync = {
   lastRepository: string | null
   /** What the repository had last time. */
   known: Partial<SyncedSettings>
+  /** The projects it had, the ones that aren't on this computer included. */
+  knownProjects: SyncedProject[]
+  linkedProjects: LinkedProjects
+  /** The entries someone took out here that it may still have. */
+  removedProjects: string[]
   /** Why the last try failed. */
   error: string | null
+}
+
+const nothingKnown = {
+  known: {},
+  knownProjects: [],
+  linkedProjects: {},
+  removedProjects: [],
+  error: null,
 }
 
 /** Where this computer's settings sync to. */
@@ -48,16 +70,11 @@ export const useSettingsSync = create<SettingsSync>()(
     (): SettingsSync => ({
       repository: null,
       lastRepository: null,
-      known: {},
-      error: null,
+      ...nothingKnown,
     }),
     {
       name: "rcode-settings-sync",
-      partialize: ({ repository, lastRepository, known }) => ({
-        repository,
-        lastRepository,
-        known,
-      }),
+      partialize: ({ error, ...kept }) => kept,
     }
   )
 )
@@ -68,6 +85,8 @@ let lastSync = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 /** The last time someone chose where to sync, which calls off the others. */
 let choice = 0
+/** The projects as they were in the last sync. */
+let syncedProjects: readonly Project[] | undefined
 
 function read(url: string): Promise<SettingsFile> {
   return callDesktop("read_synced_settings", { url }, settingsFileSchema)
@@ -93,20 +112,125 @@ async function syncOnce(url: string): Promise<void> {
     const { content, revision } = await read(url)
     if (!isCurrent(url)) return
     const file = readSettingsFile(content)
+    const projects = await syncProjects(file.projects)
+    if (!isCurrent(url)) return
     // Read only now, so what changed while the server answered counts.
-    const { known } = useSettingsSync.getState()
-    const merged = mergeSettings(readLocalSettings(), known, file)
+    const { known, linkedProjects } = useSettingsSync.getState()
+    const others = projects?.file ? { projects: projects.file } : {}
+    const merged = mergeSettings(readLocalSettings(), known, file, others)
     // First, so applying them doesn't look like a change made here.
-    useSettingsSync.setState({ known: merged.known })
+    useSettingsSync.setState({
+      known: merged.known,
+      ...(projects && {
+        knownProjects: projects.known,
+        // What was taken out of one here still has to be pushed.
+        linkedProjects: { ...projects.linked, ...linkedProjects },
+      }),
+    })
     applyLocalSettings(merged.settings)
-    if (merged.file === null) return
-    if (await write(url, merged.file, revision)) {
-      if (isCurrent(url)) useSettingsSync.setState({ known: merged.settings })
+    const isWritten =
+      merged.file === null || (await write(url, merged.file, revision))
+    if (!isCurrent(url)) return
+    if (isWritten) {
+      useSettingsSync.setState({ known: merged.settings })
+      if (projects) keepProjects(projects)
       return
     }
-    if (!isCurrent(url)) return
   }
   throw new Error("Other computers keep changing the settings. Try again.")
+}
+
+type ProjectSync = {
+  /** What to write, or `undefined` when the file has it already. */
+  file: unknown[] | undefined
+  known: SyncedProject[]
+  next: SyncedProject[]
+  linked: LinkedProjects
+  removed: readonly string[]
+}
+
+/**
+ * Joins the projects with the file's and changes the ones here. Returns nothing
+ * when they can't sync now: before they are loaded, or with a file that has
+ * something else in their place.
+ */
+async function syncProjects(value: unknown): Promise<ProjectSync | undefined> {
+  if (!useProjectStore.getState().isLoaded) return undefined
+  syncedProjects = useProjectStore.getState().projects
+  if (value !== undefined && !Array.isArray(value)) return undefined
+  const { knownProjects, linkedProjects } = useSettingsSync.getState()
+  for (;;) {
+    const { projects } = useProjectStore.getState()
+    const folders = projects.flatMap((project) => project.folders)
+    const remotes = await readRemotes(folders, knownProjects, linkedProjects)
+    // Someone changed them meanwhile, and a sync never goes over that.
+    if (projects !== useProjectStore.getState().projects) continue
+
+    const { removedProjects: removed } = useSettingsSync.getState()
+    const merged = mergeProjects({
+      projects,
+      remotes,
+      // A file without any was started over, so nobody took them out.
+      known: value ? knownProjects : [],
+      linked: value ? linkedProjects : {},
+      removed,
+      file: value ?? [],
+    })
+    if (!(await applyProjects(projects, merged.changes))) continue
+    const isSame =
+      value === undefined
+        ? merged.file.length === 0
+        : isSameSetting(merged.file, value)
+    syncedProjects = useProjectStore.getState().projects
+    return {
+      file: isSame ? undefined : merged.file,
+      known: merged.known,
+      next: parseProjects(merged.file),
+      linked: merged.linked,
+      removed,
+    }
+  }
+}
+
+/** Saves the projects that change, and stops when someone changed one first. */
+async function applyProjects(
+  before: readonly Project[],
+  changes: readonly Project[]
+): Promise<boolean> {
+  for (const project of changes) {
+    const { projects } = useProjectStore.getState()
+    const isAsRead = before.some(
+      (other) => other.id === project.id && projects.includes(other)
+    )
+    if (!isAsRead) return false
+    await saveProject(project)
+  }
+  return true
+}
+
+function parseProjects(file: readonly unknown[]): SyncedProject[] {
+  return file.flatMap((entry) => {
+    const parsed = syncedProjectSchema.safeParse(entry)
+    return parsed.success ? [parsed.data] : []
+  })
+}
+
+/** Remembers the projects once the repository has them. */
+function keepProjects({ next, linked, removed }: ProjectSync): void {
+  useSettingsSync.setState(({ removedProjects }) => ({
+    knownProjects: next,
+    linkedProjects: linked,
+    removedProjects: removedProjects.filter((id) => !removed.includes(id)),
+  }))
+}
+
+/** Takes a project out of the synced settings. Computers that have it keep it. */
+export function removeSyncedProject(id: string): void {
+  useSettingsSync.setState(({ knownProjects, removedProjects }) => ({
+    knownProjects: knownProjects.filter((entry) => entry.id !== id),
+    removedProjects: [...removedProjects, id],
+  }))
+  syncQuietly()
 }
 
 async function run(): Promise<void> {
@@ -156,9 +280,12 @@ function syncQuietly(): void {
 function syncChanges(): void {
   const { repository, known } = useSettingsSync.getState()
   if (!repository) return
-  const isSame = Object.entries(readLocalSettings()).every(([key, value]) =>
-    isSameSetting(known[key as keyof SyncedSettings], value)
-  )
+  const { projects, isLoaded } = useProjectStore.getState()
+  const isSame =
+    (!isLoaded || projects === syncedProjects) &&
+    Object.entries(readLocalSettings()).every(([key, value]) =>
+      isSameSetting(known[key as keyof SyncedSettings], value)
+    )
   clearTimeout(timer)
   if (!isSame) timer = setTimeout(syncQuietly, SETTLE_MS)
 }
@@ -168,8 +295,7 @@ async function follow(url: string): Promise<void> {
   useSettingsSync.setState({
     repository: url,
     lastRepository: url,
-    known: {},
-    error: null,
+    ...nothingKnown,
   })
   // It's connected either way, and Settings says when it couldn't sync.
   await syncSettings().catch(() => undefined)
@@ -213,7 +339,7 @@ export async function createSettings(name: string): Promise<void> {
 export function disconnectSettings(): void {
   choice += 1
   clearTimeout(timer)
-  useSettingsSync.setState({ repository: null, known: {}, error: null })
+  useSettingsSync.setState({ repository: null, ...nothingKnown })
   callDesktop("forget_settings_repository", {}, z.unknown()).catch(
     () => undefined
   )
@@ -231,6 +357,7 @@ export function startSettingsSync(): void {
 
 function followSettings(): void {
   onLocalSettings(syncChanges)
+  useProjectStore.subscribe(syncChanges)
   window.addEventListener("focus", () => {
     if (Date.now() - lastSync > FOCUS_MS) syncQuietly()
   })

@@ -66,16 +66,18 @@ export function writeSettingsFile(values: Record<string, unknown>): string {
  * changed here since the last sync wins, and anything else comes from the
  * repository, which is everything the first time. What rcode doesn't know in
  * the file stays there: other people's keys, or a newer version's values.
+ * `others` are what else the file should have, joined already.
  */
 export function mergeSettings(
   local: Settings,
   known: Settings,
-  file: Record<string, unknown>
+  file: Record<string, unknown>,
+  others: Record<string, unknown> = {}
 ): Merged {
   const remote = parseSettings(file)
   const settings: Record<string, unknown> = {}
   const nextKnown: Record<string, unknown> = {}
-  const nextFile = { ...file }
+  const nextFile = { ...file, ...others }
 
   for (const key of keys) {
     const mine = local[key]
@@ -96,7 +98,9 @@ export function mergeSettings(
     if (!isSameSetting(next, theirs)) nextFile[key] = next
   }
 
-  const isSame = keys.every((key) => nextFile[key] === file[key])
+  const isSame = Object.keys(nextFile).every(
+    (key) => nextFile[key] === file[key]
+  )
   return {
     settings: settings as Settings,
     known: nextKnown as Settings,

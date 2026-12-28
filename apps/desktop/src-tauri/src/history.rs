@@ -328,6 +328,9 @@ fn read_workspace_script(
     struct Script {
         id: String,
         command: String,
+        /// It came with the synced settings, and nobody allowed it here yet.
+        #[serde(default, rename = "isPending")]
+        is_pending: bool,
     }
 
     let data = db
@@ -344,12 +347,18 @@ fn read_workspace_script(
         if !project.folders.iter().any(|saved| saved == folder) {
             return Err("This folder doesn't belong to the project.".into());
         }
-        project
+        let script = project
             .scripts
             .into_iter()
             .find(|script| script.id == script_id)
-            .map(|script| script.command)
-            .ok_or_else(|| "This script isn't saved in the project.".into())
+            .ok_or("This script isn't saved in the project.")?;
+        if script.is_pending {
+            return Err(
+                "This script came from another computer. Allow it on the project's page first."
+                    .into(),
+            );
+        }
+        Ok(script.command)
     })())
 }
 
@@ -976,7 +985,7 @@ mod tests {
             &db,
             &SavedProject {
                 id: "project".into(),
-                data: r#"{"folders":["/work/app","/work/docs"],"scripts":[{"id":"build","command":"bun run build"}]}"#.into(),
+                data: r#"{"folders":["/work/app","/work/docs"],"scripts":[{"id":"build","command":"bun run build"},{"id":"new","command":"bun run new","isPending":true}]}"#.into(),
             },
         )
         .unwrap();
@@ -994,6 +1003,10 @@ mod tests {
         assert_eq!(
             lookup("project", "/work/app", "missing").unwrap_err(),
             "This script isn't saved in the project."
+        );
+        assert_eq!(
+            lookup("project", "/work/app", "new").unwrap_err(),
+            "This script came from another computer. Allow it on the project's page first."
         );
         assert_eq!(
             lookup("project", "/work/other", "build").unwrap_err(),
