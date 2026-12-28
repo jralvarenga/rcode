@@ -2,12 +2,12 @@ import { Avatar, AvatarFallback } from "@repo/ui/components/avatar"
 import { Button } from "@repo/ui/components/button"
 import { Spinner } from "@repo/ui/components/spinner"
 import { TabsContent } from "@repo/ui/components/tabs"
-import { UserRound } from "lucide-react"
 import { useState } from "react"
 
 import { ErrorDetails } from "@/components/error-details"
 import { LoadFailed } from "@/components/load-failed"
 import { SignOutConfirm } from "@/components/settings/accounts/sign-out-confirm"
+import { T3Mark } from "@/components/settings/accounts/t3-mark"
 import { Panel } from "@/components/settings/connection/panel"
 import { PanelSkeleton } from "@/components/settings/connection/panel-skeleton"
 import { ConnectSignIn } from "@/components/settings/remote/connect-sign-in"
@@ -30,7 +30,7 @@ export function T3Panel() {
         <Panel
           name="T3 Code"
           title={status.account ? "T3 Code account" : "Connect T3 Code"}
-          description="Only connects rcode to T3 Code, so its apps can reach your chats once you turn on T3 Connect. rcode itself needs no account, and isn’t affiliated with T3."
+          description="Reach your chats from T3 Code’s apps, wherever you are. rcode itself needs no account, and isn’t affiliated with T3."
           message={null}
           status={status.account ? "Signed in" : "Signed out"}
           step={`${status.account} ${status.phase.kind}`}
@@ -72,15 +72,13 @@ function T3Account({ status: { account, isOn, phase } }: Props) {
   return (
     <div className="flex flex-col">
       <div className="flex min-h-16 items-center gap-4 py-3">
-        <Avatar size="lg">
-          <AvatarFallback>
-            {account ? (
-              account.charAt(0).toUpperCase()
-            ) : (
-              <UserRound className="size-4" />
-            )}
-          </AvatarFallback>
-        </Avatar>
+        {account ? (
+          <Avatar size="lg">
+            <AvatarFallback>{account.charAt(0).toUpperCase()}</AvatarFallback>
+          </Avatar>
+        ) : (
+          <T3Mark />
+        )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm leading-6 font-medium">
             {account ?? "Not signed in"}

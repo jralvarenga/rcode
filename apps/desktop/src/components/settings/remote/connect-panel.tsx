@@ -53,7 +53,11 @@ function ConnectState({ status }: StateProps) {
   const isBusy = turnOn.isPending || turnOff.isPending || signOut.isPending
 
   if (phase.kind === "signingIn") {
-    return <ConnectSignIn code={phase.code} url={phase.url} />
+    return (
+      <div className="rounded-xl border px-4">
+        <ConnectSignIn code={phase.code} url={phase.url} />
+      </div>
+    )
   }
 
   const { title, detail } = describe(phase, account)

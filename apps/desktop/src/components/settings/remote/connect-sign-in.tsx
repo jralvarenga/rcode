@@ -1,8 +1,7 @@
 import { Button } from "@repo/ui/components/button"
-import { Spinner } from "@repo/ui/components/spinner"
-import { Copy, ExternalLink } from "lucide-react"
 
 import { OneTimeCode } from "@/components/settings/accounts/one-time-code"
+import { T3Mark } from "@/components/settings/accounts/t3-mark"
 import {
   useCancelConnectSignIn,
   useSignInConnect,
@@ -16,56 +15,37 @@ interface Props {
   code: string | null
 }
 
-/** Waits for the person to sign in to T3. */
+/** Waits for the person to sign in to T3 Code, in the row of the account. */
 export function ConnectSignIn({ url, code }: Props) {
   const cancel = useCancelConnectSignIn()
   const signIn = useSignInConnect()
   const isBusy = signIn.isPending || cancel.isPending
 
-  async function openPage(): Promise<void> {
-    if (code) {
-      try {
-        await navigator.clipboard.writeText(code)
-      } catch (error) {
-        showError(error, "Couldn’t copy the code")
-      }
+  async function copyAndOpen(code: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(code)
+    } catch (error) {
+      showError(error, "Couldn’t copy the code")
     }
     openLink(url)
   }
 
   return (
-    <div className="flex flex-col items-start gap-3 rounded-xl border px-4 py-3.5">
-      <p className="flex items-center gap-2 font-medium" role="status">
-        <Spinner />
-        {code ? "Enter this code to sign in" : "Finish signing in to T3 Code"}
-      </p>
-      {code && <OneTimeCode code={code} />}
-      <p className="text-muted-foreground">
-        {code
-          ? "Open T3 Code’s sign-in page on any device and enter it there."
-          : "T3 Code’s sign-in page is open in your browser. rcode goes on once you’re done."}
-      </p>
-      <div className="flex flex-wrap gap-2">
+    <div className="flex flex-col">
+      <div className="flex min-h-16 items-center gap-4 py-3">
+        <T3Mark isWaiting />
+        <div className="min-w-0 flex-1" role="status">
+          <p className="text-sm leading-6 font-medium">
+            {code ? "Enter this code in T3 Code" : "Continue in your browser"}
+          </p>
+          <p className="text-muted-foreground">
+            {code
+              ? "On its sign-in page, from any device."
+              : "Waiting for you to sign in to T3 Code."}
+          </p>
+        </div>
         <Button
-          disabled={isBusy}
-          onClick={() => void openPage()}
-          size="sm"
-          variant={code ? "default" : "outline"}
-        >
-          {code ? <Copy /> : <ExternalLink />}
-          {code ? "Copy code and open page" : "Open the page again"}
-        </Button>
-        {!code && (
-          <Button
-            disabled={isBusy}
-            onClick={() => signIn.mutate("code")}
-            size="sm"
-            variant="ghost"
-          >
-            Use a code instead
-          </Button>
-        )}
-        <Button
+          className="text-muted-foreground"
           disabled={isBusy}
           onClick={() => cancel.mutate()}
           size="sm"
@@ -73,6 +53,42 @@ export function ConnectSignIn({ url, code }: Props) {
         >
           Cancel
         </Button>
+      </div>
+      {/* Lines up with the text beside the mark. */}
+      <div className="pb-3 pl-14">
+        {code ? (
+          <div className="flex flex-col items-start gap-4 pt-1">
+            <OneTimeCode code={code} />
+            <Button
+              disabled={isBusy}
+              onClick={() => void copyAndOpen(code)}
+              size="sm"
+            >
+              Copy code and open page
+            </Button>
+          </div>
+        ) : (
+          <p className="text-muted-foreground">
+            Nothing opened?{" "}
+            <Button
+              className="h-auto p-0 font-normal underline decoration-foreground/25 hover:decoration-foreground"
+              onClick={() => openLink(url)}
+              variant="link"
+            >
+              Open the page again
+            </Button>{" "}
+            or{" "}
+            <Button
+              className="h-auto p-0 font-normal underline decoration-foreground/25 hover:decoration-foreground"
+              disabled={isBusy}
+              onClick={() => signIn.mutate("code")}
+              variant="link"
+            >
+              use a code
+            </Button>
+            .
+          </p>
+        )}
       </div>
     </div>
   )
