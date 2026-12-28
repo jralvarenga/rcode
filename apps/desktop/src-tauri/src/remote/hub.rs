@@ -67,6 +67,15 @@ pub enum Closed {
 /// What the page answered another computer, or why it couldn't.
 pub type Answer = Result<Value, String>;
 
+/// Why there is no answer.
+#[derive(Debug, PartialEq)]
+pub enum Unanswered {
+    /// Nobody was there to ask, as while one page takes over from another.
+    Unasked,
+    /// It was asked, so it can have been done.
+    Unknown,
+}
+
 struct Connection {
     device: String,
     outgoing: Sender<String>,
@@ -80,7 +89,8 @@ pub struct Hub {
     asked: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
     next: AtomicU64,
     is_ready: AtomicBool,
-    notify: Box<dyn Fn(Notice) + Send + Sync>,
+    /// Tells the page, and says whether it got there.
+    notify: Box<dyn Fn(Notice) -> bool + Send + Sync>,
 }
 
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -101,7 +111,7 @@ impl Hub {
         access: Access,
         path: PathBuf,
         label: String,
-        notify: impl Fn(Notice) + Send + Sync + 'static,
+        notify: impl Fn(Notice) -> bool + Send + Sync + 'static,
     ) -> Self {
         Self {
             access: Mutex::new(access),
@@ -215,18 +225,22 @@ impl Hub {
 
     /// Asks the page something for another computer. `None` means that nobody
     /// answered.
-    pub async fn ask(&self, method: String, payload: Value) -> Option<Answer> {
+    pub async fn ask(&self, method: String, payload: Value) -> Result<Answer, Unanswered> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = oneshot::channel();
         lock(&self.asked).insert(id, answer);
-        (self.notify)(Notice::Asked {
+        let is_told = (self.notify)(Notice::Asked {
             id,
             method,
             payload,
         });
+        if !is_told {
+            lock(&self.asked).remove(&id);
+            return Err(Unanswered::Unasked);
+        }
         let answer = timeout(SLOWEST_ANSWER, answered).await;
         lock(&self.asked).remove(&id);
-        answer.ok()?.ok()
+        answer.ok().and_then(Result::ok).ok_or(Unanswered::Unknown)
     }
 
     pub fn answer(&self, id: u64, answer: Answer) {

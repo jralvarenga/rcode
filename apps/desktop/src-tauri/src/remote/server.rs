@@ -2,7 +2,7 @@
 //! is, pairing, and the sockets. What goes through a socket is up to the page.
 use super::{
     auth::{Device, Introduction, PairError},
-    hub::{Closed, Hub, now},
+    hub::{Closed, Hub, Unanswered, now},
     network::is_nearby,
 };
 use axum::{
@@ -307,10 +307,10 @@ struct Ask {
 /// Another computer's rcode asks this one's page something.
 async fn ask(State(hub): State<Arc<Hub>>, Json(ask): Json<Ask>) -> Response {
     match hub.ask(ask.method, ask.payload).await {
-        Some(Ok(answer)) => Json(json!({ "ok": answer })).into_response(),
-        Some(Err(error)) => Json(json!({ "error": error })).into_response(),
-        // It can have been done, unlike when nobody was there to ask.
-        None => StatusCode::BAD_GATEWAY.into_response(),
+        Ok(Ok(answer)) => Json(json!({ "ok": answer })).into_response(),
+        Ok(Err(error)) => Json(json!({ "error": error })).into_response(),
+        Err(Unanswered::Unasked) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Err(Unanswered::Unknown) => StatusCode::BAD_GATEWAY.into_response(),
     }
 }
 

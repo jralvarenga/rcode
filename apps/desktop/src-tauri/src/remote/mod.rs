@@ -105,10 +105,13 @@ async fn hub(app: &AppHandle, state: &Remote) -> Result<Arc<Hub>, String> {
                 move |notice| {
                     if notice == Notice::Changed {
                         // Settings has to read again, when someone looks at it.
-                        let _ = app.emit("remote-changed", ());
-                    } else if let Err(error) = app.emit("remote-event", notice) {
+                        return app.emit("remote-changed", ()).is_ok();
+                    }
+                    let told = app.emit("remote-event", notice);
+                    if let Err(error) = &told {
                         eprintln!("rcode couldn't pass on a remote event: {error}");
                     }
+                    told.is_ok()
                 },
             )))
         })

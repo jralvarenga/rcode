@@ -310,6 +310,46 @@ test("a task that ends while its computer goes away is still finished", async ()
   expect(getChat(taskId)?.turns.at(-1)?.status).toBe("completed")
 })
 
+test("a message sent as the reply before it ends isn't lost", async () => {
+  let isSent = false
+  let isOver = false
+  there = async ({ method }) => {
+    if (method === "prepare") return { model: claude }
+    if (method === "sendTask") {
+      // Its files take longer than the next look.
+      await settle(1600)
+      isSent = true
+      return {}
+    }
+    if (method !== "readTask") return {}
+    const news = finishedTask(isOver ? "completed" : "running", "Built")
+    if (!isSent) return news
+    const [first] = news.turns
+    const next = asked.find(({ method }) => method === "sendTask")
+    const sent = next?.payload.prompt as Prompt
+    const turn = { ...first, id: sent.id, prompt: sent, status: "running" }
+    return {
+      ...news,
+      version: "next",
+      isOver: false,
+      turns: [first, turn],
+    }
+  }
+  const { taskId } = await delegate(parent)
+  await settle()
+  const next = prompt("And test it")
+  sendPrompt(taskId, "/work/app", next, "queue")
+  isOver = true
+  await settle(3200)
+  const turns = getChat(taskId)?.turns ?? []
+  expect(turns.map(({ prompt }) => prompt?.text)).toEqual([
+    "Build it",
+    "And test it",
+  ])
+  expect(turns.at(-1)?.status).toBe("running")
+  expect(asked.some(({ method }) => method === "stopTask")).toBe(false)
+})
+
 test("a task that never got there starts with the next message", async () => {
   let isAway = true
   there = ({ method }) => {
@@ -457,6 +497,16 @@ test("a chat moves with its work, and its agent goes on there", async () => {
   expect(getChat(parent)).toMatchObject({
     movedTo: { ...studio, chatId: "theirs" },
   })
+})
+
+test("a chat that moved away doesn't leave a second time", async () => {
+  useChatStore.setState(({ chats }) => {
+    const chat = chats[parent] as NonNullable<(typeof chats)[string]>
+    const movedTo = { ...studio, chatId: "theirs" }
+    return { chats: { ...chats, [parent]: { ...chat, movedTo } } }
+  })
+  await expect(moveChat(parent, studio)).rejects.toThrow("already goes on")
+  expect(asked).toEqual([])
 })
 
 test("a chat that can't move goes on here", async () => {

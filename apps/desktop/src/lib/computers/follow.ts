@@ -179,6 +179,12 @@ async function follow(id: string): Promise<void> {
           version,
           from: chat.turns.at(-1)?.id,
         })
+        // It was asked before a message that is on its way now.
+        if (sending.has(id)) {
+          version = undefined
+          await wait(LOOK_EVERY_MS)
+          continue
+        }
         if (news.state === "new" && news.isOver) await finish(id)
       } catch {
         // What it said last may not be shown yet, so it says it again.
@@ -259,6 +265,12 @@ async function finish(id: string): Promise<void> {
   const collected = await collect(chat, whole.turns.at(-1)?.id)
   const now = getChat(id)
   if (!isGoingOn(now)) return
+  // A message sent meanwhile isn't there yet, and its reply is still to come.
+  const last = now.turns.at(-1)?.id
+  if (!whole.turns.some(({ id }) => id === last)) {
+    if (collected.away) showAway(id, collected)
+    return
+  }
   showAway(id, {
     turns: joinTurns(now, whole),
     requests: [],

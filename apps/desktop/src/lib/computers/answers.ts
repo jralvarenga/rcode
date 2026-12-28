@@ -262,6 +262,8 @@ async function readTask({
   version,
   from,
 }: Payload<"readTask">): Promise<Answer<"readTask">> {
+  // One that is still coming in isn't missing.
+  await arriving.get(chatId)?.catch(() => undefined)
   if (!(await findTask(chatId))) return { state: "missing" }
   if (version) await waitForNews(chatId, version)
   const chat = useChatStore.getState().chats[chatId]

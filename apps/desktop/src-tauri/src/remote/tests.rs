@@ -24,7 +24,12 @@ async fn serve() -> Fixture {
         Access::new(saved),
         path,
         "Studio".into(),
-        move |notice| lock(&seen).push(notice),
+        move |notice| {
+            // As when nobody has the seat.
+            let is_told = !matches!(&notice, Notice::Asked { method, .. } if method == "nobody");
+            lock(&seen).push(notice);
+            is_told
+        },
     ));
     hub.set_ready();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
@@ -276,7 +281,7 @@ async fn a_device_that_cannot_be_saved_is_not_paired() {
         Access::new(saved),
         blocked.join("remote.json"),
         "Studio".into(),
-        |_| {},
+        |_| true,
     );
     let (code, _) = hub
         .access(|access| access.create_code(now(), CodeFor::Device))
@@ -385,6 +390,13 @@ async fn only_a_paired_computer_can_ask() {
     let (asked, ()) = tokio::join!(ask(Some(computer.clone())), answer);
     let body: Value = asked.unwrap().json().await.unwrap();
     assert_eq!(body, json!({"ok": "Studio"}));
+
+    // One page is leaving and the next isn't there yet, so asking again helps.
+    let unasked = reqwest::Client::new()
+        .post(fixture.url("/rcode/ask"))
+        .json(&json!({"method": "nobody"}))
+        .bearer_auth(&computer);
+    assert_eq!(unasked.send().await.unwrap().status(), 503);
 
     fixture.hub.pause();
     assert_eq!(ask(Some(computer)).await.unwrap().status(), 503);

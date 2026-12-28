@@ -161,6 +161,8 @@ const steering = new Set<string>()
 const steered = new Map<string, string>()
 /** The worktrees being made, by chat, so stopping doesn't make another. */
 const making = new Map<string, Promise<void>>()
+/** A project's scripts can take minutes, and the next page waits 12 seconds. */
+const WORKTREE_PATIENCE_MS = 6000
 /** What went wrong setting up a chat's worktree, until its agent knows. */
 const setupNotes = new Map<string, string>()
 /** Follow-ups being edited, which wait until the edit ends. */
@@ -609,7 +611,10 @@ export async function closeLeftAgents(): Promise<void> {
  */
 export async function settleChats(): Promise<void> {
   // Git goes on making them, and the next page would make others.
-  await Promise.allSettled(making.values())
+  await Promise.race([
+    Promise.allSettled(making.values()),
+    new Promise((resolve) => setTimeout(resolve, WORKTREE_PATIENCE_MS)),
+  ])
   flush()
   for (const chatId of connections.keys()) {
     update(chatId, (chat) => ({ ...chat }))

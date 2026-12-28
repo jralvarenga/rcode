@@ -47,6 +47,7 @@ export function moveProblem(chat: Conversation): string | undefined {
   if (chat.delegation || chat.askedFrom || chat.away) {
     return "This chat works on another agent’s task, and stays with it."
   }
+  if (chat.movedTo) return "This chat already goes on on another computer."
   if (!chat.turns.length) return "Nothing was sent in this chat yet."
   if (chat.newWorktree || chat.preparing) {
     return "Its worktree isn’t ready yet. Try again in a moment."

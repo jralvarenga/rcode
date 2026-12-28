@@ -25,12 +25,15 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use tokio::{sync::mpsc::unbounded_channel, time::timeout};
+use tokio::{
+    sync::mpsc::unbounded_channel,
+    time::{Instant, sleep_until, timeout},
+};
 
 /// The largest file that can be added to a chat from another page.
 const LARGEST_MESSAGE: usize = 256 * 1024 * 1024;
 /// Pages say something every 15 seconds, so a silent one is gone.
-const SILENCE: Duration = Duration::from_secs(90);
+const SILENCE: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 90 });
 const SLOWEST_WRITE: Duration = Duration::from_secs(30);
 
 /// What only this computer reaches, with the server's own token.
@@ -221,8 +224,11 @@ async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option
                 .map_err(|_| "The page is gone.".to_owned())
         })
     };
+    // What is sent to a page doesn't say that it's still there.
+    let mut heard = Instant::now();
     loop {
         tokio::select! {
+            () = sleep_until(heard + SILENCE) => break,
             message = waiting.recv() => {
                 let message = match message {
                     Some(Outgoing::Text(text)) => Message::Text(text.into()),
@@ -233,8 +239,9 @@ async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option
                     break;
                 }
             }
-            message = timeout(SILENCE, socket.recv()) => {
-                let Ok(Some(Ok(message))) = message else { break };
+            message = socket.recv() => {
+                let Some(Ok(message)) = message else { break };
+                heard = Instant::now();
                 let request = match &message {
                     Message::Text(text) if text.as_str() == "ping" => {
                         let _ = outgoing.send(Outgoing::Text("\"pong\"".into()));
@@ -371,5 +378,20 @@ mod tests {
             .unwrap();
         let hello = page.next().await.unwrap().unwrap().into_text().unwrap();
         assert!(hello.contains("ready"), "{hello}");
+    }
+
+    #[tokio::test]
+    async fn a_page_that_went_silent_loses_its_seat_however_much_it_is_sent() {
+        let (app, host, _folder) = listen().await;
+        let (mut page, _) = connect_async(format!("ws://{host}/rcode/host?token={TOKEN}"))
+            .await
+            .unwrap();
+        page.next().await.unwrap().unwrap();
+        let server = app.state::<Server>();
+        let given_up = Instant::now() + SILENCE * 2;
+        while server.seat.emit("news", &json!(1)).is_ok() {
+            assert!(Instant::now() < given_up, "it still has the seat");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 }
