@@ -591,6 +591,10 @@ test("a workflow gives nobody more access than they have", async () => {
   await expect(
     save(parent, [approvalStep, reviewStep, shipStep])
   ).rejects.toThrow("right before it")
+  // One approval isn't for every new try.
+  await expect(
+    save(parent, [approvalStep, { ...shipStep, retries: 1 }])
+  ).rejects.toThrow("can't have retries")
   expect(useWorkflowStore.getState().workflows).toEqual([])
   await save(parent, [approvalStep, shipStep])
   const full = startParent("full")
