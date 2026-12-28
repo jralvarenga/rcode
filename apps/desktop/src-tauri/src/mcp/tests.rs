@@ -399,3 +399,57 @@ fn a_favicon_is_asked_for_without_credentials() {
     assert_eq!(icons::of_address(&url).as_deref(), Some(FAVICON));
     assert_eq!(*lock(&seen), ["/favicon.ico false", "/favicon.ico false"]);
 }
+
+fn agent_form(env: Value) -> Form {
+    serde_json::from_value(json!({"type": "stdio", "command": "db", "args": [], "env": env}))
+        .unwrap()
+}
+
+#[test]
+fn an_agent_gives_a_secret_by_a_reference_used_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let reference = refs::save(folder.path(), "hunter2", &me, SystemTime::now()).unwrap();
+    let field = json!([{"name": "TOKEN", "value": "", "isSecret": true, "savedAs": null,
+        "secretRef": {"secretRef": reference, "prefix": "Bearer "}}]);
+    let mut saved = Saved::default();
+    put_with_refs(&mut saved, folder.path(), "db", agent_form(field.clone()), true, &me).unwrap();
+    let Transport::Stdio { env, .. } = &saved.servers["db"].transport else {
+        panic!("not a command");
+    };
+    assert_eq!(env[0].value, "Bearer hunter2");
+    assert!(env[0].is_secret);
+    // Nothing of it goes back to the page.
+    let shown = serde_json::to_string(&saved.servers["db"].transport.form()).unwrap();
+    assert!(!shown.contains("hunter2") && !shown.contains("sr_"));
+    let again = put_with_refs(&mut saved, folder.path(), "db", agent_form(field), false, &me);
+    assert!(again.unwrap_err().contains("already used"));
+}
+
+#[test]
+fn a_request_that_fails_leaves_its_reference_for_the_next() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let reference = refs::save(folder.path(), "hunter2", &me, SystemTime::now()).unwrap();
+    let field = |name: &str| {
+        json!([{"name": name, "value": "", "isSecret": true, "savedAs": null,
+            "secretRef": {"secretRef": reference}}])
+    };
+    let mut saved = Saved::default();
+    // A name with a space is refused after the reference is read.
+    let refused = put_with_refs(&mut saved, folder.path(), "db", agent_form(field("A B")), true, &me);
+    assert!(refused.is_err());
+    let other = refs::Owner {
+        chat_id: "b".into(),
+        project_id: None,
+    };
+    let stolen = put_with_refs(&mut saved, folder.path(), "db", agent_form(field("A")), true, &other);
+    assert!(stolen.unwrap_err().contains("another chat"));
+    put_with_refs(&mut saved, folder.path(), "db", agent_form(field("A")), true, &me).unwrap();
+}

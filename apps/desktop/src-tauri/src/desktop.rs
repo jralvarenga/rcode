@@ -121,6 +121,7 @@ pub fn run() {
             agents::sessions::page_file,
             mcp::mcp_servers,
             mcp::save_mcp_server,
+            mcp::save_agent_mcp_server,
             mcp::enable_mcp_server,
             mcp::remove_mcp_server,
             mcp::check_mcp_server,

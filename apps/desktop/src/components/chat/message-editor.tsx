@@ -1,8 +1,24 @@
 import { Button } from "@repo/ui/components/button"
 import { Textarea } from "@repo/ui/components/textarea"
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react"
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 
+import { SecretChip } from "@/components/chat/secret-chip"
 import { morphTiming, prefersReducedMotion } from "@/lib/chat/motion"
+import { showError } from "@/lib/errors"
+import { detectSecrets } from "@/lib/secrets/detect"
+import {
+  addPastedSecrets,
+  clearPastedSecrets,
+  sendPastedSecrets,
+  useDraftSecrets,
+} from "@/lib/secrets/pasted"
 
 interface Props {
   text: string
@@ -12,6 +28,8 @@ interface Props {
   allowsEmpty: boolean
   /** Whether the agent works, so what it's doing can't be replaced. */
   isBusy: boolean
+  /** Where its pasted keys are held, apart from the composer's. */
+  secretsDraft: string
   onSend: (text: string) => void
   onCancel: () => void
 }
@@ -25,12 +43,22 @@ export function MessageEditor({
   from,
   allowsEmpty,
   isBusy,
+  secretsDraft,
   onSend,
   onCancel,
 }: Props) {
   const [draft, setDraft] = useState(text)
+  const [isSaving, setSaving] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)
-  const canSend = !isBusy && (allowsEmpty || Boolean(draft.trim()))
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const secrets = useDraftSecrets(secretsDraft)
+  const canSend =
+    !isBusy &&
+    !isSaving &&
+    (allowsEmpty || Boolean(draft.trim()) || secrets.length > 0)
+
+  // Keys that weren't sent go with the editor.
+  useEffect(() => () => clearPastedSecrets(secretsDraft), [secretsDraft])
 
   // Only what shows of it grows, so the messages below don't reflow with it.
   // The text glides from where it was in the bubble, and the rest fades in.
@@ -60,8 +88,45 @@ export function MessageEditor({
     }
   }, [from])
 
+  /** Sends, once the keys pasted in it are kept. */
   function send(): void {
-    if (canSend) onSend(draft.trim())
+    if (!canSend) return
+    if (!secrets.length) {
+      onSend(draft.trim())
+      return
+    }
+    setSaving(true)
+    sendPastedSecrets(secretsDraft, draft.trim()).then(
+      (withKeys) => onSend(withKeys),
+      (error: unknown) => {
+        setSaving(false)
+        showError(error, "Couldn’t keep the keys")
+      }
+    )
+  }
+
+  /** Holds known keys out of the text, as the composer does. */
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    const found = detectSecrets(event.clipboardData.getData("text/plain"))
+    if (!found) return
+    event.preventDefault()
+    addPastedSecrets(
+      secretsDraft,
+      found.secrets.map(({ name, value, line }) => ({ name, value, line }))
+    )
+    if (found.text) insertText(found.text)
+  }
+
+  /** Types text where the cursor is, keeping the field's undo. */
+  function insertText(inserted: string): void {
+    const input = inputRef.current
+    if (!input) return
+    input.focus()
+    if (document.execCommand("insertText", false, inserted)) return
+    const { selectionStart, selectionEnd, value } = input
+    setDraft(
+      value.slice(0, selectionStart) + inserted + value.slice(selectionEnd)
+    )
   }
 
   /** Sends with Enter and cancels with Escape, like a waiting follow-up. */
@@ -82,6 +147,21 @@ export function MessageEditor({
       className="flex w-full flex-col rounded-2xl border border-ring/40 bg-muted"
       ref={boxRef}
     >
+      {secrets.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 px-3 pt-2">
+          {secrets.map((secret) => (
+            <SecretChip
+              draftId={secretsDraft}
+              key={secret.id}
+              onPasteAsIs={insertText}
+              secret={secret}
+              taken={secrets
+                .filter(({ id }) => id !== secret.id)
+                .map(({ name }) => name)}
+            />
+          ))}
+        </div>
+      )}
       <Textarea
         aria-label="Edit message"
         autoFocus
@@ -92,6 +172,8 @@ export function MessageEditor({
           event.currentTarget.setSelectionRange(end, end)
         }}
         onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+        ref={inputRef}
         value={draft}
       />
       <div className="flex items-center justify-end gap-1 p-1.5 pt-0">

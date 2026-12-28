@@ -41,7 +41,14 @@ const stubs = {
       if (command === "context_for_folder") return null
       if (command === "save_secrets") {
         const names = Object.keys(args.secrets as Record<string, string>)
-        return Object.fromEntries(names.map((name) => [name, `/s/${name}`]))
+        const where = args.delivery === "secretRef" ? "sr_" : "/s/"
+        return Object.fromEntries(names.map((name) => [name, where + name]))
+      }
+      if (command === "mcp_servers") return { servers: [], agentServersOff: [] }
+      if (command === "save_agent_mcp_server") {
+        const server = { type: "stdio", command: "db", args: [], env: [] }
+        const saved = { name: args.name, isEnabled: true, isSignedIn: false }
+        return { servers: [{ ...saved, server }], agentServersOff: [] }
       }
       if (command === "list_worktrees") return []
       if (command === "workspace_branches") {
@@ -88,6 +95,7 @@ const { answerSecret, patienceOf, requestSecret } = await import(
   "@/lib/orchestration/secrets"
 )
 const { describeTools } = await import("@/lib/orchestration/server")
+const { setOnePasswordAccount } = await import("@/lib/secrets/one-password")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { holdWorkflows } = await import("@/lib/workflows/runner")
 const { useWorkflowStore } = await import("@/lib/workflows/store")
@@ -458,6 +466,7 @@ test("every tool is described, and only the ones that read say so", () => {
     "wait_for_chat",
     "list_scheduled_tasks",
     "request_secret",
+    "list_mcp_servers",
     "list_workflows",
     "read_workflow_run",
   ])
@@ -854,5 +863,92 @@ test("a call its agent stopped waiting for leaves the card to wake it", async ()
   await answerSecret(parent, request, { value: "hunter2" })
   expect(getChat(parent)?.turns[1]?.prompt?.watch).toMatchObject({
     kind: "secret",
+  })
+})
+
+test("a secretRef stays in Rust, for the chat that asked", async () => {
+  const asked = call(parent, "request_secret", {
+    label: "Linear key",
+    reason: "For the Linear MCP server",
+    delivery: "secretRef",
+  })
+  await settle()
+  await answerSecret(parent, secretOf(parent), { value: "hunter2" })
+  expect(await asked).toMatchObject({ status: "saved", secretRef: "sr_value" })
+  const saved = calls.find(({ command }) => command === "save_secrets")
+  expect(saved?.args).toMatchObject({
+    delivery: "secretRef",
+    owner: { chatId: parent },
+  })
+})
+
+test("a key read from 1Password never passes through the page", async () => {
+  setOnePasswordAccount("my.1password.com")
+  const asked = askSecret(parent, 1000)
+  const reference = "op://Private/GitHub/token"
+  await answerSecret(parent, secretOf(parent), { value: { reference } })
+  expect(await asked).toMatchObject({ status: "saved", file: "/s/value" })
+  const saved = calls.find(({ command }) => command === "save_secrets")
+  expect(saved?.args).toMatchObject({
+    secrets: { value: { reference } },
+    account: "my.1password.com",
+  })
+  setOnePasswordAccount("")
+  expect(() => setOnePasswordAccount("--help")).toThrow()
+})
+
+test("a secret pasted in the chat is saved with no card", async () => {
+  const result = await call(parent, "request_secret", {
+    label: "Token",
+    reason: "To deploy",
+    value: "hunter2",
+  })
+  expect(result).toMatchObject({ status: "saved", file: "/s/value" })
+  expect(getChat(parent)?.requests).toEqual([])
+})
+
+test("only files take several values or a pasted one", async () => {
+  const card = { label: "Key", reason: "To deploy", delivery: "secretRef" }
+  const fields = [{ name: "a", label: "A" }]
+  for (const input of [
+    { ...card, fields },
+    { ...card, value: "x" },
+    { label: "Key", reason: "To deploy", fields, value: "x" },
+  ]) {
+    await expect(call(parent, "request_secret", input)).rejects.toThrow()
+  }
+  expect(getChat(parent)?.requests).toEqual([])
+})
+
+test("only Full access the person asked for changes MCP servers", async () => {
+  const server = {
+    command: "linear-mcp",
+    env: { LINEAR_KEY: { secretRef: "sr_x", prefix: "Bearer " } },
+  }
+  await expect(
+    call(parent, "update_mcp_server", { name: "linear", server })
+  ).rejects.toThrow("Full access")
+  const full = startParent("full")
+  await settle()
+  const result = await call(full, "update_mcp_server", {
+    name: "linear",
+    server,
+  })
+  expect(result).toMatchObject({ servers: { linear: { command: "db" } } })
+  const saved = calls.find(({ command }) => command === "save_agent_mcp_server")
+  expect(saved?.args).toMatchObject({
+    isNew: true,
+    owner: { chatId: full },
+    server: {
+      type: "stdio",
+      env: [
+        {
+          name: "LINEAR_KEY",
+          value: "",
+          isSecret: true,
+          secretRef: { secretRef: "sr_x", prefix: "Bearer " },
+        },
+      ],
+    },
   })
 })

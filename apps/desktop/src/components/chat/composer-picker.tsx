@@ -6,6 +6,7 @@ import {
   Box,
   ChevronRight,
   FileSearch,
+  KeyRound,
   Link,
   MessagesSquare,
   Paperclip,
@@ -42,7 +43,7 @@ import type { AgentId, Mention } from "@/models/chat"
 
 export type PickerView =
   "menu" | "files" | "skills" | "commands" | "servers" | "plugins"
-export type PickerAction = "attach" | "model" | "archive" | "newChat"
+export type PickerAction = "attach" | "secret" | "model" | "archive" | "newChat"
 export type PickerRow = {
   key: string
   label: string
@@ -110,6 +111,14 @@ const entries: PickerRow[] = [
   },
   mcpEntry,
 ]
+const secretEntry: PickerRow = {
+  key: "secret",
+  label: "Add a secret",
+  detail: "Kept out of the message",
+  action: "secret",
+  icon: KeyRound,
+  iconColor: "text-warning",
+}
 const serverLabels = {
   connected: "Connected",
   needsSignIn: "Needs sign-in",
@@ -125,6 +134,8 @@ interface Options {
   view?: PickerView
   query: string
   canArchive: boolean
+  /** Whether the plus menu offers to add a secret. */
+  canAddSecret?: boolean
   chats: { id: string; title: string }[]
 }
 
@@ -136,6 +147,7 @@ export function useComposerRows({
   view,
   query,
   canArchive,
+  canAddSecret = false,
   chats,
 }: Options) {
   const extras = useAgentExtras(
@@ -267,6 +279,7 @@ export function useComposerRows({
     menu: [
       ...availableModes,
       ...entries,
+      ...(canAddSecret ? [secretEntry] : []),
       ...plugins,
       ...(query.trim()
         ? [

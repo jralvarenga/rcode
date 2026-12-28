@@ -106,6 +106,28 @@ pub struct Field {
     pub is_secret: bool,
     /// The name its secret is saved under.
     pub saved_as: Option<String>,
+    /// A one-use reference an agent got from `request_secret`, in place of
+    /// the value. Only agents send it, and it never comes back.
+    #[serde(default, skip_serializing)]
+    pub secret_ref: Option<RefUse>,
+}
+
+/// Where a secret's value is, and what goes before it, such as `Bearer `.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefUse {
+    pub secret_ref: String,
+    #[serde(default)]
+    pub prefix: Option<String>,
+}
+
+impl RefUse {
+    fn value(&self, values: &BTreeMap<String, String>) -> Result<String, String> {
+        let value = values
+            .get(&self.secret_ref)
+            .ok_or("That secretRef isn't valid.")?;
+        Ok(format!("{}{value}", self.prefix.as_deref().unwrap_or_default()))
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -117,6 +139,9 @@ pub struct ClientForm {
     has_saved_secret: bool,
     issuer: Option<String>,
     token_endpoint: Option<String>,
+    /// What an agent sends in place of `secret`.
+    #[serde(default, skip_serializing)]
+    secret_ref: Option<RefUse>,
 }
 
 impl Saved {
@@ -248,6 +273,7 @@ impl Transport {
                     has_saved_secret: client.secret.is_some(),
                     issuer: client.issuer.clone(),
                     token_endpoint: client.token_endpoint.clone(),
+                    secret_ref: None,
                 }),
             },
         }
@@ -318,6 +344,7 @@ impl Variable {
             },
             is_secret: self.is_secret,
             saved_as: self.is_secret.then(|| self.name.clone()),
+            secret_ref: None,
         }
     }
 
@@ -330,6 +357,41 @@ impl Variable {
 }
 
 impl Form {
+    /// The one-use references it names, which have to be read first.
+    pub fn refs(&self) -> Vec<String> {
+        let (fields, client) = match self {
+            Self::Stdio { env, .. } => (env, None),
+            Self::Http { headers, oauth, .. } => (headers, oauth.as_ref()),
+        };
+        let fields = fields.iter().filter_map(|field| field.secret_ref.as_ref());
+        let client = client.and_then(|client| client.secret_ref.as_ref());
+        fields
+            .chain(client)
+            .map(|used| used.secret_ref.clone())
+            .collect()
+    }
+
+    /// The form with the values of its references in their place.
+    pub fn with_refs(mut self, values: &BTreeMap<String, String>) -> Result<Self, String> {
+        let (fields, client) = match &mut self {
+            Self::Stdio { env, .. } => (env, None),
+            Self::Http { headers, oauth, .. } => (headers, oauth.as_mut()),
+        };
+        for field in fields.iter_mut() {
+            if let Some(used) = field.secret_ref.take() {
+                field.value = used.value(values)?;
+                field.is_secret = true;
+                field.saved_as = None;
+            }
+        }
+        if let Some(client) = client
+            && let Some(used) = client.secret_ref.take()
+        {
+            client.secret = Some(used.value(values)?);
+        }
+        Ok(self)
+    }
+
     /// Turns what was typed into a server, with the secrets that were kept.
     fn fill(self, before: Option<&Transport>) -> Result<Transport, String> {
         match self {
@@ -513,6 +575,7 @@ pub mod tests {
             value: value.into(),
             is_secret: true,
             saved_as: saved_as.map(str::to_owned),
+            secret_ref: None,
         }
     }
 
@@ -548,6 +611,7 @@ pub mod tests {
                 has_saved_secret: false,
                 issuer: None,
                 token_endpoint: None,
+                secret_ref: None,
             }),
         };
         saved.put("web", form, true).unwrap();

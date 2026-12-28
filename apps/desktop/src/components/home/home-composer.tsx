@@ -1,6 +1,6 @@
 import { useIsMobile } from "@repo/ui/hooks/use-mobile"
 import { useNavigate } from "@tanstack/react-router"
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 
 import {
   captureComposer,
@@ -20,6 +20,7 @@ import { prefersReducedMotion } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
+import { usePastedSecrets } from "@/lib/secrets/pasted"
 
 /** How long Home takes to fade before New chat takes over. */
 export const LEAVE_MS = 160
@@ -80,6 +81,17 @@ export function HomeComposer({ onLeave }: Props) {
     else window.setTimeout(go, LEAVE_MS)
   }
 
+  // A key held out of the text is something written too.
+  const leaveRef = useRef(leave)
+  leaveRef.current = leave
+  useEffect(
+    () =>
+      usePastedSecrets.subscribe(({ byDraft }) => {
+        if (byDraft[chatId]?.length) leaveRef.current()
+      }),
+    [chatId]
+  )
+
   function addFiles(files: File[], hasFolder = false): void {
     addDraftFiles(chatId, files, hasFolder)
     if (useChatStore.getState().drafts[chatId]?.attachments.length) leave()
@@ -134,6 +146,7 @@ export function HomeComposer({ onLeave }: Props) {
             )
               leave()
           }}
+          secretsDraft={chatId}
           placeholder={
             isMobile
               ? "Message"

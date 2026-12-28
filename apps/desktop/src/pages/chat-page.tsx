@@ -42,7 +42,7 @@ import {
   removeDraftFile,
   takeDraft,
 } from "@/lib/chat/drafts"
-import { readTokens } from "@/lib/chat/mentions"
+import { readTokens, type Written } from "@/lib/chat/mentions"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
@@ -63,6 +63,7 @@ import {
 } from "@/lib/chat/suggestions"
 import { showError } from "@/lib/errors"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
+import { pastedSecrets, sendPastedSecrets } from "@/lib/secrets/pasted"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access, ChatModel } from "@/models/chat"
 
@@ -182,6 +183,7 @@ export function ChatPage({ chatId }: Props) {
   // The latest send, for what runs after an animation.
   const sendRef = useRef(send)
   sendRef.current = send
+  const isSavingSecrets = useRef(false)
 
   function canTakeGoal({ agent }: ChatModel): boolean {
     return (
@@ -194,10 +196,11 @@ export function ChatPage({ chatId }: Props) {
   function send(isAlternate = false): void {
     const written = readTokens(text, draft?.mentions)
     const input = inputRef.current
+    const hasSecrets = pastedSecrets(chatId).length > 0
     if (
       !input ||
-      !isWritten(draft) ||
-      (!written.text && !draft.attachments.length)
+      (!isWritten(draft) && !hasSecrets) ||
+      (!written.text && !draft?.attachments.length && !hasSecrets)
     )
       return
     if (written.mode === "goal" && !written.text) return
@@ -213,8 +216,32 @@ export function ChatPage({ chatId }: Props) {
       return
     }
 
+    // Keys are saved first, and only their paths go in the message. When
+    // saving fails nothing is sent, and they stay to send again.
+    if (hasSecrets) {
+      if (isSavingSecrets.current) return
+      isSavingSecrets.current = true
+      void sendPastedSecrets(chatId, written.text)
+        .then(
+          // The page as it is by then, not as it was when send was pressed.
+          (withKeys) =>
+            sendWrittenRef.current({ ...written, text: withKeys }, isAlternate),
+          (error: unknown) => showError(error, "Couldn’t keep the keys")
+        )
+        .finally(() => {
+          isSavingSecrets.current = false
+        })
+      return
+    }
+    sendWritten(written, isAlternate)
+  }
+
+  /** Sends what was written, once its keys are kept. */
+  function sendWritten(written: Written, isAlternate: boolean): void {
+    const input = inputRef.current
+    if (!input || !model) return
     // Sending empties the draft, and the chat to link exists only after it.
-    const about = draft.pullRequest
+    const about = draft?.pullRequest
 
     // A follow-up that waits doesn't leave the composer.
     if (!isBusy) originRef.current = input.getBoundingClientRect().top
@@ -242,6 +269,9 @@ export function ChatPage({ chatId }: Props) {
       void navigate({ to: "/chats/$chatId", params: { chatId } })
     }
   }
+
+  const sendWrittenRef = useRef(sendWritten)
+  sendWrittenRef.current = sendWritten
 
   /** Sends a message again with another text and the composer's choices. */
   function edit(turnId: string, next: string): void {
@@ -462,6 +492,7 @@ export function ChatPage({ chatId }: Props) {
                   setWriting(true)
                   changeDraft(chatId, { text, mentions })
                 }}
+                secretsDraft={chatId}
                 text={text}
               />
             </div>

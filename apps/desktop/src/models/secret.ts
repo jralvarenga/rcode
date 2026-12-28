@@ -1,5 +1,9 @@
 import { z } from "zod"
 
+/** How the agent gets a secret: a file its commands read, or a one-use
+ * reference for one of rcode's tools. */
+export type SecretDelivery = "file" | "secretRef"
+
 /** One value a card asks for. */
 export type SecretField = {
   /** What its file is called in the answer. */
@@ -28,6 +32,8 @@ export type SecretRequest = {
   fields: SecretField[]
   /** Whether it asked for one value, and gets one file instead of a list. */
   isSingle: boolean
+  /** A file when left out. */
+  delivery?: SecretDelivery
 }
 
 export const secretRequestSchema = z.object({
@@ -47,4 +53,5 @@ export const secretRequestSchema = z.object({
     })
   ),
   isSingle: z.boolean(),
+  delivery: z.enum(["file", "secretRef"]).optional(),
 }) satisfies z.ZodType<SecretRequest>

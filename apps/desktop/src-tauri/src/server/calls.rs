@@ -5,8 +5,9 @@ use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
     carry, checkouts, computers, context_maps, descriptions, git_actions, github_activity, history,
-    mcp, projects, pull_request_view, pull_requests, remote, secrets, settings_sync, shared_storage,
-    storage, terminals, usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
+    mcp, projects, pull_request_view, pull_requests, remote, secrets, settings_sync,
+    shared_storage, storage, terminals, usage, watches, workspace_changes, workspace_files,
+    workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -168,6 +169,7 @@ commands! {
     async result agents::sessions::page_file(app, chat_id, folder, other_folders, path, is_image);
     async result mcp::mcp_servers(app);
     async result mcp::save_mcp_server(app, name, server, is_new);
+    async result mcp::save_agent_mcp_server(app, name, server, is_new, owner);
     async result mcp::enable_mcp_server(app, name, is_enabled);
     async result mcp::remove_mcp_server(app, name);
     async result mcp::check_mcp_server(app, name);
@@ -301,7 +303,7 @@ commands! {
     async result settings_sync::write_synced_settings(app, url, content, revision);
     async result settings_sync::create_settings_repository(name);
     async result settings_sync::forget_settings_repository(app);
-    async result secrets::save_secrets(app, secrets);
+    async result secrets::save_secrets(app, secrets, delivery, owner, account);
     async result secrets::sweep_secrets(app);
     async result shared_storage::load_shared_storage(app);
     async result shared_storage::save_shared_storage(app, key, value);

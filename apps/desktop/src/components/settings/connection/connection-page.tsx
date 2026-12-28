@@ -14,7 +14,7 @@ interface Props<Item extends Connectable, Status> {
   label: string
   /** What these are called in a sentence. */
   noun: string
-  columns: 4 | 5
+  columns: 4 | 5 | 6
   items: readonly Item[]
   /** The status of each item, in the same order. */
   statuses: readonly UseQueryResult<Status>[]

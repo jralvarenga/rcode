@@ -4,8 +4,10 @@ import { applyEvents } from "@/lib/chat/events"
 import { useChatStore } from "@/lib/chat/store"
 import { wakeAgent } from "@/lib/chat/watches/runner"
 import { callDesktop } from "@/lib/desktop"
+import { projectOf } from "@/lib/orchestration/tool"
+import { onePasswordAccount } from "@/lib/secrets/one-password"
 import type { AgentId, Conversation } from "@/models/chat"
-import type { SecretRequest } from "@/models/secret"
+import type { SecretDelivery, SecretRequest } from "@/models/secret"
 
 /** How long a call waits for the person, unless the agent says. */
 export const DEFAULT_PATIENCE_MS = 10 * 60 * 1000
@@ -30,23 +32,29 @@ export function patienceOf(agent: AgentId | undefined, asked?: number): number {
 }
 
 /** What the agent reads, which never has what was typed. */
-type Outcome = {
+export type Outcome = {
   status: "saved" | "declined" | "cancelled" | "waiting"
   file?: string
   files?: Record<string, string>
+  secretRef?: string
   note: string
 }
+
+/** What the person gave for one value: the value, or where 1Password has it. */
+export type SecretSource = string | { reference: string }
 
 const notes = {
   saved:
     'Read it only inside the command that needs it, such as "$(cat "<file>")" with the path quoted, and never print it. It is deleted after 24 hours.',
+  savedRef:
+    "Pass it as `secretRef` to the one rcode tool that needs it, such as update_mcp_server. It works once, in this chat or another of its project, for 24 hours.",
   declined:
     "The person chose not to give it. Don't ask for it in the chat or another way: say what can't be done without it, and go on.",
   cancelled:
     "The card closed with the reply. Ask again only if it's still needed.",
   waiting:
     "The card stays open for the person. You're woken when they answer it. Don't ask again or wait: go on with other work, or end your reply.",
-} satisfies Record<Outcome["status"], string>
+} satisfies Record<Outcome["status"] | "savedRef", string>
 
 /** The calls that wait for a card, by its id. */
 const calls = new Map<string, (outcome: Outcome) => void>()
@@ -129,34 +137,80 @@ function isSame(
   )
 }
 
+/** Who may use a secretRef: the chat that asked, or another of its project. */
+function ownerOf(chatId: string): { chatId: string; projectId: string | null } {
+  const folder = getChat(chatId)?.folder
+  return { chatId, projectId: projectOf(folder)?.id ?? null }
+}
+
 /**
- * Answers a card with what was typed, by field, or declines it without. The
- * values only go to their files, and the agent gets the paths.
+ * Keeps what the person gave, by name, in files or as one-use references,
+ * and returns where each went. Values only go to Rust, which reads the
+ * 1Password ones itself.
+ */
+export function saveSecrets(
+  chatId: string,
+  secrets: Record<string, SecretSource>,
+  delivery: SecretDelivery = "file"
+): Promise<Record<string, string>> {
+  return callDesktop(
+    "save_secrets",
+    {
+      secrets,
+      delivery,
+      owner: delivery === "secretRef" ? ownerOf(chatId) : null,
+      account: onePasswordAccount() ?? null,
+    },
+    z.record(z.string(), z.string())
+  )
+}
+
+/** What the agent reads once its secrets are kept. */
+function savedOutcome(
+  request: Pick<SecretRequest, "isSingle" | "delivery">,
+  kept: Record<string, string>
+): Outcome {
+  const first = Object.values(kept)[0]
+  if (request.delivery === "secretRef") {
+    return { status: "saved", secretRef: first, note: notes.savedRef }
+  }
+  return {
+    status: "saved",
+    ...(request.isSingle ? { file: first } : { files: kept }),
+    note: notes.saved,
+  }
+}
+
+/**
+ * Saves a secret the person already pasted in the chat, with no card.
+ */
+export async function savePastedSecret(
+  chatId: string,
+  value: string
+): Promise<Outcome> {
+  const kept = await saveSecrets(chatId, { value })
+  return savedOutcome({ isSingle: true }, kept)
+}
+
+/**
+ * Answers a card with what was given, by field, or declines it without. The
+ * values only go to Rust, and the agent gets the paths or the reference.
  */
 export async function answerSecret(
   chatId: string,
   request: SecretRequest,
-  values?: Record<string, string>
+  values?: Record<string, SecretSource>
 ): Promise<void> {
-  const { id, label, isSingle } = request
-  const files =
-    values &&
-    (await callDesktop(
-      "save_secrets",
-      { secrets: values },
-      z.record(z.string(), z.string())
-    ))
+  const { id, label } = request
+  const kept =
+    values && (await saveSecrets(chatId, values, request.delivery ?? "file"))
   if (!isOpen(chatId, id)) {
     throw new Error("The agent that asked was stopped, so it can’t use this.")
   }
-  const outcome: Outcome = files
-    ? {
-        status: "saved",
-        ...(isSingle ? { file: Object.values(files)[0] } : { files }),
-        note: notes.saved,
-      }
+  const outcome: Outcome = kept
+    ? savedOutcome(request, kept)
     : { status: "declined", note: notes.declined }
-  const title = files ? "Saved privately" : "Declined"
+  const title = kept ? "Saved privately" : "Declined"
   const call = calls.get(id)
   if (call) {
     call(outcome)

@@ -102,6 +102,9 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - An agent that needs a key, a password or a code only I have asks for it in a card, with what it's for and a link to where I get it. I can decline.
 - What I type never enters the chat, the history or anything sent to a model provider by rcode. The agent gets the path of a file only I can read, for the one command that needs it, and it's deleted after 24 hours.
+- An agent can ask for a one-use reference instead of a file, which only rcode's own tools take, such as the one that adds an MCP server for every agent. It works once, for 24 hours, in the chat that asked or its project, and its value never reaches the agent.
+- With my 1Password account set on this computer, I can answer with an `op://` reference, which rcode reads with `op` without the value passing through the page.
+- A key I paste in any composer stays out of the message, as a chip I can rename, remove or paste as it is. Sending saves it like a card's answer and gives the agent its path.
 - The card waits as long as I need, also after a restart, and answering it lets the agent go on. The agent's call waits for my answer up to 10 minutes, or the hour it asks for, where its CLI allows it, and is woken by a later answer.
 
 ## 5. Projects and repositories

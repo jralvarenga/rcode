@@ -11,6 +11,7 @@ mod relay;
 
 use crate::{
     agents::tools::ToolAccess,
+    secrets::{self, refs},
     app::{AppHandle, State},
     cli::environment::{self, Environment},
 };
@@ -433,6 +434,43 @@ pub async fn save_mcp_server(
         store.show()
     })
     .await
+}
+
+/// Adds or changes a server for an agent, which gives its secrets as one-use
+/// references from `request_secret`. Everything else is checked before they
+/// are used up, so a request that fails can be sent again with them.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn save_agent_mcp_server(
+    app: AppHandle,
+    name: String,
+    server: Form,
+    is_new: bool,
+    owner: refs::Owner,
+) -> Result<Servers, String> {
+    let folder = secrets::refs_folder(&app);
+    run(app, move |store| {
+        store.change(|saved| put_with_refs(saved, &folder, &name, server, is_new, &owner))?;
+        store.show()
+    })
+    .await
+}
+
+fn put_with_refs(
+    saved: &mut Saved,
+    folder: &Path,
+    name: &str,
+    server: Form,
+    is_new: bool,
+    owner: &refs::Owner,
+) -> Result<(), String> {
+    let wanted = server.refs();
+    let taking = refs::taking(folder);
+    let values = taking
+        .look(&wanted, owner, SystemTime::now())
+        .map_err(|refused| refused.message().to_owned())?;
+    saved.put(name, server.with_refs(&values)?, is_new)?;
+    taking.take(&wanted);
+    Ok(())
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]

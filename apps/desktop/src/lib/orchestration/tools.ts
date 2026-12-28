@@ -14,6 +14,7 @@ import { sendPrompt, startChat, stop, useChatStore } from "@/lib/chat/store"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
 import { chooseAway, findComputer, listComputers } from "@/lib/computers/tasks"
+import { mcpTools } from "@/lib/orchestration/mcp-tools"
 import {
   cancelTask,
   changeDelegation,
@@ -32,11 +33,7 @@ import {
   saveSchedule,
   useScheduleStore,
 } from "@/lib/orchestration/schedules"
-import {
-  MAX_PATIENCE_MS,
-  patienceOf,
-  requestSecret,
-} from "@/lib/orchestration/secrets"
+import { secretTools } from "@/lib/orchestration/secret-tools"
 import {
   chooseAccess,
   chooseModel,
@@ -70,7 +67,6 @@ const MAX_WAIT_SECONDS = 45
 const MAX_NEW_CHATS = 20
 const MAX_LISTED = 50
 const MAX_SCHEDULES = 50
-const MAX_SECRET_FIELDS = 8
 
 const waitSeconds = z
   .number()
@@ -571,92 +567,8 @@ export const agentTools: readonly AgentTool[] = [
       return { deleted: title }
     },
   }),
-  tool({
-    name: "request_secret",
-    description:
-      'Asks the person for a key, token, password or code in a private card, so it never enters the chat. Open it, don\'t offer it. You get the path of a file only this user can read, to use inside a command, such as `sudo -S -p \'\' <command> < "<file>"` or `TOKEN="$(cat "<file>")" <command>`. You never see the value, and must not print it. When they take long, you\'re woken with the answer.',
-    // The card is what asks.
-    isReadOnly: true,
-    isAlwaysLoaded: true,
-    schema: z.object({
-      label: title.describe("The card's title, such as `GitHub token`."),
-      reason: z
-        .string()
-        .trim()
-        .min(1)
-        .max(1000)
-        .describe("What it's for and where to get it. A link goes in `url`."),
-      url: z
-        .url({ protocol: /^https?$/ })
-        .max(2000)
-        .optional()
-        .describe("The page to get it from, shown as a button."),
-      placeholder: title.optional(),
-      fields: z
-        .array(
-          z.object({
-            name: z
-              .string()
-              .regex(/^[A-Za-z][A-Za-z0-9_]{0,31}$/)
-              .describe("Names its file in the answer."),
-            label: title,
-            placeholder: title.optional(),
-            secret: z
-              .boolean()
-              .default(true)
-              .describe("False shows what is typed, such as an email."),
-            optional: z
-              .boolean()
-              .default(false)
-              .describe("True when it can be left empty."),
-          })
-        )
-        .min(1)
-        .max(MAX_SECRET_FIELDS)
-        .refine(
-          (fields) =>
-            new Set(fields.map(({ name }) => name)).size === fields.length,
-          "Each field needs a name of its own."
-        )
-        .optional()
-        .describe(
-          "Several values in one card, such as an email and a password. Never ask for two in one field. Leave it out for a single value."
-        ),
-      timeoutMs: z
-        .int()
-        .min(1000)
-        .max(MAX_PATIENCE_MS)
-        .optional()
-        .describe(
-          "How long to wait for the answer before going on, 10 minutes when left out. You're woken with a later answer."
-        ),
-    }),
-    run: async (
-      { label, reason, url, placeholder, fields, timeoutMs },
-      caller
-    ) => {
-      const { chat, turnId, own, signal } = caller
-      if (!turnId) throw new Error("This chat has no reply in progress.")
-      const patience = patienceOf(own.model.agent, timeoutMs)
-      return requestSecret(
-        chat.id,
-        {
-          turnId,
-          label,
-          reason,
-          url,
-          isSingle: !fields,
-          fields: fields?.map(({ secret, optional, ...field }) => ({
-            ...field,
-            isVisible: !secret,
-            isOptional: optional,
-          })) ?? [{ name: "value", label, placeholder }],
-        },
-        patience,
-        signal
-      )
-    },
-  }),
+  ...secretTools,
+  ...mcpTools,
   ...workflowTools,
 ]
 
