@@ -4,12 +4,30 @@ import { applyEvents } from "@/lib/chat/events"
 import { useChatStore } from "@/lib/chat/store"
 import { wakeAgent } from "@/lib/chat/watches/runner"
 import { callDesktop } from "@/lib/desktop"
-import type { Conversation } from "@/models/chat"
+import type { AgentId, Conversation } from "@/models/chat"
 import type { SecretRequest } from "@/models/secret"
 
-/** How long a call waits for the person. CLIs give up after about a minute. */
-const PATIENCE_MS = 45_000
+/** How long a call waits for the person, unless the agent says. */
+export const DEFAULT_PATIENCE_MS = 10 * 60 * 1000
+/** The longest an agent can ask for. rcode's server lets it wait a little more. */
+export const MAX_PATIENCE_MS = 60 * 60 * 1000
+/** How long a call waits for an ACP CLI, which gives up after about a minute
+ * and has no way to be told otherwise. */
+const SHORT_PATIENCE_MS = 45_000
 const SWEEP_EVERY_MS = 60 * 60 * 1000
+
+/** The CLIs that are told to wait as long as rcode's own tools take. */
+const patientAgents: ReadonlySet<AgentId> = new Set(["claude", "openai"])
+
+/**
+ * How long a call of an agent waits before the card goes on without it: what
+ * it asked for, up to an hour, when its CLI waits that long, and 45 seconds
+ * when it doesn't.
+ */
+export function patienceOf(agent: AgentId | undefined, asked?: number): number {
+  if (!agent || !patientAgents.has(agent)) return SHORT_PATIENCE_MS
+  return Math.min(asked ?? DEFAULT_PATIENCE_MS, MAX_PATIENCE_MS)
+}
 
 /** What the agent reads, which never has what was typed. */
 type Outcome = {
@@ -52,13 +70,15 @@ function isOpen(chatId: string, id: string): boolean {
 }
 
 /**
- * Shows a card that asks the person for a secret, and waits a little for it.
- * After that the card stays, and answering it wakes the agent.
+ * Shows a card that asks the person for a secret, and waits `patience` ms for
+ * it, or until `signal` says the agent stopped waiting. After that the card
+ * stays, and answering it wakes the agent.
  */
 export function requestSecret(
   chatId: string,
   asked: Omit<SecretRequest, "type" | "id">,
-  patience = PATIENCE_MS
+  patience: number,
+  signal?: AbortSignal
 ): Promise<Outcome> {
   const chat = getChat(chatId)
   const last = chat?.turns.at(-1)
@@ -80,13 +100,14 @@ export function requestSecret(
     const finish = (outcome: Outcome) => {
       clearTimeout(timer)
       unsubscribe()
+      signal?.removeEventListener("abort", wait)
       if (calls.get(id) === finish) calls.delete(id)
       resolve(outcome)
     }
-    const timer = setTimeout(
-      () => finish({ status: "waiting", note: notes.waiting }),
-      patience
-    )
+    const wait = () => finish({ status: "waiting", note: notes.waiting })
+    const timer = setTimeout(wait, patience)
+    // Nobody would read the answer, so it wakes the agent instead.
+    signal?.addEventListener("abort", wait)
     const unsubscribe = useChatStore.subscribe(() => {
       if (isOpen(chatId, id)) return
       finish({ status: "cancelled", note: notes.cancelled })

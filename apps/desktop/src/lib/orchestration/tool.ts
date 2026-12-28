@@ -33,6 +33,8 @@ export type Caller = {
   chat: Conversation
   turnId: string | undefined
   own: Choice
+  /** Aborts once the agent no longer waits for the answer. */
+  signal?: AbortSignal
 }
 
 export type AgentTool = {

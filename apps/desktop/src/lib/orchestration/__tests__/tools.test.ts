@@ -84,7 +84,7 @@ const { cancelTasksFrom, startOrchestration, stopWork } = await import(
   "@/lib/orchestration/runner"
 )
 const { agentTools, runTool } = await import("@/lib/orchestration/tools")
-const { answerSecret, requestSecret } = await import(
+const { answerSecret, patienceOf, requestSecret } = await import(
   "@/lib/orchestration/secrets"
 )
 const { describeTools } = await import("@/lib/orchestration/server")
@@ -736,7 +736,7 @@ const secretOf = (chatId: string): SecretRequest => {
   if (request?.type !== "secret") throw new Error("There is no card")
   return request
 }
-const askSecret = (chatId: string, patience: number) =>
+const askSecret = (chatId: string, patience: number, signal?: AbortSignal) =>
   requestSecret(
     chatId,
     {
@@ -746,7 +746,8 @@ const askSecret = (chatId: string, patience: number) =>
       fields: [{ name: "value", label: "GitHub token" }],
       isSingle: true,
     },
-    patience
+    patience,
+    signal
   )
 
 test("a secret reaches the agent as a file and never the chat", async () => {
@@ -830,4 +831,28 @@ test("the same call sent again keeps one card", async () => {
 test("a secret's page can only be a web address", async () => {
   const input = { label: "Key", reason: "To deploy", url: "file:///etc/hosts" }
   await expect(call(parent, "request_secret", input)).rejects.toThrow()
+})
+
+test("a call waits as long as its CLI lets it, and an hour at most", () => {
+  const minutes = (count: number) => count * 60 * 1000
+  expect(patienceOf("claude")).toBe(minutes(10))
+  expect(patienceOf("openai", minutes(30))).toBe(minutes(30))
+  expect(patienceOf("claude", minutes(90))).toBe(minutes(60))
+  // ACP CLIs give up after a minute, whatever the agent asked for.
+  for (const agent of ["grok", "gemini", "antigravity"] as const) {
+    expect(patienceOf(agent, minutes(30))).toBe(45_000)
+  }
+})
+
+test("a call its agent stopped waiting for leaves the card to wake it", async () => {
+  const controller = new AbortController()
+  const asked = askSecret(parent, 60_000, controller.signal)
+  controller.abort()
+  expect(await asked).toMatchObject({ status: "waiting" })
+  const request = secretOf(parent)
+  await report(parent, end())
+  await answerSecret(parent, request, { value: "hunter2" })
+  expect(getChat(parent)?.turns[1]?.prompt?.watch).toMatchObject({
+    kind: "secret",
+  })
 })

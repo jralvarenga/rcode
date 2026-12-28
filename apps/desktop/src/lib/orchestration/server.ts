@@ -13,6 +13,8 @@ const callSchema = z.object({
   arguments: z.unknown(),
 })
 
+const endedSchema = z.object({ id: z.number() })
+
 /** How agents should use the tools, which they read when they connect. */
 export const instructions = `rcode runs you in one of its chats, and these tools control rcode itself. Use them when they fit the request.
 - Prefer interactive HTML for visual explanations, data with trends or comparisons, and interactive demos. Check it with html_preview, then show it inline with html_render. Use Markdown for straightforward replies and keep any text after a visual brief.
@@ -44,15 +46,21 @@ export function describeTools(): Record<string, unknown>[] {
   })
 }
 
+/** The calls being answered, to call off the ones nobody waits for. */
+const answering = new Map<number, AbortController>()
+
 /** Offers the tools to every agent that starts, and answers their calls. */
 export async function startAgentTools(): Promise<void> {
   if (!isTauri()) return
   const { ready } = onDesktopEvent("agent-tool-call", callSchema, (call) => {
     void answer(call)
   })
+  const ended = onDesktopEvent("agent-tool-call-ended", endedSchema, ({ id }) =>
+    answering.get(id)?.abort()
+  )
   try {
     // Offering them sends the calls the page before this one didn't answer.
-    await ready
+    await Promise.all([ready, ended.ready])
     const args = { instructions, tools: describeTools() }
     await callDesktop("offer_agent_tools", args, z.null())
   } catch (error) {
@@ -66,12 +74,15 @@ async function answer({
   tool,
   arguments: input,
 }: z.infer<typeof callSchema>): Promise<void> {
+  const controller = new AbortController()
+  answering.set(id, controller)
   // The chat it's from may still be on its way back.
   await startHistory().catch(() => undefined)
-  const reply = await runTool(chatId, tool, input).then(
+  const reply = await runTool(chatId, tool, input, controller.signal).then(
     (result) => ({ text: JSON.stringify(result, null, 2), isError: false }),
     (error: unknown) => ({ text: errorMessage(error), isError: true })
   )
+  answering.delete(id)
   await callDesktop("answer_agent_tool", { id, ...reply }, z.null()).catch(
     // Its agent is told when it takes too long.
     () => undefined

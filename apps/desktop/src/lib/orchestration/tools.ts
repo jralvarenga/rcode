@@ -32,7 +32,11 @@ import {
   saveSchedule,
   useScheduleStore,
 } from "@/lib/orchestration/schedules"
-import { requestSecret } from "@/lib/orchestration/secrets"
+import {
+  MAX_PATIENCE_MS,
+  patienceOf,
+  requestSecret,
+} from "@/lib/orchestration/secrets"
 import {
   chooseAccess,
   chooseModel,
@@ -618,22 +622,39 @@ export const agentTools: readonly AgentTool[] = [
         .describe(
           "Several values in one card, such as an email and a password. Never ask for two in one field. Leave it out for a single value."
         ),
+      timeoutMs: z
+        .int()
+        .min(1000)
+        .max(MAX_PATIENCE_MS)
+        .optional()
+        .describe(
+          "How long to wait for the answer before going on, 10 minutes when left out. You're woken with a later answer."
+        ),
     }),
-    run: async ({ label, reason, url, placeholder, fields }, caller) => {
-      const { chat, turnId } = caller
+    run: async (
+      { label, reason, url, placeholder, fields, timeoutMs },
+      caller
+    ) => {
+      const { chat, turnId, own, signal } = caller
       if (!turnId) throw new Error("This chat has no reply in progress.")
-      return requestSecret(chat.id, {
-        turnId,
-        label,
-        reason,
-        url,
-        isSingle: !fields,
-        fields: fields?.map(({ secret, optional, ...field }) => ({
-          ...field,
-          isVisible: !secret,
-          isOptional: optional,
-        })) ?? [{ name: "value", label, placeholder }],
-      })
+      const patience = patienceOf(own.model.agent, timeoutMs)
+      return requestSecret(
+        chat.id,
+        {
+          turnId,
+          label,
+          reason,
+          url,
+          isSingle: !fields,
+          fields: fields?.map(({ secret, optional, ...field }) => ({
+            ...field,
+            isVisible: !secret,
+            isOptional: optional,
+          })) ?? [{ name: "value", label, placeholder }],
+        },
+        patience,
+        signal
+      )
     },
   }),
   ...workflowTools,
@@ -643,7 +664,8 @@ export const agentTools: readonly AgentTool[] = [
 export async function runTool(
   chatId: string,
   name: string,
-  input: unknown
+  input: unknown,
+  signal?: AbortSignal
 ): Promise<unknown> {
   const tool = agentTools.find((tool) => tool.name === name)
   if (!tool) throw new Error("rcode has no tool with that name.")
@@ -659,6 +681,7 @@ export async function runTool(
     chat,
     turnId: chat.turns.at(-1)?.id,
     own: { model, effort, access },
+    signal,
   })
 }
 
