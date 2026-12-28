@@ -21,6 +21,12 @@
       "@repo/ui/*": ["../../packages/ui/src/*"]
     }
   },
-  "include": ["src", "scripts", "vite.config.ts", "vite.engine.config.ts"],
+  "include": [
+    "src",
+    "scripts",
+    "mascot",
+    "vite.config.ts",
+    "vite.engine.config.ts"
+  ],
   "exclude": ["node_modules", "dist", "dist-engine", "src-tauri"]
 }

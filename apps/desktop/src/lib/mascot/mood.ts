@@ -5,28 +5,45 @@ import type { CatAnimation } from "@/lib/mascot/frames"
 import type { AgentTool } from "@/models/agents/session"
 import type { ChatTurn, Conversation, ReplyPart } from "@/models/chat"
 
-/**
- * Commands that run tests: a runner by its name, or the `test` command or
- * script of a project's tool. A folder named `tests` isn't one.
- */
-const TESTS =
-  /\b(vitest|jest|pytest|mocha|playwright|cypress|rspec|phpunit|ctest|nextest)\b|\b(bun|npm|pnpm|yarn|npx|turbo|cargo|go|deno|dotnet|swift|mix|make|gradlew?|mvnw?|flutter|rails)\b[^|;&\n]*\s(run\s+)?test(:[\w-]+)?(?=\s|$)/
+/** A test runner by its name, on its own or through what starts it. */
+const RUNNER =
+  /^((npx|bunx|pnpx|uvx|uv run|poetry run|bundle exec|(npm|pnpm|yarn) exec|python3? -m)\s+)?(vitest|jest|pytest|mocha|playwright|cypress|rspec|phpunit|ctest)(?=\s|$)/
+/** The `test` command or script of a project's tool. */
+const TEST_COMMAND =
+  /^(\.\/)?(bun|npm|pnpm|yarn|npx|bunx|turbo|cargo|go|deno|dotnet|swift|mix|make|gradlew?|mvnw?|flutter|rails)\s(.*\s)?(test(:[\w-]+)?|nextest)(?=\s|$)/
 /** `git`, with options before its command, such as `-C <folder>`. */
-const GIT = String.raw`\bgit(\s+-[cC]\s+\S+|\s+--?[\w-]+(=\S+)?)*\s+`
-const COMMIT = new RegExp(`${GIT}(commit|tag|merge|rebase|cherry-pick)\\b`)
-const SYNC = new RegExp(
-  `${GIT}(push|pull|fetch|clone)\\b|\\bgh\\s+pr\\s+(create|merge)\\b`
+const GIT = String.raw`^git(\s+(-[cC]\s+("[^"]*"|'[^']*'|\S+)|(?!-[cC]\s)--?\w[\w-]*(=\S+)?))*\s+`
+const COMMIT = new RegExp(
+  `${GIT}(commit|tag|merge|rebase|cherry-pick)(?=\\s|$)`
 )
+const SYNC = new RegExp(
+  `${GIT}(push|pull|fetch|clone)(?=\\s|$)|^gh\\s+pr\\s+(create|merge)(?=\\s|$)`
+)
+
+/** The commands in a line of shell, without the variables set for each. */
+function commandsIn(line: string): string[] {
+  return line
+    .split(/[|;&\n]+/)
+    .map((command) => command.trim().replace(/^(\w+=\S*\s+)+/, ""))
+}
+
+/** What she does while a command runs. */
+function commandMood(line: string): CatAnimation {
+  const commands = commandsIn(line)
+  const runs = (pattern: RegExp) =>
+    commands.some((command) => pattern.test(command))
+  if (runs(COMMIT)) return "git-commit"
+  if (runs(SYNC)) return "syncing"
+  if (runs(RUNNER) || runs(TEST_COMMAND)) return "testing"
+  return "terminal"
+}
 
 /** What she does while a tool of the agent runs. */
 export function toolMood({ kind, subject, status }: AgentTool): CatAnimation {
   if (status === "failed") return "debugging"
   switch (kind) {
     case "command":
-      if (COMMIT.test(subject)) return "git-commit"
-      if (SYNC.test(subject)) return "syncing"
-      if (TESTS.test(subject)) return "testing"
-      return "terminal"
+      return commandMood(subject)
     case "edit":
       return "coding"
     case "read":
@@ -82,7 +99,12 @@ export function chatMood(
   hasTasks = false
 ): CatAnimation | undefined {
   if (!chat) return undefined
-  if (chat.requests.length) return "awaiting-approval"
+  // A watch's command waits for the person too, until it's allowed.
+  if (
+    chat.requests.length ||
+    chat.watches?.some(({ status }) => status === "approval")
+  )
+    return "awaiting-approval"
   const turn = chat.turns.at(-1)
   if (turn?.status === "running") {
     if (chat.preparing) return "loading"

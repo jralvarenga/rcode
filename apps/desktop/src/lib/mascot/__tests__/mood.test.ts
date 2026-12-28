@@ -9,6 +9,7 @@ import type {
   Conversation,
   ReplyPart,
 } from "@/models/chat"
+import type { Watch } from "@/models/watch"
 
 const model: ChatModel = {
   id: "claude:m",
@@ -167,9 +168,39 @@ test("a command is told by what it runs, not by a word in it", () => {
     "git -C ../app commit -m 'Fix it'": "git-commit",
     "git -c user.name=me --no-pager push origin main": "syncing",
     "git log --oneline": "terminal",
+    "git merge-base HEAD main": "terminal",
+    "git -C 'a b' commit": "git-commit",
+    "CI=1 bunx vitest run": "testing",
+    "cat jest.config.js": "terminal",
+    "bun add -d vitest": "terminal",
   } as const
   for (const [subject, pose] of Object.entries(poses))
     expect(`${subject}: ${toolMood(tool({ subject }))}`).toBe(
       `${subject}: ${pose}`
     )
+})
+
+test("a long command is read at once", () => {
+  const options = Array.from({ length: 60 }, (_, at) => `--opt-${at}`)
+  const subject = `git ${options.join(" ")} status`
+  const started = performance.now()
+  expect(toolMood(tool({ subject }))).toBe("terminal")
+  expect(performance.now() - started).toBeLessThan(100)
+})
+
+test("a watch looks around, and waits for the person while it isn't allowed", () => {
+  const watch = (status: Watch["status"]): Watch => ({
+    id: "w",
+    turnId: "t",
+    source: "",
+    status,
+    createdAt: 0,
+    until: 0,
+    errors: 0,
+    events: [],
+  })
+  expect(chatMood(chat({ watches: [watch("watching")] }))).toBe("look-around")
+  expect(chatMood(chat({ watches: [watch("approval")] }))).toBe(
+    "awaiting-approval"
+  )
 })

@@ -52,11 +52,15 @@ function Perch({ chatId, isWriting, greets }: Props) {
         {purr}
       </span>
       <CatMascot animation={animation} size={SIZE} />
-      {/* Her body, not the empty corners of her box, takes the pointer. */}
+      {/*
+        Her body, not the empty corners of her box, takes the pointer, and
+        the cursor stays in the composer.
+      */}
       <button
         aria-label="Pet the mascot"
         className="pointer-events-auto absolute top-[22%] left-[22%] h-[60%] w-[56%] cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={pet}
+        onPointerDown={(event) => event.preventDefault()}
         onPointerEnter={point}
         tabIndex={-1}
         type="button"
