@@ -76,9 +76,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "appearance",
         title: "Appearance",
-        description: "Theme, density and the mascot.",
+        description: "Light or dark, the colors and the mascot.",
         icon: Palette,
-        keywords: "theme dark light mascot",
+        keywords:
+          "theme dark light system mode color palette custom import export contrast mascot cat",
       },
       {
         id: "keyboard",

@@ -16,6 +16,13 @@ import { chatModelSchema } from "@/models/history"
  */
 export const syncedSettingsSchema = z.object({
   theme: themeSchema,
+  /** The color theme's id, which may be one a newer rcode has. */
+  colorTheme: z.string().min(1).max(80),
+  /**
+   * The themes people made, by id. Read one by one (`listCustomThemes`), so a
+   * theme from a newer rcode stays, and only `#rrggbb` colors are used.
+   */
+  themes: z.record(z.string(), z.unknown()),
   showCat: z.boolean(),
   followUps: z.enum(["steer", "queue"]),
   suggestions: z.boolean(),

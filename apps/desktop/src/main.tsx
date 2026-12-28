@@ -10,6 +10,7 @@ import { Toaster } from "@repo/ui/components/toast"
 
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { startAppUpdates } from "@/lib/app-updates"
+import { applyAppearance } from "@/lib/appearance/apply"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import { startSettingsSync } from "@/lib/settings/sync"
@@ -22,6 +23,8 @@ import { router } from "@/router"
 if (isMacTauri) {
   document.documentElement.dataset.tauri = ""
 }
+// Before the first render, so the window never shows another theme first.
+applyAppearance()
 
 void startChats((id) => {
   const run = readRunNotice(id)

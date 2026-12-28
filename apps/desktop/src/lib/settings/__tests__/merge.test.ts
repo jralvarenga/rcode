@@ -21,6 +21,8 @@ const model: SyncedSettings["favoriteModels"][number] = {
 function settings(changes: Partial<SyncedSettings> = {}): SyncedSettings {
   return {
     theme: "system",
+    colorTheme: "rcode",
+    themes: {},
     showCat: true,
     followUps: "steer",
     suggestions: true,

@@ -10,6 +10,7 @@ import { z } from "zod"
 import "@xterm/xterm/css/xterm.css"
 import "@/lib/terminal/surface.css"
 
+import { COLORS_ATTRIBUTE } from "@/lib/appearance/apply"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
 import { openLink } from "@/lib/external"
@@ -399,8 +400,7 @@ new MutationObserver(() => {
   for (const { terminal } of surfaces.values()) terminal.options.theme = theme
 }).observe(document.documentElement, {
   attributes: true,
-  // A color theme sets its tokens in the style.
-  attributeFilter: ["class", "style"],
+  attributeFilter: ["class", COLORS_ATTRIBUTE],
 })
 
 // A closed terminal has nothing left to draw.
