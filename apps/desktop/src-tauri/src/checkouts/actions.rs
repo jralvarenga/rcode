@@ -385,7 +385,7 @@ impl Staged {
 
 /// The ones `git add` can take. A file whose rename or removal is staged is
 /// neither here nor in the index, and `git add` fails for all of them then.
-fn addable(root: &str, paths: &[String]) -> Result<Vec<String>, String> {
+pub(crate) fn addable(root: &str, paths: &[String]) -> Result<Vec<String>, String> {
     let is_here = |path: &&String| Path::new(root).join(path).symlink_metadata().is_ok();
     let (mut found, gone): (Vec<_>, Vec<_>) = paths.iter().partition(is_here);
     let mut tracked = Vec::new();

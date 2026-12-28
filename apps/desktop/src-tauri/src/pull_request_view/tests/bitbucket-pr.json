@@ -1,0 +1,117 @@
+{
+  "type": "pullrequest",
+  "id": 5697,
+  "title": "[Renovate] Update dependency pre-commit to v2 [NO-CODEOWNERS] (master)",
+  "description": "This PR contains the following updates:\n\n| Package | Change |\n|---|---|\n| pre-commit | `1.2.2` -> `2.0.0` |",
+  "state": "OPEN",
+  "draft": false,
+  "created_on": "2026-12-27T03:29:32.091969+00:00",
+  "updated_on": "2026-12-27T03:59:49.495525+00:00",
+  "close_source_branch": true,
+  "comment_count": 0,
+  "task_count": 0,
+  "author": {
+    "type": "app_user",
+    "uuid": "{043857bd-bfc6-40b2-a003-0babe099f69c}",
+    "display_name": "atlassian-renovate-bot",
+    "nickname": "atlassian-renovate-bot",
+    "account_id": "712020:2dd8a271-7cdd-4b05-998f-e107ba034299",
+    "links": {
+      "avatar": {
+        "href": "https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/712020:2dd8a271-7cdd-4b05-998f-e107ba034299/0e69300e-994f-4c34-962e-8c97897acea0/128"
+      }
+    }
+  },
+  "links": {
+    "html": {
+      "href": "https://bitbucket.org/atlassian/aui/pull-requests/5697"
+    }
+  },
+  "source": {
+    "branch": {
+      "name": "issue/renovate-master-pre-commit-2.n"
+    },
+    "commit": {
+      "hash": "5425c4ac4d5e"
+    },
+    "repository": {
+      "full_name": "atlassian/aui",
+      "name": "aui"
+    }
+  },
+  "destination": {
+    "branch": {
+      "name": "master",
+      "merge_strategies": [
+        "merge_commit",
+        "squash",
+        "fast_forward",
+        "squash_fast_forward",
+        "rebase_fast_forward",
+        "rebase_merge"
+      ],
+      "default_merge_strategy": "squash"
+    },
+    "commit": {
+      "hash": "7bc5d47bb5ac"
+    },
+    "repository": {
+      "full_name": "atlassian/aui",
+      "name": "aui"
+    }
+  },
+  "reviewers": [
+    {
+      "type": "user",
+      "uuid": "{28343fd8-be3b-4f44-9fcb-690c9f30b77b}",
+      "display_name": "confluence-depr-bot",
+      "nickname": "confluence-depr-bot",
+      "account_id": "62ddf5424b574e9f2caf2853",
+      "links": {
+        "avatar": {
+          "href": "https://secure.gravatar.com/avatar/fdb0ecf72c849767474377e418e4ac0c?d=https%3A%2F%2Favatar-management--avatars.us-west-2.prod.public.atl-paas.net%2Finitials%2FC-6.png"
+        }
+      }
+    },
+    {
+      "type": "user",
+      "uuid": "{11111111-2222-3333-4444-555555555555}",
+      "display_name": "Ana",
+      "nickname": "ana"
+    }
+  ],
+  "participants": [
+    {
+      "type": "participant",
+      "user": {
+        "type": "user",
+        "uuid": "{28343fd8-be3b-4f44-9fcb-690c9f30b77b}",
+        "display_name": "confluence-depr-bot",
+        "nickname": "confluence-depr-bot",
+        "account_id": "62ddf5424b574e9f2caf2853",
+        "links": {
+          "avatar": {
+            "href": "https://secure.gravatar.com/avatar/fdb0ecf72c849767474377e418e4ac0c?d=https%3A%2F%2Favatar-management--avatars.us-west-2.prod.public.atl-paas.net%2Finitials%2FC-6.png"
+          }
+        }
+      },
+      "role": "REVIEWER",
+      "approved": true,
+      "state": "approved",
+      "participated_on": "2026-12-27T03:59:00.000000+00:00"
+    },
+    {
+      "type": "participant",
+      "user": {
+        "type": "user",
+        "uuid": "{11111111-2222-3333-4444-555555555555}",
+        "display_name": "Ana",
+        "nickname": "ana"
+      },
+      "role": "REVIEWER",
+      "approved": false,
+      "state": null,
+      "participated_on": null
+    }
+  ]
+}

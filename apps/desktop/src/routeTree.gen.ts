@@ -17,6 +17,7 @@ import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as PullRequestsIndexRouteImport } from './routes/pull-requests.index'
+import { Route as PullRequestsSplatRouteImport } from './routes/pull-requests.$'
 import { Route as TerminalsIndexRouteImport } from './routes/terminals.index'
 import { Route as TerminalsTerminalIdRouteImport } from './routes/terminals.$terminalId'
 import { Route as WorkflowsIndexRouteImport } from './routes/workflows.index'
@@ -64,6 +65,11 @@ const ProjectsProjectIdRoute = ProjectsProjectIdRouteImport.update({
 const PullRequestsIndexRoute = PullRequestsIndexRouteImport.update({
   id: '/pull-requests/',
   path: '/pull-requests/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PullRequestsSplatRoute = PullRequestsSplatRouteImport.update({
+  id: '/pull-requests/$',
+  path: '/pull-requests/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TerminalsIndexRoute = TerminalsIndexRouteImport.update({
@@ -119,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/projects/': typeof ProjectsIndexRoute
@@ -137,6 +144,7 @@ export interface FileRoutesByTo {
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/projects': typeof ProjectsIndexRoute
@@ -157,6 +165,7 @@ export interface FileRoutesById {
   '/docs': typeof DocsRoute
   '/_chat/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/projects/': typeof ProjectsIndexRoute
@@ -177,6 +186,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/new'
     | '/projects/$projectId'
+    | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/workflows/$workflowId'
     | '/projects/'
@@ -195,6 +205,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/new'
     | '/projects/$projectId'
+    | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/workflows/$workflowId'
     | '/projects'
@@ -214,6 +225,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/_chat/new'
     | '/projects/$projectId'
+    | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/workflows/$workflowId'
     | '/projects/'
@@ -233,6 +245,7 @@ export interface RootRouteChildren {
   DevicesRoute: typeof DevicesRoute
   DocsRoute: typeof DocsRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
+  PullRequestsSplatRoute: typeof PullRequestsSplatRoute
   TerminalsTerminalIdRoute: typeof TerminalsTerminalIdRoute
   WorkflowsWorkflowIdRoute: typeof WorkflowsWorkflowIdRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
@@ -301,6 +314,13 @@ declare module '@tanstack/react-router' {
       path: '/pull-requests'
       fullPath: '/pull-requests/'
       preLoaderRoute: typeof PullRequestsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pull-requests/$': {
+      id: '/pull-requests/$'
+      path: '/pull-requests/$'
+      fullPath: '/pull-requests/$'
+      preLoaderRoute: typeof PullRequestsSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terminals/': {
@@ -387,6 +407,7 @@ const rootRouteChildren: RootRouteChildren = {
   DevicesRoute: DevicesRoute,
   DocsRoute: DocsRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
+  PullRequestsSplatRoute: PullRequestsSplatRoute,
   TerminalsTerminalIdRoute: TerminalsTerminalIdRoute,
   WorkflowsWorkflowIdRoute: WorkflowsWorkflowIdRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,

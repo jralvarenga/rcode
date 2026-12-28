@@ -33,6 +33,7 @@ import { hasModifier } from "@/lib/platform"
 import {
   pullRequestLink,
   pullRequestUrl,
+  pullRequestUrlOf,
   readInnerTab,
 } from "@/lib/pull-requests/links"
 import { focusedTerminal } from "@/lib/terminal/focus"
@@ -67,6 +68,8 @@ export function useCurrentTab(): string | undefined {
   if (plan) return planTab(plan.chatId, plan.planId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
   if (pr) return pullRequestUrl(pr)
+  const elsewhere = matchRoute({ to: "/pull-requests/$" })
+  if (elsewhere) return pullRequestUrlOf(elsewhere._splat)
   const agent = matchRoute({ to: "/agents/$chatId/$agentId" })
   if (agent) return subagentTab(agent.chatId, agent.agentId)
   const match = matchRoute({ to: "/chats/$chatId" })

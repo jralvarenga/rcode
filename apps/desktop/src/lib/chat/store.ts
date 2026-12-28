@@ -265,6 +265,20 @@ function noteBranch(
   if (left && !isMainBranch(left, main)) void keepPullRequest(chatId, left)
 }
 
+/**
+ * Shows the branch the person just made where a chat works, so what is read of
+ * it is the new one's. Its agent is told with the next message.
+ */
+export function showNewBranch(chatId: string, branch: string): void {
+  const left = getChat(chatId)?.branch
+  const connection = connections.get(chatId)
+  if (connection) connection.branch ??= left
+  update(chatId, (chat) => ({ ...chat, branch }))
+  if (left && left !== branch && !isMainBranch(left, null)) {
+    void keepPullRequest(chatId, left)
+  }
+}
+
 /** Links the pull request of a branch, so a chat can have one of each. */
 async function keepPullRequest(chatId: string, branch: string): Promise<void> {
   const folder = getChat(chatId)?.folder

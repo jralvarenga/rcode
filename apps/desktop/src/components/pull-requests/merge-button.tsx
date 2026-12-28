@@ -27,6 +27,7 @@ import {
 import { useState } from "react"
 
 import { WorkingRing } from "@/components/working-ring"
+import { formatNumber } from "@/lib/pull-requests/hosts"
 import {
   canBypass,
   type MergeReadiness,
@@ -52,7 +53,7 @@ const looks = {
   },
 } satisfies Record<MergeReadiness, unknown>
 
-/** Says what the merge still needs, and merges it on GitHub. */
+/** Says what the merge still needs, and merges it on its host. */
 export function MergeButton({ pr }: { pr: PullRequestDetail }) {
   const { methods, defaultMethod, canMerge } = pr.merging
   const [chosen, setChosen] = useState<MergeMethod>()
@@ -65,7 +66,7 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
         commit: pr.headSha,
         bypass: bypasses,
       }),
-    meta: { errorTitle: `Couldn’t merge #${pr.number}` },
+    meta: { errorTitle: `Couldn’t merge ${formatNumber(pr.host, pr.number)}` },
   })
   const isOpen = pr.state === "open" || pr.state === "draft"
   const method =

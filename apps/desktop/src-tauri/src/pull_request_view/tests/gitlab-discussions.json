@@ -1,0 +1,169 @@
+[
+  {
+    "id": "d1",
+    "individual_note": true,
+    "notes": [
+      {
+        "id": 1,
+        "type": null,
+        "body": "Thanks! Looks good overall.",
+        "author": {
+          "id": 24917650,
+          "username": "hbakergitlab",
+          "name": "Hannah Baker",
+          "avatar_url": null
+        },
+        "created_at": "2026-12-20T10:00:00.000Z",
+        "system": false,
+        "resolvable": false
+      }
+    ]
+  },
+  {
+    "id": "d2",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 2,
+        "type": "DiffNote",
+        "body": "Should this read the pnpm variable?",
+        "author": {
+          "id": 24917650,
+          "username": "hbakergitlab",
+          "name": "Hannah Baker",
+          "avatar_url": null
+        },
+        "created_at": "2026-12-20T11:00:00.000Z",
+        "system": false,
+        "resolvable": true,
+        "resolved": true,
+        "position": {
+          "base_sha": "cedb3a01",
+          "start_sha": "891223a4",
+          "head_sha": "a7e272d6f71cfb12807c6419bbd8198a79b19431",
+          "position_type": "text",
+          "old_path": "internal/a.go",
+          "new_path": "internal/a.go",
+          "old_line": null,
+          "new_line": 12
+        }
+      },
+      {
+        "id": 3,
+        "type": "DiffNote",
+        "body": "Fixed.",
+        "author": {
+          "id": 12347103,
+          "username": "arpitgogia",
+          "name": "Arpit Gogia",
+          "avatar_url": "https://gitlab.com/a.png"
+        },
+        "created_at": "2026-12-20T12:00:00.000Z",
+        "system": false,
+        "resolvable": true,
+        "resolved": true,
+        "position": {
+          "base_sha": "cedb3a01",
+          "start_sha": "891223a4",
+          "head_sha": "a7e272d6f71cfb12807c6419bbd8198a79b19431",
+          "position_type": "text",
+          "old_path": "internal/a.go",
+          "new_path": "internal/a.go",
+          "old_line": null,
+          "new_line": 12
+        }
+      }
+    ]
+  },
+  {
+    "id": "d3",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 4,
+        "type": "DiffNote",
+        "body": "Old line",
+        "author": {
+          "id": 24917650,
+          "username": "hbakergitlab",
+          "name": "Hannah Baker",
+          "avatar_url": null
+        },
+        "created_at": "2026-12-19T09:00:00.000Z",
+        "system": false,
+        "resolvable": true,
+        "resolved": false,
+        "position": {
+          "base_sha": "cedb3a01",
+          "start_sha": "891223a4",
+          "head_sha": "900a9270f2f05e32ff5c3428fe3394cd16bee950",
+          "position_type": "text",
+          "old_path": "internal/a.go",
+          "new_path": "internal/a.go",
+          "old_line": 7,
+          "new_line": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "d4",
+    "individual_note": false,
+    "notes": [
+      {
+        "id": 5,
+        "type": "DiscussionNote",
+        "body": "A reply",
+        "author": {
+          "id": 12347103,
+          "username": "arpitgogia",
+          "name": "Arpit Gogia",
+          "avatar_url": "https://gitlab.com/a.png"
+        },
+        "created_at": "2026-12-21T09:00:00.000Z",
+        "system": false,
+        "resolvable": false
+      }
+    ]
+  },
+  {
+    "id": "d5",
+    "individual_note": true,
+    "notes": [
+      {
+        "id": 6,
+        "type": null,
+        "body": "approved this merge request",
+        "author": {
+          "id": 24917650,
+          "username": "hbakergitlab",
+          "name": "Hannah Baker",
+          "avatar_url": null
+        },
+        "created_at": "2026-12-22T13:21:02.578Z",
+        "system": true,
+        "resolvable": false
+      }
+    ]
+  },
+  {
+    "id": "d6",
+    "individual_note": true,
+    "notes": [
+      {
+        "id": 7,
+        "type": null,
+        "body": "added 1 commit",
+        "author": {
+          "id": 12347103,
+          "username": "arpitgogia",
+          "name": "Arpit Gogia",
+          "avatar_url": "https://gitlab.com/a.png"
+        },
+        "created_at": "2026-12-22T14:00:00.000Z",
+        "system": true,
+        "resolvable": false
+      }
+    ]
+  }
+]
