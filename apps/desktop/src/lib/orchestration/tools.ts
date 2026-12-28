@@ -46,6 +46,7 @@ import {
   id,
   project,
   projectOf,
+  refuseUnasked,
   target,
   text,
   title,
@@ -54,7 +55,6 @@ import {
 import { workflowTools } from "@/lib/orchestration/workflow-tools"
 import { publishPage } from "@/lib/pages/publish"
 import { useProjectStore } from "@/lib/projects/store"
-import { isInWorkflow } from "@/lib/workflows/store"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { Conversation, Workspace } from "@/models/chat"
 import { type ScheduledTask, scheduleSchema } from "@/models/orchestration"
@@ -245,16 +245,9 @@ export const agentTools: readonly AgentTool[] = [
         .min(1)
         .max(MAX_NEW_CHATS),
     }),
-    run: async ({ chats }, { chat, own }) => {
-      // Or chats could go on starting chats, with nobody asking.
-      const asked = chat.turns.findLast(
-        ({ prompt }) => prompt && !prompt.watch
-      )?.prompt
-      if (asked?.sentBy?.kind === "chat" || isInWorkflow(chat.id)) {
-        throw new Error(
-          "Another agent or a workflow gave you this work. Only the person can ask for new chats."
-        )
-      }
+    run: async ({ chats }, caller) => {
+      refuseUnasked(caller)
+      const { chat, own } = caller
       // All of them are checked before any starts.
       const planned = await Promise.all(
         chats.map(async (wanted) => ({
@@ -445,7 +438,9 @@ export const agentTools: readonly AgentTool[] = [
       access: access.optional(),
       enabled: z.boolean().optional().describe("False pauses it."),
     }),
-    run: async (input, { chat, own }) => {
+    run: async (input, caller) => {
+      refuseUnasked(caller)
+      const { chat, own } = caller
       const before = input.scheduleId
         ? findSchedule(input.scheduleId)
         : undefined
@@ -521,9 +516,10 @@ export const agentTools: readonly AgentTool[] = [
     description:
       "Runs a scheduled task now, besides its schedule. Only when the person asks.",
     schema: z.object({ scheduleId: id }),
-    run: async ({ scheduleId }, { own }) => {
+    run: async ({ scheduleId }, caller) => {
+      refuseUnasked(caller)
       const task = findSchedule(scheduleId)
-      chooseAccess(task.access, own.access)
+      chooseAccess(task.access, caller.own.access)
       return { chatId: await runSchedule(scheduleId) }
     },
   }),

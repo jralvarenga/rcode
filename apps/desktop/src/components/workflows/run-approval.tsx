@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query"
 import { useId, useState } from "react"
 
 import { Markdown } from "@/components/chat/reply/markdown"
+import { useStepScript } from "@/hooks/workflows/use-step-script"
 import { fillIn } from "@/lib/workflows/definition"
 import { answerRun } from "@/lib/workflows/runner"
 import type { ApprovalStep, WorkflowRun } from "@/models/workflow"
@@ -17,6 +18,9 @@ interface Props {
 export function RunApproval({ run, step }: Props) {
   const id = useId()
   const [note, setNote] = useState("")
+  // A script never asks, so this is where the person sees what will run.
+  const next = run.steps[run.steps.indexOf(step) + 1]
+  const script = useStepScript(next)
   const answer = useMutation({
     mutationFn: (isApproved: boolean) =>
       answerRun(run.id, step.id, { isApproved, note }),
@@ -29,6 +33,22 @@ export function RunApproval({ run, step }: Props) {
       {message && (
         <div className="max-h-96 scroll-fade overflow-y-auto">
           <Markdown isStreaming={false} text={message} />
+        </div>
+      )}
+      {next?.kind === "script" && (
+        <div className="flex flex-col gap-1.5 text-sm">
+          <p className="text-muted-foreground">
+            {script
+              ? `Approving runs the script “${script.name}”:`
+              : "The script it would run is no longer in the project."}
+          </p>
+          {script && (
+            <div className="rounded-lg bg-muted/50">
+              <pre className="max-h-40 scroll-fade overflow-y-auto px-3 py-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
+                {script.command}
+              </pre>
+            </div>
+          )}
         </div>
       )}
       <div className="flex flex-col gap-2">

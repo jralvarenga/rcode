@@ -8,7 +8,7 @@ import {
   MAX_ANSWER,
   taskStatus,
 } from "@/lib/chat/delegates"
-import { openChat } from "@/lib/chat/history"
+import { openChat, startHistory } from "@/lib/chat/history"
 import { changeLimit } from "@/lib/chat/organize"
 import {
   resumeLimited,
@@ -17,6 +17,7 @@ import {
   startChat,
   useChatStore,
 } from "@/lib/chat/store"
+import { isSubagentCall, runningSubagents } from "@/lib/chat/subagents"
 import { stopWatches } from "@/lib/chat/watches/runner"
 import { errorMessage, showError } from "@/lib/errors"
 import { stopWork } from "@/lib/orchestration/runner"
@@ -54,7 +55,7 @@ import {
   fetchOpenPullRequests,
   restoreWorktree,
 } from "@/lib/worktrees/commands"
-import type { Conversation, Prompt } from "@/models/chat"
+import type { ChatTurn, Conversation, Prompt } from "@/models/chat"
 import type {
   AgentStep,
   ScriptStep,
@@ -69,11 +70,13 @@ const LOOK_EVERY_MS = 15_000
 const PULL_REQUESTS_EVERY_MS = 60_000
 /** Runs of one workflow that aren't over, the queued ones included. */
 const MAX_UNFINISHED = 20
+/** How long an agent gets to go on by itself once its subagents are done. */
+const SUBAGENT_GRACE_MS = 15_000
 
 const CUT_OFF =
   "rcode closed while this ran, so it may have done part of its work. Look at what it did before you resume."
 const GO_ON =
-  "Go on with your step from where you left off. Look at what is already done first, and don't repeat it."
+  "Go on with your step of the workflow from where you left off. Look at what is already done first, and don't repeat it. If all of it is done, only answer with its result."
 
 let isStarted = false
 /** While rcode quits, runs stay as they are for the next launch. */
@@ -91,6 +94,8 @@ const results = new Map<string, (run: WorkflowRun) => WorkflowRun>()
 const told = new Set<string>()
 /** Triggers being handled, so a slow one isn't taken for none. */
 const triggering = new Set<string>()
+/** Runs being added, by workflow and key, so asking twice at once finds one. */
+const adding = new Map<string, Promise<WorkflowRun>>()
 let pullRequestsReadAt = 0
 
 /** Reads what was saved and goes on with every run from its last step. */
@@ -98,9 +103,12 @@ export async function startWorkflows(): Promise<void> {
   if (isStarted || !isTauri()) return
   isStarted = true
   try {
+    // Runs go on in chats and projects that were saved.
+    await startHistory()
     await loadWorkflows()
   } catch (error) {
     isStarted = false
+    useWorkflowStore.setState({ isFailed: true })
     throw error
   }
   useChatStore.subscribe((state, before) => {
@@ -169,9 +177,21 @@ interface Launch {
 }
 
 /** Starts a workflow, or finds the run that the same key started before. */
-export async function runWorkflow(
+export function runWorkflow(
   id: string,
-  { origin, key = crypto.randomUUID(), title, input }: Launch
+  { key = crypto.randomUUID(), ...launch }: Launch
+): Promise<WorkflowRun> {
+  const name = `${id}:${key}`
+  const known = adding.get(name)
+  if (known) return known
+  const added = start(id, { ...launch, key }).finally(() => adding.delete(name))
+  adding.set(name, added)
+  return added
+}
+
+async function start(
+  id: string,
+  { origin, key, title, input }: Launch & { key: string }
 ): Promise<WorkflowRun> {
   const workflow = getWorkflow(id)
   if (!workflow) throw new Error("This workflow was deleted.")
@@ -204,7 +224,12 @@ function startNext(workflowId: string): Promise<void> {
   const title = `Couldn’t start “${getWorkflow(workflowId)?.title}”`
   return attempt(`next:${workflowId}`, title, async () => {
     for (;;) {
-      const next = pickNext(useWorkflowStore.getState().runs, workflowId)
+      const next = pickNext(
+        useWorkflowStore.getState().runs,
+        workflowId,
+        // A cancelled run's script still works in the folder.
+        ({ id }) => scripts.has(id)
+      )
       if (!next || isHeld) return
       await changeRun(next.id, startRun)
       void drive(next.id)
@@ -285,7 +310,12 @@ async function readPullRequests(): Promise<void> {
       async () => {
         const open = await fetchOpenPullRequests(folder)
         for (const { workflow, trigger, index } of group) {
-          await startForPullRequests(workflow, trigger, index, open)
+          // One with no room for more runs must not hold back the others.
+          await attempt(
+            `pull-requests:${workflow.id}:${index}`,
+            `Couldn’t run “${workflow.title}” for a new pull request`,
+            () => startForPullRequests(workflow, trigger, index, open)
+          )
         }
       }
     )
@@ -298,30 +328,30 @@ async function startForPullRequests(
   index: number,
   open: Awaited<ReturnType<typeof fetchOpenPullRequests>>
 ): Promise<void> {
-  const latest = Math.max(trigger.after ?? 0, ...open.map((one) => one.number))
-  const { after } = trigger
-  if (after !== undefined) {
-    // Anyone can open one from a fork, and its text would reach an agent.
-    let last = trigger
-    const added = open
-      .filter((one) => one.number > after && !one.isCrossRepository)
-      .toSorted((a, b) => a.number - b.number)
-    for (const { number, title, url } of added) {
-      if (isHeld || !getWorkflow(id)?.isEnabled) return
-      await runWorkflow(id, {
-        origin: "pullRequest",
-        key: `pull-request:${url}`,
-        title: `#${number} ${title}`,
-        input: url,
-      })
-      const next = { ...last, after: number }
-      await changeTrigger(id, index, last, next)
-      last = next
-    }
-    trigger = last
+  let last = trigger
+  const { since } = trigger
+  if (since === undefined) {
+    await changeTrigger(id, index, trigger, armTrigger(trigger))
+    return
   }
-  if (latest !== trigger.after) {
-    await changeTrigger(id, index, trigger, { ...trigger, after: latest })
+  // Told apart by when they were opened, so an old one that is opened again
+  // isn't new. Anyone can open one from a fork, and its text would reach an
+  // agent.
+  const added = open
+    .map((one) => ({ ...one, openedAt: Date.parse(one.createdAt) }))
+    .filter((one) => one.openedAt > since && !one.isCrossRepository)
+    .toSorted((a, b) => a.openedAt - b.openedAt || a.number - b.number)
+  for (const { number, title, url, openedAt } of added) {
+    if (isHeld || !getWorkflow(id)?.isEnabled) return
+    await runWorkflow(id, {
+      origin: "pullRequest",
+      key: `pull-request:${url}`,
+      title: `#${number} ${title}`,
+      input: url,
+    })
+    const next = { ...last, since: openedAt }
+    await changeTrigger(id, index, last, next)
+    last = next
   }
 }
 
@@ -497,23 +527,48 @@ function launch(run: WorkflowRun, step: AgentStep, chatId: string): void {
 /** Has an agent go on in its own chat, where it knows what it did already. */
 function goOn(run: WorkflowRun, step: AgentStep, chatId: string): void {
   const chat = getChat(chatId)
+  // One that is at work is told once it ends.
   if (!chat || !isOver(taskStatus(chat))) return
-  // The person may have finished it there with the agent.
-  if (readOutcome(chat)?.output !== undefined) return
   const last = chat.turns.at(-1)
-  if (chat.limit && last?.status === "failed") resumeLimited(chatId)
-  else if (last?.prompt && !last.parts.length) retry(chatId)
-  else sendPrompt(chatId, chat.folder, toPrompt(run, step, GO_ON), "queue")
+  if (last?.status !== "completed" && isAskedBy(chat, run)) {
+    if (chat.limit && last?.status === "failed") {
+      resumeLimited(chatId)
+      return
+    }
+    if (last?.prompt && !last.parts.length) {
+      retry(chatId)
+      return
+    }
+  }
+  const text = `${GO_ON}\n\n${stepNote(run, step)}`
+  sendPrompt(chatId, chat.folder, toPrompt(run, step, text), "queue")
+}
+
+/**
+ * Whether the last message of a chat came from this run. What rcode or its CLI
+ * told the agent meanwhile is part of the same work.
+ */
+function isAskedBy({ turns }: Conversation, { id }: WorkflowRun): boolean {
+  const asked = turns.findLast(({ prompt }) => prompt && !prompt.watch)?.prompt
+  return asked?.sentBy?.kind === "workflow" && asked.sentBy.id === id
 }
 
 type Outcome =
-  | { output: string; error?: undefined }
-  | { output?: undefined; error: string; canRetry: boolean }
+  | { kind: "done"; output: string }
+  | { kind: "failed"; error: string; canRetry: boolean }
+  /** What it wrote last isn't the step's result, so it has to go on. */
+  | { kind: "unfinished" }
+
+/** A line that says the step can't go on, however it's marked up. */
+const BLOCKED = /(?:^|\n)[\s>#*_`~.\d-]*BLOCKED[*_`]*:([\s\S]*)$/
 
 /** How the work in a chat ended, or nothing while it goes on. */
-function readOutcome(chat: Conversation): Outcome | undefined {
+function readOutcome(
+  run: WorkflowRun,
+  chat: Conversation
+): Outcome | undefined {
   const status = taskStatus(chat)
-  if (!isOver(status)) return undefined
+  if (!isOver(status) || runningSubagents(chat).length) return undefined
   // Agents it handed work to wake it when they end.
   const isHelped = delegatesOf(useChatStore.getState(), chat.id).some(
     (task) =>
@@ -523,24 +578,50 @@ function readOutcome(chat: Conversation): Outcome | undefined {
   if (isHelped) return undefined
   const last = chat.turns.at(-1)
   if (status === "completed") {
+    // The answer to something the person asked in between.
+    if (!isAskedBy(chat, run)) return { kind: "unfinished" }
+    const subagentsEndedAt = lastSubagentEnd(last)
+    if (subagentsEndedAt > (last?.endedAt ?? Number.POSITIVE_INFINITY)) {
+      // Its answer came before theirs. Some CLIs go on by themselves then.
+      return Date.now() - subagentsEndedAt < SUBAGENT_GRACE_MS
+        ? undefined
+        : { kind: "unfinished" }
+    }
     const answer = finalAnswer(last)
-    const blocked = /(?:^|\n)[ *_]*BLOCKED:[ *_]*([^\n]*)\s*$/.exec(answer)
-    return blocked
-      ? {
-          error: blocked[1]?.replace(/[ *_]+$/, "") || "The agent is blocked.",
-          canRetry: false,
-        }
-      : { output: clip(answer) }
+    const reason = BLOCKED.exec(answer)?.[1]
+    if (reason === undefined) return { kind: "done", output: clip(answer) }
+    return {
+      kind: "failed",
+      error:
+        reason.replace(/^[\s*_`]+|[\s*_`]+$/g, "") || "The agent is blocked.",
+      canRetry: false,
+    }
   }
   if (chat.limit && !chat.limit.isOver) {
     // It goes on by itself then, unless the person said not to.
     return chat.limit.resumes === false
-      ? { error: "The plan limit was reached.", canRetry: false }
+      ? {
+          kind: "failed",
+          error: "The plan limit was reached.",
+          canRetry: false,
+        }
       : undefined
   }
   return status === "failed"
-    ? { error: last?.error ?? "The agent failed.", canRetry: true }
-    : { error: "Its agent was stopped.", canRetry: false }
+    ? {
+        kind: "failed",
+        error: last?.error ?? "The agent failed.",
+        canRetry: true,
+      }
+    : { kind: "failed", error: "Its agent was stopped.", canRetry: false }
+}
+
+/** When the last subagent of a reply ended, or 0 when it had none. */
+function lastSubagentEnd(turn: ChatTurn | undefined): number {
+  const ends = (turn?.parts ?? []).flatMap((part) =>
+    part.type === "tool" && isSubagentCall(part) ? (part.endedAt ?? 0) : []
+  )
+  return Math.max(0, ...ends)
 }
 
 /** Looks at the chat of the step a run is at, and notes how it ended. */
@@ -559,38 +640,42 @@ async function follow(
     // It was saved that it starts, but it never did.
     if (!chat) launch(run, step, chatId)
     else if (
-      readOutcome(chat)?.error !== undefined &&
       // One that ended by saying it's blocked said so to the person.
-      chat.turns.at(-1)?.status !== "completed"
+      chat.turns.at(-1)?.status !== "completed" &&
+      readOutcome(run, chat)?.kind === "failed"
     ) {
       goOn(run, step, chatId)
     }
     return true
   }
   const chat = getChat(chatId)
-  const outcome = chat
-    ? readOutcome(chat)
-    : { error: "Its chat was deleted.", canRetry: false }
+  const outcome: Outcome | undefined = chat
+    ? readOutcome(run, chat)
+    : { kind: "failed", error: "Its chat was deleted.", canRetry: false }
+  const place = { worktree: chat?.worktree, branch: chat?.branch }
+  if (outcome?.kind === "unfinished") {
+    goOn(run, step, chatId)
+    return false
+  }
   if (!outcome) {
     const limit = chat?.limit
     if (limit && !limit.isOver && limit.resumes === undefined) {
       changeLimit(chatId, { resumes: true })
     }
+    if (place.worktree && !run.worktree) {
+      // Known from here on, so nothing deletes it if the run pauses.
+      await changeRun(id, (run) => ({ ...run, ...place }))
+    }
     return false
   }
   const now = Date.now()
-  await changeRun(id, (run) =>
-    outcome.error === undefined
-      ? completeStep(run, step.id, outcome.output, now, {
-          worktree: chat?.worktree,
-          branch: chat?.branch,
-        })
-      : failStep(run, step.id, {
-          error: outcome.error,
-          canRetry: outcome.canRetry,
-          now,
-        })
-  )
+  await changeRun(id, (run) => {
+    // Paused or cancelled meanwhile, along with its agent.
+    if (run.status !== "running") return run
+    return outcome.kind === "done"
+      ? completeStep(run, step.id, outcome.output, now, place)
+      : failStep(run, step.id, { ...outcome, now })
+  })
   return true
 }
 
@@ -663,10 +748,6 @@ export async function answerRun(
 
 /** Goes on with a paused run, trying its failed step again. */
 export async function resumeWorkflowRun(id: string): Promise<void> {
-  const run = getRun(id)
-  const chatId = run && currentStep(run)?.state.chatId
-  // An agent that was stopped along with its run goes on, like after a restart.
-  if (run?.status === "paused" && chatId) followed.delete(chatId)
   await changeRun(id, resumeRun)
   await drive(id)
 }
@@ -677,9 +758,9 @@ export async function cancelWorkflowRun(id: string): Promise<void> {
   const after = await changeRun(id, (run) => cancelRun(run, Date.now()))
   if (!before || !after || isEnded(before)) return
   const chatId = currentStep(after)?.state.chatId
-  const chat = chatId ? getChat(chatId) : undefined
-  if (chatId && chat && !isOver(taskStatus(chat))) {
-    // Or what waits would start it again.
+  if (chatId && getChat(chatId)) {
+    // Or what waits would start it again. Its reply can be over while the
+    // tasks it handed out aren't.
     useChatStore.setState(({ chats }) => {
       const chat = chats[chatId]
       return chat
@@ -688,8 +769,8 @@ export async function cancelWorkflowRun(id: string): Promise<void> {
     })
     stopWatches(chatId)
     stopWork(chatId)
+    changeLimit(chatId, { resumes: false })
   }
-  if (chatId) changeLimit(chatId, { resumes: false })
   await release(after)
 }
 
@@ -719,7 +800,7 @@ export async function enableWorkflow(
 export function armTrigger(trigger: WorkflowTrigger): WorkflowTrigger {
   return trigger.type === "schedule"
     ? { ...trigger, nextRunAt: nextRun(trigger.schedule, Date.now()) }
-    : { type: "pullRequest" }
+    : { type: "pullRequest", since: Date.now() }
 }
 
 /** Deletes a workflow for good, after calling off its runs. */

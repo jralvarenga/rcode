@@ -50,16 +50,21 @@ function readRows<T>(rows: readonly string[], schema: z.ZodType<T>): T[] {
   })
 }
 
+/** What was made or changed while the saved ones loaded is newer. */
+function join<T extends { id: string }>(saved: T[], made: T[]): T[] {
+  const ids = new Set(made.map(({ id }) => id))
+  return [...saved.filter(({ id }) => !ids.has(id)), ...made]
+}
+
 export async function loadWorkflows(): Promise<void> {
   try {
     const saved = await callDesktop("load_workflows", {}, savedSchema)
     useWorkflowStore.setState((state) => ({
-      // What was made while this loaded comes after.
-      workflows: [
-        ...readRows(saved.workflows, workflowSchema),
-        ...state.workflows,
-      ],
-      runs: [...readRows(saved.runs, workflowRunSchema), ...state.runs],
+      workflows: join(
+        readRows(saved.workflows, workflowSchema),
+        state.workflows
+      ),
+      runs: join(readRows(saved.runs, workflowRunSchema), state.runs),
       isLoaded: true,
       isFailed: false,
     }))

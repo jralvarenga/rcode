@@ -42,16 +42,15 @@ void startAgentTools()
 startHistory()
   // What is due may go on in a chat that was saved.
   .then(() =>
-    Promise.all([
-      startSchedules().catch((error: unknown) =>
-        showError(error, "Couldn’t read your scheduled tasks")
-      ),
-      startWorkflows().catch((error: unknown) =>
-        showError(error, "Couldn’t read your workflows")
-      ),
-    ])
+    startSchedules().catch((error: unknown) =>
+      showError(error, "Couldn’t read your scheduled tasks")
+    )
   )
   .catch(() => undefined)
+// It waits for the chats too, and its page says so when they can't be read.
+startWorkflows().catch((error: unknown) =>
+  showError(error, "Couldn’t read your workflows")
+)
 // It lists the chats once they come back.
 void startRemote()
 // The Terminals page says so when they can't be read.

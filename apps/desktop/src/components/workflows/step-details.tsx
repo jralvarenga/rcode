@@ -1,5 +1,5 @@
 import { StepKindIcon } from "@/components/workflows/step-kind-icon"
-import { useProjectStore } from "@/lib/projects/store"
+import { useStepScript } from "@/hooks/workflows/use-step-script"
 import { describeWait } from "@/lib/workflows/describe"
 import type { WorkflowStep } from "@/models/workflow"
 
@@ -15,13 +15,7 @@ const accessNames = {
 
 /** What a step does, in full, so nothing an agent saved is out of sight. */
 export function StepDetails({ step }: Props) {
-  const script = useProjectStore(({ projects }) =>
-    step.kind === "script"
-      ? projects
-          .find(({ id }) => id === step.projectId)
-          ?.scripts?.find(({ id }) => id === step.scriptId)
-      : undefined
-  )
+  const script = useStepScript(step)
   const retries =
     "retries" in step && step.retries > 0
       ? ` · tries again ${step.retries === 1 ? "once" : `up to ${step.retries} times`}`

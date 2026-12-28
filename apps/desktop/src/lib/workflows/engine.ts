@@ -90,14 +90,18 @@ function changeStep(
 /** Lets the runs that wait begin, the oldest first, while there is room. */
 export function pickNext(
   runs: readonly WorkflowRun[],
-  workflowId: string
+  workflowId: string,
+  /** Whether something of a run that is over still works. */
+  isAtWork: (run: WorkflowRun) => boolean = () => false
 ): WorkflowRun | undefined {
   const own = runs.filter((run) => run.workflowId === workflowId)
   const [next] = own
     .filter(({ status }) => status === "queued")
     .toSorted((a, b) => a.startedAt - b.startedAt)
   if (!next) return undefined
-  const active = own.filter((run) => run.status !== "queued" && !isEnded(run))
+  const active = own.filter(
+    (run) => run.status !== "queued" && (!isEnded(run) || isAtWork(run))
+  )
   return active.length < MAX_ACTIVE[next.workspace] ? next : undefined
 }
 
@@ -181,22 +185,35 @@ export function failStep(
   return wakeAt === undefined ? { ...next, status: "paused" } : next
 }
 
-/** Has a failed step begin again. */
-export function retryStep(run: WorkflowRun, stepId: string): WorkflowRun {
-  return changeStep(run, stepId, ["failed"], (state) => ({
+function restart(state: StepState): StepState {
+  return {
     ...state,
     status: "pending",
     error: undefined,
     output: undefined,
     wakeAt: undefined,
-  }))
+  }
 }
 
-/** Goes on where a run paused, with its failed step first. */
+/** Has a failed step begin again. */
+export function retryStep(run: WorkflowRun, stepId: string): WorkflowRun {
+  return changeStep(run, stepId, ["failed"], restart)
+}
+
+/**
+ * Goes on where a run paused, with its failed step first. An agent that was
+ * stopped along with it is told to go on. A script may still be running.
+ */
 export function resumeRun(run: WorkflowRun): WorkflowRun {
   if (run.status !== "paused") return run
   const at = currentStep(run)
-  const next = at ? retryStep(run, at.step.id) : run
+  if (!at) return { ...run, status: "running" }
+  const next = changeStep(
+    run,
+    at.step.id,
+    at.step.kind === "agent" ? ["failed", "running"] : ["failed"],
+    restart
+  )
   return { ...next, status: "running" }
 }
 

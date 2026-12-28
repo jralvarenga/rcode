@@ -16,8 +16,8 @@ const triggerSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("pullRequest"),
-    /** The latest one seen. Missing until the open ones are read once. */
-    after: z.number().optional(),
+    /** Ones opened after this are new. Missing while it's paused. */
+    since: z.number().optional(),
   }),
 ])
 

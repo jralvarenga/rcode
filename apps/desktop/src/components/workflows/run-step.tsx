@@ -63,7 +63,15 @@ export function RunStep({ run, step, state }: Props) {
             {step.title}
           </p>
           <p className="shrink-0 text-xs text-muted-foreground">
-            {describeStep(run, state)}
+            {describeStep(run, state) || (
+              <span className="sr-only">
+                {status === "completed"
+                  ? "Done"
+                  : status === "running" && !isOver
+                    ? "Working"
+                    : "Not done"}
+              </span>
+            )}
           </p>
           <span className="flex-1" />
           {error && status === "failed" && (

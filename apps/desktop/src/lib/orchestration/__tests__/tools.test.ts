@@ -42,6 +42,7 @@ const stubs = {
       if (command === "workspace_branches") {
         return { current: "feat/a", main: "main", names: [] }
       }
+      return null
     },
   },
 }
@@ -49,7 +50,13 @@ const originals = Object.keys(stubs).map(
   (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const
 )
 Object.assign(globalThis, stubs)
-afterAll(() => {
+afterAll(async () => {
+  useWorkflowStore.setState({ workflows: [], runs: [] })
+  useProjectStore.setState({ projects: [] })
+  useChatStore.setState({ chats: {}, saved: {} })
+  await settle()
+  // What waits to be saved needs the stand-ins.
+  await flushHistory()
   for (const [name, original] of originals) {
     if (original) Object.defineProperty(globalThis, name, original)
     else Reflect.deleteProperty(globalThis, name)
@@ -60,6 +67,7 @@ const { queryClient } = await import("@/lib/query-client")
 const { agentModelsKey } = await import("@/hooks/agents/use-agent-models")
 const { agentStatusOptions } = await import("@/hooks/agents/use-agent-status")
 const { stopEverything } = await import("@/lib/background/runner")
+const { flushHistory } = await import("@/lib/chat/history")
 const { appendHtml } = await import("@/lib/chat/events")
 const { turnSchema } = await import("@/models/history")
 const { sendPrompt, startChat, useChatStore } = await import("@/lib/chat/store")
@@ -665,7 +673,40 @@ test("the agent of a workflow's step can't start or change workflows", async () 
     ["delete_workflow", { workflowId: workflow?.id }],
     ["save_workflow", { title: "More", steps: [approvalStep] }],
     ["create_chats", { chats: [{ prompt: "Go" }] }],
+    [
+      "schedule_task",
+      {
+        title: "Again",
+        prompt: "Run it",
+        schedule: { type: "interval", everySeconds: 3600 },
+      },
+    ],
   ] as const) {
     await expect(call(chatId, tool, input)).rejects.toThrow("Only the person")
   }
+  // Nor once its run is over, in a turn its CLI starts by itself.
+  await report(chatId, say("Done"), end())
+  useWorkflowStore.setState({ runs: [] })
+  await report(chatId, { type: "turnStarted" })
+  await expect(
+    call(chatId, "run_workflow", { workflowId: workflow?.id })
+  ).rejects.toThrow("Only the person")
+})
+
+test("turning a workflow off changes nothing else without the access for it", async () => {
+  const full = startParent("full")
+  await call(full, "save_workflow", {
+    title: "Deploy",
+    steps: [{ ...reviewStep, access: "full" }],
+  })
+  const [workflow] = useWorkflowStore.getState().workflows
+  const change = (input: object) =>
+    call(parent, "save_workflow", { workflowId: workflow?.id, ...input })
+  await expect(
+    change({ enabled: false, title: "Tidy", triggers: [] })
+  ).rejects.toThrow()
+  await change({ enabled: false })
+  expect(useWorkflowStore.getState().workflows).toEqual([
+    { ...workflow, isEnabled: false },
+  ] as never)
 })

@@ -538,6 +538,8 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
     id: crypto.randomUUID(),
     text: RESUME_TEXT,
     attachments: [],
+    // Still the same step, so its workflow reads the answer.
+    sentBy: last?.sentBy?.kind === "workflow" ? last.sentBy : undefined,
   })
 }
 

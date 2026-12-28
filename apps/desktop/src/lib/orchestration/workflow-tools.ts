@@ -11,6 +11,7 @@ import {
   id,
   project,
   projectOf,
+  refuseUnasked,
   target,
   text,
   title,
@@ -34,7 +35,6 @@ import {
   changeWorkflow,
   getRun,
   getWorkflow,
-  isInWorkflow,
   useWorkflowStore,
 } from "@/lib/workflows/store"
 import { scheduleSchema } from "@/models/orchestration"
@@ -154,7 +154,7 @@ export const workflowTools: readonly AgentTool[] = [
         .describe("False keeps its triggers from starting it."),
     }),
     run: async (input, caller) => {
-      refuseInWorkflow(caller)
+      refuseUnasked(caller)
       const { chat, own } = caller
       const before = input.workflowId
         ? findWorkflow(input.workflowId)
@@ -182,8 +182,11 @@ export const workflowTools: readonly AgentTool[] = [
       const workspace = input.workspace ?? before?.workspace ?? "checkout"
       checkSteps(steps, workspace)
       const isEnabled = input.enabled ?? before?.isEnabled ?? true
-      // Turning one off is fine for anyone.
-      if (input.steps || !before || isEnabled) checkAccess(steps, own.access)
+      // Turning one off is fine for anyone, but nothing else along with it.
+      const { workflowId: _, enabled, ...changes } = input
+      const onlyTurnsOff =
+        before && enabled === false && !Object.values(changes).some(Boolean)
+      if (!onlyTurnsOff) checkAccess(steps, own.access)
       if (workspace === "worktree") await checkRepository(folder)
       const wanted = input.triggers ?? before?.triggers ?? []
       if (!folder && wanted.some(({ type }) => type === "pullRequest")) {
@@ -252,7 +255,7 @@ export const workflowTools: readonly AgentTool[] = [
         .describe("A key of yours, so calling again doesn't start it twice."),
     }),
     run: async ({ workflowId, input, requestId }, caller) => {
-      refuseInWorkflow(caller)
+      refuseUnasked(caller)
       const workflow = findWorkflow(workflowId)
       checkAccess(workflow.steps, caller.own.access)
       if (usesInput(workflow) && !input) {
@@ -301,7 +304,7 @@ export const workflowTools: readonly AgentTool[] = [
       "Ends a run for good and stops its agent. Only when the person asks. What it changed so far stays.",
     schema: z.object({ runId: id }),
     run: async ({ runId }, caller) => {
-      refuseInWorkflow(caller)
+      refuseUnasked(caller)
       findRun(runId)
       await cancelWorkflowRun(runId)
       return summarizeRun(findRun(runId))
@@ -313,25 +316,13 @@ export const workflowTools: readonly AgentTool[] = [
       "Deletes a workflow for good and calls off its runs. Only when the person asks.",
     schema: z.object({ workflowId: id }),
     run: async ({ workflowId }, caller) => {
-      refuseInWorkflow(caller)
+      refuseUnasked(caller)
       const { title } = findWorkflow(workflowId)
       await deleteWorkflow(workflowId)
       return { deleted: title }
     },
   }),
 ]
-
-/** Or workflows could go on starting and changing workflows by themselves. */
-function refuseInWorkflow({ chat }: Caller): void {
-  const asked = chat.turns.findLast(
-    ({ prompt }) => prompt && !prompt.watch
-  )?.prompt
-  if (asked?.sentBy?.kind === "chat" || isInWorkflow(chat.id)) {
-    throw new Error(
-      "Another agent or a workflow gave you this work. Only the person can ask for this."
-    )
-  }
-}
 
 async function toStep(
   step: z.output<typeof stepInput>,

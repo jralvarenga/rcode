@@ -116,7 +116,7 @@ const savedChat = (id: string) => ({
   delegation: null,
   limit: null,
 })
-const savedTurn = (status: string) =>
+const savedTurn = (status: string, runId: string) =>
   JSON.stringify({
     id: `${status}-turn`,
     startedAt: 1,
@@ -127,6 +127,7 @@ const savedTurn = (status: string) =>
       attachments: [],
       model: claude,
       access: "edits",
+      sentBy: { kind: "workflow", id: runId, title: "Review" },
     },
     model: claude,
     parts: [
@@ -153,7 +154,11 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   load_chat: ({ chatId }) => ({
     ...savedChat(String(chatId)),
     data: JSON.stringify({ queue: [] }),
-    turns: [savedTurn(chatId === "half-done-chat" ? "running" : "completed")],
+    turns: [
+      chatId === "half-done-chat"
+        ? savedTurn("running", "half-done")
+        : savedTurn("completed", "just-done"),
+    ],
   }),
   load_workflows: () => ({
     workflows: [...disk.workflows.values()].map((one) => JSON.stringify(one)),
@@ -187,6 +192,19 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   run_workspace_script: () => script(),
   repository_pull_requests: () => pullRequests,
   list_worktrees: () => [],
+  create_worktree: () => ({
+    path: "/trees/app/x",
+    folder: "/trees/app/x",
+    branch: "x",
+    head: "a1",
+    isMain: false,
+    isCurrent: false,
+    isLocked: false,
+    isMissing: false,
+    committedAt: null,
+    subject: null,
+  }),
+  restore_worktree: () => true,
   workspace_branches: () => ({ current: "main", main: "main", names: [] }),
 }
 
@@ -217,6 +235,8 @@ afterAll(async () => {
   useWorkflowStore.setState({ workflows: [], runs: [] })
   useChatStore.setState({ chats: {}, saved: {} })
   await settle()
+  // What waits to be saved needs the stand-ins.
+  await flushHistory()
   setSystemTime()
   // Read at a time that is ahead of the clock again, it would stay fresh.
   queryClient.clear()
@@ -227,13 +247,23 @@ afterAll(async () => {
 })
 
 const { queryClient } = await import("@/lib/query-client")
-const { endSession, useChatStore } = await import("@/lib/chat/store")
-const { startHistory } = await import("@/lib/chat/history")
-const { finalAnswer } = await import("@/lib/chat/delegates")
-const { stopEverything } = await import("@/lib/background/runner")
-const { addWorkflow, getRun, getWorkflow, useWorkflowStore } = await import(
-  "@/lib/workflows/store"
+const { endSession, sendPrompt, useChatStore } = await import(
+  "@/lib/chat/store"
 )
+const { flushHistory, startHistory } = await import("@/lib/chat/history")
+const { startOrchestration, startTask } = await import(
+  "@/lib/orchestration/runner"
+)
+const { finalAnswer, taskStatus } = await import("@/lib/chat/delegates")
+const { stopEverything } = await import("@/lib/background/runner")
+const {
+  addWorkflow,
+  changeWorkflow,
+  getRun,
+  getWorkflow,
+  loadWorkflows,
+  useWorkflowStore,
+} = await import("@/lib/workflows/store")
 const {
   answerRun,
   cancelWorkflowRun,
@@ -252,11 +282,10 @@ const chatOf = (runId: string, step = 0) =>
 const lastTurn = (chatId: string) =>
   useChatStore.getState().chats[chatId]?.turns.at(-1)
 
-/** Has the agent of a chat answer and end its reply. */
-async function finish(
+/** Reports events as the session of a chat. */
+async function report(
   chatId: string,
-  text: string,
-  outcome: "completed" | "failed" = "completed"
+  ...events: SessionEvent[]
 ): Promise<void> {
   const opened = calls.findLast(
     ({ command, args }) => command === "open_session" && args.chatId === chatId
@@ -265,12 +294,59 @@ async function finish(
   const { id } = opened.args.events as { id: number }
   const index = received.get(id) ?? 0
   received.set(id, index + 1)
-  const events: SessionEvent[] = [
-    { type: "text", id: crypto.randomUUID(), delta: text },
-    { type: "turnEnded", outcome, message: null },
-  ]
   callbacks[id]?.({ message: events, index })
   await settle()
+}
+
+/** Has the agent of a chat answer and end its reply. */
+const finish = (
+  chatId: string,
+  text: string,
+  outcome: "completed" | "failed" = "completed"
+) =>
+  report(
+    chatId,
+    { type: "text", id: crypto.randomUUID(), delta: text },
+    { type: "turnEnded", outcome, message: null }
+  )
+
+/** Has the person write in a step's chat. */
+async function ask(chatId: string, text: string): Promise<void> {
+  const prompt = {
+    id: crypto.randomUUID(),
+    text,
+    attachments: [],
+    model: claude,
+    access: "edits" as const,
+  }
+  sendPrompt(chatId, "/work/app", prompt, "steer")
+  await settle()
+}
+
+/** Has a step's agent hand out a task, and end its reply to wait for it. */
+async function handOut(chatId: string): Promise<string> {
+  const chat = useChatStore.getState().chats[chatId]
+  const turnId = chat?.turns.at(-1)?.id
+  if (!chat || !turnId) throw new Error("Its agent never started")
+  const task = startTask({
+    parent: chat,
+    turnId,
+    text: "Look",
+    choice: { model: claude, effort: undefined, access: "edits" },
+    workspace: { kind: "checkout" },
+  })
+  await settle()
+  await finish(chatId, "Handed out, waiting")
+  return task
+}
+
+const statuses = (id: string) => getRun(id)?.states.map(({ status }) => status)
+const started = async (steps: WorkflowStep[], change = {}) => {
+  const id = crypto.randomUUID()
+  await addWorkflow(workflow(id, { steps, ...change }))
+  const run = await runWorkflow(id, { origin: "person", input: "x" })
+  await settle()
+  return run.id
 }
 
 /** Moves the clock on and looks, like after the computer slept. */
@@ -301,6 +377,7 @@ beforeAll(async () => {
   })
   useWorkflowStore.setState({ workflows: [], runs: [] })
   holdWorkflows(false)
+  startOrchestration()
   await startWorkflows()
   await settle()
 })
@@ -445,9 +522,9 @@ test("an agent that says it's blocked pauses the run, and resuming goes on", asy
 test("the same key never starts a second run", async () => {
   await addWorkflow(workflow("once", { steps: [approve] }))
   const start = () => runWorkflow("once", { origin: "agent", key: "request" })
-  const first = await start()
-  const second = await start()
+  const [first, second] = await Promise.all([start(), start()])
   expect(second.id).toBe(first.id)
+  expect((await start()).id).toBe(first.id)
 })
 
 test("a second run in the same folder waits for the first", async () => {
@@ -463,14 +540,192 @@ test("a second run in the same folder waits for the first", async () => {
 })
 
 test("cancelling stops the agent and starts nothing after it", async () => {
-  await addWorkflow(workflow("cancel", { steps: [review, approve] }))
-  const { id } = await runWorkflow("cancel", { origin: "person" })
-  await settle()
+  const id = await started([review, approve])
+  const before = calls.length
   await cancelWorkflowRun(id)
   await settle()
   expect(getRun(id)?.status).toBe("cancelled")
-  expect(getRun(id)?.states[1]?.status).toBe("pending")
-  expect(lastTurn(chatOf(id))?.status).not.toBe("completed")
+  expect(calls.slice(before).map(({ command }) => command)).toContain(
+    "interrupt_turn"
+  )
+  await finish(chatOf(id), "Done anyway")
+  expect(statuses(id)).toEqual(["running", "pending"])
+})
+
+test("cancelling calls off what the agent handed out", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  const task = await handOut(chatId)
+  expect(statuses(id)).toEqual(["running", "pending"])
+  await cancelWorkflowRun(id)
+  await settle()
+  await finish(task, "Found it")
+  const { chats } = useChatStore.getState()
+  expect(chats[task]?.delegation?.isCanceled).toBe(true)
+  expect(chats[chatId]?.turns).toHaveLength(1)
+})
+
+test("a cancelled run's script ends before the next run starts", async () => {
+  let release = () => {}
+  let live = 0
+  let most = 0
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const usual = script
+  script = async () => {
+    most = Math.max(most, ++live)
+    await gate
+    live--
+    return { output: "", success: true, timedOut: false }
+  }
+  const first = await started([build])
+  const { workflowId = "" } = getRun(first) ?? {}
+  const second = await runWorkflow(workflowId, { origin: "person" })
+  await cancelWorkflowRun(first)
+  await pass(1)
+  expect(getRun(second.id)?.status).toBe("queued")
+  release()
+  await settle()
+  await settle()
+  expect(getRun(second.id)?.status).toBe("completed")
+  expect(most).toBe(1)
+  script = usual
+})
+
+test("a step waits for the tasks and subagents its agent started", async () => {
+  const handed = await started([review, approve])
+  const task = await handOut(chatOf(handed))
+  await pass(5)
+  expect(statuses(handed)).toEqual(["running", "pending"])
+  await finish(task, "Found it")
+  await finish(chatOf(handed), "All of it")
+  expect(getRun(handed)?.states[0]?.output).toBe("All of it")
+
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  const subagent = (status: "running" | "done"): SessionEvent => ({
+    type: "tool",
+    tool: {
+      id: "sub",
+      kind: "agent",
+      subject: "Look",
+      status,
+      output: null,
+      diffs: [],
+      parentId: null,
+    } as never,
+  })
+  await report(chatId, subagent("running"))
+  await finish(chatId, "Started one, will report")
+  await pass(5)
+  expect(statuses(id)).toEqual(["running", "pending"])
+  await report(chatId, subagent("done"))
+  expect(statuses(id)).toEqual(["running", "pending"])
+  // This CLI didn't go on by itself, so its agent is asked to.
+  await pass(1)
+  expect(lastTurn(chatId)?.prompt?.text).toStartWith("Go on with your step")
+  await finish(chatId, "It found two")
+  expect(getRun(id)?.states[0]?.output).toBe("It found two")
+})
+
+test("an answer to the person isn't the step's result", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  await report(
+    chatId,
+    { type: "turnStarted" },
+    { type: "text", id: "w", delta: "Working" }
+  )
+  await ask(chatId, "What are you doing?")
+  await report(chatId, {
+    type: "turnEnded",
+    outcome: "interrupted",
+    message: null,
+  })
+  await finish(chatId, "I am reading files.")
+  expect(statuses(id)).toEqual(["running", "pending"])
+  expect(lastTurn(chatId)?.prompt?.text).toStartWith("Go on with your step")
+  await finish(chatId, "Two bugs")
+  expect(getRun(id)?.states[0]?.output).toBe("Two bugs")
+})
+
+test("resuming does a blocked step again, whatever was said meanwhile", async () => {
+  const id = await started([review, approve])
+  const chatId = chatOf(id)
+  await finish(chatId, "BLOCKED: no token")
+  await ask(chatId, "Which token?")
+  await finish(chatId, "The deploy token.")
+  await resumeWorkflowRun(id)
+  await settle()
+  expect(statuses(id)).toEqual(["running", "pending"])
+  await finish(chatId, "Reviewed")
+  expect(getRun(id)?.states[0]?.output).toBe("Reviewed")
+})
+
+test("every way of writing BLOCKED holds the run", async () => {
+  for (const [text, error] of [
+    [
+      "BLOCKED: tests fail\nSee the log above.",
+      "tests fail\nSee the log above.",
+    ],
+    ["BLOCKED:\nthe branch is gone", "the branch is gone"],
+    ["Looked.\n\n- BLOCKED: x", "x"],
+    ["`BLOCKED: x`", "x"],
+    ["## BLOCKED: x", "x"],
+    ["**BLOCKED:** x", "x"],
+    ["**BLOCKED**: x", "x"],
+  ] as const) {
+    const id = await started([review, approve])
+    await finish(chatOf(id), text)
+    expect(getRun(id)).toMatchObject({
+      status: "paused",
+      states: [{ error }, { status: "pending" }],
+    })
+  }
+  const id = await started([review, approve])
+  await finish(chatOf(id), "Nothing is BLOCKED: all of it works")
+  expect(statuses(id)).toEqual(["completed", "waiting"])
+})
+
+test("a plan limit is waited out instead of failing the step", async () => {
+  const id = await started([review])
+  const chatId = chatOf(id)
+  await report(
+    chatId,
+    { type: "text", id: "l", delta: "Half" },
+    {
+      type: "limitReached",
+      resetsAt: Date.now() + 3_600_000,
+      windowMinutes: 300,
+    },
+    { type: "turnEnded", outcome: "failed", message: "Limit reached" }
+  )
+  expect(getRun(id)).toMatchObject({
+    status: "running",
+    states: [{ status: "running" }],
+  })
+  expect(useChatStore.getState().chats[chatId]?.limit?.resumes).toBe(true)
+})
+
+test("a script runs in the run's worktree, brought back when it's gone", async () => {
+  const id = await started([review, approve, build], { workspace: "worktree" })
+  const chatId = chatOf(id)
+  // Before its first agent is done, so nothing deletes it meanwhile.
+  expect(getRun(id)?.worktree).toBe("/trees/app/x")
+  await finish(chatId, "Done")
+  const before = calls.length
+  await answerRun(id, "ok", { isApproved: true, note: "" })
+  await settle()
+  const ran = calls
+    .slice(before)
+    .filter(({ command }) =>
+      ["restore_worktree", "run_workspace_script"].includes(command)
+    )
+  expect(ran).toMatchObject([
+    { command: "restore_worktree", args: { worktree: "/trees/app/x" } },
+    { command: "run_workspace_script", args: { folder: "/trees/app/x" } },
+  ])
 })
 
 test("a schedule runs once when it's due, not again after a restart", async () => {
@@ -502,48 +757,97 @@ test("a schedule runs once when it's due, not again after a restart", async () =
   expect(trigger?.type === "schedule" && trigger.nextRunAt).toBeGreaterThan(
     Date.now()
   )
-  await enableWorkflow("hourly", false)
   await cancelWorkflowRun(own()[0]?.id ?? "")
+  // A quit before the next time was saved finds the same one due again.
+  const [before] = getWorkflow("hourly")?.triggers ?? []
+  await changeWorkflow("hourly", (workflow) => ({
+    ...workflow,
+    triggers: [{ ...before, nextRunAt: due } as never],
+  }))
+  await pass(1)
+  expect(own()).toHaveLength(1)
+  await enableWorkflow("hourly", false)
   await pass(120)
   expect(own()).toHaveLength(1)
 })
 
+const pull = (number: number, minutesAgo: number, change = {}) => ({
+  number,
+  title: `Change ${number}`,
+  url: `https://github.com/a/b/pull/${number}`,
+  headRefName: "x",
+  isDraft: false,
+  isCrossRepository: false,
+  createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+  mergeable: "mergeable",
+  ...change,
+})
+const runsOf = (id: string) =>
+  useWorkflowStore.getState().runs.filter((run) => run.workflowId === id)
+
 test("only pull requests opened later, and not from forks, start one", async () => {
-  const pull = (number: number, isCrossRepository = false) => ({
-    number,
-    title: `Change ${number}`,
-    url: `https://github.com/a/b/pull/${number}`,
-    headRefName: "x",
-    isDraft: false,
-    isCrossRepository,
-    mergeable: "mergeable",
-  })
-  pullRequests = [pull(4)]
   await addWorkflow(
     workflow("pulls", {
       steps: [approve],
       workspace: "worktree",
-      triggers: [{ type: "pullRequest" }],
+      triggers: [{ type: "pullRequest", since: Date.now() }],
     })
   )
-  const own = () =>
-    useWorkflowStore
-      .getState()
-      .runs.filter(({ workflowId }) => workflowId === "pulls")
   await pass(2)
-  expect(own()).toHaveLength(0)
-  pullRequests = [pull(7), pull(6, true), pull(5), pull(4)]
+  // 5 was opened before anything was read, and 6 is from a fork.
+  const open = [
+    pull(4, 10),
+    pull(5, 1.5),
+    pull(6, 1, { isCrossRepository: true }),
+    pull(7, 0.5),
+  ]
+  pullRequests = open
   await pass(2)
   await pass(2)
-  expect(own().map(({ input }) => input)).toEqual([
+  expect(runsOf("pulls").map(({ input }) => input)).toEqual([
     "https://github.com/a/b/pull/5",
     "https://github.com/a/b/pull/7",
   ])
-  expect(own()[0]?.title).toBe("pulls: #5 Change 5")
-  // Told apart by number, so an old one that is open again isn't new.
-  expect(getWorkflow("pulls")?.triggers).toEqual([
-    { type: "pullRequest", after: 7 },
-  ])
+  expect(runsOf("pulls")[0]?.title).toBe("pulls: #5 Change 5")
+  // An old one that is opened again isn't new.
+  pullRequests = [...open, pull(3, 100)]
+  await pass(2)
+  expect(runsOf("pulls")).toHaveLength(2)
+  // A quit before this was saved finds the same ones again.
+  await changeWorkflow("pulls", (workflow) => ({
+    ...workflow,
+    triggers: [{ type: "pullRequest", since: Date.now() - 60 * 60_000 }],
+  }))
+  await pass(2)
+  expect(
+    runsOf("pulls").filter(({ input }) => input?.endsWith("/7"))
+  ).toHaveLength(1)
+  await enableWorkflow("pulls", false)
+})
+
+test("a workflow with too many runs doesn't hold back the others", async () => {
+  pullRequests = []
+  const triggers = [{ type: "pullRequest" as const, since: Date.now() }]
+  await addWorkflow(workflow("full", { steps: [approve], triggers }))
+  await addWorkflow(workflow("free", { steps: [approve], triggers }))
+  for (let count = 0; count < 20; count++) {
+    await runWorkflow("full", { origin: "person" })
+  }
+  expect(runWorkflow("full", { origin: "person" })).rejects.toThrow("20 runs")
+  await pass(2)
+  pullRequests = [pull(8, 1)]
+  await pass(2)
+  await pass(2)
+  expect(runsOf("full")).toHaveLength(20)
+  expect(runsOf("free")).toHaveLength(1)
+})
+
+test("loading again keeps one of each", async () => {
+  const { workflows, runs } = useWorkflowStore.getState()
+  await loadWorkflows()
+  const now = useWorkflowStore.getState()
+  expect(now.workflows).toHaveLength(workflows.length)
+  expect(now.runs).toHaveLength(runs.length)
 })
 
 test("deleting a workflow calls off its runs and forgets them", async () => {
@@ -566,6 +870,18 @@ test("Stop Everything pauses a run, and quitting leaves it to go on", async () =
   await resumeWorkflowRun(id)
   await settle()
   expect(getRun(id)?.states[0]?.status).toBe("running")
+  // A task it waited for was called off, so what it said isn't its result.
+  await report(chatOf(id), { type: "turnStarted" })
+  const task = await handOut(chatOf(id))
+  stopEverything(false)
+  await settle()
+  expect(taskStatus(useChatStore.getState().chats[task] as never)).toBe(
+    "cancelled"
+  )
+  await resumeWorkflowRun(id)
+  await settle()
+  expect(getRun(id)?.states[0]?.status).toBe("running")
+  expect(lastTurn(chatOf(id))?.prompt?.text).toStartWith("Go on with your step")
   // What `stopEverything` does when rcode quits.
   holdWorkflows()
   endSession(chatOf(id), true)

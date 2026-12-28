@@ -3,6 +3,7 @@ import { z } from "zod"
 import type { Choice } from "@/lib/orchestration/targets"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { isInWorkflow } from "@/lib/workflows/store"
 import { agentIdSchema } from "@/models/agents/connection"
 import type { Conversation } from "@/models/chat"
 
@@ -90,4 +91,20 @@ export function chooseFolder(
   if (!wanted) return chat.folder
   const folders = findFolders(wanted, chat)
   return folders.includes(wanted) ? wanted : folders[0]
+}
+
+/**
+ * Refuses what only the person can ask for. Or agents could go on starting
+ * each other by themselves, from a step of a workflow too.
+ */
+export function refuseUnasked({ chat }: Caller): void {
+  const asked = chat.turns.findLast(
+    ({ prompt }) => prompt && !prompt.watch
+  )?.prompt
+  const kind = asked?.sentBy?.kind
+  if (kind === "chat" || kind === "workflow" || isInWorkflow(chat.id)) {
+    throw new Error(
+      "Another agent or a workflow gave you this work. Only the person can ask for this."
+    )
+  }
 }
