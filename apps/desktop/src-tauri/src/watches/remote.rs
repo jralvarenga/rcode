@@ -124,7 +124,7 @@ pub fn parse_remote(url: &str) -> Option<(String, String)> {
 }
 
 /// The folder's `origin` remote, or its first one.
-fn read_remote(folder: &Path) -> Option<String> {
+pub fn read_remote(folder: &Path) -> Option<String> {
     let url = git(folder, &["remote", "get-url", "origin"]).or_else(|| {
         let names = git(folder, &["remote"])?;
         let first = names.lines().next()?.trim().to_owned();
