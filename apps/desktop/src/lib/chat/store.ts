@@ -32,6 +32,7 @@ import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
 import { keepTab } from "@/lib/chat/tabs"
 import { type Branches, fetchBranches } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
+import { mcpRevision } from "@/lib/mcp/revision"
 import { findDescription } from "@/lib/projects/description"
 import {
   findProject,
@@ -121,6 +122,8 @@ type Connection = {
   contextMap?: string
   /** Whether it predicts the next message after each reply. */
   suggests: boolean
+  /** The MCP servers it started with. */
+  mcpRevision: number
   opened: Promise<void>
   isOpen?: boolean
   /** The id the agent's CLI gave the conversation. */
@@ -362,14 +365,15 @@ function connect(
   if (
     isSame &&
     current.otherFolders.join("\n") === others.join("\n") &&
-    current.suggests === suggests
+    current.suggests === suggests &&
+    current.mcpRevision === mcpRevision()
   ) {
     return current
   }
   // One at a time, or the agent that opens last could be the one left behind.
   const before = current ? current.opened.catch(() => undefined) : ready
-  // The same agent goes on when only its project's folders or suggestions
-  // changed.
+  // The same agent goes on when only its project's folders, its MCP servers or
+  // suggestions changed.
   const thread = !current || isSame ? getChat(chatId)?.thread : undefined
   const known = thread?.agent === agent ? thread : undefined
   const connection: Connection = {
@@ -378,6 +382,7 @@ function connect(
     worktree,
     otherFolders: others,
     suggests,
+    mcpRevision: mcpRevision(),
     nativeId: known?.id,
     informed: Boolean(known),
     watchInstructions: known?.watchInstructions,
@@ -397,6 +402,7 @@ function connect(
         suggests,
         // One that was handed a task does it itself.
         hasTools: !getChat(chatId)?.delegation,
+        hasServers: true,
         onEvents: (events) => {
           if (connections.get(chatId) !== connection) return
           const ready = events.findLast(({ type }) => type === "ready")

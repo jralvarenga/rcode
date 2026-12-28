@@ -1,0 +1,672 @@
+//! The MCP servers rcode gives its agents, and the file it keeps them in.
+//!
+//! The file holds secrets, so only this user can read it, and the page never
+//! gets them back: it sees which values are saved, and sends their names to
+//! keep them. T3 Code's settings work the same way.
+use super::oauth::Grant;
+use crate::cli::environment::Environment;
+use regex::Regex;
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    fs,
+    io::Write,
+    net::IpAddr,
+    path::Path,
+    sync::LazyLock,
+};
+
+const LONGEST_NAME: usize = 48;
+/// rcode's own server is called this, and the CLIs name tools after servers.
+const RESERVED: &str = "rcode";
+
+/// `${NAME}` and `${NAME:-default}` as in Claude Code's files, and
+/// `${env:NAME}` as in Cursor's.
+static REFERENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}").unwrap());
+
+/// Everything in `mcp.json`.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Saved {
+    pub servers: BTreeMap<String, Server>,
+    /// Servers of the agents' own that rcode's chats leave out, by name.
+    pub agent_servers_off: BTreeSet<String>,
+    pub sign_ins: BTreeMap<String, Grant>,
+}
+
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Server {
+    pub is_enabled: bool,
+    pub transport: Transport,
+}
+
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Transport {
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        env: Vec<Variable>,
+    },
+    Http {
+        url: String,
+        headers: Vec<Variable>,
+        oauth: Option<Client>,
+    },
+}
+
+/// An environment variable or a header.
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Variable {
+    pub name: String,
+    pub value: String,
+    pub is_secret: bool,
+}
+
+/// A client the person registered with the server's sign-in, for the servers
+/// that don't let rcode register one.
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Client {
+    pub id: String,
+    pub secret: Option<String>,
+    /// Who the client belongs to, when it isn't the server's own address.
+    pub issuer: Option<String>,
+    /// Where the secret may go, when it isn't the issuer's own address.
+    pub token_endpoint: Option<String>,
+}
+
+/// A server as the page shows and edits it.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Form {
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        env: Vec<Field>,
+    },
+    Http {
+        url: String,
+        headers: Vec<Field>,
+        oauth: Option<ClientForm>,
+    },
+}
+
+/// A variable whose saved secret stays behind.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Field {
+    pub name: String,
+    /// Empty for a saved secret, and when it comes back empty it's kept.
+    pub value: String,
+    pub is_secret: bool,
+    /// The name its secret is saved under.
+    pub saved_as: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientForm {
+    id: String,
+    /// What was typed. Never sent to the page.
+    secret: Option<String>,
+    has_saved_secret: bool,
+    issuer: Option<String>,
+    token_endpoint: Option<String>,
+}
+
+impl Saved {
+    pub fn read(path: &Path) -> Result<Self, String> {
+        match fs::read(path) {
+            // Without the reason, since it can quote what is in the file.
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|_| format!("{} can't be read.", path.display())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    /// Replaces the file at once, readable only by this user.
+    pub fn write(&self, path: &Path) -> Result<(), String> {
+        let folder = path.parent().ok_or("rcode has no data folder.")?;
+        fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+        // Temporary files start out readable only by their owner.
+        let mut file =
+            tempfile::NamedTempFile::new_in(folder).map_err(|error| error.to_string())?;
+        let json = serde_json::to_vec_pretty(self).map_err(|error| error.to_string())?;
+        file.write_all(&json).map_err(|error| error.to_string())?;
+        file.persist(path).map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    /// Adds a server, or changes the one there is. A sign-in belongs to an
+    /// address and a client, so it goes when either changes.
+    pub fn put(&mut self, name: &str, form: Form, is_new: bool) -> Result<(), String> {
+        check_name(name)?;
+        let before = self.servers.get(name);
+        if is_new && before.is_some() {
+            return Err(format!("rcode already has a server called {name}."));
+        }
+        if !is_new && before.is_none() {
+            return Err(format!("{name} was removed."));
+        }
+        let transport = form.fill(before.map(|server| &server.transport))?;
+        let is_same_place =
+            before.is_some_and(|server| server.transport.place() == transport.place());
+        let server = Server {
+            is_enabled: before.is_none_or(|server| server.is_enabled),
+            transport,
+        };
+        self.servers.insert(name.to_owned(), server);
+        if !is_same_place {
+            self.sign_ins.remove(name);
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self, name: &str) {
+        self.servers.remove(name);
+        self.sign_ins.remove(name);
+    }
+
+    /// The agents' own servers to leave out. The CLIs go by name, so one that
+    /// rcode gives them too would be left out as well.
+    pub fn left_out(&self) -> Vec<String> {
+        self.agent_servers_off
+            .iter()
+            .filter(|name| !self.servers.get(*name).is_some_and(|own| own.is_enabled))
+            .cloned()
+            .collect()
+    }
+}
+
+/// The CLIs build tool names from it, so it only has what all of them take.
+fn check_name(name: &str) -> Result<(), String> {
+    let is_plain = name.starts_with(|ch: char| ch.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '-' | '_'));
+    if !is_plain || name.len() > LONGEST_NAME {
+        return Err(
+            "A server's name has lowercase letters, digits, - and _, and starts with a letter."
+                .into(),
+        );
+    }
+    if name.starts_with(RESERVED) {
+        return Err("Names that start with rcode are for rcode's own tools.".into());
+    }
+    Ok(())
+}
+
+impl Transport {
+    /// What a sign-in is for. `None` for a command, which has none.
+    fn place(&self) -> Option<(&str, Option<&Client>)> {
+        match self {
+            Self::Stdio { .. } => None,
+            Self::Http { url, oauth, .. } => Some((url, oauth.as_ref())),
+        }
+    }
+
+    pub fn form(&self) -> Form {
+        let fields = |variables: &[Variable]| variables.iter().map(Variable::field).collect();
+        match self {
+            Self::Stdio { command, args, env } => Form::Stdio {
+                command: command.clone(),
+                args: args.clone(),
+                env: fields(env),
+            },
+            Self::Http {
+                url,
+                headers,
+                oauth,
+            } => Form::Http {
+                url: url.clone(),
+                headers: fields(headers),
+                oauth: oauth.as_ref().map(|client| ClientForm {
+                    id: client.id.clone(),
+                    secret: None,
+                    has_saved_secret: client.secret.is_some(),
+                    issuer: client.issuer.clone(),
+                    token_endpoint: client.token_endpoint.clone(),
+                }),
+            },
+        }
+    }
+
+    /// Puts the variables of the login shell where it names them. A server
+    /// that names one that isn't set would start without its credential, so
+    /// the names are returned instead.
+    pub fn expand(&self, env: &Environment) -> Result<Self, Vec<String>> {
+        let mut missing = BTreeSet::new();
+        let mut expand = |text: &str| {
+            let text = REFERENCE.replace_all(text, |found: &regex::Captures| {
+                let value = env.var(&found[1]);
+                match (value, found.get(2)) {
+                    (Some(value), None) => value,
+                    // As in a shell, a default also replaces an empty value.
+                    (value, Some(default)) => value
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or_else(|| default.as_str().to_owned()),
+                    (None, None) => {
+                        missing.insert(found[1].to_owned());
+                        String::new()
+                    }
+                }
+            });
+            text.into_owned()
+        };
+        let expanded = match self {
+            Self::Stdio {
+                command,
+                args,
+                env: variables,
+            } => Self::Stdio {
+                command: expand(command),
+                args: args.iter().map(|arg| expand(arg)).collect(),
+                env: variables.iter().map(|one| one.map(&mut expand)).collect(),
+            },
+            Self::Http {
+                url,
+                headers,
+                oauth,
+            } => Self::Http {
+                url: expand(url),
+                headers: headers.iter().map(|one| one.map(&mut expand)).collect(),
+                oauth: oauth.as_ref().map(|client| Client {
+                    id: expand(&client.id),
+                    secret: client.secret.as_deref().map(&mut expand),
+                    ..client.clone()
+                }),
+            },
+        };
+        if missing.is_empty() {
+            Ok(expanded)
+        } else {
+            Err(missing.into_iter().collect())
+        }
+    }
+}
+
+impl Variable {
+    fn field(&self) -> Field {
+        Field {
+            name: self.name.clone(),
+            value: if self.is_secret {
+                String::new()
+            } else {
+                self.value.clone()
+            },
+            is_secret: self.is_secret,
+            saved_as: self.is_secret.then(|| self.name.clone()),
+        }
+    }
+
+    fn map(&self, change: &mut impl FnMut(&str) -> String) -> Self {
+        Self {
+            value: change(&self.value),
+            ..self.clone()
+        }
+    }
+}
+
+impl Form {
+    /// Turns what was typed into a server, with the secrets that were kept.
+    fn fill(self, before: Option<&Transport>) -> Result<Transport, String> {
+        match self {
+            Self::Stdio { command, args, env } => {
+                let command = command.trim().to_owned();
+                if command.is_empty() {
+                    return Err("Enter the command that starts the server.".into());
+                }
+                let saved = match before {
+                    Some(Transport::Stdio { env, .. }) => env.as_slice(),
+                    _ => &[],
+                };
+                Ok(Transport::Stdio {
+                    command,
+                    args,
+                    env: fill_all(env, saved, false)?,
+                })
+            }
+            Self::Http {
+                url,
+                headers,
+                oauth,
+            } => {
+                let url = url.trim().to_owned();
+                check_url(&url)?;
+                let (saved, client) = match before {
+                    Some(Transport::Http { headers, oauth, .. }) => {
+                        (headers.as_slice(), oauth.as_ref())
+                    }
+                    _ => (&[][..], None),
+                };
+                Ok(Transport::Http {
+                    url,
+                    headers: fill_all(headers, saved, true)?,
+                    oauth: oauth.map(|form| form.fill(client)).transpose()?,
+                })
+            }
+        }
+    }
+}
+
+fn fill_all(
+    fields: Vec<Field>,
+    saved: &[Variable],
+    are_headers: bool,
+) -> Result<Vec<Variable>, String> {
+    let mut seen = HashSet::new();
+    fields
+        .into_iter()
+        .map(|field| {
+            let name = field.name.trim().to_owned();
+            let is_name = !name.is_empty()
+                && !name
+                    .chars()
+                    .any(|ch| ch.is_whitespace() || ch.is_control() || matches!(ch, '=' | ':'));
+            if !is_name {
+                return Err("Give every variable a name without spaces.".to_owned());
+            }
+            let key = if are_headers {
+                name.to_lowercase()
+            } else {
+                name.clone()
+            };
+            if !seen.insert(key) {
+                return Err(format!("{name} is there twice."));
+            }
+            if are_headers && field.value.contains(['\r', '\n']) {
+                return Err(format!("{name} can't have more than one line."));
+            }
+            let kept = field
+                .saved_as
+                .filter(|_| field.value.is_empty() && field.is_secret)
+                .and_then(|name| saved.iter().find(|old| old.name == name && old.is_secret));
+            let value = kept.map_or(field.value, |old| old.value.clone());
+            if value.is_empty() && field.is_secret {
+                return Err(format!("Enter a value for {name}, or remove it."));
+            }
+            Ok(Variable {
+                name,
+                value,
+                is_secret: field.is_secret,
+            })
+        })
+        .collect()
+}
+
+/// A leading reference can hold the whole address, so it's checked when used.
+fn check_url(url: &str) -> Result<(), String> {
+    if REFERENCE.find(url).is_some_and(|found| found.start() == 0) {
+        return Ok(());
+    }
+    // A digit fits anywhere in an address, a port included.
+    let filled = REFERENCE.replace_all(url, "1");
+    let is_web = Url::parse(&filled)
+        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host());
+    if is_web {
+        Ok(())
+    } else {
+        Err("Enter an address that starts with https:// or http://.".into())
+    }
+}
+
+impl ClientForm {
+    fn fill(self, before: Option<&Client>) -> Result<Client, String> {
+        let text = |text: Option<String>| {
+            text.map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty())
+        };
+        let id = self.id.trim().to_owned();
+        if id.is_empty() {
+            return Err("Enter the client ID you registered.".into());
+        }
+        let (issuer, token_endpoint) = (text(self.issuer), text(self.token_endpoint));
+        for address in [&issuer, &token_endpoint].into_iter().flatten() {
+            if safe_address(address).is_none() {
+                return Err(format!("{address} isn't an https:// address."));
+            }
+        }
+        let secret = text(self.secret).or_else(|| {
+            before
+                .filter(|_| self.has_saved_secret)
+                .and_then(|client| client.secret.clone())
+        });
+        Ok(Client {
+            id,
+            secret,
+            issuer,
+            token_endpoint,
+        })
+    }
+}
+
+/// An address a credential may go to: https anywhere, and plain http only on
+/// this computer. One with a user in it would carry another credential.
+pub fn safe_address(text: &str) -> Option<Url> {
+    let url = Url::parse(text).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let is_safe = url.scheme() == "https" || (url.scheme() == "http" && is_local(&url));
+    is_safe.then_some(url)
+}
+
+fn is_local(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub fn http(url: &str) -> Form {
+        Form::Http {
+            url: url.into(),
+            headers: Vec::new(),
+            oauth: None,
+        }
+    }
+
+    fn secret(name: &str, value: &str, saved_as: Option<&str>) -> Field {
+        Field {
+            name: name.into(),
+            value: value.into(),
+            is_secret: true,
+            saved_as: saved_as.map(str::to_owned),
+        }
+    }
+
+    fn command(env: Vec<Field>) -> Form {
+        Form::Stdio {
+            command: "npx".into(),
+            args: vec!["-y".into(), "tool".into()],
+            env,
+        }
+    }
+
+    fn env_of(saved: &Saved, name: &str) -> Vec<(String, String)> {
+        let Transport::Stdio { env, .. } = &saved.servers[name].transport else {
+            panic!("not a command");
+        };
+        env.iter()
+            .map(|one| (one.name.clone(), one.value.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn secrets_never_go_back_to_the_page() {
+        let mut saved = Saved::default();
+        saved
+            .put("db", command(vec![secret("KEY", "hunter2", None)]), true)
+            .unwrap();
+        let form = Form::Http {
+            url: "https://mcp.example.com".into(),
+            headers: vec![secret("Authorization", "hunter2", None)],
+            oauth: Some(ClientForm {
+                id: "me".into(),
+                secret: Some("hunter2".into()),
+                has_saved_secret: false,
+                issuer: None,
+                token_endpoint: None,
+            }),
+        };
+        saved.put("web", form, true).unwrap();
+        for server in saved.servers.values() {
+            let form = serde_json::to_string(&server.transport.form()).unwrap();
+            assert!(!form.contains("hunter2"), "{form}");
+        }
+    }
+
+    #[test]
+    fn a_saved_secret_is_kept_through_a_rename() {
+        let mut saved = Saved::default();
+        saved
+            .put("db", command(vec![secret("KEY", "hunter2", None)]), true)
+            .unwrap();
+        let renamed = command(vec![secret("TOKEN", "", Some("KEY"))]);
+        saved.put("db", renamed, false).unwrap();
+        assert_eq!(env_of(&saved, "db"), [("TOKEN".into(), "hunter2".into())]);
+        let unknown = command(vec![secret("TOKEN", "", Some("OTHER"))]);
+        assert!(saved.put("db", unknown, false).is_err());
+    }
+
+    #[test]
+    fn a_saved_secret_cant_be_turned_into_plain_text() {
+        let mut saved = Saved::default();
+        saved
+            .put("db", command(vec![secret("KEY", "hunter2", None)]), true)
+            .unwrap();
+        let shown = Field {
+            is_secret: false,
+            ..secret("KEY", "", Some("KEY"))
+        };
+        saved.put("db", command(vec![shown]), false).unwrap();
+        assert_eq!(env_of(&saved, "db"), [("KEY".into(), String::new())]);
+    }
+
+    #[test]
+    fn names_fit_every_cli_and_never_pass_for_rcode() {
+        let mut saved = Saved::default();
+        for name in [
+            "", "Linear", "1a", "a b", "a.b", "rcode", "rcode_", "rcode-x",
+        ] {
+            let form = http("https://a.example");
+            assert!(saved.put(name, form, true).is_err(), "{name}");
+        }
+        assert!(
+            saved
+                .put("linear-2", http("https://a.example"), true)
+                .is_ok()
+        );
+        assert!(
+            saved
+                .put("linear-2", http("https://b.example"), true)
+                .is_err()
+        );
+        assert!(saved.put("gone", http("https://b.example"), false).is_err());
+    }
+
+    #[test]
+    fn addresses_can_name_variables() {
+        for url in [
+            "https://a.example/${ID}",
+            "http://localhost:${PORT}/mcp",
+            "${URL}",
+        ] {
+            assert!(check_url(url).is_ok(), "{url}");
+        }
+        for url in ["", "a.example", "file:///etc/passwd", "ftp://a.example"] {
+            assert!(check_url(url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_new_address_ends_its_sign_in() {
+        let mut saved = Saved::default();
+        saved.put("web", http("https://a.example"), true).unwrap();
+        saved.sign_ins.insert("web".into(), Grant::default());
+        saved.put("web", http("https://a.example"), false).unwrap();
+        assert!(saved.sign_ins.contains_key("web"));
+        saved.put("web", http("https://b.example"), false).unwrap();
+        assert!(saved.sign_ins.is_empty());
+    }
+
+    #[test]
+    fn a_server_of_rcodes_is_never_left_out() {
+        let mut saved = Saved {
+            agent_servers_off: ["linear".into(), "db".into()].into(),
+            ..Saved::default()
+        };
+        saved
+            .put("linear", http("https://a.example"), true)
+            .unwrap();
+        assert_eq!(saved.left_out(), ["db"]);
+        // While rcode's is off, the agent's own would start in its place.
+        saved.servers.get_mut("linear").unwrap().is_enabled = false;
+        assert_eq!(saved.left_out(), ["db", "linear"]);
+    }
+
+    #[test]
+    fn credentials_only_go_where_they_are_safe() {
+        for url in [
+            "https://a.example",
+            "http://127.0.0.1:1/x",
+            "http://[::1]/x",
+        ] {
+            assert!(safe_address(url).is_some(), "{url}");
+        }
+        for url in [
+            "http://a.example",
+            "https://me:pw@a.example",
+            "ftp://localhost",
+        ] {
+            assert!(safe_address(url).is_none(), "{url}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn references_are_filled_or_named_when_missing() {
+        let env = Environment::fixture(Path::new("/tmp"));
+        let server = |url: &str| Transport::Http {
+            url: url.into(),
+            headers: Vec::new(),
+            oauth: None,
+        };
+        let Ok(Transport::Http { url, .. }) = server("${PATH}|${NOPE:-x}").expand(&env) else {
+            panic!("not expanded");
+        };
+        assert_eq!(url, "/tmp:/bin:/usr/bin|x");
+        let missing = server("${NOPE}/${env:NADA}").expand(&env).err();
+        assert_eq!(missing, Some(vec!["NADA".into(), "NOPE".into()]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_this_user_can_read_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("mcp.json");
+        let mut saved = Saved::default();
+        saved
+            .put("db", command(vec![secret("KEY", "hunter2", None)]), true)
+            .unwrap();
+        saved.write(&path).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0);
+        let read = Saved::read(&path).unwrap();
+        assert_eq!(env_of(&read, "db"), [("KEY".into(), "hunter2".into())]);
+    }
+}
