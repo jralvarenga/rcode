@@ -5,8 +5,10 @@ import { WorkflowsPage } from "@/pages/workflows-page"
 
 export const Route = createFileRoute("/workflows")({
   validateSearch: z.object({
-    /** The run to show open. */
+    /** The run to show beside the list. */
     run: z.string().optional().catch(undefined),
+    /** Or the workflow. */
+    workflow: z.string().optional().catch(undefined),
   }),
   component: WorkflowsPage,
 })

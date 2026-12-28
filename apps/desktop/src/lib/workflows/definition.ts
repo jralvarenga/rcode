@@ -26,6 +26,31 @@ export function fillIn(
   )
 }
 
+/** A piece of a step's text: words, or a place that is filled in when it runs. */
+export type TextPiece =
+  | { kind: "text"; text: string }
+  | { kind: "input" | "step"; text: string; stepId?: string }
+
+/** Splits a step's text where something is brought in, to show those apart. */
+export function splitPlaces(text: string): TextPiece[] {
+  const pieces: TextPiece[] = []
+  let end = 0
+  for (const match of text.matchAll(PLACE)) {
+    const [place, isInput, stepId] = match
+    if (match.index > end) {
+      pieces.push({ kind: "text", text: text.slice(end, match.index) })
+    }
+    pieces.push(
+      isInput
+        ? { kind: "input", text: place }
+        : { kind: "step", text: place, stepId }
+    )
+    end = match.index + place.length
+  }
+  if (end < text.length) pieces.push({ kind: "text", text: text.slice(end) })
+  return pieces
+}
+
 /** Whether a workflow says where what it's started with goes. */
 export function usesInput({ steps }: Pick<Workflow, "steps">): boolean {
   return steps.some((step) =>

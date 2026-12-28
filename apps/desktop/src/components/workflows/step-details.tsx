@@ -1,33 +1,24 @@
 import { StepKindIcon } from "@/components/workflows/step-kind-icon"
+import { StepText } from "@/components/workflows/step-text"
+import { TrackStep } from "@/components/workflows/track-step"
 import { useStepScript } from "@/hooks/workflows/use-step-script"
 import { describeWait } from "@/lib/workflows/describe"
 import type { WorkflowStep } from "@/models/workflow"
 
 interface Props {
   step: WorkflowStep
+  steps: readonly WorkflowStep[]
 }
 
 const accessNames = {
-  ask: "asks first",
-  edits: "edits without asking",
-  full: "full access",
+  ask: "Asks first",
+  edits: "Edits without asking",
+  full: "Full access",
 }
 
 /** What a step does, in full, so nothing an agent saved is out of sight. */
-export function StepDetails({ step }: Props) {
+export function StepDetails({ step, steps }: Props) {
   const script = useStepScript(step)
-  const retries =
-    "retries" in step && step.retries > 0
-      ? ` · tries again ${step.retries === 1 ? "once" : `up to ${step.retries} times`}`
-      : ""
-  const detail =
-    step.kind === "agent"
-      ? `${step.model.name} · ${accessNames[step.access]}${retries}`
-      : step.kind === "script"
-        ? `Script${retries}`
-        : step.kind === "approval"
-          ? "Waits for your approval"
-          : describeWait(step.minutes)
   const text =
     step.kind === "agent"
       ? step.prompt
@@ -35,24 +26,40 @@ export function StepDetails({ step }: Props) {
         ? step.message
         : undefined
   return (
-    <li className="flex gap-3">
-      <span className="flex h-6 items-center">
-        <StepKindIcon step={step} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="leading-6 wrap-anywhere">{step.title}</p>
-        <p className="text-xs text-muted-foreground">{detail}</p>
-        {step.kind === "script" && (
-          <p className="mt-1 font-mono text-xs wrap-anywhere text-muted-foreground">
-            {script?.command ?? "This script is no longer in the project."}
-          </p>
-        )}
-        {text && (
-          <p className="mt-1.5 max-h-40 scroll-fade overflow-y-auto text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-            {text}
-          </p>
-        )}
-      </div>
-    </li>
+    <TrackStep
+      end={
+        <>
+          {step.kind === "agent" && (
+            <>
+              <span>{step.model.name}</span>
+              <span className={step.access === "full" ? "text-warning" : ""}>
+                {accessNames[step.access]}
+              </span>
+            </>
+          )}
+          {step.kind === "approval" && <span>Waits for you</span>}
+          {step.kind === "wait" && <span>{describeWait(step.minutes)}</span>}
+          {"retries" in step && step.retries > 0 && (
+            <span>
+              {step.retries === 1 ? "Retries once" : `Retries ${step.retries}×`}
+            </span>
+          )}
+        </>
+      }
+      mark={<StepKindIcon className="size-3.5" step={step} />}
+      title={step.title}
+      tone="plain"
+    >
+      {step.kind === "script" && (
+        <p className="font-mono text-xs leading-5 wrap-anywhere text-muted-foreground">
+          {script?.command ?? "This script is no longer in the project."}
+        </p>
+      )}
+      {text && (
+        <div className="max-h-48 scroll-fade overflow-y-auto">
+          <StepText steps={steps} text={text} />
+        </div>
+      )}
+    </TrackStep>
   )
 }

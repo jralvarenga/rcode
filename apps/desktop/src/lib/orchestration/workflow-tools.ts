@@ -451,6 +451,7 @@ function summarizeRun(run: WorkflowRun): Record<string, unknown> {
     status,
     now: describeRun(run),
     step: at?.step.id,
+    error: at?.state.error,
     startedAt: new Date(startedAt).toISOString(),
     endedAt: endedAt && new Date(endedAt).toISOString(),
   }
