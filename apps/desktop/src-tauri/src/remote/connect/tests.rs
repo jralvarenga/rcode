@@ -723,6 +723,18 @@ async fn renews_the_sign_in_and_keeps_the_new_one() {
             ..
         }
     ));
+    // Leaving that for later doesn't turn it off.
+    fixture.connect.turn_on(SignIn::Browser).await.unwrap();
+    fixture.connect.cancel_sign_in().await;
+    let status = fixture.connect.status();
+    assert!(status.is_on);
+    assert!(matches!(
+        status.phase,
+        Phase::Stopped {
+            needs_sign_in: true,
+            ..
+        }
+    ));
     fixture.sign_in().await;
     fixture.online().await;
 }

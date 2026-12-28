@@ -329,7 +329,16 @@ impl Connect {
     pub async fn cancel_sign_in(&self) {
         let _turn = self.switch.lock().await;
         if self.stop_signing() {
-            self.set_phase(Phase::Off);
+            let is_wanted = lock(&self.saved).is_wanted;
+            self.set_phase(if is_wanted {
+                // It was on, and only waited for another sign-in.
+                Phase::Stopped {
+                    reason: Trouble::SignIn.describe(),
+                    needs_sign_in: true,
+                }
+            } else {
+                Phase::Off
+            });
         }
     }
 
