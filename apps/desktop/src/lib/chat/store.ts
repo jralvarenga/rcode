@@ -292,6 +292,21 @@ function forgetAgent(chatId: string): void {
   )
 }
 
+/**
+ * Moves a chat to another checkout of its project. Its agent can't change the
+ * folder it runs in, so another one takes over with the next message.
+ */
+export function moveChat(chatId: string, worktree: string | undefined): void {
+  const chat = getChat(chatId)
+  if (!chat || chat.worktree === worktree) return
+  if (isRunning(chat)) {
+    throw new Error("The agent is working. Stop it first.")
+  }
+  endSession(chatId)
+  forgetAgent(chatId)
+  update(chatId, (chat) => ({ ...chat, worktree }))
+}
+
 /** Keeps which conversation to go on with after a restart. */
 function rememberAgent(chatId: string, connection: Connection): void {
   const {

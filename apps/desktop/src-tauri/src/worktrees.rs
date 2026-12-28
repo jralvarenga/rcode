@@ -405,7 +405,7 @@ fn used_branches(folder: &str) -> Result<Vec<WorktreeBranch>, String> {
         .collect())
 }
 
-fn gh(folder: &str, args: &[&str], timeout: Duration) -> Result<Capture, String> {
+pub(crate) fn gh(folder: &str, args: &[&str], timeout: Duration) -> Result<Capture, String> {
     if !Path::new(folder).is_dir() {
         return Err(format!("{folder} doesn't exist anymore."));
     }
@@ -582,10 +582,19 @@ fn start_point(
         return Ok("HEAD".into());
     }
     let local = format!("refs/heads/{base}");
-    let remote = format!("refs/remotes/origin/{base}");
+    // It can be named with its remote, like `origin/main`.
+    let full = format!("refs/remotes/{base}");
+    if !exists(&local) && !base.starts_with("origin/") && exists(&full) {
+        return Ok(full);
+    }
+    let own = base
+        .strip_prefix("origin/")
+        .filter(|_| !exists(&local))
+        .unwrap_or(&base);
+    let remote = format!("refs/remotes/origin/{own}");
     if new.from_remote {
         // Offline, what was fetched last is still a good start.
-        let refspec = format!("+{local}:{remote}");
+        let refspec = format!("+refs/heads/{own}:{remote}");
         let args = ["fetch", "--quiet", "--no-tags", "origin", &refspec];
         let _ = run_git(FETCH_TIMEOUT, folder, &args, None);
         if exists(&remote) {
@@ -1127,6 +1136,36 @@ mod tests {
             status(&latest.folder).unwrap().base.as_deref(),
             Some("origin/main")
         );
+    }
+
+    #[test]
+    fn starts_from_a_branch_named_with_its_remote() {
+        let Fixture {
+            _root,
+            home,
+            folder,
+        } = fixture();
+        run(&folder, &["branch", "there"]);
+        let clone = home.join("clone").to_str().unwrap().to_owned();
+        run(&folder, &["clone", "-q", &folder, &clone]);
+        run(&clone, &["remote", "add", "team", &folder]);
+        run(&clone, &["fetch", "-q", "team"]);
+        for (index, (base, from_remote)) in [
+            ("origin/there", false),
+            ("origin/there", true),
+            ("team/there", false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let from = NewWorktree {
+                base: Some(base.into()),
+                from_remote,
+                ..new(&clone, &format!("from-{index}"))
+            };
+            let made = create(&home, &from).unwrap();
+            assert_eq!(made.subject.as_deref(), Some("First"), "{base}");
+        }
     }
 
     #[test]

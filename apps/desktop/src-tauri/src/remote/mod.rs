@@ -40,6 +40,7 @@ pub struct RemoteDevice {
     device_type: String,
     os: Option<String>,
     can_operate: bool,
+    can_use_terminals: bool,
     created_at: i64,
     last_seen_at: i64,
     is_connected: bool,
@@ -178,6 +179,7 @@ fn status(hub: &Hub, state: &Remote) -> RemoteStatus {
                 device_type: device.device_type,
                 os: device.os,
                 can_operate: device.can_operate,
+                can_use_terminals: device.can_use_terminals,
                 created_at: device.created_at,
                 last_seen_at: device.last_seen_at,
             })

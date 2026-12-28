@@ -138,6 +138,52 @@ async fn pairs_with_a_code_and_opens_a_session() {
 }
 
 #[tokio::test]
+async fn terminals_are_only_for_who_asked_and_may_operate() {
+    let fixture = serve().await;
+    let session = async |scope: &str| -> Value {
+        let paired = fixture.pair(&fixture.code(), scope).await;
+        let body: Value = paired.json().await.unwrap();
+        reqwest::Client::new()
+            .get(fixture.url("/api/auth/session"))
+            .bearer_auth(body["access_token"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    };
+    let full = session("orchestration%3Aread+orchestration%3Aoperate+terminal%3Aoperate").await;
+    assert_eq!(
+        full["scopes"],
+        json!([
+            "orchestration:read",
+            "orchestration:operate",
+            "terminal:operate"
+        ])
+    );
+    let permissions = full["permissions"].as_array().unwrap();
+    assert!(permissions.contains(&json!("filesystem:read")));
+    assert!(permissions.contains(&json!("source-control:write")));
+    assert!(permissions.contains(&json!("terminal:read")));
+    let reader = session("orchestration%3Aread+terminal%3Aoperate").await;
+    assert_eq!(
+        reader["permissions"],
+        json!(["orchestration:read", "filesystem:read"])
+    );
+}
+
+#[test]
+fn a_device_from_before_terminals_has_none() {
+    let device = json!({
+        "id": "a", "label": "Phone", "deviceType": "mobile", "os": null,
+        "tokenHash": "x", "canOperate": true, "createdAt": 1, "lastSeenAt": 1,
+    });
+    let device: auth::Device = serde_json::from_value(device).unwrap();
+    assert!(device.can_operate && !device.can_use_terminals);
+}
+
+#[tokio::test]
 async fn refuses_everyone_without_a_token() {
     let fixture = serve().await;
     let client = reqwest::Client::new();
@@ -164,13 +210,18 @@ async fn carries_messages_both_ways_until_the_device_is_removed() {
     // The ticket is used up.
     assert!(connect_async(&address).await.is_err());
 
-    let Notice::Opened { id, can_operate } = fixture
+    let Notice::Opened {
+        id,
+        can_operate,
+        can_use_terminals,
+    } = fixture
         .until(|notice| matches!(notice, Notice::Opened { .. }))
         .await
     else {
         unreachable!()
     };
-    assert!(can_operate);
+    // It never asked for terminals.
+    assert!(can_operate && !can_use_terminals);
 
     socket
         .send(Message::text(r#"{"_tag":"Ping"}"#))

@@ -273,8 +273,9 @@ Each project has a persistent orchestrator session that knows the project's memo
 - rcode speaks T3 Code's server protocol (orchestration version 2), so the T3 Code mobile and desktop apps work with it unchanged, on the local network or over Tailscale.
 - It's off by default. Each device pairs with a one-time code, shown as a QR code, and can be removed at any time.
 - From a paired device I can see projects and chats, follow replies live, start chats, send, queue and steer messages, attach images, answer permissions and questions, stop agents, and rename, pin, settle, archive or delete chats.
-- A device never gets more than rcode has: only known projects, worktrees and models, and no credentials, scripts or terminals.
-- It works while rcode is open. Terminals, git actions, diffs of a whole branch, plan mode and T3 Connect aren't covered yet.
+- I can also open terminals in a chat, use git in its checkout (branches, worktrees, pull, commit, push and pull requests), and read the diffs of what isn't committed, of its branch and of one commit.
+- A device never gets more than rcode has: only known projects, worktrees and models, and no credentials or scripts. A device that says what it needs as it pairs gets only that. One that doesn't, as T3 Code's mobile app, can do everything rcode offers, terminals included. A device paired to read changes nothing.
+- It works while rcode is open. Plan mode, images in replies and T3 Connect aren't covered yet.
 
 ### Still to come
 

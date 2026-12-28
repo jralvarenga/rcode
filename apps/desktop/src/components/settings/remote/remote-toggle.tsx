@@ -106,8 +106,8 @@ export function RemoteToggle({ isPairing, onPair, pairButton, status }: Props) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t px-5 py-3 @min-[27rem]:px-6">
         <p className="max-w-80 flex-1 basis-52 text-xs leading-relaxed text-muted-foreground">
-          Paired devices can read chats and run agents while rcode is open and
-          this computer is awake.
+          Paired devices can read chats, run agents and use terminals while
+          rcode is open and this computer is awake.
         </p>
         <Button
           disabled={enable.isPending}

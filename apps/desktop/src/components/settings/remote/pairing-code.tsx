@@ -93,7 +93,7 @@ export function PairingCode({
             </DialogTitle>
             <DialogDescription>
               {link
-                ? "Scan with your phone’s camera to open T3 Code."
+                ? "Scan with your phone’s camera to open T3 Code. The device can run agents and use terminals on this computer."
                 : "Connect this computer to a network to pair a device."}
             </DialogDescription>
           </DialogHeader>
