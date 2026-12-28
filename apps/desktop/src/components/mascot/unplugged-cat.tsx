@@ -1,44 +1,28 @@
 import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
-import { useEffect, useRef, useState } from "react"
 
+import { CatSprite } from "@/components/mascot/cat-mascot"
 import { Sprite } from "@/components/mascot/sprite"
+import {
+  useCatMoment,
+  useFidgets,
+  usePets,
+} from "@/hooks/mascot/use-cat-moments"
+import { CAT_FLOOR, type CatAnimation } from "@/lib/mascot/frames"
 
 export type PlugState = "out" | "near" | "in"
 
 interface Props {
   plug: PlugState
+  /** Whether the page crashed again right after it was tried. */
+  isAgain?: boolean
 }
 
-const cat = [
-  "x.........x",
-  "xx.......xx",
-  "xxx.....xxx",
-  "xxxxxxxxxxx",
-  "xxxxxxxxxxx",
-  "xxxxxxxxxxx",
-  "xxxxxxxxxxx",
-  "xxxxxnxxxxx",
-  ".xxxxxxxxx.",
-  "..ccccccc..",
-  "..xxxcxxx..",
-  ".xxxxxxxxx.",
-  "xxxxxxxxxxx",
-  "xxxxxxxxxxx",
-  "xxxsxxxsxxx",
-  "xxxsxxxsxxx",
-]
-const tailDown = ["......", "......", "......", ".x....", "xxxxxx", ".xxxxx"]
-const tailUp = ["xx....", "xx....", ".xx...", "..xx..", "...xxx", "....xx"]
 const cord = ["............kkk........", "kkkkkkkkkkkkk.kkkkkkkkk"]
 const plugBody = ["ppp...", "ppppmm", "pppp..", "ppppmm", "ppp..."]
 const outlet = ["ooooo", "ooooo", "ooooo", "ooooo", "ooooo", "ooooo", "ooooo"]
 
 const fills = {
-  x: "fill-foreground",
-  n: "fill-project-pink",
-  c: "fill-nav-new-chat",
-  s: "fill-background/40",
   k: "fill-muted-foreground",
   p: "fill-nav-new-chat",
   m: "fill-muted-foreground",
@@ -47,67 +31,56 @@ const fills = {
 
 /** How far the plug slides, in pixels of the drawing. */
 const travel: Record<PlugState, number> = { out: 0, near: 3, in: 8 }
-const purrs = ["mrrp?", "prrr…", "not sorry", "prrrrrr"]
-const PET_MS = 1100
+/** Where the ground is, in pixels of the drawing. */
+const GROUND = 17
+/** Where her drawing starts. Its units are half pixels of this one. */
+const CAT_X = -3
+
+/** What she does about the plug, when she isn't fidgeting or purring. */
+function plugMood(plug: PlugState, isAgain: boolean): CatAnimation {
+  // The button is pointed at: she watches the plug, ears down.
+  if (plug === "near") return "awaiting-approval"
+  if (plug === "in") return "success"
+  // The second time, she naps on it. Nobody's looking.
+  return isAgain ? "nap" : "idle"
+}
 
 /**
- * The cat, sitting on the cord it pulled out. Its eyes follow the pointer, and
- * it can be petted. The plug goes back in when the page is tried again.
+ * The cat, sitting on the cord she pulled out. She fidgets, watches the plug
+ * when the button is pointed at, cheers when it goes back in, and purrs when
+ * she's petted.
  */
-export function UnpluggedCat({ plug }: Props) {
-  const sceneRef = useRef<HTMLButtonElement>(null)
-  const [gaze, setGaze] = useState(0)
-  const [pets, setPets] = useState(0)
-  const [isPurring, setPurring] = useState(false)
-
-  useEffect(() => {
-    const follow = ({ clientX }: PointerEvent) => {
-      const box = sceneRef.current?.getBoundingClientRect()
-      if (!box) return
-      // The cat sits in the left half of the scene.
-      const offset = clientX - (box.left + box.width * 0.33)
-      setGaze(Math.abs(offset) < 40 ? 0 : Math.sign(offset))
-    }
-    window.addEventListener("pointermove", follow)
-    return () => window.removeEventListener("pointermove", follow)
-  }, [])
-
-  // Another pet starts the time over.
-  useEffect(() => {
-    if (!pets) return
-    setPurring(true)
-    const timer = window.setTimeout(() => setPurring(false), PET_MS)
-    return () => window.clearTimeout(timer)
-  }, [pets])
-
-  // It watches the plug it lost.
-  const look = plug === "out" ? gaze : 1
+export function UnpluggedCat({ plug, isAgain = false }: Props) {
+  const { moment, play } = useCatMoment()
+  const { pet, purr } = usePets(play)
+  useFidgets(plug === "out" && !isAgain && !moment, play)
+  // The plug goes in for a moment only, so it comes before a fidget.
+  const animation = (plug === "out" && moment) || plugMood(plug, isAgain)
 
   return (
     <Button
-      aria-label="Pet the cat"
+      aria-label="Pet the mascot"
       className="relative h-auto p-2 hover:bg-transparent dark:hover:bg-transparent"
-      onClick={() => setPets((count) => count + 1)}
-      ref={sceneRef}
+      onClick={pet}
       variant="ghost"
     >
       <span
         aria-live="polite"
         className={cn(
-          "absolute top-0 left-[48%] font-mono text-xs text-muted-foreground transition-[opacity,translate] duration-200 motion-reduce:transition-none",
-          !isPurring && "translate-y-1 opacity-0"
+          "absolute top-0 left-[24%] font-mono text-xs text-muted-foreground transition-[opacity,translate] duration-200 motion-reduce:transition-none",
+          animation !== "purr" && "translate-y-1 opacity-0"
         )}
       >
-        {pets > 0 && purrs[(pets - 1) % purrs.length]}
+        {animation === "purr" && purr}
       </span>
       {/* A size- class keeps the button from drawing it as an icon. */}
       <svg
         aria-hidden="true"
         className="size-auto w-[min(21rem,70vw)] overflow-visible"
         shapeRendering="crispEdges"
-        viewBox="0 0 48 18"
+        viewBox="0 -6 48 24"
       >
-        <rect className="fill-border" height={1} width={48} y={17} />
+        <rect className="fill-border" height={1} width={48} y={GROUND} />
         <g
           className="transition-transform duration-300 ease-panel motion-reduce:transition-none"
           style={{ transform: `translateX(${travel[plug]}px)` }}
@@ -132,20 +105,11 @@ export function UnpluggedCat({ plug }: Props) {
             <rect height={2} width={1} x={41} y={6} />
           </g>
         )}
-        <Sprite
-          fills={fills}
-          rows={isPurring ? tailUp : tailDown}
-          x={4}
-          y={11}
-        />
-        <Sprite fills={fills} rows={cat} x={9} y={1} />
+        {/* Her paws on the ground, over the end of the cord. */}
         <g
-          className="fill-background"
-          style={{ transform: `translateX(${isPurring ? 0 : look}px)` }}
+          transform={`translate(${CAT_X} ${GROUND - CAT_FLOOR / 2}) scale(0.5)`}
         >
-          {/* Closed eyes are a line. */}
-          <rect height={isPurring ? 1 : 2} width={2} x={11} y={6} />
-          <rect height={isPurring ? 1 : 2} width={2} x={16} y={6} />
+          <CatSprite animation={animation} />
         </g>
       </svg>
     </Button>

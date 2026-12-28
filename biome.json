@@ -14,7 +14,8 @@
       "!**/src-tauri/gen",
       "!**/routeTree.gen.ts",
       "!docs",
-      "!**/.knowledge"
+      "!**/.knowledge",
+      "!**/lib/mascot/frames.json"
     ]
   },
   "formatter": {
