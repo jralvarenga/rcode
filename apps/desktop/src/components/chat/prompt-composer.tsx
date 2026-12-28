@@ -32,6 +32,7 @@ import { ModelPicker } from "@/components/chat/model-picker"
 import { SendControl } from "@/components/chat/send-control"
 import type { AgentModels } from "@/hooks/agents/use-agent-models"
 import { useComposerPicker } from "@/hooks/chat/use-composer-picker"
+import type { SeveralModels } from "@/lib/chat/comparison"
 import type { ComposerMetrics } from "@/lib/chat/composer-entry"
 import {
   ICON_SPACE,
@@ -69,6 +70,8 @@ interface Props {
   onNewChat?: () => void
   onModelChange: (model: ChatModel) => void
   onEffortChange: (effort: string) => void
+  /** Lets several models be chosen at once, in New chat only. */
+  several?: SeveralModels
   onAdd: (files: File[]) => void
   onRemove: (id: string) => void
   /**
@@ -231,6 +234,7 @@ export function PromptComposer({
   onNewChat,
   onModelChange,
   onEffortChange,
+  several,
   onAdd,
   onRemove,
   onSend,
@@ -736,6 +740,7 @@ export function PromptComposer({
               openRequest={modelRequest}
               onEffortChange={onEffortChange}
               onModelChange={onModelChange}
+              several={several}
             />
             <DictationControl />
             <SendControl canSend={canSend} isBusy={isBusy} onStop={onStop} />

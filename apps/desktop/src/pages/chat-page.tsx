@@ -14,6 +14,8 @@ import { AccessPicker } from "@/components/chat/access-picker"
 import { ChatContext } from "@/components/chat/chat-context"
 import { ChatGreeting } from "@/components/chat/chat-greeting"
 import { ChatThread } from "@/components/chat/chat-thread"
+import { ComparisonNotice } from "@/components/chat/comparison-notice"
+import { ComparisonRow } from "@/components/chat/comparison-row"
 import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
@@ -33,6 +35,7 @@ import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
+import { comparedModels } from "@/lib/chat/comparison"
 import { takeEntry } from "@/lib/chat/composer-entry"
 import { onFocusComposer } from "@/lib/chat/composer-focus"
 import {
@@ -47,6 +50,7 @@ import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
+import { sendToModels } from "@/lib/chat/send-to-models"
 import {
   resendEdited,
   resumeLimited,
@@ -107,6 +111,8 @@ export function ChatPage({ chatId }: Props) {
   const [access, setAccess] = useState<Access>(
     lastPrompt?.access ?? preferences.access
   )
+  /** The models New chat sends to at once, while several are being chosen. */
+  const several = chat ? undefined : draft?.models
 
   const tasks = useChatTasks(chatId)
   const { snooze, archive } = useChatActions()
@@ -149,7 +155,7 @@ export function ChatPage({ chatId }: Props) {
   // time it's sent there is nothing left to wait for.
   useEffect(() => {
     // In a worktree that isn't made yet, there is nowhere to start it.
-    if (!hasDraft || !model || isNewWorktree) return
+    if (!hasDraft || !model || isNewWorktree || several) return
     const place = { folder, worktree, branch }
     warmUp(chatId, place, { model, effort, access })
   }, [
@@ -159,6 +165,7 @@ export function ChatPage({ chatId }: Props) {
     worktree,
     branch,
     isNewWorktree,
+    several,
     model,
     effort,
     access,
@@ -203,6 +210,10 @@ export function ChatPage({ chatId }: Props) {
     if (written.mode === "goal" && !written.text) return
     // Sent by hand during the handoff: nothing is left to send on arrival.
     sendsOnArrival.current = false
+    if (several) {
+      sendSeveral(written, several)
+      return
+    }
     if (!model) {
       showError("Connect a provider in Settings to choose a model.")
       return
@@ -241,6 +252,44 @@ export function ChatPage({ chatId }: Props) {
     if (!docked) {
       void navigate({ to: "/chats/$chatId", params: { chatId } })
     }
+  }
+
+  /** Sends the draft to each model chosen, in a chat of its own. */
+  function sendSeveral(
+    written: ReturnType<typeof readTokens>,
+    chosen: NonNullable<typeof several>
+  ): void {
+    const models = comparedModels(chosen)
+    if (!models) {
+      showError("Choose at least two models, or turn off Several models.")
+      return
+    }
+    if (
+      written.mode === "goal" &&
+      !models.every(({ model }) => canTakeGoal(model))
+    ) {
+      showError(NO_GOAL)
+      return
+    }
+    const about = draft?.pullRequest
+    const input = inputRef.current
+    if (input) originRef.current = input.getBoundingClientRect().top
+    dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
+    const ids = sendToModels({
+      chatId,
+      folder,
+      workspace: draft?.workspace,
+      prompt: { ...written, attachments: takeDraft(chatId), access },
+      models: models.map((choice) => ({
+        model: choice.model,
+        effort: resolveEffort(choice.model, choice.effort),
+      })),
+    })
+    // The next new chat starts from one model again.
+    changeDraft(chatId, { models: undefined })
+    if (about) for (const id of ids) linkPullRequest(id, about)
+    input?.focus({ preventScroll: true })
+    void navigate({ to: "/chats/$chatId", params: { chatId } })
   }
 
   /** Sends a message again with another text and the composer's choices. */
@@ -368,6 +417,9 @@ export function ChatPage({ chatId }: Props) {
       ref={pageRef}
       {...dropEvents}
     >
+      {chat?.comparison && (
+        <ComparisonRow chatId={chatId} comparison={chat.comparison} />
+      )}
       {chat ? (
         <TasksProvider tasks={tasks}>
           <ChatThread chat={chat} onEdit={handleEdit} originRef={originRef} />
@@ -425,6 +477,7 @@ export function ChatPage({ chatId }: Props) {
                   onSnooze={() => void snooze(chatId)}
                 />
               )}
+              {several && <ComparisonNotice folder={folder} />}
               <PromptComposer
                 agents={agents}
                 enterFrom={entry?.metrics}
@@ -452,6 +505,14 @@ export function ChatPage({ chatId }: Props) {
                     model: next,
                     effort: next.id === model?.id ? effort : undefined,
                   })
+                }
+                several={
+                  chat
+                    ? undefined
+                    : {
+                        models: several,
+                        onChange: (models) => changeDraft(chatId, { models }),
+                      }
                 }
                 onRemove={(id) => removeDraftFile(chatId, id)}
                 onSend={send}

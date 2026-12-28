@@ -129,6 +129,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Streaming output, tool-call cards, inline diffs, and permission prompts.
 - Attach files and images, and @-mention files, docs, memory and other chats.
 - All chats are kept, searchable, and tagged by project.
+- New chat can send one prompt to 2 to 4 models at once, from any providers, each with its own effort. Each gets an ordinary chat of its own, in a new worktree and branch when the folder has git, and each of those chats shows how the others stand and switches to them.
 - Every message shows when it was sent and can be copied. A sent message can be edited, which replaces it and what came after. A reply can be shared, or branched off into a new chat that starts with a copy of everything up to it.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed, and whether it has merge conflicts.
 - When a pull request the person opened gets merge conflicts, its linked chat is sent a message asking the agent to resolve them, once per commit. Settings can turn it off.

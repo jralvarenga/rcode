@@ -69,7 +69,7 @@ async function copyTurn(turn: ChatTurn, chatId: string): Promise<ChatTurn> {
 }
 
 /** Copies a file to another chat, so deleting either one leaves the other's. */
-async function copyFile(
+export async function copyFile(
   attachment: ChatAttachment,
   chatId: string
 ): Promise<ChatAttachment> {

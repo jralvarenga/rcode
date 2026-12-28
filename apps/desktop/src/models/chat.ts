@@ -183,7 +183,29 @@ export type Draft = {
   effort?: string
   /** The pull request it was started about, linked once it's sent. */
   pullRequest?: string
+  /** Set while it goes to several models at once, each in a chat of its own. */
+  models?: ModelChoice[]
   updatedAt: number
+}
+
+/** A model with the reasoning effort chosen for it. */
+export type ModelChoice = {
+  model: ChatModel
+  effort?: string
+}
+
+/** One of the chats that were sent the same prompt. */
+export type ComparedChat = {
+  chatId: string
+  agent: AgentId
+  /** The model's name when it was sent. */
+  model: string
+}
+
+/** The chats one prompt went to, one per model, the same in each of them. */
+export type Comparison = {
+  id: string
+  chats: ComparedChat[]
 }
 
 /** The plan limit that stopped a chat's agent, until it goes on. */
@@ -299,6 +321,8 @@ export type BranchOrigin = {
 
 export type Conversation = ChatSummary & {
   branchedFrom?: BranchOrigin
+  /** Set when its first prompt went to other models too. */
+  comparison?: Comparison
   /** Set when its agent works on another computer, and this only follows it. */
   away?: AwayTask
   /** Set on the computer that does the work of such a task. */

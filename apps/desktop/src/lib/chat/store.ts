@@ -58,6 +58,7 @@ import type {
   AgentId,
   ChatAttachment,
   ChatSummary,
+  Comparison,
   Conversation,
   Draft,
   Prompt,
@@ -684,6 +685,8 @@ interface NewChat {
   askedFrom?: AskedFrom
   /** Set when the work is done on another computer. */
   away?: AwayTask
+  /** Set when the same prompt went to other models too. */
+  comparison?: Comparison
   prompt: Prompt
 }
 
@@ -696,6 +699,7 @@ export function startChat({
   delegation,
   askedFrom,
   away,
+  comparison,
   prompt,
 }: NewChat): string {
   const created: Conversation = {
@@ -707,6 +711,7 @@ export function startChat({
     delegation,
     askedFrom,
     away,
+    comparison,
     turns: [],
     queue: [],
     requests: [],

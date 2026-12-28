@@ -16,6 +16,8 @@ let current = "main"
 /** The worktree git makes, once it's done. */
 let making: Promise<unknown> | undefined
 let isRepository = true
+/** Failures of the next worktrees to be made, one each. */
+const worktreeFailures: string[] = []
 /** Whether the worktree was gone, so it had to be made again. */
 let isRestored = false
 /** The pull requests GitHub has for the branches asked about. */
@@ -51,7 +53,10 @@ const stubs = {
       if (command === "context_for_folder") return contextMap ?? null
       if (command === "project_description") return described
       if (command === "list_worktrees") return isRepository ? [] : null
-      if (command === "create_worktree") return making ?? made
+      if (command === "create_worktree") {
+        const failure = worktreeFailures.shift()
+        return failure ? Promise.reject(failure) : (making ?? made)
+      }
       if (command === "restore_worktree") return isRestored
       if (command === "run_workspace_script")
         return { output: "", success: false, timedOut: false }
@@ -1138,4 +1143,65 @@ test("branching off copies a chat up to a reply and leaves it alone", async () =
   expect(sent().at(-1)).toContain("User: one")
   expect(sent().at(-1)).not.toContain("User: two")
   endSession(id)
+})
+
+test("one prompt goes to several models, each in a worktree of its own", async () => {
+  const { sendToModels } = await import("@/lib/chat/send-to-models")
+  const file = {
+    id: "f",
+    chatId: chat,
+    name: "notes.txt",
+    size: 1,
+    type: "text/plain",
+    kind: "file" as const,
+    saved: "notes.txt",
+  }
+  const ids = sendToModels({
+    chatId: chat,
+    folder: "/w",
+    workspace: { kind: "checkout" },
+    prompt: { text: "Build it", attachments: [file], access: "edits" },
+    models: [{ model: claude }, { model: codex, effort: "high" }],
+  })
+  await settle()
+  await settle()
+
+  expect(ids[0]).toBe(chat)
+  const chats = ids.map((id) => useChatStore.getState().chats[id])
+  const group = chats[0]?.comparison
+  expect(group?.chats.map(({ chatId }) => chatId)).toEqual(ids)
+  expect(chats[1]?.comparison).toEqual(group)
+  expect(chats.map((one) => one?.turns[0]?.prompt?.model.agent)).toEqual([
+    "claude",
+    "openai",
+  ])
+  expect(chats[1]?.turns[0]?.prompt).toMatchObject({
+    text: "Build it",
+    effort: "high",
+    access: "edits",
+    attachments: [{ chatId: ids[1], name: "notes.txt", saved: "copy.txt" }],
+  })
+  // Whatever was chosen, neither works in the checkout the other uses.
+  expect(called("create_worktree")).toHaveLength(2)
+})
+
+test("a model that can't start fails alone", async () => {
+  const { sendToModels } = await import("@/lib/chat/send-to-models")
+  worktreeFailures.push("No space left.")
+  const ids = sendToModels({
+    chatId: chat,
+    folder: "/w",
+    workspace: undefined,
+    prompt: { text: "Build it", attachments: [], access: "ask" },
+    models: [{ model: claude }, { model: codex }],
+  })
+  await settle()
+  await settle()
+  const [failed, started] = ids.map((id) => useChatStore.getState().chats[id])
+  expect(failed?.turns.at(-1)).toMatchObject({
+    status: "failed",
+    error: "No space left.",
+  })
+  expect(started?.worktree).toBe(made.folder)
+  expect(called("open_session")).toMatchObject([{ folder: made.folder }])
 })
