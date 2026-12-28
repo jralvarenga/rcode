@@ -156,6 +156,8 @@ export const commandSchema = z.discriminatedUnion("type", [
     ...base,
     type: z.literal("thread.metadata.update"),
     title: z.string().optional(),
+    branch: z.string().nullable().optional(),
+    worktreePath: z.string().nullable().optional(),
   }),
   z.object({
     ...base,

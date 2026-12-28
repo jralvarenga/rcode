@@ -403,7 +403,7 @@ fn used_branches(folder: &str) -> Result<Vec<WorktreeBranch>, String> {
         .collect())
 }
 
-fn gh(folder: &str, args: &[&str], timeout: Duration) -> Result<Capture, String> {
+pub(crate) fn gh(folder: &str, args: &[&str], timeout: Duration) -> Result<Capture, String> {
     if !Path::new(folder).is_dir() {
         return Err(format!("{folder} doesn't exist anymore."));
     }

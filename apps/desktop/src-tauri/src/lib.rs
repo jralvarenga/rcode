@@ -1,6 +1,7 @@
 mod accounts;
 mod agents;
 mod background;
+mod checkouts;
 mod cli;
 mod context_maps;
 mod descriptions;
@@ -58,6 +59,12 @@ pub fn run() {
     builder
         .on_menu_event(background::handle_menu)
         .on_window_event(background::handle_window)
+        .on_page_load(|webview, load| {
+            use tauri::Manager;
+            if load.event() == tauri::webview::PageLoadEvent::Started && webview.label() == "main" {
+                terminals::forget_page(webview.app_handle());
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -178,7 +185,30 @@ pub fn run() {
             devices::device_frame,
             devices::save_device_screenshot,
             devices::android_input,
+            checkouts::status::checkout_status,
+            checkouts::status::checkout_refs,
+            checkouts::status::checkout_fetch,
+            checkouts::actions::checkout_init,
+            checkouts::actions::checkout_pull,
+            checkouts::actions::checkout_switch,
+            checkouts::actions::checkout_create_branch,
+            checkouts::actions::checkout_feature_branch,
+            checkouts::actions::checkout_commit_context,
+            checkouts::actions::checkout_commit,
+            checkouts::actions::checkout_push,
+            checkouts::actions::checkout_pull_request_context,
+            checkouts::actions::checkout_open_pull_request,
+            checkouts::review::review_diffs,
+            checkouts::review::review_commits,
+            checkouts::review::review_file,
             terminals::open_terminal,
+            terminals::start_terminal,
+            terminals::follow_terminal,
+            terminals::tail_terminal,
+            terminals::resize_followed,
+            terminals::unfollow_terminal,
+            terminals::clear_terminal,
+            terminals::hide_terminal,
             terminals::write_terminal,
             terminals::read_terminal,
             terminals::resize_terminal,

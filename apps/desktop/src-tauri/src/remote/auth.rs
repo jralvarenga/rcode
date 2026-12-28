@@ -39,6 +39,10 @@ pub struct Device {
     token_hash: String,
     /// Whether it may do more than read.
     pub can_operate: bool,
+    /// Whether it may use terminals, which can do anything here. Devices that
+    /// paired before rcode had this never asked for it, so they pair again.
+    #[serde(default)]
+    pub can_use_terminals: bool,
     pub created_at: i64,
     pub last_seen_at: i64,
 }
@@ -102,6 +106,7 @@ pub struct Introduction {
     pub device_type: Option<String>,
     pub os: Option<String>,
     pub can_operate: bool,
+    pub can_use_terminals: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -202,6 +207,7 @@ impl Access {
             os: device.os.and_then(|os| clean(&os)),
             token_hash: hash(&token),
             can_operate: device.can_operate,
+            can_use_terminals: device.can_operate && device.can_use_terminals,
             created_at: now,
             last_seen_at: now,
         };

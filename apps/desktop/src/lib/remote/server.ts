@@ -8,6 +8,7 @@ import { useProjectStore } from "@/lib/projects/store"
 import { refreshProviders } from "@/lib/remote/config"
 import { createHandlers } from "@/lib/remote/methods"
 import { createPeer, type Peer } from "@/lib/remote/rpc"
+import { startTerminalNews } from "@/lib/remote/terminals"
 import { readHeads, setHost } from "@/lib/remote/world"
 import {
   type RemoteEvent,
@@ -83,11 +84,18 @@ function createOutbox(connection: number): {
   }
 }
 
-function connect(id: number, canOperate: boolean): void {
+function connect(
+  id: number,
+  {
+    canOperate,
+    canUseTerminals,
+  }: { canOperate: boolean; canUseTerminals: boolean }
+): void {
   const { send, close } = createOutbox(id)
   const peer: Peer = createPeer(
     createHandlers({
       canOperate,
+      canUseTerminals,
       touch: () => {
         peer.touch()
         // What it chose for a chat shows in the other apps too.
@@ -96,7 +104,13 @@ function connect(id: number, canOperate: boolean): void {
     }),
     send
   )
-  connections.set(id, { peer, close })
+  connections.set(id, {
+    peer,
+    close: () => {
+      close()
+      peer.close()
+    },
+  })
   void readHeads().then(touchSoon)
   if (Date.now() - refreshedAt > REFRESH_PROVIDERS_AFTER_MS) {
     refreshedAt = Date.now()
@@ -105,7 +119,7 @@ function connect(id: number, canOperate: boolean): void {
 }
 
 function handle(event: RemoteEvent): void {
-  if (event.type === "opened") connect(event.id, event.canOperate)
+  if (event.type === "opened") connect(event.id, event)
   else if (event.type === "message") {
     connections.get(event.id)?.peer.receive(event.text)
   } else if (event.type === "closed") {
@@ -128,6 +142,7 @@ export async function startRemote(): Promise<void> {
   useProjectStore.subscribe(touchSoon)
   try {
     await ready
+    await startTerminalNews()
     setHost(await callDesktop("remote_ready", {}, remoteHostSchema))
     const waiting = early
     early = undefined
