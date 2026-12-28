@@ -64,6 +64,7 @@ export const historySchema = z.object({
       delegation: z.string().nullable().catch(null),
       /** JSON of the plan limit that stopped it, for the same reason. */
       limit: z.string().nullable().catch(null),
+      snoozedUntil: z.number().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),

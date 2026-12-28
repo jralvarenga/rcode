@@ -106,8 +106,15 @@ const { countWork } = await import("@/lib/background/work")
 const { finalAnswer } = await import("@/lib/chat/delegates")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
-const { changeLimit, markChatRead, putAwayChats, settleChats, snoozeChat } =
-  await import("@/lib/chat/organize")
+const {
+  changeLimit,
+  markChatRead,
+  putAwayChats,
+  settleChats,
+  snoozeChat,
+  snoozeChats,
+} = await import("@/lib/chat/organize")
+const { startSnoozeWakes } = await import("@/lib/chat/snooze-wakes")
 const { checkLimits } = await import("@/lib/chat/limit-resets")
 const { noteMcpChange } = await import("@/lib/mcp/revision")
 const { useProjectStore } = await import("@/lib/projects/store")
@@ -1013,6 +1020,50 @@ test("a snoozed chat comes back unread, and waits for the person", async () => {
   expect(getChat()?.settledAt).toBeUndefined()
   expect(getChat()).toMatchObject({ isUnread: true, limit: { isOver: true } })
   expect(sent()).toHaveLength(1)
+})
+
+test("a chat snoozed while its agent works comes back when it's done", async () => {
+  const stopWakes = startSnoozeWakes()
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  snoozeChats([chat], new Date(Date.now() + HOUR_MS))
+  markChatRead(chat)
+  await report({ type: "text", id: "a", delta: "Working" })
+  // Snoozing never stops the agent.
+  expect(getChat()?.snoozedUntil).toBeDefined()
+  expect(calls.some(({ command }) => command === "interrupt_turn")).toBe(false)
+
+  await report(end("completed"))
+  expect(getChat()?.snoozedUntil).toBeUndefined()
+  expect(getChat()?.isUnread).toBe(true)
+  stopWakes()
+})
+
+test("only the person's own message wakes a snoozed chat as it's sent", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  await report(end("completed"))
+  const until = new Date(Date.now() + HOUR_MS)
+  snoozeChats([chat], until)
+  const watch = { id: "w" } as unknown as Prompt["watch"]
+  sendPrompt(chat, undefined, { ...prompt("checks passed"), watch })
+  await settle()
+  expect(getChat()?.snoozedUntil).toEqual(until)
+
+  await report(end("completed"))
+  sendPrompt(chat, undefined, prompt("go on"))
+  await settle()
+  expect(getChat()?.snoozedUntil).toBeUndefined()
+})
+
+test("settling a snoozed chat by hand ends its snooze", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  await report(end("completed"))
+  snoozeChats([chat], new Date(Date.now() + HOUR_MS))
+  settleChats([chat])
+  expect(getChat()?.snoozedUntil).toBeUndefined()
+  expect(getChat()?.settledAt).toBeDefined()
 })
 
 test("what a watch sends waits for the limit, and keeps the plan to resume", async () => {

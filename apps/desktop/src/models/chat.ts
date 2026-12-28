@@ -258,6 +258,8 @@ export type ChatSummary = Pick<
   unsettledAt?: Date
   /** When the person last wrote in it. */
   askedAt?: Date
+  /** When it comes back from being snoozed, while it is. */
+  snoozedUntil?: Date
   /** The task it works on, when another chat's agent started it. */
   delegation?: Delegation
 }
@@ -272,6 +274,7 @@ export type ListedChat = Chat &
     | "settledAt"
     | "unsettledAt"
     | "askedAt"
+    | "snoozedUntil"
     | "delegation"
   >
 

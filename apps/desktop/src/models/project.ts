@@ -64,6 +64,8 @@ export type ListedProject = Project & {
   recentChats: ListedChat[]
   /** The ones put away as done, the latest first. */
   settledChats: ListedChat[]
+  /** The ones snoozed, the first to come back first. */
+  snoozedChats: ListedChat[]
   /** False for a folder that has chats but was never added as a project. */
   isSaved: boolean
 }

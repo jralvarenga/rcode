@@ -124,6 +124,8 @@ export function toThread(
     // Apps would settle chats by rules of their own unless they're told.
     settledOverride: chat.settledAt ? "settled" : "active",
     settledAt: chat.settledAt ? iso(chat.settledAt) : null,
+    snoozedUntil: chat.snoozedUntil ? iso(chat.snoozedUntil) : null,
+    snoozedAt: null,
     pinnedAt: chat.isPinned ? iso(updatedAt) : null,
     lastVisitedAt: iso(visitedAt(chat, context)),
     deletedAt: null,

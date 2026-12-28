@@ -65,6 +65,7 @@ import {
   ChatPullRequestIcon,
   PullRequestIcon,
 } from "@/components/sidebar/pull-request-icon"
+import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { TerminalGlyph } from "@/components/terminal/terminal-glyph"
 import { RunMark } from "@/components/workflows/run-mark"
 import { WorkingRing } from "@/components/working-ring"
@@ -133,7 +134,12 @@ function useListed(): {
         projects.set(project.id, project)
         for (const chat of project.recentChats) chats.set(chat.id, chat)
       }
-      for (const chat of [...list.chats, ...list.settled, ...list.tasks]) {
+      for (const chat of [
+        ...list.chats,
+        ...list.settled,
+        ...list.snoozed,
+        ...list.tasks,
+      ]) {
         chats.set(chat.id, chat)
       }
     }
@@ -514,6 +520,9 @@ function ChatTab({
                 <ContextMenuItem onSelect={() => setRenaming(id)}>
                   Rename
                 </ContextMenuItem>
+                {!chat.archivedAt && (
+                  <SnoozeMenu chat={chat} hasIcons={false} />
+                )}
                 <ContextMenuSeparator />
               </>
             )}

@@ -12,6 +12,8 @@ type ChatList = {
   chats: ListedChat[]
   /** Those put away as done, with a project or not. */
   settled: ListedChat[]
+  /** Those put away until a time, the first to come back first. */
+  snoozed: ListedChat[]
   /** The ones agents handed to other agents. */
   tasks: ListedChat[]
 }

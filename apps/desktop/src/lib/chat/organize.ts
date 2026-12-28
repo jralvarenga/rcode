@@ -63,6 +63,7 @@ export function archiveChats(chats: readonly string[]): void {
   changeChats(ids, {
     archivedAt: new Date(),
     isPinned: false,
+    snoozedUntil: undefined,
     limit: undefined,
   })
 }
@@ -77,7 +78,12 @@ export function unarchiveChat(id: string): void {
  * brings both back.
  */
 export function settleChats(ids: readonly string[]): void {
-  changeChats(ids, { settledAt: new Date(), isPinned: false, isUnread: false })
+  changeChats(ids, {
+    settledAt: new Date(),
+    isPinned: false,
+    isUnread: false,
+    snoozedUntil: undefined,
+  })
   void cleanWorktrees({ ids, isAsked: true })
 }
 
@@ -93,6 +99,27 @@ export function putAwayChats(ids: readonly string[]): void {
     if (settledAt) changeChats([id], { settledAt, isPinned: false })
   }
   void cleanWorktrees({ ids })
+}
+
+/**
+ * Puts chats away until a time, and brings them back then. Their agents go on
+ * meanwhile, and a pinned one is still pinned when it's back. A settled one
+ * isn't settled anymore, since it's coming back.
+ */
+export function snoozeChats(ids: readonly string[], until: Date): void {
+  changeChats(ids, { snoozedUntil: until, settledAt: undefined })
+}
+
+/**
+ * Brings snoozed chats back to the top of their sections. One that comes back
+ * by itself is unread, so it's seen.
+ */
+export function wakeChats(ids: readonly string[], isAsked = false): void {
+  changeChats(ids, {
+    snoozedUntil: undefined,
+    updatedAt: new Date(),
+    ...(isAsked ? {} : { isUnread: true }),
+  })
 }
 
 function findLimit(id: string): ReachedLimit | undefined {

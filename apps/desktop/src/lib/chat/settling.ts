@@ -26,6 +26,8 @@ export function canSettle(
     chat.archivedAt ||
     chat.unsettledAt ||
     chat.isPinned ||
+    // It's coming back.
+    chat.snoozedUntil ||
     chat.activity ||
     chat.isWatching ||
     // Its work was cut short, and goes on after the limit resets.

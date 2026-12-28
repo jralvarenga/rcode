@@ -151,6 +151,8 @@ function findOwners(path: string): ListedChat[] | undefined {
     const opened = chats[id]
     return (
       !(isSettled(chat) || (archivedAt && !activity)) ||
+      // It's coming back.
+      chat.snoozedUntil !== undefined ||
       isWatching ||
       isDueBack(limit) ||
       isWritten(drafts[id]) ||

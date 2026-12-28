@@ -15,6 +15,8 @@ export function changeChats(
       | "pullRequests"
       | "settledAt"
       | "unsettledAt"
+      | "snoozedUntil"
+      | "updatedAt"
       | "limit"
     >
   >
