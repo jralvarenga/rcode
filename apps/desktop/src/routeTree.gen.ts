@@ -17,6 +17,7 @@ import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as PullRequestsIndexRouteImport } from './routes/pull-requests.index'
+import { Route as PullRequestsSplatRouteImport } from './routes/pull-requests.$'
 import { Route as TerminalsIndexRouteImport } from './routes/terminals.index'
 import { Route as TerminalsTerminalIdRouteImport } from './routes/terminals.$terminalId'
 import { Route as ChatChatsChatIdRouteImport } from './routes/_chat.chats.$chatId'
@@ -63,6 +64,11 @@ const PullRequestsIndexRoute = PullRequestsIndexRouteImport.update({
   path: '/pull-requests/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PullRequestsSplatRoute = PullRequestsSplatRouteImport.update({
+  id: '/pull-requests/$',
+  path: '/pull-requests/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TerminalsIndexRoute = TerminalsIndexRouteImport.update({
   id: '/terminals/',
   path: '/terminals/',
@@ -101,6 +107,7 @@ export interface FileRoutesByFullPath {
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects/': typeof ProjectsIndexRoute
   '/pull-requests/': typeof PullRequestsIndexRoute
@@ -116,6 +123,7 @@ export interface FileRoutesByTo {
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects': typeof ProjectsIndexRoute
   '/pull-requests': typeof PullRequestsIndexRoute
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/docs': typeof DocsRoute
   '/_chat/new': typeof ChatNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
+  '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects/': typeof ProjectsIndexRoute
   '/pull-requests/': typeof PullRequestsIndexRoute
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/new'
     | '/projects/$projectId'
+    | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/projects/'
     | '/pull-requests/'
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/new'
     | '/projects/$projectId'
+    | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/projects'
     | '/pull-requests'
@@ -181,6 +192,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/_chat/new'
     | '/projects/$projectId'
+    | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/projects/'
     | '/pull-requests/'
@@ -197,6 +209,7 @@ export interface RootRouteChildren {
   DevicesRoute: typeof DevicesRoute
   DocsRoute: typeof DocsRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
+  PullRequestsSplatRoute: typeof PullRequestsSplatRoute
   TerminalsTerminalIdRoute: typeof TerminalsTerminalIdRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   PullRequestsIndexRoute: typeof PullRequestsIndexRoute
@@ -264,6 +277,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PullRequestsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pull-requests/$': {
+      id: '/pull-requests/$'
+      path: '/pull-requests/$'
+      fullPath: '/pull-requests/$'
+      preLoaderRoute: typeof PullRequestsSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terminals/': {
       id: '/terminals/'
       path: '/terminals'
@@ -327,6 +347,7 @@ const rootRouteChildren: RootRouteChildren = {
   DevicesRoute: DevicesRoute,
   DocsRoute: DocsRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
+  PullRequestsSplatRoute: PullRequestsSplatRoute,
   TerminalsTerminalIdRoute: TerminalsTerminalIdRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   PullRequestsIndexRoute: PullRequestsIndexRoute,

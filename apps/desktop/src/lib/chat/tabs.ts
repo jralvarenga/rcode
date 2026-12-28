@@ -1,5 +1,7 @@
 import { create } from "zustand"
 
+import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
+
 /**
  * The open tabs in the topbar, in order, like VS Code's editor tabs. A tab is
  * a chat id, a subagent's `chatId/agentId`, a pull request's link, or a page's
@@ -68,9 +70,12 @@ useTabStore.subscribe(({ ids, preview }, previous) => {
   }
 })
 
-/** Whether a tab is a pull request, which is known by its GitHub link. */
+/**
+ * Whether a tab is a pull request, which is known by its link on any host.
+ * Chat ids never start with `https://`.
+ */
 export function isPullRequestTab(id: string): boolean {
-  return id.startsWith("https://github.com/")
+  return id.startsWith("https://") && readPullRequestUrl(id) !== undefined
 }
 
 /** The Knowledge page's tab. It shows the map that was open last. */

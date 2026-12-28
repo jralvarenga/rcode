@@ -1,6 +1,7 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
+import { hostOf, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import type { Conversation, Prompt } from "@/models/chat"
 
 const KEPT = 100
@@ -39,7 +40,7 @@ export function keepAgentReview(
 
 /** How every request for a review starts, which is how it's found again. */
 export function reviewRequest(url: string): string {
-  return `Review this pull request: ${url}\n`
+  return `Review this ${pullRequestTerm(hostOf(url))}: ${url}\n`
 }
 
 /**

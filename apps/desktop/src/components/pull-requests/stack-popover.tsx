@@ -13,6 +13,7 @@ import { useState } from "react"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { isSamePullRequest } from "@/lib/chat/pull-request-links"
+import { formatNumber, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import type { StackPlace } from "@/lib/pull-requests/inbox"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 
@@ -65,7 +66,7 @@ export function StackPopover({ stack, url, compact = false }: Props) {
           <Layers aria-hidden="true" className="size-4 text-nav-prs" />
           Stack
           <span className="font-normal text-muted-foreground">
-            {stack.total} pull requests
+            {stack.total} {pullRequestTerm(stack.members[0]?.host)}s
           </span>
         </PopoverTitle>
         <ul className="grid gap-0.5">
@@ -93,7 +94,9 @@ export function StackPopover({ stack, url, compact = false }: Props) {
                 title={pr.title}
               >
                 <PullRequestIcon mergeable={pr.mergeable} state={pr.state} />
-                <span className="shrink-0 font-mono text-xs">#{pr.number}</span>
+                <span className="shrink-0 font-mono text-xs">
+                  {formatNumber(pr.host, pr.number)}
+                </span>
                 <span className="min-w-0 truncate">{pr.title}</span>
               </Link>
             </li>

@@ -1,8 +1,12 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQueries } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 import { useEffect, useRef, useState } from "react"
 
-import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import {
+  useAccountOf,
+  usePullRequestAccounts,
+} from "@/hooks/pull-requests/use-pull-request-inbox"
+import { accountKeyOf } from "@/lib/pull-requests/accounts"
 import type { InboxSection } from "@/lib/pull-requests/inbox"
 import {
   preloadPullRequest,
@@ -23,29 +27,33 @@ export function usePreloadRows(
   sections: InboxSection[],
   isFetching: boolean
 ): void {
-  const account = useGithubAccountKey()
+  const { accounts } = usePullRequestAccounts()
   useEffect(() => {
-    if (isFetching || !account) return
+    if (isFetching) return
     const open = sections
       .filter(({ id }) => id !== "closed")
       .flatMap(({ rows }) => rows)
       .slice(0, ROWS)
+      .flatMap((pr) => {
+        const account = accountKeyOf(accounts, pr.url)
+        return account ? [{ ...pr, account }] : []
+      })
     const stop = new AbortController()
-    void preloadPullRequests(open, account, stop.signal)
+    void preloadPullRequests(open, stop.signal)
     return () => stop.abort()
-  }, [sections, isFetching, account])
+  }, [sections, isFetching, accounts])
 }
 
 /** For a link: reads its pull request when it's pointed at or focused. */
 export function usePreloadOnPoint(pr: PullRequestSummary) {
-  const account = useGithubAccountKey()
+  const account = useAccountOf(pr.url).account?.key
   const timer = useRef<number>(undefined)
   const cancel = () => window.clearTimeout(timer.current)
   const start = () => {
     cancel()
     if (!account) return
     timer.current = window.setTimeout(
-      () => void preloadPullRequest(pr, account),
+      () => void preloadPullRequest({ ...pr, account }),
       POINTED_MS
     )
   }
@@ -59,17 +67,19 @@ export function usePreloadOnPoint(pr: PullRequestSummary) {
   }
 }
 
-/** Keeps one inbox refresh running for sidebar stacks after startup. */
+/** Keeps one inbox refresh per account running for sidebar stacks. */
 export function usePreloadInbox(): void {
-  const account = useGithubAccountKey()
+  const { accounts } = usePullRequestAccounts()
   const [ready, setReady] = useState(false)
   useEffect(() => {
     const timer = window.setTimeout(() => setReady(true), LAUNCH_MS)
     return () => window.clearTimeout(timer)
   }, [])
-  useQuery({
-    ...pullRequestInboxOptions(account),
-    enabled: ready && isTauri() && Boolean(account),
-    notifyOnChangeProps: [],
+  useQueries({
+    queries: accounts.map((account) => ({
+      ...pullRequestInboxOptions(account),
+      enabled: ready && isTauri(),
+      notifyOnChangeProps: [],
+    })),
   })
 }

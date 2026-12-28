@@ -1,7 +1,12 @@
 import { queryOptions } from "@tanstack/react-query"
 import { z } from "zod"
-import { isSamePullRequest } from "@/lib/chat/pull-request-links"
+import {
+  isSamePullRequest,
+  readPullRequestUrl,
+} from "@/lib/chat/pull-request-links"
 import { callDesktop } from "@/lib/desktop"
+import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
+import { hostName } from "@/lib/pull-requests/hosts"
 import { keepInbox, readKeptInbox } from "@/lib/pull-requests/kept-inbox"
 import { queryClient } from "@/lib/query-client"
 import {
@@ -18,32 +23,38 @@ const FRESH_FOR_MS = 60_000
 const REFRESH_MS = 5 * 60_000
 /** What was read stays, so going back to it never waits. */
 const KEEP_MS = 60 * 60_000
-/** GitHub works out whether it can merge only once someone asks. */
+/** Hosts work out whether it can merge only once someone asks. */
 const MERGE_CHECK_MS = 4000
 
 /**
- * The account's pull requests and the ones waiting for its review. The last
- * list read shows at once, also after a restart, while GitHub is asked again.
+ * One account's pull requests and the ones waiting for its review. The last
+ * list read shows at once, also after a restart, while the host is asked again.
  */
-export function pullRequestInboxOptions(account: string | undefined) {
+export function pullRequestInboxOptions(
+  account: PullRequestAccount | undefined
+) {
   return queryOptions({
-    queryKey: ["pull-request-inbox", account],
+    queryKey: ["pull-request-inbox", account?.key],
     queryFn: async () => {
+      if (!account) throw new Error("No account to read pull requests with.")
+      const { host, hostname } = account
       const inbox = await callDesktop(
         "pull_request_inbox",
-        {},
+        { host, hostname },
         pullRequestInboxSchema
       )
-      if (account && inbox.login.toLowerCase() !== account.toLowerCase()) {
+      const expected = account.login ?? undefined
+      if (expected && inbox.login.toLowerCase() !== expected.toLowerCase()) {
+        const name = hostName(host)
         throw new Error(
-          "The active GitHub account changed. Refresh GitHub accounts and try again."
+          `The ${name} account changed. Refresh ${name} accounts and try again.`
         )
       }
-      if (account) keepInbox(account, inbox)
+      keepInbox(account.key, inbox)
       return inbox
     },
-    initialData: () => readKeptInbox(account)?.inbox,
-    initialDataUpdatedAt: () => readKeptInbox(account)?.readAt,
+    initialData: () => readKeptInbox(account?.key)?.inbox,
+    initialDataUpdatedAt: () => readKeptInbox(account?.key)?.readAt,
     staleTime: FRESH_FOR_MS,
     gcTime: KEEP_MS,
     refetchInterval: REFRESH_MS,
@@ -70,7 +81,7 @@ export function pullRequestDetailOptions(url: string, account?: string) {
 /** What the last lists read know about a pull request, if it's in one. */
 export function findListed(
   url: string,
-  account: string | undefined
+  account: PullRequestAccount | undefined
 ): PullRequestSummary | undefined {
   if (!account) return undefined
   const inbox = queryClient.getQueryData(
@@ -115,12 +126,20 @@ export function pullRequestDiffOptions(
 /** The people and labels to choose from, read when a picker opens. */
 export function pullRequestChoicesOptions(url: string, account?: string) {
   return queryOptions({
-    queryKey: ["pull-request-choices", url.split("/pull/")[0], account],
+    queryKey: ["pull-request-choices", repositoryOf(url), account],
     queryFn: () =>
       callDesktop("pull_request_choices", { url }, pullRequestChoicesSchema),
     staleTime: REFRESH_MS,
     retry: 1,
   })
+}
+
+/** The repository a pull request is in, with its host, to share its choices. */
+function repositoryOf(url: string): string {
+  const address = readPullRequestUrl(url)
+  return address
+    ? `${address.host}:${address.hostname}:${address.repository}`.toLowerCase()
+    : url
 }
 
 /** Reads it again now, with how it stands in the lists and chats. */
@@ -132,7 +151,7 @@ export async function refreshPullRequest(url: string): Promise<void> {
   })
 }
 
-/** Changes it on GitHub, then reads it again so the page shows what's there. */
+/** Changes it on its host, then reads it again so the page shows what's there. */
 export async function changePullRequest(
   url: string,
   change: PullRequestChange

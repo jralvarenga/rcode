@@ -14,6 +14,7 @@ import { type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
 import { parseFileLink } from "@/lib/chat/sources"
 import { describeWebLink } from "@/lib/chat/web-links"
 import { openLink } from "@/lib/external"
+import { resolveRelative } from "@/lib/pull-requests/references"
 
 interface Props extends ComponentProps<"a">, ExtraProps {}
 
@@ -74,7 +75,7 @@ export function MarkdownLink({ node, href: source, children }: Props) {
   )
 }
 
-/** Resolves document links without treating GitHub text as a local file path. */
+/** Resolves document links without treating a host's text as a local file path. */
 function resolveDocumentLink(href: string, base: string): string | undefined {
   if (/^(?:https?|mailto):/i.test(href)) return href
   if (
@@ -84,7 +85,7 @@ function resolveDocumentLink(href: string, base: string): string | undefined {
   )
     return undefined
   try {
-    return new URL(href, base).href
+    return resolveRelative(href, base)
   } catch {
     return undefined
   }
