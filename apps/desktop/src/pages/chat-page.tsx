@@ -463,6 +463,8 @@ export function ChatPage({ chatId }: Props) {
                 </Button>
               </div>
             )}
+            {/* Plain text has no edge for the cat to sit on, so it's outside. */}
+            {several && <ComparisonNotice folder={folder} />}
             {/* The cat sits on whatever is on top of the composer. */}
             <div className="relative">
               <ComposerCat
@@ -486,7 +488,6 @@ export function ChatPage({ chatId }: Props) {
                   onSnooze={() => void snooze(chatId)}
                 />
               )}
-              {several && <ComparisonNotice folder={folder} />}
               <PromptComposer
                 agents={agents}
                 enterFrom={entry?.metrics}

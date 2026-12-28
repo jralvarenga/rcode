@@ -17,7 +17,8 @@ export function ComparisonNotice({ folder }: Props) {
   const Icon = isShared ? TriangleAlert : GitBranch
 
   return (
-    <p className="flex items-center gap-1.5 px-1 pb-1.5 text-xs text-muted-foreground">
+    // The cat sits at the right of the composer, over the end of this line.
+    <p className="flex items-center gap-1.5 pr-24 pb-1.5 pl-1 text-xs text-muted-foreground">
       <Icon
         aria-hidden="true"
         className={
