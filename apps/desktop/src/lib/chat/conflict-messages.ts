@@ -130,8 +130,9 @@ async function findChat(
   await openChat(chat.id)?.catch(() => undefined)
   const opened = useChatStore.getState().chats[chat.id]
   if (!opened) return undefined
-  // One that only reviews it was asked not to change anything.
-  if (!isReviewChat(opened, pr.url)) return chat
+  // One that only reviews it was asked not to change anything, and one that
+  // moved is asked by the computer it went on on.
+  if (!isReviewChat(opened, pr.url) && !opened.movedTo) return chat
   return findChat(
     chats.filter(({ id }) => id !== chat.id),
     pr

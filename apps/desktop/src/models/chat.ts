@@ -7,12 +7,7 @@ import type {
 } from "@/models/agents/session"
 import type { ContextUsage } from "@/models/agents/usage"
 import type { ChangeRecord } from "@/models/change-record"
-import type {
-  AskedFrom,
-  AwayTask,
-  ComputerRef,
-  MovedFrom,
-} from "@/models/computer"
+import type { AskedFrom, AwayTask, MovedFrom, MovedTo } from "@/models/computer"
 import type { Delegation, Sender } from "@/models/orchestration"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
@@ -309,7 +304,7 @@ export type Conversation = ChatSummary & {
   /** Set on the computer that does the work of such a task. */
   askedFrom?: AskedFrom
   /** The computer it goes on on. Writing in it here goes on here. */
-  movedTo?: ComputerRef
+  movedTo?: MovedTo
   movedFrom?: MovedFrom
   turns: ChatTurn[]
   /** Follow-ups written while the agent works, in order. */

@@ -135,8 +135,11 @@ export const requests = {
     }),
     answer: z.object({ chatId }),
   },
-  /** Whether a chat got there, when nobody heard the answer. */
-  findMoved: {
+  /**
+   * Calls a move off when nobody heard whether the chat got there, unless it
+   * did. From then on it doesn't come in anymore, so only one computer has it.
+   */
+  callOffMove: {
     payload: z.object({ moveId: z.string(), chatId }),
     answer: z.object({ chatId: chatId.nullable() }),
   },

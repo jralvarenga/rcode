@@ -4,6 +4,7 @@ use crate::{app::Paths, private_file};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::OsString,
     fs::{self, File},
     path::{Path, PathBuf},
     time::{Duration, UNIX_EPOCH},
@@ -117,9 +118,38 @@ pub fn build() -> String {
 /// rcode's own program, to start it again. An AppImage runs from a folder that
 /// goes away with it, so there it's the image.
 pub fn program() -> Option<PathBuf> {
-    std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_exe().ok())
+    let program = std::env::current_exe().ok()?;
+    let folder = std::env::var_os("APPDIR").map(PathBuf::from);
+    let image = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    Some(image_of(&program, folder, image).unwrap_or(program))
+}
+
+/// The AppImage a program came in. A terminal in another app's AppImage passes
+/// that one's on, so the program has to be inside it.
+fn image_of(program: &Path, folder: Option<PathBuf>, image: Option<PathBuf>) -> Option<PathBuf> {
+    image.filter(|_| folder.is_some_and(|folder| program.starts_with(folder)))
+}
+
+/// Starts the server with the same folders as `paths`, whoever runs this.
+pub fn serve_command(paths: &Paths) -> Result<Vec<OsString>, String> {
+    let program = program().ok_or("rcode can't find its own program.")?;
+    let is_image = std::env::current_exe().ok().as_ref() != Some(&program);
+    Ok(serve_arguments(program, paths, is_image))
+}
+
+fn serve_arguments(program: PathBuf, paths: &Paths, is_image: bool) -> Vec<OsString> {
+    let mut command = vec![
+        program.into(),
+        "serve".into(),
+        "--data".into(),
+        paths.data.clone().into(),
+    ];
+    // An AppImage's are in a folder that is gone once this ends, and the server
+    // finds the ones of its own.
+    if !is_image {
+        command.extend(["--resources".into(), paths.resources.clone().into()]);
+    }
+    command
 }
 
 /// Held by whoever has the data open, so a server and an app that runs the
@@ -234,6 +264,25 @@ mod tests {
         record.write(folder.path()).unwrap();
         assert_eq!(Record::read(folder.path()).unwrap().port, port);
         assert!(find(folder.path()).is_none());
+    }
+
+    #[test]
+    fn an_appimage_starts_from_the_image_and_its_own_resources() {
+        let image = || Some(PathBuf::from("/apps/rcode.AppImage"));
+        let folder = || Some(PathBuf::from("/tmp/.mount_a"));
+        let inside = Path::new("/tmp/.mount_a/usr/bin/rcode");
+        assert_eq!(image_of(inside, folder(), image()), image());
+        // It was started from a terminal of an app that is one.
+        assert_eq!(image_of(Path::new("/opt/rcode"), folder(), image()), None);
+        let paths = Paths {
+            data: "/data".into(),
+            home: "/home/me".into(),
+            resources: "/tmp/.mount_a/usr/lib/rcode".into(),
+        };
+        let command = serve_arguments("/r".into(), &paths, true);
+        assert_eq!(command, ["/r", "serve", "--data", "/data"]);
+        let command = serve_arguments("/r".into(), &paths, false);
+        assert_eq!(command[4..], ["--resources", "/tmp/.mount_a/usr/lib/rcode"]);
     }
 
     #[cfg(unix)]

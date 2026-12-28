@@ -52,6 +52,14 @@ export const computerRefSchema = z.object({ id: z.string(), name: z.string() })
 
 export type ComputerRef = z.infer<typeof computerRefSchema>
 
+/** Where a chat went on. */
+export const movedToSchema = computerRefSchema.extend({
+  /** Its id there, which is another one when that computer had this one. */
+  chatId: z.string(),
+})
+
+export type MovedTo = z.infer<typeof movedToSchema>
+
 /** A task whose agent works on another computer, in a chat with the same id. */
 export const awayTaskSchema = z.object({
   computer: computerRefSchema,

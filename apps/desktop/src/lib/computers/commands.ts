@@ -68,19 +68,24 @@ export function packWork(
   )
 }
 
-/** Makes a branch of packed work, and returns the name it got. */
+const receivedSchema = z.object({
+  branch: z.string(),
+  /** Whether it wasn't there before. */
+  isNew: z.boolean(),
+})
+
+/** Makes a branch of packed work, or brings the one that is there up to date. */
 export async function receiveWork(
   folder: string,
   work: Work,
   branch: string,
   commitsChanges: boolean
-): Promise<string> {
-  const received = await callDesktop(
+): Promise<z.infer<typeof receivedSchema>> {
+  return callDesktop(
     "receive_work",
     { folder, work, branch, commitsChanges },
-    z.object({ branch: z.string() })
+    receivedSchema
   )
-  return received.branch
 }
 
 /** Puts what wasn't committed in a checkout that was just made. */

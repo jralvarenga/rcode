@@ -278,3 +278,98 @@ fn read(header: &[u8], bytes: Option<&[u8]>) -> Option<(Request, Option<Vec<u8>>
     let request = serde_json::from_slice(header).ok()?;
     Some((request, bytes.map(<[u8]>::to_vec)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::seat::Seat;
+    use super::*;
+    use crate::app::{self, Paths};
+    use futures_util::StreamExt;
+    use std::net::Ipv4Addr;
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::{connect_async, tungstenite};
+
+    const TOKEN: &str = "the-token-of-this-server";
+
+    async fn listen() -> (AppHandle, String, tempfile::TempDir) {
+        let folder = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            data: folder.path().join("data"),
+            home: folder.path().to_owned(),
+            resources: folder.path().to_owned(),
+        };
+        let app = app::builder(paths)
+            .manage(Server::new(Arc::new(Seat::default()), TOKEN.into()))
+            .build(|_, _| Ok(()));
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let router = router(app.clone());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        (app, host, folder)
+    }
+
+    #[tokio::test]
+    async fn requests_without_the_servers_token_are_refused() {
+        let (app, host, _folder) = listen().await;
+        let client = reqwest::Client::new();
+        let requests = [
+            client.get(format!("http://{host}/rcode/status")),
+            client.post(format!("http://{host}/rcode/stop")),
+            client.post(format!("http://{host}/rcode/pair?computer=true")),
+        ];
+        for request in requests {
+            let wrong = request.try_clone().unwrap().bearer_auth("another");
+            for request in [request, wrong] {
+                let answer = request.send().await.unwrap();
+                assert_eq!(answer.status(), 401, "{}", answer.url());
+            }
+        }
+        // Nothing asked the server to stop.
+        let server = app.state::<Server>();
+        let stopped = timeout(Duration::from_millis(50), server.stop.notified());
+        assert!(stopped.await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_servers_token_reads_how_it_is_and_stops_it() {
+        let (app, host, _folder) = listen().await;
+        let client = reqwest::Client::new();
+        let status: Value = client
+            .get(format!("http://{host}/rcode/status"))
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(status["isBusy"], false);
+        let answer = client
+            .post(format!("http://{host}/rcode/stop"))
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), 202);
+        let server = app.state::<Server>();
+        let stopped = timeout(Duration::from_secs(5), server.stop.notified());
+        assert!(stopped.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_page_needs_the_servers_token() {
+        let (_app, host, _folder) = listen().await;
+        for query in ["", "?token=another", "?engine=true"] {
+            let refused = connect_async(format!("ws://{host}/rcode/host{query}")).await;
+            let Err(tungstenite::Error::Http(answer)) = refused else {
+                panic!("it was let in with {query:?}");
+            };
+            assert_eq!(answer.status(), 401);
+        }
+        let (mut page, _) = connect_async(format!("ws://{host}/rcode/host?token={TOKEN}"))
+            .await
+            .unwrap();
+        let hello = page.next().await.unwrap().unwrap().into_text().unwrap();
+        assert!(hello.contains("ready"), "{hello}");
+    }
+}

@@ -27,8 +27,11 @@ pub struct Work {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Received {
     branch: String,
+    /// Whether it was made for this work, and not brought up to date.
+    is_new: bool,
 }
 
 /// Which repository a folder is of, to find the same one on another computer.
@@ -245,7 +248,7 @@ fn receive(
         return Err("This computer couldn't get every commit of that work.".into());
     }
     let tip = changes.filter(|_| commits_changes).unwrap_or(head);
-    let name = make_branch(folder, branch, tip)?;
+    let (name, is_new) = make_branch(folder, branch, tip)?;
     // Only there when it was pushed.
     let _ = git(
         folder,
@@ -256,7 +259,10 @@ fn receive(
             &name,
         ],
     );
-    Ok(Received { branch: name })
+    Ok(Received {
+        branch: name,
+        is_new,
+    })
 }
 
 fn fetch(folder: &str) -> Result<(), String> {
@@ -280,7 +286,7 @@ fn unpack(folder: &str, file: &Path) -> Result<(), String> {
 
 /// Makes the branch, or brings one that is only behind up to date. One with
 /// work of its own, or that is checked out, stays as it is.
-fn make_branch(folder: &str, branch: &str, tip: &str) -> Result<String, String> {
+fn make_branch(folder: &str, branch: &str, tip: &str) -> Result<(String, bool), String> {
     let mut last = String::new();
     for number in 1..100 {
         let name = if number == 1 {
@@ -288,8 +294,10 @@ fn make_branch(folder: &str, branch: &str, tip: &str) -> Result<String, String> 
         } else {
             format!("{branch}-{number}")
         };
+        let place = format!("refs/heads/{name}");
+        let is_new = !git(folder, &["show-ref", "--verify", "--quiet", &place])?.success();
         // Unlike `git branch --force`, this refuses to lose anything.
-        let update = format!("{tip}:refs/heads/{name}");
+        let update = format!("{tip}:{place}");
         let args = [
             "fetch",
             "--quiet",
@@ -299,7 +307,7 @@ fn make_branch(folder: &str, branch: &str, tip: &str) -> Result<String, String> 
             &update,
         ];
         match read(folder, &args) {
-            Ok(_) => return Ok(name),
+            Ok(_) => return Ok((name, is_new)),
             Err(error) => last = error,
         }
     }
@@ -407,7 +415,9 @@ mod tests {
         assert_eq!(run(&here, &["for-each-ref", "refs/rcode"]), "");
 
         let received = receive(&there, &work, "fix", false).unwrap();
-        assert_eq!(received.branch, "fix");
+        assert!(received.branch == "fix" && received.is_new);
+        // One that is there already isn't this work's to delete.
+        assert!(!receive(&there, &work, "fix", false).unwrap().is_new);
         assert_eq!(run(&there, &["rev-parse", "fix"]), work.head);
         // Its own checkout stays as it is.
         assert_eq!(text(&there, "a.txt").as_deref(), Some("a\n"));

@@ -30,7 +30,7 @@ import { chooseListedModel, readProviders } from "@/lib/orchestration/targets"
 import { useProjectStore } from "@/lib/projects/store"
 import { branchName } from "@/lib/worktrees/branch-name"
 import { removeWorktree } from "@/lib/worktrees/commands"
-import { makeWorktree, setUpWorktree } from "@/lib/worktrees/prepare"
+import { makeWorktree } from "@/lib/worktrees/prepare"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { Conversation, Prompt } from "@/models/chat"
 import type { Work } from "@/models/computer"
@@ -45,6 +45,9 @@ const versions = new WeakMap<Conversation, string>()
 let nextVersion = 0
 /** What is on its way in, so asking again doesn't do it twice. */
 const arriving = new Map<string, Promise<{ chatId: string }>>()
+
+/** Moves that must not come in anymore, since their chat went on there. */
+const calledOff = new Set<string>()
 
 /** Every method another computer can ask for (FR-RM-3). */
 const methods: { [M in Method]: (input: Payload<M>) => Promise<Answer<M>> } = {
@@ -90,13 +93,14 @@ const methods: { [M in Method]: (input: Payload<M>) => Promise<Answer<M>> } = {
   },
   receiveChat: (input) =>
     once(input.chat.movedFrom.moveId, () => receive(input)),
-  findMoved: async ({ moveId, chatId }) => {
-    const arrived = await arriving.get(moveId)?.catch(() => undefined)
-    if (arrived) return arrived
+  callOffMove: async ({ moveId, chatId }) => {
     // Another page can have taken it in.
     await openChat(chatId)
-    const { movedFrom } = useChatStore.getState().chats[chatId] ?? {}
-    return { chatId: movedFrom?.moveId === moveId ? chatId : null }
+    const chat = Object.values(useChatStore.getState().chats).find(
+      ({ movedFrom }) => movedFrom?.moveId === moveId
+    )
+    if (!chat) calledOff.add(moveId)
+    return { chatId: chat?.id ?? null }
   },
 }
 
@@ -200,7 +204,7 @@ async function startTask({
     title,
     folder,
     workspace: branch
-      ? { kind: "new", branch, isLocal: true }
+      ? { kind: "new", branch: branch.branch, isLocal: true }
       : { kind: "checkout" },
     askedFrom,
     prompt,
@@ -293,7 +297,8 @@ async function receive({
   const isFree = before ? Boolean(before.movedTo) : !saved[chat.id]
   const id = isFree ? chat.id : crypto.randomUUID()
   const folder = place && (await findPlace(place))
-  const workspace = folder && work && (await unpack(folder, work, chat.title))
+  const made =
+    folder && work ? await unpack(folder, work, chat.title) : undefined
   const unpackPrompt = async <T extends { prompt?: Prompt }>(turn: T) =>
     turn.prompt
       ? { ...turn, prompt: await unpackFiles(turn.prompt, id, files) }
@@ -302,10 +307,10 @@ async function receive({
   const queue = await Promise.all(
     chat.queue.map((prompt) => unpackFiles(prompt, id, files))
   )
-  const setupNote =
-    folder &&
-    workspace &&
-    (await setUpWorktree(folder, workspace.worktree).catch(() => undefined))
+  if (calledOff.has(chat.movedFrom.moveId)) {
+    await made?.remove()
+    throw new Error("The move was called off.")
+  }
   const now = new Date()
   receiveChat(
     {
@@ -316,7 +321,7 @@ async function receive({
       watches: chat.watches,
       movedFrom: chat.movedFrom,
       folder,
-      ...workspace,
+      ...made?.workspace,
       updatedAt: now,
       askedAt: chat.askedAt === undefined ? undefined : new Date(chat.askedAt),
       // Its pull request can be merged already, which would settle it.
@@ -330,9 +335,15 @@ async function receive({
       queue,
       requests: [],
     },
-    { goesOn, setupNote }
+    { goesOn, isNewWorktree: Boolean(made) }
   )
   return { chatId: id }
+}
+
+interface Unpacked {
+  workspace: { worktree: string; branch: string }
+  /** Takes it back, with its branch unless that was here before. */
+  remove: () => Promise<void>
 }
 
 /** Makes a worktree here that is just as the work was left there. */
@@ -340,24 +351,28 @@ async function unpack(
   folder: string,
   work: Work,
   title: string
-): Promise<{ worktree: string; branch?: string }> {
+): Promise<Unpacked> {
   const { worktreeBranchPrefix } = usePreferences.getState()
   const branches = await fetchBranches(folder)
   const isOwn =
     work.branch && !isMainBranch(work.branch, branches?.main ?? null)
   const name =
     isOwn && work.branch ? work.branch : branchName(title, worktreeBranchPrefix)
-  const branch = await receiveWork(folder, work, name, false)
+  const { branch, isNew } = await receiveWork(folder, work, name, false)
   const made = await makeWorktree(folder, { branch, isLocal: true }, title)
   if (!made) throw new Error("Git doesn’t track that project there.")
+  const remove = async () => {
+    const options = { force: true, deleteBranch: isNew }
+    await removeWorktree(folder, made.path, options).catch(() => undefined)
+  }
   if (work.changes) {
     try {
       await applyWork(made.folder, work.changes)
     } catch (error) {
-      const options = { force: true, deleteBranch: true }
-      await removeWorktree(folder, made.path, options).catch(() => undefined)
+      await remove()
       throw error
     }
   }
-  return { worktree: made.folder, branch: made.branch ?? branch }
+  const workspace = { worktree: made.folder, branch: made.branch ?? branch }
+  return { workspace, remove }
 }

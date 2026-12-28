@@ -166,6 +166,11 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
             let paths = place::paths(flags.data, flags.resources)?;
             service::install(&paths)?;
             println!("rcode starts on its own from now on, and is starting now.");
+            if cfg!(target_os = "linux") {
+                println!(
+                    "It ends when you sign out. To keep it running, also run `loginctl enable-linger`."
+                );
+            }
         }
         Command::Uninstall => {
             service::uninstall(flags.data)?;

@@ -27,8 +27,8 @@ import type {
 import {
   askedFromSchema,
   awayTaskSchema,
-  computerRefSchema,
   movedFromSchema,
+  movedToSchema,
 } from "@/models/computer"
 import {
   type ScheduledTask,
@@ -290,7 +290,7 @@ export const chatDataSchema = z.object({
   // Without it, the chat would look like one whose agent was cut off.
   away: awayTaskSchema.optional(),
   askedFrom: askedFromSchema.optional().catch(undefined),
-  movedTo: computerRefSchema.optional().catch(undefined),
+  movedTo: movedToSchema.optional().catch(undefined),
   movedFrom: movedFromSchema.optional().catch(undefined),
   // One that can't be read is dropped, not the whole chat.
   watches: z

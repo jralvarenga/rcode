@@ -51,15 +51,10 @@ pub fn is_installed(home: &Path, data: &Path) -> bool {
 pub fn write(paths: &Paths) -> Result<PathBuf, String> {
     let file =
         file(&paths.home, &paths.data).ok_or("rcode can't start on its own on this system yet.")?;
-    let program = place::program().ok_or("rcode can't find its own program.")?;
-    let arguments = [
-        program.to_string_lossy().into_owned(),
-        "serve".into(),
-        "--data".into(),
-        paths.data.to_string_lossy().into_owned(),
-        "--resources".into(),
-        paths.resources.to_string_lossy().into_owned(),
-    ];
+    let arguments: Vec<String> = place::serve_command(paths)?
+        .iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
     let log = paths.data.join("server.log");
     let content = if cfg!(target_os = "macos") {
         launch_agent(&name(&paths.data), &arguments, &log)

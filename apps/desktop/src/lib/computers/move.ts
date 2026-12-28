@@ -16,13 +16,15 @@ import {
 } from "@/lib/computers/commands"
 import { packFiles } from "@/lib/computers/files"
 import { placeOfFolder } from "@/lib/computers/place"
-import type { Payload } from "@/lib/computers/requests"
+import type { Answer, Payload } from "@/lib/computers/requests"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { Conversation, Prompt } from "@/models/chat"
 import type { ComputerRef } from "@/models/computer"
 import { turnSchema } from "@/models/history"
 
 const STOP_PATIENCE_MS = 15_000
+const CALL_OFF_TRIES = 3
+const CALL_OFF_AGAIN_MS = 1000
 
 export type MoveInput = { chatId: string; computer: ComputerRef }
 
@@ -60,7 +62,8 @@ export function moveProblem(chat: Conversation): string | undefined {
 /**
  * Has a chat go on on another computer (FR-RM-3): with its messages, their
  * files and its work, committed or not. An agent at work stops here and goes on
- * there. This chat stays as it was, and when anything fails it goes on here.
+ * there. This chat stays as it was, and when anything fails it goes on here,
+ * unless it may have got there.
  */
 export async function moveChat(
   id: string,
@@ -108,22 +111,23 @@ async function send(
   { place, goesOn, last }: Trip
 ): Promise<void> {
   const queue = getChat(id)?.queue ?? []
+  let chatId: string
   // Or the end of the reply would send them here.
   change(id, { queue: [] })
   try {
     await quiet(id)
     const chat = getChat(id)
     if (!chat) throw new Error("This chat isn’t here anymore.")
-    await deliver(chat, queue, computer, { place, goesOn, last })
+    chatId = await deliver(chat, queue, computer, { place, goesOn, last })
   } catch (error) {
     change(id, { queue: [...queue, ...(getChat(id)?.queue ?? [])] })
-    if (goesOn && last) resumeWork(id, last)
+    if (goesOn && last && !(error instanceof UnsureMove)) resumeWork(id, last)
     throw error
   }
   stopWatches(id)
   // A watch can have woken it on the way.
   if (isRunning(getChat(id))) endSession(id)
-  change(id, { movedTo: computer, queue: [], limit: undefined })
+  change(id, { movedTo: { ...computer, chatId }, queue: [], limit: undefined })
 }
 
 /** Stops a chat's agent, with everything it started. */
@@ -141,7 +145,7 @@ async function deliver(
   queue: readonly Prompt[],
   computer: ComputerRef,
   { place, goesOn }: Trip
-): Promise<void> {
+): Promise<string> {
   const folder = workFolder(chat)
   const waiting = queue.filter(({ watch }) => !watch)
   const prompts = chat.turns.flatMap(({ prompt }) => prompt ?? [])
@@ -153,7 +157,7 @@ async function deliver(
   const moveId = crypto.randomUUID()
   const { id, title, isPinned, pullRequests, askedAt } = chat
   try {
-    await askComputer(computer.id, "receiveChat", {
+    const there = await askComputer(computer.id, "receiveChat", {
       goesOn,
       place,
       work,
@@ -173,13 +177,34 @@ async function deliver(
         movedFrom: { computerName, folder, moveId },
       },
     })
+    return there.chatId
   } catch (error) {
     // It can have got there with nobody to hear the answer.
-    const there = await askComputer(computer.id, "findMoved", {
-      moveId,
-      chatId: id,
-    }).catch(() => null)
-    if (!there?.chatId) throw error
+    const there = await callOff(computer, { moveId, chatId: id })
+    if (!there.chatId) throw error
+    return there.chatId
+  }
+}
+
+/** Nobody knows whether the chat got there, so its agent must not go on here. */
+class UnsureMove extends Error {}
+
+/** Calls a move off, and says as which chat it got there if it was too late. */
+async function callOff(
+  computer: ComputerRef,
+  move: Payload<"callOffMove">
+): Promise<Answer<"callOffMove">> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await askComputer(computer.id, "callOffMove", move)
+    } catch {
+      if (tries === CALL_OFF_TRIES) {
+        throw new UnsureMove(
+          `${computer.name} stopped answering, so the chat may be there already. Look there before you go on here.`
+        )
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, CALL_OFF_AGAIN_MS))
   }
 }
 

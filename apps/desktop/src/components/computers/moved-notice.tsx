@@ -4,11 +4,11 @@ import { Monitor } from "lucide-react"
 import { useOpenComputer } from "@/hooks/computers/use-computers"
 import { stayHere } from "@/lib/computers/move"
 import { useHost } from "@/lib/host/host"
-import type { ComputerRef } from "@/models/computer"
+import type { MovedTo } from "@/models/computer"
 
 interface Props {
   chatId: string
-  computer: ComputerRef
+  computer: MovedTo
 }
 
 /** Takes the composer's place in a chat that goes on on another computer. */
@@ -40,7 +40,7 @@ export function MovedNotice({ chatId, computer }: Props) {
         {canOpen && (
           <Button
             disabled={open.isPending}
-            onClick={() => open.mutate([computer, `/chats/${chatId}`])}
+            onClick={() => open.mutate([computer, `/chats/${computer.chatId}`])}
             size="sm"
           >
             Open there

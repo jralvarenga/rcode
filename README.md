@@ -58,6 +58,8 @@ Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the
 ./rcode stop
 ```
 
+On Linux, `loginctl enable-linger` keeps the service running after you sign out, which includes closing an SSH session.
+
 Paired devices connect over plain HTTP, so use Tailscale or a network you trust.
 
 ## Adding components

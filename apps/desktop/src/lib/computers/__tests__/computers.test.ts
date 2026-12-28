@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
 
 import type { SessionEvent } from "@/models/agents/session"
-import type { ChatModel, Conversation } from "@/models/chat"
+import type { ChatModel, Conversation, Prompt } from "@/models/chat"
 
 type Call = { command: string; args: Record<string, unknown> }
 type Asked = { method: string; payload: Record<string, unknown> }
@@ -16,6 +16,8 @@ const callbacks: ((message: unknown) => void)[] = []
 let there: (question: Asked) => unknown = () => ({})
 /** Where each folder's repository is. */
 let repositories: Record<string, string | null> = {}
+/** Whether the work that arrives makes its branch. */
+let isNewBranch = true
 const work = {
   repository: "github.com/me/app",
   branch: "feat/a",
@@ -35,7 +37,8 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   repository_key: ({ folder }) => repositories[String(folder)] ?? null,
   workspace_machine: () => "Laptop",
   pack_work: () => work,
-  receive_work: ({ branch }) => ({ branch }),
+  receive_work: ({ branch }) => ({ branch, isNew: isNewBranch }),
+  remove_worktree: () => null,
   apply_work: () => null,
   restore_worktree: () => false,
   load_history: () => ({ chats: [], projects: [], drafts: [] }),
@@ -88,7 +91,9 @@ afterAll(() => {
 const { queryClient } = await import("@/lib/query-client")
 const { agentModelsKey } = await import("@/hooks/agents/use-agent-models")
 const { agentStatusOptions } = await import("@/hooks/agents/use-agent-status")
-const { startChat, stop, useChatStore } = await import("@/lib/chat/store")
+const { sendPrompt, startChat, stop, useChatStore } = await import(
+  "@/lib/chat/store"
+)
 const { startHistory } = await import("@/lib/chat/history")
 const { startOrchestration } = await import("@/lib/orchestration/runner")
 const { runTool } = await import("@/lib/orchestration/tools")
@@ -198,6 +203,7 @@ beforeEach(async () => {
   calls.length = 0
   asked.length = 0
   work.changes = null
+  isNewBranch = true
   repositories = { "/work/app": "github.com/me/app" }
   there = () => ({})
   useProjectStore.setState({
@@ -284,6 +290,44 @@ test("a task goes on when its computer can't be reached for a while", async () =
   await settle(2800)
   expect(getChat(taskId)?.preparing).toBeUndefined()
   expect(getChat(taskId)?.turns.at(-1)?.status).toBe("running")
+})
+
+test("a task that ends while its computer goes away is still finished", async () => {
+  let isAway = false
+  there = ({ method, payload }) => {
+    if (method === "prepare") return { model: claude }
+    if (method === "collectTask") return work
+    // It says that it's over, and isn't there when the rest is read.
+    if (method === "readTask" && !payload.from && !isAway) {
+      isAway = true
+      throw new Error("Studio doesn’t answer.")
+    }
+    return method === "readTask" ? finishedTask("completed", "Built") : {}
+  }
+  const { taskId } = await delegate(parent)
+  await settle(2300)
+  expect(isAway).toBe(true)
+  expect(getChat(taskId)?.turns.at(-1)?.status).toBe("completed")
+})
+
+test("a task that never got there starts with the next message", async () => {
+  let isAway = true
+  there = ({ method }) => {
+    if (method === "prepare") return { model: claude }
+    if (isAway) throw new Error("Studio doesn’t answer.")
+    return method === "readTask" ? { state: "missing" } : {}
+  }
+  const { taskId } = await delegate(parent)
+  await settle()
+  expect(getChat(taskId)?.turns.at(-1)?.status).toBe("failed")
+  isAway = false
+  asked.length = 0
+  sendPrompt(taskId, "/work/app", prompt("Try again"), "queue")
+  await settle()
+  const start = asked.find(({ method }) => method === "startTask")?.payload
+  const { text } = (start as { prompt: Prompt }).prompt
+  expect(text).toContain("Build it")
+  expect(text).toEndWith("Try again")
 })
 
 test("a task its computer lost fails instead of waiting forever", async () => {
@@ -397,7 +441,7 @@ test("a request of another version is refused with words", async () => {
 
 test("a chat moves with its work, and its agent goes on there", async () => {
   work.changes = "b".repeat(40)
-  there = ({ method }) => (method === "receiveChat" ? { chatId: parent } : {})
+  there = ({ method }) => (method === "receiveChat" ? { chatId: "theirs" } : {})
   const moved = moveChat(parent, studio)
   await settle()
   expect(calls.some(({ command }) => command === "interrupt_turn")).toBe(true)
@@ -410,13 +454,15 @@ test("a chat moves with its work, and its agent goes on there", async () => {
     work: { changes: work.changes },
     chat: { id: parent, movedFrom: { computerName: "Laptop" } },
   })
-  expect(getChat(parent)).toMatchObject({ movedTo: studio })
+  expect(getChat(parent)).toMatchObject({
+    movedTo: { ...studio, chatId: "theirs" },
+  })
 })
 
 test("a chat that can't move goes on here", async () => {
   there = ({ method }) => {
     if (method === "receiveChat") throw new Error("Studio stopped answering.")
-    return method === "findMoved" ? { chatId: null } : {}
+    return method === "callOffMove" ? { chatId: null } : {}
   }
   const moved = moveChat(parent, studio)
   await settle()
@@ -428,6 +474,19 @@ test("a chat that can't move goes on here", async () => {
     status: "running",
     prompt: { text: "Resume work from where you left off." },
   })
+})
+
+test("a chat that may have got there doesn't go on here too", async () => {
+  there = ({ method }) => {
+    if (method === "prepare") return {}
+    throw new Error("Studio stopped answering.")
+  }
+  const moved = moveChat(parent, studio)
+  await settle()
+  await report(parent, end("interrupted"))
+  await expect(moved).rejects.toThrow("may be there already")
+  await settle()
+  expect(getChat(parent)?.turns.at(-1)?.status).toBe("interrupted")
 })
 
 test("nothing is stopped for a computer that can't take the chat", async () => {
@@ -496,8 +555,40 @@ test("a chat that arrives gets its work, its files and its agent", async () => {
   const sent = calls.findLast(({ command }) => command === "send_turn")?.args
   expect(String(sent?.text)).toContain('It worked in "/far" there')
   expect(
-    await answerComputer("findMoved", { moveId: "trip", chatId: "moved" })
+    await answerComputer("callOffMove", { moveId: "trip", chatId: "moved" })
   ).toEqual({ chatId: "moved" })
+})
+
+test("a move that was called off doesn't come in anymore", async () => {
+  const late = movedChat("late")
+  const { chat } = late as { chat: { movedFrom: { moveId: string } } }
+  chat.movedFrom.moveId = "off"
+  const callOff = { moveId: "off", chatId: "late" }
+  expect(await answerComputer("callOffMove", callOff)).toEqual({ chatId: null })
+  await expect(answerComputer("receiveChat", late)).rejects.toThrow(
+    "called off"
+  )
+  expect(getChat("late")).toBeUndefined()
+  const removed = calls.find(({ command }) => command === "remove_worktree")
+  expect(removed?.args).toMatchObject({ deleteBranch: true })
+})
+
+test("work that can't be put here keeps a branch that was here", async () => {
+  isNewBranch = false
+  const { apply_work } = answers
+  answers.apply_work = () => {
+    throw new Error("This checkout has changes of its own.")
+  }
+  const chat = movedChat("broken")
+  const { movedFrom } = chat.chat as { movedFrom: { moveId: string } }
+  movedFrom.moveId = "broken"
+  try {
+    await expect(answerComputer("receiveChat", chat)).rejects.toThrow("changes")
+  } finally {
+    if (apply_work) answers.apply_work = apply_work
+  }
+  const removed = calls.find(({ command }) => command === "remove_worktree")
+  expect(removed?.args).toMatchObject({ deleteBranch: false })
 })
 
 test("a chat only takes the place of one that moved away", async () => {
@@ -512,7 +603,10 @@ test("a chat only takes the place of one that moved away", async () => {
   useChatStore.setState(({ chats }) => ({
     chats: {
       ...chats,
-      [parent]: { ...(chats[parent] as Conversation), movedTo: studio },
+      [parent]: {
+        ...(chats[parent] as Conversation),
+        movedTo: { ...studio, chatId: parent },
+      },
     },
   }))
   other.movedFrom.moveId = "third"

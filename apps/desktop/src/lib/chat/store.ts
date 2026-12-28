@@ -1381,15 +1381,21 @@ export function endAway(chatId: string, error: string): void {
 
 /**
  * Takes a chat that another computer had. One whose agent was at work goes on
- * right away, and then what waits in it. `setupNote` is for its next agent.
+ * right away, and then what waits in it, once a new worktree is set up.
  */
 export function receiveChat(
   chat: Conversation,
-  { goesOn, setupNote }: { goesOn: boolean; setupNote?: string }
+  { goesOn, isNewWorktree }: { goesOn: boolean; isNewWorktree: boolean }
 ): void {
-  const { id } = chat
-  if (setupNote) setupNotes.set(id, setupNote)
+  const { id, folder, worktree } = chat
   useChatStore.setState(({ chats }) => ({ chats: { ...chats, [id]: chat } }))
+  // Its agent waits for this, and the computer it comes from doesn't.
+  if (isNewWorktree && folder && worktree) {
+    making.set(
+      id,
+      setUp(id, folder, worktree).finally(() => making.delete(id))
+    )
+  }
   const last = chat.turns.findLast(({ prompt }) => prompt)?.prompt
   if (goesOn && last) resumeWork(id, last)
   else sendNext(id)

@@ -115,6 +115,17 @@ async fn hub(app: &AppHandle, state: &Remote) -> Result<Arc<Hub>, String> {
         .cloned()
 }
 
+/// Everything devices and other computers can reach.
+fn routes(app: &AppHandle, hub: &Arc<Hub>) -> axum::Router {
+    let router = server::router(hub.clone());
+    // Another computer's window needs a server to come and go from.
+    if app.try_state::<Server>().is_none() {
+        return router;
+    }
+    let guard = axum::middleware::from_fn(server::guard);
+    router.merge(device_router(app.clone()).layer(guard))
+}
+
 /// Starts listening, on the usual port when it's free.
 async fn start(app: &AppHandle, hub: &Arc<Hub>, state: &Remote) -> Result<(), String> {
     if lock(&state.server).is_some() {
@@ -139,12 +150,7 @@ async fn start(app: &AppHandle, hub: &Arc<Hub>, state: &Remote) -> Result<(), St
         }
         Ok(())
     })?;
-    let mut router = server::router(hub.clone());
-    // Another computer's window needs a server to come and go from.
-    if app.try_state::<Server>().is_some() {
-        router = router.merge(device_router(app.clone()));
-    }
-    let app = router.into_make_service_with_connect_info::<SocketAddr>();
+    let app = routes(app, hub).into_make_service_with_connect_info::<SocketAddr>();
     let task = crate::app::async_runtime::spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
             eprintln!("rcode stopped listening for devices: {error}");

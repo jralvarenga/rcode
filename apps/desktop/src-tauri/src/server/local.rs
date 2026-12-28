@@ -20,7 +20,10 @@ use std::{
 use tokio::net::{TcpListener, TcpStream};
 
 const SETTINGS: &str = "server-settings.json";
+/// Longer than a server takes to save, end its agents and let go of the data.
+const HANDOVER: Duration = Duration::from_secs(12);
 /// Its engine and the login shell take a moment the first time.
+const START_MOMENT: Duration = Duration::from_secs(2);
 const START_PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Default, Serialize, Deserialize)]
@@ -83,30 +86,41 @@ fn connect(paths: &Paths) -> Result<Option<String>, String> {
     if settings(&paths.data).is_enabled {
         return start(paths).map(Some);
     }
-    *own = Lock::take(&paths.data)?;
-    if own.is_none() {
-        // A server that is still starting has it, or another rcode.
-        if let Some(record) = wait_for_server(&paths.data, Duration::from_secs(5)) {
+    let started = Instant::now();
+    loop {
+        *own = Lock::take(&paths.data)?;
+        if own.is_some() {
+            // One left by a server that crashed would look like a server.
+            Record::remove(&paths.data);
+            return Ok(None);
+        }
+        // A server that is starting has it, or one that is ending.
+        if let Some((record, _)) = find(&paths.data) {
             return Ok(Some(record.address()));
         }
-        eprintln!("Another rcode has the same data open.");
+        let is_server = Record::read(&paths.data).is_some();
+        if is_server && started.elapsed() > HANDOVER {
+            return Err("rcode’s server has the chats and doesn’t answer.".into());
+        }
+        // Two apps with the same data, like one that is being developed.
+        if !is_server && started.elapsed() > START_MOMENT {
+            eprintln!("Another rcode has the same data open.");
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
-    Ok(None)
 }
 
 /// Starts the server on its own, so it stays when this app quits.
 fn start(paths: &Paths) -> Result<String, String> {
-    let program = place::program().ok_or("rcode can't find its own program.")?;
+    let arguments = place::serve_command(paths)?;
+    let (program, arguments) = arguments.split_first().ok_or("There is no program.")?;
     std::fs::create_dir_all(&paths.data).map_err(|error| error.to_string())?;
     let log = open_log(&paths.data.join("server.log")).map_err(|error| error.to_string())?;
     let errors = log.try_clone().map_err(|error| error.to_string())?;
     let mut command = Command::new(program);
     command
-        .arg("serve")
-        .arg("--data")
-        .arg(&paths.data)
-        .arg("--resources")
-        .arg(&paths.resources)
+        .args(arguments)
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(errors);

@@ -183,6 +183,11 @@ async function send(task: ScheduledTask): Promise<string> {
         "The chat it goes on in was archived or deleted, so it’s paused."
       )
     }
+    if (chat.movedTo) {
+      throw new GoneChat(
+        `The chat it goes on in moved to ${chat.movedTo.name}, so it’s paused.`
+      )
+    }
     const isWaiting = chat.queue.some(({ sentBy }) => sentBy?.id === task.id)
     if (isWaiting || isAtWork(chatId)) {
       throw new SkippedRun("It was skipped, since the chat was still working.")

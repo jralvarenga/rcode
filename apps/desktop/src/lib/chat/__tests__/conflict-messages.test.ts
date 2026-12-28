@@ -71,6 +71,12 @@ function open(...chats: Conversation[]): void {
   })
 }
 
+test("a chat that moved is left to the computer it went on on", async () => {
+  open(chat("moved", { movedTo: { id: "s", name: "Studio", chatId: "moved" } }))
+  await tellConflicts("me")
+  expect(told("moved")).toEqual([])
+})
+
 /** The messages a chat was sent for the conflicts. */
 const told = (id: string) =>
   (useChatStore.getState().chats[id]?.turns ?? []).flatMap(({ prompt }) =>

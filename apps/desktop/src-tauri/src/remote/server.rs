@@ -62,7 +62,7 @@ pub fn router(hub: Arc<Hub>) -> Router {
 
 /// Turns away the open internet, and lets apps that run in a web view read the
 /// answers. Nothing here trusts cookies, so any origin may ask.
-async fn guard(
+pub async fn guard(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
     next: Next,

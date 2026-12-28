@@ -85,6 +85,23 @@ async function send(chat: Conversation, prompt: Prompt): Promise<void> {
   else await askComputer(computer.id, "stopTask", { chatId: id })
 }
 
+/**
+ * What was asked before and never got there, when the task still has to start.
+ * `undefined` once the computer has it.
+ */
+async function findLost(
+  { id, turns }: Conversation,
+  computerId: string
+): Promise<string[] | undefined> {
+  const earlier = turns.slice(0, -1)
+  if (earlier.some(({ parts }) => parts.length)) return undefined
+  if (earlier.length) {
+    const there = await askComputer(computerId, "readTask", { chatId: id })
+    if (there.state !== "missing") return undefined
+  }
+  return earlier.flatMap(({ prompt }) => prompt?.text ?? [])
+}
+
 async function deliver(
   chat: Conversation,
   away: AwayTask,
@@ -92,7 +109,8 @@ async function deliver(
 ): Promise<void> {
   const { id, title, delegation } = chat
   const { computer } = away
-  if (chat.turns.length > 1) {
+  const lost = await findLost(chat, computer.id)
+  if (!lost) {
     const files = await packFiles([prompt])
     await askComputer(computer.id, "sendTask", { chatId: id, prompt, files })
     return
@@ -111,7 +129,11 @@ async function deliver(
   await askComputer(computer.id, "startTask", {
     chatId: id,
     title,
-    prompt: { ...prompt, sentBy: sentBy && { ...sentBy, computerName } },
+    prompt: {
+      ...prompt,
+      text: [...lost, prompt.text].join("\n\n"),
+      sentBy: sentBy && { ...sentBy, computerName },
+    },
     askedFrom: { computerName, title: parent?.title ?? title },
     place,
     work,
@@ -157,7 +179,10 @@ async function follow(id: string): Promise<void> {
           version,
           from: chat.turns.at(-1)?.id,
         })
+        if (news.state === "new" && news.isOver) await finish(id)
       } catch {
+        // What it said last may not be shown yet, so it says it again.
+        version = undefined
         // The work goes on there, so this waits for as long as it takes.
         showAway(id, { preparing: `Can’t reach ${computer.name}` })
         await wait(retryAfter)
@@ -172,8 +197,7 @@ async function follow(id: string): Promise<void> {
       }
       if (news.state === "new") {
         version = news.version
-        if (news.isOver) await finish(id)
-        else show(id, news)
+        if (!news.isOver) show(id, news)
       }
       await wait(LOOK_EVERY_MS)
     }
@@ -264,7 +288,7 @@ async function collect(
     })
     if (work.head === head && !work.changes) return { away: done }
     const name = work.branch ?? branchName(title, "")
-    const branch = await receiveWork(folder, work, name, true)
+    const { branch } = await receiveWork(folder, work, name, true)
     return { away: { ...done, isCommitted: Boolean(work.changes) }, branch }
   } catch (error) {
     return { away: { ...done, problem: errorMessage(error) } }

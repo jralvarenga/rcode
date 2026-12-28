@@ -69,6 +69,18 @@ pub struct Server {
     stop: Notify,
 }
 
+impl Server {
+    pub fn new(seat: Arc<Seat>, token: String) -> Self {
+        Self {
+            seat,
+            work: Mutex::default(),
+            awake: Mutex::default(),
+            token,
+            stop: Notify::new(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Options {
     pub data: Option<PathBuf>,
@@ -92,13 +104,7 @@ async fn serve(paths: Paths, is_remote: bool, _lock: &Lock) -> Result<(), String
     let token = place::random_token()?;
     let events = Arc::clone(&seat);
     let app = app::builder(paths)
-        .manage(Server {
-            seat: Arc::clone(&seat),
-            work: Mutex::default(),
-            awake: Mutex::default(),
-            token: token.clone(),
-            stop: Notify::new(),
-        })
+        .manage(Server::new(Arc::clone(&seat), token.clone()))
         .build(move |event, payload| events.emit(event, &payload));
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
