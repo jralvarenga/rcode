@@ -572,6 +572,9 @@ export const agentTools: readonly AgentTool[] = [
   ...workflowTools,
 ]
 
+/** The tools a task's agent gets, as `TASK_TOOLS` in tools.rs. */
+export const taskTools: ReadonlySet<string> = new Set(["request_secret"])
+
 /** Runs a tool for the chat whose agent called it. */
 export async function runTool(
   chatId: string,
@@ -582,8 +585,9 @@ export async function runTool(
   const tool = agentTools.find((tool) => tool.name === name)
   if (!tool) throw new Error("rcode has no tool with that name.")
   const chat = await readChat(chatId)
-  // One that works on a task does it itself, so work can't multiply.
-  if (isDelegate(chat) || chat.askedFrom) {
+  // One that works on a task does it itself, so work can't multiply. Rust
+  // only shows it the tools it may use, and this holds when it names others.
+  if ((isDelegate(chat) || chat.askedFrom) && !taskTools.has(name)) {
     throw new Error("You were handed a task yourself. Do the work in it.")
   }
   const last = chat.turns.findLast(({ prompt }) => prompt)

@@ -17,6 +17,7 @@ import {
   type RemoteContext,
   type Row,
   remoteRequests,
+  remoteSecrets,
   toProjects,
   toThread,
   toThreadRow,
@@ -179,7 +180,7 @@ export function threadStream(chatId: string): NumberedStream {
   /** Apps keep an answered question, and rcode doesn't. */
   const noteRequests = (chat: Conversation) => {
     const now = Date.now()
-    const requests = remoteRequests(chat)
+    const requests = [...remoteRequests(chat), ...remoteSecrets(chat)]
     const open = new Set(requests.map(({ id }) => id))
     for (const request of requests) {
       if (asked.has(request.id)) continue

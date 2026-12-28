@@ -1,6 +1,9 @@
 import type { SessionAnswer } from "@/models/agents/session"
 import type { Conversation, Prompt } from "@/models/chat"
 
+/** A secret as a card gives it: the value, or a 1Password reference. */
+type SecretSource = string | { reference: string }
+
 /** What a chat does through the computer its agent works on. */
 export type AwayAgent = {
   send: (chat: Conversation, prompt: Prompt) => Promise<void>
@@ -9,6 +12,12 @@ export type AwayAgent = {
     chat: Conversation,
     requestId: string,
     reply: SessionAnswer
+  ) => Promise<void>
+  /** Answers a secret card of the task there, or declines it without. */
+  answerSecret: (
+    chat: Conversation,
+    requestId: string,
+    values: Record<string, SecretSource> | null
   ) => Promise<void>
 }
 

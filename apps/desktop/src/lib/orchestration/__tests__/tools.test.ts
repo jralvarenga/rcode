@@ -211,13 +211,13 @@ test("a task runs with another provider and its answer wakes the agent once", as
     access: "edits",
     sentBy: { kind: "chat", id: parent, title: "Parent" },
   })
-  // Tasks get none of the tools, so work can't multiply.
+  // Tasks only get request_secret, so work can't multiply.
   const opened = (id: string) =>
     calls.findLast(
       ({ command, args }) => command === "open_session" && args.chatId === id
     )?.args.tools
-  expect(opened(parent)).toBe(true)
-  expect(opened(taskId)).toBe(false)
+  expect(opened(parent)).toBe("all")
+  expect(opened(taskId)).toBe("secrets")
 
   await report(taskId, say("Two bugs in a.ts"), end())
   // It never interrupts what the agent is doing.
@@ -304,6 +304,29 @@ test("a task called off stops, and nobody is woken", async () => {
   expect(getChat(parent)?.turns).toHaveLength(1)
   // Only for what the agent didn't do itself.
   expect(getChat(taskId)?.delegation?.canceledAt).toBeUndefined()
+})
+
+test("a task with an open card holds its report until the reply after it", async () => {
+  const { taskId } = await call(parent, "delegate_task", { task: "Deploy" })
+  await settle()
+  expect(await askSecret(taskId, 5)).toMatchObject({ status: "waiting" })
+  await report(taskId, say("I need the deploy key"), end())
+  // Its reply ended, but the card waits for the person.
+  expect(await call(parent, "task_status", { taskId })).toMatchObject({
+    status: "waiting",
+  })
+  expect(getChat(parent)?.queue).toEqual([])
+
+  await answerSecret(taskId, secretOf(taskId), { value: "hunter2" })
+  await settle()
+  expect(getChat(taskId)?.requests).toEqual([])
+  expect(getChat(parent)?.queue).toEqual([])
+  await report(taskId, say("Deployed"), end())
+  expect(getChat(parent)?.queue).toMatchObject([
+    { watch: { kind: "task", id: taskId } },
+  ])
+  expect(getChat(parent)?.queue[0]?.text).toContain("Deployed")
+  expect(JSON.stringify(useChatStore.getState())).not.toContain("hunter2")
 })
 
 test("stopping a chat stops the tasks it handed out", async () => {
@@ -951,4 +974,28 @@ test("only Full access the person asked for changes MCP servers", async () => {
       ],
     },
   })
+})
+
+test("a task can ask for a secret, and nothing else of rcode's", async () => {
+  const { taskId } = await call(parent, "delegate_task", { task: "Deploy" })
+  await settle()
+  expect(call(taskId, "list_chats")).rejects.toThrow("handed a task yourself")
+  const asked = call(taskId, "request_secret", {
+    label: "Deploy key",
+    reason: "To deploy",
+  })
+  await settle()
+  expect(secretOf(taskId).label).toBe("Deploy key")
+  await answerSecret(taskId, secretOf(taskId), { value: "hunter2" })
+  expect(await asked).toMatchObject({ status: "saved", file: "/s/value" })
+})
+
+test("stopping a task closes its secret card", async () => {
+  const { taskId } = await call(parent, "delegate_task", { task: "Deploy" })
+  await settle()
+  expect(await askSecret(taskId, 5)).toMatchObject({ status: "waiting" })
+  await report(taskId, end())
+  await call(parent, "task_cancel", { taskId })
+  expect(getChat(taskId)?.requests).toEqual([])
+  expect(getChat(parent)?.queue).toEqual([])
 })

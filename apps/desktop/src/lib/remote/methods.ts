@@ -16,6 +16,7 @@ import {
   type RpcHandlers,
   refusal,
 } from "@/lib/remote/rpc"
+import { answerSecretRequest, storePastedSecret } from "@/lib/remote/secrets"
 import { lastSequence } from "@/lib/remote/sequence"
 import {
   type NumberedStream,
@@ -25,7 +26,7 @@ import {
   threadStream,
 } from "@/lib/remote/streams"
 import { createTerminalHandlers } from "@/lib/remote/terminal-methods"
-import { type Row, remoteRequests } from "@/lib/remote/threads"
+import { type Row, remoteRequests, remoteSecrets } from "@/lib/remote/threads"
 import { takeUploads } from "@/lib/remote/uploads"
 import { getContext } from "@/lib/remote/world"
 import {
@@ -134,6 +135,14 @@ export function createHandlers({
         case "orchestration.launchThread":
           requireOperate()
           return launch(payload, told)
+        case "secrets.answerRequest":
+          requireOperate()
+          await answerSecretRequest(payload)
+          touch()
+          return null
+        case "secrets.storePasted":
+          requireOperate()
+          return storePastedSecret(payload)
         case "orchestration.dispatchCommand":
           requireOperate()
           await dispatch(payload)
@@ -165,7 +174,7 @@ async function readProjection(threadId: string): Promise<Row> {
   const chat = await readChat(threadId).catch((error: unknown) => {
     throw notFound(threadId, errorMessage(error))
   })
-  const asked = remoteRequests(chat).flatMap(
+  const asked = [...remoteRequests(chat), ...remoteSecrets(chat)].flatMap(
     (request) => placeRequest(chat, request, Date.now()) ?? []
   )
   const records = chatRecords(chat, asked, () => "short")

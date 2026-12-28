@@ -28,6 +28,12 @@ export const instructions = `rcode runs you in one of its chats, and these tools
 - For several steps that have to go on after a restart, with approvals or triggers, save a workflow with save_workflow. Only the person can approve a step, on the Workflows page.
 - create_chats, send_to_chat to someone else's chat, stop_chat, and the schedule and workflow tools are only for when the person asks for that.`
 
+/** What the agent of a task reads, since request_secret is all it gets. */
+export const taskInstructions = `rcode runs you on a task another agent handed you, and its one tool here asks the person for what only they have.
+- When you need a key, token, password, PIN or pairing code, call request_secret right away. Never ask for one in your answer, nor for access you already have.
+- Use what it gives you only inside the command that needs it, and never print it.
+- Do the rest of the work yourself: you can't hand it to other agents or chats.`
+
 /** The tools as MCP describes them. */
 export function describeTools(): Record<string, unknown>[] {
   return agentTools.map((tool) => {
@@ -61,7 +67,7 @@ export async function startAgentTools(): Promise<void> {
   try {
     // Offering them sends the calls the page before this one didn't answer.
     await Promise.all([ready, ended.ready])
-    const args = { instructions, tools: describeTools() }
+    const args = { instructions, taskInstructions, tools: describeTools() }
     await callDesktop("offer_agent_tools", args, z.null())
   } catch (error) {
     showError(error, "Agents can’t use rcode’s tools")

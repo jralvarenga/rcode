@@ -470,8 +470,9 @@ function connect(
         settings: toSettings(choice),
         resume: known?.id,
         suggests,
-        // One that was handed a task does it itself.
-        hasTools: !isHandedTask(getChat(chatId)),
+        // One that was handed a task does it itself, and can only ask the
+        // person for a secret it needs.
+        tools: isHandedTask(getChat(chatId)) ? "secrets" : "all",
         hasServers: true,
         onEvents: receiveFrom(chatId, connection),
       })

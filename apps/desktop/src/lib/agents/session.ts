@@ -42,8 +42,11 @@ interface OpenOptions {
   followsChanges?: boolean
   /** Whether to predict what the person writes after each reply. */
   suggests?: boolean
-  /** Whether it may start and follow other chats with rcode's own tools. */
-  hasTools?: boolean
+  /**
+   * Which of rcode's own tools it gets: all of them for a chat's agent, only
+   * `request_secret` for a task's, and none for a session outside a chat.
+   */
+  tools?: ToolSet
   /** Whether it gets the MCP servers of Settings. */
   hasServers?: boolean
   onEvents: OnEvents
@@ -66,6 +69,8 @@ export function parseEvents(batch: unknown): SessionEvent[] {
 }
 
 /** Starts the agent of a chat, replacing the one it had. */
+export type ToolSet = "none" | "secrets" | "all"
+
 export async function openSession({
   chatId,
   session = crypto.randomUUID(),
@@ -76,7 +81,7 @@ export async function openSession({
   resume,
   followsChanges = true,
   suggests = false,
-  hasTools = false,
+  tools = "none",
   hasServers = false,
   onEvents,
 }: OpenOptions): Promise<void> {
@@ -89,7 +94,7 @@ export async function openSession({
     resume: resume ?? null,
     followChanges: followsChanges,
     suggest: suggests,
-    tools: hasTools,
+    tools,
     servers: hasServers,
     session,
     events: eventChannel(onEvents),

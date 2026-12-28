@@ -75,6 +75,13 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   remote_close: () => null,
   list_worktrees: () => [worktree],
+  save_secrets: ({ secrets }) =>
+    Object.fromEntries(
+      Object.keys(secrets as Row).map((name) => [
+        name,
+        `/data/secrets/${"a".repeat(32)}`,
+      ])
+    ),
   workspace_branches: () => ({ current: "main", main: "main", names: [] }),
 }
 const stubs = {
@@ -113,6 +120,8 @@ const { sendPrompt, useChatStore } = await import("@/lib/chat/store")
 const { usePreferences } = await import("@/lib/chat/preferences")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { startRemote } = await import("@/lib/remote/server")
+const { requestSecret } = await import("@/lib/orchestration/secrets")
+const { z } = await import("zod")
 const { addTerminal } = await import("@/lib/terminal/groups")
 const { useTerminalStore } = await import("@/lib/terminal/store")
 
@@ -1335,4 +1344,228 @@ test("makes, opens and removes branches and worktrees", async () => {
       failure("EnvironmentAuthorizationError")
     )
   }
+})
+
+/** T3 Code's `secret_request` item (contracts/orchestrationV2.ts), field by field. */
+const nonEmpty = z
+  .string()
+  .refine((text) => text.trim() === text && text !== "")
+const secretItemSchema = z.strictObject({
+  id: nonEmpty,
+  threadId: nonEmpty,
+  runId: nonEmpty,
+  nodeId: nonEmpty,
+  providerThreadId: z.null(),
+  providerTurnId: z.null(),
+  nativeItemRef: z.null(),
+  parentItemId: z.null(),
+  ordinal: z.number().int(),
+  status: z.enum(["waiting", "completed", "cancelled"]),
+  title: nonEmpty,
+  startedAt: z.iso.datetime(),
+  completedAt: z.iso.datetime().nullable(),
+  updatedAt: z.iso.datetime(),
+  type: z.literal("secret_request"),
+  label: nonEmpty,
+  reason: z.string(),
+  url: z.string().optional(),
+  placeholder: z.string().optional(),
+  delivery: z.literal("file").optional(),
+  fields: z
+    .array(
+      z.strictObject({
+        name: nonEmpty,
+        label: nonEmpty,
+        placeholder: z.string().optional(),
+        secret: z.boolean().optional(),
+        optional: z.boolean().optional(),
+      })
+    )
+    .optional(),
+  secretStatus: z.enum(["pending", "saved", "declined", "cancelled"]),
+})
+
+const KEY = "dk_made_up_for_this_test"
+
+/** Asks for a secret from the reply in progress, as the tool does. */
+function askForSecret(fields = [{ name: "value", label: "Deploy key" }]) {
+  return requestSecret(
+    chat,
+    {
+      turnId: getChat()?.turns.at(-1)?.id ?? "",
+      label: "Deploy key",
+      reason: "To deploy",
+      url: "https://example.com/keys",
+      fields: fields.map((field) => ({ ...field, placeholder: "dk_" })),
+      isSingle: fields.length === 1,
+    },
+    60_000
+  )
+}
+
+const secretItems = (news: Row[]) =>
+  news.flatMap(({ event }) => {
+    const { type, payload } = (event ?? {}) as Row
+    return type === "turn-item.updated" &&
+      (payload as Row).type === "secret_request"
+      ? [payload as Row]
+      : []
+  })
+
+test("shows a secret card as T3 Code's item, and saves the answer here", async () => {
+  const app = nextApp()
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  const thread = app.follow("orchestration.subscribeThread", { threadId: chat })
+  await thread()
+  const asked = askForSecret()
+  const [item] = secretItems(await thread())
+  expect(secretItemSchema.parse(item)).toMatchObject({
+    status: "waiting",
+    label: "Deploy key",
+    placeholder: "dk_",
+    delivery: "file",
+    secretStatus: "pending",
+  })
+  expect(item).not.toHaveProperty("fields")
+
+  expect(
+    await app.ask("secrets.answerRequest", {
+      threadId: chat,
+      turnItemId: item?.id,
+      answer: { type: "save", secret: KEY },
+    })
+  ).toMatchObject({ _tag: "Success" })
+  expect(await asked).toMatchObject({ status: "saved" })
+  const [answered] = secretItems(await thread())
+  expect(secretItemSchema.parse(answered)).toMatchObject({
+    status: "completed",
+    secretStatus: "saved",
+  })
+  // The key only went to the command that writes its file.
+  const sent = calls.filter((call) => JSON.stringify(call).includes(KEY))
+  expect(sent.map(({ command }) => command)).toEqual(["save_secrets"])
+  const out = JSON.stringify([frames.get(connection), useChatStore.getState()])
+  expect(out).not.toContain(KEY)
+
+  expect(
+    await app.ask("secrets.answerRequest", {
+      threadId: chat,
+      turnItemId: item?.id,
+      answer: { type: "decline" },
+    })
+  ).toMatchObject({
+    cause: [
+      { error: { _tag: "SecretRequestError", reason: "already_answered" } },
+    ],
+  })
+})
+
+test("a card with several values takes them by field, and nothing else", async () => {
+  const app = nextApp()
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  const asked = askForSecret([
+    { name: "user", label: "User" },
+    { name: "token", label: "Token" },
+  ])
+  const projection = (await app.ask("orchestration.getThreadProjection", {
+    threadId: chat,
+  })) as { value: { turnItems: Row[] } }
+  const item = projection.value.turnItems.find(
+    ({ type }) => type === "secret_request"
+  )
+  expect(secretItemSchema.parse(item).fields).toHaveLength(2)
+  const answer = (rest: Row) =>
+    app.ask("secrets.answerRequest", {
+      threadId: chat,
+      turnItemId: item?.id,
+      answer: { type: "save", ...rest },
+    })
+  const mismatch = {
+    cause: [
+      { error: { _tag: "SecretRequestError", reason: "fields_mismatch" } },
+    ],
+  }
+  expect(await answer({ secret: KEY })).toMatchObject(mismatch)
+  expect(await answer({ values: { user: "me", other: KEY } })).toMatchObject(
+    mismatch
+  )
+  expect(
+    await app.ask("secrets.answerRequest", {
+      threadId: chat,
+      turnItemId: item?.id,
+      answer: {
+        type: "reference",
+        reference: { provider: "1password", reference: "op://a/b/c" },
+      },
+    })
+  ).toMatchObject({
+    cause: [
+      { error: { reason: "reference_unreadable", provider: "1password" } },
+    ],
+  })
+  // None of those failures said what was typed.
+  expect(JSON.stringify(frames.get(connection))).not.toContain(KEY)
+  expect(await answer({ values: { user: "me", token: KEY } })).toMatchObject({
+    _tag: "Success",
+  })
+  expect(await asked).toMatchObject({ status: "saved" })
+})
+
+test("a declined card says so on the device", async () => {
+  const app = nextApp()
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  const thread = app.follow("orchestration.subscribeThread", { threadId: chat })
+  await thread()
+  const asked = askForSecret()
+  const [item] = secretItems(await thread())
+  await app.ask("secrets.answerRequest", {
+    threadId: chat,
+    turnItemId: item?.id,
+    answer: { type: "decline" },
+  })
+  expect(await asked).toMatchObject({ status: "declined" })
+  expect(secretItems(await thread())).toMatchObject([
+    { status: "cancelled", secretStatus: "declined" },
+  ])
+})
+
+test("a device that can only read can't answer a card nor store a key", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  void askForSecret()
+  const app = nextApp(false)
+  const refused = {
+    cause: [{ error: { _tag: "EnvironmentAuthorizationError" } }],
+  }
+  expect(
+    await app.ask("secrets.answerRequest", {
+      threadId: chat,
+      turnItemId: `request:${getChat()?.requests[0]?.id}`,
+      answer: { type: "save", secret: KEY },
+    })
+  ).toMatchObject(refused)
+  expect(
+    await app.ask("secrets.storePasted", { threadId: chat, value: KEY })
+  ).toMatchObject(refused)
+  expect(calls.some(({ command }) => command === "save_secrets")).toBe(false)
+  expect(getChat()?.requests).toHaveLength(1)
+})
+
+test("keeps a key pasted in an app out of the chat", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  const app = nextApp()
+  expect(
+    await app.ask("secrets.storePasted", { threadId: chat, value: KEY })
+  ).toMatchObject({
+    _tag: "Success",
+    value: { file: `/data/secrets/${"a".repeat(32)}` },
+  })
+  expect(
+    await app.ask("secrets.storePasted", { threadId: "gone", value: KEY })
+  ).toMatchObject({ cause: [{ error: { reason: "not_found" } }] })
+  expect(JSON.stringify(useChatStore.getState())).not.toContain(KEY)
 })

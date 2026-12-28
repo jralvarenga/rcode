@@ -1,5 +1,10 @@
 import { Button } from "@repo/ui/components/button"
-import { ChevronRight, ShieldQuestionMark, Square } from "lucide-react"
+import {
+  ChevronRight,
+  KeyRound,
+  ShieldQuestionMark,
+  Square,
+} from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { WorkingRing } from "@/components/working-ring"
@@ -37,7 +42,7 @@ export function TasksWorking({ tasks }: Props) {
 }
 
 function TaskAtWork({ task }: { task: TaskRow }) {
-  const { id, title, agent, status, startedAt } = task
+  const { id, title, agent, status, startedAt, wantsSecret } = task
   const { goTo, openInBackground } = useTabActions()
   const elapsed = useElapsed(startedAt, undefined)
   const isWaiting = status === "waiting"
@@ -53,7 +58,12 @@ function TaskAtWork({ task }: { task: TaskRow }) {
         title={`Open ${title}`}
         type="button"
       >
-        {isWaiting ? (
+        {isWaiting && wantsSecret ? (
+          <KeyRound
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-question"
+          />
+        ) : isWaiting ? (
           <ShieldQuestionMark
             aria-hidden="true"
             className="size-3.5 shrink-0 text-question"
@@ -64,7 +74,7 @@ function TaskAtWork({ task }: { task: TaskRow }) {
         <span className="min-w-0 flex-1 truncate">{title}</span>
         {isWaiting && (
           <span className="shrink-0 text-xs text-question">
-            Needs your answer
+            {wantsSecret ? "Needs a secret" : "Needs your answer"}
           </span>
         )}
         <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">

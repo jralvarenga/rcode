@@ -19,7 +19,7 @@ use super::{
     ProviderId, environment,
     locate::locate,
     probe::run,
-    tools::{AgentTools, TOKEN_VARIABLE, ToolAccess},
+    tools::{AgentTools, TOKEN_VARIABLE, ToolAccess, ToolSet},
 };
 use crate::app::{AppHandle, Channel, Response, State, Upload};
 use crate::{
@@ -187,7 +187,7 @@ pub async fn open_session(
     resume: Option<String>,
     follow_changes: bool,
     suggest: bool,
-    tools: bool,
+    tools: ToolSet,
     servers: bool,
     session: String,
     events: Channel<Batch>,
@@ -198,7 +198,8 @@ pub async fn open_session(
     // It becomes an argument of the CLI, so it can't look like an option.
     let resume = resume.filter(|id| is_session_id(id));
     // Without them the agent still works, it just works alone.
-    let access = (tools || servers)
+    let has_tools = tools != ToolSet::None;
+    let access = (has_tools || servers)
         .then(|| agent_tools.admit(&app, &chat_id, tools).ok())
         .flatten();
     // Unlike the tools, it can't go on without these: the servers the person
@@ -208,7 +209,7 @@ pub async fn open_session(
         .filter(|_| servers)
         .map(|access| ServerAccess::new(&app, access))
         .transpose()?;
-    let tools = access.filter(|_| tools);
+    let tools = access.filter(|_| has_tools);
     let launch: Launch = Box::new(move |settings, resume| {
         prepare(
             provider,

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { applyEvents } from "@/lib/chat/events"
 import { useChatStore } from "@/lib/chat/store"
 import { wakeAgent } from "@/lib/chat/watches/runner"
+import { awayAgent } from "@/lib/computers/away"
 import { callDesktop } from "@/lib/desktop"
 import { projectOf } from "@/lib/orchestration/tool"
 import { onePasswordAccount } from "@/lib/secrets/one-password"
@@ -55,6 +56,26 @@ const notes = {
   waiting:
     "The card stays open for the person. You're woken when they answer it. Don't ask again or wait: go on with other work, or end your reply.",
 } satisfies Record<Outcome["status"] | "savedRef", string>
+
+/** How the cards that closed here ended, for the apps that showed them. */
+const outcomes = new Map<string, "saved" | "declined">()
+const MOST_OUTCOMES = 200
+
+/**
+ * How a card that closed ended: saved, declined, or cancelled with its reply
+ * when it wasn't answered here.
+ */
+export function secretOutcome(id: string): "saved" | "declined" | "cancelled" {
+  return outcomes.get(id) ?? "cancelled"
+}
+
+function noteOutcome(id: string, outcome: "saved" | "declined"): void {
+  outcomes.set(id, outcome)
+  for (const known of outcomes.keys()) {
+    if (outcomes.size <= MOST_OUTCOMES) break
+    outcomes.delete(known)
+  }
+}
 
 /** The calls that wait for a card, by its id. */
 const calls = new Map<string, (outcome: Outcome) => void>()
@@ -202,6 +223,17 @@ export async function answerSecret(
   values?: Record<string, SecretSource>
 ): Promise<void> {
   const { id, label } = request
+  // A task on another computer saves it there, as it answers permissions.
+  const asked = getChat(chatId)
+  if (asked?.away) {
+    await awayAgent().answerSecret(asked, id, values ?? null)
+    noteOutcome(id, values ? "saved" : "declined")
+    update(chatId, (chat) => ({
+      ...chat,
+      requests: chat.requests.filter((request) => request.id !== id),
+    }))
+    return
+  }
   const kept =
     values && (await saveSecrets(chatId, values, request.delivery ?? "file"))
   if (!isOpen(chatId, id)) {
@@ -211,6 +243,7 @@ export async function answerSecret(
     ? savedOutcome(request, kept)
     : { status: "declined", note: notes.declined }
   const title = kept ? "Saved privately" : "Declined"
+  noteOutcome(id, kept ? "saved" : "declined")
   const call = calls.get(id)
   if (call) {
     call(outcome)

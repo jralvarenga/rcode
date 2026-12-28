@@ -151,7 +151,7 @@ commands! {
     async result agents::tasks::start_agent_task(id, kind, app);
     sync plain agents::tasks::cancel_agent_task(id, state);
     async plain agents::test_agent_connection(id);
-    sync plain agents::tools::offer_agent_tools(app, state, instructions, tools);
+    sync plain agents::tools::offer_agent_tools(app, state, instructions, task_instructions, tools);
     sync plain agents::tools::answer_agent_tool(state, id, text, is_error);
     async result agents::sessions::open_session(app, state, agent_tools, chat_id, provider, folder, other_folders, settings, resume, follow_changes, suggest, tools, servers, session, events);
     async result agents::sessions::send_turn(app, state, chat_id, turn_id, text, attachments, settings, suggest, mentions, goal, command);

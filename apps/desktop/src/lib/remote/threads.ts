@@ -18,6 +18,7 @@ import type {
 } from "@/models/chat"
 import type { Project } from "@/models/project"
 import type { ChatHead } from "@/models/remote"
+import type { SecretRequest } from "@/models/secret"
 
 const PREVIEW_LENGTH = 280
 
@@ -160,18 +161,30 @@ export function toThreadRow(
 type Asked = Conversation["requests"][number]
 export type RemoteRequest = Exclude<Asked, { type: "secret" }>
 
-/** What a device can answer. A secret is only typed in rcode itself. */
+/** The permissions and questions a device answers through the chat. */
 export function remoteRequests({
   requests,
 }: Pick<Conversation, "requests">): RemoteRequest[] {
   return requests.filter((request) => request.type !== "secret")
 }
 
+/** The secret cards, which apps show as turn items of their own. */
+export function remoteSecrets({
+  requests,
+}: Pick<Conversation, "requests">): SecretRequest[] {
+  return requests.filter((request) => request.type === "secret")
+}
+
+/** The id of a secret card's item, which apps answer it by. */
+export function secretItemId(requestId: string): string {
+  return `request:${requestId}`
+}
+
 /** How the reply that is being written stands. */
 export function runStatus(
   chat: Pick<Conversation, "requests" | "preparing">
 ): string {
-  if (remoteRequests(chat).length) return "waiting"
+  if (chat.requests.length) return "waiting"
   return chat.preparing ? "starting" : "running"
 }
 

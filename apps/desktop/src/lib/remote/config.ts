@@ -121,6 +121,9 @@ export function readConfig(): Record<string, unknown> {
     settings: {},
     shellResumeCompletionMarker: true,
     threadResumeCompletionMarker: true,
+    // Keys pasted in an app are kept out of its messages. References need
+    // T3 Code's secret providers, which rcode doesn't have.
+    pastedSecretFiles: true,
   }
 }
 
