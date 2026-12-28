@@ -6,6 +6,7 @@ mod context_maps;
 mod descriptions;
 mod devices;
 mod editors;
+mod git_actions;
 mod github_activity;
 mod history;
 #[cfg(target_os = "macos")]
@@ -163,6 +164,11 @@ pub fn run() {
             workspaces::workspace_branches,
             workspaces::workspace_branch_at,
             workspaces::switch_branch,
+            git_actions::git_status,
+            git_actions::git_commit,
+            git_actions::git_push,
+            git_actions::create_pull_request,
+            git_actions::create_branch_here,
             worktrees::list_worktrees,
             worktrees::worktree_status,
             worktrees::worktree_branches,

@@ -63,7 +63,8 @@ pub fn locate(host: Option<Host>, pr: Option<&str>, folder: Option<&Path>) -> Re
     }
 }
 
-fn guess(hostname: &str, path: &str) -> Host {
+/// The host a repository's hostname and path most likely belong to.
+pub(crate) fn guess(hostname: &str, path: &str) -> Host {
     let hostname = hostname.to_lowercase();
     if path.contains("/-/merge_requests/") || hostname.contains("gitlab") {
         Host::Gitlab
