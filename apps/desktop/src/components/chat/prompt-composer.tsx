@@ -35,6 +35,17 @@ import { useComposerPicker } from "@/hooks/chat/use-composer-picker"
 import type { SeveralModels } from "@/lib/chat/comparison"
 import type { ComposerMetrics } from "@/lib/chat/composer-entry"
 import {
+  COMPACT_END_GAP,
+  composerButtonRow,
+  composerField,
+  composerSurface,
+  morph,
+  readFont,
+  readMetrics,
+  STACKED_PADDING_X,
+  staysCompact,
+} from "@/lib/chat/composer-shape"
+import {
   ICON_SPACE,
   normalizeIconSpace,
   readTokens,
@@ -100,100 +111,6 @@ interface Props {
 }
 
 const compactStartInset = 44
-const compactEndGap = 16
-const expandedPaddingX = 12
-
-let measureContext: CanvasRenderingContext2D | null | undefined
-
-/** Returns a shared 2D canvas context for single-line width measurement. */
-function getMeasureContext(): CanvasRenderingContext2D | null {
-  if (measureContext !== undefined) return measureContext
-  measureContext =
-    typeof document === "undefined"
-      ? null
-      : document.createElement("canvas").getContext("2d")
-  return measureContext
-}
-
-/** Returns whether a follow-up draft still fits on one compact composer line. */
-function fitsCompactLine(text: string, width: number, font: string): boolean {
-  if (!text) return true
-  if (text.includes("\n") || width <= 0) return false
-  const context = getMeasureContext()
-  if (!context || !font) return text.length < 48
-  context.font = font
-  return context.measureText(text).width <= width
-}
-
-/** Reads the live geometry and animated box styles of the composer slots. */
-function readMetrics(
-  group: HTMLElement,
-  attach: HTMLElement,
-  textarea: HTMLTextAreaElement
-): ComposerMetrics {
-  const groupStyle = getComputedStyle(group)
-  const textareaStyle = getComputedStyle(textarea)
-  return {
-    groupHeight: group.getBoundingClientRect().height,
-    radius: groupStyle.borderTopLeftRadius,
-    attachHeight: attach.getBoundingClientRect().height,
-    textareaHeight: textarea.getBoundingClientRect().height,
-    marginBottom: textareaStyle.marginBottom,
-    paddingLeft: textareaStyle.paddingLeft,
-    paddingRight: textareaStyle.paddingRight,
-    paddingBottom: textareaStyle.paddingBottom,
-  }
-}
-
-/** Animates the composer's box and its textarea from one shape to another. */
-function morph(
-  group: HTMLElement,
-  textarea: HTMLTextAreaElement,
-  from: ComposerMetrics,
-  to: ComposerMetrics,
-  timing: KeyframeAnimationOptions
-): Animation[] {
-  return [
-    group.animate(
-      [
-        {
-          height: `${from.groupHeight}px`,
-          borderRadius: from.radius,
-          overflow: "hidden",
-        },
-        {
-          height: `${to.groupHeight}px`,
-          borderRadius: to.radius,
-          overflow: "hidden",
-        },
-      ],
-      timing
-    ),
-    textarea.animate(
-      [
-        {
-          height: `${from.textareaHeight}px`,
-          minHeight: "0px",
-          marginBottom: from.marginBottom,
-          paddingLeft: from.paddingLeft,
-          paddingRight: from.paddingRight,
-          paddingBottom: from.paddingBottom,
-          overflowY: "hidden",
-        },
-        {
-          height: `${to.textareaHeight}px`,
-          minHeight: "0px",
-          marginBottom: to.marginBottom,
-          paddingLeft: to.paddingLeft,
-          paddingRight: to.paddingRight,
-          paddingBottom: to.paddingBottom,
-          overflowY: "hidden",
-        },
-      ],
-      timing
-    ),
-  ]
-}
 
 /** Reads a composer's shape, for another one to take over from. */
 export function captureComposer(
@@ -295,14 +212,12 @@ export function PromptComposer({
     if (action === "newChat") onNewChat?.()
     if (action === "sideChat") onSideChat?.()
   }
-  const endInset = endWidth + compactEndGap
+  const endInset = endWidth + COMPACT_END_GAP
   const availableCompactWidth = groupWidth - compactStartInset - endInset
-  const fitsSingleLine =
-    !text ||
-    (!text.includes("\n") &&
-      (availableCompactWidth <= 0 ||
-        fitsCompactLine(text, availableCompactWidth, font)))
-  const compact = docked && attachments.length === 0 && fitsSingleLine
+  const compact =
+    docked &&
+    attachments.length === 0 &&
+    staysCompact(text, availableCompactWidth, font)
   const prevCompactRef = useRef(compact)
   const offered = text ? undefined : suggestion
   const suggestionId = useId()
@@ -314,8 +229,7 @@ export function PromptComposer({
     const textarea = textareaRef.current
     if (!group || !end || !textarea) return
 
-    const style = getComputedStyle(textarea)
-    setFont(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`)
+    setFont(readFont(textarea))
 
     /** Tracks container and toolbar widths without reading mid-transition padding. */
     function measure(): void {
@@ -580,8 +494,7 @@ export function PromptComposer({
       />
       <InputGroup
         className={cn(
-          "h-auto flex-col items-stretch border-0 bg-card shadow-sm ring-1 ring-input dark:bg-card",
-          compact ? "rounded-[22px]" : "rounded-2xl",
+          composerSurface(compact),
           isDragging && "ring-2 ring-ring"
         )}
         ref={groupRef}
@@ -613,8 +526,8 @@ export function PromptComposer({
                 compact ? "pt-2.5 pb-2.5" : "pt-2.5 pb-1"
               )}
               style={{
-                paddingLeft: compact ? compactStartInset : expandedPaddingX,
-                paddingRight: compact ? endInset : expandedPaddingX,
+                paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+                paddingRight: compact ? endInset : STACKED_PADDING_X,
               }}
             >
               <div
@@ -655,10 +568,7 @@ export function PromptComposer({
             aria-expanded={Boolean(!picker.menu && picker.view)}
             role="combobox"
             className={cn(
-              "relative z-0 max-h-[28svh] w-full overflow-y-auto text-sm leading-6 scroll-fade-4",
-              compact
-                ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5 scroll-fade-none"
-                : "mb-0 min-h-16 pt-2.5 pb-1",
+              composerField(compact),
               offered && "placeholder:text-transparent",
               hasReferences &&
                 "text-transparent caret-foreground selection:bg-link/25"
@@ -682,8 +592,8 @@ export function PromptComposer({
             ref={setTextarea}
             rows={1}
             style={{
-              paddingLeft: compact ? compactStartInset : expandedPaddingX,
-              paddingRight: compact ? endInset : expandedPaddingX,
+              paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+              paddingRight: compact ? endInset : STACKED_PADDING_X,
             }}
             value={text}
           />
@@ -692,8 +602,8 @@ export function PromptComposer({
               className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 pt-2.5 text-sm leading-6 text-muted-foreground"
               data-composer-suggestion
               style={{
-                paddingLeft: compact ? compactStartInset : expandedPaddingX,
-                paddingRight: compact ? endInset : expandedPaddingX,
+                paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+                paddingRight: compact ? endInset : STACKED_PADDING_X,
               }}
             >
               <span
@@ -715,10 +625,7 @@ export function PromptComposer({
             </div>
           )}
         </div>
-        <InputGroupAddon
-          align="block-end"
-          className="pointer-events-none relative z-10 h-11 w-full cursor-default items-center justify-between px-2 py-0"
-        >
+        <InputGroupAddon align="block-end" className={composerButtonRow}>
           <div className="pointer-events-auto flex items-center">
             <InputGroupButton
               aria-label="Add to message"

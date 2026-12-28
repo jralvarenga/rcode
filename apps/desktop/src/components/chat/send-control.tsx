@@ -13,6 +13,15 @@ interface Props {
   /** Whether the agent is working. Without a draft, the button stops it. */
   isBusy: boolean
   onStop: () => void
+  /**
+   * Whether the empty, idle button offers voice mode. Without it, that button
+   * is a disabled send, for composers that have no voice mode at all.
+   */
+  hasVoice?: boolean
+  /** Makes the button do nothing, as when the composer can't be used. */
+  isDisabled?: boolean
+  /** Names the send button for assistive technology. */
+  sendLabel?: string
 }
 
 type Action = "voice" | "send" | "stop"
@@ -37,21 +46,36 @@ const icons = [
  * icon turns from voice into send or stop, so it never blinks and keeps its
  * hover, and a change of mind halfway simply plays back.
  */
-export function SendControl({ canSend, isBusy, onStop }: Props) {
-  const action: Action = canSend ? "send" : isBusy ? "stop" : "voice"
+export function SendControl({
+  canSend,
+  isBusy,
+  onStop,
+  hasVoice = true,
+  isDisabled = false,
+  sendLabel = labels.send,
+}: Props) {
+  const action: Action =
+    canSend || (!isBusy && !hasVoice) ? "send" : isBusy ? "stop" : "voice"
+  const label = action === "send" ? sendLabel : labels[action]
+  // Inside a tooltip, so it stays reachable: marked, not `disabled`.
+  const isBlocked = isDisabled || (action === "send" && !canSend)
 
   return (
     <Tooltip disabled={action === "send"}>
       <TooltipTrigger
-        aria-disabled={action === "voice" ? "true" : undefined}
-        aria-label={labels[action]}
+        aria-disabled={action === "voice" || isBlocked ? "true" : undefined}
+        aria-label={label}
         render={
           <InputGroupButton
             className={cn(
               "relative size-7 shrink-0 rounded-full",
-              action === "voice" && "cursor-default"
+              action === "voice" && "cursor-default",
+              isBlocked && "cursor-default opacity-50"
             )}
-            onClick={action === "stop" ? onStop : undefined}
+            onClick={(event) => {
+              if (isBlocked) event.preventDefault()
+              else if (action === "stop") onStop()
+            }}
             size="icon-sm"
             type={action === "send" ? "submit" : "button"}
             variant="default"
