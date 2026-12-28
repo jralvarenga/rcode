@@ -189,15 +189,21 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
         Command::Stop => {
             let data = data(flags.data)?;
             // First, also when it doesn't run: it could be about to.
-            let is_paused = service::pause(&home()?, &data)?;
+            let paused = service::pause(&home()?, &data);
             if let Some((record, _)) = place::find(&data) {
                 stop(&record, &data, false)?;
                 println!("rcode stopped.");
             } else {
                 println!("rcode isn't running as a server.");
             }
-            if is_paused {
-                println!("It stays off until you open the app or run `rcode service restart`.");
+            match paused {
+                Ok(true) => {
+                    println!("It stays off until you open the app or run `rcode service restart`.")
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    return Err(format!("It could start again on its own. {error}"));
+                }
             }
         }
         Command::Pair(kind) => {
@@ -238,6 +244,8 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
             if !service::is_installed(&home()?, &data) {
                 return Err("Install the service first, with `rcode service install`.".into());
             }
+            // Before the server stops, so one that can't start again goes on.
+            service::resume(&home()?, &data)?;
             if let Some((record, _)) = place::find(&data) {
                 stop(&record, &data, true)?;
             }
@@ -470,6 +478,12 @@ mod tests {
         assert_eq!(read("pair --browser").unwrap().0, browser);
         assert_eq!(read("service restart").unwrap().0, Command::Restart);
         assert_eq!(read("service install").unwrap().0, Command::Install);
+        for line in ["service", "service status"] {
+            assert_eq!(read(line).unwrap().0, Command::ServiceStatus);
+        }
+        let (command, flags) = read("serve --log /srv/log").unwrap();
+        assert_eq!(command, Command::Serve);
+        assert_eq!(flags.log, Some("/srv/log".into()));
         assert_eq!(read("connect").unwrap().0, Command::Connect);
         assert_eq!(read("connect off").unwrap().0, Command::ConnectOff);
         assert_eq!(read("").unwrap().0, Command::Help);

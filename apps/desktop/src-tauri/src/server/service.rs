@@ -175,7 +175,13 @@ pub fn pause(home: &Path, data: &Path) -> Result<bool, String> {
     if !cfg!(windows) || !is_installed(home, data) {
         return Ok(false);
     }
-    schtasks(&["/Change", "/TN", &task_name(data), "/DISABLE"]).map(|()| true)
+    let task = task_name(data);
+    let paused = schtasks(&["/Change", "/TN", &task, "/DISABLE"]);
+    // One deleted in Task Scheduler can't start the server either.
+    if paused.is_err() && schtasks(&["/Query", "/TN", &task]).is_err() {
+        return Ok(false);
+    }
+    paused.map(|()| true)
 }
 
 /// Has the server go on after the person signs out, and start with the
