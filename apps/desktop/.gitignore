@@ -25,4 +25,4 @@ dist-ssr
 
 # The engine and its bundle, built by `bun run build:engine`
 dist-engine
-src-tauri/engine
+src-tauri/engine/rcode-engine*

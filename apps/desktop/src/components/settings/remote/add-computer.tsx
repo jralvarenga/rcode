@@ -51,7 +51,7 @@ export function AddComputer({ isOpen, onClose }: Props) {
             <DialogDescription>
               In rcode there, open Settings → Remote access and choose “Pair a
               computer”. On a server, run{" "}
-              <code className="font-mono text-foreground">
+              <code className="font-mono whitespace-nowrap text-foreground">
                 rcode pair --computer
               </code>
               . Then paste its link here.

@@ -168,7 +168,7 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
             println!("rcode starts on its own from now on, and is starting now.");
         }
         Command::Uninstall => {
-            service::uninstall()?;
+            service::uninstall(flags.data)?;
             println!("rcode doesn't start on its own anymore.");
         }
     }

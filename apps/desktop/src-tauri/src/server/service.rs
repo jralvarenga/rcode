@@ -69,6 +69,16 @@ pub fn write(paths: &Paths) -> Result<PathBuf, String> {
     let folder = file.parent().ok_or("There is no folder for it.")?;
     fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     fs::write(&file, content).map_err(|error| error.to_string())?;
+    // launchd starts every agent it finds there, systemd only enabled ones.
+    if cfg!(target_os = "linux") {
+        let unit = format!("{}.service", name(&paths.data));
+        let enabled = run("systemctl", &["--user", "daemon-reload"])
+            .and_then(|()| run("systemctl", &["--user", "enable", &unit]));
+        if enabled.is_err() {
+            let _ = fs::remove_file(&file);
+        }
+        enabled?;
+    }
     Ok(file)
 }
 
@@ -91,8 +101,7 @@ pub fn install(paths: &Paths) -> Result<(), String> {
         )
     } else {
         let unit = format!("{}.service", name(&paths.data));
-        run("systemctl", &["--user", "daemon-reload"])?;
-        run("systemctl", &["--user", "enable", "--now", &unit])
+        run("systemctl", &["--user", "start", &unit])
     }
 }
 
@@ -109,8 +118,9 @@ pub fn uninstall_for(home: &Path, data: &Path) -> Result<(), String> {
     fs::remove_file(file).map_err(|error| error.to_string())
 }
 
-pub fn uninstall() -> Result<(), String> {
-    let paths = place::paths(None, Some(PathBuf::from("/")))?;
+pub fn uninstall(data: Option<PathBuf>) -> Result<(), String> {
+    // It works without the engine, as after a move of the app.
+    let paths = place::paths(data, Some(PathBuf::from("/")))?;
     if !is_installed(&paths.home, &paths.data) {
         return Err("rcode doesn't start on its own.".into());
     }

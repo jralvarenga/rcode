@@ -255,12 +255,26 @@ Each project has a persistent orchestrator session that knows the project's memo
 - It's off by default. Each device pairs with a one-time code, shown as a QR code, and can be removed at any time.
 - From a paired device I can see projects and chats, follow replies live, start chats, send, queue and steer messages, attach images, answer permissions and questions, stop agents, and rename, pin, settle, archive or delete chats.
 - A device never gets more than rcode has: only known projects, worktrees and models, and no credentials, scripts or terminals.
-- It works while rcode is open. Terminals, git actions, diffs of a whole branch, plan mode and T3 Connect aren't covered yet.
+- It works while rcode is open, or all the time with a server (FR-RM-2). Terminals, git actions, diffs of a whole branch, plan mode and T3 Connect aren't covered yet.
+
+### FR-RM-2 A real server
+
+- rcode can run as a server: chats, queues, watches, schedules, tools and remote access go on without the app open, after it quits, and optionally from sign-in on.
+- It's off by default. Turned on, the app is a window on that server. Agents go on while the window opens, closes, reloads or crashes, and nothing is sent twice.
+- `rcode serve` runs it on a computer without a screen, and `status`, `stop`, `pair` and `service` look after it.
+- Only this user can reach it on this computer. Others need a pairing code (FR-RM-1, FR-RM-3).
+
+### FR-RM-3 Several computers
+
+- I pair rcode on one computer with rcode on another, with a one-time link, and can take that back at any time.
+- An agent can hand a task to an agent on another computer. It works there on the commits its parent has, pushed or not, and its commits come back here as a branch.
+- A chat can go on on another computer with its messages, files and work, uncommitted changes included. If anything fails on the way, it goes on where it was.
+- I can open another computer's chats in this window when rcode runs there as a server.
+- Both computers need the same repository. No credentials, scripts or projects travel, a task never gets more access than the chat that handed it out, and a chat that moves keeps the access it had.
 
 ### Still to come
 
-- Remote mode: a headless sidecar on a server or Mac, with web access at `code.jralvarenga.com` through TanStack Start in full mode.
-- Scheduled tasks (FR-OR-7) and headless runs started with no window open (beyond FR-AG-5's run-to-completion).
+- Web access at `code.jralvarenga.com` through TanStack Start in full mode.
 - MCP server management in the UI.
 
 ## 13. Mascot and look and feel
