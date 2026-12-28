@@ -1,4 +1,5 @@
 import { isWritten } from "@/lib/chat/drafts"
+import { isLimited } from "@/lib/chat/limits"
 import { toTitle, useChatStore } from "@/lib/chat/store"
 import { isWatching } from "@/lib/chat/watches/state"
 import {
@@ -165,6 +166,35 @@ export function flattenChats({
       (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
     )
   )
+}
+
+/**
+ * Orders the sidebar's list: the pinned chats, then those with an agent at work
+ * or waiting for an answer, then the rest, each the latest first.
+ */
+export function orderChats(chats: readonly ListedChat[]): ListedChat[] {
+  const rank = ({ isPinned, activity }: ListedChat) => {
+    if (isPinned) return 0
+    return activity === "running" || activity === "waiting" ? 1 : 2
+  }
+  return chats.toSorted((a, b) => rank(a) - rank(b))
+}
+
+/** Splits the chats put away into those that come back by themselves, and not. */
+export function splitAway(
+  chats: readonly ListedChat[]
+): Record<"snoozed" | "settled", ListedChat[]> {
+  const isSnoozed = ({ limit }: ListedChat) =>
+    isLimited(limit) && Boolean(limit.isSnoozed)
+  return {
+    // The next one to come back goes first.
+    snoozed: chats
+      .filter(isSnoozed)
+      .toSorted(
+        (a, b) => Number(a.limit?.resetsAt) - Number(b.limit?.resetsAt)
+      ),
+    settled: chats.filter((chat) => !isSnoozed(chat)),
+  }
 }
 
 /** Finds chats by every word of a search, in their title, place or branch. */

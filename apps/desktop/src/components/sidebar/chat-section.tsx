@@ -2,27 +2,33 @@ import { SidebarMenu } from "@repo/ui/components/sidebar"
 
 import { ChatRows } from "@/components/sidebar/chat-rows"
 import { UnreadDot } from "@/components/sidebar/chat-status"
+import { SidebarRow } from "@/components/sidebar/sidebar-row"
 import { SidebarSection } from "@/components/sidebar/sidebar-section"
+import { useCollapsed } from "@/hooks/use-collapsed"
 import type { ListedChat } from "@/models/chat"
 
 /** How many chats show before "Show more". */
 const LIMIT = 10
 
 interface Props {
-  chats: ListedChat[]
+  /** What remembers whether it's open. */
+  id: string
+  label: string
+  chats: readonly ListedChat[]
 }
 
 /**
- * The chats put away as done, from every project and from none, at the bottom
- * of the sidebar. It starts closed, and there is none until a chat settles.
+ * Chats that were put away, a line each, under a header that starts closed. It
+ * opens its own space in the sidebar, so give it a key in an `AnimatePresence`.
  */
-export function SettledSection({ chats }: Props) {
-  if (!chats.length) return null
+export function ChatSection({ id, label, chats }: Props) {
+  const { open } = useCollapsed(id, true)
   return (
-    <div className="mt-auto">
+    <SidebarRow>
       <SidebarSection
         action={
-          // One can settle on its own before anyone saw its last reply.
+          // What a closed section would hide.
+          !open &&
           chats.some(({ isUnread }) => isUnread) && (
             <span className="mr-1 flex h-6 items-center">
               <UnreadDot />
@@ -30,14 +36,14 @@ export function SettledSection({ chats }: Props) {
           )
         }
         count={chats.length}
-        id="section:settled"
-        label="Settled"
+        id={id}
+        label={label}
         startsClosed
       >
-        <SidebarMenu className="gap-0 pt-0.5">
+        <SidebarMenu aria-label={label} className="gap-0 pt-0.5">
           <ChatRows chats={chats} isCompact limit={LIMIT} />
         </SidebarMenu>
       </SidebarSection>
-    </div>
+    </SidebarRow>
   )
 }

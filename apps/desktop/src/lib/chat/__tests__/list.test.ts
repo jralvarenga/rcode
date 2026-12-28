@@ -6,7 +6,9 @@ import {
   groupChats,
   listActive,
   listDraft,
+  orderChats,
   searchChats,
+  splitAway,
 } from "@/lib/chat/list"
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
@@ -226,6 +228,46 @@ test("one list holds the chats of every project, the pinned first", () => {
     []
   )
   expect(flattenChats(listed).map(({ id }) => id)).toEqual(["a", "c", "d", "b"])
+})
+
+test("pinned chats go first, then those at work, then the rest", () => {
+  const chat = (id: string, more = {}) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(1),
+    ...more,
+  })
+  const ordered = orderChats([
+    chat("a"),
+    chat("b", { activity: "watching" }),
+    chat("c", { activity: "waiting" }),
+    chat("d", { isPinned: true }),
+    chat("e", { activity: "running" }),
+    chat("f", { isPinned: true, activity: "running" }),
+  ])
+  expect(ordered.map(({ id }) => id).join("")).toBe("dfceab")
+})
+
+test("snoozed chats are apart from the settled, the next one back first", () => {
+  const chat = (
+    id: string,
+    limit?: { resetsAt: number; isOver?: boolean }
+  ) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(1),
+    limit: limit && { ...limit, isSnoozed: true },
+  })
+  const { snoozed, settled } = splitAway([
+    chat("a"),
+    chat("b", { resetsAt: 9 }),
+    chat("c", { resetsAt: 5 }),
+    chat("d", { resetsAt: 1, isOver: true }),
+  ])
+  expect(snoozed.map(({ id }) => id)).toEqual(["c", "b"])
+  expect(settled.map(({ id }) => id)).toEqual(["a", "d"])
 })
 
 test("a search needs every word, in the title, project or branch", () => {

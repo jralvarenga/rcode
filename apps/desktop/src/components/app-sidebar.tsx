@@ -5,21 +5,27 @@ import {
   SidebarGroup,
   SidebarMenu,
 } from "@repo/ui/components/sidebar"
+import { AnimatePresence } from "motion/react"
 import { useState } from "react"
 import { ChatRows } from "@/components/sidebar/chat-rows"
+import { ChatSection } from "@/components/sidebar/chat-section"
 import { AppUpdateButton } from "@/components/sidebar/footer/app-update-button"
 import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
-import { SettledSection } from "@/components/sidebar/settled-section"
 import { SidebarNav } from "@/components/sidebar/sidebar-nav"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
 import { SidebarTools } from "@/components/sidebar/sidebar-tools"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useNavFold } from "@/hooks/use-nav-fold"
-import { flattenChats, searchChats } from "@/lib/chat/list"
+import {
+  flattenChats,
+  orderChats,
+  searchChats,
+  splitAway,
+} from "@/lib/chat/list"
 import { useChatStore } from "@/lib/chat/store"
 import { useProjectStore } from "@/lib/projects/store"
 import type { ChatView } from "@/models/chat"
@@ -29,8 +35,7 @@ const LIMIT = 20
 
 /**
  * The window's sidebar: the app's pages, a search with the main actions, and
- * every chat in one list. The settled ones go last, and Settings, usage and
- * updates stay at the bottom.
+ * the chats in one list. The snoozed and settled ones stay in view under it, and Settings, usage and updates at the bottom.
  * It has no surface of its own; the window's vibrancy (or the body's
  * `bg-sidebar` in a browser) shows through, and the opaque workspace beside
  * it draws the divider.
@@ -44,20 +49,21 @@ export function AppSidebar() {
   const [view, setView] = useState<ChatView>("active")
   const [query, setQuery] = useState("")
 
-  const { projects, chats, settled } = lists[view]
-  const open = flattenChats({ projects, chats })
+  const open = orderChats(flattenChats(lists[view]))
+  const away = lists[view].settled
   // A search looks in the settled ones too.
   const isSearching = query.trim() !== ""
   const shown = isSearching
-    ? searchChats([...open, ...settled], query, saved)
+    ? searchChats([...open, ...away], query, saved)
     : open
+  const { snoozed, settled } = splitAway(away)
 
   // Counted in the active ones, or leaving the archive looks like a start.
-  const working = flattenChats(lists.active).filter(
+  const running = flattenChats(lists.active).filter(
     ({ activity }) => activity === "running"
   )
   const { isFolded, scrollHandlers } = useNavFold(
-    isListed ? working.length : undefined
+    isListed ? running.length : undefined
   )
 
   return (
@@ -77,27 +83,47 @@ export function AppSidebar() {
         {...scrollHandlers}
       >
         {isListed && (
-          <>
-            <SidebarGroup className="py-0">
-              <SidebarMenu aria-label="Chats" className="gap-0">
-                <ChatRows
-                  chats={shown}
-                  empty={
-                    <SidebarRow key="empty">
-                      <p className="px-2 py-1.5 text-sm text-sidebar-foreground/70">
-                        {describeEmpty(isSearching, view)}
-                      </p>
-                    </SidebarRow>
-                  }
-                  key={view}
-                  limit={LIMIT}
-                />
-              </SidebarMenu>
-            </SidebarGroup>
-            {!isSearching && <SettledSection chats={settled} />}
-          </>
+          <SidebarGroup className="py-0">
+            <SidebarMenu aria-label="Chats" className="gap-0">
+              <ChatRows
+                chats={shown}
+                empty={
+                  <SidebarRow key="empty">
+                    <p className="px-2 py-1.5 text-sm text-sidebar-foreground/70">
+                      {describeEmpty(isSearching, view)}
+                    </p>
+                  </SidebarRow>
+                }
+                key={view}
+                limit={LIMIT}
+              />
+            </SidebarMenu>
+          </SidebarGroup>
         )}
       </SidebarContent>
+      {/* Under the list instead of in it, so a long one never hides them. */}
+      {isListed && !isSearching && (
+        <SidebarMenu className="no-scrollbar max-h-2/5 shrink-0 scroll-fade gap-0 overflow-y-auto [--scroll-fade-reveal:--spacing(4)]">
+          <AnimatePresence initial={false}>
+            {snoozed.length > 0 && (
+              <ChatSection
+                chats={snoozed}
+                id="section:snoozed"
+                key="snoozed"
+                label="Snoozed"
+              />
+            )}
+            {settled.length > 0 && (
+              <ChatSection
+                chats={settled}
+                id="section:settled"
+                key="settled"
+                label="Settled"
+              />
+            )}
+          </AnimatePresence>
+        </SidebarMenu>
+      )}
       <SidebarFooter>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1">

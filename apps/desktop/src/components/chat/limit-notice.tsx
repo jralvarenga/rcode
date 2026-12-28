@@ -95,7 +95,7 @@ export function LimitNotice({
                   className="hover:bg-foreground/5 dark:hover:bg-foreground/5"
                   onClick={onSnooze}
                   size="xs"
-                  title="Put this chat in Settled until the limit resets"
+                  title="Put this chat in Snoozed until the limit resets"
                   variant="ghost"
                 >
                   Snooze
