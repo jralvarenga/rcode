@@ -374,7 +374,7 @@ async function toStep(
 /**
  * Nobody gets more done through a workflow than they could themselves. A
  * script runs without asking, so with less than full access the person
- * approves it right before.
+ * approves it right before, for that one time.
  */
 function checkAccess(
   steps: readonly WorkflowStep[],
@@ -386,6 +386,11 @@ function checkAccess(
     if (steps[index - 1]?.kind !== "approval") {
       throw new Error(
         `You have ${JSON.stringify(own)} access, so the script ${JSON.stringify(step.id)} needs an approval step right before it.`
+      )
+    }
+    if (step.retries > 0) {
+      throw new Error(
+        `You have ${JSON.stringify(own)} access, so the script ${JSON.stringify(step.id)} can't have retries: an approval is for one run of it.`
       )
     }
   }

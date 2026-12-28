@@ -114,6 +114,11 @@ export function toTerminalId(scope: string, paneId: string): string {
     : paneId
 }
 
+/** Whether apps may reach it: rcode's other terminals aren't in a chat. */
+function isChat(id: string): boolean {
+  return allChats().some((chat) => chat.id === id)
+}
+
 function isOpen(id: string): boolean {
   return findGroup(useTerminalStore.getState(), id) !== undefined
 }
@@ -161,7 +166,7 @@ async function ensureOpen(
   size: Partial<Size>
 ): Promise<string> {
   const { threadId } = place
-  if (!allChats().some(({ id }) => id === threadId)) throw missing(place)
+  if (!isChat(threadId)) throw missing(place)
   const id = toPaneId(place)
   const folder = await requireFolder(cwd)
   // Opening and attaching arrive together, and only one may start it.
@@ -274,6 +279,7 @@ export function terminalStream(
   const most = Math.min(input.maxHistoryBytes ?? HISTORY_BYTES, HISTORY_BYTES)
   const size = { ...(cols && { cols }), ...(rows && { rows }) }
   return liveStream(async ({ emit, taken, signal }) => {
+    if (!isChat(threadId)) throw missing(input)
     const base = { threadId, terminalId }
     let id = toPaneId(input)
     if (!isOpen(id)) {
@@ -397,7 +403,7 @@ export function writeTerminal(
   views: Views
 ): Promise<void> {
   const id = toPaneId(input)
-  if (!isOpen(id)) throw notRunning(input)
+  if (!isChat(input.threadId) || !isOpen(id)) throw notRunning(input)
   // A paste that is cut short still has to be closed.
   const data = input.bracketedPaste === "abort" ? PASTE_END : input.data
   const before = writing.get(id) ?? Promise.resolve()
@@ -442,7 +448,7 @@ export async function resizeTerminal(
 
 export async function clearTerminal(place: TerminalPlace): Promise<void> {
   const id = toPaneId(place)
-  if (!isOpen(id)) throw missing(place)
+  if (!isChat(place.threadId) || !isOpen(id)) throw missing(place)
   await callDesktop("clear_terminal", { id }, z.null()).catch(
     (error: unknown) => {
       console.warn("Couldn't clear a terminal.", errorMessage(error))
@@ -459,6 +465,7 @@ export function closeTerminalFor({
   threadId: string
   terminalId?: string
 }): void {
+  if (!isChat(threadId)) return
   const panes = panesOf(threadId).map(({ id }) => id)
   const wanted = terminalId ? toPaneId({ threadId, terminalId }) : undefined
   for (const id of panes) {
