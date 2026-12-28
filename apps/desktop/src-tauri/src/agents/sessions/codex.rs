@@ -10,7 +10,7 @@ use super::{
     risk::Guard,
     text::{SUGGESTION_PROMPT, clean, count, string, suggestion, with_input},
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
 const INITIALIZE: u64 = 1;
@@ -68,6 +68,8 @@ pub struct Codex {
     sample: Option<u64>,
     /// rcode's own tools, when it may use them.
     own_tools: Option<ToolAccess>,
+    /// The MCP servers of Settings, as its config has them.
+    servers: Map<String, Value>,
 }
 
 impl Codex {
@@ -101,6 +103,7 @@ impl Codex {
             suggest_after_turn: false,
             sample: None,
             own_tools: None,
+            servers: Map::new(),
         }
     }
 
@@ -108,6 +111,12 @@ impl Codex {
     /// its environment.
     pub fn with_tools(mut self, tools: ToolAccess) -> Self {
         self.own_tools = Some(tools);
+        self
+    }
+
+    /// Adds MCP servers to its thread's config.
+    pub fn with_servers(mut self, servers: Map<String, Value>) -> Self {
+        self.servers = servers;
         self
     }
 
@@ -255,13 +264,17 @@ impl Codex {
                     params["threadId"] = json!(self.thread);
                     params["excludeTurns"] = json!(true);
                 }
+                let mut config = self.servers.clone();
                 if let Some(ToolAccess { url, .. }) = &self.own_tools {
-                    let server = format!("mcp_servers.{}", tools::SERVER);
-                    params["config"] = json!({server: {
+                    let server = json!({
                         "url": url,
                         "bearer_token_env_var": tools::TOKEN_VARIABLE,
                         "tool_timeout_sec": tools::CALL_TIMEOUT.as_secs(),
-                    }});
+                    });
+                    config.insert(format!("mcp_servers.{}", tools::SERVER), server);
+                }
+                if !config.is_empty() {
+                    params["config"] = config.into();
                 }
                 out.send(json!({"id": OPEN_THREAD, "method": method, "params": params}));
             }

@@ -12,6 +12,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use tempfile::NamedTempFile;
 
 /// The request that reads the context window, which has an answer to use.
 const CONTEXT_REQUEST: &str = "context";
@@ -49,6 +50,8 @@ pub struct Claude {
     suggests: bool,
     /// rcode's own tools, when it was started with them.
     own_tools: Option<ToolAccess>,
+    /// The servers it was started with. The file goes when the session does.
+    _servers: Option<NamedTempFile>,
 }
 
 /// Asks the CLI to predict the next message after each reply. Only versions
@@ -148,6 +151,7 @@ impl Claude {
             limit: None,
             suggests: false,
             own_tools: None,
+            _servers: None,
         }
     }
 
@@ -155,6 +159,12 @@ impl Claude {
     /// rcode's own tools and not a server of the project's.
     pub fn with_tools(mut self, tools: ToolAccess) -> Self {
         self.own_tools = Some(tools);
+        self
+    }
+
+    /// Keeps the file of its MCP servers while the CLI can read it.
+    pub fn with_servers(mut self, file: NamedTempFile) -> Self {
+        self._servers = Some(file);
         self
     }
 

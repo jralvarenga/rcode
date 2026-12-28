@@ -1177,6 +1177,7 @@ fn live(provider: ProviderId, model: Option<&str>) {
                 resume,
                 false,
                 None,
+                None,
                 &env,
             )
         }),
@@ -1273,6 +1274,7 @@ fn live_risk(provider: ProviderId, model: Option<&str>) {
                 resume,
                 false,
                 None,
+                None,
                 &env,
             )
         }),
@@ -1361,6 +1363,7 @@ fn live_steer(provider: ProviderId, model: Option<&str>) {
                 settings,
                 resume,
                 false,
+                None,
                 None,
                 &env,
             )
@@ -1464,6 +1467,7 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
                 settings,
                 resume,
                 false,
+                None,
                 None,
                 &env,
             )
@@ -1948,6 +1952,7 @@ fn chat_tools_of_rcode() {
                     resume,
                     false,
                     Some(&tools),
+                    None,
                     &env,
                 )
             }),
@@ -2280,4 +2285,66 @@ fn acp_reports_commands_before_the_first_message() {
             }],
         }]
     );
+}
+
+/// Starts Claude with a server of Settings and reads which it connected to. It
+/// sends no prompt.
+#[test]
+#[ignore = "starts the Claude CLI"]
+fn live_servers_of_settings_in_claude() {
+    use std::io::{BufRead, BufReader, Write};
+    let env = environment::get(true);
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().canonicalize().unwrap();
+    let off = r#"{"mcpServers": {"mine": {"command": "cat"}}}"#;
+    std::fs::write(folder.join(".mcp.json"), off).unwrap();
+    let (tools, _calls) = super::super::tools::tests::sample("chat-1");
+    let servers = crate::mcp::tests::sample(&tools, "mine");
+    let (mut command, _adapter) = prepare(
+        ProviderId::Claude,
+        std::slice::from_ref(&folder),
+        &folder,
+        &Settings::default(),
+        None,
+        false,
+        None,
+        Some(&servers),
+        &env,
+    )
+    .unwrap();
+    command.stdin(std::process::Stdio::piped());
+    command.stdout(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut ask = |request: Value| {
+        let message = json!({"type": "control_request", "request_id": "1", "request": request});
+        writeln!(input, "{message}").unwrap();
+        lines
+            .by_ref()
+            .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+            .find(|message| message["type"] == "control_response")
+            .unwrap()
+    };
+    ask(json!({"subtype": "initialize"}));
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let found = loop {
+        let answer = ask(json!({"subtype": "mcp_status"}));
+        let servers = answer["response"]["response"]["mcpServers"].clone();
+        let find = |name: &str| {
+            let mut all = servers.as_array().into_iter().flatten();
+            all.find(|server| server["name"] == name).cloned()
+        };
+        let far = find("far").expect("the server of Settings is there");
+        if far["status"] != "pending" || std::time::Instant::now() > deadline {
+            break (far, find("mine"));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    println!("{:?}", found.1.as_ref().map(|mine| &mine["status"]));
+    assert_eq!(found.0["status"], "connected");
+    assert!(found.0["tools"].to_string().contains("list_chats"));
+    assert!(found.1.is_none_or(|mine| mine["status"] == "disabled"));
 }

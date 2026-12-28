@@ -3147,6 +3147,7 @@ dependencies = [
  "tiny_http",
  "tokio",
  "tokio-tungstenite",
+ "toml",
 ]
 
 [[package]]
