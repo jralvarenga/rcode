@@ -14,7 +14,10 @@ export function useStepScript(
     step?.kind === "script"
       ? projects
           .find(({ id }) => id === step.projectId)
-          ?.scripts?.find(({ id }) => id === step.scriptId)
+          ?.scripts?.find(
+            ({ id, formerIds }) =>
+              id === step.scriptId || formerIds?.includes(step.scriptId)
+          )
       : undefined
   )
 }

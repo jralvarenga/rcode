@@ -26,7 +26,7 @@ const FILE: &str = "settings.json";
 const FIRST_BRANCH: &str = "main";
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// Far more than rcode writes, so a bigger file is something else.
-const MAX_BYTES: usize = 1024 * 1024;
+const MAX_BYTES: usize = 6 * 1024 * 1024;
 
 /// One folder is shared by everything here.
 static FOLDER: Mutex<()> = Mutex::new(());
@@ -150,6 +150,10 @@ impl Repository {
         let is_hash = |hash: &String| hash.bytes().all(|byte| byte.is_ascii_hexdigit());
         if !commit.as_ref().is_none_or(is_hash) || !is_branch(branch) {
             return Err("The settings were read from an unknown place.".into());
+        }
+        // No computer could read it back.
+        if content.len() > MAX_BYTES {
+            return Err("The settings are too big to sync. A project's image may be.".into());
         }
         let _guard = FOLDER.lock().unwrap_or_else(PoisonError::into_inner);
         self.prepare()?;

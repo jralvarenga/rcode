@@ -11,7 +11,8 @@ import { chatModelSchema } from "@/models/history"
  *
  * Access is left out on purpose: whoever can write to the repository, an agent
  * included, could otherwise give agents full access to every computer. Paths
- * and what runs commands (MCP servers) stay out as well.
+ * and MCP servers stay out as well. Projects are merged one by one, apart
+ * from these (`syncedProjectSchema`).
  */
 export const syncedSettingsSchema = z.object({
   theme: themeSchema,

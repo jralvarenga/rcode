@@ -5,9 +5,11 @@ import { AnimatePresence } from "motion/react"
 import { useState } from "react"
 
 import { ChatFilter } from "@/components/sidebar/chat-filter"
+import { MissingProjectItem } from "@/components/sidebar/missing-project-item"
 import { ProjectItem } from "@/components/sidebar/project-item"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
 import { SidebarSection } from "@/components/sidebar/sidebar-section"
+import { useMissingProjects } from "@/hooks/settings/use-synced-projects"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import type { ChatView } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
@@ -25,6 +27,7 @@ export function ProjectsSection({ active, archived }: Props) {
   const [view, setView] = useState<ChatView>("active")
   const isArchive = view === "archived"
   const projects = isArchive ? archived : active
+  const missing = useMissingProjects()
   return (
     <SidebarSection
       action={
@@ -54,7 +57,7 @@ export function ProjectsSection({ active, archived }: Props) {
               </p>
             </SidebarRow>
           )}
-          {!isArchive && projects.length === 0 && (
+          {!isArchive && projects.length === 0 && missing.length === 0 && (
             <SidebarRow key="new">
               <div className="pb-0.5">
                 <SidebarMenuButton
@@ -70,6 +73,10 @@ export function ProjectsSection({ active, archived }: Props) {
           {projects.map((project) => (
             <ProjectItem key={`${view}:${project.id}`} project={project} />
           ))}
+          {!isArchive &&
+            missing.map((entry) => (
+              <MissingProjectItem entry={entry} key={`missing:${entry.id}`} />
+            ))}
         </AnimatePresence>
       </SidebarMenu>
     </SidebarSection>

@@ -293,6 +293,7 @@ commands! {
     async result watches::watch_snapshot(target, folder);
     sync plain watches::watch_command_risk(command, folders);
     async result carry::repository_key(folder);
+    async result carry::folder_remote(folder);
     async result carry::pack_work(folder, with_changes, since);
     async result carry::receive_work(folder, work, branch, commits_changes);
     async result carry::apply_work(folder, changes);

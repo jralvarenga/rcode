@@ -2,8 +2,10 @@ import { Button } from "@repo/ui/components/button"
 import { Link } from "@tanstack/react-router"
 import { FolderPlus, Plus } from "lucide-react"
 
+import { MissingProjects } from "@/components/projects/missing-projects"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { useChatList } from "@/hooks/chat/use-chat-list"
+import { useMissingProjects } from "@/hooks/settings/use-synced-projects"
 import { relativePath } from "@/lib/chat/workspaces"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import { routes } from "@/lib/routes"
@@ -12,6 +14,7 @@ import type { ListedProject } from "@/models/project"
 /** Every project, the last one used first. */
 export function ProjectsPage() {
   const { projects } = useChatList().active
+  const missing = useMissingProjects()
 
   return (
     <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
@@ -23,7 +26,7 @@ export function ProjectsPage() {
               {routes.projects.description}
             </p>
           </div>
-          {projects.length > 0 && (
+          {projects.length + missing.length > 0 && (
             <Button onClick={() => openProjectDialog()}>
               <Plus />
               New project
@@ -36,7 +39,7 @@ export function ProjectsPage() {
               <ProjectRow key={project.id} project={project} />
             ))}
           </ul>
-        ) : (
+        ) : missing.length > 0 ? null : (
           <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed px-6 py-16 text-center">
             <FolderPlus
               aria-hidden="true"
@@ -48,6 +51,7 @@ export function ProjectsPage() {
             <Button onClick={() => openProjectDialog()}>New project</Button>
           </div>
         )}
+        {missing.length > 0 && <MissingProjects entries={missing} />}
       </div>
     </div>
   )

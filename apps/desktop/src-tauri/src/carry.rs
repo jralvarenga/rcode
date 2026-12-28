@@ -41,6 +41,21 @@ pub async fn repository_key(folder: String) -> Result<Option<String>, String> {
     blocking(move || key_of(&folder)).await
 }
 
+/// Where a folder can be cloned from.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Remote {
+    url: String,
+    /// The folder's place in the repository, when it isn't all of it.
+    path: Option<String>,
+}
+
+/// Where another computer can get a folder from, or `None` when it has no
+/// remote that others reach. Fails when the folder can't be read.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn folder_remote(folder: String) -> Result<Option<Remote>, String> {
+    blocking(move || remote_of(&folder)).await
+}
+
 /// Packs what a computer with the same repository needs to go on from here.
 /// `with_changes` takes along what isn't committed, and `since` is a commit the
 /// other one is known to have.
@@ -75,6 +90,36 @@ pub async fn apply_work(folder: String, changes: String) -> Result<(), String> {
 fn key_of(folder: &str) -> Result<Option<String>, String> {
     let url = git(folder, &["remote", "get-url", "origin"])?;
     Ok(url.success().then(|| key(url.text().trim())).flatten())
+}
+
+fn remote_of(folder: &str) -> Result<Option<Remote>, String> {
+    if !Path::new(folder).is_dir() {
+        return Err(format!("{folder} isn't there."));
+    }
+    let url = git(folder, &["remote", "get-url", "origin"])?;
+    if !url.success() {
+        return Ok(None);
+    }
+    let url = without_sign_in(url.text().trim());
+    if crate::projects::check_url(&url).is_err() {
+        return Ok(None);
+    }
+    let path = read(folder, &["rev-parse", "--show-prefix"])?;
+    let path = path.trim_end_matches('/');
+    Ok(Some(Remote {
+        url,
+        path: (!path.is_empty()).then(|| path.to_owned()),
+    }))
+}
+
+/// Leaves out the name and password an https address can hold.
+fn without_sign_in(url: &str) -> String {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return url.to_owned();
+    };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.rsplit('@').next().unwrap_or_default();
+    format!("https://{host}/{path}")
 }
 
 /// The same for every address of a repository, and never with the name or the
@@ -498,5 +543,42 @@ mod tests {
         assert!(receive(&here, &work, "fix", false).is_err());
         assert!(apply(&here, "HEAD").is_err());
         assert!(pack(&here, false, Some("--all")).is_err());
+    }
+
+    #[test]
+    fn a_folder_says_where_others_can_clone_it() {
+        let root = tempfile::tempdir().unwrap();
+        let repository = root.path().join("web");
+        let inside = repository.join("apps/site");
+        fs::create_dir_all(&inside).unwrap();
+        let (repository, inside) = (repository.to_str().unwrap(), inside.to_str().unwrap());
+        // Neither git's nor with a remote.
+        assert_eq!(remote_of(repository), Ok(None));
+        run(repository, &["init", "-q"]);
+        assert_eq!(remote_of(repository), Ok(None));
+
+        run(
+            repository,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://me:secret@example.com/o/web.git",
+            ],
+        );
+        let url = "https://example.com/o/web.git";
+        let remote = |path: Option<&str>| {
+            Ok(Some(Remote {
+                url: url.into(),
+                path: path.map(str::to_owned),
+            }))
+        };
+        assert_eq!(remote_of(repository), remote(None));
+        assert_eq!(remote_of(inside), remote(Some("apps/site")));
+
+        // Another computer can't reach a folder of this one.
+        run(repository, &["remote", "set-url", "origin", "/srv/web.git"]);
+        assert_eq!(remote_of(repository), Ok(None));
+        assert!(remote_of("/nowhere/at/all").is_err());
     }
 }

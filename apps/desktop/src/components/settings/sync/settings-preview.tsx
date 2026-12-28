@@ -24,8 +24,9 @@ export function SettingsPreview() {
           What syncs
         </h3>
         <p className="text-muted-foreground">
-          These settings and nothing else. Accounts, permissions, MCP servers,
-          projects and folders stay on this computer.
+          These settings, and your projects by their Git remote. Accounts,
+          permissions, MCP servers, files and chats stay on this computer. Turn
+          a project off in its Edit dialog.
         </p>
       </header>
       <CodeBlock className="rounded-xl bg-muted/40 text-[13px]">
