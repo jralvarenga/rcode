@@ -43,14 +43,7 @@ export function StackPopover({ stack, url, compact = false }: Props) {
         }
       >
         <Layers aria-hidden="true" />
-        {compact ? (
-          // Makes room for the row's quick actions.
-          <span className="group-focus-within/chat-row:hidden group-hover/chat-row:hidden group-data-menu-open/chat-row:hidden">
-            {stack.total}
-          </span>
-        ) : (
-          `${stack.position}/${stack.total}`
-        )}
+        {compact ? stack.total : `${stack.position}/${stack.total}`}
       </PopoverTrigger>
       <PopoverContent
         align={compact ? "start" : "end"}

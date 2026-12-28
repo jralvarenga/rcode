@@ -219,6 +219,8 @@ export type Chat = {
   status?: Exclude<TurnStatus, "running">
   /** Whether it has a reply nobody has seen. */
   isUnread?: boolean
+  /** Who answered last, once its messages were read. */
+  agent?: AgentId
   /** The git branch its agent was last on. */
   branch?: string
   /** The pull requests it's about, the latest linked first. */

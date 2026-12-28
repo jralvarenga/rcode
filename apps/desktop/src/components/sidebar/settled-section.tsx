@@ -35,7 +35,7 @@ export function SettledSection({ chats }: Props) {
         startsClosed
       >
         <SidebarMenu className="gap-0 pt-0.5">
-          <ChatRows chats={chats} limit={LIMIT} />
+          <ChatRows chats={chats} isCompact limit={LIMIT} />
         </SidebarMenu>
       </SidebarSection>
     </div>

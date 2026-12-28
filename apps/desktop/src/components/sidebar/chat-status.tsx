@@ -1,10 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useEffect, useState } from "react"
 
-import { StackPopover } from "@/components/pull-requests/stack-popover"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
-import { usePullRequestStack } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { formatWait, isLimited } from "@/lib/chat/limits"
 import { hasConflicts } from "@/lib/pull-requests/conflicts"
 import { formatRelativeTime } from "@/lib/utils"
@@ -13,8 +11,6 @@ import type { ListedChat } from "@/models/chat"
 interface Props {
   chat: ListedChat
   isActive: boolean
-  /** Adds the button that opens its stack. Never inside a link. */
-  showsStack?: boolean
 }
 
 /**
@@ -22,21 +18,10 @@ interface Props {
  * seen. One stopped by a plan limit counts down to its reset. Without any of
  * them it says when it was last used, or that it has a draft.
  */
-export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
+export function ChatStatus({ chat, isActive }: Props) {
   const { main: pullRequest, isLoading } = useChatPullRequests(chat)
-  const stack = usePullRequestStack(
-    showsStack &&
-      (pullRequest?.state === "open" || pullRequest?.state === "draft")
-      ? pullRequest.url
-      : undefined
-  )
   const isReduced = useReducedMotion()
-  const [now, setNow] = useState(() => new Date())
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  const now = useMinute()
 
   const isDraft = chat.hasDraft && !isActive
   const resetsAt = isLimited(chat.limit) ? chat.limit.resetsAt : undefined
@@ -68,11 +53,6 @@ export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
             <PullRequestIcon
               mergeable={pullRequest.mergeable}
               state={pullRequest.state}
-              // The stack's list shows it too, and the title needs the room.
-              className={
-                stack &&
-                "group-focus-within/chat-row:hidden group-hover/chat-row:hidden group-data-menu-open/chat-row:hidden"
-              }
             />
           )}
           {kind === "limit" && resetsAt && (
@@ -83,11 +63,6 @@ export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
               <span className="sr-only">Usage limit resets in </span>
               {formatWait(resetsAt, now.getTime())}
             </time>
-          )}
-          {stack && pullRequest && (
-            <span data-slot="chat-pr-stack">
-              <StackPopover compact stack={stack} url={pullRequest.url} />
-            </span>
           )}
           {chat.isUnread && kind !== "limit" && <UnreadDot />}
           {kind === "draft" && (
@@ -105,6 +80,16 @@ export function ChatStatus({ chat, isActive, showsStack = false }: Props) {
       </AnimatePresence>
     </span>
   )
+}
+
+/** The time now, for what says how long ago something was. */
+export function useMinute(): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return now
 }
 
 export function UnreadDot() {

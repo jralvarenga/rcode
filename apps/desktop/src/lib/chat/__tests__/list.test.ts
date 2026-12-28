@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test"
 
-import { findBusy, groupChats, listActive, listDraft } from "@/lib/chat/list"
+import {
+  findBusy,
+  flattenChats,
+  groupChats,
+  listActive,
+  listDraft,
+  searchChats,
+} from "@/lib/chat/list"
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
 
@@ -197,4 +204,46 @@ test("a task shows in the chat that handed it out, and what it needs", () => {
   expect(list(running).tasks.map(({ id }) => id)).toEqual(["task"])
   const waiting = { ...running, activity: "waiting" }
   expect(list(waiting).chats).toMatchObject([{ activity: "waiting" }])
+})
+
+test("one list holds the chats of every project, the pinned first", () => {
+  const chat = (id: string, minute: number, more = {}) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(minute),
+    ...more,
+  })
+  const listed = groupChats(
+    [
+      chat("a", 1, { folder: "/work/app", isPinned: true }),
+      chat("b", 2),
+      chat("c", 4, { folder: "/work/api" }),
+      chat("d", 3, { folder: "/work/app" }),
+      chat("e", 5, { settledAt: at(6) }),
+    ],
+    [],
+    []
+  )
+  expect(flattenChats(listed).map(({ id }) => id)).toEqual(["a", "c", "d", "b"])
+})
+
+test("a search needs every word, in the title, project or branch", () => {
+  const chats = [
+    { id: "a", title: "Fix login", folder: "/work/api", updatedAt: at(1) },
+    {
+      id: "b",
+      title: "Fix header",
+      folder: "/work/web",
+      branch: "feat/login",
+      updatedAt: at(1),
+    },
+    { id: "c", title: "Notes", folder: undefined, updatedAt: at(1) },
+  ]
+  const find = (query: string) =>
+    searchChats(chats, query, []).map(({ id }) => id)
+  expect(find("LOGIN")).toEqual(["a", "b"])
+  expect(find(" fix  web ")).toEqual(["b"])
+  expect(find("")).toEqual(["a", "b", "c"])
+  expect(find("nothing")).toEqual([])
 })

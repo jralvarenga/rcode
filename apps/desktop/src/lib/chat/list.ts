@@ -1,7 +1,11 @@
 import { isWritten } from "@/lib/chat/drafts"
 import { toTitle, useChatStore } from "@/lib/chat/store"
 import { isWatching } from "@/lib/chat/watches/state"
-import { findProject, folderProject } from "@/lib/projects/projects"
+import {
+  findProject,
+  folderProject,
+  workplaceName,
+} from "@/lib/projects/projects"
 import type {
   ChatSummary,
   ChatView,
@@ -24,6 +28,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     isPinned,
     archivedAt,
     isUnread,
+    agent: turns.at(-1)?.model.agent,
     branch,
     pullRequests,
     worktree,
@@ -145,6 +150,35 @@ export function groupChats(
     settled: latestSettled(settled),
     tasks: viewed.filter(({ delegation }) => delegation),
   }
+}
+
+/** The chats of every project and of none in one list, the pinned first. */
+export function flattenChats({
+  projects,
+  chats,
+}: {
+  projects: readonly ListedProject[]
+  chats: readonly ListedChat[]
+}): ListedChat[] {
+  return pinnedFirst(
+    [...projects.flatMap(({ recentChats }) => recentChats), ...chats].toSorted(
+      (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
+    )
+  )
+}
+
+/** Finds chats by every word of a search, in their title, place or branch. */
+export function searchChats(
+  chats: readonly ListedChat[],
+  query: string,
+  projects: readonly Project[]
+): ListedChat[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return chats.filter(({ title, folder, branch }) => {
+    const place = folder && workplaceName(projects, folder)
+    const text = [title, place, branch].join(" ").toLowerCase()
+    return words.every((word) => text.includes(word))
+  })
 }
 
 /** The tasks each chat's agent handed out, by chat. */

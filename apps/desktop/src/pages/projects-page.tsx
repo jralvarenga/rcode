@@ -1,9 +1,20 @@
 import { Button } from "@repo/ui/components/button"
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+} from "@repo/ui/components/context-menu"
 import { Link } from "@tanstack/react-router"
-import { FolderPlus, Plus } from "lucide-react"
+import { FolderPlus, Plus, SquarePen } from "lucide-react"
 
 import { ProjectGlyph } from "@/components/projects/project-glyph"
+import { ProjectMenu } from "@/components/projects/project-menu"
+import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { UnreadDot } from "@/components/sidebar/chat-status"
 import { useChatList } from "@/hooks/chat/use-chat-list"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
+import { useStartChat } from "@/hooks/projects/use-start-chat"
+import { findBusy } from "@/lib/chat/list"
+import { projectTab } from "@/lib/chat/tabs"
 import { relativePath } from "@/lib/chat/workspaces"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import { routes } from "@/lib/routes"
@@ -57,28 +68,51 @@ function ProjectRow({ project }: { project: ListedProject }) {
   const { id, name, icon, folders, recentChats, settledChats } = project
   const [first, ...others] = folders
   const count = recentChats.length
+  const startChat = useStartChat()
+  const { linkClick, keep } = useTabActions()
+  const busy = findBusy(recentChats)
   return (
     <li>
-      <Link
-        className="flex h-16 items-center gap-4 rounded-xl px-3 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
-        params={{ projectId: id }}
-        to="/projects/$projectId"
-      >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted/60">
-          <ProjectGlyph className="size-5" icon={icon} />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium">{name}</span>
-          <span className="truncate text-sm text-muted-foreground">
-            {first && relativePath(first, undefined)}
-            {others.length > 0 && ` and ${others.length} more`}
-          </span>
-        </span>
-        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
-          {count === 1 ? "1 chat" : `${count} chats`}
-          {settledChats.length > 0 && ` · ${settledChats.length} settled`}
-        </span>
-      </Link>
+      <ContextMenu>
+        <ContextMenuTrigger className="group/project relative block">
+          <Link
+            className="flex h-16 items-center gap-4 rounded-xl px-3 pr-13 outline-none group-hover/project:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+            onClick={linkClick(projectTab(id))}
+            onDoubleClick={() => keep(projectTab(id))}
+            params={{ projectId: id }}
+            to="/projects/$projectId"
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted/60">
+              <ProjectGlyph className="size-5" icon={icon} />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-medium">{name}</span>
+              <span className="truncate text-sm text-muted-foreground">
+                {first && relativePath(first, undefined)}
+                {others.length > 0 && ` and ${others.length} more`}
+              </span>
+            </span>
+            {busy && <ChatActivity chat={busy} />}
+            {recentChats.some(({ isUnread }) => isUnread) && <UnreadDot />}
+            <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+              {count === 1 ? "1 chat" : `${count} chats`}
+              {settledChats.length > 0 && ` · ${settledChats.length} settled`}
+            </span>
+          </Link>
+          {/* Beside the link, since a link can't hold buttons. */}
+          <Button
+            aria-label={`New chat in ${name}`}
+            className="absolute top-4 right-3 text-muted-foreground"
+            onClick={() => void startChat(first)}
+            size="icon-sm"
+            title="New chat"
+            variant="ghost"
+          >
+            <SquarePen />
+          </Button>
+        </ContextMenuTrigger>
+        <ProjectMenu project={project} />
+      </ContextMenu>
     </li>
   )
 }
