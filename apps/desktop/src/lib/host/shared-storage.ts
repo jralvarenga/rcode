@@ -6,6 +6,11 @@ import { invoke } from "@/lib/host/host"
 /** What the chats need of what the window keeps, whichever page runs them. */
 const sharedKeys = new Set<string>()
 let isLoaded = false
+let finishLoading: () => void = () => undefined
+/** Settles once what was kept is applied, and never when it can't be read. */
+export const sharedStorageLoaded = new Promise<void>((resolve) => {
+  finishLoading = resolve
+})
 
 const storageSchema = z.record(z.string(), z.string())
 
@@ -47,4 +52,5 @@ export async function loadSharedStorage(apply: () => void): Promise<void> {
     if (own !== null && !(key in kept)) push(key, own)
   }
   apply()
+  finishLoading()
 }

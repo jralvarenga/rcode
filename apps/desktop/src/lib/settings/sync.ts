@@ -6,6 +6,7 @@ import { persist } from "zustand/middleware"
 import { callDesktop } from "@/lib/desktop"
 import { errorMessage } from "@/lib/errors"
 import { isElsewhere } from "@/lib/host/host"
+import { sharedStorageLoaded } from "@/lib/host/shared-storage"
 import {
   applyLocalSettings,
   onLocalSettings,
@@ -193,7 +194,11 @@ export function disconnectSettings(): void {
  */
 export function startSettingsSync(): void {
   if (!isTauri() || isElsewhere()) return
+  // Until then, the preferences here can be older than the ones kept.
+  void sharedStorageLoaded.then(followSettings)
+}
 
+function followSettings(): void {
   onLocalSettings(() => {
     const { repository, known } = useSettingsSync.getState()
     if (!repository) return

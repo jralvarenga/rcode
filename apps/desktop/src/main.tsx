@@ -29,8 +29,7 @@ void startChats((id) => {
       })
     : router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
 })
-  // The preferences are the ones kept with the chats by then.
-  .then(startSettingsSync)
+startSettingsSync()
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
 void startAppUpdates().catch((error: unknown) => {
