@@ -1223,6 +1223,10 @@ test("one prompt goes to several models, each in a worktree of its own", async (
   const group = chats[0]?.comparison
   expect(group?.chats.map(({ chatId }) => chatId)).toEqual(ids)
   expect(chats[1]?.comparison).toEqual(group)
+  expect(chats.map((one) => one?.title)).toEqual([
+    `${claude.name}: Build it`,
+    `${codex.name}: Build it`,
+  ])
   // The second starts after its files are copied, and is linked all the same.
   expect(chats.map((one) => one?.pullRequests?.length)).toEqual([1, 1])
   expect(chats.map((one) => one?.turns[0]?.prompt?.model.agent)).toEqual([

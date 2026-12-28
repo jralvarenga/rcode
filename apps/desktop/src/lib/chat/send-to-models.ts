@@ -1,7 +1,7 @@
 import { copyFile } from "@/lib/chat/branch-off"
 import { comparedWorkspace } from "@/lib/chat/comparison"
 import { linkPullRequest } from "@/lib/chat/organize"
-import { startChat } from "@/lib/chat/store"
+import { startChat, toTitle } from "@/lib/chat/store"
 import { keepTab } from "@/lib/chat/tabs"
 import { showError } from "@/lib/errors"
 import type {
@@ -60,6 +60,8 @@ export function sendToModels({
     try {
       startChat({
         chatId: id,
+        // The model goes first, so the chats and their branches tell apart.
+        title: `${model.name}: ${toTitle(prompt)}`,
         folder,
         workspace: place,
         comparison,
