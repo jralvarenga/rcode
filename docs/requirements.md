@@ -140,7 +140,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - Switch agents mid-thread, with a handoff summary passed to the new agent.
 - "Ask another agent" asks a second agent for a second opinion on the same context.
-- `/btw` asks a quick side question about a chat beside it, while its agent works or after, without interrupting it or adding to its conversation. The side chat only reads, is saved with its chat, and can be kept as a chat of its own.
+- `/btw` asks a quick side question about a chat in a tab of its own, while its agent works or after, without interrupting it or adding to its conversation. The side chat only reads, is saved with its chat, and can be kept as a chat of its own.
 
 ## 7. Orchestrator
 

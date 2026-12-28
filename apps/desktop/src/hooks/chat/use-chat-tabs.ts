@@ -23,6 +23,7 @@ import {
   pruneTabs,
   readPageTab,
   runTab,
+  sideChatTab,
   takeClosedTab,
   terminalTab,
   useTabStore,
@@ -67,6 +68,8 @@ export function useCurrentTab(): string | undefined {
   if (workflow) return workflowTab(workflow.workflowId)
   const plan = matchRoute({ to: "/plans/$chatId/$planId" })
   if (plan) return planTab(plan.chatId, plan.planId)
+  const side = matchRoute({ to: "/side-chats/$chatId/$sideId" })
+  if (side) return sideChatTab(side.chatId, side.sideId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
   if (pr) return pullRequestUrl(pr)
   const elsewhere = matchRoute({ to: "/pull-requests/$" })
@@ -95,12 +98,14 @@ function tabExists(tab: string): boolean {
       : getWorkflow(page.workflowId) !== undefined
   }
   // The other pages say themselves when what they show is gone.
-  if (page && page.kind !== "plan") return true
+  if (page && page.kind !== "plan" && page.kind !== "side") return true
   if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
   const { chats, saved, drafts, draftId } = useChatStore.getState()
   const id = page?.chatId ?? parseTab(tab).chatId
   return id === draftId || id in chats || id in saved || id in drafts
 }
+
+type Modifiers = { metaKey: boolean; ctrlKey: boolean }
 
 type TabActions = {
   current: string | undefined
@@ -116,17 +121,18 @@ type TabActions = {
   close: (ids: readonly string[]) => Promise<void>
   /** Opens a chat or pull request in a tab after the current one, without showing it. */
   openInBackground: (id: string) => void
+  /**
+   * Shows a chat that came from another one, such as a side chat or a task,
+   * in a new tab to keep after the current one, so it never takes the place of
+   * what was open. With ⌘ (Ctrl) held, it stays here.
+   */
+  openInTab: (id: string, event?: Modifiers) => void
   /** Opens the last closed tab again. */
   reopen: () => void
   /**
-   * Shows a subagent's work in the preview tab. With ⌘ (Ctrl) held, it opens
-   * in a tab to keep after the current one, and stays here.
+   * Shows a subagent's work in a new tab, like `openInTab`.
    */
-  openSubagent: (
-    chatId: string,
-    agentId: string,
-    event?: { metaKey: boolean; ctrlKey: boolean }
-  ) => void
+  openSubagent: (chatId: string, agentId: string, event?: Modifiers) => void
   /**
    * For a link to a tab: ⌘-click (Ctrl-click) opens it in a tab to keep and
    * stays here; a plain click goes on to show it in the preview tab.
@@ -187,6 +193,13 @@ export function useTabActions(): TabActions {
         return navigate({
           to: "/plans/$chatId/$planId",
           params: { chatId: page.chatId, planId: page.planId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
+      if (page?.kind === "side") {
+        return navigate({
+          to: "/side-chats/$chatId/$sideId",
+          params: { chatId: page.chatId, sideId: page.sideId },
           search: ({ settings, usage }) => ({ settings, usage }),
         })
       }
@@ -251,6 +264,14 @@ export function useTabActions(): TabActions {
     [current]
   )
 
+  const openInTab = useCallback(
+    (id: string, event?: Modifiers) => {
+      keep(id)
+      if (!event || !hasModifier(event)) void goTo(id)
+    },
+    [goTo, keep]
+  )
+
   const reopen = useCallback(() => {
     const id = takeClosedTab(tabExists)
     if (!id) return
@@ -259,16 +280,9 @@ export function useTabActions(): TabActions {
   }, [current, goTo])
 
   const openSubagent = useCallback(
-    (
-      chatId: string,
-      agentId: string,
-      event?: { metaKey: boolean; ctrlKey: boolean }
-    ) => {
-      const id = subagentTab(chatId, agentId)
-      if (event && hasModifier(event)) openTab(id, current)
-      else void goTo(id)
-    },
-    [current, goTo]
+    (chatId: string, agentId: string, event?: Modifiers) =>
+      openInTab(subagentTab(chatId, agentId), event),
+    [openInTab]
   )
 
   const linkClick = useCallback(
@@ -287,6 +301,7 @@ export function useTabActions(): TabActions {
       keep,
       close,
       openInBackground,
+      openInTab,
       reopen,
       openSubagent,
       linkClick,
@@ -297,6 +312,7 @@ export function useTabActions(): TabActions {
       keep,
       close,
       openInBackground,
+      openInTab,
       reopen,
       openSubagent,
       linkClick,

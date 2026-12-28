@@ -9,6 +9,7 @@ import {
   readPageTab,
   runTab,
   searchTabs,
+  sideChatTab,
   type Tabs,
   terminalTab,
   workflowTab,
@@ -95,6 +96,11 @@ test("pages are read from their path", () => {
     workflowId: "w1",
   })
   expect(readPageTab(runTab("r1"))).toEqual({ kind: "run", runId: "r1" })
+  expect(readPageTab(sideChatTab("c1", "s1"))).toEqual({
+    kind: "side",
+    chatId: "c1",
+    sideId: "s1",
+  })
   expect(readPageTab("chat-1")).toBeUndefined()
   expect(readPageTab("chat-1/call-2")).toBeUndefined()
 })

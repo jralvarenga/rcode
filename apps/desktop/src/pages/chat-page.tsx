@@ -13,6 +13,7 @@ import {
 import { AccessPicker } from "@/components/chat/access-picker"
 import { ChatContext } from "@/components/chat/chat-context"
 import { ChatGreeting } from "@/components/chat/chat-greeting"
+import { ChatOrigin } from "@/components/chat/chat-origin"
 import { ChatThread } from "@/components/chat/chat-thread"
 import { ComparisonNotice } from "@/components/chat/comparison-notice"
 import { ComparisonRow } from "@/components/chat/comparison-row"
@@ -30,6 +31,7 @@ import {
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
 import { useChatActions } from "@/hooks/chat/use-chat-actions"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
@@ -65,10 +67,11 @@ import {
   offeredSuggestion,
   useSuggestions,
 } from "@/lib/chat/suggestions"
+import { sideChatTab } from "@/lib/chat/tabs"
 import { showError } from "@/lib/errors"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
 import { readSideQuestion } from "@/lib/side-chats/context"
-import { openSideChat } from "@/lib/side-chats/store"
+import { askSideChat } from "@/lib/side-chats/store"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access, ChatModel } from "@/models/chat"
 
@@ -119,6 +122,7 @@ export function ChatPage({ chatId }: Props) {
   const tasks = useChatTasks(chatId)
   const { snooze, archive } = useChatActions()
   const openNewChat = useOpenNewChat()
+  const { openInTab } = useTabActions()
   const saved = useChatStore((state) => state.saved)
   useMarkRead(chatId)
 
@@ -200,11 +204,17 @@ export function ChatPage({ chatId }: Props) {
     )
   }
 
+  /** Opens a side chat in a tab of its own, asking it the question if any. */
+  function openSideChat(question = ""): void {
+    const id = question ? askSideChat(chatId, null, question) : undefined
+    openInTab(sideChatTab(chatId, id ?? crypto.randomUUID()))
+  }
+
   function send(isAlternate = false): void {
     // `/btw` is rcode's own: it never reaches this chat's agent.
     const side = chat?.turns.length ? readSideQuestion(text) : undefined
     if (side !== undefined) {
-      openSideChat(chatId, side)
+      openSideChat(side)
       changeDraft(chatId, { text: "", mentions: [] })
       return
     }
@@ -426,6 +436,7 @@ export function ChatPage({ chatId }: Props) {
       ref={pageRef}
       {...dropEvents}
     >
+      {chat && <ChatOrigin chat={chat} />}
       {chat?.comparison && (
         <ComparisonRow chatId={chatId} comparison={chat.comparison} />
       )}
@@ -507,7 +518,7 @@ export function ChatPage({ chatId }: Props) {
                 onArchive={chat ? () => void archive([chatId]) : undefined}
                 onNewChat={() => openNewChat(folder)}
                 onSideChat={
-                  chat?.turns.length ? () => openSideChat(chatId) : undefined
+                  chat?.turns.length ? () => openSideChat() : undefined
                 }
                 onAdd={addFiles}
                 onEffortChange={(effort) =>

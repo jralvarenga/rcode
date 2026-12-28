@@ -144,9 +144,7 @@ export function SideChatComposer({
   return (
     <form
       aria-label="Side chat composer"
-      // Its bottom edge lines up with the chat's composer beside it, which
-      // has the usage row under it.
-      className="shrink-0 px-3 pt-1 pb-9"
+      className="mx-auto w-full max-w-[688px] shrink-0 px-6 pb-1.5"
       onSubmit={submit}
     >
       <InputGroup className={composerSurface(compact)} ref={groupRef}>
@@ -182,6 +180,10 @@ export function SideChatComposer({
           </div>
         </InputGroupAddon>
       </InputGroup>
+      {/* As tall as the chat's row of controls, so both pills sit alike. */}
+      <p className="truncate px-4 pt-1.5 text-xs leading-6 text-muted-foreground">
+        Only reads. The chat it’s about never sees this.
+      </p>
     </form>
   )
 }

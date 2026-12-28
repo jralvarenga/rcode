@@ -25,6 +25,7 @@ import { Route as WorkflowsWorkflowIdRouteImport } from './routes/workflows.$wor
 import { Route as ChatChatsChatIdRouteImport } from './routes/_chat.chats.$chatId'
 import { Route as AgentsChatIdAgentIdRouteImport } from './routes/agents.$chatId.$agentId'
 import { Route as PlansChatIdPlanIdRouteImport } from './routes/plans.$chatId.$planId'
+import { Route as SideChatsChatIdSideIdRouteImport } from './routes/side-chats.$chatId.$sideId'
 import { Route as WorkflowsRunsRunIdRouteImport } from './routes/workflows.runs.$runId'
 import { Route as PullRequestsOwnerRepoNumberRouteImport } from './routes/pull-requests.$owner.$repo.$number'
 
@@ -107,6 +108,11 @@ const PlansChatIdPlanIdRoute = PlansChatIdPlanIdRouteImport.update({
   path: '/plans/$chatId/$planId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SideChatsChatIdSideIdRoute = SideChatsChatIdSideIdRouteImport.update({
+  id: '/side-chats/$chatId/$sideId',
+  path: '/side-chats/$chatId/$sideId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorkflowsRunsRunIdRoute = WorkflowsRunsRunIdRouteImport.update({
   id: '/workflows/runs/$runId',
   path: '/workflows/runs/$runId',
@@ -135,6 +141,7 @@ export interface FileRoutesByFullPath {
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
+  '/side-chats/$chatId/$sideId': typeof SideChatsChatIdSideIdRoute
   '/workflows/runs/$runId': typeof WorkflowsRunsRunIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
   '/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
+  '/side-chats/$chatId/$sideId': typeof SideChatsChatIdSideIdRoute
   '/workflows/runs/$runId': typeof WorkflowsRunsRunIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/_chat/chats/$chatId': typeof ChatChatsChatIdRoute
   '/agents/$chatId/$agentId': typeof AgentsChatIdAgentIdRoute
   '/plans/$chatId/$planId': typeof PlansChatIdPlanIdRoute
+  '/side-chats/$chatId/$sideId': typeof SideChatsChatIdSideIdRoute
   '/workflows/runs/$runId': typeof WorkflowsRunsRunIdRoute
   '/pull-requests/$owner/$repo/$number': typeof PullRequestsOwnerRepoNumberRoute
 }
@@ -196,6 +205,7 @@ export interface FileRouteTypes {
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/plans/$chatId/$planId'
+    | '/side-chats/$chatId/$sideId'
     | '/workflows/runs/$runId'
     | '/pull-requests/$owner/$repo/$number'
   fileRoutesByTo: FileRoutesByTo
@@ -215,6 +225,7 @@ export interface FileRouteTypes {
     | '/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/plans/$chatId/$planId'
+    | '/side-chats/$chatId/$sideId'
     | '/workflows/runs/$runId'
     | '/pull-requests/$owner/$repo/$number'
   id:
@@ -235,6 +246,7 @@ export interface FileRouteTypes {
     | '/_chat/chats/$chatId'
     | '/agents/$chatId/$agentId'
     | '/plans/$chatId/$planId'
+    | '/side-chats/$chatId/$sideId'
     | '/workflows/runs/$runId'
     | '/pull-requests/$owner/$repo/$number'
   fileRoutesById: FileRoutesById
@@ -254,6 +266,7 @@ export interface RootRouteChildren {
   WorkflowsIndexRoute: typeof WorkflowsIndexRoute
   AgentsChatIdAgentIdRoute: typeof AgentsChatIdAgentIdRoute
   PlansChatIdPlanIdRoute: typeof PlansChatIdPlanIdRoute
+  SideChatsChatIdSideIdRoute: typeof SideChatsChatIdSideIdRoute
   WorkflowsRunsRunIdRoute: typeof WorkflowsRunsRunIdRoute
   PullRequestsOwnerRepoNumberRoute: typeof PullRequestsOwnerRepoNumberRoute
 }
@@ -372,6 +385,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlansChatIdPlanIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/side-chats/$chatId/$sideId': {
+      id: '/side-chats/$chatId/$sideId'
+      path: '/side-chats/$chatId/$sideId'
+      fullPath: '/side-chats/$chatId/$sideId'
+      preLoaderRoute: typeof SideChatsChatIdSideIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/workflows/runs/$runId': {
       id: '/workflows/runs/$runId'
       path: '/workflows/runs/$runId'
@@ -416,6 +436,7 @@ const rootRouteChildren: RootRouteChildren = {
   WorkflowsIndexRoute: WorkflowsIndexRoute,
   AgentsChatIdAgentIdRoute: AgentsChatIdAgentIdRoute,
   PlansChatIdPlanIdRoute: PlansChatIdPlanIdRoute,
+  SideChatsChatIdSideIdRoute: SideChatsChatIdSideIdRoute,
   WorkflowsRunsRunIdRoute: WorkflowsRunsRunIdRoute,
   PullRequestsOwnerRepoNumberRoute: PullRequestsOwnerRepoNumberRoute,
 }

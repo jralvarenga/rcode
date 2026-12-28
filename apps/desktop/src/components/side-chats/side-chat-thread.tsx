@@ -44,7 +44,7 @@ export function SideChatThread({
             aria-label="Side chat"
             className="[scrollbar-gutter:auto]"
           >
-            <MessageScrollerContent className="gap-5 px-3 pt-4 pb-6">
+            <MessageScrollerContent className="mx-auto w-full max-w-[688px] gap-6 px-6 pt-6 pb-8">
               {turns.map((turn, index) => (
                 <Fragment key={turn.id}>
                   {turn.prompt && (

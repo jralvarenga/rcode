@@ -54,7 +54,7 @@ export function stepsOf(
   )
 }
 
-/** The chats' tabs among the open ones, their subagents' and plans' included. */
+/** The chats' tabs among the open ones, with their subagents', plans' and side chats'. */
 export function tabsOf(
   open: readonly string[],
   chatIds: readonly string[]
@@ -63,7 +63,9 @@ export function tabsOf(
     ...chatIds,
     ...open.filter((tab) => {
       const page = readPageTab(tab)
-      if (page?.kind === "plan") return chatIds.includes(page.chatId)
+      if (page?.kind === "plan" || page?.kind === "side") {
+        return chatIds.includes(page.chatId)
+      }
       const { chatId, agentId } = parseTab(tab)
       return agentId !== undefined && chatIds.includes(chatId)
     }),

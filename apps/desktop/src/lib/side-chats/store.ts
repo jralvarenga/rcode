@@ -10,7 +10,6 @@ import {
   startTurn,
 } from "@/lib/chat/events"
 import { toSettings, useChatStore } from "@/lib/chat/store"
-import { useWorkspacePanel } from "@/lib/chat/workspace-panel"
 import { errorMessage } from "@/lib/errors"
 import { otherFolders } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
@@ -27,11 +26,9 @@ import type { SessionEvent } from "@/models/agents/session"
 import type { ChatTurn, Conversation, Prompt, SideChat } from "@/models/chat"
 
 type SideChatState = {
-  /** The side chat each chat's panel shows, by chat. `null` is a new one. */
-  selected: Record<string, string | null>
   /** The side chats whose reply is being written, with all their turns. */
   live: Record<string, Conversation>
-  /** Questions written but not asked, by `draftKey`, until rcode quits. */
+  /** Questions written but not asked, by side chat, until rcode quits. */
   drafts: Record<string, string>
 }
 
@@ -41,21 +38,15 @@ type SideChatState = {
  * it streams.
  */
 export const useSideChats = create<SideChatState>()(() => ({
-  selected: {},
   live: {},
   drafts: {},
 }))
 
-/** A side chat's draft, or with no side chat, the one of the chat's next. */
-export function draftKey(chatId: string, sideId?: string): string {
-  return sideId ?? `new:${chatId}`
-}
-
-/** Keeps what is written in a side chat, so closing its panel loses nothing. */
-export function writeSideDraft(key: string, text: string): void {
+/** Keeps what is written in a side chat, so closing its tab loses nothing. */
+export function writeSideDraft(sideId: string, text: string): void {
   useSideChats.setState(({ drafts }) => {
-    const { [key]: _, ...others } = drafts
-    return { drafts: text ? { ...others, [key]: text } : others }
+    const { [sideId]: _, ...others } = drafts
+    return { drafts: text ? { ...others, [sideId]: text } : others }
   })
 }
 
@@ -92,23 +83,6 @@ function setLive(sideId: string, work: Conversation | undefined): void {
   })
 }
 
-/** Shows a side chat in its chat's panel, or a new one with `null`. */
-export function selectSideChat(chatId: string, sideId: string | null): void {
-  useSideChats.setState(({ selected }) => ({
-    selected: { ...selected, [chatId]: sideId },
-  }))
-}
-
-/**
- * Opens the side chats beside a chat. With a question, it's asked in a new
- * side chat; without one, an empty one waits for it.
- */
-export function openSideChat(chatId: string, question = ""): void {
-  if (question) askSideChat(chatId, null, question)
-  else selectSideChat(chatId, null)
-  useWorkspacePanel.getState().select(chatId, "side")
-}
-
 /** The turns of a side chat to show, with the reply being written. */
 export function sideTurns(side: SideChat, live?: Conversation): ChatTurn[] {
   if (live) return live.turns
@@ -120,7 +94,8 @@ export function sideTurns(side: SideChat, live?: Conversation): ChatTurn[] {
 }
 
 /**
- * Asks a side chat a question, starting it with `null`, and returns its id.
+ * Asks a side chat a question and returns its id. One that isn't there yet, or
+ * `null`, starts one, since an empty side chat only has its tab.
  * Its agent has the chat's model and checkout, only reads, and never reaches
  * the chat's own agent.
  */
@@ -135,7 +110,6 @@ export function askSideChat(
   const known = sideId
     ? chat.sideChats?.find(({ id }) => id === sideId)
     : undefined
-  if (sideId && !known) return undefined
   if (known && useSideChats.getState().live[known.id]) return undefined
   const now = Date.now()
   const last = known?.turns.findLast(({ prompt }) => prompt)?.prompt
@@ -145,7 +119,7 @@ export function askSideChat(
   if (!model) return undefined
   const effort = last ? last.effort : chatPrompt?.effort
   const side: SideChat = known ?? {
-    id: crypto.randomUUID(),
+    id: sideId ?? crypto.randomUUID(),
     title: sideTitle(question),
     startedAt: now,
     fromTurnId: lastTurn?.id,
@@ -167,7 +141,6 @@ export function askSideChat(
       ? sides.map((item) => (item.id === side.id ? { ...side, turns } : item))
       : [...sides, { ...side, turns }]
   )
-  selectSideChat(chatId, side.id)
   void run(chatId, side, prompt, earlier)
   return side.id
 }
@@ -283,11 +256,9 @@ export function stopSideChat(chatId: string, sideId: string): void {
 /** Deletes a side chat for good, stopping its agent. */
 export function deleteSideChat(chatId: string, sideId: string): void {
   setLive(sideId, undefined)
-  writeSideDraft(draftKey(chatId, sideId), "")
+  writeSideDraft(sideId, "")
   closeSession(sideId)
   changeSides(chatId, (sides) => sides.filter(({ id }) => id !== sideId))
-  const { selected } = useSideChats.getState()
-  if (selected[chatId] === sideId) selectSideChat(chatId, null)
 }
 
 /**

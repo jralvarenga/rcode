@@ -17,7 +17,6 @@ import {
   ArrowLeft,
   ExternalLink,
   List,
-  MessageCircleQuestion,
   RotateCw,
   Smartphone,
   X,
@@ -37,7 +36,7 @@ import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
 import { DevicesView } from "@/components/devices/devices-view"
 import { GitDialogs } from "@/components/git/git-dialogs"
 import { LoadFailed } from "@/components/load-failed"
-import { SideChatPanel } from "@/components/side-chats/side-chat-panel"
+import { SideChatsButton } from "@/components/side-chats/side-chats-button"
 import { TerminalButton } from "@/components/terminal/terminal-button"
 import { TerminalDrawer } from "@/components/terminal/terminal-drawer"
 import { TopbarAction } from "@/components/topbar-action"
@@ -182,16 +181,12 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     view === "details" || view === "changes" ? view : undefined
   const dockPlans = width >= 640
   const planWidth = Math.min(480, Math.round(width * 0.45))
-  const sideWidth = Math.min(400, Math.round(width * 0.4))
   const planPanel = () => (
     <PlanDocument
       chatId={id}
       planId={selection?.planId}
       onClose={() => changeView()}
     />
-  )
-  const sidePanel = () => (
-    <SideChatPanel chatId={id} onClose={() => changeView()} />
   )
   const reduceMotion = useReducedMotion()
   const transition = {
@@ -327,18 +322,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         devices={
           scope && (
             <>
-              {canSideChat && (
-                <TopbarAction
-                  label={view === "side" ? "Hide side chats" : "Side chats"}
-                  aria-expanded={view === "side"}
-                  className="aria-expanded:bg-accent aria-expanded:text-foreground"
-                  onClick={() =>
-                    changeView(view === "side" ? "closed" : "side")
-                  }
-                >
-                  <MessageCircleQuestion />
-                </TopbarAction>
-              )}
+              {canSideChat && <SideChatsButton chatId={id} />}
               <TopbarAction
                 label={view === "devices" ? "Hide devices" : "Show devices"}
                 aria-expanded={view === "devices"}
@@ -469,25 +453,6 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
               {planPanel()}
             </motion.aside>
           )}
-          {view === "side" && dockPlans && (
-            <motion.aside
-              animate="open"
-              aria-label="Side chats"
-              className="relative flex min-h-0 shrink-0 flex-col overflow-hidden border-l"
-              exit="closed"
-              initial="closed"
-              key="side"
-              transition={slide}
-              variants={{ open: { width: sideWidth }, closed: { width: 0 } }}
-            >
-              <div
-                className="flex min-h-0 flex-1 flex-col"
-                style={{ width: sideWidth }}
-              >
-                {sidePanel()}
-              </div>
-            </motion.aside>
-          )}
           {view === "changes" && dockDiff && (
             <motion.div
               animate="open"
@@ -565,20 +530,6 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         >
           <SheetTitle className="sr-only">Plans</SheetTitle>
           {planPanel()}
-        </SheetContent>
-      </Sheet>
-      <Sheet
-        open={view === "side" && !dockPlans}
-        onOpenChange={(open) => {
-          if (!open && view === "side" && !dockPlans) changeView()
-        }}
-      >
-        <SheetContent
-          className="w-[min(100%,26rem)] gap-0 sm:max-w-none"
-          showCloseButton={false}
-        >
-          <SheetTitle className="sr-only">Side chats</SheetTitle>
-          {sidePanel()}
         </SheetContent>
       </Sheet>
       <Sheet

@@ -41,15 +41,12 @@ const { useChatStore } = await import("@/lib/chat/store")
 const {
   askSideChat,
   deleteSideChat,
-  draftKey,
   endSideChats,
   keepSideChat,
-  openSideChat,
   stopSideChat,
   useSideChats,
   writeSideDraft,
 } = await import("@/lib/side-chats/store")
-const { useWorkspacePanel } = await import("@/lib/chat/workspace-panel")
 
 const model = {
   id: "claude:m",
@@ -111,7 +108,7 @@ beforeEach(() => {
     requests: [],
   }
   useChatStore.setState({ chats: { [chatId]: chat } })
-  useSideChats.setState({ selected: {}, live: {}, drafts: {} })
+  useSideChats.setState({ live: {}, drafts: {} })
 })
 
 test("asking leaves the chat, its agent and its queue as they were", async () => {
@@ -192,14 +189,9 @@ test("a follow-up goes to the same agent without the chat again", async () => {
   expect(getChat().sideChats?.[0]?.turns).toHaveLength(2)
 })
 
-test("/btw alone opens an empty side chat beside the chat", () => {
-  openSideChat(chatId)
-  expect(useSideChats.getState().selected[chatId]).toBeNull()
-  expect(useWorkspacePanel.getState().selection).toMatchObject({
-    scope: chatId,
-    view: "side",
-  })
-  expect(getChat().sideChats).toBeUndefined()
+test("an empty side chat starts with its first question, under its own id", () => {
+  expect(askSideChat(chatId, "side-1", "why?")).toBe("side-1")
+  expect(getChat().sideChats).toMatchObject([{ id: "side-1", title: "why?" }])
 })
 
 test("nothing is asked in a chat with no messages", () => {
@@ -236,17 +228,15 @@ test("deleting one removes it and its agent", async () => {
 test("drafts are kept by side chat, and go with the one deleted", async () => {
   const sideId = askSideChat(chatId, null, "why?") as string
   await settle()
-  writeSideDraft(draftKey(chatId), "a new one")
-  writeSideDraft(draftKey(chatId, sideId), "a follow-up")
+  writeSideDraft("side-1", "a new one")
+  writeSideDraft(sideId, "a follow-up")
   expect(useSideChats.getState().drafts).toEqual({
-    [draftKey(chatId)]: "a new one",
+    "side-1": "a new one",
     [sideId]: "a follow-up",
   })
   deleteSideChat(chatId, sideId)
-  expect(useSideChats.getState().drafts).toEqual({
-    [draftKey(chatId)]: "a new one",
-  })
-  writeSideDraft(draftKey(chatId), "")
+  expect(useSideChats.getState().drafts).toEqual({ "side-1": "a new one" })
+  writeSideDraft("side-1", "")
   expect(useSideChats.getState().drafts).toEqual({})
 })
 
