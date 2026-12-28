@@ -2300,7 +2300,7 @@ fn live_servers_of_settings_in_claude() {
     std::fs::write(folder.join(".mcp.json"), off).unwrap();
     let (tools, _calls) = super::super::tools::tests::sample("chat-1");
     let servers = crate::mcp::tests::sample(&tools, "mine");
-    let (mut command, _adapter) = prepare(
+    let (mut command, adapter) = prepare(
         ProviderId::Claude,
         std::slice::from_ref(&folder),
         &folder,
@@ -2327,6 +2327,8 @@ fn live_servers_of_settings_in_claude() {
             .unwrap()
     };
     ask(json!({"subtype": "initialize"}));
+    // It deletes the file of its servers, which the CLI has read by now.
+    drop(adapter);
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     let found = loop {
         let answer = ask(json!({"subtype": "mcp_status"}));

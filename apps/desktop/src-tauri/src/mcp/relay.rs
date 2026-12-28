@@ -173,8 +173,9 @@ fn pass_back(request: Request, mut response: blocking::Response) -> std::io::Res
     }
     let mut buffer = [0_u8; 16 * 1024];
     loop {
-        // Left without its last chunk when it breaks off, so the agent knows.
-        let read = response.read(&mut buffer)?;
+        // One that breaks off ends here too. The connection stays open, so the
+        // agent would wait for the rest, and it can tell an answer is missing.
+        let read = response.read(&mut buffer).unwrap_or(0);
         if read == 0 {
             break;
         }

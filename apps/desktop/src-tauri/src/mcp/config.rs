@@ -173,11 +173,12 @@ impl Saved {
         self.sign_ins.remove(name);
     }
 
-    /// The agents' own servers to leave out. One rcode has too is rcode's.
+    /// The agents' own servers to leave out. The CLIs go by name, so one that
+    /// rcode gives them too would be left out as well.
     pub fn left_out(&self) -> Vec<String> {
         self.agent_servers_off
             .iter()
-            .filter(|name| !self.servers.contains_key(*name))
+            .filter(|name| !self.servers.get(*name).is_some_and(|own| own.is_enabled))
             .cloned()
             .collect()
     }
@@ -612,6 +613,9 @@ pub mod tests {
             .put("linear", http("https://a.example"), true)
             .unwrap();
         assert_eq!(saved.left_out(), ["db"]);
+        // While rcode's is off, the agent's own would start in its place.
+        saved.servers.get_mut("linear").unwrap().is_enabled = false;
+        assert_eq!(saved.left_out(), ["db", "linear"]);
     }
 
     #[test]

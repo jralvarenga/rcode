@@ -198,6 +198,24 @@ fn events_arrive_as_they_are_sent() {
 }
 
 #[test]
+fn an_answer_that_breaks_off_still_ends() {
+    let setup = setup();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    setup.add("web", http(&url));
+    let relay = setup.relay("web");
+    thread::spawn(move || {
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n";
+        write!(accept(&listener), "{head}half").unwrap();
+    });
+    let (done, is_done) = std::sync::mpsc::channel();
+    thread::spawn(move || done.send(call(&relay).text().ok()));
+    // Otherwise the agent would wait for the rest for good.
+    let text = is_done.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(text.as_deref(), Some("half"));
+}
+
+#[test]
 fn a_redirect_elsewhere_doesnt_get_the_headers() {
     let setup = setup();
     let (other, seen) = remote("Bearer hunter2");

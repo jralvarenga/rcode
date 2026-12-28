@@ -174,12 +174,13 @@ pub fn list(env: &Environment, projects: &[PathBuf]) -> Vec<Found> {
 pub struct CodexServers {
     /// In the person's config, which Codex always reads.
     pub own: HashMap<String, bool>,
-    /// In the folder's, which it reads once the person trusts the folder.
+    /// In the folder's and those above it in its repository, which it reads once
+    /// the person trusts them.
     pub folder: HashMap<String, bool>,
 }
 
 pub fn codex_servers(env: &Environment, folder: &Path) -> CodexServers {
-    let read = |path: PathBuf| {
+    let read = |path: PathBuf| -> HashMap<String, bool> {
         let entries = fs::read_to_string(path)
             .ok()
             .and_then(|text| parse_toml(&text))
@@ -189,9 +190,22 @@ pub fn codex_servers(env: &Environment, folder: &Path) -> CodexServers {
             .map(|entry| (entry.name, matches!(entry.server, Some(Form::Stdio { .. }))))
             .collect()
     };
+    let root = folder.ancestors().find(|above| above.join(".git").exists());
+    // The nearest one has the last word, so it's read last.
+    let mut folders: Vec<_> = folder
+        .ancestors()
+        .take_while(|above| root.is_some_and(|root| above.starts_with(root)))
+        .collect();
+    if folders.is_empty() {
+        folders.push(folder);
+    }
     CodexServers {
         own: read(codex_config(env)),
-        folder: read(folder.join(".codex/config.toml")),
+        folder: folders
+            .into_iter()
+            .rev()
+            .flat_map(|above| read(above.join(".codex/config.toml")))
+            .collect(),
     }
 }
 
@@ -538,6 +552,21 @@ mod tests {
         assert_eq!(off.project.as_deref(), Some("/work/app"));
         assert!(off.is_disabled);
         assert!(old.server.is_none());
+    }
+
+    #[test]
+    fn codex_also_reads_the_folders_above_up_to_the_repository() {
+        let server = |name: &str| format!("[mcp_servers.{name}]\ncommand = \"x\"\n");
+        let (folder, env) = home(&[
+            ("work/.codex/config.toml", &server("outside")),
+            ("work/repo/.git/HEAD", ""),
+            ("work/repo/.codex/config.toml", &server("root")),
+            ("work/repo/app/.codex/config.toml", &server("app")),
+        ]);
+        let known = codex_servers(&env, &folder.path().join("work/repo/app"));
+        let mut names: Vec<_> = known.folder.into_keys().collect();
+        names.sort();
+        assert_eq!(names, ["app", "root"]);
     }
 
     #[test]

@@ -50,8 +50,9 @@ pub struct Claude {
     suggests: bool,
     /// rcode's own tools, when it was started with them.
     own_tools: Option<ToolAccess>,
-    /// The servers it was started with. The file goes when the session does.
-    _servers: Option<NamedTempFile>,
+    /// The MCP servers it was started with, until it has read them. The file
+    /// has their secrets, and would stay behind if rcode quit.
+    servers: Option<NamedTempFile>,
 }
 
 /// Asks the CLI to predict the next message after each reply. Only versions
@@ -151,7 +152,7 @@ impl Claude {
             limit: None,
             suggests: false,
             own_tools: None,
-            _servers: None,
+            servers: None,
         }
     }
 
@@ -162,9 +163,9 @@ impl Claude {
         self
     }
 
-    /// Keeps the file of its MCP servers while the CLI can read it.
+    /// Keeps the file of its MCP servers until the CLI has read it.
     pub fn with_servers(mut self, file: NamedTempFile) -> Self {
-        self._servers = Some(file);
+        self.servers = Some(file);
         self
     }
 
@@ -628,6 +629,10 @@ impl Adapter for Claude {
     }
 
     fn receive(&mut self, message: &Value, out: &mut Output) {
+        if message["type"] == "control_response" {
+            // It answers once it's started, with its servers read.
+            self.servers = None;
+        }
         let parent = string(message, "parent_tool_use_id");
         match message["type"].as_str() {
             Some("system") if message["subtype"] == "init" => {
