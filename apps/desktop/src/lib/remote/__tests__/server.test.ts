@@ -1650,3 +1650,260 @@ test("a webhook and a paired computer can't pass for each other", async () => {
     error: "Webhooks only deliver.",
   })
 })
+
+/** What Rust answered last for a command, and what it was asked. */
+function fakeRust(command: string, answer: (args: Row) => unknown) {
+  answers[command] = answer
+  return () =>
+    calls.filter((call) => call.command === command).map(({ args }) => args)
+}
+
+test("lists, searches and reads a checkout's files", async () => {
+  const listed = fakeRust("workspace_entries", () => ({
+    entries: [
+      { path: "src", kind: "directory" },
+      { path: ".env", kind: "file", isIgnored: true },
+    ],
+    isCut: false,
+  }))
+  const searched = fakeRust("search_workspace", () => ({
+    entries: [{ path: "src/main.rs", kind: "file" }],
+    isCut: true,
+  }))
+  const read = fakeRust("read_workspace_file", ({ request }) => {
+    const { path } = request as { path: string }
+    if (path === "logo.png") return { kind: "binary", path }
+    if (path === "gone.md") return { kind: "missing", path }
+    return { kind: "text", path, text: "hi", size: 2, isCut: false }
+  })
+  const reader = nextApp(false)
+  expect(
+    await reader.ask("projects.listEntries", { cwd: FOLDER, directoryPath: "" })
+  ).toMatchObject({
+    _tag: "Success",
+    value: {
+      entries: [
+        { path: "src", kind: "directory" },
+        { path: ".env", kind: "file", ignored: true },
+      ],
+      truncated: false,
+    },
+  })
+  expect(listed().at(-1)).toEqual({ folder: FOLDER, directory: "" })
+  expect(
+    await reader.ask("projects.searchEntries", {
+      cwd: FOLDER,
+      query: "main",
+      limit: 20,
+      imageOnly: null,
+    })
+  ).toMatchObject({
+    value: { entries: [{ path: "src/main.rs" }], truncated: true },
+  })
+  expect(searched().at(-1)).toMatchObject({
+    request: { query: "main", limit: 20, imagesOnly: false },
+  })
+  expect(
+    await reader.ask("projects.readFile", {
+      cwd: FOLDER,
+      relativePath: "src/main.rs",
+    })
+  ).toMatchObject({
+    value: { relativePath: "src/main.rs", contents: "hi", byteLength: 2 },
+  })
+  // Only a device that may use terminals reads what git ignores.
+  expect(read().at(-1)).toMatchObject({ request: { readsIgnored: false } })
+  await nextApp(true, true).ask("projects.readFile", {
+    cwd: FOLDER,
+    relativePath: ".env",
+  })
+  expect(read().at(-1)).toMatchObject({ request: { readsIgnored: true } })
+  expect(
+    await reader.ask("projects.readFile", {
+      cwd: FOLDER,
+      relativePath: "logo.png",
+    })
+  ).toMatchObject({
+    cause: [
+      {
+        error: {
+          _tag: "ProjectReadFileError",
+          failure: "binary_file",
+          cwd: FOLDER,
+          relativePath: "logo.png",
+        },
+      },
+    ],
+  })
+  expect(
+    await reader.ask("projects.readFile", {
+      cwd: FOLDER,
+      relativePath: "gone.md",
+      allowMissing: true,
+    })
+  ).toMatchObject({ value: { exists: false, contents: "" } })
+})
+
+test("keeps files to rcode's checkouts, and writes only for who may", async () => {
+  const listed = fakeRust("workspace_entries", () => ({
+    entries: [],
+    isCut: false,
+  }))
+  const read = fakeRust("read_workspace_file", () => {
+    throw "Paths can't leave the folder."
+  })
+  const written = fakeRust("write_workspace_file", ({ request }) => ({
+    kind: (request as Row).ifRevisions ? "changed" : "saved",
+    path: (request as Row).path,
+  }))
+  const app = nextApp()
+  for (const cwd of [HOME, "/etc", `${FOLDER}/../other`]) {
+    expect(await app.ask("projects.listEntries", { cwd })).toMatchObject(
+      failure("EnvironmentAuthorizationError")
+    )
+  }
+  expect(listed()).toHaveLength(0)
+  expect(
+    await app.ask("projects.readFile", {
+      cwd: FOLDER,
+      relativePath: "../secret",
+    })
+  ).toMatchObject({
+    cause: [
+      {
+        error: {
+          _tag: "ProjectReadFileError",
+          failure: "operation_failed",
+          message: "Paths can't leave the folder.",
+        },
+      },
+    ],
+  })
+  expect(read()).toHaveLength(1)
+
+  const file = { cwd: FOLDER, relativePath: "PLAN.md", contents: "# Plan" }
+  expect(await nextApp(false).ask("projects.writeFile", file)).toMatchObject({
+    cause: [
+      {
+        error: {
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: "filesystem:write",
+        },
+      },
+    ],
+  })
+  expect(written()).toHaveLength(0)
+  expect(await app.ask("projects.writeFile", file)).toMatchObject({
+    value: { relativePath: "PLAN.md" },
+  })
+  expect(written().at(-1)).toMatchObject({
+    folder: FOLDER,
+    request: { path: "PLAN.md", contents: "# Plan", isBase64: false },
+  })
+  expect(
+    await app.ask("projects.writeFile", { ...file, ifRevisions: ["1:abc"] })
+  ).toMatchObject({
+    cause: [
+      {
+        error: { _tag: "ProjectWriteFileError", failure: "changed_on_disk" },
+      },
+    ],
+  })
+})
+
+test("gives an image's address only for files a chat can show", async () => {
+  const minted = fakeRust("remote_asset", () => ({
+    relativeUrl: "/api/assets/token/a.png",
+    expiresAt: 5,
+    name: "a.png",
+  }))
+  const app = nextApp(false)
+  sendPrompt(chat, FOLDER, {
+    ...prompt("m1"),
+    attachments: [
+      {
+        id: "shot",
+        chatId: chat,
+        name: "a.png",
+        size: 3,
+        type: "image/png",
+        kind: "image",
+        saved: "copy-a.png",
+      },
+    ],
+  })
+  await settle()
+  expect(
+    await app.ask("assets.createUrl", {
+      resource: { _tag: "attachment", attachmentId: "shot" },
+    })
+  ).toMatchObject({
+    _tag: "Success",
+    value: { relativeUrl: "/api/assets/token/a.png", expiresAt: 5 },
+  })
+  // For this connection only, which Rust checks again.
+  expect(minted().at(-1)).toEqual({
+    connection,
+    source: { kind: "attachment", chatId: chat, saved: "copy-a.png" },
+  })
+
+  await app.ask("assets.createUrl", {
+    resource: {
+      _tag: "media-file",
+      threadId: chat,
+      path: `${FOLDER}/docs/shot.png`,
+    },
+  })
+  expect(minted().at(-1)).toMatchObject({
+    source: {
+      kind: "reply",
+      chatId: chat,
+      folder: FOLDER,
+      otherFolders: [],
+      path: `${FOLDER}/docs/shot.png`,
+    },
+  })
+  await app.ask("assets.createUrl", {
+    resource: { _tag: "draft-workspace-file", cwd: FOLDER, path: "a.png" },
+  })
+  expect(minted().at(-1)).toMatchObject({
+    source: {
+      kind: "workspace",
+      folder: FOLDER,
+      path: "a.png",
+      readsIgnored: false,
+    },
+  })
+
+  const count = minted().length
+  const missing = { _tag: "attachment", attachmentId: "nobody" }
+  expect(
+    await app.ask("assets.createUrl", { resource: missing })
+  ).toMatchObject({
+    cause: [
+      { error: { _tag: "AssetAttachmentNotFoundError", resource: missing } },
+    ],
+  })
+  expect(
+    await app.ask("assets.createUrl", {
+      resource: { _tag: "draft-workspace-file", cwd: "/etc", path: "x.png" },
+    })
+  ).toMatchObject(failure("EnvironmentAuthorizationError"))
+  for (const resource of [
+    { _tag: "tool-output-image", threadId: chat, itemId: "i", index: 0 },
+    { _tag: "github-media", cwd: FOLDER, url: "https://example.com/a.png" },
+  ]) {
+    expect(await app.ask("assets.createUrl", { resource })).toMatchObject({
+      cause: [{ error: { _tag: "AssetPreviewTypeValidationError", resource } }],
+    })
+  }
+  expect(minted()).toHaveLength(count)
+
+  answers.remote_asset = () => {
+    throw "This file isn't an image."
+  }
+  const resource = { _tag: "media-file", threadId: chat, path: "/x.svg" }
+  expect(await app.ask("assets.createUrl", { resource })).toMatchObject({
+    cause: [{ error: { _tag: "AssetWorkspaceAssetNotFoundError", resource } }],
+  })
+})

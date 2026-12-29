@@ -288,6 +288,11 @@ commands! {
     async result checkouts::actions::checkout_pull_request_context(folder, base);
     async result checkouts::actions::checkout_open_pull_request(folder, title, body, base, head);
     async result checkouts::review::review_diffs(folder, request);
+    async result checkouts::files::workspace_entries(folder, directory);
+    async result checkouts::files::search_workspace(folder, request);
+    async result checkouts::files::read_workspace_file(folder, request);
+    async result checkouts::files::write_workspace_file(folder, request);
+    async result remote::assets::remote_asset(app, state, connection, source);
     async result checkouts::review::review_commits(folder, base);
     async result checkouts::review::review_file(folder, request);
     async result terminals::open_terminal(app, id, scope, folder, command, cols, rows, on_event);

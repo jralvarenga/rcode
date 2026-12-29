@@ -732,6 +732,34 @@ pub async fn page_file(
     .map(Response::new)
 }
 
+/// An image a reply names, as `page_file` finds it: among the chat's folders
+/// and the pictures of its browser, never outside them.
+pub(crate) fn reply_image(
+    app: &AppHandle,
+    chat_id: &str,
+    folder: Option<String>,
+    other_folders: &[String],
+    path: &str,
+) -> Result<PathBuf, String> {
+    let mut folders = work_folders(app, folder, other_folders, chat_id)?;
+    folders.push(chat_path(app, "attachments", chat_id)?);
+    let found = find_media(&folders, path, &IMAGE)?;
+    inside(&folders, &found.to_string_lossy())
+}
+
+/// The chat's copy of one of its files.
+pub(crate) fn attachment_file(
+    app: &AppHandle,
+    chat_id: &str,
+    saved: &str,
+) -> Result<PathBuf, String> {
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    attachment_in(&data, chat_id, saved)
+}
+
 fn read_page_file(folders: &[PathBuf], path: &str, media: &Media) -> Result<Vec<u8>, String> {
     let found = find_media(folders, path, media)?;
     let found = inside(folders, &found.to_string_lossy())?;
