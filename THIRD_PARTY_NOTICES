@@ -82,6 +82,11 @@ apps/desktop/src/lib/browser and apps/desktop/src/components/browser follows the
 T3 Code preview: its agent tools, its pinned browser, its recorder, its device
 sizes and pointing at an element. The floating preview in
 apps/desktop/src/components/preview follows the T3 Code mini player.
+Importing cookies from other browsers, in
+apps/desktop/src-tauri/src/browser/import, apps/desktop/src/lib/browser/import.ts
+and apps/desktop/src/components/settings/browser, adapts the T3 Code browser
+import: its sources and profile discovery, its Chromium, Firefox and Safari
+cookie readers and key derivation, its lock checks and its import wizard.
 
 MIT License
 
