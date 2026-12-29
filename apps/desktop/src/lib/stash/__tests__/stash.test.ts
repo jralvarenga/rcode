@@ -241,3 +241,17 @@ test("a full stash refuses, and deleting makes room", async () => {
   expect(useStash.getState().entries[0]?.text).toBe("One more")
   expect(useStash.getState().entries).toHaveLength(MAX_STASHED)
 })
+
+test("a message sent while its files are copied keeps them", async () => {
+  changeDraft("chat-h", { text: "Read this" })
+  addDraftFiles("chat-h", [new File(["trace"], "sent.log")])
+  await settle()
+
+  const stashing = stashDraft("chat-h")
+  // Sending takes the draft, files included.
+  changeDraft("chat-h", { text: "", attachments: [] })
+  expect(await stashing).toBe(true)
+  await settle()
+
+  expect(filesOf("chat-h")).toEqual(["chat-h/sent.log"])
+})
