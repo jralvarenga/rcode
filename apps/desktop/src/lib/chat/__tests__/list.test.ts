@@ -223,11 +223,15 @@ test("one list holds the chats of every project, the pinned first", () => {
       chat("c", 4, { folder: "/work/api" }),
       chat("d", 3, { folder: "/work/app" }),
       chat("e", 5, { settledAt: at(6) }),
+      // Snoozed ones are in their own section, never in the list too.
+      chat("f", 7, { folder: "/work/app", snoozedUntil: at(60) }),
+      chat("g", 8, { sideOf: { chatId: "b" } }),
     ],
     [],
     []
   )
   expect(flattenChats(listed).map(({ id }) => id)).toEqual(["a", "c", "d", "b"])
+  expect(listed.snoozed.map(({ id }) => id)).toEqual(["f"])
 })
 
 test("pinned chats go first, then those at work, then the rest", () => {
