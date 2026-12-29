@@ -536,9 +536,7 @@ fn an_agent_cant_have_a_saved_secret_run_with_other_variables() {
         json!({"name": "KEY", "value": value, "isSecret": true,
             "savedAs": value.is_empty().then_some("KEY")})
     };
-    let plain = |name: &str, value: &str| {
-        json!({"name": name, "value": value, "isSecret": false, "savedAs": null})
-    };
+    let plain = |name: &str, value: &str| json!({"name": name, "value": value, "isSecret": false, "savedAs": null});
     let mut saved = Saved::default();
     let mut put = |env, is_new| {
         put_with_refs(

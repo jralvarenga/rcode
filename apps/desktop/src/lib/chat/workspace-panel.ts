@@ -4,7 +4,7 @@ export type WorkspaceView = "details" | "changes" | "devices" | "plan" | "file"
 
 type OpenedFile = { path: string; line?: number }
 
-export const useWorkspacePanel = create<{
+type WorkspacePanel = {
   selection?: {
     scope: string
     view: WorkspaceView | "closed"
@@ -20,7 +20,36 @@ export const useWorkspacePanel = create<{
   ) => void
   /** Shows a file beside its chat, or the list to find one. */
   openFile: (scope: string, file?: OpenedFile) => void
-}>((set) => ({
-  select: (scope, view, planId) => set({ selection: { scope, view, planId } }),
-  openFile: (scope, file) => set({ selection: { scope, view: "file", file } }),
+  /** The chats whose agent opened a device the person hasn't put away. */
+  withDevice: readonly string[]
+  /**
+   * Shows the devices of a chat, now or once it's open. It leaves the panel of
+   * another chat alone, and what the person is reading in this one.
+   */
+  showDevice: (scope: string) => void
+}
+
+export const useWorkspacePanel = create<WorkspacePanel>((set) => ({
+  withDevice: [],
+  select: (scope, view, planId) =>
+    set(({ withDevice }) => ({
+      selection: { scope, view, planId },
+      withDevice: withDevice.filter((other) => other !== scope),
+    })),
+  openFile: (scope, file) =>
+    set(({ withDevice }) => ({
+      selection: { scope, view: "file", file },
+      withDevice: withDevice.filter((other) => other !== scope),
+    })),
+  showDevice: (scope) =>
+    set(({ selection, withDevice }) => {
+      const isHere = selection?.scope === scope
+      const isReading =
+        isHere && ["changes", "plan", "file"].includes(selection.view)
+      if (isReading || withDevice.includes(scope)) return {}
+      return {
+        selection: isHere ? undefined : selection,
+        withDevice: [...withDevice, scope],
+      }
+    }),
 }))

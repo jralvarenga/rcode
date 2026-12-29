@@ -27,8 +27,8 @@ use crate::{
     app::{AppHandle, State},
     server::place::Lock,
 };
-use clerk::Endpoints;
 pub use activity::ChatActivity;
+use clerk::Endpoints;
 pub use link::{Connect, ConnectStatus, SignIn};
 pub use sessions::is_session;
 use std::{sync::Arc, time::Duration};

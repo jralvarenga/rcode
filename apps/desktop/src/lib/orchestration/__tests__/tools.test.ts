@@ -491,6 +491,9 @@ test("every tool is described, and only the ones that read say so", () => {
     "list_mcp_servers",
     "list_workflows",
     "read_workflow_run",
+    "device_list",
+    "device_snapshot",
+    "device_screenshot",
   ])
   for (const { inputSchema } of describeTools()) {
     expect(inputSchema).toMatchObject({ type: "object" })

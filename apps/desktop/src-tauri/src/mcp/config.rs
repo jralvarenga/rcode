@@ -462,8 +462,7 @@ impl Form {
                                 && old.reference.is_none()
                         })
                 });
-                keeps(env)
-                    && (command.trim() != old_command || args != old_args || is_env_changed)
+                keeps(env) && (command.trim() != old_command || args != old_args || is_env_changed)
             }
             (
                 Self::Http {

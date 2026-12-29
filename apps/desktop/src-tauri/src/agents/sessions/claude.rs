@@ -4,8 +4,8 @@ use super::{
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
-        Access, Answer, Event, Mode, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
-        Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
+        Access, Answer, Event, Mode, Outcome, Permission, PlanStep, Question, QuestionOption,
+        Segment, Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
     text::{clean, count, is_usage_limit, string, suggestion, with_input},
@@ -114,8 +114,7 @@ fn mode(settings: &Settings) -> &'static str {
 
 /// Whether an error says the plan ran out: "You've hit your 5-hour limit".
 fn is_plan_limit(message: &str) -> bool {
-    is_usage_limit(message)
-        || (message.starts_with("You've hit your") && message.contains("limit"))
+    is_usage_limit(message) || (message.starts_with("You've hit your") && message.contains("limit"))
 }
 
 fn limit_reached(info: Option<&Value>) -> Event {
@@ -278,7 +277,10 @@ impl Claude {
         if name == "ExitPlanMode"
             && parent_id.is_none()
             && let Some(plan) = string(input, "plan").filter(|plan| !plan.trim().is_empty())
-            && !self.inputs.get(&id).is_some_and(|input| input["plan"].is_string())
+            && !self
+                .inputs
+                .get(&id)
+                .is_some_and(|input| input["plan"].is_string())
         {
             out.emit(Event::PlanDocument {
                 id: id.clone(),

@@ -15,6 +15,7 @@ import { fetchBranches } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
 import { chooseAway, findComputer, listComputers } from "@/lib/computers/tasks"
 import { withLineComments } from "@/lib/line-comments/format"
+import { deviceTools } from "@/lib/orchestration/device-tools"
 import { mcpTools } from "@/lib/orchestration/mcp-tools"
 import {
   cancelTask,
@@ -574,6 +575,7 @@ export const agentTools: readonly AgentTool[] = [
   ...secretTools,
   ...mcpTools,
   ...workflowTools,
+  ...deviceTools,
 ]
 
 /** The tools a task's agent gets, as `TASK_TOOLS` in tools.rs. */
@@ -600,6 +602,9 @@ export async function runTool(
   return tool.run(input, {
     chat,
     turnId: chat.turns.at(-1)?.id,
+    askedId: chat.turns.findLast(
+      ({ prompt }) => prompt && !prompt.watch && !prompt.sentBy
+    )?.id,
     own: { model, effort, access },
     signal,
   })

@@ -5,8 +5,8 @@ use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
     carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
-    github_activity, history, mcp, projects, pull_request_view, pull_requests, remote,
-    secrets, settings_sync, shared_storage, storage, terminals, usage, watches, workspace_changes,
+    github_activity, history, mcp, projects, pull_request_view, pull_requests, remote, secrets,
+    settings_sync, shared_storage, storage, terminals, usage, watches, workspace_changes,
     workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
@@ -152,7 +152,7 @@ commands! {
     sync plain agents::tasks::cancel_agent_task(id, state);
     async plain agents::test_agent_connection(id);
     sync plain agents::tools::offer_agent_tools(app, state, instructions, task_instructions, tools);
-    sync plain agents::tools::answer_agent_tool(state, id, text, is_error);
+    sync plain agents::tools::answer_agent_tool(state, id, text, is_error, image);
     async result agents::sessions::open_session(app, state, agent_tools, chat_id, provider, folder, folder_of, other_folders, settings, resume, follow_changes, suggest, tools, servers, session, events);
     async result agents::sessions::send_turn(app, state, chat_id, turn_id, text, attachments, settings, suggest, mentions, goal, command);
     sync result agents::sessions::interrupt_turn(state, chat_id);
@@ -405,7 +405,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 20] = [
+        const NEED_THE_WINDOW: [&str; 28] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -421,6 +421,14 @@ mod tests {
             "devices::device_frame",
             "devices::save_device_screenshot",
             "devices::android_input",
+            "devices::hub::device_hub_status",
+            "devices::hub::install_device_hub",
+            "devices::stream::open_device_stream",
+            "devices::stream::close_device_stream",
+            "devices::stream::send_device_input",
+            "devices::stream::read_device_stream",
+            "devices::control::device_elements",
+            "devices::control::control_device",
             "terminals::show_terminal_app",
             "server::local::host_connection",
             "server::local::server_status",

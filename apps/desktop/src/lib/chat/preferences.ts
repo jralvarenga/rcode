@@ -64,6 +64,9 @@ type Preferences = {
   /** Whether the computer stays awake while agents work. */
   keepAwake: boolean
   setKeepAwake: (keepAwake: boolean) => void
+  /** Whether agents can use simulators and emulators. */
+  agentsUseDevices: boolean
+  setAgentsUseDevices: (usesDevices: boolean) => void
   /** Whether a chat is told when its pull request gets merge conflicts. */
   resolveConflicts: boolean
   setResolveConflicts: (resolves: boolean) => void
@@ -109,6 +112,7 @@ export const usePreferences = create<Preferences>()(
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
       keepAwake: true,
+      agentsUseDevices: true,
       resolveConflicts: true,
       showCat: true,
       collapsed: [],
@@ -150,6 +154,7 @@ export const usePreferences = create<Preferences>()(
       setSettleAfterDays: (settleAfterDays) => set({ settleAfterDays }),
       setSettleOnMerge: (settleOnMerge) => set({ settleOnMerge }),
       setKeepAwake: (keepAwake) => set({ keepAwake }),
+      setAgentsUseDevices: (agentsUseDevices) => set({ agentsUseDevices }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
       setShowCat: (showCat) => set({ showCat }),
     }),

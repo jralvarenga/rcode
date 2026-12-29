@@ -21,6 +21,10 @@ MCP servers in apps/desktop/src-tauri/src/mcp, apps/desktop/src/lib/mcp and
 apps/desktop/src/components/settings/mcp follow the T3 Code MCP settings, its
 reading of the agents' own config files, its gateway, its OAuth client and its
 server icons.
+Live devices in apps/desktop/src-tauri/src/devices and
+apps/desktop/src/lib/devices, and the device tools in
+apps/desktop/src/lib/orchestration/device-tools.ts, follow the T3 Code device
+stream client and device tools.
 Comments on lines in apps/desktop/src/lib/line-comments,
 apps/desktop/src/hooks/line-comments and
 apps/desktop/src/components/line-comments adapt the T3 Code review comments.

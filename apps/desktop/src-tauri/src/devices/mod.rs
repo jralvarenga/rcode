@@ -1,3 +1,11 @@
+//! iOS simulators and Android emulators on this computer (FR-PR-3, FR-OR-6).
+//! Never a real phone: only simulators and emulators are listed or touched.
+pub mod control;
+pub mod hub;
+mod input;
+pub mod stream;
+mod tree;
+
 use crate::cli::{environment, process};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -10,7 +18,7 @@ use std::{
 use tauri::{AppHandle, ipc::Response};
 use tauri_plugin_dialog::DialogExt;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Platform {
     Ios,
@@ -217,23 +225,28 @@ fn android_devices(env: &environment::Environment) -> Result<Vec<Device>, String
         .collect())
 }
 
+fn valid_simulator(id: &str) -> Result<(), String> {
+    let is_valid = id.len() == 36
+        && id.bytes().enumerate().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                c == b'-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        });
+    if is_valid {
+        return Ok(());
+    }
+    Err("Invalid iOS simulator identifier.".into())
+}
+
 fn sim_command(
     env: &environment::Environment,
     operation: &str,
     id: &str,
 ) -> Result<Command, String> {
     let mut command = xcode(env)?;
-    if id.len() != 36
-        || !id.bytes().enumerate().all(|(i, c)| {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                c == b'-'
-            } else {
-                c.is_ascii_hexdigit()
-            }
-        })
-    {
-        return Err("Invalid iOS simulator identifier.".into());
-    }
+    valid_simulator(id)?;
     command.args(["simctl", operation, id]);
     Ok(command)
 }
@@ -281,6 +294,10 @@ fn start_android(
     }
     if !show_window {
         command.arg("-no-window");
+        // Without a window it would draw with the processor, too slow to stream.
+        if cfg!(any(target_os = "macos", windows)) {
+            command.args(["-gpu", "host"]);
+        }
     }
     let log = tempfile::tempfile().map_err(|e| e.to_string())?;
     command
@@ -326,10 +343,14 @@ fn forget_android_start(id: &str) {
     ANDROID_STARTS.lock().unwrap().remove(id);
 }
 
-fn android_target(env: &environment::Environment, id: &str) -> Result<Command, String> {
-    let serial = running_avds(env)?
+fn android_target_serial(env: &environment::Environment, id: &str) -> Result<String, String> {
+    running_avds(env)?
         .remove(id)
-        .ok_or("This Android emulator is not ready.")?;
+        .ok_or_else(|| "This Android emulator is not ready.".into())
+}
+
+fn android_target(env: &environment::Environment, id: &str) -> Result<Command, String> {
+    let serial = android_target_serial(env, id)?;
     let mut command = adb(env)?;
     command.args(["-s", &serial]);
     Ok(command)
@@ -358,6 +379,65 @@ fn screenshot(platform: Platform, id: &str) -> Result<Vec<u8>, String> {
         return Err("The emulator did not return a complete screenshot.".into());
     }
     Ok(png)
+}
+
+/// Starts an app that is installed. The caller checked its id.
+fn launch_app(platform: Platform, id: &str, app: &str, restart: bool) -> Result<(), String> {
+    let env = environment::get(false);
+    match platform {
+        Platform::Ios => {
+            let mut command = xcode(&env)?;
+            valid_simulator(id)?;
+            command.args(["simctl", "launch"]);
+            if restart {
+                command.arg("--terminate-running-process");
+            }
+            command.args([id, app]);
+            run(command).map(|_| ())
+        }
+        Platform::Android => {
+            if restart {
+                let mut stop = android_target(&env, id)?;
+                stop.args(["shell", "am", "force-stop", app]);
+                run(stop)?;
+            }
+            let mut command = android_target(&env, id)?;
+            command.args(["shell", "monkey", "-p", app]);
+            command.args(["-c", "android.intent.category.LAUNCHER", "1"]);
+            // It says so in words, and its exit code isn't always an error.
+            match run(command).map(|result| result.combined()) {
+                Ok(output) if !output.contains("No activities found") => Ok(()),
+                _ => Err(format!("{app} isn’t installed, or has nothing to open.")),
+            }
+        }
+    }
+}
+
+/// Opens a link in the app that takes it. The caller checked it.
+fn open_link(platform: Platform, id: &str, url: &str) -> Result<(), String> {
+    let env = environment::get(false);
+    match platform {
+        Platform::Ios => {
+            let mut command = sim_command(&env, "openurl", id)?;
+            command.arg(url);
+            run(command).map(|_| ())
+        }
+        Platform::Android => {
+            let mut command = android_target(&env, id)?;
+            // adb joins these into one line for the device's shell.
+            command.args(["shell", "am", "start", "-W"]);
+            command.args(["-a", "android.intent.action.VIEW", "-d", &quoted(url)]);
+            if run(command)?.combined().contains("Error:") {
+                return Err("No app on the device opens that link.".into());
+            }
+            Ok(())
+        }
+    }
+}
+
+/// A word a shell takes as it is.
+fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 #[tauri::command]
@@ -481,4 +561,43 @@ pub async fn android_input(id: String, input: AndroidInput) -> Result<(), String
         run(command).map(|_| ())
     })
     .await
+}
+
+/// Every device that runs, as the hub names them.
+#[cfg(test)]
+async fn running_for_test() -> Vec<(Platform, String)> {
+    blocking(|| {
+        let env = environment::get(false);
+        let is_running = |device: &Device| matches!(device.status, Status::Running);
+        let simulators = ios_devices(&env).unwrap_or_default().into_iter();
+        let emulators = android_devices(&env).unwrap_or_default().into_iter();
+        let simulators = simulators
+            .filter(is_running)
+            .map(|device| (Platform::Ios, device.id));
+        let emulators = emulators.filter(is_running).map(|device| {
+            let serial = android_target_serial(&env, &device.id).unwrap();
+            (Platform::Android, serial)
+        });
+        Ok(simulators.chain(emulators).collect())
+    })
+    .await
+    .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_stays_one_word_for_the_devices_shell() {
+        assert_eq!(quoted("https://a.com/?b=1&c=2"), "'https://a.com/?b=1&c=2'");
+        assert_eq!(quoted("a://';reboot #"), r"'a://'\'';reboot #'");
+    }
+
+    #[test]
+    fn only_takes_simulator_ids() {
+        assert!(valid_simulator("CBCCBC3A-734F-4A5B-8BE2-28516B0CAE34").is_ok());
+        assert!(valid_simulator("booted").is_err());
+        assert!(valid_simulator("CBCCBC3A-734F-4A5B-8BE2-28516B0CAE3/").is_err());
+    }
 }

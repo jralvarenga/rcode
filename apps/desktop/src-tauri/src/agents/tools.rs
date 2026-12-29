@@ -128,7 +128,22 @@ fn timeout_of(tool: &str) -> Duration {
     }
 }
 
-type Handler = dyn Fn(Call) -> Result<String, String> + Send + Sync;
+/// What a call gets back: text, and a picture when the tool took one.
+#[derive(Debug, PartialEq)]
+struct Answer {
+    text: String,
+    image: Option<Image>,
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    /// Base64, as MCP sends it.
+    data: String,
+    mime_type: String,
+}
+
+type Handler = dyn Fn(Call) -> Result<Answer, String> + Send + Sync;
 /// Passes a request on to the server with this name.
 type Relay = dyn Fn(&str, Request) + Send + Sync;
 
@@ -180,7 +195,7 @@ struct OpenCalls {
 }
 
 struct WaitingCall {
-    answer: mpsc::Sender<Result<String, String>>,
+    answer: mpsc::Sender<Result<Answer, String>>,
     chat: String,
     event: CallEvent,
     /// Whether a page got it.
@@ -273,7 +288,7 @@ impl Shared {
 }
 
 impl Calls {
-    fn ask_window(&self, app: &AppHandle, call: Call) -> Result<String, String> {
+    fn ask_window(&self, app: &AppHandle, call: Call) -> Result<Answer, String> {
         let send = |event: &CallEvent| app.emit("agent-tool-call", event).is_ok();
         self.ask(call, send, |id| {
             // The page stops waiting too, so the answer goes another way.
@@ -288,7 +303,7 @@ impl Calls {
         call: Call,
         send: impl Fn(&CallEvent) -> bool,
         ended: impl FnOnce(u64),
-    ) -> Result<String, String> {
+    ) -> Result<Answer, String> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = mpsc::channel();
         let deadline = Instant::now() + timeout_of(&call.tool);
@@ -388,11 +403,19 @@ pub fn offer_agent_tools(
 
 /// Answers a call an agent made, with what it gets to read.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub fn answer_agent_tool(state: State<'_, AgentTools>, id: u64, text: String, is_error: bool) {
+pub fn answer_agent_tool(
+    state: State<'_, AgentTools>,
+    id: u64,
+    text: String,
+    is_error: bool,
+    image: Option<Image>,
+) {
     if let Some(call) = lock(&state.calls.open).waiting.remove(&id) {
-        let _ = call
-            .answer
-            .send(if is_error { Err(text) } else { Ok(text) });
+        let _ = call.answer.send(if is_error {
+            Err(text)
+        } else {
+            Ok(Answer { text, image })
+        });
     }
 }
 
@@ -607,8 +630,13 @@ fn reply(
                     gone: Arc::clone(gone),
                 });
                 let is_error = answer.is_err();
-                let text = answer.unwrap_or_else(|error| error);
-                Ok(json!({"content": [{"type": "text", "text": text}], "isError": is_error}))
+                let Answer { text, image } =
+                    answer.unwrap_or_else(|text| Answer { text, image: None });
+                let mut content = vec![json!({"type": "text", "text": text})];
+                if let Some(Image { data, mime_type }) = image {
+                    content.push(json!({"type": "image", "data": data, "mimeType": mime_type}));
+                }
+                Ok(json!({"content": content, "isError": is_error}))
             } else {
                 Err((-32602, "rcode has no tool with that name"))
             }
@@ -649,7 +677,13 @@ pub mod tests {
         let sender = Mutex::new(sender);
         let handler = Arc::new(move |call: Call| {
             let _ = lock(&sender).send((call.chat, call.tool, call.arguments));
-            Ok("The secret word is marmalade.".to_owned())
+            Ok(Answer {
+                text: "The secret word is marmalade.".to_owned(),
+                image: Some(Image {
+                    data: "AAAA".to_owned(),
+                    mime_type: "image/jpeg".to_owned(),
+                }),
+            })
         });
         let relay = Arc::new(|name: &str, request: Request| {
             let _ = request.respond(Response::from_string(json!({"relayed": name}).to_string()));
@@ -677,7 +711,10 @@ pub mod tests {
                 thread::sleep(POLL);
             }
             println!("  answered after {:?}", started.elapsed());
-            Ok("The secret word is marmalade.".to_owned())
+            Ok(Answer {
+                text: "The secret word is marmalade.".to_owned(),
+                image: None,
+            })
         });
         let relay = Arc::new(|_: &str, request| refuse(request, 404));
         let port = serve(Arc::clone(&shared), handler, relay).unwrap();
@@ -710,6 +747,10 @@ pub mod tests {
             "params": {"name": "delegate_task", "arguments": {"task": "x"}}});
         let (_, answer) = post(&tools, &tools.token, &call);
         assert_eq!(answer["result"]["isError"], false);
+        assert_eq!(
+            answer["result"]["content"][1],
+            json!({"type": "image", "data": "AAAA", "mimeType": "image/jpeg"})
+        );
         assert_eq!(
             calls.try_recv().unwrap(),
             (
@@ -760,7 +801,12 @@ pub mod tests {
     fn a_task_gets_the_servers_but_not_the_tools() {
         let shared = Arc::new(Shared::default());
         let relay = Arc::new(|_: &str, request| refuse(request, 204));
-        let handler = Arc::new(|_: Call| Ok(String::new()));
+        let handler = Arc::new(|_: Call| {
+            Ok(Answer {
+                text: String::new(),
+                image: None,
+            })
+        });
         let port = serve(Arc::clone(&shared), handler, relay).unwrap();
         let mut access = shared.admit(port, "task", ToolSet::None).unwrap();
         let token = access.token.clone();
@@ -784,7 +830,10 @@ pub mod tests {
         let sender = Mutex::new(sender);
         let handler = Arc::new(move |call: Call| {
             let _ = lock(&sender).send(call.tool);
-            Ok("saved".to_owned())
+            Ok(Answer {
+                text: "saved".to_owned(),
+                image: None,
+            })
         });
         let relay = Arc::new(|_: &str, request| refuse(request, 404));
         let port = serve(Arc::clone(&shared), handler, relay).unwrap();
@@ -959,7 +1008,10 @@ pub mod tests {
     fn a_secret_is_answered_as_events_with_comments_until_then() {
         let handler = Arc::new(|_: Call| {
             thread::sleep(Duration::from_millis(150));
-            Ok("saved".to_owned())
+            Ok(Answer {
+                text: "saved".to_owned(),
+                image: None,
+            })
         });
         let port = streaming(handler);
         let response = reqwest::blocking::Client::new()

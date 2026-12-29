@@ -944,7 +944,11 @@ impl Fixture {
     async fn until_asked(&self, route: &str, count: usize) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.t3.count(route) < count {
-            assert!(Instant::now() < deadline, "{route} was asked {} times", self.t3.count(route));
+            assert!(
+                Instant::now() < deadline,
+                "{route} was asked {} times",
+                self.t3.count(route)
+            );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -963,7 +967,9 @@ impl Fixture {
 async fn tells_the_phones_what_agents_do_only_once_asked() {
     let fixture = Fixture::linked().await;
     quick(&fixture);
-    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::Running)]);
     tokio::time::sleep(Duration::from_millis(200)).await;
     // It's off until the person turns it on.
     assert_eq!(fixture.t3.count(ACTIVITY), 0);
@@ -980,7 +986,12 @@ async fn tells_the_phones_what_agents_do_only_once_asked() {
     assert_eq!(state["projectTitle"], "rcode");
     assert_eq!(state["deepLink"], "/threads/environment/chat-1");
     // Nothing but what the relay needs.
-    let mut fields: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
+    let mut fields: Vec<&str> = state
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     fields.sort_unstable();
     assert_eq!(
         fields,
@@ -1009,10 +1020,17 @@ async fn tells_the_phones_what_agents_do_only_once_asked() {
     assert!(claims["exp"].as_i64().unwrap() > claims["iat"].as_i64().unwrap());
 
     // The same state isn't sent again.
-    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
-    fixture.connect.tell_activity(vec![working(ActivityPhase::Completed)]);
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::Running)]);
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::Completed)]);
     fixture.until_asked(ACTIVITY, 2).await;
-    assert_eq!(fixture.t3.last(ACTIVITY).body["state"]["phase"], "completed");
+    assert_eq!(
+        fixture.t3.last(ACTIVITY).body["state"]["phase"],
+        "completed"
+    );
     assert!(fixture.connect.saved().phone_rows.contains("chat-1"));
 
     // Settled: the phone stops showing it.
@@ -1030,11 +1048,17 @@ async fn tells_the_phones_what_agents_do_only_once_asked() {
         .connect
         .tell_activity(vec![working(ActivityPhase::WaitingForApproval)]);
     fixture.until_asked(ACTIVITY, 4).await;
-    fixture.connect.set_phone_notifications(false).await.unwrap();
+    fixture
+        .connect
+        .set_phone_notifications(false)
+        .await
+        .unwrap();
     assert_eq!(fixture.t3.count(ACTIVITY), 5);
     assert!(fixture.t3.last(ACTIVITY).body["state"].is_null());
     assert!(fixture.connect.saved().phone_rows.is_empty());
-    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::Running)]);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(fixture.t3.count(ACTIVITY), 5);
 }
@@ -1072,7 +1096,9 @@ async fn waits_when_the_relay_says_so_and_never_hurries() {
         json!({ "_tag": "RelayAgentActivityPublishRateLimitedError", "retryAfterSeconds": 1 }),
     );
     let started = Instant::now();
-    fixture.connect.tell_activity(vec![working(ActivityPhase::Failed)]);
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::Failed)]);
     fixture.until_asked(ACTIVITY, 2).await;
     assert!(started.elapsed() >= Duration::from_millis(900));
     assert_eq!(fixture.t3.last(ACTIVITY).body["state"]["phase"], "failed");
@@ -1083,7 +1109,9 @@ async fn waits_when_the_relay_says_so_and_never_hurries() {
             .t3
             .then("POST /v1/environments/environment/threads", 503, json!({}));
     }
-    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::Running)]);
     fixture.until_asked(ACTIVITY, 6).await;
     assert_eq!(fixture.t3.last(ACTIVITY).body["state"]["phase"], "running");
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -1099,7 +1127,9 @@ async fn waits_when_the_relay_says_so_and_never_hurries() {
         .connect
         .tell_activity(vec![working(ActivityPhase::WaitingForApproval)]);
     fixture.until_asked(ACTIVITY, 7).await;
-    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::Running)]);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(fixture.t3.count(ACTIVITY), 7);
 }

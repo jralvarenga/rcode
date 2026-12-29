@@ -193,6 +193,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - A task runs in a chat of its own, in the same folder or in a worktree. When it ends, its answer goes back to the agent that asked, which never has to poll.
 - An agent can't give more access than it has, a task can't hand out other tasks, and a provider or model that isn't available is an error.
 - The server only listens on this computer, and each session has its own token, which is never saved.
+- Agents can open an iOS simulator or Android emulator, read its screen, take screenshots, tap, swipe, type, press buttons and open apps and links, while I watch it live beside the chat. They never reach a real phone, only one working agent has a device at a time, I can take it back at any moment, and a setting turns it off.
 
 ### FR-OR-7 Scheduled tasks
 

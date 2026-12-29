@@ -58,6 +58,8 @@ tauri-plugin-updater = { version = "2", optional = true }
 tauri-plugin-process = { version = "2", optional = true }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = "0.29"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 if-addrs = "0.16"
 sha1 = "0.10"
 sha2 = "0.11"
@@ -72,9 +74,7 @@ objc2-app-kit = { version = "0.3", optional = true }
 objc2-foundation = { version = "0.3", optional = true }
 
 [dev-dependencies]
-futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
-tokio-tungstenite = "0.29"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

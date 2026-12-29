@@ -9,6 +9,7 @@ import { useState } from "react"
 import { AccountsPage } from "@/components/settings/accounts/accounts-page"
 import { AppearancePage } from "@/components/settings/appearance/appearance-page"
 import { ArchivedPage } from "@/components/settings/archived/archived-page"
+import { DevicesPage } from "@/components/settings/devices/devices-page"
 import { GeneralPage } from "@/components/settings/general/general-page"
 import { KeyboardPage } from "@/components/settings/keyboard/keyboard-page"
 import { McpPage } from "@/components/settings/mcp/mcp-page"
@@ -71,6 +72,8 @@ export function SettingsDialog() {
             <McpPage />
           ) : sectionId === "schedules" ? (
             <SchedulesPage />
+          ) : sectionId === "devices" ? (
+            <DevicesPage />
           ) : sectionId === "archived" ? (
             <ArchivedPage />
           ) : sectionId === "worktrees" ? (

@@ -1,9 +1,22 @@
 import { create } from "zustand"
 
-/** Keep the selected device when moving between a chat panel and the Devices tab. */
+/**
+ * Keeps the selected device when moving between a chat panel and the Devices
+ * tab. A chat whose agent opened one shows that one.
+ */
 export const useDeviceSelection = create<{
   selection?: string
-  select: (selection: string) => void
+  byChat: Record<string, string>
+  select: (selection: string, chatId?: string) => void
+  selectFor: (chatId: string, selection: string) => void
 }>((set) => ({
-  select: (selection) => set({ selection }),
+  byChat: {},
+  select: (selection, chatId) =>
+    set(({ byChat }) => ({
+      selection,
+      byChat:
+        chatId && byChat[chatId] ? { ...byChat, [chatId]: selection } : byChat,
+    })),
+  selectFor: (chatId, selection) =>
+    set(({ byChat }) => ({ byChat: { ...byChat, [chatId]: selection } })),
 }))

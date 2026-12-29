@@ -32,6 +32,8 @@ export const project = z
 export type Caller = {
   chat: Conversation
   turnId: string | undefined
+  /** The last message the person sent, not a watch, a schedule or an agent. */
+  askedId: string | undefined
   own: Choice
   /** Aborts once the agent no longer waits for the answer. */
   signal?: AbortSignal
@@ -110,5 +112,19 @@ export function refuseUnasked({ chat }: Caller): void {
     throw new Error(
       "Another agent or a workflow gave you this work. Only the person can ask for this."
     )
+  }
+}
+
+/** A picture that goes with what a tool answers, for the agent to look at. */
+export type ToolImage = { data: string; mimeType: string }
+
+/** An answer that is more than text. */
+export class PictureAnswer {
+  readonly result: unknown
+  readonly image: ToolImage
+
+  constructor(result: unknown, image: ToolImage) {
+    this.result = result
+    this.image = image
   }
 }

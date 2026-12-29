@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 import type { PointerEvent } from "react"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+
+import { LiveScreen } from "@/components/devices/live-screen"
+import { useDeviceHub } from "@/hooks/devices/use-device-hub"
+import { canDecode } from "@/lib/devices/stream"
 import { showError } from "@/lib/errors"
 import { invoke } from "@/lib/host/host"
-
-export type Platform = "ios" | "android"
+import type { Platform } from "@/models/device"
 
 type Point = { x: number; y: number }
 
@@ -34,15 +37,27 @@ function screenPoint(
   }
 }
 
-export function DeviceScreen({
-  platform,
-  id,
-  name,
-}: {
+interface Props {
   platform: Platform
   id: string
   name: string
-}) {
+}
+
+/** A running device's screen, live once that is set up. */
+export function DeviceScreen(props: Props) {
+  const hub = useDeviceHub()
+  const [hasFailed, setHasFailed] = useState(false)
+  const fail = useCallback(() => setHasFailed(true), [])
+  if (hub.isPending) return null
+  return hub.data?.isInstalled && canDecode() && !hasFailed ? (
+    <LiveScreen {...props} onFail={fail} />
+  ) : (
+    <StillScreen {...props} />
+  )
+}
+
+/** The screen as a new screenshot every moment. */
+function StillScreen({ platform, id, name }: Props) {
   const frame = useQuery({
     queryKey: ["device-frame", platform, id],
     queryFn: () => invoke<ArrayBuffer>("device_frame", { platform, id }),
