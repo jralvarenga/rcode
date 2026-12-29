@@ -150,7 +150,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Chat with one chosen agent inside a project or outside any project (quick chats).
 - Streaming output, tool-call cards, inline diffs, and permission prompts.
 - Attach files and images, and @-mention files, docs, memory and other chats.
-- All chats are kept, searchable, and tagged by project.
+- All chats are kept, searchable by title, project, branch and what was said in them, and tagged by project.
 - New chat can send one prompt to 2 to 4 models at once, from any providers, each with its own effort. Each gets an ordinary chat of its own, in a new worktree and branch when the folder has git, and each of those chats shows how the others stand and switches to them.
 - Every message shows when it was sent and can be copied. A sent message can be edited, which replaces it and what came after. A reply can be shared, or branched off into a new chat that starts with a copy of everything up to it.
 - A chat can be rewound to before an earlier message from the files a reply changed: the message returns to the composer, and what came after leaves the chat. In a chat with a worktree of its own, the files can go back too, to how they were before that message.
@@ -348,7 +348,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 ### FR-UI-2 Visual style
 
 - A terminal-inspired, calm interface: monospace accents, a warm neutral palette, dark and light themes.
-- Keyboard-first, with a command palette (⌘K) and shortcuts for every main action.
+- Keyboard-first, with shortcuts for every main action and a command palette (⌘K) that finds chats, messages, projects, pull requests and actions.
 - Settings → Keyboard lists every shortcut by group and place, with a search. Each can get new keys, none, or its defaults again. Keys that can't work there are refused, and keys another shortcut in the same place has are offered to move. The macOS menu bar shows and uses the chosen keys. They sync with the settings (FR-UI-3).
 - Settings → Appearance has light, dark or system, and color themes: rcode's own and a few built in, each with a light and a dark side. The person can copy any into one of their own, name it, change its background, text and accent for each side, see it live, and is warned about text that is hard to read (WCAG AA). Themes can be shared as JSON. Every part of the app follows the theme: the sidebar, terminals, diffs, charts and the pages agents render. Themes sync with the settings (FR-UI-3).
 

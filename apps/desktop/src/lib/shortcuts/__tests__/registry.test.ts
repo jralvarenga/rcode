@@ -162,9 +162,12 @@ test("a conflict names the shortcut that has the keys in the same place", () => 
   expect(findConflict("meta+w", settings, all, (one) => one.defaults)?.id).toBe(
     "tabs.close"
   )
-  // ⌘K clears a terminal, which is another place.
+  expect(findConflict("meta+k", settings, all, (one) => one.defaults)?.id).toBe(
+    "palette.open"
+  )
+  // ⌘D splits a terminal, which is another place.
   expect(
-    findConflict("meta+k", settings, all, (one) => one.defaults)
+    findConflict("meta+d", settings, all, (one) => one.defaults)
   ).toBeUndefined()
   // Its own keys aren't a conflict.
   expect(

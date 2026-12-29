@@ -126,6 +126,12 @@ const definitions = {
     scope: "everywhere",
     keys: ["mod+,"],
   },
+  "palette.open": {
+    name: "Search chats, messages and commands",
+    group: "General",
+    scope: "everywhere",
+    keys: ["mod+k"],
+  },
   "sidebar.toggle": {
     name: "Show or hide the sidebar",
     group: "General",

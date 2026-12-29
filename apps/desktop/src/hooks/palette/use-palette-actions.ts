@@ -1,0 +1,115 @@
+import { useSidebar } from "@repo/ui/components/sidebar"
+import { useNavigate } from "@tanstack/react-router"
+import {
+  ChartNoAxesColumn,
+  FolderPlus,
+  MessageCirclePlus,
+  PanelLeft,
+  Settings2,
+  SunMoon,
+} from "lucide-react"
+
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
+import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
+import { useUsageDialog } from "@/hooks/usage/use-usage-dialog"
+import { useSettings } from "@/hooks/use-settings"
+import { resolveMode } from "@/lib/appearance/apply"
+import type { PaletteAction } from "@/lib/palette/items"
+import { openProjectDialog } from "@/lib/projects/dialog"
+import { settingsGroups } from "@/lib/settings/sections"
+import { navEntries } from "@/lib/sidebar-nav"
+import { saveTheme } from "@/lib/theme"
+import type { ListedProject } from "@/models/project"
+
+/** Everything the palette can do, the most used first. */
+export function usePaletteActions(
+  projects: readonly ListedProject[]
+): PaletteAction[] {
+  const navigate = useNavigate()
+  const { goTo } = useTabActions()
+  const openNewChat = useOpenNewChat()
+  const settings = useSettings()
+  const usage = useUsageDialog()
+  const { toggleSidebar } = useSidebar()
+
+  return [
+    {
+      id: "new-chat",
+      title: "New chat",
+      icon: MessageCirclePlus,
+      keywords: "start ask agent thread session",
+      shortcut: "tabs.new",
+      isSuggested: true,
+      run: () => openNewChat(),
+    },
+    {
+      id: "new-project",
+      title: "New project",
+      icon: FolderPlus,
+      keywords: "add create folder clone repository",
+      isSuggested: true,
+      run: () => openProjectDialog(),
+    },
+    {
+      id: "settings",
+      title: "Settings",
+      icon: Settings2,
+      keywords: "preferences options",
+      shortcut: "settings.open",
+      isSuggested: true,
+      run: () => settings.open(),
+    },
+    ...navEntries.map(({ route, icon, tab }) => ({
+      id: `page:${route.path}`,
+      title: route.title,
+      place: "Go to",
+      icon,
+      keywords: "open page",
+      run: () => void (tab ? goTo(tab) : navigate({ to: route.path })),
+    })),
+    {
+      id: "usage",
+      title: "Usage",
+      icon: ChartNoAxesColumn,
+      keywords: "tokens cost limits plan",
+      run: usage.open,
+    },
+    {
+      id: "theme",
+      title: "Switch between light and dark",
+      icon: SunMoon,
+      keywords: "theme mode appearance",
+      shortcut: "appearance.toggleMode",
+      run: () => saveTheme(resolveMode() === "dark" ? "light" : "dark"),
+    },
+    {
+      id: "sidebar",
+      title: "Show or hide the sidebar",
+      icon: PanelLeft,
+      keywords: "toggle panel",
+      shortcut: "sidebar.toggle",
+      run: toggleSidebar,
+    },
+    ...projects.flatMap(({ id, name, folders }) => {
+      const [folder] = folders
+      if (!folder) return []
+      return {
+        id: `new-chat:${id}`,
+        title: `New chat in ${name}`,
+        icon: MessageCirclePlus,
+        keywords: "start ask agent",
+        run: () => openNewChat(folder),
+      }
+    }),
+    ...settingsGroups.flatMap(({ sections }) =>
+      sections.map(({ id, title, icon, keywords }) => ({
+        id: `settings:${id}`,
+        title,
+        place: "Settings",
+        icon,
+        keywords,
+        run: () => settings.open(id),
+      }))
+    ),
+  ]
+}

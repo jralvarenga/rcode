@@ -10,6 +10,7 @@ import { cn } from "@repo/ui/lib/utils"
 import { Fragment, type RefObject, useCallback, useState } from "react"
 import { BranchMarker } from "@/components/chat/branch-marker"
 import { ChatOutline } from "@/components/chat/chat-outline"
+import { FoundMessage } from "@/components/chat/found-message"
 import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
 import { RewindDialog } from "@/components/chat/rewind-dialog"
@@ -175,6 +176,7 @@ export function ChatThread({ chat, originRef, onEdit, onRewound }: Props) {
               </MessageScrollerContent>
             </MessageScrollerViewport>
             <ChatOutline turns={turns} />
+            <FoundMessage chatId={chatId} turns={turns} />
             <MessageScrollerButton className="rounded-full shadow-sm" />
           </MessageScroller>
         </MessageScrollerProvider>
