@@ -11,6 +11,7 @@ import {
 import { Button } from "@repo/ui/components/button"
 import { useState } from "react"
 
+import { AppMark } from "@/components/settings/outside/app-mark"
 import { levelNames } from "@/components/settings/outside/level-picker"
 import { useRevokeAgent } from "@/hooks/outside/use-outside"
 import { formatMoment } from "@/lib/orchestration/schedule"
@@ -47,7 +48,8 @@ function AgentRow({ agent }: { agent: OutsideAgent }) {
   const isFull = level === "full"
 
   return (
-    <li className="flex items-center gap-4 py-3.5">
+    <li className="flex items-center gap-3 py-3.5">
+      <AppMark name={name} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="flex min-w-0 items-baseline gap-2">
           <span className="truncate font-medium">{name}</span>
