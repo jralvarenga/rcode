@@ -1,0 +1,284 @@
+use super::*;
+use std::{fs, process::Command};
+use tempfile::TempDir;
+
+/// A computer with Claude and Codex, and a repository of skills.
+struct Setup {
+    root: TempDir,
+    store: Store,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        for name in ["claude", "codex"] {
+            let path = home.join(name);
+            fs::write(&path, "#!/bin/sh\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        let env = Environment::fixture(&home);
+        let store = Store::new(env, root.path().join("data/skills.json"), "file");
+        let setup = Self { root, store };
+        fs::create_dir_all(setup.repository()).unwrap();
+        setup.git(&["init", "--quiet", "-b", "main"]);
+        setup.publish("skills/alpha", "alpha", "One");
+        setup.publish("skills/beta", "beta", "One");
+        setup
+    }
+
+    fn repository(&self) -> PathBuf {
+        self.root.path().join("repository")
+    }
+
+    fn url(&self) -> String {
+        self.repository().display().to_string()
+    }
+
+    fn git(&self, args: &[&str]) {
+        let status = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(self.repository())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    fn publish(&self, path: &str, name: &str, description: &str) {
+        let folder = self.repository().join(path);
+        fs::create_dir_all(folder.join("scripts")).unwrap();
+        let text = format!("---\nname: {name}\ndescription: {description}\n---\n# {name}\n");
+        fs::write(folder.join("SKILL.md"), text).unwrap();
+        fs::write(folder.join("scripts/run.sh"), "echo hi\n").unwrap();
+        self.git(&["add", "."]);
+        self.git(&["commit", "--quiet", "-m", "Publish"]);
+    }
+
+    fn add(&self, name: &str) {
+        self.store
+            .install(&self.url(), None, &[name.to_owned()])
+            .unwrap();
+    }
+
+    fn home(&self, path: &str) -> PathBuf {
+        self.root.path().join("home").join(path)
+    }
+
+    fn status(&self, name: &str) -> Option<Status> {
+        let skills = self.store.list().unwrap().skills;
+        Some(skills.iter().find(|skill| skill.name == name)?.status)
+    }
+
+    fn has(&self, path: &str) -> bool {
+        self.home(path).symlink_metadata().is_ok()
+    }
+}
+
+fn wanted(source: &str) -> Wanted {
+    Wanted {
+        description: "Theirs".into(),
+        source: source.into(),
+        commit: "a".repeat(40),
+    }
+}
+
+fn synced(name: &str, source: &str) -> BTreeMap<String, Wanted> {
+    BTreeMap::from([(name.to_owned(), wanted(source))])
+}
+
+#[test]
+fn a_skill_reaches_the_computer_and_every_agent_on_it() {
+    let setup = Setup::new();
+    setup.add("alpha");
+    assert!(setup.home(".agents/skills/alpha/scripts/run.sh").is_file());
+    assert!(setup.home(".claude/skills/alpha/SKILL.md").is_file());
+    let skills = setup.store.list().unwrap().skills;
+    assert_eq!(skills.len(), 1);
+    assert_eq!(skills[0].status, Status::Installed);
+    assert_eq!(skills[0].wanted.description, "One");
+    assert_eq!(skills[0].agents, [ProviderId::Openai, ProviderId::Claude]);
+}
+
+#[test]
+fn removing_one_takes_it_from_everywhere_and_leaves_the_rest() {
+    let setup = Setup::new();
+    setup.add("alpha");
+    setup.add("beta");
+    setup.store.remove("alpha").unwrap();
+    assert!(!setup.has(".agents/skills/alpha"));
+    assert!(!setup.has(".claude/skills/alpha"));
+    assert_eq!(setup.status("alpha"), None);
+    assert_eq!(setup.status("beta"), Some(Status::Installed));
+}
+
+#[test]
+fn skills_rcode_didnt_add_are_listed_and_never_touched() {
+    let setup = Setup::new();
+    let mine = setup.home(".claude/skills/alpha");
+    fs::create_dir_all(&mine).unwrap();
+    fs::write(mine.join("SKILL.md"), "---\nname: alpha\n---\nMine").unwrap();
+
+    let error = setup
+        .store
+        .install(&setup.url(), None, &["beta".into(), "alpha".into()])
+        .unwrap_err();
+    assert!(error.contains("already has a skill named alpha"), "{error}");
+    assert!(!setup.has(".agents/skills/beta"));
+
+    setup.store.remove("alpha").unwrap();
+    assert!(mine.join("SKILL.md").is_file());
+    let found = setup.store.list().unwrap().found;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].agents, [ProviderId::Claude]);
+    let offered = setup.store.look(&setup.url()).unwrap().skills;
+    assert!(offered[0].is_taken && !offered[1].is_taken);
+}
+
+#[test]
+fn one_from_another_computer_waits_until_its_allowed() {
+    let setup = Setup::new();
+    let theirs = "https://github.com/octocat/skills.git";
+    setup.store.sync(synced("gamma", theirs), &[]).unwrap();
+    assert_eq!(setup.status("gamma"), Some(Status::Waiting));
+    assert!(!setup.has(".agents/skills/gamma"));
+}
+
+#[test]
+fn a_synced_skill_cant_name_a_folder_or_a_command() {
+    let setup = Setup::new();
+    let good = "https://github.com/octocat/skills.git";
+    setup.store.sync(synced("../evil", good), &[]).unwrap();
+    setup.store.sync(synced("evil", "ext::sh"), &[]).unwrap();
+    let mut other = synced("evil", good);
+    other.get_mut("evil").unwrap().commit = "--upload-pack=x".into();
+    setup.store.sync(other, &[]).unwrap();
+    assert!(setup.store.list().unwrap().skills.is_empty());
+}
+
+#[test]
+fn removing_one_elsewhere_removes_it_here() {
+    let setup = Setup::new();
+    setup.add("alpha");
+    setup
+        .store
+        .sync(BTreeMap::new(), &["alpha".into()])
+        .unwrap();
+    assert_eq!(setup.status("alpha"), None);
+    assert!(!setup.has(".agents/skills/alpha"));
+    assert!(!setup.has(".claude/skills/alpha"));
+}
+
+#[test]
+fn files_changed_here_are_never_lost_to_another_computer_or_an_update() {
+    let setup = Setup::new();
+    setup.add("alpha");
+    let file = setup.home(".agents/skills/alpha/SKILL.md");
+    fs::write(&file, "---\nname: alpha\n---\nMine").unwrap();
+    assert_eq!(setup.status("alpha"), Some(Status::Changed));
+
+    let update = setup.store.install(&setup.url(), None, &["alpha".into()]);
+    assert!(update.unwrap_err().contains("You changed the files"));
+
+    setup
+        .store
+        .sync(BTreeMap::new(), &["alpha".into()])
+        .unwrap();
+    assert!(fs::read_to_string(&file).unwrap().contains("Mine"));
+    let skills = setup.store.list().unwrap();
+    assert!(skills.skills.is_empty());
+    assert_eq!(skills.found.len(), 1);
+}
+
+#[test]
+fn an_update_replaces_the_files_and_a_commit_brings_the_old_ones_back() {
+    let setup = Setup::new();
+    setup.add("alpha");
+    let first = setup.store.read().unwrap()["alpha"].wanted.commit.clone();
+    fs::remove_file(setup.repository().join("skills/alpha/scripts/run.sh")).unwrap();
+    fs::write(
+        setup.repository().join("skills/alpha/SKILL.md"),
+        "---\nname: alpha\ndescription: Two\n---\n",
+    )
+    .unwrap();
+    setup.git(&["commit", "--quiet", "-am", "Change"]);
+
+    setup.add("alpha");
+    assert_eq!(
+        setup.store.read().unwrap()["alpha"].wanted.description,
+        "Two"
+    );
+    assert!(!setup.has(".agents/skills/alpha/scripts"));
+
+    setup.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    setup
+        .store
+        .install(&setup.url(), Some(&first), &["alpha".into()])
+        .unwrap();
+    assert!(setup.home(".claude/skills/alpha/scripts/run.sh").is_file());
+}
+
+#[test]
+fn a_newer_version_from_another_computer_waits_too() {
+    let setup = Setup::new();
+    setup.add("alpha");
+    let source = "https://github.com/octocat/skills.git";
+    setup.store.sync(synced("alpha", source), &[]).unwrap();
+    assert_eq!(setup.status("alpha"), Some(Status::UpdateWaiting));
+    assert!(setup.home(".agents/skills/alpha/SKILL.md").is_file());
+}
+
+#[test]
+fn an_agent_installed_later_gets_the_skills_too() {
+    let setup = Setup::new();
+    fs::remove_file(setup.home("claude")).unwrap();
+    let store = |setup: &Setup| {
+        let env = Environment::fixture(&setup.home(""));
+        Store::new(env, setup.store.file.clone(), "file")
+    };
+    store(&setup)
+        .install(&setup.url(), None, &["alpha".into()])
+        .unwrap();
+    assert!(!setup.has(".claude"));
+
+    fs::copy(setup.home("codex"), setup.home("claude")).unwrap();
+    store(&setup).link_all().unwrap();
+    assert!(setup.home(".claude/skills/alpha/SKILL.md").is_file());
+}
+
+#[test]
+fn a_folder_deleted_by_hand_shows_as_missing_and_can_come_back() {
+    let setup = Setup::new();
+    setup.add("alpha");
+    fs::remove_dir_all(setup.home(".agents/skills/alpha")).unwrap();
+    assert_eq!(setup.status("alpha"), Some(Status::Missing));
+    setup.add("alpha");
+    assert_eq!(setup.status("alpha"), Some(Status::Installed));
+    assert!(setup.home(".claude/skills/alpha/SKILL.md").is_file());
+}
+
+#[test]
+fn reads_descriptions_however_they_are_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let read = |front: &str| {
+        let text = format!("---\n{front}\n---\nBody\ndescription: no\n");
+        fs::write(folder.path().join("SKILL.md"), text).unwrap();
+        source::read_skill(folder.path()).unwrap().1
+    };
+    assert_eq!(read("name: a\ndescription: Plain: text"), "Plain: text");
+    assert_eq!(
+        read("name: a\ndescription: \"Say \\\"hi\\\"\""),
+        "Say \"hi\""
+    );
+    assert_eq!(
+        read("name: a\ndescription: >-\n  One\n  two\nother: x"),
+        "One two"
+    );
+    assert_eq!(read("name: a"), "");
+}

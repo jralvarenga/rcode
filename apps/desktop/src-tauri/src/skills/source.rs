@@ -1,0 +1,204 @@
+//! Reads the skills of a Git repository, from a copy that is deleted right
+//! after.
+use super::is_name;
+use crate::{
+    cli::{
+        environment::Environment,
+        process::{self, Capture},
+    },
+    projects::gh_credentials,
+    settings_sync,
+};
+use serde::Serialize;
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+    time::Duration,
+};
+use tempfile::TempDir;
+
+const TIMEOUT: Duration = Duration::from_secs(120);
+/// How many folders down a skill can be, as in `plugins/<name>/skills/<name>`.
+const DEPTH: usize = 6;
+const DESCRIPTION_LENGTH: usize = 1024;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct Offered {
+    pub name: String,
+    pub description: String,
+    /// Its folder in the repository, or empty for the repository itself.
+    #[serde(skip)]
+    path: PathBuf,
+}
+
+pub(super) struct Checkout {
+    folder: TempDir,
+    pub commit: String,
+}
+
+impl Checkout {
+    /// Downloads one commit, the latest unless another is named.
+    pub fn download(
+        env: &Environment,
+        url: &str,
+        commit: Option<&str>,
+        protocols: &str,
+    ) -> Result<Self, String> {
+        if commit.is_some_and(|commit| !commit.bytes().all(|byte| byte.is_ascii_hexdigit())) {
+            return Err("That isn't a commit.".into());
+        }
+        let folder = tempfile::tempdir()
+            .map_err(|error| format!("A temporary folder couldn't be created. {error}"))?;
+        let git = |args: &[&str]| -> Result<String, String> {
+            let result = run(env, folder.path(), args, protocols)?;
+            if result.success() {
+                Ok(result.text().trim().to_owned())
+            } else {
+                Err(settings_sync::read_failure(&result))
+            }
+        };
+        git(&["init", "--quiet", "--template="])?;
+        git(&[
+            "fetch",
+            "--quiet",
+            "--depth=1",
+            "--no-tags",
+            "--",
+            url,
+            commit.unwrap_or("HEAD"),
+        ])?;
+        git(&["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
+        let commit = git(&["rev-parse", "HEAD"])?;
+        Ok(Self { folder, commit })
+    }
+
+    /// Its skills by name. Of several with the same name, the one closest to
+    /// the top.
+    pub fn skills(&self) -> Vec<Offered> {
+        let mut found = Vec::new();
+        collect(self.folder.path(), Path::new(""), 0, &mut found);
+        found.sort_by_key(|skill| (skill.path.components().count(), skill.path.clone()));
+        let mut names = HashSet::new();
+        found.retain(|skill| names.insert(skill.name.to_lowercase()));
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        found
+    }
+
+    pub fn folder(&self, skill: &Offered) -> PathBuf {
+        self.folder.path().join(&skill.path)
+    }
+}
+
+fn run(
+    env: &Environment,
+    folder: &Path,
+    args: &[&str],
+    protocols: &str,
+) -> Result<Capture, String> {
+    let git = env.resolve("git").ok_or("Git isn't installed.")?;
+    let mut command = env.command(&git);
+    // It runs on its own, so nothing may ask a question or run a command of the
+    // repository's or of a filter's.
+    command
+        .args(gh_credentials(env))
+        .args(["-c", "core.hooksPath=/dev/null"])
+        .args(["-c", "credential.interactive=false"])
+        // The same files on every system, so they all have the same hash.
+        .args(["-c", "core.autocrlf=false"])
+        // A link could lead outside of the repository.
+        .args(["-c", "core.symlinks=false"])
+        .args(["-c", "filter.lfs.smudge=", "-c", "filter.lfs.process="])
+        .args(["-c", "filter.lfs.required=false"])
+        .args(args)
+        .current_dir(folder)
+        .env("LC_ALL", "C")
+        .env("GIT_ALLOW_PROTOCOL", protocols)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "")
+        .env("GCM_INTERACTIVE", "never")
+        .env("SSH_ASKPASS_REQUIRE", "never");
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+    ] {
+        command.env_remove(name);
+    }
+    process::run(
+        command,
+        TIMEOUT,
+        &AtomicBool::new(false),
+        None,
+        |_, _, _| false,
+    )
+    .ok_or_else(|| "Git couldn't start.".to_owned())
+}
+
+/// Skills inside of a skill are part of it, so it doesn't look further there.
+fn collect(root: &Path, path: &Path, depth: usize, found: &mut Vec<Offered>) {
+    let folder = root.join(path);
+    if let Some((name, description)) = read_skill(&folder) {
+        found.push(Offered {
+            name,
+            description,
+            path: path.to_owned(),
+        });
+        return;
+    }
+    if depth == DEPTH {
+        return;
+    }
+    for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_folder && name != ".git" && name != "node_modules" {
+            collect(root, &path.join(name), depth + 1, found);
+        }
+    }
+}
+
+/// The name and description at the top of a folder's `SKILL.md`.
+pub(super) fn read_skill(folder: &Path) -> Option<(String, String)> {
+    let text = fs::read_to_string(folder.join("SKILL.md")).ok()?;
+    let name = field(&text, "name")
+        .filter(|name| is_name(name))
+        .or_else(|| {
+            let name = folder.file_name()?.to_str()?;
+            is_name(name).then(|| name.to_owned())
+        })?;
+    let description = field(&text, "description").unwrap_or_default();
+    let description = description.chars().take(DESCRIPTION_LENGTH).collect();
+    Some((name, description))
+}
+
+/// Reads one text of the front matter, on one line or folded over several.
+fn field(text: &str, name: &str) -> Option<String> {
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    if lines.next()?.trim_end() != "---" {
+        return None;
+    }
+    let mut lines = lines.take_while(|line| line.trim_end() != "---").peekable();
+    let first = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))?;
+    let first = first.trim();
+    let mut parts = Vec::new();
+    // `>-` and `|` only say how the lines after them are joined.
+    if !first.starts_with(['>', '|']) {
+        parts.push(first);
+    }
+    while let Some(line) = lines.next_if(|line| line.is_empty() || line.starts_with([' ', '\t'])) {
+        parts.push(line.trim());
+    }
+    let value = parts.join(" ").trim().to_owned();
+    let quoted = |mark: char| value.strip_prefix(mark)?.strip_suffix(mark);
+    let value = if let Some(inner) = quoted('"') {
+        inner.replace("\\\"", "\"")
+    } else if let Some(inner) = quoted('\'') {
+        inner.replace("''", "'")
+    } else {
+        value
+    };
+    (!value.is_empty()).then_some(value)
+}

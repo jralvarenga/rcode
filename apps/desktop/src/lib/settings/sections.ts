@@ -188,9 +188,11 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "skills",
         title: "Skills",
-        description: "The rstack skills installed into each agent.",
+        description:
+          "Instructions your agents follow for a kind of task. Add one once and every agent on this computer gets it.",
         icon: Sparkles,
-        keywords: "rstack",
+        keywords:
+          "skill skills rstack skill.md install add remove update repository github agents claude codex",
       },
       {
         id: "memory",

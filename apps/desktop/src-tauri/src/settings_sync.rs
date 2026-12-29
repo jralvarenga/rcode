@@ -405,6 +405,11 @@ enum Action {
     Push,
 }
 
+/// Says why something couldn't be read from a repository.
+pub(crate) fn read_failure(result: &Capture) -> String {
+    failure(result, Action::Read)
+}
+
 /// Says why git failed, in words that say what to do next when they can.
 fn failure(result: &Capture, action: Action) -> String {
     let text = result.combined();

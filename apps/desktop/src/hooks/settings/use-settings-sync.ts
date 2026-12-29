@@ -4,6 +4,7 @@ import {
   useMutation,
   useQuery,
 } from "@tanstack/react-query"
+import { isTauri } from "@tauri-apps/api/core"
 import { useMemo } from "react"
 
 import { useTheme } from "@/components/theme-provider"
@@ -20,6 +21,7 @@ import {
   syncSettings,
   useSettingsSync,
 } from "@/lib/settings/sync"
+import { skillsOptions, toSyncedSkills } from "@/lib/skills/skills"
 
 /** Connects the repository someone typed, in any form git or GitHub use. */
 export function useConnectSettings(): UseMutationResult<void, Error, string> {
@@ -85,13 +87,16 @@ export function useSettingsText(): string {
       }).file,
     [projects, remotes, known, linked]
   )
+  const { data: here } = useQuery({ ...skillsOptions, enabled: isTauri() })
+  const skills = here && toSyncedSkills(here.skills)
   // biome-ignore lint/correctness/useExhaustiveDependencies: it reads both
   return useMemo(
     () =>
       writeSettingsFile({
         ...readLocalSettings(),
         ...(synced?.length && { projects: synced }),
+        ...(skills && Object.keys(skills).length && { skills }),
       }).replace(/("url": "data:[^"]{40})[^"]+/g, "$1…"),
-    [preferences, theme, synced]
+    [preferences, theme, synced, here]
   )
 }

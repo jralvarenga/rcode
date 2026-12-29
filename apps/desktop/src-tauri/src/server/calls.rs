@@ -6,7 +6,7 @@ use crate::{
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
     carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
     github_activity, history, mcp, projects, pull_request_view, pull_requests, remote, secrets,
-    settings_sync, shared_storage, storage, terminals, usage, watches, workspace_changes,
+    settings_sync, shared_storage, skills, storage, terminals, usage, watches, workspace_changes,
     workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
@@ -311,6 +311,11 @@ commands! {
     async result settings_sync::write_synced_settings(app, url, content, revision);
     async result settings_sync::create_settings_repository(name);
     async result settings_sync::forget_settings_repository(app);
+    async result skills::list_skills(app);
+    async result skills::read_skill_source(app, source);
+    async result skills::install_skills(app, source, commit, names);
+    async result skills::remove_skill(app, name);
+    async result skills::sync_skills(app, wanted, removed);
     async result secrets::save_secrets(app, secrets, delivery, owner);
     async result secrets::check_secret_reference(source);
     async result secrets::sweep_secrets(app);
