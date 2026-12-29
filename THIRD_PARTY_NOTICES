@@ -77,6 +77,11 @@ apps/desktop/src/components/pull-requests/guide, and their tools in
 apps/desktop/src/lib/orchestration/guide-tools.ts, adapt the T3 Code pull
 request review guide: its prompt, its normalizing of excerpts, notes and files,
 and its write_pull_request_guides and read_pull_request_guide tools.
+The built-in browser in apps/desktop/src-tauri/src/browser,
+apps/desktop/src/lib/browser and apps/desktop/src/components/browser follows the
+T3 Code preview: its agent tools, its pinned browser, its recorder, its device
+sizes and pointing at an element. The floating preview in
+apps/desktop/src/components/preview follows the T3 Code mini player.
 
 MIT License
 

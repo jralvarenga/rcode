@@ -37,10 +37,14 @@ function screenPoint(
   }
 }
 
+type Size = { width: number; height: number }
+
 interface Props {
   platform: Platform
   id: string
   name: string
+  /** Hears the screen's own size, once it's known and when it changes. */
+  onSize?: (size: Size) => void
 }
 
 /** A running device's screen, live once that is set up. */
@@ -57,7 +61,7 @@ export function DeviceScreen(props: Props) {
 }
 
 /** The screen as a new screenshot every moment. */
-function StillScreen({ platform, id, name }: Props) {
+function StillScreen({ platform, id, name, onSize }: Props) {
   const frame = useQuery({
     queryKey: ["device-frame", platform, id],
     queryFn: () => invoke<ArrayBuffer>("device_frame", { platform, id }),
@@ -125,6 +129,12 @@ function StillScreen({ platform, id, name }: Props) {
         alt={`${name} screen`}
         className={`size-full object-contain select-none ${android ? "touch-none" : ""}`}
         draggable={false}
+        onLoad={({ currentTarget }) =>
+          onSize?.({
+            width: currentTarget.naturalWidth,
+            height: currentTarget.naturalHeight,
+          })
+        }
         onPointerDown={android ? startGesture : undefined}
         onPointerUp={android ? endGesture : undefined}
         onPointerCancel={() => {

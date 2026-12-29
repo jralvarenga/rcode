@@ -17,6 +17,15 @@ export default defineConfig(() => ({
     },
   },
 
+  build: {
+    rolldownOptions: {
+      // `pip.html` is the small window over other apps.
+      input: ["index.html", "pip.html"].map((page) =>
+        resolve(import.meta.dirname, page)
+      ),
+    },
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

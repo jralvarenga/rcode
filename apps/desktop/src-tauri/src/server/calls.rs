@@ -445,7 +445,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 32] = [
+        const NEED_THE_WINDOW: [&str; 45] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -456,6 +456,19 @@ mod tests {
             "agents::sessions::show_file",
             "agents::sessions::video_file",
             "background::set_background_work",
+            "browser::start_browser",
+            "browser::browser_call",
+            "browser::watch_browser",
+            "browser::drew_browser_frame",
+            "browser::leave_browser",
+            "browser::start_browser_recording",
+            "browser::stop_browser_recording",
+            "browser::save_browser_picture",
+            "browser::browser_upload_files",
+            "browser::browser_chat_files",
+            "browser::popout::open_popout",
+            "browser::popout::close_popout",
+            "browser::popout::leave_popout",
             "context_maps::reveal_context",
             "editors::workspace_editors",
             "editors::open_workspace",

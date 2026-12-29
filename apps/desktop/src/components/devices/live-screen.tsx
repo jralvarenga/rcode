@@ -14,10 +14,12 @@ interface Props {
   name: string
   /** What to show when it can't be live. */
   onFail: () => void
+  /** Hears the screen's own size, once it's known and when it changes. */
+  onSize?: (size: { width: number; height: number }) => void
 }
 
 /** A device's screen as video, which takes touches, the wheel and keys. */
-export function LiveScreen({ platform, id, name, onFail }: Props) {
+export function LiveScreen({ platform, id, name, onFail, onSize }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const { status, send } = useDeviceStream(canvas, platform, id)
   const finger = useRef<number | undefined>(undefined)
@@ -25,6 +27,22 @@ export function LiveScreen({ platform, id, name, onFail }: Props) {
   useEffect(() => {
     if (status === "failed") onFail()
   }, [status, onFail])
+
+  // The stream sizes the canvas to each frame, which turns with the device.
+  const sizeListener = useRef(onSize)
+  sizeListener.current = onSize
+  useEffect(() => {
+    const element = canvas.current
+    if (!element) return
+    const tell = () => {
+      if (element.width > 0 && element.height > 0) {
+        sizeListener.current?.({ width: element.width, height: element.height })
+      }
+    }
+    const observer = new MutationObserver(tell)
+    observer.observe(element, { attributeFilter: ["width", "height"] })
+    return () => observer.disconnect()
+  }, [])
 
   // React listens to the wheel passively, so the page would scroll as well.
   useEffect(() => {

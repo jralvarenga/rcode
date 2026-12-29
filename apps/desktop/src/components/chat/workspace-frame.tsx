@@ -16,6 +16,7 @@ import { useMatch, useParams } from "@tanstack/react-router"
 import {
   ArrowLeft,
   ExternalLink,
+  Globe,
   List,
   RotateCw,
   Smartphone,
@@ -31,33 +32,40 @@ import {
   useState,
 } from "react"
 import { AppTopbar } from "@/components/app-topbar"
+import { BrowserPanel } from "@/components/browser/browser-view"
+import { PanelResizer } from "@/components/chat/panel-resizer"
 import { PlanDocument } from "@/components/chat/plan-document"
 import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
 import { DevicesView } from "@/components/devices/devices-view"
 import { GitDialogs } from "@/components/git/git-dialogs"
 import { LoadFailed } from "@/components/load-failed"
+import { MiniPlayer } from "@/components/preview/mini-player"
 import { SideChatsButton } from "@/components/side-chats/side-chats-button"
 import { TerminalButton } from "@/components/terminal/terminal-button"
 import { TerminalDrawer } from "@/components/terminal/terminal-drawer"
 import { TopbarAction } from "@/components/topbar-action"
+import { usePreviewPlace } from "@/hooks/browser/use-preview-place"
 import { useBranches } from "@/hooks/chat/use-branches"
-import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
 import { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
+import { openInNewTab } from "@/lib/browser/engine"
+import { openPlayer } from "@/lib/browser/player-store"
+import { currentTabOf, useBrowserStore } from "@/lib/browser/store"
 import { changeDraft } from "@/lib/chat/drafts"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { openLinkIssueDialog } from "@/lib/chat/link-issue-dialog"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
-import { DEVICES_TAB } from "@/lib/chat/tabs"
 import {
   useWorkspacePanel,
   type WorkspaceView,
 } from "@/lib/chat/workspace-panel"
 import { useOwnChatWindow } from "@/lib/chat-windows/context"
 import { useChatWindow } from "@/lib/chat-windows/windows"
+import { useHost } from "@/lib/host/host"
+import { isDesktopApp } from "@/lib/platform"
 import { useProjectStore } from "@/lib/projects/store"
 import { APP_SCOPE, projectScope } from "@/lib/terminal/store"
 import { findUsed } from "@/lib/worktrees/describe"
@@ -174,7 +182,11 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const hasDevice = useWorkspacePanel(({ withDevice }) =>
     withDevice.includes(id)
   )
-  const { keep, goTo } = useTabActions()
+  const { showInTab } = usePreviewPlace()
+  // The browser runs in this app, and shows in its main window only, like
+  // the player over the chat.
+  const isAnotherComputer = useHost(({ computer }) => Boolean(computer))
+  const hasBrowser = isDesktopApp && !isAnotherComputer && !own
 
   const body = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -199,7 +211,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         ? selection?.view
         : undefined
   const view =
-    !scope || requested === "closed"
+    !scope || requested === "closed" || (requested === "browser" && !hasBrowser)
       ? undefined
       : (requested ?? (dockDetails ? "details" : undefined))
   const changeView = (next: WorkspaceView | "closed" = "closed") => {
@@ -208,6 +220,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const workspaceView =
     view === "details" || view === "changes" ? view : undefined
   const dockPlans = width >= 640
+  const dockBrowser = width >= 760
+  const browserShare = useWorkspacePanel((state) => state.browserShare)
+  const browserWidth = Math.round(width * browserShare)
+  const [isResizing, setResizing] = useState(false)
   const planWidth = Math.min(480, Math.round(width * 0.45))
   const planPanel = () => (
     <PlanDocument
@@ -339,19 +355,72 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     </Button>
   )
 
+  const browserPanel = () =>
+    scope && (
+      <BrowserPanel
+        actions={(tab) => (
+          <>
+            {tab && (
+              <TopbarAction
+                label="Open in a tab"
+                onClick={() => {
+                  showInTab(scope, { kind: "browser", tabId: tab.id })
+                }}
+              >
+                <ExternalLink />
+              </TopbarAction>
+            )}
+            <TopbarAction label="Close browser" onClick={() => changeView()}>
+              <X />
+            </TopbarAction>
+          </>
+        )}
+        chatId={scope}
+        onFloat={(tabId) => {
+          openPlayer(scope, { kind: "browser", tabId })
+          changeView()
+        }}
+      />
+    )
+  const toggleBrowser = () => {
+    if (!scope) return
+    if (view === "browser") {
+      changeView()
+      return
+    }
+    const tabId =
+      currentTabOf(useBrowserStore.getState(), scope)?.id ?? openInNewTab(scope)
+    if (usePreferences.getState().browserIn === "tab") {
+      showInTab(scope, { kind: "browser", tabId })
+    } else changeView("browser")
+  }
+  const moveDevices = () => {
+    if (scope) showInTab(scope, { kind: "devices" })
+  }
+  const toggleDevices = () => {
+    if (view === "devices") changeView()
+    else if (usePreferences.getState().devicesIn === "tab") moveDevices()
+    else changeView("devices")
+  }
+
   const devicePanel = () => (
     <DevicesView
       compact
       chatId={scope}
+      // Dragging follows the main window's pointer, which a chat's own window
+      // doesn't share.
+      onMoveToTab={own ? undefined : moveDevices}
+      onFloat={
+        hasBrowser && scope
+          ? (device) => {
+              openPlayer(scope, { kind: "device", ...device })
+              changeView()
+            }
+          : undefined
+      }
       actions={
         <>
-          <TopbarAction
-            label="Open Devices in a tab"
-            onClick={() => {
-              keep(DEVICES_TAB)
-              void goTo(DEVICES_TAB)
-            }}
-          >
+          <TopbarAction label="Open Devices in a tab" onClick={moveDevices}>
             <ExternalLink />
           </TopbarAction>
           <TopbarAction
@@ -369,6 +438,19 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     <>
       <AppTopbar
         terminal={<TerminalButton {...terminal} />}
+        browser={
+          scope &&
+          hasBrowser && (
+            <TopbarAction
+              label={view === "browser" ? "Hide browser" : "Show browser"}
+              aria-expanded={view === "browser"}
+              className="aria-expanded:bg-accent aria-expanded:text-foreground"
+              onClick={toggleBrowser}
+            >
+              <Globe />
+            </TopbarAction>
+          )
+        }
         devices={
           scope && (
             <>
@@ -377,9 +459,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
                 label={view === "devices" ? "Hide devices" : "Show devices"}
                 aria-expanded={view === "devices"}
                 className="aria-expanded:bg-accent aria-expanded:text-foreground"
-                onClick={() =>
-                  changeView(view === "devices" ? "closed" : "devices")
-                }
+                onClick={toggleDevices}
               >
                 <Smartphone />
               </TopbarAction>
@@ -437,6 +517,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       <div className="relative flex min-h-0 min-w-0 flex-1" ref={body}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {children}
+          {scope && hasBrowser && <MiniPlayer chatId={scope} view={view} />}
         </div>
         <AnimatePresence initial={false}>
           {view === "details" && dockDetails && (
@@ -487,6 +568,35 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
               >
                 {devicePanel()}
               </motion.aside>
+            </motion.div>
+          )}
+          {view === "browser" && dockBrowser && (
+            <motion.div
+              animate="open"
+              className="relative shrink-0 overflow-hidden"
+              exit="closed"
+              initial="closed"
+              key="browser"
+              transition={isResizing ? { duration: 0 } : slide}
+              variants={{
+                open: { width: browserWidth },
+                closed: { width: 0 },
+              }}
+            >
+              <motion.aside
+                aria-label="Chat browser"
+                className="absolute inset-y-0 right-0 flex min-w-0 flex-col overflow-hidden border-l bg-background will-change-[transform,opacity]"
+                style={{ width: browserWidth }}
+                transition={slide}
+                variants={panel}
+              >
+                {browserPanel()}
+              </motion.aside>
+              <PanelResizer
+                onResizing={setResizing}
+                share={browserShare}
+                width={width}
+              />
             </motion.div>
           )}
           {view === "plan" && dockPlans && (
@@ -590,6 +700,20 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         >
           <SheetTitle className="sr-only">Devices</SheetTitle>
           {devicePanel()}
+        </SheetContent>
+      </Sheet>
+      <Sheet
+        open={view === "browser" && !dockBrowser}
+        onOpenChange={(open) => {
+          if (!open && view === "browser" && !dockBrowser) changeView()
+        }}
+      >
+        <SheetContent
+          className="w-[min(100%,44rem)] gap-0 sm:max-w-none"
+          showCloseButton={false}
+        >
+          <SheetTitle className="sr-only">Browser</SheetTitle>
+          {browserPanel()}
         </SheetContent>
       </Sheet>
       <Sheet

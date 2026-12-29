@@ -1,3 +1,5 @@
+import { closeBrowserTabs } from "@/lib/browser/engine"
+import { closePlayer } from "@/lib/browser/player-store"
 import { discardAttachment } from "@/lib/chat/attachments"
 import { changeChats } from "@/lib/chat/change-chats"
 import { dropCheckpoints } from "@/lib/chat/checkpoints"
@@ -206,6 +208,8 @@ export function deleteChat(id: string): void {
   noteDeletedTask(id)
   endSession(id)
   closeScope(id)
+  closeBrowserTabs(id)
+  closePlayer(id)
   const { chats, saved, drafts } = useChatStore.getState()
   const deleted = chats[id] ?? saved[id]
   if (deleted) dropCheckpoints(deleted)

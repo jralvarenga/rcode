@@ -3,6 +3,8 @@ mod agents;
 mod app;
 #[cfg(feature = "desktop")]
 mod background;
+#[cfg(feature = "desktop")]
+mod browser;
 mod carry;
 #[cfg(feature = "desktop")]
 mod chat_windows;

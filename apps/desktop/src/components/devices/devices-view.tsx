@@ -24,18 +24,22 @@ import {
   LoaderCircle,
   Lock,
   type LucideIcon,
+  PanelRight,
+  PictureInPicture2,
   Play,
   Power,
   RefreshCw,
   Smartphone,
 } from "lucide-react"
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 
 import { AgentUsing } from "@/components/devices/agent-using"
 import { DeviceFrame } from "@/components/devices/device-frame"
 import { DeviceScreen } from "@/components/devices/device-screen"
 import { LiveSetup } from "@/components/devices/live-setup"
 import { LoadFailed } from "@/components/load-failed"
+import { FromChat } from "@/components/preview/from-chat"
+import { TopbarDrag } from "@/components/preview/topbar-drag"
 import { TopbarAction } from "@/components/topbar-action"
 import { useDeviceHub } from "@/hooks/devices/use-device-hub"
 import { controlDevice, deviceKey, listDevices } from "@/lib/devices/commands"
@@ -119,11 +123,22 @@ export function DevicesView({
   compact = false,
   chatId,
   actions,
+  fromChatId,
+  onFloat,
+  onMoveToTab,
+  onMoveToPanel,
 }: {
   compact?: boolean
   /** The chat it shows beside, whose agent can open a device here. */
   chatId?: string
   actions?: ReactNode
+  /** The chat the Devices tab was opened from. */
+  fromChatId?: string
+  /** Floats the running device over its chat. */
+  onFloat?: (device: { platform: Platform; id: string; name: string }) => void
+  /** The header was dragged to the topbar. */
+  onMoveToTab?: () => void
+  onMoveToPanel?: () => void
 }) {
   const selection = useDeviceSelection(
     ({ byChat, selection }) => (chatId && byChat[chatId]) || selection
@@ -132,6 +147,7 @@ export function DevicesView({
   const setSelection = (selection: string) => select(selection, chatId)
   const hub = useDeviceHub()
   const isLive = hub.data?.isInstalled === true
+  const [isPicking, setPicking] = useState(false)
   const queryClient = useQueryClient()
   const desktop = isDesktopApp
   const ios = useDevices("ios")
@@ -247,7 +263,7 @@ export function DevicesView({
   )
 
   const picker = (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={setPicking} open={isPicking}>
       <DropdownMenuTrigger
         render={
           <Button
@@ -329,6 +345,34 @@ export function DevicesView({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+
+  const heading = (
+    <div className="flex min-w-0 items-center gap-2">
+      {compact ? (
+        picker
+      ) : (
+        <span className="truncate text-xs font-medium">
+          {selected?.name ?? "Device preview"}
+        </span>
+      )}
+      {selected && (
+        <span
+          className="flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground"
+          role="status"
+        >
+          <Circle
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 fill-current",
+              running && "text-success",
+              starting && "text-working"
+            )}
+          />
+          {starting ? "Starting" : statusText[selected.status]}
+        </span>
+      )}
+    </div>
   )
 
   return (
@@ -452,37 +496,43 @@ export function DevicesView({
               compact ? "px-2" : "px-4"
             )}
           >
-            <div className="flex min-w-0 items-center gap-2">
-              {compact ? (
-                picker
-              ) : (
-                <span className="truncate text-xs font-medium">
-                  {selected?.name ?? "Device preview"}
-                </span>
-              )}
-              {selected && (
-                <span
-                  className="flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground"
-                  role="status"
-                >
-                  <Circle
+            {compact && onMoveToTab ? (
+              <TopbarDrag
+                icon={
+                  <Smartphone
                     aria-hidden="true"
-                    className={cn(
-                      "size-1.5 fill-current",
-                      running && "text-success",
-                      starting && "text-working"
-                    )}
+                    className="size-3.5 shrink-0 text-nav-projects"
                   />
-                  {starting ? "Starting" : statusText[selected.status]}
-                </span>
-              )}
-            </div>
+                }
+                label={selected?.name ?? "Devices"}
+                onDrop={onMoveToTab}
+                // Pressing its name opened the menu.
+                onStart={() => setPicking(false)}
+              >
+                {heading}
+              </TopbarDrag>
+            ) : (
+              heading
+            )}
             {compact ? (
               <div className="flex shrink-0 items-center gap-0.5">
                 {actions}
               </div>
             ) : (
-              openSimulator
+              <div className="flex min-w-0 items-center gap-2">
+                {fromChatId && <FromChat chatId={fromChatId} />}
+                {onMoveToPanel && (
+                  <Button
+                    className="shrink-0 text-muted-foreground"
+                    onClick={onMoveToPanel}
+                    size="xs"
+                    variant="ghost"
+                  >
+                    <PanelRight /> Show beside the chat
+                  </Button>
+                )}
+                {openSimulator}
+              </div>
             )}
           </div>
           <div className="relative flex min-h-0 flex-1 scroll-fade flex-col items-center gap-4 overflow-auto bg-muted/30 [background-image:radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:18px_18px] p-4">
@@ -579,6 +629,19 @@ export function DevicesView({
               >
                 <Camera />
               </TopbarAction>
+              {onFloat && (
+                <TopbarAction
+                  label="Float over the chat"
+                  disabled={!running}
+                  onClick={() => {
+                    if (!selected) return
+                    const { id, name } = selected
+                    onFloat({ platform, id, name })
+                  }}
+                >
+                  <PictureInPicture2 />
+                </TopbarAction>
+              )}
               <TopbarAction
                 label="Shut down device"
                 disabled={!running || action.isPending}

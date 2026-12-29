@@ -2,6 +2,8 @@
 const OWN_KEYS = [
   "rcode.tabs",
   "rcode.terminals",
+  "rcode.browser",
+  "rcode.devices.from",
   "rcode-preferences",
   "rcode-told-conflicts",
   "rcode-ai-reviews",
