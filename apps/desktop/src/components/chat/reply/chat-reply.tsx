@@ -39,6 +39,8 @@ interface Props {
   /** Both are left out where the chat can't change. */
   onRetry: (() => void) | undefined
   onUndo: ((turnId: string) => Promise<void>) | undefined
+  /** Asks to go back to before the message. */
+  onRewind: ((turnId: string) => void) | undefined
 }
 
 /** Everything an agent did and said to answer one message, in order. */
@@ -54,6 +56,7 @@ export const ChatReply = memo(function ChatReply({
   isLimited,
   onRetry,
   onUndo,
+  onRewind,
 }: Props) {
   const isRunning = turn.status === "running"
   const blocks = useMemo(() => {
@@ -162,6 +165,7 @@ export const ChatReply = memo(function ChatReply({
       <ReplyChanges
         folder={folder}
         isBusy={isBusy}
+        onRewind={onRewind}
         onUndo={onUndo}
         turn={turn}
       />
