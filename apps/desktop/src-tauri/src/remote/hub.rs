@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    sync::Arc,
     path::PathBuf,
     sync::{
         Mutex, MutexGuard, PoisonError,
@@ -71,6 +72,9 @@ pub enum Asker {
     Computer,
     /// A request to a workflow's webhook.
     Hook,
+    /// An agent outside rcode, over MCP. Rust says who it is and what the
+    /// person let it do.
+    Outside,
 }
 
 /// What a connection may do besides reading.
@@ -114,6 +118,8 @@ pub struct Hub {
     is_ready: AtomicBool,
     /// The webhooks of workflows, as the page says them.
     pub(super) hooks: Mutex<Hooks>,
+    /// Outside agents, which T3 Connect's tunnel lets in too.
+    pub(super) outside: std::sync::OnceLock<Arc<super::outside::Store>>,
     /// Tells the page, and says whether it got there.
     notify: Box<dyn Fn(Notice) -> bool + Send + Sync>,
 }
@@ -147,6 +153,7 @@ impl Hub {
             next: AtomicU64::new(1),
             is_ready: AtomicBool::new(false),
             hooks: Mutex::default(),
+            outside: std::sync::OnceLock::new(),
             notify: Box::new(notify),
         }
     }

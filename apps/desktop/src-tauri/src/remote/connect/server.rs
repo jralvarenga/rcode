@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub fn router(connect: Arc<Connect>) -> Router {
+    let outside = crate::remote::outside::tunnel_router(&connect);
     Router::new()
         .route("/.well-known/t3/environment", get(environment))
         .route("/oauth/token", post(token))
@@ -39,6 +40,7 @@ pub fn router(connect: Arc<Connect>) -> Router {
         .layer(middleware::from_fn(guard))
         .with_state(connect.clone())
         .merge(hooks::router(connect.hub.clone()).layer(middleware::from_fn(guard)))
+        .merge(outside)
 }
 
 async fn environment(State(connect): State<Arc<Connect>>) -> Json<Value> {

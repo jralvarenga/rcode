@@ -1,6 +1,7 @@
 import { useSidebar } from "@repo/ui/components/sidebar"
 import { useNavigate } from "@tanstack/react-router"
 import {
+  Cable,
   ChartNoAxesColumn,
   FolderPlus,
   MessageCirclePlus,
@@ -81,6 +82,13 @@ export function usePaletteActions(
       keywords: "theme mode appearance",
       shortcut: "appearance.toggleMode",
       run: () => saveTheme(resolveMode() === "dark" ? "light" : "dark"),
+    },
+    {
+      id: "outside",
+      title: "Use rcode in another app",
+      icon: Cable,
+      keywords: "mcp claude code codex chatgpt connect outside oauth",
+      run: () => settings.open("outside"),
     },
     {
       id: "sidebar",

@@ -248,6 +248,12 @@ impl Connect {
         })
     }
 
+    /// The tunnel's name on the internet, while there is one.
+    pub async fn public_host(&self) -> Option<String> {
+        let host = lock(&self.tunnel).as_ref().map(Tunnel::public_host);
+        host?.await
+    }
+
     pub fn sessions<T>(&self, work: impl FnOnce(&mut Sessions) -> T) -> T {
         work(&mut lock(&self.sessions))
     }

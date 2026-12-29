@@ -1,6 +1,7 @@
 import {
   Archive,
   Brain,
+  Cable,
   CalendarClock,
   CircleUser,
   CloudSync,
@@ -29,6 +30,7 @@ export const settingsSectionIds = [
   "archived",
   "storage",
   "remote",
+  "outside",
   "providers",
   "models",
   "mcp",
@@ -135,6 +137,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: Smartphone,
         keywords:
           "remote mobile phone ios iphone ipad android t3 t3code tailscale server headless service background browser web vps login computer computers machine desktop hand off network lan wifi pair pairing qr code device devices connect cloudflare tunnel account anywhere internet",
+      },
+      {
+        id: "outside",
+        title: "Other apps",
+        description:
+          "Let agents outside rcode, like Claude Code in a terminal, Codex or ChatGPT, read your chats and start new ones over MCP. You approve each app, and choose what it may do.",
+        icon: Cable,
+        keywords:
+          "mcp outside agents other apps external claude code codex chatgpt connector oauth sign in approve revoke terminal cli api integration use rcode in another app",
       },
     ],
   },

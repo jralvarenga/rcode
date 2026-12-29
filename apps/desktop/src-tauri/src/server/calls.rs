@@ -309,6 +309,12 @@ commands! {
     async result remote::remote_send(app, state, connection, frames);
     async result remote::remote_close(app, state, connection);
     async result remote::set_workflow_hooks(app, state, hooks);
+    async result remote::outside::outside_status(app, state);
+    async result remote::outside::set_outside_enabled(app, state, is_enabled);
+    async result remote::outside::approve_outside_sign_in(app, state, request_id, level);
+    async result remote::outside::deny_outside_sign_in(app, state, request_id);
+    async result remote::outside::create_outside_code(app, state, level);
+    async result remote::outside::revoke_outside_agent(app, state, agent_id);
     async result watches::watch_snapshot(target, folder);
     sync plain watches::watch_command_risk(command, folders);
     async result carry::repository_key(folder);

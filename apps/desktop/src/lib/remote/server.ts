@@ -5,6 +5,7 @@ import { useChatStore } from "@/lib/chat/store"
 import { answerComputer } from "@/lib/computers/answers"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import { errorMessage, showError } from "@/lib/errors"
+import { answerOutside } from "@/lib/outside/tools"
 import { useProjectStore } from "@/lib/projects/store"
 import { refreshProviders } from "@/lib/remote/config"
 import { createHandlers } from "@/lib/remote/methods"
@@ -134,9 +135,9 @@ function handle(event: RemoteEvent): void {
 }
 
 /**
- * Does what another computer asks (FR-RM-3), or what a webhook's request asks
- * of a workflow (FR-OR-8), and says how that went. Neither reaches the other's
- * methods.
+ * Does what another computer asks (FR-RM-3), what a webhook's request asks of
+ * a workflow (FR-OR-8), or what an outside agent calls (FR-OR-9), and says how
+ * that went. None reaches the others' methods.
  */
 async function reply({
   id,
@@ -149,7 +150,9 @@ async function reply({
       ? method === "deliver"
         ? deliverHook(payload)
         : Promise.reject(new Error("Webhooks only deliver."))
-      : answerComputer(method, payload)
+      : from === "outside"
+        ? answerOutside(method, payload)
+        : answerComputer(method, payload)
   const said = await work.then(
     (answer) => ({ answer, error: null }),
     (error: unknown) => ({ answer: null, error: errorMessage(error) })

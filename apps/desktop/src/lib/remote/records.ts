@@ -224,10 +224,14 @@ function userMessage(
   return {
     createdBy: isOwn
       ? "user"
-      : prompt.sentBy?.kind === "chat"
+      : prompt.sentBy?.kind === "chat" || prompt.sentBy?.kind === "outside"
         ? "agent"
         : "system",
-    creationSource: isOwn ? "web" : "server",
+    creationSource: isOwn
+      ? "web"
+      : prompt.sentBy?.kind === "outside"
+        ? "mcp"
+        : "server",
     id: prompt.id,
     threadId: chatId,
     runId: toRunId(turnId),

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    __refresh__
+    <title>__title__ · rcode</title>
+    <style>
+      :root {
+        --background: #fafaf9;
+        --card: #ffffff;
+        --foreground: #1c1917;
+        --muted: #78716c;
+        --border: #e7e5e4;
+        --primary: #1c1917;
+        --primary-foreground: #fafaf9;
+        --warning: #b45309;
+        --destructive: #b91c1c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --background: #0c0a09;
+          --card: #1c1917;
+          --foreground: #fafaf9;
+          --muted: #a8a29e;
+          --border: #292524;
+          --primary: #fafaf9;
+          --primary-foreground: #1c1917;
+          --warning: #f59e0b;
+          --destructive: #f87171;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 16px;
+        background: var(--background);
+        color: var(--foreground);
+        font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      main {
+        width: 100%;
+        max-width: 26rem;
+        padding: 24px;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--card);
+      }
+      .brand {
+        margin: 0 0 16px;
+        color: var(--muted);
+        font: 12px/1 ui-monospace, monospace;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      dl {
+        margin: 16px 0;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 6px 12px;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      label {
+        display: block;
+        margin: 16px 0 6px;
+        font-weight: 500;
+      }
+      input {
+        width: 100%;
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        font: 14px ui-monospace, monospace;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      button {
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button.primary {
+        border-color: var(--primary);
+        background: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .check {
+        font-family: ui-monospace, monospace;
+        letter-spacing: 0.08em;
+      }
+      .error {
+        color: var(--destructive);
+      }
+      .waiting {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: color-mix(in oklab, var(--warning) 10%, transparent);
+        color: var(--warning);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="brand">rcode</p>
+      __body__
+    </main>
+  </body>
+</html>

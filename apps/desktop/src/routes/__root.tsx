@@ -22,6 +22,7 @@ import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
 import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
 import { useHostNotice } from "@/hooks/host/use-host-notice"
+import { useSignInToasts } from "@/hooks/outside/use-sign-in-toasts"
 import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
@@ -59,6 +60,7 @@ function WindowLayout() {
   useAccountTaskEvents()
   useChatTabs()
   useChatErrorToasts()
+  useSignInToasts()
   usePreloadInbox()
   useBlockFileDrops()
   useBlockPageMenu()
