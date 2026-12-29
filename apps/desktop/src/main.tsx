@@ -11,6 +11,7 @@ import { MainToaster } from "@/components/chat-windows/chat-windows-host"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { startAppUpdates } from "@/lib/app-updates"
 import { applyAppearance } from "@/lib/appearance/apply"
+import { startPopout } from "@/lib/browser/popout"
 import { showChatWindow } from "@/lib/chat-windows/store"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
@@ -37,6 +38,12 @@ void startChats((id) => {
       })
     : showChatWindow(id) ||
       router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
+})
+startPopout((chatId) => {
+  void (
+    showChatWindow(chatId) ||
+    router.navigate({ to: "/chats/$chatId", params: { chatId } })
+  )
 })
 startSettingsSync()
 startSkills()

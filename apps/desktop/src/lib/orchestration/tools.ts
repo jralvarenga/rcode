@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { browserTools } from "@/lib/browser/tools"
 import {
   clip,
   delegatesOf,
@@ -585,6 +586,7 @@ export const agentTools: readonly AgentTool[] = [
   ...workflowTools,
   ...deviceTools,
   ...ciTools,
+  ...browserTools,
 ]
 
 /** The tools a task's agent gets, as `TASK_TOOLS` in tools.rs. */

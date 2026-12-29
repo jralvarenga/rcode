@@ -139,7 +139,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 ### FR-PR-3 Workspace views
 
-- File tree + editor, diff view (per turn and per task), integrated terminal, and a chat panel.
+- File tree + editor, diff view (per turn and per task), integrated terminal, built-in browser, and a chat panel.
 - Accept or reject agent changes per file or per hunk.
 - Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
@@ -191,6 +191,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - A chat can be rewound to before an earlier message from the files a reply changed: the message returns to the composer, and what came after leaves the chat. In a chat with a worktree of its own, the files can go back too, to how they were before that message.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed, and whether it has merge conflicts.
 - When a pull request the person opened gets merge conflicts, its linked chat is sent a message asking the agent to resolve them, once per commit. Settings can turn it off.
+- In the desktop app, a built-in browser opens beside a chat or in a tab of its own. I can point at an element or an area to comment on it, and the comment goes into the message with a picture. A page or a device can float over the chat or over other apps, and each tab says which chat it's from. I can drag the browser or the devices from beside the chat to the topbar to show them in a tab, and the last place I chose for each is where every chat opens it.
 - A chat that is done can be settled: it leaves the open chats for a Settled section at the bottom of the sidebar, always in view, and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.
 - A prompt can be stashed from any chat or New chat with ⌘S (changeable in Settings), with its files, line comments, references and mode, which empties the composer. ⌘S in an empty composer brings back the only stashed prompt, or lists them. The list previews, searches, restores and deletes up to 100, kept after a restart. A restored prompt goes after what is already written, and its files stay readable after the chat they came from is deleted. Pasted keys are never stashed.
 - Any chat can be snoozed from its menu: in an hour, this evening, tomorrow or next Monday morning, or a date and time the person picks. It leaves the open chats for a Snoozed section above Settled, along with chats snoozed until their plan limit resets, the first to come back first, and comes back to the open chats unread when its time comes, even one that passed while rcode was closed. It comes back sooner when the person writes in it, or when its agent needs an answer, finishes or fails. Snoozing never stops an agent, and a snoozed chat neither settles on its own nor loses its worktree.
@@ -245,6 +246,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - An agent can't give more access than it has, a task can't hand out other tasks, and a provider or model that isn't available is an error.
 - The server only listens on this computer, and each session has its own token, which is never saved.
 - Agents can open an iOS simulator or Android emulator, read its screen, take screenshots, tap, swipe, type, press buttons and open apps and links, while I watch it live beside the chat. They never reach a real phone, only one working agent has a device at a time, I can take it back at any moment, and a setting turns it off.
+- With the same tools an agent also opens pages in the built-in browser, reads them, clicks, types and records a video. It only reaches the pages of its own chat, and never at a guest's request.
 
 ### FR-OR-7 Scheduled tasks
 

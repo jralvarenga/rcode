@@ -1,6 +1,7 @@
 import { create } from "zustand"
 
-export type WorkspaceView = "details" | "changes" | "devices" | "plan" | "file"
+export type WorkspaceView =
+  "details" | "changes" | "devices" | "browser" | "plan" | "file"
 
 type OpenedFile = { path: string; line?: number }
 
@@ -13,6 +14,8 @@ type WorkspacePanel = {
     /** Which file, for the `file` view. Without one it lists them. */
     file?: OpenedFile
   }
+  /** How much of the chat's width the browser takes. */
+  browserShare: number
   select: (
     scope: string,
     view: WorkspaceView | "closed",
@@ -30,6 +33,7 @@ type WorkspacePanel = {
 }
 
 export const useWorkspacePanel = create<WorkspacePanel>((set) => ({
+  browserShare: 0.5,
   withDevice: [],
   select: (scope, view, planId) =>
     set(({ withDevice }) => ({

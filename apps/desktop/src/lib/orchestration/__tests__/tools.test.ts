@@ -586,6 +586,9 @@ test("every tool is described, and only the ones that read say so", () => {
     "device_snapshot",
     "device_screenshot",
     "ci_logs",
+    "preview_status",
+    "preview_snapshot",
+    "preview_wait_for",
   ])
   for (const { inputSchema } of describeTools()) {
     expect(inputSchema).toMatchObject({ type: "object" })

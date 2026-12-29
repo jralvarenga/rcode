@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import {
+  browserTab,
   followPage,
   insertTab,
   isIssueTab,
@@ -143,4 +144,12 @@ test("a pull request's tab is its link on any host, never a chat's id", () => {
   ]) {
     expect(isPullRequestTab(id)).toBe(false)
   }
+})
+
+test("a page of the built-in browser has a tab of its own", () => {
+  expect(readPageTab(browserTab("t1"))).toEqual({
+    kind: "browser",
+    tabId: "t1",
+  })
+  expect(readPageTab("/browser/")).toBeUndefined()
 })

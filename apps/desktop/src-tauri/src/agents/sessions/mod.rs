@@ -719,7 +719,11 @@ pub async fn page_file(
     path: String,
     is_image: bool,
 ) -> Result<Response, String> {
-    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    let mut folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    if is_image {
+        // Where pictures of the built-in browser are saved.
+        folders.push(chat_path(&app, "attachments", &chat_id)?);
+    }
     crate::app::async_runtime::spawn_blocking(move || {
         read_page_file(&folders, &path, if is_image { &IMAGE } else { &PAGE })
     })
@@ -913,6 +917,42 @@ pub fn delete_chat_files(app: &AppHandle, chat: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Saves a file rcode made for a chat with its attachments, which its agent
+/// can read, and returns where it is.
+#[cfg(feature = "desktop")]
+pub fn save_chat_file(
+    app: &AppHandle,
+    chat: &str,
+    name: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    let folder = chat_dir(app, "attachments", chat)?;
+    save_new(&folder, name, bytes)
+        .map(|name| folder.join(name))
+        .map_err(|error| format!("The file couldn't be saved. {error}"))
+}
+
+/// Where the chat's copy of a file is, by the name it was saved with.
+#[cfg(feature = "desktop")]
+pub fn attachment_path(app: &AppHandle, chat: &str, name: &str) -> Result<PathBuf, String> {
+    saved_file(&chat_path(app, "attachments", chat)?, name)
+}
+
+/// Finds files in the folders a chat works in or among its own files, and
+/// refuses any other.
+#[cfg(feature = "desktop")]
+pub fn chat_files(
+    app: &AppHandle,
+    chat: &str,
+    folder: Option<String>,
+    others: &[String],
+    paths: &[String],
+) -> Result<Vec<PathBuf>, String> {
+    let mut folders = work_folders(app, folder, others, chat)?;
+    folders.push(chat_path(app, "attachments", chat)?);
+    paths.iter().map(|path| inside(&folders, path)).collect()
 }
 
 fn chat_dir(app: &AppHandle, kind: &str, chat: &str) -> Result<PathBuf, String> {

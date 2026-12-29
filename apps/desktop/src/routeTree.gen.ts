@@ -14,6 +14,7 @@ import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
+import { Route as BrowserTabIdRouteImport } from './routes/browser.$tabId'
 import { Route as IssuesIndexRouteImport } from './routes/issues.index'
 import { Route as IssuesSplatRouteImport } from './routes/issues.$'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
@@ -53,6 +54,11 @@ const ChatNewRoute = ChatNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => ChatRoute,
+} as any)
+const BrowserTabIdRoute = BrowserTabIdRouteImport.update({
+  id: '/browser/$tabId',
+  path: '/browser/$tabId',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const IssuesIndexRoute = IssuesIndexRouteImport.update({
   id: '/issues/',
@@ -136,6 +142,7 @@ export interface FileRoutesByFullPath {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
+  '/browser/$tabId': typeof BrowserTabIdRoute
   '/issues/$': typeof IssuesSplatRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/pull-requests/$': typeof PullRequestsSplatRoute
@@ -157,6 +164,7 @@ export interface FileRoutesByTo {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
+  '/browser/$tabId': typeof BrowserTabIdRoute
   '/issues/$': typeof IssuesSplatRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/pull-requests/$': typeof PullRequestsSplatRoute
@@ -180,6 +188,7 @@ export interface FileRoutesById {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/_chat/new': typeof ChatNewRoute
+  '/browser/$tabId': typeof BrowserTabIdRoute
   '/issues/$': typeof IssuesSplatRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/pull-requests/$': typeof PullRequestsSplatRoute
@@ -203,6 +212,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/new'
+    | '/browser/$tabId'
     | '/issues/$'
     | '/projects/$projectId'
     | '/pull-requests/$'
@@ -224,6 +234,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/new'
+    | '/browser/$tabId'
     | '/issues/$'
     | '/projects/$projectId'
     | '/pull-requests/$'
@@ -246,6 +257,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/_chat/new'
+    | '/browser/$tabId'
     | '/issues/$'
     | '/projects/$projectId'
     | '/pull-requests/$'
@@ -268,6 +280,7 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
   DevicesRoute: typeof DevicesRoute
   DocsRoute: typeof DocsRoute
+  BrowserTabIdRoute: typeof BrowserTabIdRoute
   IssuesSplatRoute: typeof IssuesSplatRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   PullRequestsSplatRoute: typeof PullRequestsSplatRoute
@@ -320,6 +333,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/new'
       preLoaderRoute: typeof ChatNewRouteImport
       parentRoute: typeof ChatRoute
+    }
+    '/browser/$tabId': {
+      id: '/browser/$tabId'
+      path: '/browser/$tabId'
+      fullPath: '/browser/$tabId'
+      preLoaderRoute: typeof BrowserTabIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/issues/': {
       id: '/issues/'
@@ -446,6 +466,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
   DevicesRoute: DevicesRoute,
   DocsRoute: DocsRoute,
+  BrowserTabIdRoute: BrowserTabIdRoute,
   IssuesSplatRoute: IssuesSplatRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   PullRequestsSplatRoute: PullRequestsSplatRoute,

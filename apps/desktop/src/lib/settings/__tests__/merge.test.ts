@@ -24,6 +24,7 @@ function settings(changes: Partial<SyncedSettings> = {}): SyncedSettings {
     colorTheme: "rcode",
     themes: {},
     showCat: true,
+    showBrowser: true,
     followUps: "steer",
     suggestions: true,
     editor: null,
