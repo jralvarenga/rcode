@@ -590,6 +590,93 @@ pub async fn video_file(
     Ok(found)
 }
 
+/// A file of the chat's folders, as text.
+#[derive(Debug, Serialize)]
+pub struct TextFile {
+    /// Relative to the folder its agent works in, when it's inside.
+    path: String,
+    text: String,
+}
+
+/// Reads a text file of the chat's folders, to show it beside the chat.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn text_file(
+    app: AppHandle,
+    chat_id: String,
+    folder: Option<String>,
+    other_folders: Vec<String>,
+    path: String,
+) -> Result<TextFile, String> {
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    crate::app::async_runtime::spawn_blocking(move || read_text_file(&folders, &path))
+        .await
+        .map_err(|_| "The file couldn't be read. Try again.".to_owned())?
+}
+
+fn read_text_file(folders: &[PathBuf], path: &str) -> Result<TextFile, String> {
+    use io::Read as _;
+
+    let name = Path::new(path)
+        .file_name()
+        .map_or(path.into(), std::ffi::OsStr::to_string_lossy);
+    // A pipe or a device would never end.
+    let found = find(folders, path)
+        .or_else(|| find_from_repository(folders, path))
+        .ok_or_else(|| format!("{name} isn't in the chat's folders."))?;
+    let failed = |error: io::Error| format!("{name} couldn't be read. {error}");
+    let mut bytes = Vec::new();
+    io::Read::take(fs::File::open(&found).map_err(failed)?, MAX_TEXT_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    if bytes.len() as u64 > MAX_TEXT_FILE {
+        return Err(format!("{name} is larger than 2 MB."));
+    }
+    let text = String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.contains('\0'))
+        .ok_or_else(|| format!("{name} isn't a text file."))?;
+    let path = folders[0]
+        .canonicalize()
+        .ok()
+        .and_then(|folder| Some(found.strip_prefix(folder).ok()?.to_path_buf()))
+        .unwrap_or(found);
+    Ok(TextFile {
+        path: path.to_string_lossy().into_owned(),
+        text,
+    })
+}
+
+/// Largest file shown beside a chat.
+const MAX_TEXT_FILE: u64 = 2 * 1024 * 1024;
+
+/// A path from a folder above, as a diff of the repository names files when
+/// the project is one folder of it. Only one inside the chat's folders counts.
+fn find_from_repository(folders: &[PathBuf], path: &str) -> Option<PathBuf> {
+    let relative = Path::new(path);
+    let is_plain = relative.is_relative()
+        && relative
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+    if !is_plain {
+        return None;
+    }
+    folders
+        .iter()
+        .filter_map(|folder| folder.canonicalize().ok())
+        .flat_map(|folder| {
+            folder
+                .ancestors()
+                .skip(1)
+                .map(|above| above.join(relative))
+                .collect::<Vec<_>>()
+        })
+        .find_map(|full| {
+            inside(folders, &full.to_string_lossy())
+                .ok()
+                .filter(|found| found.is_file())
+        })
+}
+
 /// Reads an HTML page or image from the chat's workspace for an inline reply.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn page_file(

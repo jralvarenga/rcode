@@ -19,6 +19,7 @@ import { type ReactNode, useState } from "react"
 import { ChangeBar } from "@/components/chat/reply/change-bar"
 import { DiffLines } from "@/components/chat/reply/diff-lines"
 import { LineCount } from "@/components/chat/reply/line-count"
+import type { DiffComments } from "@/hooks/line-comments/use-diff-comments"
 import { folderName } from "@/lib/chat/workspaces"
 import type { FileDiff } from "@/models/agents/session"
 
@@ -40,10 +41,12 @@ interface Props {
   most?: number
   /** Sits at the end of the row, outside of what opens it. */
   action?: ReactNode
+  /** Where comments on its lines go. */
+  comments?: DiffComments
 }
 
 /** One file a reply changed. It opens to show the lines. */
-export function ChangedFile({ diff, isUndone, most, action }: Props) {
+export function ChangedFile({ diff, isUndone, most, action, comments }: Props) {
   const [showsAll, setShowsAll] = useState(false)
   const { icon: Icon, label } = changes[diff.change]
   // Above a list, the summary says it for all of them.
@@ -102,6 +105,7 @@ export function ChangedFile({ diff, isUndone, most, action }: Props) {
         >
           <DiffLines
             className="max-h-none"
+            comments={comments}
             diff={diff}
             limit={isCut ? PREVIEW_LINES : undefined}
           />

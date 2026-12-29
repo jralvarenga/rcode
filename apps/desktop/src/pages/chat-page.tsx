@@ -40,6 +40,7 @@ import {
   changeDraft,
   isWritten,
   removeDraftFile,
+  removeLineComment,
   takeDraft,
 } from "@/lib/chat/drafts"
 import { readTokens } from "@/lib/chat/mentions"
@@ -197,7 +198,9 @@ export function ChatPage({ chatId }: Props) {
     if (
       !input ||
       !isWritten(draft) ||
-      (!written.text && !draft.attachments.length)
+      (!written.text &&
+        !draft.attachments.length &&
+        !draft.lineComments?.length)
     )
       return
     if (written.mode === "goal" && !written.text) return
@@ -226,6 +229,7 @@ export function ChatPage({ chatId }: Props) {
       {
         id: crypto.randomUUID(),
         ...written,
+        lineComments: draft.lineComments,
         attachments: takeDraft(chatId),
         model,
         effort,
@@ -434,6 +438,7 @@ export function ChatPage({ chatId }: Props) {
                 agents={agents}
                 enterFrom={entry?.metrics}
                 attachments={draft?.attachments ?? []}
+                lineComments={draft?.lineComments}
                 docked={docked}
                 effort={effort}
                 inputRef={inputRef}
@@ -459,6 +464,7 @@ export function ChatPage({ chatId }: Props) {
                   })
                 }
                 onRemove={(id) => removeDraftFile(chatId, id)}
+                onRemoveLineComment={(id) => removeLineComment(chatId, id)}
                 onSend={send}
                 onStop={() => stopWork(chatId)}
                 onSuggestionDismiss={() => clearSuggestion(chatId)}

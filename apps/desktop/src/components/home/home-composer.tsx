@@ -14,7 +14,12 @@ import {
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { handOver } from "@/lib/chat/composer-entry"
-import { addDraftFiles, changeDraft, removeDraftFile } from "@/lib/chat/drafts"
+import {
+  addDraftFiles,
+  changeDraft,
+  removeDraftFile,
+  removeLineComment,
+} from "@/lib/chat/drafts"
 import { composerTrigger } from "@/lib/chat/mentions"
 import { prefersReducedMotion } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
@@ -96,6 +101,7 @@ export function HomeComposer({ onLeave }: Props) {
         <PromptComposer
           agents={agents}
           attachments={draft?.attachments ?? []}
+          lineComments={draft?.lineComments}
           docked
           effort={effort}
           inputRef={inputRef}
@@ -118,6 +124,7 @@ export function HomeComposer({ onLeave }: Props) {
             })
           }
           onRemove={(id) => removeDraftFile(chatId, id)}
+          onRemoveLineComment={(id) => removeLineComment(chatId, id)}
           onSend={() => {
             wantsSend.current = true
             leave()

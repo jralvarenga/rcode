@@ -277,6 +277,28 @@ export async function videoFile(
   return convertFileSrc(z.string().parse(found))
 }
 
+const textFileSchema = z.object({
+  /** Relative to the chat's folder, when it's inside. */
+  path: z.string(),
+  text: z.string(),
+})
+
+/** Reads a text file of the chat's folders. */
+export async function readTextFile(
+  chatId: string,
+  folder: string | undefined,
+  otherFolders: string[],
+  path: string
+): Promise<z.infer<typeof textFileSchema>> {
+  const file = await invoke("text_file", {
+    chatId,
+    folder,
+    otherFolders,
+    path,
+  }).catch(rethrow)
+  return textFileSchema.parse(file)
+}
+
 /** Shows a file of the chat's folders in the system's file manager. */
 export async function showFile(
   chatId: string,

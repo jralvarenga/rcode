@@ -1,5 +1,6 @@
 import { keptMentions, splitReferences, toReference } from "@/lib/chat/mentions"
 import { agentNames } from "@/lib/chat/options"
+import { withLineComments } from "@/lib/line-comments/format"
 import type { TurnExtras } from "@/models/agents/session"
 import type { AgentId, Mention, Prompt } from "@/models/chat"
 
@@ -18,19 +19,26 @@ interface Outgoing extends TurnExtras {
  * its CLI does, and the notes say what each is, for the CLIs that only read
  * the text.
  */
-export function toOutgoing({ text, mode, mentions, model }: Prompt): Outgoing {
+export function toOutgoing({
+  text,
+  mode,
+  mentions,
+  lineComments,
+  model,
+}: Prompt): Outgoing {
   const { agent } = model
   const picked = keptMentions(text, mentions)
   const command = picked.find(
     (item) => item.kind === "command" && item.agent === agent
   )
-  const body = splitReferences(text, picked)
+  const written = splitReferences(text, picked)
     .map((piece) =>
       piece.mention?.kind === "skill" && agent !== "openai"
         ? `/${piece.mention.name}`
         : piece.text
     )
     .join("")
+  const body = withLineComments(written, lineComments)
   const notes = picked
     .filter((item) => item !== command)
     .map((mention) => describe(mention, agent))

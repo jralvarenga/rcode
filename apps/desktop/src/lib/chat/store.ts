@@ -1502,7 +1502,16 @@ export function receiveChat(
 export function toTitle({
   text,
   attachments,
-}: Pick<Prompt, "text" | "attachments">): string {
-  const line = text.split("\n").find((part) => part.trim())
-  return line?.trim().slice(0, 80) || attachments[0]?.name || "New chat"
+  lineComments,
+}: Pick<Prompt, "text" | "attachments" | "lineComments">): string {
+  const said = [text, ...(lineComments ?? []).map((comment) => comment.text)]
+  const line = said
+    .flatMap((part) => part.split("\n"))
+    .find((part) => part.trim())
+  return (
+    line?.trim().slice(0, 80) ||
+    attachments[0]?.name ||
+    lineComments?.[0]?.path ||
+    "New chat"
+  )
 }

@@ -115,11 +115,13 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - By default each chat starts in the main checkout, on its current branch. The branch only changes when the person wants, and a chat can go over several branches and pull requests. A chat can also start in a new worktree, which gets a new branch, or in a worktree that exists, on the branch that is there, and Settings picks the default. A new branch starts from the default branch unless the person picks another. When a chat settles, its worktree is deleted unless something else uses it or it has uncommitted files. Its branch stays, and a new message brings the worktree back. A project's scripts can set up each new worktree.
 - The project page and the workspace panel show the repository's worktrees with their branches, pull requests, uncommitted work and chats, and switch between them. Where new ones are saved is a setting (`~/.rcode/worktrees` by default).
 - Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees. A chat's workspace card commits the chosen files, pushes the branch to its own name and opens a pull request (merge request on GitLab) on GitHub, GitLab, Bitbucket Cloud or Origin. It never force-pushes, asks before pushing the default branch, and offers a new branch before committing there.
+- A pull request's diff takes comments on lines, drafted on this computer and sent with the review, or handed to an agent. Its threads can be answered and resolved.
 
 ### FR-PR-3 Workspace views
 
 - File tree + editor, diff view (per turn and per task), integrated terminal, and a chat panel.
 - Accept or reject agent changes per file or per hunk.
+- Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
 ## 6. Chat
 

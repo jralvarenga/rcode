@@ -167,6 +167,7 @@ commands! {
     async result agents::sessions::undo_changes(app, chat_id, folder, other_folders, diffs);
     async result agents::sessions::find_file(app, chat_id, folder, other_folders, path);
     async result agents::sessions::page_file(app, chat_id, folder, other_folders, path, is_image);
+    async result agents::sessions::text_file(app, chat_id, folder, other_folders, path);
     async result mcp::mcp_servers(app);
     async result mcp::save_mcp_server(app, name, server, is_new);
     async result mcp::enable_mcp_server(app, name, is_enabled);

@@ -8,6 +8,7 @@ import { useMemo, useState } from "react"
 import { PieceIn } from "@/components/chat/piece-in"
 import { ChangedFile } from "@/components/chat/reply/changed-file"
 import { LineCount } from "@/components/chat/reply/line-count"
+import { useWorkspace } from "@/contexts/chat/workspace-context"
 import { isWhole, joinEdits, listEdits } from "@/lib/chat/changes"
 import type { FileDiff } from "@/models/agents/session"
 import type { ChatTurn } from "@/models/chat"
@@ -38,6 +39,7 @@ export function ReplyChanges({
   onUndo,
   onRewind,
 }: Props) {
+  const workspace = useWorkspace()
   const [showsAll, setShowsAll] = useState(false)
   // False after an answer, when the button that asked takes the focus back.
   const [isAsking, setIsAsking] = useState<boolean>()
@@ -52,6 +54,10 @@ export function ReplyChanges({
   if (turn.status === "running" || !files.length) return null
 
   const isUndone = turn.isUndone ?? false
+  const comments = workspace && {
+    chatId: workspace.chatId,
+    place: `reply:${turn.id}` as const,
+  }
   const [only] = files.length === 1 ? files : []
   const shown = showsAll ? files : files.slice(0, MAX_FILES)
   const hidden = files.length - shown.length
@@ -117,7 +123,12 @@ export function ReplyChanges({
     return (
       <PieceIn className="overflow-hidden rounded-xl border text-sm">
         <ItemGroup className="gap-0!">
-          <ChangedFile action={actions} diff={only} isUndone={isUndone} />
+          <ChangedFile
+            action={actions}
+            comments={comments}
+            diff={only}
+            isUndone={isUndone}
+          />
         </ItemGroup>
         {notice}
       </PieceIn>
@@ -141,6 +152,7 @@ export function ReplyChanges({
       <ItemGroup className="gap-0! divide-y border-t">
         {shown.map((diff) => (
           <ChangedFile
+            comments={comments}
             diff={diff}
             isUndone={isUndone}
             key={diff.path}

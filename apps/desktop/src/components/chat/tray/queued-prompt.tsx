@@ -4,6 +4,7 @@ import { ArrowUp, CornerDownRight, Pencil, X } from "lucide-react"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 
 import { AgentIcon } from "@/components/agent-icon"
+import { countLineComments } from "@/lib/line-comments/format"
 import type { Prompt } from "@/models/chat"
 
 interface Props {
@@ -36,9 +37,14 @@ export function QueuedPrompt({
 }: Props) {
   const [draft, setDraft] = useState<string>()
   const files = prompt.attachments.length
+  const comments = prompt.lineComments?.length ?? 0
+  const extras = [
+    files && `${files} ${files === 1 ? "file" : "files"}`,
+    comments && countLineComments(comments),
+  ].filter(Boolean)
   // Written by rcode or another agent, for this one to read as it is.
   const { watch, sentBy } = prompt
-  const canSave = Boolean(draft?.trim() || files)
+  const canSave = Boolean(draft?.trim() || extras.length)
 
   // Leaving the chat mid-edit lets it go on as it was. Save and Cancel end
   // the edit themselves, so this only runs when the row goes away.
@@ -136,7 +142,13 @@ export function QueuedPrompt({
           {sentBy && (
             <span className="text-muted-foreground">{sentBy.title}: </span>
           )}
-          {prompt.text || `${files} ${files === 1 ? "file" : "files"}`}
+          {prompt.text || extras.join(", ")}
+          {prompt.text && comments > 0 && (
+            <span className="text-muted-foreground">
+              {" "}
+              · {countLineComments(comments)}
+            </span>
+          )}
         </button>
       )}
       {switchesModel ? (

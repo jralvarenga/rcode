@@ -297,3 +297,29 @@ test("what a message referred to is picked again in the composer", () => {
     mentions,
   })
 })
+
+test("the lines a message commented on return with it", () => {
+  const comment = (id: string) => ({
+    id,
+    place: "changes",
+    path: "a.ts",
+    label: "+1",
+    text: id,
+    quote: "+a",
+    language: "diff",
+    index: 0,
+  })
+  const draft = {
+    text: "",
+    attachments: [],
+    lineComments: [comment("new")],
+    folder: undefined,
+    updatedAt: 0,
+  }
+  const sent = prompt("one", { lineComments: [comment("sent")] })
+  expect(toDraft(sent, draft).lineComments).toEqual([
+    comment("sent"),
+    comment("new"),
+  ])
+  expect(toDraft(prompt("two"), undefined)).not.toHaveProperty("lineComments")
+})

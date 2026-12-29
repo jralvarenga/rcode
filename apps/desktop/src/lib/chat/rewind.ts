@@ -103,7 +103,15 @@ export async function rewind(
 
 /** What the composer holds once a sent message is back in it. */
 export function toDraft(
-  { text, mode, mentions = [], attachments, model, effort }: Prompt,
+  {
+    text,
+    mode,
+    mentions = [],
+    attachments,
+    lineComments = [],
+    model,
+    effort,
+  }: Prompt,
   draft: Draft | undefined
 ): Partial<Draft> {
   const body = splitReferences(text, mentions)
@@ -112,6 +120,7 @@ export function toDraft(
   const picked = mode ? [modeMentions[mode]] : []
   const message = [...picked.map(toToken), body].filter(Boolean).join(" ")
   const known = draft?.mentions ?? []
+  const comments = [...lineComments, ...(draft?.lineComments ?? [])]
   // A message has one mode, and the one that comes back keeps its own.
   const written = mode
     ? withoutModes(draft?.text ?? "", known)
@@ -120,6 +129,7 @@ export function toDraft(
     text: [message, written.trim()].filter(Boolean).join("\n\n"),
     mentions: [...picked, ...mentions, ...known],
     attachments: [...attachments, ...(draft?.attachments ?? [])],
+    ...(comments.length ? { lineComments: comments } : {}),
     // Without any message left, nothing else says which one the chat uses.
     ...(draft?.model ? {} : { model, effort }),
   }

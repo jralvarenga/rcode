@@ -61,6 +61,7 @@ import { workFolder } from "@/lib/worktrees/workspace"
 import type { Workspace } from "@/models/chat"
 
 const Diff = lazy(() => import("@/components/chat/workspace/workspace-diff"))
+const File = lazy(() => import("@/components/chat/workspace/workspace-file"))
 const loading = (
   <p className="p-4 text-sm text-muted-foreground" role="status">
     Reading changes…
@@ -146,6 +147,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       : { scope: APP_SCOPE }
   const selection = useWorkspacePanel((state) => state.selection)
   const select = useWorkspacePanel((state) => state.select)
+  const openFile = useWorkspacePanel((state) => state.openFile)
   const { keep, goTo } = useTabActions()
 
   const body = useRef<HTMLDivElement>(null)
@@ -182,6 +184,17 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       planId={selection?.planId}
       onClose={() => changeView()}
     />
+  )
+  const dockFile = width >= 900
+  const filePanel = () => (
+    <Suspense fallback={loading}>
+      <File
+        chatId={id}
+        file={selection?.file}
+        folder={checkout}
+        onClose={() => changeView()}
+      />
+    </Suspense>
   )
   const reduceMotion = useReducedMotion()
   const transition = {
@@ -229,6 +242,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
             }
           : undefined
       }
+      onFiles={checkout ? () => openFile(id) : undefined}
       onPlans={saved ? () => changeView("plan") : undefined}
       onClose={() => changeView()}
       onFolderChange={
@@ -253,7 +267,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         </p>
       ) : changes.data ? (
         <Suspense fallback={loading}>
-          <Diff changes={changes.data} />
+          <Diff changes={changes.data} chatId={id} />
         </Suspense>
       ) : changes.data === null ? (
         <p className="p-4 text-sm text-muted-foreground">
@@ -445,6 +459,30 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
               {planPanel()}
             </motion.aside>
           )}
+          {view === "file" && dockFile && (
+            <motion.div
+              animate="open"
+              className="relative shrink-0 overflow-hidden"
+              exit="closed"
+              initial="closed"
+              key="file"
+              transition={slide}
+              variants={{
+                open: { width: `${DIFF_SHARE * 100}%` },
+                closed: { width: "0%" },
+              }}
+            >
+              <motion.aside
+                aria-label="Chat files"
+                className="absolute inset-y-0 right-0 flex min-w-0 flex-col overflow-hidden border-l will-change-[transform,opacity]"
+                style={{ width: width * DIFF_SHARE }}
+                transition={slide}
+                variants={panel}
+              >
+                {filePanel()}
+              </motion.aside>
+            </motion.div>
+          )}
           {view === "changes" && dockDiff && (
             <motion.div
               animate="open"
@@ -522,6 +560,20 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         >
           <SheetTitle className="sr-only">Plans</SheetTitle>
           {planPanel()}
+        </SheetContent>
+      </Sheet>
+      <Sheet
+        open={view === "file" && !dockFile}
+        onOpenChange={(open) => {
+          if (!open && view === "file" && !dockFile) changeView()
+        }}
+      >
+        <SheetContent
+          className="w-[min(100%,44rem)] gap-0 sm:max-w-none"
+          showCloseButton={false}
+        >
+          <SheetTitle className="sr-only">Files</SheetTitle>
+          {filePanel()}
         </SheetContent>
       </Sheet>
       <Sheet

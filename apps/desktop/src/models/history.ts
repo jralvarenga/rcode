@@ -30,6 +30,7 @@ import {
   movedFromSchema,
   movedToSchema,
 } from "@/models/computer"
+import { lineCommentSchema } from "@/models/line-comment"
 import {
   type ScheduledTask,
   scheduleSchema,
@@ -139,6 +140,11 @@ const mentionsSchema = z
   .optional()
   .catch(undefined)
 
+const lineCommentsSchema = z
+  .array(lineCommentSchema)
+  .optional()
+  .catch(undefined)
+
 export const promptSchema = z.object({
   id: z.string(),
   text: z.string(),
@@ -148,6 +154,7 @@ export const promptSchema = z.object({
   access: accessSchema,
   mode: z.enum(["plan", "ask", "goal"]).optional().catch(undefined),
   mentions: mentionsSchema,
+  lineComments: lineCommentsSchema,
   watch: watchOriginSchema.optional(),
   sentBy: senderSchema.optional(),
 }) satisfies z.ZodType<Prompt>
@@ -342,6 +349,7 @@ export const scheduledTaskSchema = z.object({
 export const draftSchema = z.object({
   text: z.string(),
   mentions: mentionsSchema,
+  lineComments: lineCommentsSchema,
   attachments: z.array(attachmentSchema),
   folder: z.string().optional(),
   workspace: workspaceSchema.optional().catch(undefined),
