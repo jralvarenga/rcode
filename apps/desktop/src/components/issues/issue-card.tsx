@@ -14,7 +14,6 @@ import {
 import {
   Table,
   TableBody,
-  TableHead,
   TableHeader,
   TableRow,
 } from "@repo/ui/components/table"
@@ -162,9 +161,6 @@ export function IssueCard({ section, isFiltered, now, showsTracker }: Props) {
                   <CircleDot />
                 </IconHead>
                 <SortHead {...sortBy("title")} label="Title" />
-                <TableHead className="hidden w-52 @[820px]:table-cell">
-                  <span className="sr-only">Labels</span>
-                </TableHead>
                 {hasPriorities ? (
                   <SortHead
                     className="w-20 px-1"

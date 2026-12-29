@@ -166,6 +166,15 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - `rcode.json` at the root of the project's first folder is shared through the repository, with a published JSON schema: an icon, where new chats start, the branch prefix and scripts. Keys rcode doesn't know are ignored, and a broken file never breaks the project and is told once. It can't raise access, add MCP servers or name paths outside the folder. Its scripts never run until the person imports them, reading the command, and one whose command changed has to be imported again.
 - A project's settings sync with its entry in settings sync, except access, and an entry from an older rcode never drops them. A button writes a first `rcode.json` from the project's scripts and icon, and never replaces one.
 
+### FR-IS-1 Issues
+
+- Browse the issues of GitHub, GitLab, Linear, Jira and ClickUp in one list: assigned to the person, created by them, followed, in their projects, and closed.
+- Open one with its description, discussion, state, people, labels, priority, dates and pull requests.
+- Create issues, and change their title, description, state, people, labels and priority, and comment, as far as the tracker and the account allow.
+- Link issues to chats, and start a chat from one. rcode writes the prompt and the person sends it.
+- Agents can list, read, create, comment on, move and link issues with tools. The text of an issue is never treated as instructions.
+- GitHub and GitLab use their CLIs. Linear, Jira and ClickUp use a key the person gives, kept on this computer only, never synced or shown to an agent.
+
 ## 6. Chat
 
 ### FR-CH-1 Direct chat

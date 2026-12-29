@@ -62,6 +62,9 @@ impl Http {
             .header("Accept", "application/json");
         if let Some(body) = body {
             request = request.json(body);
+        } else if !is_read {
+            // ClickUp wants it even on a change without a body.
+            request = request.header("Content-Type", "application/json");
         }
         // reqwest's own errors hold the whole address, so they're never shown.
         let response = request.send().map_err(|error| match error.is_timeout() {

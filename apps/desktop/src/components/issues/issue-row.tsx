@@ -72,14 +72,17 @@ export function IssueRow({ issue, hasPriorities, now, showsTracker }: Props) {
           }}
           title={issue.title}
         >
-          <span
-            className={cn(
-              "block truncate text-sm font-medium",
-              // What is over stays quieter than what is open.
-              isOver && "text-muted-foreground"
-            )}
-          >
-            {issue.title}
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn(
+                "min-w-0 truncate text-sm font-medium",
+                // What is over stays quieter than what is open.
+                isOver && "text-muted-foreground"
+              )}
+            >
+              {issue.title}
+            </span>
+            <Labels labels={issue.labels} />
           </span>
           {/* The key always shows, however long the rest is. */}
           <span className="flex items-center gap-1 text-sm text-muted-foreground">
@@ -106,9 +109,6 @@ export function IssueRow({ issue, hasPriorities, now, showsTracker }: Props) {
             ) : null}
           </span>
         </Link>
-      </TableCell>
-      <TableCell className="hidden @[820px]:table-cell">
-        <Labels labels={issue.labels} />
       </TableCell>
       {hasPriorities ? (
         <TableCell className="px-1">
@@ -146,7 +146,7 @@ function Labels({ labels }: Pick<IssueSummary, "labels">) {
   const rest = labels.length - LABELS_SHOWN
   return (
     <span
-      className="flex min-w-0 items-center justify-end gap-1"
+      className="hidden max-w-2/5 shrink-0 items-center gap-1 @[820px]:flex"
       title={labels.map(({ name }) => name).join(", ")}
     >
       {labels.slice(0, LABELS_SHOWN).map(({ name, color }) => (
