@@ -77,6 +77,18 @@ function paramsObject(params: URLSearchParams): Record<string, string> {
   return Object.fromEntries(first)
 }
 
+/** One value of a query or a form body, redacted when it's a credential. */
+function readParam(
+  text: string,
+  name: string,
+  isRaw: boolean
+): string | undefined {
+  const value = parseParams(text).get(name) ?? undefined
+  return !isRaw && value !== undefined && isCredentialName(name)
+    ? REDACTED
+    : value
+}
+
 function isFormBody({ headers }: WebhookRequest): boolean {
   const type = headers["content-type"] ?? ""
   return (
@@ -161,6 +173,8 @@ function stringify(value: unknown): string {
 /** The request as text, without its address, which holds the token. */
 export function formatRequest(request: WebhookRequest): string {
   const query = redactQuery(request.query)
+  // A form body is written as a query is.
+  const body = isFormBody(request) ? redactQuery(request.body) : request.body
   const headers = Object.entries(redactHeaders(request.headers)).map(
     ([name, value]) => `${name}: ${value}`
   )
@@ -168,7 +182,7 @@ export function formatRequest(request: WebhookRequest): string {
     `${request.method}${query ? ` ?${query}` : ""}`,
     ...headers,
     "",
-    request.body,
+    body,
   ].join("\n")
 }
 
@@ -189,11 +203,14 @@ export function readPlace(
     const name = segments.join(".")
     switch (root) {
       case "body":
-        if (!segments.length) return request.body
-        // Form fields are flat, so a dotted name is one field.
         if (isFormBody(request)) {
-          return parseParams(request.body).get(name) ?? undefined
+          if (!segments.length) {
+            return isRaw ? request.body : redactQuery(request.body)
+          }
+          // Form fields are flat, so a dotted name is one field.
+          return readParam(request.body, name, isRaw)
         }
+        if (!segments.length) return request.body
         parsed ??= { body: parseBody(request) }
         return lookup(parsed.body, segments)
       case "headers": {
@@ -208,10 +225,7 @@ export function readPlace(
         if (!segments.length) {
           return paramsObject(parseParams(redactQuery(request.query)))
         }
-        const value = parseParams(request.query).get(name) ?? undefined
-        return !isRaw && value !== undefined && isCredentialName(name)
-          ? REDACTED
-          : value
+        return readParam(request.query, name, isRaw)
       }
       default:
         return undefined

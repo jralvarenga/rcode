@@ -96,6 +96,7 @@ const { answerSecret, patienceOf, requestSecret } = await import(
 )
 const { describeTools } = await import("@/lib/orchestration/server")
 const { useProjectStore } = await import("@/lib/projects/store")
+const { rotateHook } = await import("@/lib/workflows/hooks")
 const { holdWorkflows } = await import("@/lib/workflows/runner")
 const { useWorkflowStore } = await import("@/lib/workflows/store")
 const { run, useScheduleStore } = await import("@/lib/orchestration/schedules")
@@ -673,6 +674,29 @@ test("a webhook keeps its address when the workflow changes, and no agent sees i
       call(parent, "save_workflow", { workflowId: workflow?.id, triggers })
     ).rejects.toThrow()
   }
+})
+
+test("an address changed while an agent saves the workflow stays changed", async () => {
+  addProject()
+  const hook = { type: "webhook", name: "deploy" }
+  await call(parent, "save_workflow", {
+    title: "Deploy",
+    steps: [reviewStep],
+    triggers: [hook],
+    workspace: "worktree",
+  })
+  const tokenNow = () => {
+    const [trigger] = useWorkflowStore.getState().workflows[0]?.triggers ?? []
+    return trigger?.type === "webhook" ? trigger.token : undefined
+  }
+  const workflowId = useWorkflowStore.getState().workflows[0]?.id ?? ""
+  const first = tokenNow()
+  const saving = call(parent, "save_workflow", { workflowId, triggers: [hook] })
+  await rotateHook(workflowId, "deploy")
+  const rotated = tokenNow()
+  expect(rotated).not.toBe(first)
+  await saving
+  expect(tokenNow()).toBe(rotated)
 })
 
 test("a workflow gives nobody more access than they have", async () => {

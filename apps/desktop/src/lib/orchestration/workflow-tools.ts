@@ -156,7 +156,7 @@ const triggerInput = z.discriminatedUnion("type", [
         ),
     })
     .describe(
-      "Each request to the workflow's own webhook address, by GET, POST, PUT or PATCH. `{{input}}` is the request: method, query, headers and body, with credentials left out. `{{body.<path>}}`, `{{headers.<name>}}` and `{{query.<name>}}` bring in one value. The address is on the workflow's page in rcode: you never see it."
+      "Each request to the workflow's own webhook address, by GET, POST, PUT or PATCH. `{{input}}` is the request: method, query, headers and body, with credentials left out of all but a JSON or plain body. `{{body.<path>}}`, `{{headers.<name>}}` and `{{query.<name>}}` bring in one value. The address is on the workflow's page in rcode: you never see it."
     ),
 ])
 
@@ -224,10 +224,14 @@ export const workflowTools: readonly AgentTool[] = [
         before && enabled === false && !Object.values(changes).some(Boolean)
       if (!onlyTurnsOff) checkAccess(steps, own.access)
       if (workspace === "worktree") await checkRepository(folder)
-      const wanted = input.triggers
-        ? toTriggers(input.triggers, before)
-        : (before?.triggers ?? [])
-      if (!folder && wanted.some(({ type }) => type === "pullRequest")) {
+      const wanted = (current: Workflow | undefined) =>
+        input.triggers
+          ? toTriggers(input.triggers, current)
+          : (current?.triggers ?? [])
+      if (
+        !folder &&
+        wanted(before).some(({ type }) => type === "pullRequest")
+      ) {
         throw new Error("Pull requests need a project to look in.")
       }
       const isRearmed =
@@ -235,7 +239,9 @@ export const workflowTools: readonly AgentTool[] = [
         (!before?.isEnabled ||
           input.triggers !== undefined ||
           folder !== before.folder)
-      const triggers = isRearmed ? wanted.map(armTrigger) : wanted
+      const toSaved = (current: Workflow | undefined) =>
+        isRearmed ? wanted(current).map(armTrigger) : wanted(current)
+      const triggers = toSaved(before)
       if (isEnabled && input.triggers) checkTriggers(triggers)
       const change = {
         title: name,
@@ -257,8 +263,9 @@ export const workflowTools: readonly AgentTool[] = [
       const saved = await changeWorkflow(before.id, (now) => ({
         ...now,
         ...change,
-        // A trigger can have gone on while this was worked out.
-        triggers: isRearmed || input.triggers ? triggers : now.triggers,
+        // A trigger can have gone on, or a webhook changed its address, while
+        // this was worked out.
+        triggers: toSaved(now),
       }))
       if (!saved) throw new Error("It was deleted meanwhile.")
       return describeWorkflow(saved)

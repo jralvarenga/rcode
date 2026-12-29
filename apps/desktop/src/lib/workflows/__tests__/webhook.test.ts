@@ -60,6 +60,24 @@ test("a place that names a credential is redacted too", () => {
   expect(read("query")).toEqual({ token: REDACTED, ref: "main" })
 })
 
+test("a form body leaves credentials out, and filters still compare them", () => {
+  const form = request({
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    query: "",
+    body: "token=form-secret&text=deploy",
+  })
+  const read = readPlace(form)
+  expect(read("input")).toEndWith("\n\ntoken=[redacted]&text=deploy")
+  expect(read("body")).toBe("token=[redacted]&text=deploy")
+  expect(read("body.token")).toBe(REDACTED)
+  expect(read("body.text")).toBe("deploy")
+  const filter = { path: "body.token", op: "equals" } as const
+  expect(
+    failedFilter([{ ...filter, value: "form-secret" }], form)
+  ).toBeUndefined()
+  expect(failedFilter([{ ...filter, value: REDACTED }], form)).toBeDefined()
+})
+
 test("reads the body by path, with [] over lists", () => {
   const read = readPlace(request())
   expect(read("body.pull_request.title")).toBe("Fix it")
