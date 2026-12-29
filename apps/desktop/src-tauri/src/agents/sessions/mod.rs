@@ -167,7 +167,9 @@ impl SessionState {
 /// `resume` is the conversation the agent already has about this chat, from
 /// before rcode was closed, and `other_folders` the rest of the project's, which
 /// the agent may work in too (FR-PR-2). `follow_changes` lists the files each turn
-/// changed, which one that only reads doesn't need. `suggest` offers what the
+/// changed, which one that only reads doesn't need. `folder_of` is the chat
+/// whose own folder a chat without a project works in, when that isn't its own:
+/// a side chat works in the folder of the chat it's about. `suggest` offers what the
 /// person may write next after each reply, which a session nobody types in
 /// doesn't need. `tools` lets the agent start and follow other chats through
 /// rcode's own tools (FR-OR-6), and `servers` gives it the MCP servers of
@@ -182,6 +184,7 @@ pub async fn open_session(
     chat_id: String,
     provider: ProviderId,
     folder: Option<String>,
+    folder_of: Option<String>,
     other_folders: Vec<String>,
     settings: Settings,
     resume: Option<String>,
@@ -193,7 +196,8 @@ pub async fn open_session(
     events: Channel<Batch>,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
-    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    let owner = folder_of.as_deref().unwrap_or(&chat_id);
+    let folders = work_folders(&app, folder, &other_folders, owner)?;
     let snapshots = follow_changes.then(|| Snapshots::new(&folders));
     // It becomes an argument of the CLI, so it can't look like an option.
     let resume = resume.filter(|id| is_session_id(id));

@@ -34,10 +34,12 @@ import { LineCommentEditor } from "@/components/line-comments/line-comment-edito
 import { LoadFailed } from "@/components/load-failed"
 import { FileTree } from "@/components/pull-requests/file-tree"
 import { ReviewThreadCard } from "@/components/pull-requests/review-thread"
+import { useThemeColors } from "@/hooks/appearance/use-theme-colors"
 import { useLineDraft } from "@/hooks/line-comments/use-line-draft"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { useAccountOf } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useResolvedTheme } from "@/hooks/use-resolved-theme"
+import { diffThemeCSS } from "@/lib/appearance/diffs"
 import {
   anchorOf,
   diffLines,
@@ -131,6 +133,9 @@ export function PullRequestFiles({ pr, detail }: Props) {
     meta: { errorTitle: "Couldn’t read the diff" },
   })
   const theme = useResolvedTheme()
+  const colors = useThemeColors()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the colors change
+  const unsafeCSS = useMemo(() => diffThemeCSS(), [colors])
   const viewer = useRef<CodeViewHandle<LineNotes, undefined>>(null)
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
     readStored(STYLE_KEY, ["split", "unified"], "unified")
@@ -609,7 +614,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
                   hunkSeparators: "line-info",
                   stickyHeaders: true,
                   itemMetrics: { diffHeaderHeight: HEADER_HEIGHT },
-                  unsafeCSS: HEADER_CSS,
+                  unsafeCSS: HEADER_CSS + (unsafeCSS ?? ""),
                   layout: { paddingTop: 0, paddingBottom: 64, gap: 4 },
                 }}
                 ref={viewer}

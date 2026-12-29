@@ -5,7 +5,6 @@ import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
 import { isOver, type TaskRow } from "@/lib/chat/delegates"
 import { agentNames } from "@/lib/chat/options"
-import { hasModifier } from "@/lib/platform"
 import type { TaskStatus } from "@/models/orchestration"
 
 const states: Record<TaskStatus, TwigState> = {
@@ -46,7 +45,7 @@ export function TaskBranch({ turnId }: Props) {
 
 function TaskTwig({ task }: { task: TaskRow }) {
   const { id, title, agent, status, line, startedAt, endedAt } = task
-  const { goTo, openInBackground } = useTabActions()
+  const { openInTab } = useTabActions()
   const elapsed = useElapsed(startedAt, endedAt)
   return (
     <Twig
@@ -59,10 +58,7 @@ function TaskTwig({ task }: { task: TaskRow }) {
       elapsed={elapsed}
       id={id}
       line={line}
-      onOpen={(event) => {
-        if (hasModifier(event)) openInBackground(id)
-        else void goTo(id)
-      }}
+      onOpen={(event) => openInTab(id, event)}
       state={states[status]}
       title={title}
     />

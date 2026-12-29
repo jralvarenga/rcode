@@ -11,10 +11,10 @@ export function useVideoFile(src: string) {
   const workspace = useWorkspace()
   const projects = useProjectStore((state) => state.projects)
   const others = otherFolders(projects, workspace?.projectFolder)
+  const chatId = workspace?.folderChatId ?? workspace?.chatId
   return useQuery({
-    queryKey: ["video-file", workspace?.chatId, workspace?.folder, others, src],
-    queryFn: () =>
-      videoFile(workspace?.chatId ?? "", workspace?.folder, others, src),
+    queryKey: ["video-file", chatId, workspace?.folder, others, src],
+    queryFn: () => videoFile(chatId ?? "", workspace?.folder, others, src),
     enabled: Boolean(workspace) && isTauri(),
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,

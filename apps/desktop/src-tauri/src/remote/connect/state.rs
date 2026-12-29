@@ -8,6 +8,7 @@ use super::{
     relay::{Linked, Runtime},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -24,6 +25,12 @@ pub struct Saved {
     pub link: Option<Link>,
     /// What the relay's requests used up, so none works twice.
     pub marks: Marks,
+    /// Whether agent activity goes to the phones of the account. It only
+    /// works while T3 Connect is on, which turns it off with itself.
+    pub phone_notifications: bool,
+    /// The chats the relay may still show on a phone, so they are cleared
+    /// even after a restart.
+    pub phone_rows: BTreeSet<String>,
 }
 
 /// This computer's place in the account.

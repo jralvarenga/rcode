@@ -8,7 +8,9 @@ import { type Ref, useMemo } from "react"
 
 import { LineCommentCard } from "@/components/line-comments/line-comment-card"
 import { LineCommentEditor } from "@/components/line-comments/line-comment-editor"
+import { useThemeColors } from "@/hooks/appearance/use-theme-colors"
 import { linesOf, useLineDraft } from "@/hooks/line-comments/use-line-draft"
+import { diffThemeCSS } from "@/lib/appearance/diffs"
 import { addLineComment, removeLineComment } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
 import { anchorOf, findQuoted } from "@/lib/line-comments/lines"
@@ -45,6 +47,9 @@ export function CommentedCode({
 }: Props) {
   const comments = useChatStore(({ drafts }) => drafts[chatId]?.lineComments)
   const writing = useLineDraft(items)
+  const colors = useThemeColors()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the colors change
+  const unsafeCSS = useMemo(() => diffThemeCSS(), [colors])
   const { draft, picked, text, close } = writing
 
   const shown = useMemo(
@@ -125,7 +130,7 @@ export function CommentedCode({
       className="h-full scroll-fade overflow-y-auto overscroll-contain"
       items={shown}
       onSelectedLinesChange={writing.onSelect}
-      options={{ ...options, ...writing.options }}
+      options={{ unsafeCSS, ...options, ...writing.options }}
       renderAnnotation={(...[annotation]) => renderNotes(annotation)}
       selectedLines={writing.selected}
       {...view}

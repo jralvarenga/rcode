@@ -32,9 +32,9 @@ export function FileLink({ path, line }: Props) {
   const showing = useMutation({
     mutationFn: async () => {
       if (!workspace) return
-      const { chatId, folder } = workspace
+      const { chatId, folderChatId = chatId, folder } = workspace
       const { projects } = useProjectStore.getState()
-      await showFile(chatId, folder, otherFolders(projects, folder), file)
+      await showFile(folderChatId, folder, otherFolders(projects, folder), file)
     },
     meta: { errorTitle: `Couldn’t show ${folderName(path)}` },
   })

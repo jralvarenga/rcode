@@ -11,7 +11,7 @@ import { WorkingRing } from "@/components/working-ring"
 import type { Chat, ReachedLimit } from "@/models/chat"
 
 interface Props {
-  chat: Chat
+  chat: Pick<Chat, "activity" | "status" | "limit">
 }
 
 interface Badge {

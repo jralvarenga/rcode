@@ -13,7 +13,11 @@ import {
   sendTurn,
   undoChanges,
 } from "@/lib/agents/session"
-import { copyAttachment, discardAttachment } from "@/lib/chat/attachments"
+import {
+  copyAttachment,
+  copyFile,
+  discardAttachment,
+} from "@/lib/chat/attachments"
 import { listEdits } from "@/lib/chat/changes"
 import { dropCheckpoints, saveCheckpoint } from "@/lib/chat/checkpoints"
 import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
@@ -47,6 +51,12 @@ import {
 } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
+import {
+  folderChatOf,
+  SIDE_TITLE,
+  sideContext,
+  sideNote,
+} from "@/lib/side-chats/context"
 import { restoreWorktree } from "@/lib/worktrees/commands"
 import { makeWorktree, setUpWorktree } from "@/lib/worktrees/prepare"
 import { placeOf, workFolder } from "@/lib/worktrees/workspace"
@@ -59,6 +69,7 @@ import type {
   AgentId,
   ChatAttachment,
   ChatSummary,
+  Comparison,
   Conversation,
   Draft,
   Prompt,
@@ -471,10 +482,15 @@ function connect(
         session: connection.session,
         provider: agent,
         folder: worktree ?? folder,
+        // A side chat without a project works where its chat does.
+        folderOf: folderChatOf(getChat(chatId) ?? { id: chatId, folder }),
         otherFolders: others,
         settings: toSettings(choice),
         resume: known?.id,
         suggests,
+        // Its chat's agent is often at work in the same folder, and following
+        // both would make neither's changes sure.
+        followsChanges: !getChat(chatId)?.sideOf,
         // One that was handed a task does it itself.
         hasTools: !isHandedTask(getChat(chatId)),
         hasServers: true,
@@ -693,6 +709,8 @@ interface NewChat {
   askedFrom?: AskedFrom
   /** Set when the work is done on another computer. */
   away?: AwayTask
+  /** Set when the same prompt went to other models too. */
+  comparison?: Comparison
   prompt: Prompt
 }
 
@@ -705,6 +723,7 @@ export function startChat({
   delegation,
   askedFrom,
   away,
+  comparison,
   prompt,
 }: NewChat): string {
   const created: Conversation = {
@@ -716,6 +735,7 @@ export function startChat({
     delegation,
     askedFrom,
     away,
+    comparison,
     turns: [],
     queue: [],
     requests: [],
@@ -817,10 +837,17 @@ function start(chatId: string, prompt: Prompt): void {
   clearSuggestion(chatId)
   update(chatId, (chat) => ({
     ...chat,
+    // A side chat opens empty, and is named after its first message.
+    title:
+      chat.sideOf && !chat.turns.length && chat.title === SIDE_TITLE
+        ? toTitle(prompt)
+        : chat.title,
     // Writing in it brings it back to the list.
     archivedAt: undefined,
     settledAt: undefined,
     unsettledAt: undefined,
+    // Only the person's own message wakes it here. A reply wakes it as it ends.
+    snoozedUntil: prompt.watch || prompt.sentBy ? chat.snoozedUntil : undefined,
     limit: undefined,
     // Writing in it here goes on here.
     movedTo: undefined,
@@ -833,7 +860,14 @@ function start(chatId: string, prompt: Prompt): void {
         ? chat.context
         : undefined,
     updatedAt: new Date(now),
-    turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
+    turns: [
+      ...chat.turns,
+      {
+        ...startTurn(prompt.model, now, prompt),
+        // Side questions stay out of the project's knowledge.
+        ...(chat.sideOf ? { record: { skip: true } } : {}),
+      },
+    ],
   }))
   dispatch(chatId, prompt)
 }
@@ -952,7 +986,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     ? previous.slice(
         previous.findLastIndex(({ status }) => status !== "interrupted") + 1
       )
-    : previous
+    : [...sideContext(chat, useChatStore.getState().chats), ...previous]
   const outgoing = toOutgoing(prompt)
   const { text, attachments } = withHandoff(
     outgoing.text,
@@ -967,7 +1001,14 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     Promise.all(
       [
         // An earlier file that was never copied is gone after a restart.
-        ...attachments.filter(({ file, saved }) => file || saved),
+        ...(await Promise.all(
+          attachments
+            .filter(({ file, saved }) => file || saved)
+            // A side chat's agent reads its own copies of its chat's files.
+            .map((file) =>
+              file.chatId === chatId ? file : copyFile(file, chatId)
+            )
+        )),
         ...prompt.attachments,
       ].map(keepFile)
     ),
@@ -1015,6 +1056,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       isHandedTask(chat) ? `${videoNote}\n\n${watchNote}` : newAgentNote
     )
   if (!informed && isHandedTask(chat)) notes.push(delegateNote)
+  if (!informed && chat.sideOf) notes.push(sideNote)
   if (!informed && chat.movedFrom) {
     const { folder } = chat.movedFrom
     notes.push(
@@ -1300,7 +1342,12 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   if (!chat || !turn || turn.isUndone || isRunning(chat) || chat.away) return
   const { projects } = useProjectStore.getState()
   const others = otherFolders(projects, chat.folder)
-  await undoChanges(chatId, workFolder(chat), others, listEdits(turn))
+  await undoChanges(
+    folderChatOf(chat),
+    workFolder(chat),
+    others,
+    listEdits(turn)
+  )
   const connection = connections.get(chatId)
   if (connection) connection.hasUndone = true
   update(chatId, (chat) => ({

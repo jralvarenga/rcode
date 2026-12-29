@@ -132,3 +132,16 @@ export function useSignOutConnect(): UseMutationResult<
     "Couldn’t sign out of T3 Code cleanly"
   )
 }
+
+/** Sends agent activity to the phones of the account, or stops and clears it. */
+export function useSetPhoneNotifications(): UseMutationResult<
+  ConnectStatus,
+  Error,
+  boolean
+> {
+  return useChangeConnect(
+    (on: boolean) =>
+      callDesktop("set_phone_notifications", { on }, connectStatusSchema),
+    "Couldn’t change notifications on your phone"
+  )
+}

@@ -58,7 +58,8 @@ export function ProjectsPage() {
 }
 
 function ProjectRow({ project }: { project: ListedProject }) {
-  const { id, name, icon, folders, recentChats, settledChats } = project
+  const { id, name, icon, folders, recentChats, settledChats, snoozedChats } =
+    project
   const [first, ...others] = folders
   const count = recentChats.length
   return (
@@ -80,6 +81,7 @@ function ProjectRow({ project }: { project: ListedProject }) {
         </span>
         <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
           {count === 1 ? "1 chat" : `${count} chats`}
+          {snoozedChats.length > 0 && ` · ${snoozedChats.length} snoozed`}
           {settledChats.length > 0 && ` · ${settledChats.length} settled`}
         </span>
       </Link>

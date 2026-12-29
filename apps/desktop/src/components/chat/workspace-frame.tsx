@@ -36,6 +36,7 @@ import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
 import { DevicesView } from "@/components/devices/devices-view"
 import { GitDialogs } from "@/components/git/git-dialogs"
 import { LoadFailed } from "@/components/load-failed"
+import { SideChatsButton } from "@/components/side-chats/side-chats-button"
 import { TerminalButton } from "@/components/terminal/terminal-button"
 import { TerminalDrawer } from "@/components/terminal/terminal-drawer"
 import { TopbarAction } from "@/components/topbar-action"
@@ -98,6 +99,13 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const chatBranch = useChatStore(({ chats }) => chats[id]?.branch)
   const context = useChatStore(({ chats }) => chats[id]?.context)
   const links = useChatStore(({ chats }) => chats[id]?.pullRequests)
+  // A side chat lists the ones of its own chat, to go from one to another.
+  const sideParent = useChatStore(({ chats }) => {
+    const parentId = chats[id]?.sideOf?.chatId ?? id
+    const parent = chats[parentId]
+    // It asks about what was said, in a checkout that is there.
+    return parent?.turns.length && !parent.newWorktree ? parentId : undefined
+  })
   const hasDraft = useChatStore(({ drafts }) => Boolean(drafts[id]))
   const draftFolder = useChatStore(({ drafts }) => drafts[id]?.folder)
   const preferredFolder = usePreferences((state) => state.folder)
@@ -330,16 +338,19 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         terminal={<TerminalButton {...terminal} />}
         devices={
           scope && (
-            <TopbarAction
-              label={view === "devices" ? "Hide devices" : "Show devices"}
-              aria-expanded={view === "devices"}
-              className="aria-expanded:bg-accent aria-expanded:text-foreground"
-              onClick={() =>
-                changeView(view === "devices" ? "closed" : "devices")
-              }
-            >
-              <Smartphone />
-            </TopbarAction>
+            <>
+              {sideParent && <SideChatsButton chatId={sideParent} />}
+              <TopbarAction
+                label={view === "devices" ? "Hide devices" : "Show devices"}
+                aria-expanded={view === "devices"}
+                className="aria-expanded:bg-accent aria-expanded:text-foreground"
+                onClick={() =>
+                  changeView(view === "devices" ? "closed" : "devices")
+                }
+              >
+                <Smartphone />
+              </TopbarAction>
+            </>
           )
         }
         workspace={

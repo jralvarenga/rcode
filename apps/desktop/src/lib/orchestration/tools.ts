@@ -348,6 +348,7 @@ export const agentTools: readonly AgentTool[] = [
           branch: found.branch,
           updatedAt: found.updatedAt.toISOString(),
           taskOf: found.delegation?.parentId,
+          sideChatOf: found.sideOf?.chatId,
           isYou: found.id === chat.id || undefined,
         })),
         more: Math.max(0, found.length - limit) || undefined,

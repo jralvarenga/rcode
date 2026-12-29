@@ -54,6 +54,7 @@ export function DescriptionSection({ project }: Props) {
   const {
     recentChats: _chats,
     settledChats: _settled,
+    snoozedChats: _snoozed,
     isSaved: _isSaved,
     ...plain
   } = project

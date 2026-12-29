@@ -3,6 +3,7 @@
 //!
 //! Adapted from T3 Code's `apps/server/src/cloud/CloudLink.ts` (MIT).
 use super::{
+    activity::Activity,
     clerk::{self, ClerkError, DeviceGrant, Endpoints, Pkce, Tokens},
     jose, keeper,
     mint_keys::{Lookup, Refresh, normalize_issuer},
@@ -36,6 +37,8 @@ use tokio::net::TcpListener;
 
 /// How long an app can stay connected after its session ended.
 const LOOK_FOR_ENDED: Duration = Duration::from_secs(10);
+/// How long clearing the phones may hold turning something off.
+const CLEAR_PATIENCE: Duration = Duration::from_secs(3);
 
 /// How T3 Connect is doing, for Settings.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -162,6 +165,8 @@ pub struct ConnectStatus {
     pub account: Option<String>,
     pub phase: Phase,
     pub apps: Vec<App>,
+    /// Whether agent activity goes to the phones of the account.
+    pub phone_notifications: bool,
 }
 
 struct Running {
@@ -198,6 +203,7 @@ pub struct Connect {
     /// Renewing the sign-in, one at a time, since its token works once.
     renewal: tokio::sync::Mutex<()>,
     refresh: tokio::sync::Mutex<Refresh>,
+    pub activity: Activity,
 }
 
 impl Connect {
@@ -223,6 +229,7 @@ impl Connect {
             switch: tokio::sync::Mutex::default(),
             renewal: tokio::sync::Mutex::default(),
             refresh: tokio::sync::Mutex::default(),
+            activity: Activity::default(),
         })
     }
 
@@ -266,13 +273,17 @@ impl Connect {
     }
 
     pub fn status(&self) -> ConnectStatus {
-        let (is_on, account) = {
+        let (is_on, account, phone_notifications) = {
             let saved = lock(&self.saved);
             let account = saved.tokens.as_ref().map(|tokens| {
                 let name = tokens.identity.clone();
                 name.unwrap_or_else(|| "T3 Code account".into())
             });
-            (saved.is_wanted, account)
+            (
+                saved.is_wanted,
+                account,
+                saved.is_wanted && saved.phone_notifications,
+            )
         };
         let connected = self.hub.connected_devices();
         ConnectStatus {
@@ -280,10 +291,11 @@ impl Connect {
             account,
             phase: lock(&self.phase).clone(),
             apps: self.sessions(|sessions| sessions.apps(&connected, super::now_ms())),
+            phone_notifications,
         }
     }
 
-    fn environment_id(&self) -> String {
+    pub(super) fn environment_id(&self) -> String {
         self.hub
             .access(|access| access.saved.environment_id.clone())
     }
@@ -406,6 +418,24 @@ impl Connect {
         }
     }
 
+    /// Sends agent activity to the phones of the account, or stops and clears
+    /// what they show. Only while T3 Connect is on.
+    pub async fn set_phone_notifications(self: &Arc<Self>, on: bool) -> Result<(), String> {
+        let _turn = self.switch.lock().await;
+        if on && !lock(&self.saved).is_wanted {
+            return Err("Turn on T3 Connect first.".into());
+        }
+        let changed = self.change(|saved| saved.phone_notifications = on);
+        self.hub.changed();
+        changed?;
+        if on {
+            self.activity.restart(super::now_ms());
+        } else {
+            self.clear_activity(CLEAR_PATIENCE).await;
+        }
+        Ok(())
+    }
+
     /// Turns it off and takes this computer out of the account.
     pub async fn turn_off(self: &Arc<Self>) -> Result<(), String> {
         let _turn = self.switch.lock().await;
@@ -432,6 +462,12 @@ impl Connect {
     async fn unlink(self: &Arc<Self>) -> Result<(), String> {
         self.stop_signing();
         self.turns_on.store(false, Ordering::Relaxed);
+        // While the link still works. Phones stop with T3 Connect.
+        let was_sending = lock(&self.saved).phone_notifications;
+        self.keep(|saved| saved.phone_notifications = false);
+        if was_sending {
+            self.clear_activity(CLEAR_PATIENCE).await;
+        }
         // The link can have been made just before this stopped it.
         let was_running = self.stop().await;
         let mut link = None;
@@ -439,6 +475,8 @@ impl Connect {
             .change(|saved| {
                 saved.is_wanted = false;
                 link = saved.link.take();
+                // The relay shows nothing of a link that is gone.
+                saved.phone_rows.clear();
             })
             .map_err(|message| {
                 format!("T3 Connect is off, but that couldn’t be saved, so it can turn on again when rcode opens. {message}")

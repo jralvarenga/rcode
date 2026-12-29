@@ -153,7 +153,7 @@ commands! {
     async plain agents::test_agent_connection(id);
     sync plain agents::tools::offer_agent_tools(app, state, instructions, tools);
     sync plain agents::tools::answer_agent_tool(state, id, text, is_error);
-    async result agents::sessions::open_session(app, state, agent_tools, chat_id, provider, folder, other_folders, settings, resume, follow_changes, suggest, tools, servers, session, events);
+    async result agents::sessions::open_session(app, state, agent_tools, chat_id, provider, folder, folder_of, other_folders, settings, resume, follow_changes, suggest, tools, servers, session, events);
     async result agents::sessions::send_turn(app, state, chat_id, turn_id, text, attachments, settings, suggest, mentions, goal, command);
     sync result agents::sessions::interrupt_turn(state, chat_id);
     sync result agents::sessions::answer_request(state, chat_id, request_id, answer);
@@ -294,6 +294,8 @@ commands! {
     async result remote::connect::cancel_connect_sign_in(app, state);
     async result remote::connect::turn_off_connect(app, state);
     async result remote::connect::sign_out_connect(app, state);
+    async result remote::connect::set_phone_notifications(app, state, on);
+    async result remote::connect::set_phone_activity(app, state, chats);
     async result remote::remote_send(app, state, connection, frames);
     async result remote::remote_close(app, state, connection);
     async result watches::watch_snapshot(target, folder);
@@ -398,9 +400,10 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 19] = [
+        const NEED_THE_WINDOW: [&str; 20] = [
             "greet",
             "can_update_app",
+            "set_menu_keys",
             "agents::sessions::show_file",
             "agents::sessions::video_file",
             "background::set_background_work",

@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react"
 
+import { useShortcutLabels } from "@/hooks/shortcuts/use-shortcut"
 import { focusComposer } from "@/lib/chat/composer-focus"
 import { changeDraft } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
@@ -38,6 +39,7 @@ interface Props {
   onOpenInTab?: () => void
 }
 
+/** Copying and pasting stay the system's own keys. */
 const keys = (mac: string, other: string) =>
   isMac ? mac : `Ctrl+Shift+${other}`
 
@@ -63,6 +65,14 @@ export function TerminalMenu({
     requestTerminalFocus(terminalId)
   }
   const surface = () => getSurface(terminalId)
+  const [findKeys, clearKeys, rightKeys, downKeys, closeKeys] =
+    useShortcutLabels([
+      "terminal.find",
+      "terminal.clear",
+      "terminal.splitRight",
+      "terminal.splitDown",
+      "terminal.close",
+    ])
 
   return (
     <ContextMenuContent className="min-w-56" finalFocus="none">
@@ -101,7 +111,9 @@ export function TerminalMenu({
       <ContextMenuItem onSelect={() => findIn(terminalId)}>
         <Search />
         Find
-        <ContextMenuShortcut>{keys("⌘F", "F")}</ContextMenuShortcut>
+        {findKeys ? (
+          <ContextMenuShortcut>{findKeys}</ContextMenuShortcut>
+        ) : null}
       </ContextMenuItem>
       <ContextMenuItem
         onSelect={andReturn(() => surface()?.terminal.scrollToBottom())}
@@ -112,7 +124,9 @@ export function TerminalMenu({
       <ContextMenuItem onSelect={andReturn(() => surface()?.clear())}>
         <Eraser />
         Clear
-        <ContextMenuShortcut>{keys("⌘K", "K")}</ContextMenuShortcut>
+        {clearKeys ? (
+          <ContextMenuShortcut>{clearKeys}</ContextMenuShortcut>
+        ) : null}
       </ContextMenuItem>
       <ContextMenuSeparator />
       {onSplit && (
@@ -120,12 +134,16 @@ export function TerminalMenu({
           <ContextMenuItem onSelect={() => onSplit("row")}>
             <Columns2 />
             Split right
-            <ContextMenuShortcut>{keys("⌘D", "D")}</ContextMenuShortcut>
+            {rightKeys ? (
+              <ContextMenuShortcut>{rightKeys}</ContextMenuShortcut>
+            ) : null}
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => onSplit("column")}>
             <Rows2 />
             Split down
-            <ContextMenuShortcut>{keys("⌘⇧D", "E")}</ContextMenuShortcut>
+            {downKeys ? (
+              <ContextMenuShortcut>{downKeys}</ContextMenuShortcut>
+            ) : null}
           </ContextMenuItem>
         </>
       )}
@@ -139,7 +157,9 @@ export function TerminalMenu({
       <ContextMenuItem onSelect={() => void requestClose(terminalId)}>
         <X />
         Close
-        <ContextMenuShortcut>{keys("⌘W", "W")}</ContextMenuShortcut>
+        {closeKeys ? (
+          <ContextMenuShortcut>{closeKeys}</ContextMenuShortcut>
+        ) : null}
       </ContextMenuItem>
     </ContextMenuContent>
   )

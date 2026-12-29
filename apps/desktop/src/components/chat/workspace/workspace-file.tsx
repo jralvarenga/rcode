@@ -17,11 +17,13 @@ import {
 } from "@/hooks/chat/use-workspace-files"
 import { useResolvedTheme } from "@/hooks/use-resolved-theme"
 import { readTextFile, showFile } from "@/lib/agents/session"
+import { useChatStore } from "@/lib/chat/store"
 import { useWorkspacePanel } from "@/lib/chat/workspace-panel"
 import { folderName } from "@/lib/chat/workspaces"
 import { versionOf } from "@/lib/line-comments/version"
 import { otherFolders } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { folderChatOf } from "@/lib/side-chats/context"
 
 interface Props {
   chatId: string
@@ -45,9 +47,14 @@ export default function WorkspaceFile({
   const openFile = useWorkspacePanel((state) => state.openFile)
   const projects = useProjectStore((state) => state.projects)
   const others = otherFolders(projects, folder)
+  // A side chat without a project works in its chat's folder.
+  const folderChatId = useChatStore(({ chats }) => {
+    const chat = chats[chatId]
+    return chat ? folderChatOf(chat) : chatId
+  })
   const showing = useMutation({
     mutationFn: async () => {
-      if (file) await showFile(chatId, folder, others, file.path)
+      if (file) await showFile(folderChatId, folder, others, file.path)
     },
     meta: { errorTitle: "Couldn’t show the file" },
   })
@@ -100,6 +107,7 @@ export default function WorkspaceFile({
           chatId={chatId}
           file={file}
           folder={folder}
+          folderChatId={folderChatId}
           key={file.path}
           others={others}
         />
@@ -115,18 +123,26 @@ export default function WorkspaceFile({
 
 interface ContentsProps {
   chatId: string
+  /** The chat whose own folder it reads in without a project. */
+  folderChatId: string
   folder: string | undefined
   others: string[]
   file: { path: string; line?: number }
 }
 
-function FileContents({ chatId, folder, others, file }: ContentsProps) {
+function FileContents({
+  chatId,
+  folderChatId,
+  folder,
+  others,
+  file,
+}: ContentsProps) {
   const { path, line } = file
   const theme = useResolvedTheme()
   const viewer = useRef<CodeViewHandle<Notes, undefined>>(null)
   const read = useQuery({
-    queryKey: ["text-file", chatId, folder, others, path],
-    queryFn: () => readTextFile(chatId, folder, others, path),
+    queryKey: ["text-file", folderChatId, folder, others, path],
+    queryFn: () => readTextFile(folderChatId, folder, others, path),
     // Its agent can be changing it right now.
     refetchInterval: 5000,
     refetchOnWindowFocus: "always",
