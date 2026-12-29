@@ -50,6 +50,7 @@ afterAll(() => {
 })
 
 const { usePreferences } = await import("@/lib/chat/preferences")
+const { useHost } = await import("@/lib/host/host")
 const { startChat, useChatStore } = await import("@/lib/chat/store")
 const { useWorkspacePanel } = await import("@/lib/chat/workspace-panel")
 const { takeBack, useDeviceHolders } = await import("@/lib/devices/holders")
@@ -120,6 +121,16 @@ beforeEach(() => {
   status = "running"
   useDeviceHolders.setState({ held: {}, taken: {} })
   usePreferences.setState({ agentsUseDevices: true })
+  useHost.setState({ computer: undefined })
+})
+
+test("only this computer's own window hands out its devices", async () => {
+  const chat = newChat()
+  useHost.setState({ computer: { id: "laptop", name: "Laptop" } })
+  for (const name of ["device_list", "device_open"]) {
+    await expect(runTool(chat, name, {})).rejects.toThrow("Devices only work")
+  }
+  expect(calls.some(({ command }) => command === "list_devices")).toBe(false)
 })
 
 test("only the tools that change nothing skip the question", () => {

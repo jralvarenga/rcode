@@ -20,6 +20,7 @@ import {
 } from "@/lib/devices/holders"
 import { takePicture } from "@/lib/devices/picture"
 import { useDeviceSelection } from "@/lib/devices/selection"
+import { isElsewhere } from "@/lib/host/host"
 import {
   type AgentTool,
   type Caller,
@@ -73,6 +74,13 @@ async function listAll(): Promise<{
 }
 
 function checkAllowed(): void {
+  // The devices are this window's, and the engine has none. A window that
+  // shows another computer's chats would hand its agents this one's devices.
+  if (isElsewhere() || !("__TAURI_INTERNALS__" in globalThis)) {
+    throw new Error(
+      "Devices only work while rcode's desktop app on the computer you run on has this chat open. Ask the person to open it there."
+    )
+  }
   if (usePreferences.getState().agentsUseDevices) return
   throw new Error(
     "The person doesn't let agents use devices. They can change it in Settings → Devices."
