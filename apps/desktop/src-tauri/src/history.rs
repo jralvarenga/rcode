@@ -8,8 +8,10 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::Path, sync::Mutex, time::Duration};
 
+pub mod search;
+
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 13;
+const VERSION: i64 = 14;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -715,6 +717,9 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         if version < 13 {
             step.execute_batch("ALTER TABLE chats ADD COLUMN side_of TEXT;")?;
         }
+        if version < 14 {
+            search::create(&step)?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -885,12 +890,13 @@ fn write_turns(step: &Transaction, chat: &ChatChange) -> rusqlite::Result<()> {
     )?;
     for turn in &chat.turns {
         insert.execute(params![id, turn.position, turn.data])?;
+        search::index_turn(step, id, turn.position, &turn.data)?;
     }
     step.execute(
         "DELETE FROM turns WHERE chat_id = ?1 AND position >= ?2",
         params![id, chat.turn_count],
     )?;
-    Ok(())
+    search::drop_from(step, id, chat.turn_count)
 }
 
 fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
@@ -1257,6 +1263,8 @@ mod tests {
             DROP TABLE schedules;
             DROP TABLE workflow_runs;
             DROP TABLE workflows;
+            DROP TABLE message_search;
+            DROP TABLE messages;
             PRAGMA user_version = 5;",
         )
         .unwrap();

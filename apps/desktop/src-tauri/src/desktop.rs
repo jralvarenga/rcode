@@ -162,6 +162,8 @@ pub fn run() {
             history::load_history,
             history::load_chat,
             history::chat_heads,
+            history::search::search_messages,
+            history::search::chat_preview,
             history::chat_storage,
             storage::disk_space,
             storage::storage_usage,

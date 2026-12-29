@@ -6,6 +6,8 @@ import type { ReactNode } from "react"
 import { ChatTabs } from "@/components/chat-tabs"
 import { GithubAvatar } from "@/components/github-avatar"
 import { TopbarAction } from "@/components/topbar-action"
+import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
+import { openPalette } from "@/lib/palette/store"
 
 interface Props {
   /** Shows and hides the page's terminal. */
@@ -23,6 +25,7 @@ interface Props {
  */
 export function AppTopbar({ terminal, workspace, devices }: Props) {
   const { state, isMobile } = useSidebar()
+  const searchKeys = useShortcutLabel("palette.open")
 
   return (
     <header
@@ -34,7 +37,7 @@ export function AppTopbar({ terminal, workspace, devices }: Props) {
       )}
     >
       <ChatTabs />
-      <TopbarAction label="Search (coming soon)" disabled>
+      <TopbarAction label="Search" onClick={openPalette} shortcut={searchKeys}>
         <Search />
       </TopbarAction>
       {terminal}

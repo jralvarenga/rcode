@@ -9,6 +9,7 @@ import { WorkspaceFrame } from "@/components/chat/workspace-frame"
 import { MoveChatDialog } from "@/components/computers/move-chat-dialog"
 import { FolderDialog } from "@/components/host/folder-dialog"
 import { HostNotice } from "@/components/host/host-notice"
+import { CommandPalette } from "@/components/palette/command-palette"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
 import { WindowError } from "@/components/route-error"
@@ -80,6 +81,7 @@ function WindowLayout() {
         </WorkspaceFrame>
       </SidebarInset>
       <ResizeHandle width={width} handlers={handlers} />
+      <CommandPalette />
       <SettingsDialog />
       <UsageDialog />
       <ProjectDialogs />
