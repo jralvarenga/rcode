@@ -129,12 +129,12 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 ### FR-PR-2 Connect any repo
 
-- GitHub, Origin, GitLab and Bitbucket sign-in through each host's own CLI (`gh`, `origin`, `glab`, `bkt`). Any git URL and any local path also work.
+- GitHub, Origin, GitLab, Bitbucket and Azure DevOps sign-in through each host's own CLI (`gh`, `origin`, `glab`, `bkt`, `az`). Any git URL and any local path also work.
 - A project can contain several repos (monorepo or multi-repo). A chat starts in one of its folders, and its agent can work in all of them.
 - Each agent task gets its own **git worktree and branch** so parallel agents never edit the same checkout.
 - By default each chat starts in the main checkout, on its current branch. The branch only changes when the person wants, and a chat can go over several branches and pull requests. A chat can also start in a new worktree, which gets a new branch, or in a worktree that exists, on the branch that is there, and Settings picks the default. A new branch starts from the default branch unless the person picks another. When a chat settles, its worktree is deleted unless something else uses it or it has uncommitted files. Its branch stays, and a new message brings the worktree back. A project's scripts can set up each new worktree.
 - The project page and the workspace panel show the repository's worktrees with their branches, pull requests, uncommitted work and chats, and switch between them. Where new ones are saved is a setting (`~/.rcode/worktrees` by default).
-- Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees. A chat's workspace card commits the chosen files, pushes the branch to its own name and opens a pull request (merge request on GitLab) on GitHub, GitLab, Bitbucket Cloud or Origin. It never force-pushes, asks before pushing the default branch, and offers a new branch before committing there. One button does every step that is left. The chat's model writes the commit message and the pull request's title and description when I ask or leave the message empty. Both are written in Markdown, in the same editor as project descriptions. A repository without a remote can be published to any of those hosts, private unless I choose otherwise.
+- Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees. A chat's workspace card commits the chosen files, pushes the branch to its own name and opens a pull request (merge request on GitLab) on GitHub, GitLab, Bitbucket Cloud, Origin or Azure DevOps. It never force-pushes, asks before pushing the default branch, and offers a new branch before committing there. One button does every step that is left. The chat's model writes the commit message and the pull request's title and description when I ask or leave the message empty. Both are written in Markdown, in the same editor as project descriptions. A repository without a remote can be published to any of those hosts, private unless I choose otherwise.
 - A pull request's diff takes comments on lines, drafted on this computer and sent with the review, or handed to an agent. Its threads can be answered and resolved.
 
 ### FR-PR-3 Workspace views
@@ -168,14 +168,14 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 ### FR-IS-1 Issues
 
-- Browse the issues of GitHub, GitLab, Linear, Jira and ClickUp in one list: assigned to the person, created by them, followed, in their projects, and closed.
+- Browse the issues of GitHub, GitLab, Linear, Jira, ClickUp and Azure DevOps (work items) in one list: assigned to the person, created by them, followed, in their projects, and closed.
 - Open one with its description, discussion, state, people, labels, priority, dates and pull requests.
 - Create issues, and change their title, description, state, people, labels, priority and dates, comment and react, as far as the tracker and the account allow.
 - Start a new issue from a template of its repository, project or team, where the tracker gives them.
 - Read the older comments of a long discussion.
 - Link issues to chats, and start a chat from one. rcode writes the prompt and the person sends it.
 - Agents can list, read, create, comment on, move and link issues with tools. The text of an issue is never treated as instructions.
-- GitHub and GitLab use their CLIs. Linear, Jira and ClickUp use a key the person types, kept on this computer only, or one rcode reads from 1Password. A key is never synced or shown to an agent.
+- GitHub, GitLab and Azure DevOps use their CLIs. Linear, Jira and ClickUp use a key the person types, kept on this computer only, or one rcode reads from 1Password. A key is never synced or shown to an agent.
 - The person can offer a tracker whose key is in 1Password to their other computers. Only where the key is goes to the synced settings, and each computer connects after the person says so.
 
 ## 6. Chat
