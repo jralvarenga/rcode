@@ -252,9 +252,9 @@ fn slashed(path: &Path) -> Option<String> {
 }
 
 /// Which files git ignores among `paths`, relative to the folder as it
-/// really is. Each is asked of the innermost repository that holds it, so a
-/// clone inside the project decides for its own files. What git can't answer
-/// counts as ignored.
+/// really is. A clone inside the project decides for its own files, unless
+/// the project ignores the whole clone. What git can't answer counts as
+/// ignored.
 pub(crate) fn ignored(top: &Path, paths: &[(String, bool)]) -> Result<HashSet<String>, String> {
     let top_text = top.to_string_lossy();
     let is_repository = root_of(&top_text)?.is_some();
@@ -262,28 +262,31 @@ pub(crate) fn ignored(top: &Path, paths: &[(String, bool)]) -> Result<HashSet<St
     let mut found = HashSet::new();
     for (path, is_directory) in paths {
         let parts: Vec<&str> = path.split('/').collect();
-        // The folders above it, the closest first. A folder that is a
+        // The repositories around it, the outermost first. A folder that is a
         // repository's own top is judged by the one around it.
-        let nested = (1..parts.len()).rev().find(|&depth| {
-            top.join(parts[..depth].join("/"))
-                .join(".git")
-                .symlink_metadata()
-                .is_ok()
-        });
-        let (repository, inside) = match nested {
-            Some(depth) => (top.join(parts[..depth].join("/")), parts[depth..].join("/")),
-            None if is_repository => (top.to_path_buf(), path.clone()),
-            None => continue,
-        };
-        let asked_as = if *is_directory {
-            format!("{inside}/")
-        } else {
-            inside
-        };
-        asked
-            .entry(repository)
-            .or_default()
-            .push((path.clone(), asked_as));
+        let tops: Vec<usize> = is_repository
+            .then_some(0)
+            .into_iter()
+            .chain((1..parts.len()).filter(|&depth| {
+                top.join(parts[..depth].join("/"))
+                    .join(".git")
+                    .symlink_metadata()
+                    .is_ok()
+            }))
+            .collect();
+        for (index, &depth) in tops.iter().enumerate() {
+            // The innermost says about the path itself, and each of the others
+            // about the repository inside it, which knows nothing of that.
+            let asked_as = match tops.get(index + 1) {
+                Some(&inner) => format!("{}/", parts[depth..inner].join("/")),
+                None if *is_directory => format!("{}/", parts[depth..].join("/")),
+                None => parts[depth..].join("/"),
+            };
+            asked
+                .entry(top.join(parts[..depth].join("/")))
+                .or_default()
+                .push((path.clone(), asked_as));
+        }
     }
     for (repository, paths) in asked {
         // `./` keeps a name that starts with `:` from being pathspec magic.

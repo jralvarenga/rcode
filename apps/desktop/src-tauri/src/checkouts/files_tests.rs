@@ -204,6 +204,20 @@ fn ignored_files_are_marked_and_read_only_with_terminals() {
 }
 
 #[test]
+fn a_repository_in_an_ignored_folder_is_ignored_whole() {
+    let checkout = checkout();
+    checkout.write(".gitignore", b".env\nprivate/\n");
+    checkout.write("private/clone/notes.txt", b"secret\n");
+    git(&checkout.root.join("private/clone"), &["init", "-q"]);
+    assert!(read(&checkout, "private/clone/notes.txt", false).is_err());
+    assert!(read(&checkout, "private/clone/notes.txt", true).is_ok());
+    let listed = entries(&checkout.text(), Some("private/clone"))
+        .unwrap()
+        .entries;
+    assert!(listed.iter().all(|entry| entry.is_ignored), "{listed:?}");
+}
+
+#[test]
 fn a_nested_repository_decides_for_its_own_files() {
     let checkout = checkout();
     let nested = entries(&checkout.text(), Some("nested")).unwrap().entries;
