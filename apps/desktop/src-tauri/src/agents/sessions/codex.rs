@@ -13,6 +13,8 @@ use super::{
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
+pub mod replay;
+
 const INITIALIZE: u64 = 1;
 const OPEN_THREAD: u64 = 2;
 

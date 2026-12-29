@@ -336,7 +336,11 @@ export type BranchOrigin = {
   turnId: string
 }
 
+/** The conversation of a CLI it was imported from. */
+export type ImportOrigin = { agent: AgentId; id: string }
+
 export type Conversation = ChatSummary & {
+  importedFrom?: ImportOrigin
   branchedFrom?: BranchOrigin
   /** Set when its first prompt went to other models too. */
   comparison?: Comparison

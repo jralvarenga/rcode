@@ -47,6 +47,10 @@ pasted-key detection and patterns. The source picker in
 apps/desktop/src/components/secrets and the 1Password mark in
 apps/desktop/src/assets/hosts/1password.svg come from its secret providers. The
 mark is a trademark of 1Password.
+Importing the agents' earlier conversations, in
+apps/desktop/src-tauri/src/agents/import and the replay.rs files in
+apps/desktop/src-tauri/src/agents/sessions, adapts the T3 Code session scanner
+and importer.
 
 MIT License
 

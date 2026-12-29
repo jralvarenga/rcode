@@ -18,6 +18,7 @@ import { ProvidersPage } from "@/components/settings/providers/providers-page"
 import { RemotePage } from "@/components/settings/remote/remote-page"
 import { SchedulesPage } from "@/components/settings/schedules/schedules-page"
 import { SectionPlaceholder } from "@/components/settings/section-placeholder"
+import { SessionImportPage } from "@/components/settings/session-import/session-import-page"
 import { SettingsNav } from "@/components/settings/settings-nav"
 import { SkillsPage } from "@/components/settings/skills/skills-page"
 import { StoragePage } from "@/components/settings/storage/storage-page"
@@ -75,6 +76,8 @@ export function SettingsDialog() {
             <SchedulesPage />
           ) : sectionId === "skills" ? (
             <SkillsPage />
+          ) : sectionId === "import" ? (
+            <SessionImportPage />
           ) : sectionId === "devices" ? (
             <DevicesPage />
           ) : sectionId === "archived" ? (

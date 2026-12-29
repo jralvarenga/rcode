@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use tempfile::NamedTempFile;
 
+pub mod replay;
+
 /// The request that reads the context window, which has an answer to use.
 const CONTEXT_REQUEST: &str = "context";
 /// The hook that sees every tool before it runs.
