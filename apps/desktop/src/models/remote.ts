@@ -11,13 +11,13 @@ export const remoteEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("closed"), id: z.number() }),
   z.object({ type: z.literal("message"), id: z.number(), text: z.string() }),
   /**
-   * Another computer or a webhook asks something, and waits for the answer.
-   * Rust sets `from` by the route it came through.
+   * Another computer, a webhook or an outside agent asks something, and
+   * waits for the answer. Rust sets `from` by the route it came through.
    */
   z.object({
     type: z.literal("asked"),
     id: z.number(),
-    from: z.enum(["computer", "hook"]),
+    from: z.enum(["computer", "hook", "outside"]),
     method: z.string(),
     payload: z.unknown(),
   }),

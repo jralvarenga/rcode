@@ -1,4 +1,10 @@
-import { CalendarClock, CornerDownRight, Laptop, Workflow } from "lucide-react"
+import {
+  Cable,
+  CalendarClock,
+  CornerDownRight,
+  Laptop,
+  Workflow,
+} from "lucide-react"
 
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useSettings } from "@/hooks/use-settings"
@@ -26,9 +32,17 @@ const kinds = {
     prefix: "Workflow:",
     label: "Open the run this is a step of",
   },
+  outside: {
+    icon: Cable,
+    prefix: "From",
+    label: "Open the apps that may use rcode",
+  },
 } as const
 
-/** Says which chat, scheduled task or workflow sent a message, and opens it. */
+/**
+ * Says which chat, scheduled task, workflow or outside app sent a message, and
+ * opens it.
+ */
 export function SentBy({ sender }: Props) {
   const { goTo, openInBackground } = useTabActions()
   const settings = useSettings()
@@ -50,6 +64,7 @@ export function SentBy({ sender }: Props) {
       className="flex max-w-[85%] cursor-default items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground transition-colors duration-100 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
       onClick={(event) => {
         if (kind === "schedule") settings.open("schedules")
+        else if (kind === "outside") settings.open("outside")
         else if (hasModifier(event)) openInBackground(tab)
         else void goTo(tab)
       }}
@@ -59,6 +74,7 @@ export function SentBy({ sender }: Props) {
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="truncate">
         {prefix} {title}
+        {kind === "outside" && " (outside rcode)"}
       </span>
     </button>
   )

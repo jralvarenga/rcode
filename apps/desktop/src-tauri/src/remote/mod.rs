@@ -7,6 +7,7 @@ pub mod connect;
 mod hooks;
 mod hub;
 mod network;
+pub mod outside;
 mod server;
 
 use crate::app::{AppHandle, State, async_runtime::JoinHandle};
@@ -29,6 +30,8 @@ use tokio::net::TcpListener;
 pub struct Remote {
     hub: tokio::sync::OnceCell<Arc<Hub>>,
     connect: tokio::sync::OnceCell<Arc<connect::Connect>>,
+    /// Agents outside rcode, on a switch and a port of their own.
+    outside: outside::OutsideState,
     server: Mutex<Option<Running>>,
     /// Starting and stopping one at a time.
     switch: tokio::sync::Mutex<()>,
@@ -238,6 +241,10 @@ pub async fn remote_ready(
         && let Err(error) = start(&app, &hub, &state).await
     {
         eprintln!("rcode couldn't start remote access: {error}");
+    }
+    // Before T3 Connect, whose tunnel lets outside agents in too.
+    if let Err(error) = outside::resume(&app, &state).await {
+        eprintln!("rcode couldn't let outside agents in: {error}");
     }
     if let Err(error) = connect::resume(&app, &state).await {
         eprintln!("rcode couldn't start T3 Connect: {error}");

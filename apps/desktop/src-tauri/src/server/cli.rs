@@ -27,6 +27,7 @@ Commands:
   connect            Turn on T3 Connect, and sign in when it's needed
   connect status     Say how T3 Connect is doing
   connect off        Turn it off, and take this computer out of T3
+  mcp url            Say where agents outside rcode connect, over MCP
   service install    Start it on its own when you sign in
   service status     Say whether it does, and where its log is
   service restart    Start it again, along with its agents
@@ -53,6 +54,7 @@ enum Command {
     Connect,
     ConnectStatus,
     ConnectOff,
+    McpUrl,
     Install,
     ServiceStatus,
     Restart,
@@ -102,6 +104,7 @@ pub fn run(arguments: impl Iterator<Item = String>) -> Option<ExitCode> {
                 | "stop"
                 | "pair"
                 | "connect"
+                | "mcp"
                 | "service"
                 | "help"
                 | "--help"
@@ -153,6 +156,7 @@ fn parse(arguments: &[String]) -> Result<(Command, Flags), String> {
         ["connect"] | ["connect", "on"] => Command::Connect,
         ["connect", "status"] => Command::ConnectStatus,
         ["connect", "off"] => Command::ConnectOff,
+        ["mcp", "url"] => Command::McpUrl,
         ["service", "install"] => Command::Install,
         ["service"] | ["service", "status"] => Command::ServiceStatus,
         ["service", "restart"] => Command::Restart,
@@ -220,6 +224,10 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
             let record = running(flags.data)?;
             record.ask_within(T3_PATIENCE, Method::POST, "/rcode/connect/off")?;
             println!("T3 Connect is off.");
+        }
+        Command::McpUrl => {
+            let data = data(flags.data)?;
+            println!("{}", crate::remote::outside::describe_address(&data)?);
         }
         Command::Install => {
             let paths = place::paths(flags.data, flags.resources)?;

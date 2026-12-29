@@ -218,6 +218,15 @@ Each project has a persistent orchestrator session that knows the project's memo
 - The Workflows page lists what waits for me first, then what is in progress, my workflows with everything their steps do, and the last runs with each step's result.
 - They run while rcode is open, or all the time with a server (FR-RM-2). A script that is running when the app opens or closes on a server pauses its run.
 
+### FR-OR-9 Outside agents
+
+- Claude Code in a terminal, Codex, ChatGPT and other MCP apps can read and start rcode's chats over MCP, once I turn it on in Settings → Other apps. It's off by default.
+- Each app signs in with OAuth: it registers itself, proves its sign-in with PKCE, and only goes back to the address it registered. A sign-in lasts 30 days, and only hashes of its tokens are kept. I can sign any app out at once.
+- An app only gets in when I approve it inside rcode, or type a one-time code from rcode's Settings on its sign-in page. Reaching that page is never enough. I choose whether it may only read, or also start, message and stop chats with at most a given access.
+- It lists projects, models and chats, reads and waits for chats, and starts, messages and stops them. It never hands out tasks, asks for secrets, uses devices, or changes MCP servers or workflows.
+- What it starts or sends shows that app as the sender, doesn't count as asked by me, and can't hand out work. A chat that waits for my answer is reported as such, never answered. A retry with the same request id starts one chat.
+- It's on this computer's own address, and from anywhere through T3 Connect's HTTPS tunnel. It's never offered on the local network without encryption.
+
 ## 8. rstack skills
 
 ### FR-RS-1 Auto-install
