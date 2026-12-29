@@ -224,7 +224,9 @@ pub struct Due {
 pub enum Outcome {
     Sent,
     /// The relay limits each computer. Everything waits this long.
-    Paused { for_ms: i64 },
+    Paused {
+        for_ms: i64,
+    },
     /// The relay no longer takes this link's credential.
     Rejected,
     /// Try again later.
@@ -715,7 +717,10 @@ mod tests {
         assert!(send_all(&mut book, 4_000, &mut rows).is_empty());
         book.want(vec![chat("a", Phase::WaitingForApproval)]);
         let due = send_all(&mut book, 5_000, &mut rows);
-        assert_eq!(due[0].state.as_ref().unwrap().phase, Phase::WaitingForApproval);
+        assert_eq!(
+            due[0].state.as_ref().unwrap().phase,
+            Phase::WaitingForApproval
+        );
     }
 
     #[test]
@@ -816,10 +821,7 @@ mod tests {
             waits.push(wake.unwrap() - now);
             now = wake.unwrap();
         }
-        assert_eq!(
-            waits,
-            [1_000, 2_000, 4_000, 8_000, 16_000, 60_000, 60_000]
-        );
+        assert_eq!(waits, [1_000, 2_000, 4_000, 8_000, 16_000, 60_000, 60_000]);
     }
 
     #[test]
