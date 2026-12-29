@@ -4,6 +4,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { callDesktop } from "@/lib/desktop"
 import { useProjectStore } from "@/lib/projects/store"
+import { planningChats } from "@/lib/remote/plan-mode"
 import type { Choice, RemoteContext } from "@/lib/remote/threads"
 import { agentIdSchema } from "@/models/agents/connection"
 import type {
@@ -106,6 +107,7 @@ export function setChoice(
 /** What decides how chats look. It's the same object until any of it changes. */
 export function getContext(): RemoteContext {
   const { projects } = useProjectStore.getState()
+  const planning = planningChats(useChatStore.getState().drafts)
   const { newChatDefault, model, effort, access } = usePreferences.getState()
   const start = newChatDefault ?? { model, effort }
   const fallback: Choice = {
@@ -117,13 +119,21 @@ export function getContext(): RemoteContext {
     context?.projects === projects &&
     context.heads === heads &&
     context.choices === choices &&
+    context.planning === planning &&
     context.fallback.model.cliId === fallback.model.cliId &&
     context.fallback.effort === fallback.effort &&
     context.fallback.access === access
   ) {
     return context
   }
-  context = { projects, home: host?.home ?? "", heads, choices, fallback }
+  context = {
+    projects,
+    home: host?.home ?? "",
+    heads,
+    choices,
+    fallback,
+    planning,
+  }
   return context
 }
 

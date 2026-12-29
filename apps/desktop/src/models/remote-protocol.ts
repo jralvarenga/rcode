@@ -78,6 +78,8 @@ export const launchSchema = z.object({
   generateTitle: z.boolean().optional(),
   modelSelection: modelSelectionSchema,
   runtimeMode: runtimeModeSchema,
+  // T3 Code's `default` or `plan`. Older apps leave it out.
+  interactionMode: z.string().optional(),
   workspaceStrategy: z.discriminatedUnion("type", [
     z.object({ type: z.literal("root") }),
     z.object({
@@ -113,6 +115,8 @@ export const commandSchema = z.discriminatedUnion("type", [
     text,
     attachments: attachmentsSchema,
     modelSelection: modelSelectionSchema.optional(),
+    // Set when it asks to do a plan, which takes the chat out of plan mode.
+    sourcePlanRef: z.object({ threadId: id, planId: z.string() }).optional(),
     deliveryIntent: z.enum(["auto", "steer", "restart"]).optional(),
     dispatchMode: z.object({
       type: z.enum([

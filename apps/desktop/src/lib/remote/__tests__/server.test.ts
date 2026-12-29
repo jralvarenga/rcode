@@ -340,18 +340,36 @@ test("lists projects and chats, and says when they change", async () => {
   ])
 })
 
-test("sends a plan as the message it is", async () => {
+test("sends a plan as T3 Code's plan card, waiting to be done", async () => {
   sendPrompt(chat, FOLDER, { ...prompt("m1"), mode: "plan" })
   await settle()
   await report({ type: "text", id: "a", delta: "# The plan" }, done)
   const thread = nextApp().follow("orchestration.subscribeThread", {
     threadId: chat,
   })
-  expect((await thread())[0]).toMatchObject({
-    projection: {
-      messages: [{ role: "user" }, { role: "assistant", text: "# The plan" }],
-    },
+  const [snapshot] = await thread()
+  const projection = (snapshot as { projection: Row }).projection
+  expect(projection).toMatchObject({
+    messages: [{ role: "user" }],
+    plans: [
+      {
+        kind: "proposed_plan",
+        status: "active",
+        markdown: "# The plan",
+        threadId: chat,
+      },
+    ],
   })
+  expect(projection.messages).toHaveLength(1)
+  const plan = (projection.plans as Row[])[0]
+  expect(projection.turnItems).toContainEqual(
+    expect.objectContaining({
+      type: "proposed_plan",
+      planId: plan?.id,
+      markdown: "# The plan",
+      streaming: false,
+    })
+  )
 })
 
 test("exposes an interactive page as readable text to remote clients", async () => {
@@ -1649,6 +1667,155 @@ test("a webhook and a paired computer can't pass for each other", async () => {
     answer: null,
     error: "Webhooks only deliver.",
   })
+})
+
+const draftOf = () => useChatStore.getState().drafts[chat]
+const { isPlanning } = await import("@/lib/remote/plan-mode")
+const { modeMentions, toToken } = await import("@/lib/chat/mentions")
+const shellThread = (news: Row[]) =>
+  news
+    .map((item) => item.thread as Row | undefined)
+    .findLast((thread) => thread?.id === chat)
+
+test("plans in a chat from a device, and does the plan once asked", async () => {
+  const app = nextApp()
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  await report(done)
+  const shell = app.follow("orchestration.subscribeShell")
+  await shell()
+
+  expect(
+    await send(app, "thread.interaction-mode.set", {
+      threadId: chat,
+      interactionMode: "plan",
+    })
+  ).toMatchObject({ _tag: "Success" })
+  // The desktop composer shows it as its own Plan.
+  expect(isPlanning(draftOf())).toBe(true)
+  expect(shellThread(await shell())).toMatchObject({ interactionMode: "plan" })
+
+  await send(app, "message.dispatch", message("m2"))
+  await settle()
+  expect(getChat()?.turns.at(-1)?.prompt).toMatchObject({
+    id: "m2",
+    mode: "plan",
+  })
+  // It goes on planning until it's turned off.
+  expect(isPlanning(draftOf())).toBe(true)
+  await report({ type: "planDocument", id: "p", delta: "# Ship it" }, done)
+  expect(shellThread(await shell())).toMatchObject({
+    hasActionableProposedPlan: true,
+  })
+  const projection = (await app.ask("orchestration.getThreadProjection", {
+    threadId: chat,
+  })) as { value: { plans: Row[]; thread: Row } }
+  const [plan] = projection.value.plans
+  expect(plan).toMatchObject({ kind: "proposed_plan", status: "active" })
+  expect(projection.value.thread).toMatchObject({ interactionMode: "plan" })
+
+  await send(
+    app,
+    "message.dispatch",
+    message("m3", {
+      text: "PLEASE IMPLEMENT THIS PLAN:\n# Ship it",
+      sourcePlanRef: { threadId: chat, planId: plan?.id },
+    })
+  )
+  await settle()
+  expect(getChat()?.turns.at(-1)?.prompt?.mode).toBeUndefined()
+  expect(isPlanning(draftOf())).toBe(false)
+  const after = (await app.ask("orchestration.getThreadProjection", {
+    threadId: chat,
+  })) as { value: { plans: Row[]; thread: Row } }
+  expect(after.value.plans[0]).toMatchObject({ status: "completed" })
+  expect(after.value.thread).toMatchObject({ interactionMode: "default" })
+})
+
+test("keeps what the person wrote when plan mode turns on and off", async () => {
+  const app = nextApp()
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  await report(done)
+  useChatStore.setState(({ drafts }) => ({
+    drafts: {
+      ...drafts,
+      [chat]: { text: "half a thought", attachments: [], updatedAt: 1 },
+    },
+  }))
+  const shell = app.follow("orchestration.subscribeShell")
+  await shell()
+  // Picked on this computer, it shows on the device.
+  useChatStore.setState(({ drafts }) => ({
+    drafts: {
+      ...drafts,
+      [chat]: {
+        text: `${toToken(modeMentions.plan)} half a thought`,
+        mentions: [modeMentions.plan],
+        attachments: [],
+        updatedAt: 2,
+      },
+    },
+  }))
+  expect(shellThread(await shell())).toMatchObject({ interactionMode: "plan" })
+  await send(app, "thread.interaction-mode.set", {
+    threadId: chat,
+    interactionMode: "default",
+  })
+  expect(draftOf()).toMatchObject({ text: "half a thought", mentions: [] })
+  await send(app, "thread.interaction-mode.set", {
+    threadId: chat,
+    interactionMode: "plan",
+  })
+  expect(isPlanning(draftOf())).toBe(true)
+  expect(draftOf()?.text.endsWith("half a thought")).toBe(true)
+  expect(
+    await send(app, "thread.interaction-mode.set", {
+      threadId: chat,
+      interactionMode: "chaos",
+    })
+  ).toMatchObject(failure("OrchestrationV2DispatchCommandError"))
+  expect(
+    await send(nextApp(false), "thread.interaction-mode.set", {
+      threadId: chat,
+      interactionMode: "default",
+    })
+  ).toMatchObject(failure("EnvironmentAuthorizationError"))
+  expect(isPlanning(draftOf())).toBe(true)
+})
+
+test("starts a chat in plan mode, and streams its plan as it's written", async () => {
+  const app = nextApp()
+  expect(
+    await app.ask(
+      "orchestration.launchThread",
+      launch({ interactionMode: "plan" })
+    )
+  ).toMatchObject({ _tag: "Success" })
+  await settle()
+  expect(getChat()?.turns[0]?.prompt?.mode).toBe("plan")
+  expect(isPlanning(draftOf())).toBe(true)
+
+  const thread = app.follow("orchestration.subscribeThread", {
+    threadId: chat,
+  })
+  await report({ type: "planDocument", id: "p", delta: "# Step" })
+  await thread()
+  await report({ type: "planDocument", id: "p", delta: " one" })
+  const news = await thread()
+  const delta = news.find((item) => item.kind === "text-delta")
+  expect(delta).toMatchObject({
+    target: "plan",
+    offset: "# Step".length,
+    chunk: " one",
+  })
+  expect(String(delta?.id)).toStartWith("proposed:")
+  // The plan isn't sent again whole as it grows.
+  expect(
+    news.some(
+      (item) => (item.event as Row | undefined)?.type === "plan.updated"
+    )
+  ).toBe(false)
 })
 
 /** What Rust answered last for a command, and what it was asked. */
