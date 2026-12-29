@@ -4,6 +4,7 @@ import { isWritten } from "@/lib/chat/drafts"
 import { settleSubagents } from "@/lib/chat/events"
 import { deleteChat } from "@/lib/chat/organize"
 import { sendPrompt, useChatStore } from "@/lib/chat/store"
+import { pastedSecrets } from "@/lib/secrets/pasted"
 import {
   SIDE_TITLE,
   settleTurn,
@@ -17,7 +18,7 @@ export function isUnusedSide(id: string): boolean {
   const { chats, saved, drafts } = useChatStore.getState()
   const chat = chats[id]
   const isSent = chat ? chat.turns.length > 0 : Boolean(saved[id]?.status)
-  return !isSent && !isWritten(drafts[id])
+  return !isSent && !isWritten(drafts[id]) && !pastedSecrets(id).length
 }
 
 /**

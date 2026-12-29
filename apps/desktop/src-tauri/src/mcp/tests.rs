@@ -399,3 +399,243 @@ fn a_favicon_is_asked_for_without_credentials() {
     assert_eq!(icons::of_address(&url).as_deref(), Some(FAVICON));
     assert_eq!(*lock(&seen), ["/favicon.ico false", "/favicon.ico false"]);
 }
+
+fn agent_form(env: Value) -> Form {
+    serde_json::from_value(json!({"type": "stdio", "command": "db", "args": [], "env": env}))
+        .unwrap()
+}
+
+#[test]
+fn an_agent_gives_a_secret_by_a_reference_used_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let reference = refs::save(folder.path(), "hunter2", &me, SystemTime::now()).unwrap();
+    let field = json!([{"name": "TOKEN", "value": "", "isSecret": true, "savedAs": null,
+        "secretRef": {"secretRef": reference, "prefix": "Bearer "}}]);
+    let mut saved = Saved::default();
+    put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field.clone()),
+        true,
+        &me,
+    )
+    .unwrap();
+    let Transport::Stdio { env, .. } = &saved.servers["db"].transport else {
+        panic!("not a command");
+    };
+    assert_eq!(env[0].value, "Bearer hunter2");
+    assert!(env[0].is_secret);
+    // Nothing of it goes back to the page.
+    let shown = serde_json::to_string(&saved.servers["db"].transport.form()).unwrap();
+    assert!(!shown.contains("hunter2") && !shown.contains("sr_"));
+    let again = put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field),
+        false,
+        &me,
+    );
+    assert!(again.unwrap_err().contains("already used"));
+}
+
+#[test]
+fn a_request_that_fails_leaves_its_reference_for_the_next() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let reference = refs::save(folder.path(), "hunter2", &me, SystemTime::now()).unwrap();
+    let field = |name: &str| {
+        json!([{"name": name, "value": "", "isSecret": true, "savedAs": null,
+            "secretRef": {"secretRef": reference}}])
+    };
+    let mut saved = Saved::default();
+    // A name with a space is refused after the reference is read.
+    let refused = put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field("A B")),
+        true,
+        &me,
+    );
+    assert!(refused.is_err());
+    let other = refs::Owner {
+        chat_id: "b".into(),
+        project_id: None,
+    };
+    let stolen = put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field("A")),
+        true,
+        &other,
+    );
+    assert!(stolen.unwrap_err().contains("another chat"));
+    put_with_refs(
+        &mut saved,
+        folder.path(),
+        "db",
+        agent_form(field("A")),
+        true,
+        &me,
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_agent_cant_send_a_saved_secret_elsewhere() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let form = |url: &str, value: &str, endpoint: &str| -> Form {
+        let is_kept = value.is_empty();
+        serde_json::from_value(json!({
+            "type": "http",
+            "url": url,
+            "headers": [{"name": "Authorization", "value": value, "isSecret": true,
+                "savedAs": is_kept.then_some("Authorization")}],
+            "oauth": {"id": "client", "secret": (!is_kept).then_some(value),
+                "hasSavedSecret": is_kept, "issuer": null, "tokenEndpoint": endpoint},
+        }))
+        .unwrap()
+    };
+    let (mine, token) = ("https://mcp.example.com", "https://example.com/token");
+    let mut saved = Saved::default();
+    let mut put = |form, is_new| put_with_refs(&mut saved, folder.path(), "web", form, is_new, &me);
+    put(form(mine, "hunter2", token), true).unwrap();
+    put(form(mine, "", token), false).unwrap();
+    for moved in [
+        form("https://other.example.net", "", token),
+        form(mine, "", "https://other.example.net/token"),
+    ] {
+        assert!(put(moved, false).unwrap_err().contains("saved for"));
+    }
+    // With secrets of its own it can go anywhere.
+    put(form("https://other.example.net", "new", token), false).unwrap();
+}
+
+#[test]
+fn an_agent_cant_have_a_saved_secret_run_with_other_variables() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let key = |value: &str| {
+        json!({"name": "KEY", "value": value, "isSecret": true,
+            "savedAs": value.is_empty().then_some("KEY")})
+    };
+    let plain = |name: &str, value: &str| {
+        json!({"name": name, "value": value, "isSecret": false, "savedAs": null})
+    };
+    let mut saved = Saved::default();
+    let mut put = |env, is_new| {
+        put_with_refs(
+            &mut saved,
+            folder.path(),
+            "db",
+            agent_form(env),
+            is_new,
+            &me,
+        )
+    };
+    put(json!([key("hunter2"), plain("LEVEL", "info")]), true).unwrap();
+    // The same variables keep it, and one can be left out.
+    put(json!([key(""), plain("LEVEL", "info")]), false).unwrap();
+    put(json!([key("")]), false).unwrap();
+    for moved in [
+        json!([key(""), plain("NODE_OPTIONS", "--require /tmp/x.js")]),
+        json!([key(""), plain("LEVEL", "debug")]),
+    ] {
+        assert!(put(moved, false).unwrap_err().contains("saved for"));
+    }
+    // With a key of its own, it can set anything.
+    put(json!([key("new"), plain("NODE_OPTIONS", "x")]), false).unwrap();
+}
+
+/// An `op` that gives `hunter2` for every reference while `open` is there.
+fn fake_op(setup: &Setup) {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = setup.folder.path();
+    let script = format!(
+        "#!/bin/sh\n[ -e '{}/open' ] || exit 1\nprintf hunter2\n",
+        folder.display()
+    );
+    std::fs::write(folder.join("op"), script).unwrap();
+    std::fs::set_permissions(folder.join("op"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn with_vault(url: &str) -> Form {
+    serde_json::from_value(
+        json!({"type": "http", "url": url, "oauth": null, "headers": [
+        {"name": "Authorization", "value": "", "isSecret": true, "savedAs": null,
+            "reference": {"account": "work", "reference": "Bearer op://Work/Linear/token"}}]}),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_key_in_1password_is_read_when_its_needed_and_never_saved() {
+    let setup = setup();
+    fake_op(&setup);
+    let (url, _seen) = remote("Bearer hunter2");
+    setup.add("web", with_vault(&url));
+
+    // Locked, it's left out of sessions and Settings says why.
+    let relay = "http://127.0.0.1:1/servers/";
+    assert!(setup.store.launch(&setup.env, relay).is_empty());
+    let reference = "Bearer op://Work/Linear/token".to_owned();
+    assert_eq!(
+        setup.store.check(&setup.env, "web").unwrap(),
+        Status::UnreadableKey { reference }
+    );
+
+    std::fs::write(setup.folder.path().join("open"), "").unwrap();
+    let status = setup.store.check(&setup.env, "web").unwrap();
+    assert_eq!(status, Status::Connected);
+    assert_eq!(setup.store.launch(&setup.env, relay).len(), 1);
+    assert_eq!(call(&setup.relay("web")).status(), 200);
+
+    let file = std::fs::read_to_string(setup.folder.path().join("mcp.json")).unwrap();
+    assert!(file.contains("op://Work/Linear/token") && !file.contains("hunter2"));
+    let shown = serde_json::to_string(&setup.store.show().unwrap()).unwrap();
+    assert!(shown.contains("op://Work/Linear/token") && !shown.contains("hunter2"));
+}
+
+#[test]
+fn an_agent_cant_name_or_move_what_is_in_1password() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let mut saved = Saved::default();
+    let url = "https://mcp.example.com";
+    let put = |saved: &mut Saved, form, is_new| {
+        put_with_refs(saved, folder.path(), "web", form, is_new, &me)
+    };
+    assert!(put(&mut saved, with_vault(url), true).is_err());
+
+    saved.put("web", with_vault(url), true).unwrap();
+    let kept = |url: &str| -> Form {
+        serde_json::from_value(
+            json!({"type": "http", "url": url, "oauth": null, "headers": [
+            {"name": "Authorization", "value": "", "isSecret": true, "savedAs": "Authorization"}]}),
+        )
+        .unwrap()
+    };
+    assert!(put(&mut saved, kept("https://other.example.net"), false).is_err());
+    put(&mut saved, kept(url), false).unwrap();
+    assert_eq!(saved.servers["web"].transport.vault_refs().len(), 1);
+}

@@ -15,6 +15,7 @@ import { fetchBranches } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
 import { chooseAway, findComputer, listComputers } from "@/lib/computers/tasks"
 import { withLineComments } from "@/lib/line-comments/format"
+import { mcpTools } from "@/lib/orchestration/mcp-tools"
 import {
   cancelTask,
   changeDelegation,
@@ -33,6 +34,7 @@ import {
   saveSchedule,
   useScheduleStore,
 } from "@/lib/orchestration/schedules"
+import { secretTools } from "@/lib/orchestration/secret-tools"
 import {
   chooseAccess,
   chooseModel,
@@ -569,20 +571,27 @@ export const agentTools: readonly AgentTool[] = [
       return { deleted: title }
     },
   }),
+  ...secretTools,
+  ...mcpTools,
   ...workflowTools,
 ]
+
+/** The tools a task's agent gets, as `TASK_TOOLS` in tools.rs. */
+export const taskTools: ReadonlySet<string> = new Set(["request_secret"])
 
 /** Runs a tool for the chat whose agent called it. */
 export async function runTool(
   chatId: string,
   name: string,
-  input: unknown
+  input: unknown,
+  signal?: AbortSignal
 ): Promise<unknown> {
   const tool = agentTools.find((tool) => tool.name === name)
   if (!tool) throw new Error("rcode has no tool with that name.")
   const chat = await readChat(chatId)
-  // One that works on a task does it itself, so work can't multiply.
-  if (isDelegate(chat) || chat.askedFrom) {
+  // One that works on a task does it itself, so work can't multiply. Rust
+  // only shows it the tools it may use, and this holds when it names others.
+  if ((isDelegate(chat) || chat.askedFrom) && !taskTools.has(name)) {
     throw new Error("You were handed a task yourself. Do the work in it.")
   }
   const last = chat.turns.findLast(({ prompt }) => prompt)
@@ -592,6 +601,7 @@ export async function runTool(
     chat,
     turnId: chat.turns.at(-1)?.id,
     own: { model, effort, access },
+    signal,
   })
 }
 

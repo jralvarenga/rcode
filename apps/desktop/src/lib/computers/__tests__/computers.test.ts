@@ -43,6 +43,10 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   restore_worktree: () => false,
   load_history: () => ({ chats: [], projects: [], drafts: [] }),
   context_for_folder: () => null,
+  save_secrets: ({ secrets }) =>
+    Object.fromEntries(
+      Object.keys(secrets as object).map((name) => [name, `/s/${name}`])
+    ),
   save_attachment: () => "copy.txt",
   read_attachment: () => new TextEncoder().encode("hello").buffer,
   list_worktrees: () => [],
@@ -97,6 +101,10 @@ const { sendPrompt, startChat, stop, useChatStore } = await import(
 const { startHistory } = await import("@/lib/chat/history")
 const { startOrchestration } = await import("@/lib/orchestration/runner")
 const { runTool } = await import("@/lib/orchestration/tools")
+const { answerSecret, requestSecret } = await import(
+  "@/lib/orchestration/secrets"
+)
+const { toTaskRow } = await import("@/lib/chat/delegates")
 const { startAwayTasks } = await import("@/lib/computers/follow")
 const { answerComputer } = await import("@/lib/computers/answers")
 const { moveChat } = await import("@/lib/computers/move")
@@ -438,8 +446,8 @@ test("a task from another computer works in a worktree, and starts once", async 
   const opened = calls.filter(
     ({ command, args }) => command === "open_session" && args.chatId === "task"
   )
-  // It has none of the tools, so work can't go back and forth.
-  expect(opened).toMatchObject([{ args: { tools: false } }])
+  // It only asks for secrets, so work can't go back and forth.
+  expect(opened).toMatchObject([{ args: { tools: "secrets" } }])
   await expect(runTool("task", "list_chats", {})).rejects.toThrow(
     "handed a task"
   )
@@ -662,4 +670,63 @@ test("a chat only takes the place of one that moved away", async () => {
   other.movedFrom.moveId = "third"
   expect(await answerComputer("receiveChat", taken)).toEqual({ chatId: parent })
   expect(getChat(parent)?.movedTo).toBeUndefined()
+})
+
+const KEY = "made-up-key-for-this-test"
+const card = {
+  type: "secret" as const,
+  id: "card-1",
+  label: "Deploy key",
+  reason: "To deploy",
+  fields: [{ name: "value", label: "Deploy key" }],
+  isSingle: true,
+}
+
+test("a task's secret card there is answered from here, and saved there", async () => {
+  there = ({ method }) => {
+    if (method === "prepare") return { model: claude }
+    if (method === "readTask") {
+      const news = finishedTask("running", "Needs a key")
+      const turnId = news.turns[0]?.id ?? ""
+      return { ...news, requests: [{ ...card, turnId }] }
+    }
+    return {}
+  }
+  const { taskId } = await delegate(parent)
+  await settle(800)
+  const task = getChat(taskId)
+  expect(task && toTaskRow(task as never)).toMatchObject({
+    status: "waiting",
+    wantsSecret: true,
+    line: "Needs a secret",
+  })
+  const request = task?.requests[0]
+  if (request?.type !== "secret") throw new Error("There is no card")
+  await answerSecret(taskId, request, { value: KEY })
+  expect(asked.at(-1)).toMatchObject({
+    method: "answerTaskSecret",
+    payload: { chatId: taskId, requestId: "card-1", values: { value: KEY } },
+  })
+  // Nothing is saved on this computer, where the task doesn't run.
+  expect(calls.some(({ command }) => command === "save_secrets")).toBe(false)
+  expect(getChat(taskId)?.requests).toEqual([])
+  expect(JSON.stringify(useChatStore.getState())).not.toContain(KEY)
+})
+
+test("a task from another computer saves the secret answered there here", async () => {
+  await startTask("task-secret")
+  await settle()
+  const turnId = getChat("task-secret")?.turns.at(-1)?.id ?? ""
+  const waiting = requestSecret("task-secret", { ...card, turnId }, 60_000)
+  const id = getChat("task-secret")?.requests[0]?.id
+  await answerComputer("answerTaskSecret", {
+    chatId: "task-secret",
+    requestId: id,
+    values: { value: KEY },
+  })
+  expect(await waiting).toMatchObject({ status: "saved", file: "/s/value" })
+  expect(
+    calls.find(({ command }) => command === "save_secrets")?.args.secrets
+  ).toEqual({ value: KEY })
+  expect(JSON.stringify(useChatStore.getState())).not.toContain(KEY)
 })

@@ -16,6 +16,8 @@ import {
   placeOfThread,
   type RemoteContext,
   type Row,
+  remoteRequests,
+  remoteSecrets,
   toProjects,
   toThread,
   toThreadRow,
@@ -178,8 +180,9 @@ export function threadStream(chatId: string): NumberedStream {
   /** Apps keep an answered question, and rcode doesn't. */
   const noteRequests = (chat: Conversation) => {
     const now = Date.now()
-    const open = new Set(chat.requests.map(({ id }) => id))
-    for (const request of chat.requests) {
+    const requests = [...remoteRequests(chat), ...remoteSecrets(chat)]
+    const open = new Set(requests.map(({ id }) => id))
+    for (const request of requests) {
       if (asked.has(request.id)) continue
       const placed = placeRequest(chat, request, now)
       if (placed) asked.set(request.id, placed)

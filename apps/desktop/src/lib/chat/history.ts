@@ -239,13 +239,17 @@ async function readSaved(chatId: string): Promise<void> {
   // It can be renamed, archived or deleted in the meantime.
   const summary = useChatStore.getState().saved[chatId]
   if (!saved || !summary) return
-  const { live, ...data } = chatDataSchema.parse(parse(saved.data))
+  const {
+    live,
+    secrets = [],
+    ...data
+  } = chatDataSchema.parse(parse(saved.data))
   const chat: Conversation = {
     ...data,
     ...summary,
     // Leaving one out would move the others, and saving would lose it.
     turns: saved.turns.map((turn) => turnSchema.parse(parse(turn))),
-    requests: [],
+    requests: secrets,
   }
   written.set(chatId, chat)
   if (live && (await takeOver(chat, live))) return
@@ -294,6 +298,7 @@ const chatSaver = createSaver(async (chatId) => {
   const { queue, context, thread, watches } = chat
   const { newWorktree, branchedFrom, comparison, taskDeletedAt } = chat
   const { away, askedFrom, movedTo, movedFrom } = chat
+  const secrets = chat.requests.filter(({ type }) => type === "secret")
   // Read along with the chat, since both change while this is saved.
   const live = describeLive(chatId)
   await callDesktop(
@@ -302,7 +307,8 @@ const chatSaver = createSaver(async (chatId) => {
       chat: {
         ...writeSummary(chat),
         status: chat.turns.at(-1)?.status ?? null,
-        isWatching: hasWatches(chat),
+        // Its chat is opened at launch, so a card that waits shows by then.
+        isWatching: hasWatches(chat) || secrets.length > 0,
         data: stringify({
           queue,
           context,
@@ -316,6 +322,7 @@ const chatSaver = createSaver(async (chatId) => {
           movedTo,
           movedFrom,
           live,
+          secrets: secrets.length ? secrets : undefined,
           taskDeletedAt,
         }),
         turns: chat.turns.flatMap((turn, position) =>

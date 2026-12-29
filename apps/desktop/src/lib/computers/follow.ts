@@ -35,7 +35,7 @@ let isStarted = false
 export function startAwayTasks(): void {
   if (isStarted) return
   isStarted = true
-  setAwayAgent({ send, stop, answer })
+  setAwayAgent({ send, stop, answer, answerSecret })
   useChatStore.subscribe((state, before) => {
     if (state.chats === before.chats) return
     for (const [id, chat] of Object.entries(state.chats)) {
@@ -50,8 +50,13 @@ function getChat(id: string): Conversation | undefined {
   return useChatStore.getState().chats[id]
 }
 
+/** Whether it works, or waits for a secret card that outlived its reply. */
 function isGoingOn(chat: Conversation | undefined): chat is AwayChat {
-  return Boolean(chat?.away) && chat?.turns.at(-1)?.status === "running"
+  return (
+    Boolean(chat?.away) &&
+    (chat?.turns.at(-1)?.status === "running" ||
+      Boolean(chat?.requests.some(({ type }) => type === "secret")))
+  )
 }
 
 function wait(ms: number): Promise<void> {
@@ -157,6 +162,24 @@ async function answer(
   } catch (error) {
     doubtful.add(id)
     throw error
+  }
+}
+
+async function answerSecret(
+  { id, away }: Conversation,
+  requestId: string,
+  values: Record<
+    string,
+    string | { reference: string; account?: string }
+  > | null
+): Promise<void> {
+  if (!away) return
+  try {
+    const answered = { chatId: id, requestId, values }
+    await askComputer(away.computer.id, "answerTaskSecret", answered)
+  } finally {
+    // What it says now is read again, whatever happened.
+    doubtful.add(id)
   }
 }
 

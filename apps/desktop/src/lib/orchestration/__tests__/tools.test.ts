@@ -8,6 +8,7 @@ import type {
   HtmlPart,
   Prompt,
 } from "@/models/chat"
+import type { SecretRequest } from "@/models/secret"
 
 type Call = { command: string; args: Record<string, unknown> }
 
@@ -38,6 +39,17 @@ const stubs = {
       if (command === "load_history")
         return { chats: [], projects: [], drafts: [] }
       if (command === "context_for_folder") return null
+      if (command === "save_secrets") {
+        const names = Object.keys(args.secrets as Record<string, string>)
+        const where = args.delivery === "secretRef" ? "sr_" : "/s/"
+        return Object.fromEntries(names.map((name) => [name, where + name]))
+      }
+      if (command === "mcp_servers") return { servers: [], agentServersOff: [] }
+      if (command === "save_agent_mcp_server") {
+        const server = { type: "stdio", command: "db", args: [], env: [] }
+        const saved = { name: args.name, isEnabled: true, isSignedIn: false }
+        return { servers: [{ ...saved, server }], agentServersOff: [] }
+      }
       if (command === "list_worktrees") return []
       if (command === "workspace_branches") {
         return { current: "feat/a", main: "main", names: [] }
@@ -79,6 +91,9 @@ const { cancelTasksFrom, startOrchestration, stopWork } = await import(
   "@/lib/orchestration/runner"
 )
 const { agentTools, runTool } = await import("@/lib/orchestration/tools")
+const { answerSecret, patienceOf, requestSecret } = await import(
+  "@/lib/orchestration/secrets"
+)
 const { describeTools } = await import("@/lib/orchestration/server")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { holdWorkflows } = await import("@/lib/workflows/runner")
@@ -195,13 +210,13 @@ test("a task runs with another provider and its answer wakes the agent once", as
     access: "edits",
     sentBy: { kind: "chat", id: parent, title: "Parent" },
   })
-  // Tasks get none of the tools, so work can't multiply.
+  // Tasks only get request_secret, so work can't multiply.
   const opened = (id: string) =>
     calls.findLast(
       ({ command, args }) => command === "open_session" && args.chatId === id
     )?.args.tools
-  expect(opened(parent)).toBe(true)
-  expect(opened(taskId)).toBe(false)
+  expect(opened(parent)).toBe("all")
+  expect(opened(taskId)).toBe("secrets")
 
   await report(taskId, say("Two bugs in a.ts"), end())
   // It never interrupts what the agent is doing.
@@ -288,6 +303,29 @@ test("a task called off stops, and nobody is woken", async () => {
   expect(getChat(parent)?.turns).toHaveLength(1)
   // Only for what the agent didn't do itself.
   expect(getChat(taskId)?.delegation?.canceledAt).toBeUndefined()
+})
+
+test("a task with an open card holds its report until the reply after it", async () => {
+  const { taskId } = await call(parent, "delegate_task", { task: "Deploy" })
+  await settle()
+  expect(await askSecret(taskId, 5)).toMatchObject({ status: "waiting" })
+  await report(taskId, say("I need the deploy key"), end())
+  // Its reply ended, but the card waits for the person.
+  expect(await call(parent, "task_status", { taskId })).toMatchObject({
+    status: "waiting",
+  })
+  expect(getChat(parent)?.queue).toEqual([])
+
+  await answerSecret(taskId, secretOf(taskId), { value: "hunter2" })
+  await settle()
+  expect(getChat(taskId)?.requests).toEqual([])
+  expect(getChat(parent)?.queue).toEqual([])
+  await report(taskId, say("Deployed"), end())
+  expect(getChat(parent)?.queue).toMatchObject([
+    { watch: { kind: "task", id: taskId } },
+  ])
+  expect(getChat(parent)?.queue[0]?.text).toContain("Deployed")
+  expect(JSON.stringify(useChatStore.getState())).not.toContain("hunter2")
 })
 
 test("stopping a chat stops the tasks it handed out", async () => {
@@ -449,6 +487,8 @@ test("every tool is described, and only the ones that read say so", () => {
     "read_chat",
     "wait_for_chat",
     "list_scheduled_tasks",
+    "request_secret",
+    "list_mcp_servers",
     "list_workflows",
     "read_workflow_run",
   ])
@@ -720,4 +760,259 @@ test("turning a workflow off changes nothing else without the access for it", as
   expect(useWorkflowStore.getState().workflows).toEqual([
     { ...workflow, isEnabled: false },
   ] as never)
+})
+
+const secretOf = (chatId: string): SecretRequest => {
+  const request = getChat(chatId)?.requests[0]
+  if (request?.type !== "secret") throw new Error("There is no card")
+  return request
+}
+const askSecret = (chatId: string, patience: number, signal?: AbortSignal) =>
+  requestSecret(
+    chatId,
+    {
+      turnId: getChat(chatId)?.turns.at(-1)?.id ?? "",
+      label: "GitHub token",
+      reason: "To push",
+      fields: [{ name: "value", label: "GitHub token" }],
+      isSingle: true,
+    },
+    patience,
+    signal
+  )
+
+test("a secret reaches the agent as a file and never the chat", async () => {
+  const asked = call(parent, "request_secret", {
+    label: "Registry",
+    reason: "To publish",
+    url: "https://npmjs.com/tokens",
+    fields: [
+      { name: "email", label: "Email", secret: false },
+      { name: "token", label: "Token" },
+    ],
+  })
+  await settle()
+  const request = secretOf(parent)
+  expect(request.fields).toMatchObject([
+    { name: "email", isVisible: true },
+    { name: "token", isVisible: false },
+  ])
+  await answerSecret(parent, request, { email: "a@b.c", token: "hunter2" })
+  const result = await asked
+  expect(result).toMatchObject({
+    status: "saved",
+    files: { email: "/s/email", token: "/s/token" },
+  })
+  expect(getChat(parent)?.requests).toEqual([])
+  expect(getChat(parent)?.turns[0]?.parts).toMatchObject([
+    { type: "notice", text: "Registry · Saved privately" },
+  ])
+  const kept = JSON.stringify([result, useChatStore.getState()])
+  expect(kept).not.toContain("hunter2")
+  // Only the command that writes the file gets it.
+  const sent = calls.filter((call) => JSON.stringify(call).includes("hunter2"))
+  expect(sent.map(({ command }) => command)).toEqual(["save_secrets"])
+})
+
+test("a card nobody answered in time stays, and wakes the agent", async () => {
+  expect(await askSecret(parent, 5)).toMatchObject({ status: "waiting" })
+  await report(parent, end())
+  const request = secretOf(parent)
+  // The agent's session closes when it's idle.
+  await report(parent, { type: "closed" })
+  expect(getChat(parent)?.requests).toEqual([request])
+
+  await answerSecret(parent, request, { value: "hunter2" })
+  const chat = getChat(parent)
+  expect(chat?.requests).toEqual([])
+  expect(chat?.turns).toHaveLength(2)
+  expect(chat?.turns[1]?.prompt).toMatchObject({
+    watch: { kind: "secret", subject: "GitHub token" },
+  })
+  expect(chat?.turns[1]?.prompt?.text).toContain('"file": "/s/value"')
+  expect(JSON.stringify(chat)).not.toContain("hunter2")
+})
+
+test("declining is told without saving anything", async () => {
+  const asked = askSecret(parent, 1000)
+  await answerSecret(parent, secretOf(parent))
+  expect(await asked).toMatchObject({ status: "declined" })
+  expect(calls.some(({ command }) => command === "save_secrets")).toBe(false)
+})
+
+test("a stopped reply takes its card along", async () => {
+  const asked = askSecret(parent, 1000)
+  const request = secretOf(parent)
+  await report(parent, end("interrupted"))
+  expect(await asked).toMatchObject({ status: "cancelled" })
+  expect(getChat(parent)?.requests).toEqual([])
+  await expect(answerSecret(parent, request, { value: "x" })).rejects.toThrow(
+    "was stopped"
+  )
+})
+
+test("the same call sent again keeps one card", async () => {
+  void askSecret(parent, 5)
+  const again = askSecret(parent, 1000)
+  expect(getChat(parent)?.requests).toHaveLength(1)
+  await answerSecret(parent, secretOf(parent), { value: "x" })
+  expect(await again).toMatchObject({ status: "saved", file: "/s/value" })
+})
+
+test("a secret's page can only be a web address", async () => {
+  const input = { label: "Key", reason: "To deploy", url: "file:///etc/hosts" }
+  await expect(call(parent, "request_secret", input)).rejects.toThrow()
+})
+
+test("a call waits as long as its CLI lets it, and an hour at most", () => {
+  const minutes = (count: number) => count * 60 * 1000
+  expect(patienceOf("claude")).toBe(minutes(10))
+  expect(patienceOf("openai", minutes(30))).toBe(minutes(30))
+  expect(patienceOf("claude", minutes(90))).toBe(minutes(60))
+  // ACP CLIs give up after a minute, whatever the agent asked for.
+  for (const agent of ["grok", "gemini", "antigravity"] as const) {
+    expect(patienceOf(agent, minutes(30))).toBe(45_000)
+  }
+})
+
+test("a call its agent stopped waiting for leaves the card to wake it", async () => {
+  const controller = new AbortController()
+  const asked = askSecret(parent, 60_000, controller.signal)
+  controller.abort()
+  expect(await asked).toMatchObject({ status: "waiting" })
+  const request = secretOf(parent)
+  await report(parent, end())
+  await answerSecret(parent, request, { value: "hunter2" })
+  expect(getChat(parent)?.turns[1]?.prompt?.watch).toMatchObject({
+    kind: "secret",
+  })
+})
+
+test("an answer to a call whose reply ended wakes the agent", async () => {
+  // The CLI gave up on its call, and nobody told rcode yet.
+  const asked = askSecret(parent, 60_000)
+  const request = secretOf(parent)
+  await report(parent, end())
+  await answerSecret(parent, request, { value: "hunter2" })
+  expect(await asked).toMatchObject({ status: "waiting" })
+  expect(getChat(parent)?.turns[1]?.prompt?.watch).toMatchObject({
+    kind: "secret",
+  })
+})
+
+test("a call that was given up before it's asked only leaves the card", async () => {
+  const gone = AbortSignal.abort()
+  expect(await askSecret(parent, 60_000, gone)).toMatchObject({
+    status: "waiting",
+  })
+  expect(secretOf(parent).label).toBe("GitHub token")
+})
+
+test("a secretRef stays in Rust, for the chat that asked", async () => {
+  const asked = call(parent, "request_secret", {
+    label: "Linear key",
+    reason: "For the Linear MCP server",
+    delivery: "secretRef",
+  })
+  await settle()
+  await answerSecret(parent, secretOf(parent), { value: "hunter2" })
+  expect(await asked).toMatchObject({ status: "saved", secretRef: "sr_value" })
+  const saved = calls.find(({ command }) => command === "save_secrets")
+  expect(saved?.args).toMatchObject({
+    delivery: "secretRef",
+    owner: { chatId: parent },
+  })
+})
+
+test("a key read from 1Password never passes through the page", async () => {
+  const asked = askSecret(parent, 1000)
+  const reference = "op://Private/GitHub/token"
+  await answerSecret(parent, secretOf(parent), {
+    value: { reference, account: "work" },
+  })
+  expect(await asked).toMatchObject({ status: "saved", file: "/s/value" })
+  const saved = calls.find(({ command }) => command === "save_secrets")
+  expect(saved?.args).toMatchObject({
+    secrets: { value: { reference, account: "work" } },
+  })
+})
+
+test("a secret pasted in the chat is saved with no card", async () => {
+  const result = await call(parent, "request_secret", {
+    label: "Token",
+    reason: "To deploy",
+    value: "hunter2",
+  })
+  expect(result).toMatchObject({ status: "saved", file: "/s/value" })
+  expect(getChat(parent)?.requests).toEqual([])
+})
+
+test("only files take several values or a pasted one", async () => {
+  const card = { label: "Key", reason: "To deploy", delivery: "secretRef" }
+  const fields = [{ name: "a", label: "A" }]
+  for (const input of [
+    { ...card, fields },
+    { ...card, value: "x" },
+    { label: "Key", reason: "To deploy", fields, value: "x" },
+  ]) {
+    await expect(call(parent, "request_secret", input)).rejects.toThrow()
+  }
+  expect(getChat(parent)?.requests).toEqual([])
+})
+
+test("only Full access the person asked for changes MCP servers", async () => {
+  const server = {
+    command: "linear-mcp",
+    env: { LINEAR_KEY: { secretRef: "sr_x", prefix: "Bearer " } },
+  }
+  await expect(
+    call(parent, "update_mcp_server", { name: "linear", server })
+  ).rejects.toThrow("Full access")
+  const full = startParent("full")
+  await settle()
+  const result = await call(full, "update_mcp_server", {
+    name: "linear",
+    server,
+  })
+  expect(result).toMatchObject({ servers: { linear: { command: "db" } } })
+  const saved = calls.find(({ command }) => command === "save_agent_mcp_server")
+  expect(saved?.args).toMatchObject({
+    isNew: true,
+    owner: { chatId: full },
+    server: {
+      type: "stdio",
+      env: [
+        {
+          name: "LINEAR_KEY",
+          value: "",
+          isSecret: true,
+          secretRef: { secretRef: "sr_x", prefix: "Bearer " },
+        },
+      ],
+    },
+  })
+})
+
+test("a task can ask for a secret, and nothing else of rcode's", async () => {
+  const { taskId } = await call(parent, "delegate_task", { task: "Deploy" })
+  await settle()
+  expect(call(taskId, "list_chats")).rejects.toThrow("handed a task yourself")
+  const asked = call(taskId, "request_secret", {
+    label: "Deploy key",
+    reason: "To deploy",
+  })
+  await settle()
+  expect(secretOf(taskId).label).toBe("Deploy key")
+  await answerSecret(taskId, secretOf(taskId), { value: "hunter2" })
+  expect(await asked).toMatchObject({ status: "saved", file: "/s/value" })
+})
+
+test("stopping a task closes its secret card", async () => {
+  const { taskId } = await call(parent, "delegate_task", { task: "Deploy" })
+  await settle()
+  expect(await askSecret(taskId, 5)).toMatchObject({ status: "waiting" })
+  await report(taskId, end())
+  await call(parent, "task_cancel", { taskId })
+  expect(getChat(taskId)?.requests).toEqual([])
+  expect(getChat(parent)?.queue).toEqual([])
 })

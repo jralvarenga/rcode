@@ -264,10 +264,13 @@ export function cancelTask(id: string, isByAgent = false): void {
   const chat = getChat(id)
   if (!chat || !isDelegate(chat) || isOver(taskStatus(chat))) return
   dropTask(id, isByAgent)
-  // Or what waits would start it again.
+  // Or what waits would start it again. Its secret cards close too, since
+  // nobody would read their answers.
   useChatStore.setState(({ chats }) => {
     const chat = chats[id]
-    return chat ? { chats: { ...chats, [id]: { ...chat, queue: [] } } } : {}
+    if (!chat) return {}
+    const requests = chat.requests.filter(({ type }) => type !== "secret")
+    return { chats: { ...chats, [id]: { ...chat, queue: [], requests } } }
   })
   stopWatches(id)
   stop(id)

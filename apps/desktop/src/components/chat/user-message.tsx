@@ -11,6 +11,7 @@ import {
   MessageTime,
 } from "@/components/chat/message-action"
 import { MessageEditor } from "@/components/chat/message-editor"
+import { SecretText } from "@/components/chat/secret-text"
 import { SentBy } from "@/components/chat/sent-by"
 import { LineCommentTile } from "@/components/line-comments/line-comment-tile"
 import { modeMentions, splitReferences } from "@/lib/chat/mentions"
@@ -80,6 +81,7 @@ export const UserMessage = memo(function UserMessage({
             isBusy={isBusy}
             onCancel={() => setIsEditing(false)}
             onSend={(next) => onEdit(prompt.id, next)}
+            secretsDraft={`edit:${prompt.id}`}
             text={text}
           />
         )}
@@ -107,7 +109,9 @@ export const UserMessage = memo(function UserMessage({
                       <span className="truncate">{mention.name}</span>
                     </span>
                   ) : (
-                    <span key={`text-${offset}`}>{text}</span>
+                    <span key={`text-${offset}`}>
+                      <SecretText text={text} />
+                    </span>
                   )
               )}
             </BubbleContent>

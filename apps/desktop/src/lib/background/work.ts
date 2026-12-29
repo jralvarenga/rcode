@@ -31,11 +31,13 @@ function activityOf(chat: Conversation): Activity {
     isHere &&
     (chat.turns.at(-1)?.status === "running" ||
       runningSubagents(chat).length > 0)
-  const activity = chat.requests.length
-    ? "waiting"
-    : isBusy
-      ? "working"
-      : undefined
+  // A secret card outlasts its reply and is saved, so once the reply ended
+  // it's no agent at work: quitting keeps it for the next launch.
+  const isReplying = chat.turns.at(-1)?.status === "running"
+  const isAsking = chat.requests.some(
+    ({ type }) => type !== "secret" || isReplying
+  )
+  const activity = isAsking ? "waiting" : isBusy ? "working" : undefined
   known.set(chat, { activity })
   return activity
 }
@@ -72,7 +74,9 @@ export function pendingNotices(chats: Chats): PendingNotice[] {
         body:
           request.type === "question"
             ? "The agent has a question for you."
-            : "The agent needs your approval to go on.",
+            : request.type === "secret"
+              ? "The agent asks for something private, such as a key."
+              : "The agent needs your approval to go on.",
       })
     }
   }
@@ -169,7 +173,9 @@ export function phoneStateOf(
     ({ requests }) => requests
   )
   if (requests.length > 0) {
-    const asks = requests.some(({ type }) => type === "question")
+    const asks = requests.some(
+      ({ type }) => type === "question" || type === "secret"
+    )
     return {
       phase: asks ? "waiting_for_input" : "waiting_for_approval",
       waitId: [...new Set(requests.map(({ id }) => id))].join(" "),

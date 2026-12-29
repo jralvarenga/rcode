@@ -98,6 +98,18 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Secrets stay on this computer, in a file only the user can read, and never return to the UI. HTTP servers are reached through rcode, so agents never get their credentials.
 - One of an agent's own servers can be left out of rcode's chats, where its CLI allows it (Claude Code and Codex).
 
+### FR-AG-7 Private secret prompts
+
+- An agent that needs a key, a password or a code only I have asks for it in a card, with what it's for and a link to where I get it. I can decline.
+- What I type never enters the chat, the history or anything sent to a model provider by rcode. The agent gets the path of a file only I can read, for the one command that needs it, and it's deleted after 24 hours.
+- An agent can ask for a one-use reference instead of a file, which only rcode's own tools take, such as the one that adds an MCP server for every agent. It works once, for 24 hours, in the chat that asked or its project, and its value never reaches the agent.
+- I connect 1Password in Settings, where I choose which of its accounts rcode can read keys from. Anywhere a key is asked for, I can pick an account and give an `op://` reference, which rcode reads with `op` without the value passing through the page.
+- An MCP server can keep a 1Password reference in place of its key. The key is read when it's needed and never saved.
+- A key I paste in any composer stays out of the message, as a chip I can rename, remove or paste as it is. Sending saves it like a card's answer and gives the agent its path.
+- An agent working on a task handed to it can ask too, and nothing else of rcode's. The parent shows that the task needs a secret, and the task isn't finished until the card is closed. On another computer, the secret is saved where the task runs.
+- T3 Code's apps show the card and answer it, and keep a key pasted in them out of the message.
+- The card waits as long as I need, also after a restart, and answering it lets the agent go on. The agent's call waits for my answer up to 10 minutes, or the hour it asks for, where its CLI allows it, and is woken by a later answer.
+
 ## 5. Projects and repositories
 
 ### FR-PR-1 Projects
@@ -278,7 +290,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - rcode speaks T3 Code's server protocol (orchestration version 2), so the T3 Code mobile and desktop apps work with it unchanged, on the local network or over Tailscale.
 - It's off by default. Each device pairs with a one-time code, shown as a QR code, and can be removed at any time.
-- From a paired device I can see projects and chats, follow replies live, start chats, send, queue and steer messages, attach images, answer permissions and questions, stop agents, and rename, pin, settle, archive or delete chats.
+- From a paired device I can see projects and chats, follow replies live, start chats, send, queue and steer messages, attach images, answer permissions, questions and secret cards, stop agents, and rename, pin, settle, archive or delete chats.
 - I can also open terminals in a chat, use git in its checkout (branches, worktrees, pull, commit, push and pull requests), and read the diffs of what isn't committed, of its branch and of one commit.
 - A device never gets more than rcode has: only known projects, worktrees and models, and no credentials or scripts. A device that says what it needs as it pairs gets only that. One that doesn't, as T3 Code's mobile app, can do everything rcode offers, terminals included. A device paired to read changes nothing.
 - It works while rcode is open, or all the time with a server (FR-RM-2). Plan mode and images in replies aren't covered yet.

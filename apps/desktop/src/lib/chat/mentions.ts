@@ -150,7 +150,11 @@ export function withoutModes(
     .join("")
 }
 
-type Written = { text: string; mentions?: Mention[]; mode?: PromptMode }
+export type Written = {
+  text: string
+  mentions?: Mention[]
+  mode?: PromptMode
+}
 
 /** Turns what the composer holds into the message to send. */
 export function readTokens(

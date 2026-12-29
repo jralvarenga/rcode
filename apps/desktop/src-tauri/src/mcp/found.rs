@@ -266,6 +266,8 @@ impl Fields {
             value: if is_secret { String::new() } else { value },
             is_secret,
             saved_as: None,
+            secret_ref: None,
+            reference: None,
         });
     }
 

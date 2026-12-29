@@ -193,6 +193,11 @@ mod tests {
             TOKEN_VARIABLE
         );
         assert_eq!(config["mcp_servers.db"]["env"]["KEY"], "hunter2");
+        // Only rcode's own tools wait for the person.
+        assert_eq!(
+            config["mcp_servers.web"]["tool_timeout_sec"],
+            tools::CALL_TIMEOUT.as_secs()
+        );
         assert_eq!(config.len(), 3);
     }
 

@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
 
 import type { SessionEvent } from "@/models/agents/session"
-import type { ChatModel, Prompt } from "@/models/chat"
+import type { ChatModel, Conversation, Prompt } from "@/models/chat"
 
 type SavedChat = {
   id: string
@@ -303,6 +303,30 @@ test("a chat comes back whole and its agent goes on with it", async () => {
   expect(opened.at(-1)?.resume).toBe("native")
   // It remembers, so it isn't told again.
   expect(sent.at(-1)).toBe("More")
+})
+
+test("a card for a secret still waits after a restart", async () => {
+  let app = await launch()
+  app.sendPrompt("a", "/work/app", prompt("Push it"))
+  await wait()
+  const card = {
+    type: "secret" as const,
+    id: "s",
+    turnId: getChat(app)?.turns[0]?.id ?? "",
+    label: "GitHub token",
+    reason: "To push",
+    fields: [{ name: "value", label: "GitHub token" }],
+    isSingle: true,
+  }
+  app.useChatStore.setState(({ chats }) => ({
+    chats: { a: { ...(chats.a as Conversation), requests: [card] } },
+  }))
+  await report(end)
+
+  // Nobody opens the chat, so the launch has to.
+  app = await launch()
+  await wait()
+  expect(getChat(app)?.requests).toEqual([card])
 })
 
 test("a chat remembers which one it was branched off from", async () => {

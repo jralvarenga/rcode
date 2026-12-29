@@ -48,7 +48,7 @@ import {
   removeLineComment,
   takeDraft,
 } from "@/lib/chat/drafts"
-import { readTokens } from "@/lib/chat/mentions"
+import { readTokens, type Written } from "@/lib/chat/mentions"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
@@ -70,6 +70,7 @@ import {
 } from "@/lib/chat/suggestions"
 import { showError } from "@/lib/errors"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
+import { pastedSecrets, sendPastedSecrets } from "@/lib/secrets/pasted"
 import { readSideQuestion } from "@/lib/side-chats/context"
 import { askSideChat, startSideChat } from "@/lib/side-chats/store"
 import { placeOf } from "@/lib/worktrees/workspace"
@@ -206,6 +207,8 @@ export function ChatPage({ chatId }: Props) {
   // The latest send, for what runs after an animation.
   const sendRef = useRef(send)
   sendRef.current = send
+  const isSavingSecrets = useRef(false)
+  const [isLocked, setLocked] = useState(false)
 
   function canTakeGoal({ agent }: ChatModel): boolean {
     return (
@@ -233,40 +236,39 @@ export function ChatPage({ chatId }: Props) {
     // In an empty side chat, it's already where the question goes.
     const isAside = side !== undefined && Boolean(chat?.turns.length)
     const written = readTokens(side ?? text, draft?.mentions)
+    const hasSecrets = pastedSecrets(chatId).length > 0
     if (isAside) {
-      const files = draft?.attachments ?? []
-      const lineComments = draft?.lineComments
-      if (!side && !files.length && !lineComments?.length) {
+      const isEmpty =
+        !side &&
+        !hasSecrets &&
+        !draft?.attachments.length &&
+        !draft?.lineComments?.length
+      if (isEmpty) {
         if (showSide(startSideChat(sideParent))) takeDraft(chatId)
-      } else if (!model) {
-        showError("Connect a provider in Settings to choose a model.")
+      } else if (hasSecrets && model) {
+        keepSecrets(isAlternate)
       } else {
-        const prompt = {
-          ...written,
-          lineComments,
-          attachments: files,
-          model,
-          effort,
-          access,
-        }
-        if (showSide(askSideChat(sideParent, prompt))) takeDraft(chatId)
+        sendAside(written)
       }
       return
     }
     const input = inputRef.current
     if (
       !input ||
-      !isWritten(draft) ||
+      (!isWritten(draft) && !hasSecrets) ||
       (!written.text &&
-        !draft.attachments.length &&
-        !draft.lineComments?.length)
+        !draft?.attachments.length &&
+        !draft?.lineComments?.length &&
+        !hasSecrets)
     )
       return
     if (written.mode === "goal" && !written.text) return
     // Sent by hand during the handoff: nothing is left to send on arrival.
     sendsOnArrival.current = false
     if (several) {
-      sendSeveral(written, several)
+      if (!canSendSeveral(written, several)) return
+      if (hasSecrets) keepSecrets(isAlternate)
+      else sendSeveral(written, several)
       return
     }
     if (!model) {
@@ -279,8 +281,80 @@ export function ChatPage({ chatId }: Props) {
       return
     }
 
+    if (hasSecrets) keepSecrets(isAlternate)
+    else sendWritten(written, isAlternate)
+  }
+
+  /**
+   * Saves the draft's keys, then sends it, wherever it goes. Only their paths
+   * go in the message. When saving fails nothing is sent, and they stay to
+   * send again.
+   */
+  function keepSecrets(isAlternate: boolean): void {
+    if (isSavingSecrets.current) return
+    isSavingSecrets.current = true
+    // 1Password can take a while to unlock, and what is typed meanwhile
+    // would go with the draft.
+    setLocked(true)
+    void sendPastedSecrets(chatId, "")
+      .then(
+        // The page as it is by then, not as it was when send was pressed.
+        (references) => sendKeptRef.current(references, isAlternate),
+        (error: unknown) => showError(error, "Couldn’t keep the keys")
+      )
+      .finally(() => {
+        isSavingSecrets.current = false
+        setLocked(false)
+      })
+  }
+
+  /**
+   * Sends the draft with where its keys were kept. When the person left the
+   * chat meanwhile, or it can't go out, the draft waits there with them.
+   */
+  function sendKept(references: string, isAlternate: boolean): void {
+    const latest = useChatStore.getState().drafts[chatId]
+    const join = (text: string) =>
+      [text.trimEnd(), references].filter(Boolean).join("\n")
+    const latestText = latest?.text ?? ""
+    const side = chat?.turns.length ? readSideQuestion(latestText) : undefined
+    const read = readTokens(side ?? latestText, latest?.mentions)
+    const written = { ...read, text: join(read.text) }
+    const isSent =
+      inputRef.current !== null &&
+      (side !== undefined
+        ? sendAside(written)
+        : several
+          ? sendSeveral(written, several)
+          : sendWritten(written, isAlternate))
+    if (!isSent) changeDraft(chatId, { text: join(latestText) })
+  }
+
+  /** Asks what was written in a side chat. Returns whether it went out. */
+  function sendAside(written: Written): boolean {
+    if (!model) {
+      showError("Connect a provider in Settings to choose a model.")
+      return false
+    }
+    const prompt = {
+      ...written,
+      lineComments: draft?.lineComments,
+      attachments: draft?.attachments ?? [],
+      model,
+      effort,
+      access,
+    }
+    if (!showSide(askSideChat(sideParent, prompt))) return false
+    takeDraft(chatId)
+    return true
+  }
+
+  /** Sends what was written, and empties the draft. */
+  function sendWritten(written: Written, isAlternate: boolean): boolean {
+    const input = inputRef.current
+    if (!input || !model) return false
     // Sending empties the draft, and the chat to link exists only after it.
-    const about = draft.pullRequest
+    const about = draft?.pullRequest
 
     // A follow-up that waits doesn't leave the composer.
     if (!isBusy) originRef.current = input.getBoundingClientRect().top
@@ -292,7 +366,7 @@ export function ChatPage({ chatId }: Props) {
       {
         id: crypto.randomUUID(),
         ...written,
-        lineComments: draft.lineComments,
+        lineComments: draft?.lineComments,
         attachments: takeDraft(chatId),
         model,
         effort,
@@ -308,25 +382,39 @@ export function ChatPage({ chatId }: Props) {
     if (!docked) {
       void navigate({ to: "/chats/$chatId", params: { chatId } })
     }
+    return true
   }
 
-  /** Sends the draft to each model chosen, in a chat of its own. */
-  function sendSeveral(
-    written: ReturnType<typeof readTokens>,
+  const sendKeptRef = useRef(sendKept)
+  sendKeptRef.current = sendKept
+
+  /** Says why when what was written can't go to the models chosen. */
+  function canSendSeveral(
+    written: Written,
     chosen: NonNullable<typeof several>
-  ): void {
+  ): boolean {
     const models = comparedModels(chosen)
     if (!models) {
       showError("Choose at least two models, or turn off Several models.")
-      return
+      return false
     }
     if (
       written.mode === "goal" &&
       !models.every(({ model }) => canTakeGoal(model))
     ) {
       showError(NO_GOAL)
-      return
+      return false
     }
+    return true
+  }
+
+  /** Sends the draft to each model chosen, in a chat of its own. */
+  function sendSeveral(
+    written: Written,
+    chosen: NonNullable<typeof several>
+  ): boolean {
+    const models = comparedModels(chosen)
+    if (!models || !canSendSeveral(written, chosen)) return false
     const about = draft?.pullRequest
     const input = inputRef.current
     if (input) originRef.current = input.getBoundingClientRect().top
@@ -351,6 +439,7 @@ export function ChatPage({ chatId }: Props) {
     changeDraft(chatId, { models: undefined })
     input?.focus({ preventScroll: true })
     void navigate({ to: "/chats/$chatId", params: { chatId } })
+    return true
   }
 
   /** Sends a message again with another text and the composer's choices. */
@@ -610,6 +699,8 @@ export function ChatPage({ chatId }: Props) {
                   setWriting(true)
                   changeDraft(chatId, { text, mentions })
                 }}
+                isLocked={isLocked}
+                secretsDraft={chatId}
                 text={text}
               />
             </div>

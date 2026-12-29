@@ -2,11 +2,15 @@ import { Button } from "@repo/ui/components/button"
 
 import { HostIcon } from "@/components/host-icon"
 import { codeHosts } from "@/lib/accounts/hosts"
-import type { HostAccount, HostId } from "@/models/accounts/connection"
+import type {
+  AccountId,
+  HostAccount,
+  HostId,
+} from "@/models/accounts/connection"
 
 interface Props {
   /** The account each host is signed in to, if any. */
-  accounts: ReadonlyMap<HostId, HostAccount | undefined>
+  accounts: ReadonlyMap<AccountId, HostAccount | undefined>
   selected: HostId | undefined
   isReading: boolean
   onPick: (host: HostId) => void

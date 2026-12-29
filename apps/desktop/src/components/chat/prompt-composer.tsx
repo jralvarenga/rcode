@@ -20,6 +20,7 @@ import {
   useState,
 } from "react"
 
+import { AddSecretDialog } from "@/components/chat/add-secret-dialog"
 import { AttachmentTile } from "@/components/chat/attachment-tile"
 import {
   ComposerPicker,
@@ -29,6 +30,7 @@ import {
 import { ReferenceIcon } from "@/components/chat/composer-reference"
 import { DictationControl } from "@/components/chat/dictation-control"
 import { ModelPicker } from "@/components/chat/model-picker"
+import { SecretChip } from "@/components/chat/secret-chip"
 import { SendControl } from "@/components/chat/send-control"
 import { LineCommentTile } from "@/components/line-comments/line-comment-tile"
 import type { AgentModels } from "@/hooks/agents/use-agent-models"
@@ -60,6 +62,8 @@ import {
   sendTiming,
 } from "@/lib/chat/motion"
 import { hasModifier } from "@/lib/platform"
+import { detectSecrets } from "@/lib/secrets/detect"
+import { addPastedSecrets, useDraftSecrets } from "@/lib/secrets/pasted"
 import { matchesShortcut } from "@/lib/shortcuts/store"
 import type { AgentCommand } from "@/models/agents/extras"
 import type { ChatAttachment, ChatModel, Mention } from "@/models/chat"
@@ -81,6 +85,13 @@ interface Props {
   folder?: string
   commands?: AgentCommand[]
   chats?: { id: string; title: string }[]
+  /**
+   * The draft whose pasted keys this composer holds out of the text. Without
+   * it, keys are pasted as they are.
+   */
+  secretsDraft?: string
+  /** Whether nothing can be typed, while its keys are being kept. */
+  isLocked?: boolean
   onTextChange: (text: string, mentions?: Mention[]) => void
   onArchive?: () => void
   onNewChat?: () => void
@@ -155,6 +166,8 @@ export function PromptComposer({
   folder,
   commands,
   chats = [],
+  secretsDraft,
+  isLocked = false,
   onTextChange,
   onArchive,
   onNewChat,
@@ -187,6 +200,8 @@ export function PromptComposer({
   const [font, setFont] = useState("")
   const [modelRequest, setModelRequest] = useState(0)
   const [scrollTop, setScrollTop] = useState(0)
+  const [isAddingSecret, setAddingSecret] = useState(false)
+  const secrets = useDraftSecrets(secretsDraft)
   const picker = useComposerPicker({
     input: textareaRef,
     text,
@@ -202,19 +217,22 @@ export function PromptComposer({
     view: picker.view,
     query: picker.query,
     canArchive: Boolean(onArchive),
+    canAddSecret: Boolean(secretsDraft),
     canSideChat: Boolean(onSideChat),
   })
   const active = picker.activeIndex(rows)
   const pieces = splitTokens(text, mentions)
   const hasReferences = pieces.some((piece) => piece.mention)
   const written = readTokens(text, mentions)
-  const hasExtras = attachments.length > 0 || lineComments.length > 0
+  const hasTiles = attachments.length > 0 || lineComments.length > 0
+  const hasExtras = hasTiles || secrets.length > 0
   const canSend = Boolean(
     written.text || (hasExtras && written.mode !== "goal")
   )
 
   function runAction(action: PickerAction): void {
     if (action === "attach") pickerRef.current?.click()
+    if (action === "secret") setAddingSecret(true)
     if (action === "model") setModelRequest((request) => request + 1)
     if (action === "archive") onArchive?.()
     if (action === "newChat") onNewChat?.()
@@ -465,11 +483,49 @@ export function PromptComposer({
     )
   }
 
+  /**
+   * Attaches pasted files, and holds known keys out of the text as chips,
+   * so their values never reach the draft.
+   */
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    if (isLocked) {
+      event.preventDefault()
+      return
+    }
     const files = Array.from(event.clipboardData.files)
-    if (!files.length) return
+    if (files.length) {
+      event.preventDefault()
+      onAdd(files)
+      return
+    }
+    if (!secretsDraft) return
+    const found = detectSecrets(event.clipboardData.getData("text/plain"))
+    if (!found) return
     event.preventDefault()
-    onAdd(files)
+    addPastedSecrets(
+      secretsDraft,
+      found.secrets.map(({ name, value, line }) => ({ name, value, line }))
+    )
+    if (found.text) insertText(found.text)
+  }
+
+  /**
+   * Types text where the cursor is, as typing would, so the field's own undo
+   * and the picker follow it.
+   */
+  function insertText(inserted: string): void {
+    const input = textareaRef.current
+    if (!input) return
+    input.focus({ preventScroll: true })
+    // WebKit still supports it, and it's the only way to keep undo.
+    if (document.execCommand("insertText", false, inserted)) return
+    const { selectionStart, selectionEnd, value } = input
+    onTextChange(
+      storeIconSpace(
+        value.slice(0, selectionStart) + inserted + value.slice(selectionEnd)
+      ),
+      mentions
+    )
   }
 
   /** Allows a removed file to be picked again from the system chooser. */
@@ -506,7 +562,25 @@ export function PromptComposer({
         ref={groupRef}
       >
         <div className="w-full" data-composer-attach ref={attachRef}>
-          {hasExtras && (
+          {secretsDraft && secrets.length > 0 && (
+            <InputGroupAddon
+              align="block-start"
+              className="cursor-default flex-wrap gap-1.5 px-3 pt-2 pb-0"
+            >
+              {secrets.map((secret) => (
+                <SecretChip
+                  draftId={secretsDraft}
+                  key={secret.id}
+                  onPasteAsIs={insertText}
+                  secret={secret}
+                  taken={secrets
+                    .filter(({ id }) => id !== secret.id)
+                    .map(({ name }) => name)}
+                />
+              ))}
+            </InputGroupAddon>
+          )}
+          {hasTiles && (
             <InputGroupAddon
               align="block-start"
               className="cursor-default px-2.5 pt-2 pb-0"
@@ -596,6 +670,7 @@ export function PromptComposer({
             onKeyDown={handleKeyDown}
             onCopy={copyReferences}
             onPaste={handlePaste}
+            readOnly={isLocked}
             placeholder={
               placeholder ??
               (compact
@@ -697,6 +772,13 @@ export function PromptComposer({
         search={Boolean(picker.menu)}
         view={picker.view}
       />
+      {secretsDraft && (
+        <AddSecretDialog
+          draftId={secretsDraft}
+          isOpen={isAddingSecret}
+          onOpenChange={setAddingSecret}
+        />
+      )}
     </form>
   )
 }

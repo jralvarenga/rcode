@@ -25,6 +25,7 @@ mod projects;
 mod pull_request_view;
 mod pull_requests;
 mod remote;
+mod secrets;
 mod server;
 mod settings_sync;
 mod shared_storage;

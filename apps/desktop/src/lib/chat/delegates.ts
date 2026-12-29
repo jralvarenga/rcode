@@ -130,6 +130,8 @@ export type TaskRow = {
   /** The reply that handed it out. */
   turnId?: string
   status: TaskStatus
+  /** Whether what it waits for is a secret only the person has. */
+  wantsSecret?: boolean
   line?: string
   startedAt: number
   endedAt?: number
@@ -145,6 +147,7 @@ export function toTaskRow(chat: Delegate<ChatSummary | Conversation>): TaskRow {
     agent: delegation.agent,
     turnId: delegation.turnId,
     status,
+    wantsSecret: "turns" in chat && wantsSecret(chat),
     line: "turns" in chat ? delegateLine(chat) : undefined,
     startedAt: last?.startedAt ?? delegation.startedAt,
     endedAt: isOver(status)
@@ -153,12 +156,19 @@ export function toTaskRow(chat: Delegate<ChatSummary | Conversation>): TaskRow {
   }
 }
 
+/** Whether a chat's agent waits for a secret card to be answered. */
+export function wantsSecret(chat: Conversation): boolean {
+  return chat.requests.some(({ type }) => type === "secret")
+}
+
 /** One line on what a delegate does now, or what it found. */
 function delegateLine(chat: Conversation): string {
   const status = taskStatus(chat)
   const last = chat.turns.at(-1)
   if (status === "starting") return chat.preparing ?? "Starting"
-  if (status === "waiting") return "Needs your answer"
+  if (status === "waiting") {
+    return wantsSecret(chat) ? "Needs a secret" : "Needs your answer"
+  }
   if (status === "failed") return last?.error?.split("\n")[0] ?? "Failed"
   if (status === "cancelled") return "Called off"
   if (status === "interrupted") return "Stopped"

@@ -19,6 +19,7 @@ import type {
 } from "@/models/chat"
 import type { Project } from "@/models/project"
 import type { ChatHead } from "@/models/remote"
+import type { SecretRequest } from "@/models/secret"
 
 const PREVIEW_LENGTH = 280
 
@@ -163,6 +164,28 @@ export function toThreadRow(
   }
 }
 
+type Asked = Conversation["requests"][number]
+export type RemoteRequest = Exclude<Asked, { type: "secret" }>
+
+/** The permissions and questions a device answers through the chat. */
+export function remoteRequests({
+  requests,
+}: Pick<Conversation, "requests">): RemoteRequest[] {
+  return requests.filter((request) => request.type !== "secret")
+}
+
+/** The secret cards, which apps show as turn items of their own. */
+export function remoteSecrets({
+  requests,
+}: Pick<Conversation, "requests">): SecretRequest[] {
+  return requests.filter((request) => request.type === "secret")
+}
+
+/** The id of a secret card's item, which apps answer it by. */
+export function secretItemId(requestId: string): string {
+  return `request:${requestId}`
+}
+
 /** How the reply that is being written stands. */
 export function runStatus(
   chat: Pick<Conversation, "requests" | "preparing">
@@ -174,7 +197,7 @@ export function runStatus(
 function openState(chat: Conversation): Record<string, unknown> {
   const turn = chat.turns.at(-1)
   const isRunning = turn?.status === "running"
-  const [request] = chat.requests
+  const [request] = remoteRequests(chat)
   const count = chat.turns.reduce((sum, { parts }) => sum + parts.length, 0)
   return {
     latestRunId: turn ? toRunId(turn.id) : null,
@@ -270,7 +293,7 @@ const requestKinds: Record<string, string> = {
   read: "file-read",
 }
 
-export function requestKind(request: Conversation["requests"][number]): string {
+export function requestKind(request: RemoteRequest): string {
   if (request.type === "question") return "user_input"
   return requestKinds[request.kind] ?? "permission"
 }

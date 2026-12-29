@@ -6,7 +6,7 @@ use crate::{
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
     carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
     github_activity, history, mcp, projects, pull_request_view, pull_requests, remote,
-    settings_sync, shared_storage, storage, terminals, usage, watches, workspace_changes,
+    secrets, settings_sync, shared_storage, storage, terminals, usage, watches, workspace_changes,
     workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
@@ -151,7 +151,7 @@ commands! {
     async result agents::tasks::start_agent_task(id, kind, app);
     sync plain agents::tasks::cancel_agent_task(id, state);
     async plain agents::test_agent_connection(id);
-    sync plain agents::tools::offer_agent_tools(app, state, instructions, tools);
+    sync plain agents::tools::offer_agent_tools(app, state, instructions, task_instructions, tools);
     sync plain agents::tools::answer_agent_tool(state, id, text, is_error);
     async result agents::sessions::open_session(app, state, agent_tools, chat_id, provider, folder, folder_of, other_folders, settings, resume, follow_changes, suggest, tools, servers, session, events);
     async result agents::sessions::send_turn(app, state, chat_id, turn_id, text, attachments, settings, suggest, mentions, goal, command);
@@ -170,6 +170,7 @@ commands! {
     async result agents::sessions::text_file(app, chat_id, folder, other_folders, path);
     async result mcp::mcp_servers(app);
     async result mcp::save_mcp_server(app, name, server, is_new);
+    async result mcp::save_agent_mcp_server(app, name, server, is_new, owner);
     async result mcp::enable_mcp_server(app, name, is_enabled);
     async result mcp::remove_mcp_server(app, name);
     async result mcp::check_mcp_server(app, name);
@@ -310,6 +311,9 @@ commands! {
     async result settings_sync::write_synced_settings(app, url, content, revision);
     async result settings_sync::create_settings_repository(name);
     async result settings_sync::forget_settings_repository(app);
+    async result secrets::save_secrets(app, secrets, delivery, owner);
+    async result secrets::check_secret_reference(source);
+    async result secrets::sweep_secrets(app);
     async result shared_storage::load_shared_storage(app);
     async result shared_storage::save_shared_storage(app, key, value);
     sync plain projects::projects_folder(app);

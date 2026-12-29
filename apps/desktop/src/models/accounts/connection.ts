@@ -2,6 +2,9 @@ import { z } from "zod"
 
 export const hostIdSchema = z.enum(["github", "origin", "gitlab", "bitbucket"])
 
+/** What Settings → Accounts connects through a CLI: the hosts and 1Password. */
+export const accountIdSchema = z.enum([...hostIdSchema.options, "onepassword"])
+
 export const hostAccountSchema = z.object({
   /** What the CLI calls this account. */
   key: z.string(),
@@ -15,7 +18,7 @@ export const hostAccountSchema = z.object({
 })
 
 export const hostStatusSchema = z.object({
-  id: hostIdSchema,
+  id: accountIdSchema,
   installed: z.boolean(),
   path: z.string().nullable(),
   version: z.string().nullable(),
@@ -27,7 +30,7 @@ export const hostStatusSchema = z.object({
 })
 
 export const accountTaskSchema = z.object({
-  id: hostIdSchema,
+  id: accountIdSchema,
   kind: z.enum(["signIn", "install"]),
   status: z.enum(["running", "succeeded", "failed", "cancelled"]),
   command: z.string(),
@@ -38,6 +41,7 @@ export const accountTaskSchema = z.object({
 })
 
 export type HostId = z.infer<typeof hostIdSchema>
+export type AccountId = z.infer<typeof accountIdSchema>
 export type HostAccount = z.infer<typeof hostAccountSchema>
 export type HostStatus = z.infer<typeof hostStatusSchema>
 export type AccountTask = z.infer<typeof accountTaskSchema>

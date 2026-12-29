@@ -9,11 +9,11 @@ import {
 import { useOpenSignIn } from "@/hooks/accounts/use-open-sign-in"
 import { useScrollIntoView } from "@/hooks/use-scroll-into-view"
 import { describeTask, taskErrorTitle } from "@/lib/accounts/describe-host"
-import type { CodeHost } from "@/lib/accounts/hosts"
+import type { AccountHost } from "@/lib/accounts/hosts"
 import type { AccountTask } from "@/models/accounts/connection"
 
 interface Props {
-  host: CodeHost
+  host: AccountHost
   task: AccountTask
 }
 

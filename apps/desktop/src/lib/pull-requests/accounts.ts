@@ -21,7 +21,7 @@ export function pullRequestAccounts(
 ): PullRequestAccount[] {
   const found = new Map<string, PullRequestAccount>()
   for (const status of statuses) {
-    if (!status) continue
+    if (!status || status.id === "onepassword") continue
     for (const account of status.accounts) {
       if (!account.active || account.error) continue
       const hostname = account.hostname.toLowerCase()

@@ -26,8 +26,10 @@ import {
   type Payload,
   requests,
 } from "@/lib/computers/requests"
+import { answerSecret } from "@/lib/orchestration/secrets"
 import { chooseListedModel, readProviders } from "@/lib/orchestration/targets"
 import { useProjectStore } from "@/lib/projects/store"
+import { allowedAccount } from "@/lib/secrets/one-password"
 import { branchName } from "@/lib/worktrees/branch-name"
 import { removeWorktree } from "@/lib/worktrees/commands"
 import { makeWorktree } from "@/lib/worktrees/prepare"
@@ -66,12 +68,14 @@ const methods: { [M in Method]: (input: Payload<M>) => Promise<Answer<M>> } = {
   stopTask: async ({ chatId }) => {
     const chat = await findTask(chatId)
     if (!chat) return {}
-    // Or what waits would start it again.
+    // Or what waits would start it again. Its secret cards close too.
     useChatStore.setState(({ chats }) => {
       const chat = chats[chatId]
-      return chat
-        ? { chats: { ...chats, [chatId]: { ...chat, queue: [] } } }
-        : {}
+      if (!chat) return {}
+      const requests = chat.requests.filter(({ type }) => type !== "secret")
+      return {
+        chats: { ...chats, [chatId]: { ...chat, queue: [], requests } },
+      }
     })
     stopWatches(chatId)
     stop(chatId)
@@ -82,6 +86,27 @@ const methods: { [M in Method]: (input: Payload<M>) => Promise<Answer<M>> } = {
     // Someone can have answered it here.
     if (chat?.requests.some(({ id }) => id === requestId)) {
       answerRequest(chatId, requestId, reply)
+    }
+    return {}
+  },
+  answerTaskSecret: async ({ chatId, requestId, values }) => {
+    const chat = await findTask(chatId)
+    const request = chat?.requests.find(
+      (asked) => asked.type === "secret" && asked.id === requestId
+    )
+    // Someone can have answered it here.
+    if (request?.type === "secret") {
+      const allowed = Object.entries(values ?? {}).map(([name, value]) => [
+        name,
+        typeof value === "string"
+          ? value
+          : { ...value, account: allowedAccount(value.account) },
+      ])
+      await answerSecret(
+        chatId,
+        request,
+        values ? Object.fromEntries(allowed) : undefined
+      )
     }
     return {}
   },

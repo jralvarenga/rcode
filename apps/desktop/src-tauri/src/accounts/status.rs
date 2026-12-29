@@ -1,6 +1,9 @@
 //! Reads who is signed in to each host's CLI.
 use super::{Account, Auth, HostId, HostStatus, github, run};
-use crate::cli::{environment::Environment, process::Capture};
+use crate::{
+    cli::{environment::Environment, process::Capture},
+    secrets::op::is_account,
+};
 use serde_json::Value;
 use std::{path::Path, thread};
 
@@ -66,6 +69,7 @@ fn read_accounts(id: HostId, env: &Environment, path: &Path) -> Option<Vec<Accou
         HostId::Gitlab => read_gitlab(env, path),
         HostId::Bitbucket => run(env, path, &["auth", "status", "--json"])
             .and_then(|output| parse_bitbucket(&output.text())),
+        HostId::Onepassword => read_onepassword(env, path),
     }
 }
 
@@ -229,6 +233,53 @@ fn parse_bitbucket(json: &str) -> Option<Vec<Account>> {
         .collect()
 }
 
+/// The accounts of the 1Password app or of `op` itself. Listing them unlocks
+/// nothing. A token in the login shell comes before all of them.
+fn read_onepassword(env: &Environment, path: &Path) -> Option<Vec<Account>> {
+    let has = |name: &str| env.var(name).is_some_and(|value| !value.is_empty());
+    let name = if has("OP_CONNECT_HOST") && has("OP_CONNECT_TOKEN") {
+        Some("Connect server")
+    } else if has("OP_SERVICE_ACCOUNT_TOKEN") {
+        Some("Service account")
+    } else {
+        None
+    };
+    if let Some(name) = name {
+        return Some(vec![Account {
+            // `op` wants an account and doesn't look at it then.
+            key: "my.1password.com".into(),
+            name: Some(name.into()),
+            hostname: "Set in your login shell".into(),
+            active: true,
+            ..Account::default()
+        }]);
+    }
+    run(env, path, &["account", "list", "--format=json"])
+        .filter(Capture::success)
+        .and_then(|output| parse_onepassword(&output.text()))
+}
+
+fn parse_onepassword(json: &str) -> Option<Vec<Account>> {
+    if json.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    let value: Value = serde_json::from_str(json).ok()?;
+    let accounts = value.as_array()?.iter().filter_map(|account| {
+        let text = |name: &str| account[name].as_str().filter(|text| !text.is_empty());
+        let url = text("url")?;
+        // One account can have several people, and their id tells them apart.
+        let key = text("user_uuid").unwrap_or(url);
+        is_account(key).then(|| Account {
+            key: key.to_owned(),
+            login: text("email").map(str::to_owned),
+            hostname: url.to_owned(),
+            active: true,
+            ..Account::default()
+        })
+    });
+    Some(accounts.collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,6 +353,21 @@ mod tests {
             []
         );
         assert!(parse_bitbucket("error").is_none());
+    }
+
+    #[test]
+    fn onepassword_accounts_by_person() {
+        let json = r#"[
+            {"url":"my.1password.com","email":"me@example.com","user_uuid":"ABC123","account_uuid":"DEF"},
+            {"url":"acme.1password.com","email":"me@acme.com","user_uuid":"--help"}
+        ]"#;
+        let accounts = parse_onepassword(json).unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].key, "ABC123");
+        assert_eq!(accounts[0].login.as_deref(), Some("me@example.com"));
+        assert_eq!(accounts[0].hostname, "my.1password.com");
+        assert_eq!(parse_onepassword("\n").unwrap(), []);
+        assert!(parse_onepassword("[ERROR] not connected").is_none());
     }
 
     #[test]

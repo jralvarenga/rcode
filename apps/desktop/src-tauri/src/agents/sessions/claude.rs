@@ -61,11 +61,14 @@ pub const SUGGESTIONS_FLAG: &str = "--prompt-suggestions";
 
 /// Connects the CLI to rcode's own tools. It fills in the token itself, from
 /// the environment. One argument, since the flag takes any number of values.
+/// Its own limit of a minute a call would end `request_secret` before the
+/// person answers, so it gets rcode's.
 pub fn tools_flag(url: &str) -> String {
     let config = json!({"mcpServers": {tools::SERVER: {
         "type": "http",
         "url": url,
         "headers": {"Authorization": format!("Bearer ${{{}}}", tools::TOKEN_VARIABLE)},
+        "timeout": tools::PATIENT_TIMEOUT.as_millis(),
     }}});
     format!("--mcp-config={config}")
 }

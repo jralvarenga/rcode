@@ -6,6 +6,7 @@ import {
   Box,
   ChevronRight,
   FileSearch,
+  KeyRound,
   Link,
   MessageCircleQuestion,
   MessagesSquare,
@@ -44,7 +45,7 @@ import type { AgentId, Mention } from "@/models/chat"
 export type PickerView =
   "menu" | "files" | "skills" | "commands" | "servers" | "plugins"
 export type PickerAction =
-  "attach" | "model" | "archive" | "newChat" | "sideChat"
+  "attach" | "secret" | "model" | "archive" | "newChat" | "sideChat"
 export type PickerRow = {
   key: string
   label: string
@@ -112,6 +113,14 @@ const entries: PickerRow[] = [
   },
   mcpEntry,
 ]
+const secretEntry: PickerRow = {
+  key: "secret",
+  label: "Add a secret",
+  detail: "Kept out of the message",
+  action: "secret",
+  icon: KeyRound,
+  iconColor: "text-warning",
+}
 const serverLabels = {
   connected: "Connected",
   needsSignIn: "Needs sign-in",
@@ -127,6 +136,8 @@ interface Options {
   view?: PickerView
   query: string
   canArchive: boolean
+  /** Whether the plus menu offers to add a secret. */
+  canAddSecret?: boolean
   /** Whether `/btw` opens a side chat, which needs a sent message. */
   canSideChat?: boolean
   chats: { id: string; title: string }[]
@@ -140,6 +151,7 @@ export function useComposerRows({
   view,
   query,
   canArchive,
+  canAddSecret = false,
   canSideChat = false,
   chats,
 }: Options) {
@@ -286,6 +298,7 @@ export function useComposerRows({
     menu: [
       ...availableModes,
       ...entries,
+      ...(canAddSecret ? [secretEntry] : []),
       ...plugins,
       ...(query.trim()
         ? [

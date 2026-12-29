@@ -36,18 +36,16 @@ import {
   toAgent,
 } from "@/lib/remote/names"
 import { questionId } from "@/lib/remote/records"
-import { chatChoice } from "@/lib/remote/threads"
+import {
+  chatChoice,
+  type RemoteRequest,
+  remoteRequests,
+} from "@/lib/remote/threads"
 import { claimUploads } from "@/lib/remote/uploads"
 import { allChats, getChoice, getContext, setChoice } from "@/lib/remote/world"
 import { fetchWorktrees } from "@/lib/worktrees/commands"
 import type { SessionAnswer } from "@/models/agents/session"
-import type {
-  ChatModel,
-  ChatRequest,
-  Conversation,
-  Prompt,
-  Workspace,
-} from "@/models/chat"
+import type { ChatModel, Conversation, Prompt, Workspace } from "@/models/chat"
 import type {
   CommandOf,
   LaunchInput,
@@ -402,13 +400,13 @@ async function respond({
   answers,
 }: CommandOf<"runtime-request.respond">): Promise<void> {
   const chat = await readChat(threadId)
-  const request = chat.requests.find(({ id }) => id === requestId)
+  const request = remoteRequests(chat).find(({ id }) => id === requestId)
   if (!request) throw new Error("This was answered already.")
   answer(threadId, requestId, toAnswer(request, decision, answers ?? {}))
 }
 
 function toAnswer(
-  request: ChatRequest,
+  request: RemoteRequest,
   decision: CommandOf<"runtime-request.respond">["decision"],
   answers: Record<string, unknown>
 ): SessionAnswer {

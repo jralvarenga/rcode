@@ -139,7 +139,7 @@ test("asking leaves the chat, its agent and its queue as they were", async () =>
     chatId: id,
     folder: "/trees/app/one",
     followChanges: false,
-    tools: true,
+    tools: "all",
     servers: true,
     settings: { access: "full" },
   })

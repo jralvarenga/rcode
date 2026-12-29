@@ -15,15 +15,15 @@ import {
   startAccountTask,
 } from "@/lib/accounts/connection"
 import { describeTask, taskErrorTitle } from "@/lib/accounts/describe-host"
-import { codeHosts } from "@/lib/accounts/hosts"
+import { accountHosts } from "@/lib/accounts/hosts"
 import { showError } from "@/lib/errors"
 import type {
+  AccountId,
   AccountTask,
   AccountTaskKind,
-  HostId,
 } from "@/models/accounts/connection"
 
-type AccountTasks = Partial<Record<HostId, AccountTask>>
+type AccountTasks = Partial<Record<AccountId, AccountTask>>
 
 const TASKS_KEY = ["account-tasks"]
 
@@ -61,7 +61,7 @@ export function useAccountTaskEvents(): void {
       }
       void finish(task)
       if (task.status !== "failed") return
-      const owner = codeHosts.find(({ id }) => id === task.id)
+      const owner = accountHosts.find(({ id }) => id === task.id)
       if (owner) {
         showError(describeTask(owner, task), taskErrorTitle(owner, task.kind))
       }
@@ -82,7 +82,7 @@ export function useAccountTaskEvents(): void {
 }
 
 /** The latest install or sign-in of a host. */
-export function useAccountTask(id: HostId): AccountTask | undefined {
+export function useAccountTask(id: AccountId): AccountTask | undefined {
   const { data } = useQuery<AccountTasks>({
     queryKey: TASKS_KEY,
     queryFn: () => ({}),
@@ -93,7 +93,7 @@ export function useAccountTask(id: HostId): AccountTask | undefined {
 }
 
 /** Returns a function that hides the host's finished task. */
-export function useDismissAccountTask(id: HostId): () => void {
+export function useDismissAccountTask(id: AccountId): () => void {
   const client = useQueryClient()
   return () =>
     client.setQueryData<AccountTasks>(TASKS_KEY, (tasks) => ({
@@ -104,7 +104,7 @@ export function useDismissAccountTask(id: HostId): () => void {
 
 /** Starts one of the host's own commands. */
 export function useStartAccountTask(
-  id: HostId
+  id: AccountId
 ): UseMutationResult<void, Error, AccountTaskKind> {
   return useMutation({
     mutationFn: (kind: AccountTaskKind) => startAccountTask(id, kind),
@@ -113,7 +113,7 @@ export function useStartAccountTask(
 
 /** Cancels the host's running command. */
 export function useCancelAccountTask(
-  id: HostId
+  id: AccountId
 ): UseMutationResult<void, Error, void> {
   return useMutation({ mutationFn: () => cancelAccountTask(id) })
 }

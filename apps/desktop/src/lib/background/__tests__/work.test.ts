@@ -142,6 +142,18 @@ test("only the chat that handed out a task says it finished", () => {
   expect(findNotices(woken, told).map(({ chatId }) => chatId)).toEqual(["a"])
 })
 
+test("a secret card left after its reply is saved, so it doesn't keep rcode open", () => {
+  const all = chats(
+    chat("a", "running", { requests: [request("r", "secret")] }),
+    chat("b", "completed", { requests: [request("s", "secret")] }),
+    chat("c", "interrupted", { requests: [request("t", "secret")] })
+  )
+  expect(listBusy(all).map(({ id }) => id)).toEqual(["a"])
+  expect(countWork(all)).toEqual({ working: 0, waiting: 1 })
+  // The person still hears that it waits.
+  expect(pendingNotices(all)).toHaveLength(3)
+})
+
 const phase = (one: Conversation, ...others: Conversation[]) =>
   phoneStateOf(one, chats(one, ...others))?.phase
 
@@ -166,6 +178,8 @@ test("the phone shows what an agent does by the notifications' rules", () => {
     phase: "waiting_for_input",
     waitId: "r q",
   })
+  const secret = chat("a", "running", { requests: [request("s", "secret")] })
+  expect(phase(secret)).toBe("waiting_for_input")
   expect(phase(chat("a", "running", { requests: [request("r")] }))).toBe(
     "waiting_for_approval"
   )
