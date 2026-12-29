@@ -12,7 +12,7 @@ import {
   keepIssueInbox,
   readKeptIssueInbox,
 } from "@/lib/issues/kept-inbox"
-import { isSameIssue, readIssueUrl } from "@/lib/issues/links"
+import { isSameIssue, readIssueUrl, shortIssueUrl } from "@/lib/issues/links"
 import { withCommentReaction, withReaction } from "@/lib/issues/reactions"
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
@@ -215,7 +215,9 @@ export function olderCommentsOptions(
 /** Reads it again now, with how it stands in the lists. */
 export async function refreshIssue(url: string): Promise<void> {
   void queryClient.invalidateQueries({ queryKey: ["issue-inbox"] })
-  await queryClient.invalidateQueries({ queryKey: ["issue-detail", url] })
+  await queryClient.invalidateQueries({
+    queryKey: ["issue-detail", shortIssueUrl(url)],
+  })
 }
 
 /** Changes it on its tracker, then reads it again so the page shows what's there. */
@@ -232,9 +234,10 @@ export async function reactToIssue(
   url: string,
   { emoji, comment, add }: ReactionChange
 ): Promise<void> {
+  const key = shortIssueUrl(url)
   function show(isOn: boolean): void {
     queryClient.setQueriesData<IssueDetail>(
-      { queryKey: ["issue-detail", url] },
+      { queryKey: ["issue-detail", key] },
       (issue) =>
         issue &&
         (comment
@@ -251,7 +254,7 @@ export async function reactToIssue(
     )
     if (!comment) return
     queryClient.setQueriesData<InfiniteData<IssueCommentPage>>(
-      { queryKey: ["issue-older-comments", url] },
+      { queryKey: ["issue-older-comments", key] },
       (older) =>
         older && {
           ...older,
@@ -283,7 +286,7 @@ export async function createIssue(
   const url = await callDesktop(
     "create_issue",
     { tracker, host, issue },
-    z.string()
+    z.string().transform(shortIssueUrl)
   )
   void queryClient.invalidateQueries({ queryKey: ["issue-inbox"] })
   return url
