@@ -58,8 +58,9 @@ export function dropCheckpoints(
   { id, folder, worktree }: Pick<ChatSummary, "id" | "folder" | "worktree">,
   turnIds?: readonly string[]
 ): void {
-  // The worktree can be gone, and the project's checkout has the same refs.
-  if (!folder || !worktree) return
+  // The worktree can be gone, and the project's checkout has the same refs. A
+  // chat that left its worktree still has copies from there.
+  if (!folder || (!worktree && turnIds)) return
   const args = { chatId: id, folder, turnIds: turnIds ?? null }
   callDesktop("delete_checkpoints", args, z.unknown()).catch((error: unknown) =>
     console.warn("Couldn’t delete the copies of a chat’s files:", error)

@@ -3,7 +3,8 @@
 //!
 //! A copy is a commit that only a ref under `refs/rcode/checkpoints` holds, in
 //! the repository of the worktree. Neither its branches nor its index change.
-//! Files git ignores are never copied, changed or deleted.
+//! Files git ignores are never copied, changed or deleted. The commit names
+//! its worktree, since the refs are shared by every worktree of the repository.
 use crate::{
     workspaces::{blocking, git, git_error, run_git},
     worktrees::{PAUSED, real},
@@ -102,6 +103,11 @@ struct Checkout {
 }
 
 impl Checkout {
+    /// What a checkpoint says about where it was made.
+    fn label(&self) -> String {
+        format!("rcode checkpoint\n\n{}", real(Path::new(&self.root)).display())
+    }
+
     fn find(folder: &str) -> Result<Self, String> {
         let paths = read(
             folder,
@@ -191,6 +197,53 @@ impl<'a> Index<'a> {
         self.run(&["read-tree", "--reset", "-u", tree]).map(|_| ())
     }
 
+    /// Refuses when going back would delete files git ignores, which were never
+    /// copied: a folder that holds some, or a file, where `tree` has a file.
+    fn spare_ignored(&self, now: &str, tree: &str) -> Result<(), String> {
+        let ignored = self.run(&[
+            "ls-files",
+            "-z",
+            "-o",
+            "-i",
+            "--exclude-standard",
+            "--directory",
+        ])?;
+        if ignored.is_empty() {
+            return Ok(());
+        }
+        let args = [
+            "diff-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=AT",
+            now,
+            tree,
+        ];
+        let written = self.run(&args)?;
+        let written: Vec<_> = written.split_terminator('\0').collect();
+        let in_the_way = ignored.split_terminator('\0').find(|path| {
+            written.iter().any(|written| {
+                // A folder is listed with its slash.
+                let inside = path
+                    .strip_prefix(written)
+                    .is_some_and(|rest| rest.starts_with('/'));
+                let above = !path.ends_with('/')
+                    && written
+                        .strip_prefix(path)
+                        .is_some_and(|rest| rest.starts_with('/'));
+                inside || above
+            })
+        });
+        match in_the_way {
+            None => Ok(()),
+            Some(path) => Err(format!(
+                "No file was changed. Going back would delete {path}, which git ignores, so move it first."
+            )),
+        }
+    }
+
     /// Forgets the files that the ignore rules of `tree` leave out and it
     /// doesn't have. They weren't copied, so they could have been there before,
     /// like an `.env` whose rule was removed since.
@@ -264,7 +317,7 @@ fn save(folder: &str, chat: &str, turn: &str, replaces: Option<&str>) -> Result<
     }
     let index = Index::open(&checkout, SAVE_TIMEOUT)?;
     let tree = index.record()?;
-    let commit = index.run(&["commit-tree", &tree, "-m", "rcode checkpoint"])?;
+    let commit = index.run(&["commit-tree", &tree, "-m", &checkout.label()])?;
     index
         .run(&["update-ref", &target, commit.trim()])
         .map(|_| ())
@@ -279,11 +332,17 @@ fn state(folder: &str, reference: &str, others: &[String]) -> Result<CheckpointS
         CheckpointState::MainCheckout
     } else if is_shared(&checkout, others) {
         CheckpointState::Shared
-    } else if exists(folder, reference)? {
+    } else if exists(folder, reference)? && made_in(&checkout, reference)? {
         CheckpointState::Ready
     } else {
         CheckpointState::Missing
     })
+}
+
+/// Whether a checkpoint is of this worktree, and not of one the chat left.
+fn made_in(checkout: &Checkout, reference: &str) -> Result<bool, String> {
+    let message = read(&checkout.root, &["log", "-1", "--format=%B", reference])?;
+    Ok(message.trim_end() == checkout.label())
 }
 
 /// Whether another chat works in the worktree, or in a folder around it.
@@ -323,6 +382,7 @@ fn restore(folder: &str, reference: &str, others: &[String]) -> Result<(), Strin
     let tree = tree.trim();
     let index = Index::open(&checkout, RESTORE_TIMEOUT)?;
     let now = index.record()?;
+    index.spare_ignored(&now, tree)?;
     let changed = index
         .keep_ignored(&now, tree)
         .and_then(|()| index.write(tree));
@@ -510,6 +570,45 @@ mod tests {
         assert!(restore(tree, &one, &inside).is_err());
         assert!(restore(main, &one, &[]).is_err());
         assert_eq!(text(tree, "edited").unwrap(), "agent\n");
+    }
+
+    #[test]
+    fn ignored_files_in_the_way_stop_it() {
+        let Fixture { tree, .. } = &fixture();
+        save(tree, "chat", "one", None).unwrap();
+        // A file the copy has became a folder with an ignored file in it.
+        fs::remove_file(Path::new(tree).join("same")).unwrap();
+        write(tree, "same/.env", "KEY=2\n");
+        write(tree, "edited", "agent\n");
+        let error = rewind(tree, "one").unwrap_err();
+        assert!(error.contains("same/"), "{error}");
+        assert_eq!(text(tree, "same/.env").unwrap(), "KEY=2\n");
+        assert_eq!(text(tree, "edited").unwrap(), "agent\n");
+
+        // An ignored folder, and an ignored file where the copy has a folder.
+        fs::remove_dir_all(Path::new(tree).join("same")).unwrap();
+        write(tree, ".gitignore", ".env\nsame\n");
+        write(tree, "same/kept", "agent\n");
+        assert!(rewind(tree, "one").unwrap_err().contains("same/"));
+        fs::remove_dir_all(Path::new(tree).join("same")).unwrap();
+        write(tree, "same", "same\n");
+        assert!(rewind(tree, "one").is_ok());
+        assert_eq!(text(tree, "edited").unwrap(), "mine\n");
+    }
+
+    #[test]
+    fn a_copy_only_goes_back_in_its_own_worktree() {
+        let Fixture { main, tree, .. } = &fixture();
+        let other = format!("{tree}-other");
+        run(main, &["worktree", "add", "-q", "-b", "other", &other]);
+        save(tree, "chat", "one", None).unwrap();
+        let one = reference("chat", "one").unwrap();
+        // The chat moved there since. The refs are the repository's.
+        write(&other, "edited", "theirs\n");
+        assert_eq!(state(&other, &one, &[]), Ok(CheckpointState::Missing));
+        assert!(restore(&other, &one, &[]).is_err());
+        assert_eq!(text(&other, "edited").unwrap(), "theirs\n");
+        assert_eq!(state(tree, &one, &[]), Ok(CheckpointState::Ready));
     }
 
     #[test]

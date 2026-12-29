@@ -38,8 +38,14 @@ afterAll(async () => {
     else Reflect.deleteProperty(globalThis, name)
   }
 })
-const { closeLeftAgents, retry, sendPrompt, startChat, useChatStore } =
-  await import("@/lib/chat/store")
+const {
+  closeLeftAgents,
+  moveChat,
+  retry,
+  sendPrompt,
+  startChat,
+  useChatStore,
+} = await import("@/lib/chat/store")
 await closeLeftAgents()
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { flushHistory } = await import("@/lib/chat/history")
@@ -245,6 +251,15 @@ test("the folders of other chats are checked, but not of finished tasks", async 
 
 test("deleting a chat deletes its copies", async () => {
   await answerTwo()
+  deleteChat(chat)
+  expect(called("delete_checkpoints")).toEqual([
+    { chatId: chat, folder: "/w", turnIds: null },
+  ])
+})
+
+test("a chat that left its worktree still deletes its copies", async () => {
+  await answerTwo()
+  moveChat(chat, undefined)
   deleteChat(chat)
   expect(called("delete_checkpoints")).toEqual([
     { chatId: chat, folder: "/w", turnIds: null },
