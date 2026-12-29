@@ -12,6 +12,7 @@ import { ChatSection } from "@/components/sidebar/chat-section"
 import { AppUpdateButton } from "@/components/sidebar/footer/app-update-button"
 import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
 import { OpenComputer } from "@/components/sidebar/footer/open-computer"
+import { PageButton } from "@/components/sidebar/footer/page-button"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
@@ -29,6 +30,7 @@ import {
 } from "@/lib/chat/list"
 import { useChatStore } from "@/lib/chat/store"
 import { useProjectStore } from "@/lib/projects/store"
+import { footerEntries } from "@/lib/sidebar-nav"
 import type { ChatView } from "@/models/chat"
 
 /** How many chats show before "Show more". */
@@ -37,7 +39,8 @@ const LIMIT = 20
 /**
  * The window's sidebar (FR-PR-1): the app's pages, a search with the main
  * actions, and the chats in one list. The snoozed and settled ones stay in view
- * under it, and Settings, usage and updates at the bottom.
+ * under it, and Settings, pull requests, issues, usage and updates at the
+ * bottom.
  * It has no surface of its own; the window's vibrancy (or the body's
  * `bg-sidebar` in a browser) shows through, and the opaque workspace beside
  * it draws the divider.
@@ -128,12 +131,15 @@ export function AppSidebar() {
       )}
       <SidebarFooter>
         <OpenComputer />
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1">
+        <div className="flex items-center justify-between gap-1">
+          <div className="flex min-w-0 items-center gap-1">
             <SettingsButton />
+            {footerEntries.map((entry) => (
+              <PageButton entry={entry} key={entry.route.path} />
+            ))}
             <UsageButton />
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 items-center gap-1">
             <DiskWarning />
             <UpdatesButton />
             <AppUpdateButton />
