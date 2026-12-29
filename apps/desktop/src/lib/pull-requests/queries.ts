@@ -15,6 +15,8 @@ import {
 } from "@/lib/pull-requests/review-drafts"
 import { queryClient } from "@/lib/query-client"
 import {
+  type CheckLog,
+  checkLogSchema,
   type PullRequestChange,
   type PullRequestDetail,
   type PullRequestInbox,
@@ -32,6 +34,8 @@ const REFRESH_MS = 5 * 60_000
 const KEEP_MS = 60 * 60_000
 /** Hosts work out whether it can merge only once someone asks. */
 const MERGE_CHECK_MS = 4000
+/** How long checks that run again take to show as queued. */
+const RERUN_SHOWS_MS = 5000
 
 /**
  * One account's pull requests and the ones waiting for its review. The last
@@ -207,6 +211,22 @@ function toSent({
   return { path, oldPath, body, start, end }
 }
 
+/**
+ * The logs of the failed checks of its head, or of the one named, cut to what
+ * says why they failed. They're the CI's text: shown, never kept.
+ */
+export function readCheckLogs(
+  url: string,
+  check?: string,
+  lines?: number
+): Promise<CheckLog[]> {
+  return callDesktop(
+    "pull_request_check_logs",
+    { url, check: check ?? null, lines: lines ?? null },
+    z.array(checkLogSchema)
+  )
+}
+
 /** Changes it on its host, then reads it again so the page shows what's there. */
 export async function changePullRequest(
   url: string,
@@ -224,7 +244,31 @@ export async function changePullRequest(
     ])
     return
   }
-  if (["merge", "draft", "close", "assignee"].includes(change.kind)) {
+  if (change.kind === "viewed") {
+    // Only that file changed, so the rest isn't read again for each one.
+    queryClient.setQueryData<PullRequestDetail>(queryKey, (detail) =>
+      detail
+        ? {
+            ...detail,
+            files: detail.files.map((file) =>
+              file.path === change.path
+                ? { ...file, viewed: change.on ? "viewed" : "unviewed" }
+                : file
+            ),
+          }
+        : detail
+    )
+    return
+  }
+  if (change.kind === "rerun") {
+    // The host takes a moment to queue them, so it's read once more then.
+    await queryClient.invalidateQueries({ queryKey })
+    setTimeout(() => void refreshPullRequest(url), RERUN_SHOWS_MS)
+    return
+  }
+  if (
+    ["merge", "draft", "close", "assignee", "autoMerge"].includes(change.kind)
+  ) {
     // The list and the chats linked to it show how it stands too.
     await refreshPullRequest(url)
     return

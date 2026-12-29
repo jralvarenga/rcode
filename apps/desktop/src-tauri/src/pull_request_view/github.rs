@@ -1,7 +1,7 @@
 //! GitHub, through its own CLI. GraphQL for reads, REST for writes.
 use super::{
-    COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, Commit, Event, Host, Label, LineComments,
-    Merging, Method, Person, Position, PullRequestChoices, PullRequestDetail, PullRequestInbox,
+    AutoMerge, COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, CheckLog, Commit, Event, Extra,
+    Host, Label, LineComments, Merging, Method, Person, Position, PullRequestChoices, PullRequestDetail, PullRequestInbox,
     PullRequestSummary, Reviewer, SENSITIVE_TEXT, StackedOn, Supports, Thread, ThreadComment,
     Verdict, encode, is_commit, is_same_text, optional, reply_text, run_blocking, text,
 };
@@ -27,6 +27,10 @@ const SUPPORTS: Supports = Supports {
     cubic: true,
     line_comments: LineComments::Together,
     line_ranges: true,
+    check_logs: true,
+    rerun: true,
+    auto_merge: true,
+    viewed_files: true,
 };
 
 fn context_pr(
@@ -81,6 +85,15 @@ impl Method {
             Self::Merge => "merge",
             Self::Squash => "squash",
             Self::Rebase => "rebase",
+        }
+    }
+
+    /// The name its GraphQL API has for it.
+    fn graphql(self) -> &'static str {
+        match self {
+            Self::Merge => "MERGE",
+            Self::Squash => "SQUASH",
+            Self::Rebase => "REBASE",
         }
     }
 
@@ -293,6 +306,297 @@ pub(super) fn edit(link: &Link, change: &Change) -> Result<(), String> {
         return Ok(());
     }
     Err(write_failure(result.status.is_none(), &result.combined()))
+}
+
+/// Makes one of the changes only some hosts have.
+pub(super) fn edit_extra(link: &Link, extra: &Extra) -> Result<(), String> {
+    match extra {
+        Extra::Rerun { check } => rerun(link, check.as_deref()),
+        Extra::AutoMerge { on, method, commit } => auto_merge(link, *on, *method, commit.as_deref()),
+        Extra::Viewed { path, on } => mark_viewed(link, path, *on),
+    }
+}
+
+/// What rerunning and reading logs need of the head's checks.
+#[derive(Debug)]
+struct HeadCheck {
+    name: String,
+    url: Option<String>,
+    failed: bool,
+    /// The GitHub Actions run and job, when it is one of this repository's.
+    job: Option<(u64, u64)>,
+}
+
+/// The checks of the head commit as GitHub has them now, since the page can
+/// be minutes old.
+fn head_checks(link: &Link) -> Result<Vec<HeadCheck>, String> {
+    let answer = read_answer(&gh_query(
+        &pull_request_query(
+            "lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename \
+             ... on CheckRun { name status conclusion detailsUrl } \
+             ... on StatusContext { context state targetUrl } } } } } } }",
+        ),
+        &link.variables(),
+    )?)?;
+    let pr = &answer["data"]["repository"]["pullRequest"];
+    if pr.is_null() {
+        return Err("GitHub doesn't know that pull request.".into());
+    }
+    let contexts = &pr["lastCommit"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+    Ok(read_checks(contexts)
+        .into_iter()
+        .map(|check| HeadCheck {
+            failed: check.status == "failed",
+            job: check
+                .url
+                .as_deref()
+                .and_then(actions_job)
+                .filter(|(owner, name, _, _)| {
+                    owner.eq_ignore_ascii_case(&link.owner) && name.eq_ignore_ascii_case(&link.name)
+                })
+                .map(|(_, _, run, job)| (run, job)),
+            name: check.name,
+            url: check.url,
+        })
+        .collect())
+}
+
+/// The checks a request is about: the one named, or every failed one.
+fn chosen_checks(checks: Vec<HeadCheck>, wanted: Option<&str>) -> Result<Vec<HeadCheck>, String> {
+    match wanted.map(str::trim) {
+        Some(name) => {
+            let found: Vec<_> = checks
+                .into_iter()
+                .filter(|check| check.name.eq_ignore_ascii_case(name))
+                .collect();
+            if found.is_empty() {
+                Err(format!("The head commit has no check named {name:?}."))
+            } else {
+                Ok(found)
+            }
+        }
+        None => {
+            let failed: Vec<_> = checks.into_iter().filter(|check| check.failed).collect();
+            if failed.is_empty() {
+                Err("None of its checks failed.".into())
+            } else {
+                Ok(failed)
+            }
+        }
+    }
+}
+
+/// The owner, repository, run and job of a GitHub Actions job's link:
+/// `https://github.com/<owner>/<name>/actions/runs/<run>/job/<job>`.
+fn actions_job(url: &str) -> Option<(String, String, u64, u64)> {
+    let rest = url.strip_prefix("https://github.com/")?;
+    let rest = rest.split(['?', '#']).next()?;
+    let parts: Vec<&str> = rest.split('/').collect();
+    let [owner, name, "actions", "runs", run, "job" | "jobs", job, ..] = parts[..] else {
+        return None;
+    };
+    let number = |text: &str| text.parse::<u64>().ok().filter(|number| *number > 0);
+    Some((owner.to_owned(), name.to_owned(), number(run)?, number(job)?))
+}
+
+/// Runs the failed checks again, or the one named. A run whose failed jobs
+/// are all asked for runs them again in one call, since GitHub refuses a
+/// second job of a run while the first runs again.
+fn rerun(link: &Link, wanted: Option<&str>) -> Result<(), String> {
+    let checks = chosen_checks(head_checks(link)?, wanted)?;
+    let jobs: Vec<_> = checks.iter().filter_map(|check| check.job).collect();
+    if jobs.is_empty() {
+        return Err(
+            "Only GitHub Actions jobs can be run again from rcode. Run the others from where they come from."
+                .into(),
+        );
+    }
+    let root = format!("repos/{}/{}/actions", link.owner, link.name);
+    let mut runs: Vec<u64> = jobs.iter().map(|(run, _)| *run).collect();
+    runs.sort_unstable();
+    runs.dedup();
+    let paths: Vec<String> = if wanted.is_some() {
+        jobs.iter()
+            .map(|(_, job)| format!("{root}/jobs/{job}/rerun"))
+            .take(1)
+            .collect()
+    } else {
+        runs.iter()
+            .map(|run| format!("{root}/runs/{run}/rerun-failed-jobs"))
+            .collect()
+    };
+    for path in paths {
+        let result = run_gh(&["api", "-X", "POST", &path], None)?;
+        if !result.success() {
+            return Err(write_failure(result.status.is_none(), &result.combined()));
+        }
+    }
+    Ok(())
+}
+
+/// Turns auto-merge on for the head the person saw, or off.
+fn auto_merge(
+    link: &Link,
+    on: bool,
+    method: Option<Method>,
+    commit: Option<&str>,
+) -> Result<(), String> {
+    let id = node_id(link)?;
+    let (query, mut variables) = if on {
+        let method = method.ok_or("Choose how to merge first.")?;
+        let commit = commit.filter(|commit| is_commit(commit)).ok_or("That isn't a commit.")?;
+        (
+            "mutation($id: ID!, $method: PullRequestMergeMethod!, $head: GitObjectID!) { \
+             enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $head }) \
+             { pullRequest { id } } }",
+            vec![
+                format!("method={}", method.graphql()),
+                format!("head={commit}"),
+            ],
+        )
+    } else {
+        (
+            "mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { pullRequest { id } } }",
+            Vec::new(),
+        )
+    };
+    variables.insert(0, format!("id={id}"));
+    write_graphql(query, &variables)
+}
+
+/// Marks a file of the pull request as viewed by this account, or not.
+fn mark_viewed(link: &Link, path: &str, on: bool) -> Result<(), String> {
+    if path.is_empty() || path.len() > 4096 || path.contains('\0') {
+        return Err("That isn't a file of this pull request.".into());
+    }
+    let id = node_id(link)?;
+    let query = if on {
+        "mutation($id: ID!, $path: String!) { markFileAsViewed(input: { pullRequestId: $id, path: $path }) { clientMutationId } }"
+    } else {
+        "mutation($id: ID!, $path: String!) { unmarkFileAsViewed(input: { pullRequestId: $id, path: $path }) { clientMutationId } }"
+    };
+    write_graphql(query, &[format!("id={id}"), format!("path={path}")])
+}
+
+/// The pull request's GraphQL id, which its mutations take.
+fn node_id(link: &Link) -> Result<String, String> {
+    let answer = read_answer(&gh_query(&pull_request_query("id"), &link.variables())?)?;
+    let id = text(&answer["data"]["repository"]["pullRequest"]["id"]);
+    if is_node_id(&id) {
+        Ok(id)
+    } else {
+        Err("GitHub doesn't know that pull request.".into())
+    }
+}
+
+/// Runs a mutation. `-f` takes each value as it is.
+fn write_graphql(query: &str, variables: &[String]) -> Result<(), String> {
+    let query = format!("query={query}");
+    let mut args = vec!["api", "graphql", "-f", &query];
+    for variable in variables {
+        args.extend(["-f", variable.as_str()]);
+    }
+    let result = run_gh(&args, None)?;
+    if !result.success() {
+        return Err(write_failure(result.status.is_none(), &result.combined()));
+    }
+    // GraphQL answers its refusals with a success.
+    match read_answer(&result.text()) {
+        Ok(answer) if answer["errors"][0]["message"].is_string() => Err(format!(
+            "GitHub didn't accept that: {}.",
+            text(&answer["errors"][0]["message"]).trim_end_matches('.')
+        )),
+        Ok(_) => Ok(()),
+        Err(message) => Err(format!("GitHub didn't accept that: {}.", message.trim_end_matches('.'))),
+    }
+}
+
+/// The logs of the failed checks of the head, or of the one named.
+pub(super) fn check_logs(
+    link: &Link,
+    wanted: Option<&str>,
+    lines: usize,
+) -> Result<Vec<CheckLog>, String> {
+    let checks = chosen_checks(head_checks(link)?, wanted)?;
+    let checks: Vec<_> = checks.into_iter().take(MAX_LOGS).collect();
+    let logs = super::bounded(&checks, 4, |check| check_log(link, check, lines));
+    Ok(logs
+        .into_iter()
+        .zip(&checks)
+        .map(|(log, check)| {
+            log.unwrap_or_else(|| CheckLog {
+                name: check.name.clone(),
+                url: check.url.clone(),
+                failed_steps: Vec::new(),
+                log: None,
+                is_cut: false,
+                detail: Some("GitHub didn't answer.".into()),
+            })
+        })
+        .collect())
+}
+
+/// The most checks whose logs one request reads.
+const MAX_LOGS: usize = 8;
+
+fn check_log(link: &Link, check: &HeadCheck, lines: usize) -> CheckLog {
+    let mut log = CheckLog {
+        name: check.name.clone(),
+        url: check.url.clone(),
+        failed_steps: Vec::new(),
+        log: None,
+        is_cut: false,
+        detail: None,
+    };
+    let Some((_, job)) = check.job else {
+        log.detail = Some(
+            "It isn't a GitHub Actions job of this repository, so GitHub keeps no log of it.".into(),
+        );
+        return log;
+    };
+    let root = format!("repos/{}/{}/actions/jobs/{job}", link.owner, link.name);
+    let (steps, raw) = std::thread::scope(|scope| {
+        let steps = scope.spawn(|| gh(&["api", &root]));
+        let logs = format!("{root}/logs");
+        let raw = run_gh(&["api", &logs], None);
+        (steps.join().ok(), raw)
+    });
+    if let Some(Ok(job)) = steps
+        && let Ok(job) = serde_json::from_str::<Value>(&job)
+    {
+        log.failed_steps = failed_steps(&job);
+    }
+    match raw {
+        Ok(result) if result.success() => {
+            let (text, is_cut) = super::cut_log(&super::clean_log(&result.text()), lines);
+            log.log = Some(text);
+            log.is_cut = is_cut;
+            if result.stdout.len() >= super::MAX_ANSWER_BYTES {
+                log.detail = Some("The log is too long to read whole, so this is from its start.".into());
+            }
+        }
+        Ok(result) => {
+            log.detail = Some(if result.combined().to_lowercase().contains("http 410") {
+                "GitHub no longer keeps this log.".into()
+            } else {
+                failure(result.status.is_none(), &result.combined())
+            });
+        }
+        Err(message) => log.detail = Some(message),
+    }
+    log
+}
+
+/// The names of a job's steps that failed, from its REST answer.
+fn failed_steps(job: &Value) -> Vec<String> {
+    job["steps"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter(|step| matches!(step["conclusion"].as_str(), Some("failure" | "timed_out" | "cancelled")))
+        .filter_map(|step| optional(&step["name"]))
+        .collect()
 }
 
 /// Refuses a conversation that isn't on this pull request.
@@ -787,7 +1091,7 @@ fn pull_request_query(fields: &str) -> String {
 fn detail_fields() -> String {
     format!(
         "number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles \
-         baseRefName headRefName headRefOid reviewDecision mergeable mergeStateStatus viewerCanMergeAsAdmin viewerCanUpdate viewerCanClose viewerCanReopen viewerDidAuthor {PERSON} repository {{ nameWithOwner viewerPermission defaultBranchRef {{ name }} mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod }} \
+         baseRefName headRefName headRefOid reviewDecision mergeable mergeStateStatus viewerCanMergeAsAdmin isMergeQueueEnabled viewerCanEnableAutoMerge viewerCanDisableAutoMerge autoMergeRequest {{ mergeMethod enabledAt enabledBy {{ login avatarUrl }} }} viewerCanUpdate viewerCanClose viewerCanReopen viewerDidAuthor {PERSON} repository {{ nameWithOwner viewerPermission defaultBranchRef {{ name }} mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerDefaultMergeMethod }} \
          labels(first: 20) {{ nodes {{ name color }} }} assignees(first: 10) {{ nodes {{ login avatarUrl }} }} \
          commits(last: 100) {{ totalCount nodes {{ commit {{ oid messageHeadline committedDate author {{ name avatarUrl user {{ login avatarUrl }} }} }} }} }} \
          lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ contexts(first: 100) {{ nodes {{ __typename \
@@ -797,7 +1101,7 @@ fn detail_fields() -> String {
          latestOpinionatedReviews(first: 20) {{ nodes {{ {PERSON} state }} }} \
          reviews(last: 50) {{ nodes {{ id {PERSON} state body submittedAt }} }} \
          comments(last: 100) {{ nodes {{ id {PERSON} body createdAt }} }} \
-         files(first: 100) {{ nodes {{ path additions deletions changeType }} }}"
+         files(first: 100) {{ nodes {{ path additions deletions changeType viewerViewedState }} }}"
     )
 }
 
@@ -1070,6 +1374,12 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
             additions: node["additions"].as_i64().unwrap_or(0),
             deletions: node["deletions"].as_i64().unwrap_or(0),
             change: text(&node["changeType"]).to_lowercase(),
+            viewed: match node["viewerViewedState"].as_str() {
+                Some("VIEWED") => Some("viewed"),
+                Some("DISMISSED") => Some("dismissed"),
+                Some("UNVIEWED") => Some("unviewed"),
+                _ => None,
+            },
         })
         .collect();
 
@@ -1115,6 +1425,11 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
             Some("ADMIN" | "MAINTAIN" | "WRITE" | "TRIAGE")
         ),
         is_mine: pr["viewerDidAuthor"] == true,
+        // Running Actions again takes write access to the repository.
+        can_rerun: matches!(
+            pr["repository"]["viewerPermission"].as_str(),
+            Some("ADMIN" | "MAINTAIN" | "WRITE")
+        ),
         assignees: nodes(&pr["assignees"]).iter().filter_map(person).collect(),
         // Based on the default branch, nothing is below it but trunk: a pull
         // request from it (a release) isn't a parent. Otherwise an open
@@ -1237,6 +1552,19 @@ fn read_merging(pr: &Value) -> Merging {
             Some("ADMIN" | "MAINTAIN" | "WRITE")
         ),
         can_bypass: pr["viewerCanMergeAsAdmin"] == true,
+        auto_merge: pr["autoMergeRequest"]
+            .is_object()
+            .then(|| AutoMerge {
+                method: Method::parse(&pr["autoMergeRequest"]["mergeMethod"]),
+                by: person(&pr["autoMergeRequest"]["enabledBy"]),
+                at: optional(&pr["autoMergeRequest"]["enabledAt"]),
+            }),
+        // A merge queue chooses the method and order itself, which rcode
+        // doesn't follow yet, so it isn't offered there.
+        can_auto_merge: pr["viewerCanEnableAutoMerge"] == true
+            && pr["isMergeQueueEnabled"] != true
+            && repository["autoMergeAllowed"] != false,
+        can_cancel_auto_merge: pr["viewerCanDisableAutoMerge"] == true,
     }
 }
 
@@ -1259,6 +1587,7 @@ fn read_checks(contexts: &Value) -> Vec<Check> {
                     started_at: optional(&node["createdAt"]),
                     completed_at: None,
                     is_required: node["isRequired"] == true,
+                    has_log: false,
                 });
             }
             let status = match (node["status"].as_str(), node["conclusion"].as_str()) {
@@ -1280,6 +1609,7 @@ fn read_checks(contexts: &Value) -> Vec<Check> {
                 started_at: optional(&node["startedAt"]),
                 completed_at: optional(&node["completedAt"]),
                 is_required: node["isRequired"] == true,
+                has_log: node["detailsUrl"].as_str().and_then(actions_job).is_some(),
             })
         })
         .collect()
@@ -1338,6 +1668,9 @@ mod tests {
                 required_approvals: 2,
                 can_merge: true,
                 can_bypass: true,
+                auto_merge: None,
+                can_auto_merge: false,
+                can_cancel_auto_merge: false,
             }
         );
     }
@@ -1784,5 +2117,97 @@ mod tests {
         };
         assert!(resolve(true).contains(" resolveReviewThread"));
         assert!(resolve(false).contains(" unresolveReviewThread"));
+    }
+
+    #[test]
+    fn reads_actions_jobs_of_check_links_only() {
+        assert_eq!(
+            actions_job("https://github.com/me/app/actions/runs/12/job/34?pr=7"),
+            Some(("me".into(), "app".into(), 12, 34))
+        );
+        assert_eq!(
+            actions_job("https://github.com/me/app/actions/runs/12/jobs/34"),
+            Some(("me".into(), "app".into(), 12, 34))
+        );
+        for url in [
+            "https://github.com/me/app/actions/runs/12",
+            "https://github.com/me/app/runs/34",
+            "https://ci.example.com/me/app/actions/runs/12/job/34",
+            "http://github.com/me/app/actions/runs/12/job/34",
+            "https://github.com/me/app/actions/runs/0/job/34",
+            "https://github.com/me/app/actions/runs/x/job/34",
+        ] {
+            assert_eq!(actions_job(url), None, "{url}");
+        }
+    }
+
+    fn head_check(name: &str, failed: bool, job: Option<(u64, u64)>) -> HeadCheck {
+        HeadCheck {
+            name: name.into(),
+            url: None,
+            failed,
+            job,
+        }
+    }
+
+    #[test]
+    fn chooses_the_named_check_or_every_failed_one() {
+        let checks = || {
+            vec![
+                head_check("test", true, Some((1, 2))),
+                head_check("lint", false, Some((1, 3))),
+                head_check("deploy", true, None),
+            ]
+        };
+        let names = |found: Vec<HeadCheck>| found.into_iter().map(|c| c.name).collect::<Vec<_>>();
+        assert_eq!(names(chosen_checks(checks(), None).unwrap()), ["test", "deploy"]);
+        assert_eq!(names(chosen_checks(checks(), Some(" LINT ")).unwrap()), ["lint"]);
+        assert!(chosen_checks(checks(), Some("build")).unwrap_err().contains("\"build\""));
+        let passing = vec![head_check("lint", false, None)];
+        assert_eq!(chosen_checks(passing, None).unwrap_err(), "None of its checks failed.");
+    }
+
+    #[test]
+    fn names_the_steps_that_failed() {
+        let job = json!({ "steps": [
+            { "name": "Set up job", "conclusion": "success" },
+            { "name": "Run tests", "conclusion": "failure" },
+            { "name": "Upload", "conclusion": "skipped" },
+            { "name": "Slow", "conclusion": "timed_out" },
+        ]});
+        assert_eq!(failed_steps(&job), ["Run tests", "Slow"]);
+        assert!(failed_steps(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn reads_auto_merge_and_viewed_files() {
+        let pr = json!({
+            "mergeStateStatus": "BLOCKED", "viewerCanEnableAutoMerge": true, "viewerCanDisableAutoMerge": true,
+            "isMergeQueueEnabled": false,
+            "autoMergeRequest": { "mergeMethod": "SQUASH", "enabledAt": "2026-01-02T00:00:00Z",
+                "enabledBy": { "login": "ana", "avatarUrl": null } },
+            "repository": { "viewerPermission": "WRITE", "autoMergeAllowed": true, "squashMergeAllowed": true },
+        });
+        let merging = read_merging(&pr);
+        assert!(merging.can_auto_merge && merging.can_cancel_auto_merge);
+        let auto = merging.auto_merge.unwrap();
+        assert_eq!(auto.method, Some(Method::Squash));
+        assert_eq!(auto.by.unwrap().login, "ana");
+        // A merge queue isn't followed yet, so auto-merge isn't offered there.
+        let mut queued = pr.clone();
+        queued["isMergeQueueEnabled"] = json!(true);
+        queued["autoMergeRequest"] = Value::Null;
+        let merging = read_merging(&queued);
+        assert!(!merging.can_auto_merge && merging.auto_merge.is_none());
+        let mut off = pr;
+        off["repository"]["autoMergeAllowed"] = json!(false);
+        assert!(!read_merging(&off).can_auto_merge);
+        let checks = read_checks(&json!({ "nodes": [
+            { "__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE",
+              "detailsUrl": "https://github.com/me/app/actions/runs/1/job/2" },
+            { "__typename": "CheckRun", "name": "vercel", "status": "COMPLETED", "conclusion": "FAILURE",
+              "detailsUrl": "https://vercel.com/x" },
+        ]}));
+        assert!(checks[0].has_log && !checks[1].has_log);
     }
 }

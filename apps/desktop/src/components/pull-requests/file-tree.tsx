@@ -1,5 +1,6 @@
 import { cn } from "@repo/ui/lib/utils"
 import {
+  Check,
   ChevronRight,
   FileMinus,
   FilePen,
@@ -10,12 +11,15 @@ import {
 import { motion, useReducedMotion } from "motion/react"
 
 import type { FileTreeNode } from "@/lib/pull-requests/file-tree"
+import type { ViewedState } from "@/lib/pull-requests/viewed-files"
 
 interface Props {
   nodes: FileTreeNode[]
   activePath: string | undefined
   closed: ReadonlySet<string>
   comments: ReadonlyMap<string, number>
+  /** Which files are viewed, where they can be marked. */
+  viewed?: ReadonlyMap<string, ViewedState>
   onToggle: (path: string) => void
   onSelect: (path: string) => void
 }
@@ -89,6 +93,13 @@ function TreeRow({
   const isActive = props.activePath === node.path
   const count = props.comments.get(node.path) ?? 0
   const { icon: Icon, className, label } = changeStyles(file.change)
+  const viewed = props.viewed?.get(node.path)
+  const viewedWords =
+    viewed === "viewed"
+      ? ", viewed"
+      : viewed === "changed"
+        ? ", changed since viewed"
+        : ""
   return (
     <li>
       <button
@@ -96,7 +107,7 @@ function TreeRow({
         className="group/row relative flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         onClick={() => props.onSelect(node.path)}
         style={{ paddingLeft: `${depth * 12 + 10}px` }}
-        title={`${node.path} (${label})`}
+        title={`${node.path} (${label}${viewedWords})`}
         type="button"
       >
         {isActive ? (
@@ -116,15 +127,30 @@ function TreeRow({
             className="absolute inset-0 rounded-md transition-colors duration-100 group-hover/row:bg-muted/60 motion-reduce:transition-none"
           />
         )}
-        <Icon
-          aria-label={label}
-          className={cn("relative size-3.5 shrink-0", className)}
-          role="img"
-        />
+        {viewed === "viewed" ? (
+          <Check
+            aria-label={`${label}, viewed`}
+            className="relative size-3.5 shrink-0 text-success"
+            role="img"
+          />
+        ) : (
+          <Icon
+            aria-label={viewed === "changed" ? `${label} since viewed` : label}
+            className={cn(
+              "relative size-3.5 shrink-0",
+              viewed === "changed" ? "text-warning" : className
+            )}
+            role="img"
+          />
+        )}
         <span
           className={cn(
             "relative min-w-0 flex-1 truncate",
-            isActive ? "text-foreground" : "text-foreground/80",
+            isActive
+              ? "text-foreground"
+              : viewed === "viewed"
+                ? "text-muted-foreground"
+                : "text-foreground/80",
             file.change === "deleted" && "line-through decoration-foreground/30"
           )}
         >

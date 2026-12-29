@@ -175,3 +175,29 @@ export function isOnBranch(
       repository.split("/").at(-1)?.toLowerCase()
   )
 }
+
+/**
+ * The pull request a call is about: the link it gives, or the chat's own. A
+ * link must be one rcode reads, so no other address is ever asked.
+ */
+export function choosePullRequest(
+  wanted: string | undefined,
+  chat: Pick<ChatSummary, "pullRequests">
+): string {
+  if (wanted) {
+    const address = readPullRequestUrl(wanted)
+    if (!address) {
+      throw new Error(
+        "That isn't a link to a pull request of GitHub, GitLab, Bitbucket or Origin."
+      )
+    }
+    return address.url
+  }
+  const [linked] = shownLinks(chat)
+  if (!linked) {
+    throw new Error(
+      "This chat has no pull request linked. Give its link in `pullRequest`."
+    )
+  }
+  return linked
+}

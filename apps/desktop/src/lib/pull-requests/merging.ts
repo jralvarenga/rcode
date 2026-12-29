@@ -14,6 +14,28 @@ export const mergeMethods: Record<MergeMethod, string> = {
   rebase: "Rebase and merge",
 }
 
+/** The merge button's words while auto-merge would be turned on. */
+export const autoMethods: Record<MergeMethod, string> = {
+  merge: "Enable auto-merge",
+  squash: "Enable auto-squash",
+  rebase: "Enable auto-rebase",
+}
+
+const autoVerbs: Record<MergeMethod, string> = {
+  merge: "Merges",
+  squash: "Squashes and merges",
+  rebase: "Rebases and merges",
+}
+
+/** What auto-merge will do, and who turned it on. */
+export function autoMergeWords(
+  method: MergeMethod | null,
+  by: string | undefined
+): string {
+  const what = `${method ? autoVerbs[method] : "Merges"} once the conditions are met`
+  return by ? `${what}. Turned on by ${by}.` : `${what}.`
+}
+
 /** What the merge waits for, and what is already there. */
 export function mergeConditions(pr: PullRequestDetail): MergeCondition[] {
   const found = [

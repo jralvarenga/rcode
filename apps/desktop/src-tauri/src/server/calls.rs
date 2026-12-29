@@ -228,6 +228,7 @@ commands! {
     async result pull_request_view::pull_request_diff(url);
     async result pull_request_view::pull_request_choices(url);
     async result pull_request_view::pull_request_edit(url, change);
+    async result pull_request_view::pull_request_check_logs(url, check, lines);
     async result github_activity::github_activity();
     async result projects::check_folder(app, path);
     async result projects::create_project_folder(parent, name);

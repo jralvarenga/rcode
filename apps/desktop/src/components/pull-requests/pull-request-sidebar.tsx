@@ -4,9 +4,13 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@repo/ui/components/collapsible"
+import { Spinner } from "@repo/ui/components/spinner"
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation } from "@tanstack/react-query"
 import { ArrowUpRight, RotateCw } from "lucide-react"
+import { useState } from "react"
+
+import { CheckLogDialog } from "@/components/pull-requests/check-log-dialog"
 import { ChoicePicker } from "@/components/pull-requests/choice-picker"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import {
@@ -14,9 +18,13 @@ import {
   ReviewerIcon,
 } from "@/components/pull-requests/status-icons"
 import { ConflictsBadge } from "@/components/sidebar/pull-request-icon"
+import { WorkingRing } from "@/components/working-ring"
 import type { AgentAsk } from "@/hooks/pull-requests/use-ask-agent"
+import { useChecks } from "@/hooks/pull-requests/use-checks"
 import { openLink } from "@/lib/external"
+import { hasFailed } from "@/lib/pull-requests/check-logs"
 import { hasConflicts } from "@/lib/pull-requests/conflicts"
+import { autoMergeWords } from "@/lib/pull-requests/merging"
 import { changePullRequest } from "@/lib/pull-requests/queries"
 import {
   findLinearIssues,
@@ -26,7 +34,11 @@ import {
   sortChecks,
   summarizeChecks,
 } from "@/lib/pull-requests/readiness"
-import type { Person, PullRequestDetail } from "@/models/pull-request"
+import type {
+  Person,
+  PullRequestCheck,
+  PullRequestDetail,
+} from "@/models/pull-request"
 
 const CUBIC = "cubic-dev-ai"
 
@@ -135,6 +147,26 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
       </Group>
 
       <Checks pr={pr} />
+
+      {pr.merging.autoMerge && !isFinished ? (
+        <Group
+          action={
+            <span className="flex items-center gap-1.5 text-working">
+              <WorkingRing className="size-4" />
+              On
+            </span>
+          }
+          index={2}
+          title="Auto-merge"
+        >
+          <p className="pb-1 text-muted-foreground">
+            {autoMergeWords(
+              pr.merging.autoMerge.method,
+              pr.merging.autoMerge.by?.login
+            )}
+          </p>
+        </Group>
+      ) : null}
 
       {hasConflicts(pr) ? (
         <Group
@@ -292,8 +324,14 @@ function Connector({ isFirst = true }: { isFirst?: boolean }) {
   )
 }
 
-/** The count of checks that ended well. It opens to each check. */
+/**
+ * The count of checks that ended well. It opens to each check: a click on a
+ * GitHub Actions job reads its log here, the rest open where they run. Failed
+ * ones run again and go to an agent with their logs.
+ */
 function Checks({ pr }: { pr: PullRequestDetail }) {
+  const { canRerun, rerun, rerunning, fix, reading } = useChecks(pr)
+  const [shown, setShown] = useState<PullRequestCheck>()
   if (!pr.checks.length) {
     return (
       <Group
@@ -304,6 +342,10 @@ function Checks({ pr }: { pr: PullRequestDetail }) {
     )
   }
   const { status, done, label } = summarizeChecks(pr.checks)
+  const failed = pr.checks.filter(hasFailed)
+  const isOpen = pr.state === "open" || pr.state === "draft"
+  const canRerunFailed = canRerun && failed.some(({ hasLog }) => hasLog)
+  const readsLogs = pr.supports.checkLogs
   return (
     <Collapsible className="animate-appear motion-reduce:animate-none">
       <h3>
@@ -323,33 +365,106 @@ function Checks({ pr }: { pr: PullRequestDetail }) {
           </span>
         </CollapsibleTrigger>
       </h3>
+      {failed.length && isOpen ? (
+        <div className="flex h-8 items-center gap-1 text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            {failed.length} failed
+          </span>
+          {canRerunFailed ? (
+            <Button
+              disabled={rerunning !== undefined}
+              onClick={() => rerun()}
+              size="xs"
+              title="Run the failed checks again"
+              variant="ghost"
+            >
+              {rerunning === "" ? <Spinner /> : null}
+              Re-run
+            </Button>
+          ) : null}
+          <Button
+            className="-mr-1"
+            disabled={reading !== undefined}
+            onClick={() => void fix()}
+            size="xs"
+            title={
+              readsLogs
+                ? "Ask an agent to fix them, with their logs"
+                : "Ask an agent to fix them"
+            }
+            variant="ghost"
+          >
+            {reading === "" ? <Spinner /> : null}
+            Fix
+          </Button>
+        </div>
+      ) : null}
       <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-250 ease-panel data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none">
         <ul className="flex flex-col">
-          {sortChecks(pr.checks).map((check) => (
-            <li key={`${check.workflow}/${check.name}`}>
-              <button
-                className="group/check flex h-8 w-full items-center gap-2.5 text-left outline-none focus-visible:underline disabled:pointer-events-none"
-                disabled={!check.url}
-                onClick={() => check.url && openLink(check.url)}
-                type="button"
+          {sortChecks(pr.checks).map((check) => {
+            const opensLog = readsLogs && check.hasLog
+            const runsAgain =
+              canRerun && check.hasLog && hasFailed(check) && isOpen
+            return (
+              <li
+                className="group/check flex h-8 items-center"
+                key={`${check.workflow}/${check.name}`}
               >
-                <span className="flex size-5 shrink-0 items-center justify-center">
-                  <CheckIcon status={check.status} />
-                </span>
-                <span
-                  className="min-w-0 flex-1 truncate group-hover/check:underline"
-                  title={check.name}
+                <button
+                  className="flex h-8 min-w-0 flex-1 items-center gap-2.5 text-left outline-none focus-visible:underline disabled:pointer-events-none"
+                  disabled={!opensLog && !check.url}
+                  onClick={() =>
+                    opensLog
+                      ? setShown(check)
+                      : check.url && openLink(check.url)
+                  }
+                  title={opensLog ? `Read the log of ${check.name}` : undefined}
+                  type="button"
                 >
-                  {check.name}
-                </span>
-                <span className="shrink-0 pr-1 text-xs text-muted-foreground tabular-nums">
+                  <span className="flex size-5 shrink-0 items-center justify-center">
+                    <CheckIcon status={check.status} />
+                  </span>
+                  <span
+                    className="min-w-0 flex-1 truncate group-hover/check:underline"
+                    title={check.name}
+                  >
+                    {check.name}
+                  </span>
+                </button>
+                {runsAgain ? (
+                  <Button
+                    aria-label={`Run ${check.name} again`}
+                    className="text-muted-foreground opacity-0 group-hover/check:opacity-100 focus-visible:opacity-100 data-pending:opacity-100"
+                    data-pending={rerunning === check.name ? "" : undefined}
+                    disabled={rerunning !== undefined}
+                    onClick={() => rerun(check.name)}
+                    size="icon-xs"
+                    title={`Run ${check.name} again`}
+                    variant="ghost"
+                  >
+                    <RotateCw
+                      aria-hidden="true"
+                      className={cn(
+                        "size-3.5",
+                        rerunning === check.name &&
+                          "animate-spin motion-reduce:animate-none"
+                      )}
+                    />
+                  </Button>
+                ) : null}
+                <span className="shrink-0 pr-1 pl-1 text-xs text-muted-foreground tabular-nums">
                   {formatDuration(check.startedAt, check.completedAt)}
                 </span>
-              </button>
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ul>
       </CollapsibleContent>
+      <CheckLogDialog
+        check={shown}
+        onClose={() => setShown(undefined)}
+        pr={pr}
+      />
     </Collapsible>
   )
 }

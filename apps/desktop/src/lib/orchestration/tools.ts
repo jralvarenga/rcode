@@ -14,6 +14,7 @@ import { fetchBranches } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
 import { chooseAway, findComputer, listComputers } from "@/lib/computers/tasks"
 import { withLineComments } from "@/lib/line-comments/format"
+import { ciTools } from "@/lib/orchestration/ci-tools"
 import { deviceTools } from "@/lib/orchestration/device-tools"
 import { guideTools } from "@/lib/orchestration/guide-tools"
 import { mcpTools } from "@/lib/orchestration/mcp-tools"
@@ -581,6 +582,7 @@ export const agentTools: readonly AgentTool[] = [
   ...guideTools,
   ...workflowTools,
   ...deviceTools,
+  ...ciTools,
 ]
 
 /** The tools a task's agent gets, as `TASK_TOOLS` in tools.rs. */
