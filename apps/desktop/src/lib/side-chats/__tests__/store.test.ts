@@ -150,6 +150,22 @@ test("asking leaves the chat, its agent and its queue as they were", async () =>
   endSession(id)
 })
 
+test("without a project, it works in its chat's own folder", async () => {
+  const { folder: _folder, worktree: _worktree, ...alone } = getChat()
+  useChatStore.setState(({ chats }) => ({
+    chats: { ...chats, [chatId]: { ...alone, folder: undefined } },
+  }))
+  const id = askSideChat(chatId, question()) as string
+  await settle()
+
+  expect(commands("open_session")[0]?.args).toMatchObject({
+    chatId: id,
+    folder: null,
+    folderOf: chatId,
+  })
+  endSession(id)
+})
+
 test("its agent is told the chat once, and goes on from there", async () => {
   const id = askSideChat(chatId, question("one")) as string
   await settle()

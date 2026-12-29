@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import {
+  folderChatOf,
   readSideQuestion,
   settleTurn,
   sideContext,
@@ -67,4 +68,14 @@ test("a copied reply that was being written ends there", () => {
   })
   const over = turn("b")
   expect(settleTurn(over, 5)).toBe(over)
+})
+
+test("a side chat without a project works in its chat's folder", () => {
+  expect(
+    folderChatOf({ id: "s", folder: undefined, sideOf: { chatId: "c" } })
+  ).toBe("c")
+  expect(
+    folderChatOf({ id: "s", folder: "/app", sideOf: { chatId: "c" } })
+  ).toBe("s")
+  expect(folderChatOf({ id: "c", folder: undefined })).toBe("c")
 })

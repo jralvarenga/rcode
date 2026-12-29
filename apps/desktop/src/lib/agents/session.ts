@@ -33,6 +33,8 @@ interface OpenOptions {
   provider: AgentId
   /** Where the agent works. Without one it gets a folder of its own. */
   folder: string | undefined
+  /** The chat whose own folder it works in without one, when not its own. */
+  folderOf?: string
   /** The rest of its project's folders, where it may work too. */
   otherFolders: string[]
   settings: SessionSettings
@@ -71,6 +73,7 @@ export async function openSession({
   session = crypto.randomUUID(),
   provider,
   folder,
+  folderOf,
   otherFolders,
   settings,
   resume,
@@ -84,6 +87,7 @@ export async function openSession({
     chatId,
     provider,
     folder: folder ?? null,
+    folderOf: folderOf ?? null,
     otherFolders,
     settings,
     resume: resume ?? null,

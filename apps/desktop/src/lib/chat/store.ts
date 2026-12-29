@@ -50,7 +50,12 @@ import {
 } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
-import { SIDE_TITLE, sideContext, sideNote } from "@/lib/side-chats/context"
+import {
+  folderChatOf,
+  SIDE_TITLE,
+  sideContext,
+  sideNote,
+} from "@/lib/side-chats/context"
 import { restoreWorktree } from "@/lib/worktrees/commands"
 import { makeWorktree, setUpWorktree } from "@/lib/worktrees/prepare"
 import { placeOf, workFolder } from "@/lib/worktrees/workspace"
@@ -472,6 +477,8 @@ function connect(
         session: connection.session,
         provider: agent,
         folder: worktree ?? folder,
+        // A side chat without a project works where its chat does.
+        folderOf: folderChatOf(getChat(chatId) ?? { id: chatId, folder }),
         otherFolders: others,
         settings: toSettings(choice),
         resume: known?.id,
@@ -1316,7 +1323,12 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   if (!chat || !turn || turn.isUndone || isRunning(chat) || chat.away) return
   const { projects } = useProjectStore.getState()
   const others = otherFolders(projects, chat.folder)
-  await undoChanges(chatId, workFolder(chat), others, listEdits(turn))
+  await undoChanges(
+    folderChatOf(chat),
+    workFolder(chat),
+    others,
+    listEdits(turn)
+  )
   const connection = connections.get(chatId)
   if (connection) connection.hasUndone = true
   update(chatId, (chat) => ({

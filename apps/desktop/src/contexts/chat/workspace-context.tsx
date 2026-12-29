@@ -2,6 +2,11 @@ import { createContext, type ReactNode, useContext, useMemo } from "react"
 
 type Workspace = {
   chatId: string
+  /**
+   * The chat whose own folder it works in without a project, when that isn't
+   * this one: a side chat works in its chat's.
+   */
+  folderChatId?: string
   /** Missing for a chat without a project. */
   folder: string | undefined
   /** Where its relative paths start, when that isn't the folder. */
@@ -19,14 +24,15 @@ interface Props extends Workspace {
 /** Tells what an agent writes which folder its paths belong to. */
 export function WorkspaceProvider({
   chatId,
+  folderChatId,
   folder,
   base,
   projectFolder = folder,
   children,
 }: Props) {
   const workspace = useMemo(
-    () => ({ chatId, folder, base, projectFolder }),
-    [chatId, folder, base, projectFolder]
+    () => ({ chatId, folderChatId, folder, base, projectFolder }),
+    [chatId, folderChatId, folder, base, projectFolder]
   )
   return <WorkspaceContext value={workspace}>{children}</WorkspaceContext>
 }

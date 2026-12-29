@@ -18,6 +18,7 @@ import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { WorkspaceProvider } from "@/contexts/chat/workspace-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
 import { restore, retry, undoTurn } from "@/lib/chat/store"
+import { folderChatOf } from "@/lib/side-chats/context"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { Conversation } from "@/models/chat"
 
@@ -58,6 +59,7 @@ export function ChatThread({ chat, originRef, onEdit }: Props) {
     <WorkspaceProvider
       chatId={chatId}
       folder={workFolder(chat)}
+      folderChatId={folderChatOf(chat)}
       projectFolder={chat.folder}
     >
       <ArrivalProvider startsNew={isNew}>
