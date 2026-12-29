@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 import { isWritten } from "@/lib/chat/drafts"
 import { endTurn, settleSubagents } from "@/lib/chat/events"
+import { loadGroups } from "@/lib/chat/groups"
 import { findMissingBranches } from "@/lib/chat/organize"
 import {
   closeLeftAgents,
@@ -96,6 +97,7 @@ async function list(): Promise<void> {
     const others = projects.filter(({ id }) => !added.has(id))
     return { projects: [...others, ...state.projects], isLoaded: true }
   })
+  loadGroups(history.groups)
   useChatStore.setState((state) => ({
     saved,
     // What was written while this loaded is newer.
@@ -174,6 +176,7 @@ function readSummary(
       .optional()
       .catch(undefined)
       .parse(chat.limit ? parseRow(chat.limit) : undefined),
+    groupId: chat.groupId ?? undefined,
   }
 }
 
@@ -206,6 +209,7 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
     delegation: chat.delegation ? JSON.stringify(chat.delegation) : null,
     sideOf: chat.sideOf ? JSON.stringify(chat.sideOf) : null,
     limit: chat.limit ? JSON.stringify(chat.limit) : null,
+    groupId: chat.groupId ?? null,
   }
 }
 
@@ -304,7 +308,7 @@ const chatSaver = createSaver(async (chatId) => {
   const { queue, context, thread, watches } = chat
   const { newWorktree, branchedFrom, importedFrom } = chat
   const { comparison, taskDeletedAt } = chat
-  const { away, askedFrom, movedTo, movedFrom } = chat
+  const { away, askedFrom, movedTo, movedFrom, projectMoves } = chat
   const secrets = chat.requests.filter(({ type }) => type === "secret")
   // Read along with the chat, since both change while this is saved.
   const live = describeLive(chatId)
@@ -329,6 +333,7 @@ const chatSaver = createSaver(async (chatId) => {
           askedFrom,
           movedTo,
           movedFrom,
+          projectMoves,
           live,
           secrets: secrets.length ? secrets : undefined,
           taskDeletedAt,

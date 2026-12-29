@@ -21,7 +21,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
   const { isPinned, archivedAt, isUnread, branch, pullRequests, issues } = chat
   const { worktree, settledAt, unsettledAt, askedAt, delegation, limit } = chat
-  const { snoozedUntil, sideOf } = chat
+  const { snoozedUntil, sideOf, groupId } = chat
   const status = turns.at(-1)?.status
   return {
     id,
@@ -42,6 +42,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     snoozedUntil,
     delegation,
     sideOf,
+    groupId,
     limit,
     status: status === "running" ? undefined : status,
     activity:

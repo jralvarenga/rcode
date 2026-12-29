@@ -217,6 +217,8 @@ pub fn run() {
             history::delete_draft,
             history::save_project,
             history::delete_project,
+            history::save_chat_group,
+            history::delete_chat_group,
             history::load_schedules,
             history::save_schedule,
             history::delete_schedule,

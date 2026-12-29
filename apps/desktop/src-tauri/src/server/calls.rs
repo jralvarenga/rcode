@@ -206,6 +206,8 @@ commands! {
     async result history::delete_draft(app, state, chat_id);
     async result history::save_project(app, state, project);
     async result history::delete_project(app, state, id);
+    async result history::save_chat_group(app, state, group);
+    async result history::delete_chat_group(app, state, id);
     async result history::load_schedules(app, state);
     async result history::save_schedule(app, state, id, data);
     async result history::delete_schedule(app, state, id);
