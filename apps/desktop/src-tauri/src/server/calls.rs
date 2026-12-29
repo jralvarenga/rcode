@@ -302,6 +302,7 @@ commands! {
     async result remote::connect::set_phone_activity(app, state, chats);
     async result remote::remote_send(app, state, connection, frames);
     async result remote::remote_close(app, state, connection);
+    async result remote::set_workflow_hooks(app, state, hooks);
     async result watches::watch_snapshot(target, folder);
     sync plain watches::watch_command_risk(command, folders);
     async result carry::repository_key(folder);

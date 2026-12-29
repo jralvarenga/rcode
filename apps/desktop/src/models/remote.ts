@@ -10,10 +10,14 @@ export const remoteEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("closed"), id: z.number() }),
   z.object({ type: z.literal("message"), id: z.number(), text: z.string() }),
-  /** Another computer asks something, and waits for the answer. */
+  /**
+   * Another computer or a webhook asks something, and waits for the answer.
+   * Rust sets `from` by the route it came through.
+   */
   z.object({
     type: z.literal("asked"),
     id: z.number(),
+    from: z.enum(["computer", "hook"]),
     method: z.string(),
     payload: z.unknown(),
   }),
@@ -132,6 +136,8 @@ export const connectStatusSchema = z.object({
   ),
   /** Whether agent activity goes to the phones of the account. */
   phoneNotifications: z.boolean(),
+  /** Where T3's relay takes requests to workflows' webhooks. */
+  hookBase: z.string().nullable(),
 })
 
 export type ConnectPhase = z.infer<typeof connectPhaseSchema>

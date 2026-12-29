@@ -5,6 +5,41 @@ import { scheduleSchema } from "@/models/orchestration"
 
 export const MAX_STEPS = 20
 export const MAX_RETRIES = 3
+/** A webhook's name: short, and unique in its workflow. */
+export const HOOK_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
+
+const filterPath = z.string().min(1).max(200)
+
+/**
+ * A test a webhook's request must pass to start a run, after T3 Code's
+ * webhook filters (MIT). `path` is read like a step's place, such as
+ * `body.action` or `headers.x-github-event`.
+ */
+export const webhookFilterSchema = z.discriminatedUnion("op", [
+  z.object({
+    path: filterPath,
+    op: z.literal("equals"),
+    value: z.string().max(1000),
+  }),
+  z.object({
+    path: filterPath,
+    op: z.literal("notEquals"),
+    value: z.string().max(1000),
+  }),
+  z.object({
+    path: filterPath,
+    op: z.literal("startsWith"),
+    value: z.string().max(1000),
+  }),
+  z.object({
+    path: filterPath,
+    op: z.literal("in"),
+    value: z.array(z.string().max(1000)).min(1).max(50),
+  }),
+  z.object({ path: filterPath, op: z.literal("exists") }),
+])
+
+export type WebhookFilter = z.infer<typeof webhookFilterSchema>
 
 /** What starts a workflow besides the person, and what it remembers of it. */
 const triggerSchema = z.discriminatedUnion("type", [
@@ -19,9 +54,23 @@ const triggerSchema = z.discriminatedUnion("type", [
     /** Ones opened after this are new. Missing while it's paused. */
     since: z.number().optional(),
   }),
+  z.object({
+    type: z.literal("webhook"),
+    name: z.string().regex(HOOK_NAME),
+    /** In its address. Only the person sees it, never an agent. */
+    token: z.string().min(32),
+    /**
+     * Says which requests are the same delivery, such as `{{body.id}}`.
+     * Without it, the sender's own delivery header does.
+     */
+    key: z.string().max(200).optional(),
+    /** All of them must pass, or the request starts nothing. */
+    filters: z.array(webhookFilterSchema).max(10).optional(),
+  }),
 ])
 
 export type WorkflowTrigger = z.infer<typeof triggerSchema>
+export type WebhookTrigger = Extract<WorkflowTrigger, { type: "webhook" }>
 
 const stepBase = {
   /** Named by its author, so later steps can use its result. */
@@ -111,7 +160,23 @@ export const runOriginSchema = z.enum([
   "agent",
   "schedule",
   "pullRequest",
+  "webhook",
 ])
+
+/**
+ * What a webhook's request brought in, read when its run started: only the
+ * places its steps use, cut short, with credentials redacted.
+ */
+const runHookSchema = z.object({
+  /** Which of the workflow's webhooks it was. */
+  name: z.string(),
+  /** Marks what came from the request in agents' prompts, the same all run. */
+  tag: z.string(),
+  /** By place, such as `input` or `body.pull_request.title`. */
+  values: z.record(z.string(), z.string()),
+})
+
+export type RunHook = z.infer<typeof runHookSchema>
 
 /** One time a workflow runs, saved at every step so it survives a restart. */
 export const workflowRunSchema = z
@@ -123,6 +188,8 @@ export const workflowRunSchema = z
     title: z.string(),
     origin: runOriginSchema,
     input: z.string().optional(),
+    /** For a run a webhook started. Its text is untrusted. */
+    hook: runHookSchema.optional(),
     /** As they were when it started: later edits are for later runs. */
     steps: z.array(stepSchema).min(1),
     /** One for each step, in the same order. */

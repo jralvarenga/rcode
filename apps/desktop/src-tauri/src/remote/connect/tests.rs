@@ -1133,3 +1133,70 @@ async fn waits_when_the_relay_says_so_and_never_hurries() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(fixture.t3.count(ACTIVITY), 7);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_webhook_comes_in_through_the_tunnels_listener_too() {
+    use crate::remote::hooks::Hook;
+    let t3 = FakeT3::start().await;
+    let folder = tempfile::tempdir().unwrap();
+    let (connect, notices) = open(folder.path().to_path_buf(), &t3);
+    let token = "f".repeat(64);
+    connect.hub.set_hooks(vec![Hook {
+        id: "wf-w1.deploy".into(),
+        token: token.clone(),
+    }]);
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let host = format!("http://{}", listener.local_addr().unwrap());
+    let router =
+        server::router(connect.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    let wrong = reqwest::Client::new()
+        .post(format!("{host}/api/hooks/wf-w1.deploy/wrong"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), 404);
+    let hub = connect.hub.clone();
+    let seen = notices.clone();
+    let answer = tokio::spawn(async move {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let asked = lock(&seen).iter().find_map(|notice| match notice {
+                Notice::Asked { id, from, .. } => Some((*id, *from)),
+                _ => None,
+            });
+            if let Some((id, from)) = asked {
+                assert_eq!(from, crate::remote::hub::Asker::Hook);
+                hub.answer(id, Ok(json!({ "status": "accepted", "runId": "run-9" })));
+                return;
+            }
+            assert!(Instant::now() < deadline, "the page was never asked");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    let accepted = reqwest::Client::new()
+        .post(format!("{host}/api/hooks/wf-w1.deploy/{token}"))
+        .body("{}")
+        .send()
+        .await
+        .unwrap();
+    answer.await.unwrap();
+    assert_eq!(accepted.status(), 202);
+    let body: Value = accepted.json().await.unwrap();
+    assert_eq!(body["runId"], "run-9");
+}
+
+#[test]
+fn a_hooks_relay_address_needs_the_tunnels_endpoint_key() {
+    assert_eq!(
+        link::hook_base("https://relay.test/", "rcode-0123456789abcdef").as_deref(),
+        Some("https://relay.test/v1/hooks/0123456789abcdef")
+    );
+    assert_eq!(link::hook_base("https://relay.test", "rcode-0123"), None);
+    assert_eq!(
+        link::hook_base("https://relay.test", "rcode-0123456789ABCDEF"),
+        None
+    );
+    assert_eq!(link::hook_base("", "rcode-0123456789abcdef"), None);
+}

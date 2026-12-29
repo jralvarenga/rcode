@@ -1613,3 +1613,36 @@ test("keeps a key pasted in an app out of the chat", async () => {
   ).toMatchObject({ cause: [{ error: { reason: "not_found" } }] })
   expect(JSON.stringify(useChatStore.getState())).not.toContain(KEY)
 })
+
+test("a webhook and a paired computer can't pass for each other", async () => {
+  const answered = async (event: Record<string, unknown>) => {
+    calls.length = 0
+    onRemoteEvent?.({ type: "asked", ...event })
+    for (let tries = 0; tries < 50; tries += 1) {
+      const answer = calls.find(({ command }) => command === "remote_answer")
+      if (answer) return answer.args
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    throw new Error("It was never answered")
+  }
+  // A computer naming the webhooks' method reaches only computers' methods.
+  const forged = await answered({
+    id: 901,
+    from: "computer",
+    method: "deliver",
+    payload: { hookId: "wf-a.b", request: {} },
+  })
+  expect(forged.error).toBeString()
+  expect(JSON.stringify(forged)).not.toContain("accepted")
+  // A webhook never reaches what computers may ask.
+  const reached = await answered({
+    id: 902,
+    from: "hook",
+    method: "describe",
+    payload: {},
+  })
+  expect(reached).toMatchObject({
+    answer: null,
+    error: "Webhooks only deliver.",
+  })
+})

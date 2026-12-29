@@ -21,6 +21,8 @@ interface Start {
   /** What it's about, when its workflow's name doesn't say. */
   title?: string
   input?: string
+  /** What a webhook's request brought in. */
+  hook?: WorkflowRun["hook"]
   now: number
 }
 

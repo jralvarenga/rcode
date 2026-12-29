@@ -17,6 +17,7 @@ import { useToldConflicts } from "@/lib/pull-requests/told-conflicts"
 import { startRemote } from "@/lib/remote/server"
 import { useOnePassword } from "@/lib/secrets/one-password"
 import { startUpkeep } from "@/lib/upkeep"
+import { startHooks } from "@/lib/workflows/hooks"
 import { startWorkflows } from "@/lib/workflows/runner"
 
 /**
@@ -55,6 +56,8 @@ export async function startChats(
   void startAgentTools()
   // It lists the chats once they come back.
   void startRemote()
+  // Rust turns webhooks away until it's told which there are.
+  startHooks()
   // It waits for the chats too, and its page says so when they can't be read.
   startWorkflows().catch((error: unknown) =>
     showError(error, "Couldn’t read your workflows")

@@ -37,19 +37,27 @@ import {
   getWorkflow,
   useWorkflowStore,
 } from "@/lib/workflows/store"
+import { makeHookToken } from "@/lib/workflows/webhook"
 import { scheduleSchema } from "@/models/orchestration"
 import {
+  HOOK_NAME,
   MAX_RETRIES,
   MAX_STEPS,
   type Workflow,
   type WorkflowRun,
   type WorkflowStep,
   type WorkflowTrigger,
+  webhookFilterSchema,
 } from "@/models/workflow"
 
 const MAX_WORKFLOWS = 50
 const MAX_TRIGGERS = 5
 const MAX_LISTED_RUNS = 20
+/** Where a webhook's address is, since no agent ever gets it. */
+const HOOK_ADDRESS_NOTE =
+  "Each webhook's address is on the workflow's page in rcode, where only the person can copy it."
+/** The parts of a request a key or a filter can read. */
+const REQUEST_PLACE = /^(?:input|(?:body|headers|query)(?:\.[^\s{}.]+)*)$/
 
 const stepId = z
   .string()
@@ -122,6 +130,34 @@ const triggerInput = z.discriminatedUnion("type", [
     .describe(
       "Each pull request opened on GitHub from now on, not from a fork. `{{input}}` is its link."
     ),
+  z
+    .object({
+      type: z.literal("webhook"),
+      name: z
+        .string()
+        .regex(HOOK_NAME, "Use lowercase letters, digits and -")
+        .describe(
+          "Short and unique in the workflow, such as `deploy`. Keep it when you change the workflow, or its address changes."
+        ),
+      key: z
+        .string()
+        .trim()
+        .max(200)
+        .optional()
+        .describe(
+          "Which requests are the same delivery, such as `{{body.delivery.id}}`, so a sender that tries again starts one run. Without it, the sender's own delivery header does."
+        ),
+      filters: z
+        .array(webhookFilterSchema)
+        .max(10)
+        .optional()
+        .describe(
+          "Tests every request must pass to start a run, such as `{ path: 'headers.x-github-event', op: 'equals', value: 'push' }`. `op` is equals, notEquals, startsWith, in (a list of values) or exists (no value). A path with `[]`, such as `body.commits[].id`, reads each item of a list."
+        ),
+    })
+    .describe(
+      "Each request to the workflow's own webhook address, by GET, POST, PUT or PATCH. `{{input}}` is the request: method, query, headers and body, with credentials left out of all but a JSON or plain body. `{{body.<path>}}`, `{{headers.<name>}}` and `{{query.<name>}}` bring in one value. The address is on the workflow's page in rcode: you never see it."
+    ),
 ])
 
 /** The tools for workflows (FR-OR-8). Approving is only for the person. */
@@ -188,8 +224,14 @@ export const workflowTools: readonly AgentTool[] = [
         before && enabled === false && !Object.values(changes).some(Boolean)
       if (!onlyTurnsOff) checkAccess(steps, own.access)
       if (workspace === "worktree") await checkRepository(folder)
-      const wanted = input.triggers ?? before?.triggers ?? []
-      if (!folder && wanted.some(({ type }) => type === "pullRequest")) {
+      const wanted = (current: Workflow | undefined) =>
+        input.triggers
+          ? toTriggers(input.triggers, current)
+          : (current?.triggers ?? [])
+      if (
+        !folder &&
+        wanted(before).some(({ type }) => type === "pullRequest")
+      ) {
         throw new Error("Pull requests need a project to look in.")
       }
       const isRearmed =
@@ -197,7 +239,9 @@ export const workflowTools: readonly AgentTool[] = [
         (!before?.isEnabled ||
           input.triggers !== undefined ||
           folder !== before.folder)
-      const triggers = isRearmed ? wanted.map(armTrigger) : wanted
+      const toSaved = (current: Workflow | undefined) =>
+        isRearmed ? wanted(current).map(armTrigger) : wanted(current)
+      const triggers = toSaved(before)
       if (isEnabled && input.triggers) checkTriggers(triggers)
       const change = {
         title: name,
@@ -219,8 +263,9 @@ export const workflowTools: readonly AgentTool[] = [
       const saved = await changeWorkflow(before.id, (now) => ({
         ...now,
         ...change,
-        // A trigger can have gone on while this was worked out.
-        triggers: isRearmed || input.triggers ? triggers : now.triggers,
+        // A trigger can have gone on, or a webhook changed its address, while
+        // this was worked out.
+        triggers: toSaved(now),
       }))
       if (!saved) throw new Error("It was deleted meanwhile.")
       return describeWorkflow(saved)
@@ -403,6 +448,60 @@ async function checkRepository(folder: string | undefined): Promise<void> {
   }
 }
 
+/**
+ * The triggers an agent gave, with a token for each webhook. One with the name
+ * of one before keeps its token, so its address doesn't change.
+ */
+export function toTriggers(
+  given: readonly z.output<typeof triggerInput>[],
+  before: Pick<Workflow, "triggers"> | undefined
+): WorkflowTrigger[] {
+  const tokens = new Map(
+    (before?.triggers ?? []).flatMap((trigger) =>
+      trigger.type === "webhook" ? [[trigger.name, trigger.token]] : []
+    )
+  )
+  const names = new Set<string>()
+  return given.map((trigger) => {
+    if (trigger.type !== "webhook") return trigger
+    if (names.has(trigger.name)) {
+      throw new Error(`Two webhooks are named ${JSON.stringify(trigger.name)}.`)
+    }
+    names.add(trigger.name)
+    checkRequestPlaces(trigger)
+    const { key, filters } = trigger
+    return {
+      type: "webhook",
+      name: trigger.name,
+      token: tokens.get(trigger.name) ?? makeHookToken(),
+      ...(key ? { key } : {}),
+      ...(filters?.length ? { filters } : {}),
+    }
+  })
+}
+
+function checkRequestPlaces({
+  name,
+  key,
+  filters,
+}: Pick<
+  Extract<z.output<typeof triggerInput>, { type: "webhook" }>,
+  "name" | "key" | "filters"
+>): void {
+  const places = [
+    ...[...(key ?? "").matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map(
+      ([, place]) => place ?? ""
+    ),
+    ...(filters ?? []).map(({ path }) => path),
+  ]
+  const wrong = places.find((place) => !REQUEST_PLACE.test(place))
+  if (wrong !== undefined) {
+    throw new Error(
+      `The webhook ${JSON.stringify(name)} reads ${JSON.stringify(wrong)}. Use input, body.<path>, headers.<name> or query.<name>.`
+    )
+  }
+}
+
 function checkTriggers(triggers: readonly WorkflowTrigger[]): void {
   for (const trigger of triggers) {
     if (trigger.type === "schedule" && trigger.nextRunAt === undefined) {
@@ -432,6 +531,9 @@ function describeWorkflow(workflow: Workflow): Record<string, unknown> {
     workspace,
     enabled: isEnabled,
     startsOn: triggers.map(describeTrigger),
+    webhooks: triggers.some(({ type }) => type === "webhook")
+      ? HOOK_ADDRESS_NOTE
+      : undefined,
     needsInput: usesInput(workflow),
     steps: steps.map((step) =>
       step.kind === "agent"

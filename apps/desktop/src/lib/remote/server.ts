@@ -12,6 +12,7 @@ import { createPeer, type Peer } from "@/lib/remote/rpc"
 import { startTerminalNews } from "@/lib/remote/terminals"
 import { readHeads, setHost } from "@/lib/remote/world"
 import { useOnePassword } from "@/lib/secrets/one-password"
+import { deliverHook } from "@/lib/workflows/hooks"
 import {
   type RemoteEvent,
   remoteEventSchema,
@@ -125,20 +126,31 @@ function handle(event: RemoteEvent): void {
   else if (event.type === "message") {
     connections.get(event.id)?.peer.receive(event.text)
   } else if (event.type === "asked") {
-    void reply(event.id, event.method, event.payload)
+    void reply(event)
   } else if (event.type === "closed") {
     connections.get(event.id)?.close()
     connections.delete(event.id)
   }
 }
 
-/** Does what another computer asks, and tells it how that went (FR-RM-3). */
-async function reply(
-  id: number,
-  method: string,
-  payload: unknown
-): Promise<void> {
-  const said = await answerComputer(method, payload).then(
+/**
+ * Does what another computer asks (FR-RM-3), or what a webhook's request asks
+ * of a workflow (FR-OR-8), and says how that went. Neither reaches the other's
+ * methods.
+ */
+async function reply({
+  id,
+  from,
+  method,
+  payload,
+}: Extract<RemoteEvent, { type: "asked" }>): Promise<void> {
+  const work =
+    from === "hook"
+      ? method === "deliver"
+        ? deliverHook(payload)
+        : Promise.reject(new Error("Webhooks only deliver."))
+      : answerComputer(method, payload)
+  const said = await work.then(
     (answer) => ({ answer, error: null }),
     (error: unknown) => ({ answer: null, error: errorMessage(error) })
   )

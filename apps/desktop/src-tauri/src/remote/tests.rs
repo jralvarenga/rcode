@@ -454,3 +454,274 @@ async fn a_computer_removed_while_it_waits_never_gets_in() {
         assert!(message.is_close(), "it got {message}");
     }
 }
+
+// --- Webhooks of workflows ---
+
+const HOOK: &str = "wf-w1.deploy";
+const HOOK_TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+impl Fixture {
+    fn hooks(&self) {
+        self.hub.set_hooks(vec![hooks::Hook {
+            id: HOOK.into(),
+            token: HOOK_TOKEN.into(),
+        }]);
+    }
+
+    /// Answers every webhook the page is asked about with `said`.
+    fn answer_hooks(&self, said: Value) {
+        let hub = self.hub.clone();
+        let notices = self.notices.clone();
+        tokio::spawn(async move {
+            let mut answered = std::collections::HashSet::new();
+            loop {
+                let asked: Vec<u64> = lock(&notices)
+                    .iter()
+                    .filter_map(|notice| match notice {
+                        Notice::Asked {
+                            id,
+                            from: hub::Asker::Hook,
+                            ..
+                        } => Some(*id),
+                        _ => None,
+                    })
+                    .collect();
+                for id in asked {
+                    if answered.insert(id) {
+                        hub.answer(id, Ok(said.clone()));
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+    }
+
+    fn hook_url(&self, hook: &str, token: &str) -> String {
+        self.url(&format!("/api/hooks/{hook}/{token}"))
+    }
+
+    fn asked_hooks(&self) -> Vec<Value> {
+        lock(&self.notices)
+            .iter()
+            .filter_map(|notice| match notice {
+                Notice::Asked {
+                    from: hub::Asker::Hook,
+                    payload,
+                    ..
+                } => Some(payload.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Sends a request by hand, for what reqwest won't send.
+async fn send_raw(host: &str, head: &str, body: &[u8]) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(host).await.unwrap();
+    stream.write_all(head.as_bytes()).await.unwrap();
+    // The server can answer and close before all of it is sent.
+    let _ = stream.write_all(body).await;
+    let mut answer = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut answer)).await;
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+#[tokio::test]
+async fn a_webhook_starts_a_run_through_the_page() {
+    let fixture = serve().await;
+    fixture.hooks();
+    fixture.answer_hooks(json!({ "status": "accepted", "runId": "run-1" }));
+    let answer = reqwest::Client::new()
+        .post(format!("{}?ref=main", fixture.hook_url(HOOK, HOOK_TOKEN)))
+        .header("X-GitHub-Event", "push")
+        .header("Cookie", "session=abc")
+        .body(r#"{"id":7}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 202);
+    assert_eq!(answer.headers()["x-t3-hook-outcome"], "accepted");
+    let body: Value = answer.json().await.unwrap();
+    assert_eq!(body, json!({ "runId": "run-1" }));
+    let [payload] = fixture.asked_hooks().try_into().unwrap();
+    assert_eq!(payload["hookId"], HOOK);
+    let request = &payload["request"];
+    assert_eq!(request["method"], "POST");
+    assert_eq!(request["query"], "ref=main");
+    assert_eq!(request["body"], r#"{"id":7}"#);
+    assert_eq!(request["headers"]["x-github-event"], "push");
+    assert!(request["headers"].get("cookie").is_none());
+    // The page never gets the token.
+    assert!(!payload.to_string().contains(HOOK_TOKEN));
+    for method in [
+        reqwest::Method::GET,
+        reqwest::Method::PUT,
+        reqwest::Method::PATCH,
+    ] {
+        let answer = reqwest::Client::new()
+            .request(method, fixture.hook_url(HOOK, HOOK_TOKEN))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), 202);
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_token_reads_as_no_hook_and_never_reaches_the_page() {
+    let fixture = serve().await;
+    fixture.hooks();
+    let send = |hook: &'static str, token: &'static str| {
+        reqwest::Client::new()
+            .post(fixture.hook_url(hook, token))
+            .body("{}")
+            .send()
+    };
+    let wrong = send(HOOK, "wrong").await.unwrap();
+    let unknown = send("wf-w1.other", HOOK_TOKEN).await.unwrap();
+    assert_eq!(
+        (wrong.status(), unknown.status()),
+        (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND)
+    );
+    let (wrong, unknown): (Value, Value) =
+        (wrong.json().await.unwrap(), unknown.json().await.unwrap());
+    assert_eq!(wrong, unknown);
+    assert!(fixture.asked_hooks().is_empty());
+
+    // Checked before the body is read: a body far too large is still a 404.
+    let head = format!(
+        "POST /api/hooks/{HOOK}/wrong HTTP/1.1\r\nHost: x\r\nContent-Length: 5000000\r\nConnection: close\r\n\r\n"
+    );
+    let answer = send_raw(&fixture.host, &head, b"{}").await;
+    assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
+}
+
+#[tokio::test]
+async fn a_webhook_refuses_head_and_bodies_over_a_mebibyte() {
+    let fixture = serve().await;
+    fixture.hooks();
+    fixture.answer_hooks(json!({ "status": "accepted", "runId": "run-1" }));
+    for method in [reqwest::Method::HEAD, reqwest::Method::DELETE] {
+        let answer = reqwest::Client::new()
+            .request(method, fixture.hook_url(HOOK, HOOK_TOKEN))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), 405);
+        assert_eq!(answer.headers()["allow"], "GET, POST, PUT, PATCH");
+    }
+    let large = vec![b'x'; hooks::LARGEST_BODY + 1];
+    let answer = reqwest::Client::new()
+        .post(fixture.hook_url(HOOK, HOOK_TOKEN))
+        .body(large.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 413);
+    // A chunked body says no length, and is cut off all the same.
+    let head = format!(
+        "POST /api/hooks/{HOOK}/{HOOK_TOKEN} HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+    );
+    let mut body = Vec::new();
+    for chunk in large.chunks(64 * 1024) {
+        body.extend(format!("{:x}\r\n", chunk.len()).as_bytes());
+        body.extend(chunk);
+        body.extend(b"\r\n");
+    }
+    body.extend(b"0\r\n\r\n");
+    let answer = send_raw(&fixture.host, &head, &body).await;
+    assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
+    assert!(fixture.asked_hooks().is_empty());
+    // One just under the limit goes through.
+    let answer = reqwest::Client::new()
+        .post(fixture.hook_url(HOOK, HOOK_TOKEN))
+        .body(vec![b'x'; hooks::LARGEST_BODY])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 202);
+}
+
+#[tokio::test]
+async fn a_webhook_waits_until_the_page_has_said_its_hooks() {
+    let fixture = serve().await;
+    let send = || {
+        reqwest::Client::new()
+            .post(fixture.hook_url(HOOK, HOOK_TOKEN))
+            .send()
+    };
+    // Not a 404, so T3's relay holds it and senders try again.
+    let early = send().await.unwrap();
+    assert_eq!(early.status(), 503);
+    assert_eq!(early.headers()["retry-after"], "30");
+    fixture.hooks();
+    fixture.hub.pause();
+    assert_eq!(send().await.unwrap().status(), 503);
+    assert!(fixture.asked_hooks().is_empty());
+}
+
+#[tokio::test]
+async fn a_webhook_says_what_the_page_said() {
+    for (said, status, retry) in [
+        (
+            json!({ "status": "filtered", "reason": "Filter 1 (body.a) did not match." }),
+            202,
+            None,
+        ),
+        (json!({ "status": "notFound" }), 404, None),
+        (json!({ "status": "paused" }), 409, None),
+        (json!({ "status": "rateLimited" }), 429, Some("60")),
+        (json!({ "status": "tooManyRuns" }), 429, Some("60")),
+        (json!({ "status": "notReady" }), 503, Some("30")),
+        (json!({ "status": "accepted" }), 500, None),
+    ] {
+        let fixture = serve().await;
+        fixture.hooks();
+        fixture.answer_hooks(said.clone());
+        let answer = reqwest::Client::new()
+            .post(fixture.hook_url(HOOK, HOOK_TOKEN))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), status, "{said}");
+        assert_eq!(
+            answer
+                .headers()
+                .get("retry-after")
+                .map(|value| value.to_str().unwrap()),
+            retry,
+            "{said}"
+        );
+        if status == 202 {
+            let body: Value = answer.json().await.unwrap();
+            assert_eq!(body["filtered"], true);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_computer_cannot_pass_for_a_webhook() {
+    let fixture = serve().await;
+    fixture.hooks();
+    let computer = fixture.computer().await;
+    let ask = reqwest::Client::new()
+        .post(fixture.url("/rcode/ask"))
+        .bearer_auth(&computer)
+        .json(&json!({ "method": "deliver", "payload": { "hookId": HOOK } }))
+        .send();
+    let answer = async {
+        let asked = fixture
+            .until(|notice| matches!(notice, Notice::Asked { .. }))
+            .await;
+        let Notice::Asked { id, from, .. } = asked else {
+            unreachable!()
+        };
+        // The page tells them apart by this, which only the route sets.
+        assert_eq!(from, hub::Asker::Computer);
+        fixture.hub.answer(id, Err("Not a method".into()));
+    };
+    let (asked, ()) = tokio::join!(ask, answer);
+    assert_eq!(asked.unwrap().status(), 200);
+    assert!(fixture.asked_hooks().is_empty());
+}
