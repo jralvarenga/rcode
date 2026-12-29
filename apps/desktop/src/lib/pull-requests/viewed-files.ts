@@ -10,7 +10,7 @@ const KEPT = 200
 /** `changed` is a file that was viewed and changed since. */
 export type ViewedState = "viewed" | "unviewed" | "changed"
 
-/** Where the host doesn't keep them: each file's version when it was viewed. */
+/** Where the host doesn't say: each file's version when it was viewed. */
 type LocalViewed = { files: Record<string, Record<string, string>> }
 
 export const useLocalViewed = create<LocalViewed>()(
@@ -43,7 +43,7 @@ export function fileRevision(file: FileDiffMetadata): string {
 }
 
 interface StateInput {
-  /** What the host says, where it keeps them. */
+  /** What the host says, where it keeps them and lists the file. */
   host: ChangedFile["viewed"]
   /** What the person just pressed, before the host's answer has it. */
   pressed: boolean | undefined
@@ -63,7 +63,8 @@ export function viewedState({
   isOnHost,
 }: StateInput): ViewedState {
   if (pressed !== undefined) return pressed ? "viewed" : "unviewed"
-  if (isOnHost) {
+  // A host only lists the first files. rcode keeps the rest.
+  if (isOnHost && host !== undefined) {
     if (host === "viewed") return "viewed"
     return host === "dismissed" ? "changed" : "unviewed"
   }

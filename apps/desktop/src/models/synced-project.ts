@@ -34,6 +34,8 @@ export const syncedProjectSchema = z.object({
         name: z.string(),
         command: z.string(),
         runsInWorktrees: z.boolean().optional(),
+        /** The script of `rcode.json` it was imported from. */
+        fromFile: z.string().optional(),
       })
     )
     .optional(),
