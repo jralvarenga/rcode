@@ -66,13 +66,13 @@ export function accountLabel(
 }
 
 /**
- * The account to read a reference another computer or app sent with: the one it
- * names when it's on here, else the first that is. Nothing is ever read with
- * one the person didn't turn on.
+ * The account to read a reference another computer sent with: the one it
+ * names, only when it's on here. Another account could have a vault of the
+ * same name with another key in it, and nothing is ever read with one the
+ * person didn't turn on.
  */
 export function allowedAccount(asked?: string): string | undefined {
-  const accounts = onePasswordAccounts()
-  return (accounts.find(({ id }) => id === asked) ?? accounts[0])?.id
+  return onePasswordAccounts().find(({ id }) => id === asked)?.id
 }
 
 /** Whether a reference is written the way 1Password's are. */

@@ -35,10 +35,12 @@ const work = { id: "WORK", label: "me@acme.com" }
 
 beforeEach(() => useOnePassword.setState({ accounts: [] }))
 
-test("a reference sent from elsewhere only uses an account that is on", () => {
+test("a reference sent from elsewhere only uses the account it names, when on", () => {
   expect(allowedAccount("WORK")).toBeUndefined()
   offerAccount(mine, true)
-  expect(allowedAccount("WORK")).toBe("ME")
+  // Never another account, whose vault of that name can hold another key.
+  expect(allowedAccount("WORK")).toBeUndefined()
+  expect(allowedAccount()).toBeUndefined()
   offerAccount(work, true)
   expect(allowedAccount("WORK")).toBe("WORK")
   offerAccount(work, false)

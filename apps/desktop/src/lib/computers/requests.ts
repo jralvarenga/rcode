@@ -122,7 +122,8 @@ export const requests = {
   /**
    * Answers a task's secret card from the computer that handed it out. The
    * secret is saved where the task runs, and a 1Password reference is read
-   * there with an account that is on there. `null` declines it.
+   * there only with the account it names, when that one is on there. `null`
+   * declines it.
    */
   answerTaskSecret: {
     payload: z.object({
