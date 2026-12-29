@@ -69,6 +69,7 @@ pub(super) fn connect(form: Form) -> Result<Connection, String> {
         id: String::new(),
         email: Some(email),
         token,
+        reference: None,
     };
     let me = Jira::new(&connection)?.http.get("/myself")?;
     connection.login = person(&me).map(|person| person.login).unwrap_or_default();

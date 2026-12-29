@@ -39,6 +39,7 @@ pub(super) fn connect(form: Form) -> Result<Connection, String> {
         id: String::new(),
         email: None,
         token,
+        reference: None,
     };
     let me = person(&Clickup::new(&connection)?.http.get("/user")?["user"])
         .ok_or("ClickUp couldn't be read.")?;

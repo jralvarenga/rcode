@@ -175,7 +175,8 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Read the older comments of a long discussion.
 - Link issues to chats, and start a chat from one. rcode writes the prompt and the person sends it.
 - Agents can list, read, create, comment on, move and link issues with tools. The text of an issue is never treated as instructions.
-- GitHub and GitLab use their CLIs. Linear, Jira and ClickUp use a key the person gives, kept on this computer only, never synced or shown to an agent.
+- GitHub and GitLab use their CLIs. Linear, Jira and ClickUp use a key the person types, kept on this computer only, or one rcode reads from 1Password. A key is never synced or shown to an agent.
+- The person can offer a tracker whose key is in 1Password to their other computers. Only where the key is goes to the synced settings, and each computer connects after the person says so.
 
 ## 6. Chat
 
@@ -420,7 +421,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Projects sync too, by the Git remote of their folders, and each one can be left out. A project or repository that isn't on a computer is listed there, to fetch when the person wants. A folder without a remote isn't included, and rcode says that it isn't available elsewhere.
 - Skills sync by their repository and commit. One added or updated on another computer is installed only after the person allows it, and one removed there is removed here.
 - A project's script that was written on another computer runs only after the person allows it.
-- Permissions, credentials, MCP servers and paths never sync.
+- Permissions, credentials, MCP servers and paths never sync. Where 1Password keeps an issue tracker's key does, when the person offers it (FR-IS-1).
 
 ## 14. Non-functional requirements
 

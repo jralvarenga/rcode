@@ -14,7 +14,7 @@ mod store;
 
 use crate::app::AppHandle;
 use crate::pull_request_view::{Job, encode, is_same_text, optional, signed_in, text, together};
-use crate::{accounts, watches::remote};
+use crate::{accounts, secrets::vault::VaultRef, watches::remote};
 use link::Link;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -446,19 +446,35 @@ fn source(app: &AppHandle, tracker: Tracker, host: &str) -> Result<Box<dyn Sourc
         Tracker::Github => Box::new(github::Github),
         Tracker::Gitlab => Box::new(gitlab::Gitlab::new(host)?),
         _ => {
-            let connection = store::get(app, tracker)?
-                .filter(|connection| connection.host == host)
-                .ok_or_else(|| {
-                    let name = tracker.name();
-                    if tracker == Tracker::Jira {
-                        format!("Connect {name} at {host} in Settings → Accounts.")
-                    } else {
-                        format!("Connect {name} in Settings → Accounts.")
-                    }
-                })?;
+            let connection = store::get(app, tracker, host)?.ok_or_else(|| {
+                let name = tracker.name();
+                if tracker == Tracker::Jira {
+                    format!("Connect {name} at {host} in Settings → Accounts.")
+                } else {
+                    format!("Connect {name} in Settings → Accounts.")
+                }
+            })?;
             standalone(tracker, &connection)?
         }
     })
+}
+
+/// Asks a tracker. A key it refuses is read from 1Password once more, since it
+/// can have changed there. Nothing was done yet when a key is refused.
+fn ask<T>(
+    app: &AppHandle,
+    tracker: Tracker,
+    host: &str,
+    work: impl Fn(&dyn Source) -> Result<T, String>,
+) -> Result<T, String> {
+    let answer = work(&*source(app, tracker, host)?);
+    let is_refused = answer
+        .as_ref()
+        .is_err_and(|said| *said == http::refusal(tracker.name(), 401, None));
+    if is_refused && store::forget_key(app, tracker) {
+        return work(&*source(app, tracker, host)?);
+    }
+    answer
 }
 
 fn standalone(tracker: Tracker, connection: &store::Connection) -> Result<Box<dyn Source>, String> {
@@ -477,6 +493,10 @@ pub struct TrackerAccount {
     tracker: Tracker,
     host: String,
     login: String,
+    /// The Atlassian account a Jira key belongs to.
+    email: Option<String>,
+    /// Where 1Password keeps its key, when it isn't one that was typed.
+    reference: Option<VaultRef>,
 }
 
 /// The accounts signed in to a tracker, without asking any of them.
@@ -492,6 +512,8 @@ pub async fn issue_trackers(app: AppHandle) -> Result<Vec<TrackerAccount>, Strin
                     tracker,
                     host,
                     login: login.unwrap_or_default(),
+                    email: None,
+                    reference: None,
                 })
                 .collect::<Vec<_>>()
         };
@@ -513,17 +535,15 @@ pub async fn connect_issue_tracker(
     form: store::Form,
 ) -> Result<TrackerAccount, String> {
     run_blocking(move || {
-        let connection = match tracker {
+        let (form, reference) = form.unlock()?;
+        let mut connection = match tracker {
             Tracker::Linear => linear::connect(form)?,
             Tracker::Jira => jira::connect(form)?,
             Tracker::Clickup => clickup::connect(form)?,
             _ => return Err("That tracker signs in with its own CLI.".into()),
         };
-        let account = TrackerAccount {
-            tracker,
-            host: connection.host.clone(),
-            login: connection.login.clone(),
-        };
+        connection.reference = reference;
+        let account = connection.clone().account(tracker);
         store::put(&app, tracker, Some(connection))?;
         Ok(account)
     })
@@ -546,7 +566,8 @@ pub async fn issue_inbox(
     folders: Vec<String>,
 ) -> Result<IssueInbox, String> {
     run_blocking(move || {
-        source(&app, tracker, &host)?.inbox(&repositories(tracker, &host, &folders))
+        let repositories = repositories(tracker, &host, &folders);
+        ask(&app, tracker, &host, |source| source.inbox(&repositories))
     })
     .await
 }
@@ -555,7 +576,9 @@ pub async fn issue_inbox(
 pub async fn issue_detail(app: AppHandle, url: String) -> Result<IssueDetail, String> {
     run_blocking(move || {
         let link = Link::parse(&url)?;
-        source(&app, link.tracker, &link.host)?.detail(&link)
+        ask(&app, link.tracker, &link.host, |source| {
+            source.detail(&link)
+        })
     })
     .await
 }
@@ -569,7 +592,9 @@ pub async fn issue_older_comments(
 ) -> Result<CommentPage, String> {
     run_blocking(move || {
         let link = Link::parse(&url)?;
-        source(&app, link.tracker, &link.host)?.older_comments(&link, &before)
+        ask(&app, link.tracker, &link.host, |source| {
+            source.older_comments(&link, &before)
+        })
     })
     .await
 }
@@ -579,7 +604,9 @@ pub async fn issue_older_comments(
 pub async fn issue_choices(app: AppHandle, url: String) -> Result<IssueChoices, String> {
     run_blocking(move || {
         let link = Link::parse(&url)?;
-        source(&app, link.tracker, &link.host)?.choices(&link)
+        ask(&app, link.tracker, &link.host, |source| {
+            source.choices(&link)
+        })
     })
     .await
 }
@@ -590,7 +617,9 @@ pub async fn issue_edit(app: AppHandle, url: String, change: Change) -> Result<(
     run_blocking(move || {
         let link = Link::parse(&url)?;
         check(&change)?;
-        source(&app, link.tracker, &link.host)?.edit(&link, &change)
+        ask(&app, link.tracker, &link.host, |source| {
+            source.edit(&link, &change)
+        })
     })
     .await
 }
@@ -604,7 +633,8 @@ pub async fn issue_places(
     folders: Vec<String>,
 ) -> Result<Vec<Place>, String> {
     run_blocking(move || {
-        source(&app, tracker, &host)?.places(&repositories(tracker, &host, &folders))
+        let repositories = repositories(tracker, &host, &folders);
+        ask(&app, tracker, &host, |source| source.places(&repositories))
     })
     .await
 }
@@ -617,7 +647,7 @@ pub async fn issue_templates(
     host: String,
     place: String,
 ) -> Result<Vec<Template>, String> {
-    run_blocking(move || source(&app, tracker, &host)?.templates(&place)).await
+    run_blocking(move || ask(&app, tracker, &host, |source| source.templates(&place))).await
 }
 
 /// Creates an issue, and answers its link.
@@ -633,7 +663,7 @@ pub async fn create_issue(
         check_body(&issue.body)?;
         check_priority(issue.priority)?;
         check_days(&issue.start, &issue.due)?;
-        source(&app, tracker, &host)?.create(&issue)
+        ask(&app, tracker, &host, |source| source.create(&issue))
     })
     .await
 }

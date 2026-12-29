@@ -43,6 +43,13 @@ export const syncedSettingsSchema = z.object({
    * by one (`resolveBindings`), so an id or value from a newer rcode stays.
    */
   shortcuts: z.record(z.string(), z.unknown()),
+  /**
+   * Where 1Password keeps the keys of issue trackers the person offers to
+   * their other computers, never a key. Read one by one (`offeredTracker`),
+   * and only used once the person connects it there: whoever can write to the
+   * repository could name another site or another secret.
+   */
+  trackers: z.record(z.string(), z.unknown()),
 })
 
 export type SyncedSettings = z.infer<typeof syncedSettingsSchema>

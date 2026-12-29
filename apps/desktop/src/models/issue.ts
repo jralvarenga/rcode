@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { type VaultRef, vaultRefSchema } from "@/models/mcp"
+
 import { pullRequestStateSchema } from "@/models/pull-request"
 
 /** The trackers rcode reads issues from (FR-IS-1). */
@@ -16,6 +18,10 @@ export const issueAccountSchema = z.object({
   /** `github.com`, a GitLab instance, `linear.app`, a Jira site. */
   host: z.string(),
   login: z.string(),
+  /** The Atlassian account a Jira key belongs to. */
+  email: z.string().nullable().default(null),
+  /** Where 1Password keeps its key, when it isn't one that was typed. */
+  reference: vaultRefSchema.nullable().default(null),
 })
 
 export const issuePersonSchema = z.object({
@@ -263,4 +269,8 @@ export type NewIssue = {
 }
 
 /** What connects a tracker without a CLI. */
-export type TrackerForm = { token: string; site?: string; email?: string }
+/** A key that was typed, or where 1Password keeps it. */
+export type TrackerForm = ({ token: string } | { reference: VaultRef }) & {
+  site?: string
+  email?: string
+}

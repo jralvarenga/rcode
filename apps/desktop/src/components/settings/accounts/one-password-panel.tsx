@@ -8,6 +8,7 @@ import {
   useAccountTask,
   useStartAccountTask,
 } from "@/hooks/accounts/use-account-tasks"
+import { useIssueAccounts } from "@/hooks/issues/use-issue-accounts"
 import { useMcpServers } from "@/hooks/mcp/use-mcp-servers"
 import {
   describeHost,
@@ -15,6 +16,7 @@ import {
   relevantTask,
 } from "@/lib/accounts/describe-host"
 import { onePassword } from "@/lib/accounts/hosts"
+import { trackersReading } from "@/lib/issues/accounts"
 import {
   accountLabel,
   serversReading,
@@ -37,6 +39,7 @@ export function OnePasswordPanel({ status, isRefreshing, onRefresh }: Props) {
   const start = useStartAccountTask(onePassword.id)
   const offered = useOnePassword((state) => state.accounts)
   const { data: servers } = useMcpServers()
+  const { accounts: trackers } = useIssueAccounts()
   const { accounts, installed } = status
   // One that left `op` stays, so it can be turned off.
   const gone = offered.filter(({ id }) =>
@@ -70,6 +73,7 @@ export function OnePasswordPanel({ status, isRefreshing, onRefresh }: Props) {
               isOn={offered.some(({ id }) => id === account.key)}
               key={account.key}
               servers={serversReading(account.key, servers)}
+              trackers={trackersReading(account.key, trackers)}
             />
           ))}
           {gone.map((account) => (
@@ -79,6 +83,7 @@ export function OnePasswordPanel({ status, isRefreshing, onRefresh }: Props) {
               isOn
               key={account.id}
               servers={serversReading(account.id, servers)}
+              trackers={trackersReading(account.id, trackers)}
             />
           ))}
         </ul>

@@ -79,6 +79,8 @@ type Preferences = {
   /** Whether the cat sits on the composer. */
   showCat: boolean
   setShowCat: (showCat: boolean) => void
+  /** The issue trackers offered to the person's other computers. */
+  trackers: Record<string, unknown>
   /** The projects and sections closed in the sidebar. */
   collapsed: string[]
   setCollapsed: (id: string, isCollapsed: boolean) => void
@@ -128,6 +130,7 @@ export const usePreferences = create<Preferences>()(
       resolveConflicts: true,
       reviewGuideInstructions: "",
       showCat: true,
+      trackers: {},
       collapsed: [],
       favoriteModels: [],
       toggleFavoriteModel: (model) =>
