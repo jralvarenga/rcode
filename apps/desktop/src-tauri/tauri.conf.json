@@ -4,9 +4,10 @@
   "version": "0.1.0",
   "identifier": "com.jralvarenga.rcode",
   "build": {
-    "beforeDevCommand": "uv run --project graphify --locked python graphify/build.py && bun run build:engine && bun run dev:web",
+    "beforeDevCommand": "bun run build:graphify && bun run build:engine && bun run dev:web",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "uv run --project graphify --locked python graphify/build.py && bun run build:engine && bun run build:web",
+    "beforeBuildCommand": "bun run build:graphify && bun run build:engine && bun run build:web",
+    "beforeBundleCommand": "bun run check:bundle",
     "frontendDist": "../dist"
   },
   "app": {
