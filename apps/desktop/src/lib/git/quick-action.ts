@@ -21,6 +21,8 @@ export function planQuickAction(
   const isOnDefault = branch === defaultBranch
   // A push that would be refused, or a merge, is for the person to look at.
   if (operation !== null || behind > 0 || !branch) return undefined
+  // Without knowing the default branch it can't ask before pushing to it.
+  if (defaultBranch === null) return undefined
   if (files.length > 0) {
     if (!commit.isEnabled || !push.canFollowCommit) return undefined
     const opensPullRequest =

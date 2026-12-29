@@ -78,6 +78,11 @@ test("nothing is offered when a step would be refused", () => {
   expect(plan({ files, isPublished: true, behind: 1 })).toBeUndefined()
   expect(plan({ files, operation: "merge" })).toBeUndefined()
   expect(plan({ files, branch: null })).toBeUndefined()
+  // It might be the default branch, which it can't ask about then.
+  expect(
+    plan({ files, branch: "develop", defaultBranch: null })
+  ).toBeUndefined()
+  expect(plan({ ahead: 1, defaultBranch: null })).toBeUndefined()
   expect(
     plan({ files, hasRemote: false, remote: null, host: null })
   ).toBeUndefined()
