@@ -1051,8 +1051,11 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]"
     )
   }
-  // An agent that goes on with its own conversation was told already.
-  if (!informed)
+  // An agent that goes on with its own conversation was told already, unless
+  // that conversation started outside of rcode.
+  const isNew =
+    !informed || (!!chat.importedFrom && !connection.watchInstructions)
+  if (isNew)
     notes.push(
       isHandedTask(chat) ? `${videoNote}\n\n${watchNote}` : newAgentNote
     )
@@ -1064,8 +1067,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       `[This chat was moved here from another computer, and you have its work.${folder ? ` It worked in ${JSON.stringify(folder)} there, so read paths under it as paths in your working directory.` : ""} Dependencies, processes and files git ignores didn't come along.]`
     )
   }
-  if (informed && !connection.watchInstructions) notes.push(watchNote)
-  if (chat.worktree && !informed) {
+  if (!isNew && !connection.watchInstructions) notes.push(watchNote)
+  if (chat.worktree && isNew) {
     notes.push(
       `[You're working in a git worktree, not in the project's main checkout at ${JSON.stringify(chat.folder)}. Make your changes here, and leave that checkout alone. Stay on the branch that is checked out here unless I ask for another one, and then make it in this worktree.]`
     )
@@ -1100,7 +1103,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       `[This project is described in ${description}. Read it for context before you start.]`
     )
   }
-  if (chat.folder && !informed) {
+  if (chat.folder && isNew) {
     notes.push(
       "[Before exploring project history, read .knowledge/INDEX.md if it exists, then open only the relevant change records.]"
     )

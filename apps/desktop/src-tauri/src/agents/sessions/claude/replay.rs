@@ -10,6 +10,7 @@ use super::super::{
 };
 use super::Claude;
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 
 /// The model Claude Code names for messages it writes itself, like errors.
 const SYNTHETIC: &str = "<synthetic>";
@@ -139,6 +140,50 @@ fn command(text: &str) -> Option<String> {
 pub fn time(record: &Value) -> Option<i64> {
     let time = chrono::DateTime::parse_from_rfc3339(record["timestamp"].as_str()?).ok()?;
     Some(time.timestamp_millis())
+}
+
+/// The records left behind when the person went back to an earlier message. The
+/// file keeps them, but the conversation goes on from its last record, and each
+/// record names the one before it. Results of tools that ran at the same time
+/// are off that line too, so only what follows a message that is off it goes.
+pub fn abandoned(records: impl Iterator<Item = Value>) -> HashSet<String> {
+    struct Link {
+        id: String,
+        parent: Option<usize>,
+        is_prompt: bool,
+    }
+    let mut links: Vec<Link> = Vec::new();
+    let mut places = HashMap::new();
+    for record in records.filter(|record| record["isSidechain"] != true) {
+        let Some(id) = string(&record, "uuid") else {
+            continue;
+        };
+        // What was compacted is only named by its logical parent.
+        let parent = string(&record, "parentUuid").or_else(|| string(&record, "logicalParentUuid"));
+        // One that isn't in the file can't tell that anything was left behind.
+        let parent = parent.and_then(|id| places.get(&id).copied().or(links.len().checked_sub(1)));
+        places.insert(id.clone(), links.len());
+        links.push(Link {
+            id,
+            parent,
+            is_prompt: prompt(&record).is_some(),
+        });
+    }
+    let mut is_kept = vec![false; links.len()];
+    let mut next = links.len().checked_sub(1);
+    while let Some(index) = next {
+        is_kept[index] = true;
+        next = links[index].parent;
+    }
+    // A parent always comes before what follows it.
+    for (index, link) in links.iter().enumerate() {
+        let follows_kept = link.parent.is_none_or(|parent| is_kept[parent]);
+        is_kept[index] = is_kept[index] || (!link.is_prompt && follows_kept);
+    }
+    let left = links.into_iter().zip(is_kept);
+    left.filter(|(_, is_kept)| !is_kept)
+        .map(|(link, _)| link.id)
+        .collect()
 }
 
 /// Tells the conversation of a transcript, whose records come in order.
@@ -323,6 +368,44 @@ mod tests {
             }
         ));
         assert_eq!(events.len(), 5);
+    }
+
+    #[test]
+    fn leaves_out_only_what_follows_an_abandoned_message() {
+        let link = |mut record: Value, id: &str, parent: Option<&str>| {
+            record["uuid"] = json!(id);
+            record["parentUuid"] = json!(parent);
+            record
+        };
+        let text = |text: &str| json!({"type": "text", "text": text});
+        let result = |id: &str| user(json!([{"type": "tool_result", "tool_use_id": id}]));
+        let mut compacted = json!({"type": "system", "subtype": "compact_boundary"});
+        compacted["logicalParentUuid"] = json!("r2");
+        let lost = |records: &[Value]| {
+            let mut lost: Vec<_> = abandoned(records.iter().cloned()).into_iter().collect();
+            lost.sort_unstable();
+            lost
+        };
+        let mut records = vec![
+            link(user(json!("Frist")), "old", None),
+            link(assistant("", text("Which?")), "old-reply", Some("old")),
+            link(user(json!("First")), "p1", None),
+            // Two tools at once: only the last result is on the line.
+            link(assistant("", text("A")), "t1", Some("p1")),
+            link(assistant("", text("B")), "t2", Some("t1")),
+            link(result("t1"), "r1", Some("t1")),
+            link(result("t2"), "r2", Some("t2")),
+            link(compacted, "compact", None),
+            link(user(json!("Second")), "p2", Some("compact")),
+            link(result("x"), "p2-result", Some("p2")),
+            link(user(json!("Second, again")), "p3", Some("compact")),
+        ];
+        assert_eq!(lost(&records), ["old", "old-reply", "p2", "p2-result"]);
+        // A parent that is gone from the file takes nothing with it.
+        records.truncate(8);
+        records[7]["logicalParentUuid"] = json!("gone");
+        assert_eq!(lost(&records), ["old", "old-reply"]);
+        assert!(lost(&[user(json!("No ids"))]).is_empty());
     }
 
     #[test]

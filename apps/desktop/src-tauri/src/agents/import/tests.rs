@@ -100,6 +100,15 @@ fn lists_and_reads_claude_conversations() {
     assert_eq!(found.sessions[0].branch.as_deref(), Some("main"));
     let transcript = read(ProviderId::Claude, &home.env(), "one", &folder).unwrap();
     assert_eq!(prompts(&transcript), ["Fix it\nplease"]);
+    // One whose first message was edited.
+    let linked =
+        |text: &str, id: &str| user(text).replacen('{', &format!("{{\"uuid\":\"{id}\","), 1);
+    home.write(
+        ".claude/projects/work/edited.jsonl",
+        &[linked("Frist", "a"), linked("First", "b")].join("\n"),
+    );
+    let transcript = read(ProviderId::Claude, &home.env(), "edited", &folder).unwrap();
+    assert_eq!(prompts(&transcript), ["First"]);
 }
 
 fn codex_file(folder: &str, extra: &str, messages: &[&str]) -> String {

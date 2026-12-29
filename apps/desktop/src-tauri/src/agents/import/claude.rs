@@ -1,7 +1,7 @@
 //! Claude Code keeps a file per conversation, in a folder per project.
 use super::{Environment, Session, each, entries, modified, records, title_of};
 use crate::agents::sessions::{
-    claude::replay::{is_hidden, prompt, replay},
+    claude::replay::{abandoned, is_hidden, prompt, replay},
     replay::Transcript,
 };
 use serde_json::Value;
@@ -103,5 +103,9 @@ pub fn read(env: &Environment, session: &str) -> Option<Transcript> {
         .into_iter()
         .filter(|path| path.file_stem().is_some_and(|name| name == session))
         .max_by_key(|path| modified(path))?;
-    Some(replay(records(&path, u64::MAX)?))
+    // Read twice, since a conversation can be too big to hold.
+    let left = abandoned(records(&path, u64::MAX)?);
+    let kept = records(&path, u64::MAX)?
+        .filter(|record| record["uuid"].as_str().is_none_or(|id| !left.contains(id)));
+    Some(replay(kept))
 }
