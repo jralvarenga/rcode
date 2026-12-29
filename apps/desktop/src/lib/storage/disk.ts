@@ -56,6 +56,30 @@ export function summarizeDisk(
   return { level, volume, volumes }
 }
 
+export type DiskCell = "own" | "used" | "free"
+
+/**
+ * The disk as a row of equal cells: rcode's, the rest of what is used, and
+ * what is free. Anything that is there gets a cell, however small it is.
+ */
+export function diskCells(
+  { freeBytes, totalBytes }: Pick<Volume, "freeBytes" | "totalBytes">,
+  ownBytes: number,
+  count: number
+): DiskCell[] {
+  const cells = (bytes: number, max: number) =>
+    bytes > 0
+      ? Math.min(max, Math.max(1, Math.round((bytes / totalBytes) * count)))
+      : 0
+  const hasOther = totalBytes - freeBytes - ownBytes > 0 ? 1 : 0
+  const free = cells(freeBytes, count - hasOther - (ownBytes > 0 ? 1 : 0))
+  const own = cells(ownBytes, count - free - hasOther)
+  return Array.from({ length: count }, (_, index) => {
+    if (index < own) return "own"
+    return index < count - free ? "used" : "free"
+  })
+}
+
 export type DiskHide = "untilClear" | "hour" | "tomorrow"
 
 /** When the warning may show again, or `null` until the disk has room. */

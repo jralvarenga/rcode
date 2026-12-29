@@ -166,6 +166,8 @@ pub fn run() {
             storage::disk_space,
             storage::storage_usage,
             storage::clear_storage,
+            mole::mole_status,
+            mole::install_mole,
             history::save_chat,
             history::update_chat,
             history::delete_chat,

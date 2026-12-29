@@ -5,9 +5,9 @@ use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
     carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
-    github_activity, history, mcp, projects, pull_request_view, pull_requests, remote, secrets,
-    settings_sync, shared_storage, skills, storage, terminals, usage, watches, workspace_changes,
-    workspace_files, workspaces, worktrees,
+    github_activity, history, mcp, mole, projects, pull_request_view, pull_requests, remote,
+    secrets, settings_sync, shared_storage, skills, storage, terminals, usage, watches,
+    workspace_changes, workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -193,6 +193,8 @@ commands! {
     async result storage::disk_space(app, folders);
     async result storage::storage_usage(app);
     async result storage::clear_storage(app, target);
+    async result mole::mole_status();
+    async result mole::install_mole();
     async result history::save_chat(app, state, chat);
     async result history::update_chat(app, state, chat);
     async result history::delete_chat(app, state, sessions, chat_id);

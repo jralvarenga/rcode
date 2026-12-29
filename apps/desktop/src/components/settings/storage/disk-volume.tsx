@@ -20,7 +20,7 @@ const textClass: Record<DiskLevel, string> = {
   full: "text-destructive",
 }
 
-/** One disk: what is free, and a bar of what is used. */
+/** Another disk with projects on it: what is free, and a bar of what is used. */
 export function DiskVolume({
   volume,
   previous,
@@ -29,12 +29,10 @@ export function DiskVolume({
   /** The disks' last level, so this row agrees with the sidebar warning. */
   previous: DiskLevel
 }) {
-  const { freeBytes, totalBytes, hasData } = volume
+  const { freeBytes, totalBytes } = volume
   const level = diskLevel(previous, volume)
   const used = ((totalBytes - freeBytes) / totalBytes) * 100
-  const name = hasData
-    ? "Where rcode keeps your chats"
-    : "Projects on another disk"
+  const name = "Projects on another disk"
 
   return (
     <div className="flex flex-col gap-2">

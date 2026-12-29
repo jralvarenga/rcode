@@ -120,11 +120,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "storage",
         title: "Storage",
-        description:
-          "How full your disk is, and what rcode keeps on it. Free up space when agents run out of room.",
+        description: "What’s left on your disk, and what rcode uses.",
         icon: HardDrive,
         keywords:
-          "disk space full free clear cache caches compact delete attachments folders size",
+          "disk space full free clear clean cleanup clean up mole mo cache caches compact delete attachments folders size",
       },
       {
         id: "remote",
