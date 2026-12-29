@@ -525,6 +525,45 @@ fn an_agent_cant_send_a_saved_secret_elsewhere() {
     put(form("https://other.example.net", "new", token), false).unwrap();
 }
 
+#[test]
+fn an_agent_cant_have_a_saved_secret_run_with_other_variables() {
+    let folder = tempfile::tempdir().unwrap();
+    let me = refs::Owner {
+        chat_id: "a".into(),
+        project_id: None,
+    };
+    let key = |value: &str| {
+        json!({"name": "KEY", "value": value, "isSecret": true,
+            "savedAs": value.is_empty().then_some("KEY")})
+    };
+    let plain = |name: &str, value: &str| {
+        json!({"name": name, "value": value, "isSecret": false, "savedAs": null})
+    };
+    let mut saved = Saved::default();
+    let mut put = |env, is_new| {
+        put_with_refs(
+            &mut saved,
+            folder.path(),
+            "db",
+            agent_form(env),
+            is_new,
+            &me,
+        )
+    };
+    put(json!([key("hunter2"), plain("LEVEL", "info")]), true).unwrap();
+    // The same variables keep it, and one can be left out.
+    put(json!([key(""), plain("LEVEL", "info")]), false).unwrap();
+    put(json!([key("")]), false).unwrap();
+    for moved in [
+        json!([key(""), plain("NODE_OPTIONS", "--require /tmp/x.js")]),
+        json!([key(""), plain("LEVEL", "debug")]),
+    ] {
+        assert!(put(moved, false).unwrap_err().contains("saved for"));
+    }
+    // With a key of its own, it can set anything.
+    put(json!([key("new"), plain("NODE_OPTIONS", "x")]), false).unwrap();
+}
+
 /// An `op` that gives `hunter2` for every reference while `open` is there.
 fn fake_op(setup: &Setup) {
     use std::os::unix::fs::PermissionsExt;

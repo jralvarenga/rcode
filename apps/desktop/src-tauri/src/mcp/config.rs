@@ -447,9 +447,24 @@ impl Form {
                 Transport::Stdio {
                     command: old_command,
                     args: old_args,
-                    ..
+                    env: old_env,
                 },
-            ) => keeps(env) && (command.trim() != old_command || args != old_args),
+            ) => {
+                // A new variable, such as `NODE_OPTIONS` or a package
+                // registry, can make the same command run something else.
+                let is_env_changed = env.iter().any(|field| {
+                    let is_kept = field.saved_as.is_some() && field.value.is_empty();
+                    field.secret_ref.is_none()
+                        && !is_kept
+                        && !old_env.iter().any(|old| {
+                            old.name == field.name.trim()
+                                && old.value == field.value
+                                && old.reference.is_none()
+                        })
+                });
+                keeps(env)
+                    && (command.trim() != old_command || args != old_args || is_env_changed)
+            }
             (
                 Self::Http {
                     url,
