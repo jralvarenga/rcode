@@ -35,6 +35,7 @@ test("a chat someone still needs doesn't settle", () => {
     { unsettledAt: ago(1) },
     { settledAt: ago(1) },
     { archivedAt: ago(1) },
+    { snoozedUntil: ago(-1) },
   ]) {
     expect(canSettle(chat(more), false)).toBe(false)
   }

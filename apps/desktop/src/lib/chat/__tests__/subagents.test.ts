@@ -10,6 +10,7 @@ import {
   subagentTab,
   tabsOf,
 } from "@/lib/chat/subagents"
+import { planTab } from "@/lib/chat/tabs"
 import type { ChatModel, Conversation } from "@/models/chat"
 import { turnSchema } from "@/models/history"
 
@@ -77,9 +78,11 @@ describe("subagents", () => {
     expect(parseTab(mr)).toEqual({ chatId: mr })
   })
 
-  test("a chat's subagent tabs close with it, and no other chat's", () => {
-    const open = ["chat", "chat/a", "other", "other/b", "chat/c"]
-    expect(tabsOf(open, ["chat"])).toEqual(["chat", "chat/a", "chat/c"])
+  test("a chat's subagent and plan tabs close with it, and no other chat's", () => {
+    const plan = planTab("chat", "p")
+    const open = ["chat", "chat/a", "other", "other/b", "chat/c", plan]
+    open.push(planTab("other", "p"))
+    expect(tabsOf(open, ["chat"])).toEqual(["chat", "chat/a", "chat/c", plan])
   })
 
   test("its messages and calls stay out of the reply, and its card stays where it started", () => {

@@ -184,6 +184,7 @@ impl Hub {
                 "connectionProbe": true,
                 "threadPinning": true,
                 "threadSettlement": true,
+                "threadSnooze": true,
                 "threadStop": true,
                 "threadVisitedTracking": true,
                 "vcsBranchStatus": true,

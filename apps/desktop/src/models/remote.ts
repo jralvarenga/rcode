@@ -130,6 +130,8 @@ export const connectStatusSchema = z.object({
       isConnected: z.boolean(),
     })
   ),
+  /** Whether agent activity goes to the phones of the account. */
+  phoneNotifications: z.boolean(),
 })
 
 export type ConnectPhase = z.infer<typeof connectPhaseSchema>

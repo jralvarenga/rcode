@@ -1,4 +1,5 @@
 import { isWriting } from "@/lib/chat/written"
+import { countLineComments } from "@/lib/line-comments/format"
 import type { ChatTurn } from "@/models/chat"
 
 /** One message of a chat, as the outline beside the thread shows it. */
@@ -44,6 +45,8 @@ function titleOf(turn: ChatTurn): string {
     .map((text) => text.trim())
     .find(Boolean)
   if (line) return line
+  const { lineComments } = prompt
+  if (lineComments?.length) return countLineComments(lineComments.length)
   const names = prompt.attachments.map((attachment) => attachment.name)
   return names.length > 0 ? names.join(", ") : "Message"
 }

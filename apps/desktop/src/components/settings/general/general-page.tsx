@@ -9,8 +9,9 @@ import { DefaultEditor } from "@/components/settings/general/default-editor"
 import { KeepAwake } from "@/components/settings/general/keep-awake"
 import { MergeConflicts } from "@/components/settings/general/merge-conflicts"
 import { Settling } from "@/components/settings/general/settling"
+import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { usePreferences } from "@/lib/chat/preferences"
-import { isDesktopApp, isMacTauri, modifierKey } from "@/lib/platform"
+import { isDesktopApp, isMacTauri } from "@/lib/platform"
 
 const options = [
   {
@@ -34,8 +35,7 @@ export function GeneralPage() {
   const setFollowUps = usePreferences((state) => state.setFollowUps)
   const suggestions = usePreferences((state) => state.suggestions)
   const setSuggestions = usePreferences((state) => state.setSuggestions)
-  const showCat = usePreferences((state) => state.showCat)
-  const setShowCat = usePreferences((state) => state.setShowCat)
+  const sendKeys = useShortcutLabel("chat.sendOtherWay")
   const version = useQuery({
     queryKey: ["app-version"],
     queryFn: getVersion,
@@ -91,8 +91,15 @@ export function GeneralPage() {
           ))}
         </RadioGroup>
         <p className="text-muted-foreground">
-          Send with <Kbd>{modifierKey}↵</Kbd> to{" "}
-          {followUps === "steer" ? "queue" : "steer with"} one message instead.
+          {sendKeys ? (
+            <>
+              Send with <Kbd>{sendKeys}</Kbd> to{" "}
+              {followUps === "steer" ? "queue" : "steer with"} one message
+              instead.
+            </>
+          ) : (
+            "Give sending the other way keys in Keyboard to use it for one message."
+          )}
         </p>
       </section>
       <section className="flex flex-col gap-4">
@@ -119,33 +126,6 @@ export function GeneralPage() {
               Shows it in the empty composer. Press <Kbd>Tab</Kbd> to use it, or{" "}
               <Kbd>Esc</Kbd> to dismiss it. Guessing uses a little of the
               agent's plan, and applies to chats from their next message.
-            </span>
-          </label>
-        </div>
-      </section>
-      <section className="flex flex-col gap-4">
-        <header className="flex flex-col gap-1">
-          <h3 className="text-base font-medium">Mascot</h3>
-          <p className="text-muted-foreground">
-            Sits on the composer and shows what the agent is doing.
-          </p>
-        </header>
-        <div className="flex gap-3 py-1">
-          <Checkbox
-            aria-describedby={`${id}-cat-description`}
-            checked={showCat}
-            className="mt-1"
-            id={`${id}-cat`}
-            onCheckedChange={(checked) => setShowCat(checked === true)}
-          />
-          <label className="flex-1" htmlFor={`${id}-cat`}>
-            <span className="block font-medium">Show the mascot</span>
-            <span
-              className="block text-muted-foreground"
-              id={`${id}-cat-description`}
-            >
-              Animates while the agent thinks, edits, runs commands and waits
-              for an answer.
             </span>
           </label>
         </div>

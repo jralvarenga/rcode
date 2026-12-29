@@ -1,7 +1,7 @@
 import { Button } from "@repo/ui/components/button"
 import { useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
-import { FileDiff, FileText, Folder, Laptop, X } from "lucide-react"
+import { FileDiff, Files, FileText, Folder, Laptop, X } from "lucide-react"
 import { z } from "zod"
 import { ChatPullRequests } from "@/components/chat/workspace/chat-pull-requests"
 import { GitActions } from "@/components/chat/workspace/git-actions"
@@ -40,6 +40,8 @@ interface Props {
   /** Asks for a pull request to link. Missing until the chat is sent. */
   onLinkPullRequest?: () => void
   onPlans?: () => void
+  /** Finds a file to read. Missing while there is no folder. */
+  onFiles?: () => void
   onChanges: () => void
   onClose: () => void
   docked: boolean
@@ -58,6 +60,7 @@ export function WorkspaceDetails({
   changes,
   onLinkPullRequest,
   onPlans,
+  onFiles,
   onChanges,
   onClose,
   docked,
@@ -139,7 +142,8 @@ export function WorkspaceDetails({
         changes.data ||
         changes.error ||
         onLinkPullRequest ||
-        onPlans) && (
+        onPlans ||
+        onFiles) && (
         <div className="mt-1 flex flex-col border-t pt-1">
           {folder && (
             <ChatWorktree
@@ -158,6 +162,11 @@ export function WorkspaceDetails({
           {onPlans && (
             <Button className={row} onClick={onPlans} size="sm" variant="ghost">
               <FileText className="text-nav-docs" /> Plans
+            </Button>
+          )}
+          {onFiles && (
+            <Button className={row} onClick={onFiles} size="sm" variant="ghost">
+              <Files className="text-nav-docs" /> Files
             </Button>
           )}
           {(changes.data || changes.error) && (

@@ -21,11 +21,15 @@ MCP servers in apps/desktop/src-tauri/src/mcp, apps/desktop/src/lib/mcp and
 apps/desktop/src/components/settings/mcp follow the T3 Code MCP settings, its
 reading of the agents' own config files, its gateway, its OAuth client and its
 server icons.
+Comments on lines in apps/desktop/src/lib/line-comments,
+apps/desktop/src/hooks/line-comments and
+apps/desktop/src/components/line-comments adapt the T3 Code review comments.
 Remote access in apps/desktop/src-tauri/src/remote and
 apps/desktop/src/lib/remote implements the T3 Code server protocol, following
 its contracts, so that the T3 Code apps can connect. T3 Connect in
 apps/desktop/src-tauri/src/remote/connect adapts the T3 Code link with
-its relay, its tunnel supervision and its cloudflared installer.
+its relay, its tunnel supervision and its cloudflared installer, and
+activity.rs there adapts its agent activity publisher.
 Running the chats in a server that outlives the window, and handing work between
 computers, follow how T3 Code does it. Starting that server on its own, in
 apps/desktop/src-tauri/src/server/service.rs, adapts its boot service, and

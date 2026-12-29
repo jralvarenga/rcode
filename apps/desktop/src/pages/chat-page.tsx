@@ -13,7 +13,10 @@ import {
 import { AccessPicker } from "@/components/chat/access-picker"
 import { ChatContext } from "@/components/chat/chat-context"
 import { ChatGreeting } from "@/components/chat/chat-greeting"
+import { ChatOrigin } from "@/components/chat/chat-origin"
 import { ChatThread } from "@/components/chat/chat-thread"
+import { ComparisonNotice } from "@/components/chat/comparison-notice"
+import { ComparisonRow } from "@/components/chat/comparison-row"
 import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
@@ -28,11 +31,13 @@ import {
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
 import { useChatActions } from "@/hooks/chat/use-chat-actions"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
+import { comparedModels } from "@/lib/chat/comparison"
 import { takeEntry } from "@/lib/chat/composer-entry"
 import { onFocusComposer } from "@/lib/chat/composer-focus"
 import {
@@ -40,6 +45,7 @@ import {
   changeDraft,
   isWritten,
   removeDraftFile,
+  removeLineComment,
   takeDraft,
 } from "@/lib/chat/drafts"
 import { readTokens } from "@/lib/chat/mentions"
@@ -47,6 +53,7 @@ import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
+import { sendToModels } from "@/lib/chat/send-to-models"
 import {
   resendEdited,
   resumeLimited,
@@ -63,6 +70,8 @@ import {
 } from "@/lib/chat/suggestions"
 import { showError } from "@/lib/errors"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
+import { readSideQuestion } from "@/lib/side-chats/context"
+import { askSideChat, startSideChat } from "@/lib/side-chats/store"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access, ChatModel } from "@/models/chat"
 
@@ -81,7 +90,15 @@ interface Props {
 export function ChatPage({ chatId }: Props) {
   const navigate = useNavigate()
   const chat = useChatStore(({ chats }) => chats[chatId])
-  const lastPrompt = chat?.turns.findLast(({ prompt }) => prompt)?.prompt
+  const sideOf = chat?.sideOf
+  /** Until it has messages, a side chat makes the choices of its chat. */
+  const sidePrompt = useChatStore(
+    ({ chats }) =>
+      sideOf &&
+      chats[sideOf.chatId]?.turns.findLast(({ prompt }) => prompt)?.prompt
+  )
+  const lastPrompt =
+    chat?.turns.findLast(({ prompt }) => prompt)?.prompt ?? sidePrompt
   const preferences = usePreferences()
   const draft = useChatStore(({ drafts }) => drafts[chatId])
   const folder = chat ? chat.folder : (draft ?? preferences).folder
@@ -107,10 +124,13 @@ export function ChatPage({ chatId }: Props) {
   const [access, setAccess] = useState<Access>(
     lastPrompt?.access ?? preferences.access
   )
+  /** The models New chat sends to at once, while several are being chosen. */
+  const several = chat ? undefined : draft?.models
 
   const tasks = useChatTasks(chatId)
   const { snooze, archive } = useChatActions()
   const openNewChat = useOpenNewChat()
+  const { openInTab } = useTabActions()
   const saved = useChatStore((state) => state.saved)
   useMarkRead(chatId)
 
@@ -130,7 +150,10 @@ export function ChatPage({ chatId }: Props) {
     const { [chatId]: opened } = useChatStore.getState().chats
     // So is one just branched off, until something is asked in it.
     const branchedAt = opened?.branchedFrom?.turnId
-    if (!opened || (branchedAt && branchedAt === opened.turns.at(-1)?.id)) {
+    if (
+      !opened?.turns.length ||
+      (branchedAt && branchedAt === opened.turns.at(-1)?.id)
+    ) {
       focus()
     }
     return onFocusComposer(() => {
@@ -149,7 +172,7 @@ export function ChatPage({ chatId }: Props) {
   // time it's sent there is nothing left to wait for.
   useEffect(() => {
     // In a worktree that isn't made yet, there is nowhere to start it.
-    if (!hasDraft || !model || isNewWorktree) return
+    if (!hasDraft || !model || isNewWorktree || several) return
     const place = { folder, worktree, branch }
     warmUp(chatId, place, { model, effort, access })
   }, [
@@ -159,6 +182,7 @@ export function ChatPage({ chatId }: Props) {
     worktree,
     branch,
     isNewWorktree,
+    several,
     model,
     effort,
     access,
@@ -191,18 +215,60 @@ export function ChatPage({ chatId }: Props) {
     )
   }
 
+  /** The chat side chats started here are about: a side chat has none. */
+  const sideParent = sideOf?.chatId ?? chatId
+
+  /** Shows a side chat in a tab of its own. Returns whether there was one. */
+  function showSide(id: string | undefined): boolean {
+    if (id) openInTab(id)
+    else {
+      showError("This chat’s worktree isn’t ready yet. Try again in a moment.")
+    }
+    return id !== undefined
+  }
+
   function send(isAlternate = false): void {
-    const written = readTokens(text, draft?.mentions)
+    // `/btw` is rcode's own: it never reaches this chat's agent.
+    const side = chat ? readSideQuestion(text) : undefined
+    // In an empty side chat, it's already where the question goes.
+    const isAside = side !== undefined && Boolean(chat?.turns.length)
+    const written = readTokens(side ?? text, draft?.mentions)
+    if (isAside) {
+      const files = draft?.attachments ?? []
+      const lineComments = draft?.lineComments
+      if (!side && !files.length && !lineComments?.length) {
+        if (showSide(startSideChat(sideParent))) takeDraft(chatId)
+      } else if (!model) {
+        showError("Connect a provider in Settings to choose a model.")
+      } else {
+        const prompt = {
+          ...written,
+          lineComments,
+          attachments: files,
+          model,
+          effort,
+          access,
+        }
+        if (showSide(askSideChat(sideParent, prompt))) takeDraft(chatId)
+      }
+      return
+    }
     const input = inputRef.current
     if (
       !input ||
       !isWritten(draft) ||
-      (!written.text && !draft.attachments.length)
+      (!written.text &&
+        !draft.attachments.length &&
+        !draft.lineComments?.length)
     )
       return
     if (written.mode === "goal" && !written.text) return
     // Sent by hand during the handoff: nothing is left to send on arrival.
     sendsOnArrival.current = false
+    if (several) {
+      sendSeveral(written, several)
+      return
+    }
     if (!model) {
       showError("Connect a provider in Settings to choose a model.")
       return
@@ -226,6 +292,7 @@ export function ChatPage({ chatId }: Props) {
       {
         id: crypto.randomUUID(),
         ...written,
+        lineComments: draft.lineComments,
         attachments: takeDraft(chatId),
         model,
         effort,
@@ -241,6 +308,49 @@ export function ChatPage({ chatId }: Props) {
     if (!docked) {
       void navigate({ to: "/chats/$chatId", params: { chatId } })
     }
+  }
+
+  /** Sends the draft to each model chosen, in a chat of its own. */
+  function sendSeveral(
+    written: ReturnType<typeof readTokens>,
+    chosen: NonNullable<typeof several>
+  ): void {
+    const models = comparedModels(chosen)
+    if (!models) {
+      showError("Choose at least two models, or turn off Several models.")
+      return
+    }
+    if (
+      written.mode === "goal" &&
+      !models.every(({ model }) => canTakeGoal(model))
+    ) {
+      showError(NO_GOAL)
+      return
+    }
+    const about = draft?.pullRequest
+    const input = inputRef.current
+    if (input) originRef.current = input.getBoundingClientRect().top
+    dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
+    sendToModels({
+      pullRequest: about,
+      chatId,
+      folder,
+      workspace: draft?.workspace,
+      prompt: {
+        ...written,
+        lineComments: draft?.lineComments,
+        attachments: takeDraft(chatId),
+        access,
+      },
+      models: models.map((choice) => ({
+        model: choice.model,
+        effort: resolveEffort(choice.model, choice.effort),
+      })),
+    })
+    // The next new chat starts from one model again.
+    changeDraft(chatId, { models: undefined })
+    input?.focus({ preventScroll: true })
+    void navigate({ to: "/chats/$chatId", params: { chatId } })
   }
 
   /** Sends a message again with another text and the composer's choices. */
@@ -368,9 +478,25 @@ export function ChatPage({ chatId }: Props) {
       ref={pageRef}
       {...dropEvents}
     >
-      {chat ? (
+      {chat && <ChatOrigin chat={chat} />}
+      {chat?.comparison && (
+        <ComparisonRow chatId={chatId} comparison={chat.comparison} />
+      )}
+      {sideOf && !chat.turns.length ? (
+        <div className="mx-auto flex min-h-0 w-full max-w-[688px] flex-1 flex-col justify-end gap-1 px-10 pb-4">
+          <h1 className="text-sm font-medium">Ask about this chat</h1>
+          <p className="text-sm text-muted-foreground">
+            Get an answer without interrupting its agent.
+          </p>
+        </div>
+      ) : chat ? (
         <TasksProvider tasks={tasks}>
-          <ChatThread chat={chat} onEdit={handleEdit} originRef={originRef} />
+          <ChatThread
+            chat={chat}
+            onEdit={handleEdit}
+            onRewound={() => inputRef.current?.focus({ preventScroll: true })}
+            originRef={originRef}
+          />
         </TasksProvider>
       ) : (
         <div className="min-h-4 flex-[2]" />
@@ -402,6 +528,8 @@ export function ChatPage({ chatId }: Props) {
                 </Button>
               </div>
             )}
+            {/* Plain text has no edge for the cat to sit on, so it's outside. */}
+            {several && <ComparisonNotice folder={folder} />}
             {/* The cat sits on whatever is on top of the composer. */}
             <div className="relative">
               <ComposerCat
@@ -429,6 +557,7 @@ export function ChatPage({ chatId }: Props) {
                 agents={agents}
                 enterFrom={entry?.metrics}
                 attachments={draft?.attachments ?? []}
+                lineComments={draft?.lineComments}
                 docked={docked}
                 effort={effort}
                 inputRef={inputRef}
@@ -443,6 +572,11 @@ export function ChatPage({ chatId }: Props) {
                 )}
                 onArchive={chat ? () => void archive([chatId]) : undefined}
                 onNewChat={() => openNewChat(folder)}
+                onSideChat={
+                  chat?.turns.length
+                    ? () => showSide(startSideChat(sideParent))
+                    : undefined
+                }
                 onAdd={addFiles}
                 onEffortChange={(effort) =>
                   changeDraft(chatId, { model, effort })
@@ -453,10 +587,24 @@ export function ChatPage({ chatId }: Props) {
                     effort: next.id === model?.id ? effort : undefined,
                   })
                 }
+                several={
+                  chat
+                    ? undefined
+                    : {
+                        models: several,
+                        onChange: (models) => changeDraft(chatId, { models }),
+                      }
+                }
                 onRemove={(id) => removeDraftFile(chatId, id)}
+                onRemoveLineComment={(id) => removeLineComment(chatId, id)}
                 onSend={send}
                 onStop={() => stopWork(chatId)}
                 onSuggestionDismiss={() => clearSuggestion(chatId)}
+                placeholder={
+                  sideOf && !chat.turns.length
+                    ? "Ask a side question"
+                    : undefined
+                }
                 suggestion={suggestion}
                 onTextChange={(text, mentions) => {
                   setWriting(true)

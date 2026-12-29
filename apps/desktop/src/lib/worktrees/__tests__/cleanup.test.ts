@@ -164,6 +164,10 @@ test("a worktree something else needs is kept", async () => {
       "one that waits for something",
       () => list(chat("a", { settledAt, isWatching: true })),
     ],
+    [
+      "one that's coming back from a snooze",
+      () => list(chat("a", { settledAt, snoozedUntil: new Date(2 ** 42) })),
+    ],
     ["its own draft", () => useChatStore.setState({ drafts: { a: draft } })],
     [
       "a new chat's draft",

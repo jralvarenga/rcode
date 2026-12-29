@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from "react"
 
 import { LogoMark } from "@/components/logo-mark"
 import { TopbarAction } from "@/components/topbar-action"
+import { useShortcutLabels } from "@/hooks/shortcuts/use-shortcut"
 import { useHistoryNavigation } from "@/hooks/use-history-navigation"
 import { isMacTauri } from "@/lib/platform"
 
@@ -18,6 +19,11 @@ export function TopbarNav() {
   const { open, toggleSidebar } = useSidebar()
   const { canGoBack, canGoForward, back, forward } = useHistoryNavigation()
   const navRef = useRef<HTMLElement>(null)
+  const [sidebarKeys, backKeys, forwardKeys] = useShortcutLabels([
+    "sidebar.toggle",
+    "history.back",
+    "history.forward",
+  ])
 
   // The topbar's tabs make room for it while the sidebar is collapsed.
   useLayoutEffect(() => {
@@ -47,7 +53,7 @@ export function TopbarNav() {
       <LogoMark className="mr-2 text-foreground" />
       <TopbarAction
         label={open ? "Hide sidebar" : "Show sidebar"}
-        shortcut="⌘B"
+        shortcut={sidebarKeys}
         className="hover:bg-sidebar-accent/60"
         onClick={toggleSidebar}
       >
@@ -55,7 +61,7 @@ export function TopbarNav() {
       </TopbarAction>
       <TopbarAction
         label="Back"
-        shortcut="⌘["
+        shortcut={backKeys}
         className="hover:bg-sidebar-accent/60 max-sm:hidden"
         disabled={!canGoBack}
         onClick={back}
@@ -64,7 +70,7 @@ export function TopbarNav() {
       </TopbarAction>
       <TopbarAction
         label="Forward"
-        shortcut="⌘]"
+        shortcut={forwardKeys}
         className="hover:bg-sidebar-accent/60 max-sm:hidden"
         disabled={!canGoForward}
         onClick={forward}

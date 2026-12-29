@@ -1,6 +1,7 @@
 //! T3 Connect from the sign-in to a socket, against a sign-in, a relay and a
 //! `cloudflared` of the tests' own.
 use super::{
+    activity::{ChatActivity, Phase as ActivityPhase, Timing},
     cloudflared::PINNED,
     dpop::tests::FakeApp,
     jose::{self, RelayKey, tests::FakeRelayKey},
@@ -911,4 +912,194 @@ async fn turning_off_is_saved_once_it_can_be() {
     fixture.reopen().await;
     let saved = fixture.connect.saved();
     assert!(!saved.is_wanted && saved.link.is_none());
+}
+
+// Agent activity on the phones of the account.
+
+const ACTIVITY: &str = "POST /v1/environments/environment/threads/chat-1/agent-activity";
+
+fn quick(fixture: &Fixture) {
+    fixture.connect.activity.set_timing(Timing {
+        hold_ms: 50,
+        beat_ms: 60_000,
+        first_retry_ms: 20,
+        steady_retry_ms: 100,
+        request: Duration::from_secs(2),
+    });
+}
+
+fn working(phase: ActivityPhase) -> ChatActivity {
+    ChatActivity {
+        chat_id: "chat-1".into(),
+        title: "Fix the login".into(),
+        project: "rcode".into(),
+        model: "gpt-5".into(),
+        phase,
+        wait_id: Some("request-1".into()),
+        ended_at: Some(now_ms()),
+    }
+}
+
+impl Fixture {
+    async fn until_asked(&self, route: &str, count: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.t3.count(route) < count {
+            assert!(Instant::now() < deadline, "{route} was asked {} times", self.t3.count(route));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// The key this computer linked with, as the relay keeps it.
+    fn environment_key(&self) -> RelayKey {
+        let link = self.t3.last("POST /v1/client/environment-links");
+        let proof = link.body["proof"].as_str().unwrap();
+        let claims = proof.split('.').nth(1).and_then(jose::decode).unwrap();
+        let claims: Value = serde_json::from_slice(&claims).unwrap();
+        RelayKey::from_pem(claims["environmentPublicKey"].as_str().unwrap()).unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tells_the_phones_what_agents_do_only_once_asked() {
+    let fixture = Fixture::linked().await;
+    quick(&fixture);
+    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // It's off until the person turns it on.
+    assert_eq!(fixture.t3.count(ACTIVITY), 0);
+    assert!(!fixture.connect.status().phone_notifications);
+
+    fixture.connect.set_phone_notifications(true).await.unwrap();
+    assert!(fixture.connect.status().phone_notifications);
+    fixture.until_asked(ACTIVITY, 1).await;
+    let asked = fixture.t3.last(ACTIVITY);
+    assert_eq!(asked.bearer, "credential-1");
+    let state = &asked.body["state"];
+    assert_eq!(state["phase"], "running");
+    assert_eq!(state["threadTitle"], "Fix the login");
+    assert_eq!(state["projectTitle"], "rcode");
+    assert_eq!(state["deepLink"], "/threads/environment/chat-1");
+    // Nothing but what the relay needs.
+    let mut fields: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "deepLink",
+            "environmentId",
+            "headline",
+            "modelTitle",
+            "phase",
+            "projectTitle",
+            "threadId",
+            "threadTitle",
+            "updatedAt"
+        ]
+    );
+    // Signed with this computer's key, over the same state.
+    let proof = asked.body["proof"].as_str().unwrap();
+    let verified = jose::verify(proof, &fixture.environment_key()).unwrap();
+    assert_eq!(verified.header["typ"], "t3-env-activity+jwt");
+    let claims = verified.claims;
+    assert_eq!(claims["iss"], "t3-env:environment");
+    assert_eq!(claims["aud"], fixture.t3.url);
+    assert_eq!(claims["sub"], "environment");
+    assert_eq!(claims["threadId"], "chat-1");
+    assert_eq!(&claims["state"], state);
+    assert!(claims["exp"].as_i64().unwrap() > claims["iat"].as_i64().unwrap());
+
+    // The same state isn't sent again.
+    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    fixture.connect.tell_activity(vec![working(ActivityPhase::Completed)]);
+    fixture.until_asked(ACTIVITY, 2).await;
+    assert_eq!(fixture.t3.last(ACTIVITY).body["state"]["phase"], "completed");
+    assert!(fixture.connect.saved().phone_rows.contains("chat-1"));
+
+    // Settled: the phone stops showing it.
+    fixture.connect.tell_activity(Vec::new());
+    fixture.until_asked(ACTIVITY, 3).await;
+    assert!(fixture.t3.last(ACTIVITY).body["state"].is_null());
+    let until = Instant::now() + Duration::from_secs(5);
+    while fixture.connect.saved().phone_rows.contains("chat-1") {
+        assert!(Instant::now() < until);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Turning it off clears what the phones show, and sends nothing more.
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::WaitingForApproval)]);
+    fixture.until_asked(ACTIVITY, 4).await;
+    fixture.connect.set_phone_notifications(false).await.unwrap();
+    assert_eq!(fixture.t3.count(ACTIVITY), 5);
+    assert!(fixture.t3.last(ACTIVITY).body["state"].is_null());
+    assert!(fixture.connect.saved().phone_rows.is_empty());
+    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fixture.t3.count(ACTIVITY), 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn phones_need_t3_connect_and_stop_with_it() {
+    let fixture = Fixture::new().await;
+    let refused = fixture.connect.set_phone_notifications(true).await;
+    assert!(refused.unwrap_err().contains("T3 Connect"));
+
+    fixture.sign_in().await;
+    fixture.online().await;
+    quick(&fixture);
+    fixture.connect.set_phone_notifications(true).await.unwrap();
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::WaitingForInput)]);
+    fixture.until_asked(ACTIVITY, 1).await;
+    fixture.connect.turn_off().await.unwrap();
+    // Cleared while the link still worked.
+    assert_eq!(fixture.t3.count(ACTIVITY), 2);
+    assert!(fixture.t3.last(ACTIVITY).body["state"].is_null());
+    let saved = fixture.connect.saved();
+    assert!(!saved.phone_notifications && saved.phone_rows.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn waits_when_the_relay_says_so_and_never_hurries() {
+    let fixture = Fixture::linked().await;
+    quick(&fixture);
+    fixture.connect.set_phone_notifications(true).await.unwrap();
+    fixture.t3.then(
+        "POST /v1/environments/environment/threads",
+        429,
+        json!({ "_tag": "RelayAgentActivityPublishRateLimitedError", "retryAfterSeconds": 1 }),
+    );
+    let started = Instant::now();
+    fixture.connect.tell_activity(vec![working(ActivityPhase::Failed)]);
+    fixture.until_asked(ACTIVITY, 2).await;
+    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert_eq!(fixture.t3.last(ACTIVITY).body["state"]["phase"], "failed");
+
+    // A relay that is down is asked again more slowly each time.
+    for _ in 0..3 {
+        fixture
+            .t3
+            .then("POST /v1/environments/environment/threads", 503, json!({}));
+    }
+    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    fixture.until_asked(ACTIVITY, 6).await;
+    assert_eq!(fixture.t3.last(ACTIVITY).body["state"]["phase"], "running");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fixture.t3.count(ACTIVITY), 6);
+
+    // A link the relay no longer takes stops it until there is another.
+    fixture.t3.then(
+        "POST /v1/environments/environment/threads",
+        401,
+        json!({ "_tag": "RelayAuthInvalidError", "reason": "not_authorized" }),
+    );
+    fixture
+        .connect
+        .tell_activity(vec![working(ActivityPhase::WaitingForApproval)]);
+    fixture.until_asked(ACTIVITY, 7).await;
+    fixture.connect.tell_activity(vec![working(ActivityPhase::Running)]);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fixture.t3.count(ACTIVITY), 7);
 }

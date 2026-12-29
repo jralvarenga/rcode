@@ -15,6 +15,7 @@ import type {
   ChatModel,
   ChatRequest,
   ChatTurn,
+  Comparison,
   Draft,
   Mention,
   NewWorktree,
@@ -22,6 +23,7 @@ import type {
   PullRequestLink,
   ReachedLimit,
   ReplyPart,
+  SideOrigin,
   Workspace,
 } from "@/models/chat"
 import {
@@ -30,6 +32,7 @@ import {
   movedFromSchema,
   movedToSchema,
 } from "@/models/computer"
+import { lineCommentSchema } from "@/models/line-comment"
 import {
   type ScheduledTask,
   scheduleSchema,
@@ -64,6 +67,9 @@ export const historySchema = z.object({
       delegation: z.string().nullable().catch(null),
       /** JSON of the plan limit that stopped it, for the same reason. */
       limit: z.string().nullable().catch(null),
+      snoozedUntil: z.number().nullable().catch(null),
+      /** JSON of the chat it's a side chat of. */
+      sideOf: z.string().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
@@ -139,6 +145,11 @@ const mentionsSchema = z
   .optional()
   .catch(undefined)
 
+const lineCommentsSchema = z
+  .array(lineCommentSchema)
+  .optional()
+  .catch(undefined)
+
 export const promptSchema = z.object({
   id: z.string(),
   text: z.string(),
@@ -148,6 +159,7 @@ export const promptSchema = z.object({
   access: accessSchema,
   mode: z.enum(["plan", "ask", "goal"]).optional().catch(undefined),
   mentions: mentionsSchema,
+  lineComments: lineCommentsSchema,
   watch: watchOriginSchema.optional(),
   sentBy: senderSchema.optional(),
 }) satisfies z.ZodType<Prompt>
@@ -274,6 +286,15 @@ export const chatDataSchema = z.object({
     .object({ chatId: z.string(), title: z.string(), turnId: z.string() })
     .optional()
     .catch(undefined) satisfies z.ZodType<BranchOrigin | undefined>,
+  comparison: z
+    .object({
+      id: z.string(),
+      chats: z.array(
+        z.object({ chatId: z.string(), agent: agentSchema, model: z.string() })
+      ),
+    })
+    .optional()
+    .catch(undefined) satisfies z.ZodType<Comparison | undefined>,
   context: z
     .object({
       usedTokens: z.number(),
@@ -312,6 +333,11 @@ export const pullRequestLinksSchema = z.array(
   z.object({ url: z.string(), isHidden: z.boolean().optional() })
 ) satisfies z.ZodType<PullRequestLink[]>
 
+export const sideOriginSchema = z.object({
+  chatId: z.string(),
+  turnId: z.string().optional(),
+}) satisfies z.ZodType<SideOrigin>
+
 export const reachedLimitSchema = z.object({
   resetsAt: z.number().optional(),
   windowMinutes: z.number().optional(),
@@ -342,11 +368,16 @@ export const scheduledTaskSchema = z.object({
 export const draftSchema = z.object({
   text: z.string(),
   mentions: mentionsSchema,
+  lineComments: lineCommentsSchema,
   attachments: z.array(attachmentSchema),
   folder: z.string().optional(),
   workspace: workspaceSchema.optional().catch(undefined),
   model: chatModelSchema.optional(),
   effort: z.string().optional(),
   pullRequest: z.string().optional(),
+  models: z
+    .array(z.object({ model: chatModelSchema, effort: z.string().optional() }))
+    .optional()
+    .catch(undefined),
   updatedAt: z.number(),
 }) satisfies z.ZodType<Draft>

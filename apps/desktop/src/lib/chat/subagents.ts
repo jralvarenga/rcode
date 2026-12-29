@@ -54,7 +54,7 @@ export function stepsOf(
   )
 }
 
-/** The chats' tabs among the open ones, their subagents' and plans' included. */
+/** The chats' tabs among the open ones, with their subagents' and plans'. */
 export function tabsOf(
   open: readonly string[],
   chatIds: readonly string[]

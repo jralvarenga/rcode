@@ -5,6 +5,7 @@ import { cn } from "@repo/ui/lib/utils"
 import { Laptop, Smartphone } from "lucide-react"
 
 import { ConnectSignIn } from "@/components/settings/remote/connect-sign-in"
+import { PhoneNotifications } from "@/components/settings/remote/phone-notifications"
 import {
   useConnectSignInWay,
   useConnectStatus,
@@ -153,6 +154,7 @@ function ConnectState({ status }: StateProps) {
           })}
         </ul>
       )}
+      <PhoneNotifications status={status} />
     </div>
   )
 }

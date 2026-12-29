@@ -5,6 +5,7 @@ import {
   findNotices,
   listBusy,
   pendingNotices,
+  phoneStateOf,
 } from "@/lib/background/work"
 import type { ChatTurn, Conversation } from "@/models/chat"
 
@@ -139,4 +140,54 @@ test("only the chat that handed out a task says it finished", () => {
   expect(findNotices(waits, told)).toEqual([])
   const woken = chats(chat("a", "running"), task("completed"))
   expect(findNotices(woken, told).map(({ chatId }) => chatId)).toEqual(["a"])
+})
+
+const phase = (one: Conversation, ...others: Conversation[]) =>
+  phoneStateOf(one, chats(one, ...others))?.phase
+
+test("the phone shows what an agent does by the notifications' rules", () => {
+  expect(phase(chat("a", "running"))).toBe("running")
+  expect(phase(chat("a", "completed"))).toBe("completed")
+  expect(phase(chat("a", "failed"))).toBe("failed")
+  const limit = { kind: "session" } as unknown as Conversation["limit"]
+  expect(phase(chat("a", "completed", {}, []), chat("b"))).toBe("completed")
+  expect(phase(chat("a", "interrupted", { limit }))).toBe("failed")
+  // Someone stopped it, and knows.
+  expect(phase(chat("a", "interrupted"))).toBeUndefined()
+  expect(phase(chat("a"))).toBeUndefined()
+  // Its subagents still work.
+  expect(phase(chat("a", "completed", {}, [subagent("running")]))).toBe(
+    "running"
+  )
+  const waiting = chat("a", "running", {
+    requests: [request("r"), request("q", "question")],
+  })
+  expect(phoneStateOf(waiting, chats(waiting))).toEqual({
+    phase: "waiting_for_input",
+    waitId: "r q",
+  })
+  expect(phase(chat("a", "running", { requests: [request("r")] }))).toBe(
+    "waiting_for_approval"
+  )
+})
+
+test("archived and settled chats leave the phone", () => {
+  const archivedAt = new Date()
+  const settledAt = new Date()
+  expect(phase(chat("a", "completed", { archivedAt }))).toBeUndefined()
+  expect(phase(chat("a", "failed", { settledAt }))).toBeUndefined()
+  // What goes on still shows.
+  expect(phase(chat("a", "running", { settledAt }))).toBe("running")
+})
+
+test("a task only shows when it needs an answer, through its parent", () => {
+  const delegation = { parentId: "a" } as Conversation["delegation"]
+  const task = (status: Status, more: Partial<Conversation> = {}) =>
+    chat("t", status, { delegation, ...more })
+  expect(phase(task("completed"), chat("a", "running"))).toBeUndefined()
+  // The parent has finished once its tasks have.
+  expect(phase(chat("a", "completed"), task("running"))).toBe("running")
+  expect(phase(chat("a", "completed"), task("completed"))).toBe("completed")
+  const asks = task("running", { requests: [request("r")] })
+  expect(phase(chat("a", "completed"), asks)).toBe("waiting_for_approval")
 })

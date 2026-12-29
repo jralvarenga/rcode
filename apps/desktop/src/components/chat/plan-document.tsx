@@ -7,6 +7,7 @@ import { listPlans, planBody, type WrittenPlan } from "@/lib/chat/plans"
 import { useChatStore } from "@/lib/chat/store"
 import { planTab } from "@/lib/chat/tabs"
 import { useWorkspacePanel } from "@/lib/chat/workspace-panel"
+import { folderChatOf } from "@/lib/side-chats/context"
 import { workFolder } from "@/lib/worktrees/workspace"
 
 /** Opens a plan beside its conversation, with a shortcut to keep a tab. */
@@ -105,6 +106,7 @@ export function PlanDocument({
             <WorkspaceProvider
               chatId={chatId}
               folder={chat && workFolder(chat)}
+              folderChatId={chat && folderChatOf(chat)}
               projectFolder={chat?.folder}
             >
               <Markdown

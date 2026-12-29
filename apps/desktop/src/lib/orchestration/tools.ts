@@ -14,6 +14,7 @@ import { sendPrompt, startChat, stop, useChatStore } from "@/lib/chat/store"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
 import { chooseAway, findComputer, listComputers } from "@/lib/computers/tasks"
+import { withLineComments } from "@/lib/line-comments/format"
 import {
   cancelTask,
   changeDelegation,
@@ -347,6 +348,7 @@ export const agentTools: readonly AgentTool[] = [
           branch: found.branch,
           updatedAt: found.updatedAt.toISOString(),
           taskOf: found.delegation?.parentId,
+          sideChatOf: found.sideOf?.chatId,
           isYou: found.id === chat.id || undefined,
         })),
         more: Math.max(0, found.length - limit) || undefined,
@@ -370,7 +372,9 @@ export const agentTools: readonly AgentTool[] = [
         status: taskStatus(chat),
         messages: chat.turns.slice(-messages).map((turn) => ({
           sentAt: new Date(turn.startedAt).toISOString(),
-          message: clip(turn.prompt?.text ?? ""),
+          message: clip(
+            withLineComments(turn.prompt?.text ?? "", turn.prompt?.lineComments)
+          ),
           model: turn.model.cliId,
           status: turn.status,
           answer: clip(

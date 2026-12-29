@@ -10,11 +10,13 @@ import { z } from "zod"
 import "@xterm/xterm/css/xterm.css"
 import "@/lib/terminal/surface.css"
 
+import { COLORS_ATTRIBUTE } from "@/lib/appearance/apply"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
 import { openLink } from "@/lib/external"
 import { Channel } from "@/lib/host/channel"
 import { isMac } from "@/lib/platform"
+import { matchShortcut } from "@/lib/shortcuts/store"
 import { commandAgent } from "@/lib/terminal/describe"
 import { findGroup } from "@/lib/terminal/groups"
 import { editingKeys } from "@/lib/terminal/keys"
@@ -307,7 +309,7 @@ class Surface {
   private onKey(event: KeyboardEvent): boolean {
     const { key, metaKey, ctrlKey, shiftKey } = event
     // The page's own: tabs go around with ⌃Tab.
-    if (ctrlKey && key === "Tab") return false
+    if (matchShortcut(event, ["tabs.next", "tabs.previous"])) return false
     const isFullScreen = this.terminal.buffer.active.type === "alternate"
     const isNewLine =
       key === "Enter" &&
@@ -398,7 +400,7 @@ new MutationObserver(() => {
   for (const { terminal } of surfaces.values()) terminal.options.theme = theme
 }).observe(document.documentElement, {
   attributes: true,
-  attributeFilter: ["class"],
+  attributeFilter: ["class", COLORS_ATTRIBUTE],
 })
 
 // A closed terminal has nothing left to draw.

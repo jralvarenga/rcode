@@ -52,6 +52,7 @@ function describe({ kind, subject }: AgentPermission): string {
 }
 
 interface Props {
+  chatId: string
   request: AgentPermission
   agent: AgentId
   folder: string | undefined
@@ -59,7 +60,13 @@ interface Props {
 }
 
 /** Asks before the agent does something, showing exactly what it is. */
-export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
+export function PermissionCard({
+  chatId,
+  request,
+  agent,
+  folder,
+  onAnswer,
+}: Props) {
   const { kind, subject, reason, diffs, canAlwaysAllow } = request
   const { icon: Icon } = toolStyles[kind]
 
@@ -89,6 +96,7 @@ export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
           ? diffs.map((diff) => (
               <DiffView
                 className="max-h-48 shrink-0"
+                comments={{ chatId, place: `reply:${request.id}` }}
                 diff={diff}
                 folder={folder}
                 key={diff.path}
