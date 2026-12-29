@@ -18,6 +18,7 @@ import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
 import { UsageControl } from "@/components/chat/usage-control"
+import { ComposerCat } from "@/components/mascot/composer-cat"
 import { TasksProvider } from "@/contexts/chat/tasks-context"
 import {
   newChatModelChoice,
@@ -379,15 +380,6 @@ export function ChatPage({ chatId }: Props) {
         ref={dockRef}
       >
         <ChatGreeting hidden={docked} />
-        {chat && <ChatTray chat={chat} tasks={tasks} />}
-        {chat?.limit && (
-          <LimitNotice
-            limit={chat.limit}
-            onResume={resumeAfterLimit}
-            onResumeAtReset={(resumes) => changeLimit(chatId, { resumes })}
-            onSnooze={() => void snooze(chatId)}
-          />
-        )}
         {status === "interrupted" && (
           <div className="pb-2">
             <Button
@@ -403,43 +395,60 @@ export function ChatPage({ chatId }: Props) {
             </Button>
           </div>
         )}
-        <PromptComposer
-          agents={agents}
-          enterFrom={entry?.metrics}
-          attachments={draft?.attachments ?? []}
-          docked={docked}
-          effort={effort}
-          inputRef={inputRef}
-          isBusy={isBusy}
-          isDragging={isDragging}
-          model={model}
-          folder={worktree ?? folder}
-          commands={commands}
-          mentions={draft?.mentions}
-          chats={Object.values(saved).filter(
-            (item) => item.id !== chatId && !item.archivedAt
+        {/* The cat sits on whatever is on top of the composer. */}
+        <div className="relative">
+          <ComposerCat
+            chatId={chatId}
+            isWriting={Boolean(text.trim())}
+            key={chatId}
+          />
+          {chat && <ChatTray chat={chat} tasks={tasks} />}
+          {chat?.limit && (
+            <LimitNotice
+              limit={chat.limit}
+              onResume={resumeAfterLimit}
+              onResumeAtReset={(resumes) => changeLimit(chatId, { resumes })}
+              onSnooze={() => void snooze(chatId)}
+            />
           )}
-          onArchive={chat ? () => void archive([chatId]) : undefined}
-          onNewChat={() => openNewChat(folder)}
-          onAdd={addFiles}
-          onEffortChange={(effort) => changeDraft(chatId, { model, effort })}
-          onModelChange={(next) =>
-            changeDraft(chatId, {
-              model: next,
-              effort: next.id === model?.id ? effort : undefined,
-            })
-          }
-          onRemove={(id) => removeDraftFile(chatId, id)}
-          onSend={send}
-          onStop={() => stopWork(chatId)}
-          onSuggestionDismiss={() => clearSuggestion(chatId)}
-          suggestion={suggestion}
-          onTextChange={(text, mentions) => {
-            setWriting(true)
-            changeDraft(chatId, { text, mentions })
-          }}
-          text={text}
-        />
+          <PromptComposer
+            agents={agents}
+            enterFrom={entry?.metrics}
+            attachments={draft?.attachments ?? []}
+            docked={docked}
+            effort={effort}
+            inputRef={inputRef}
+            isBusy={isBusy}
+            isDragging={isDragging}
+            model={model}
+            folder={worktree ?? folder}
+            commands={commands}
+            mentions={draft?.mentions}
+            chats={Object.values(saved).filter(
+              (item) => item.id !== chatId && !item.archivedAt
+            )}
+            onArchive={chat ? () => void archive([chatId]) : undefined}
+            onNewChat={() => openNewChat(folder)}
+            onAdd={addFiles}
+            onEffortChange={(effort) => changeDraft(chatId, { model, effort })}
+            onModelChange={(next) =>
+              changeDraft(chatId, {
+                model: next,
+                effort: next.id === model?.id ? effort : undefined,
+              })
+            }
+            onRemove={(id) => removeDraftFile(chatId, id)}
+            onSend={send}
+            onStop={() => stopWork(chatId)}
+            onSuggestionDismiss={() => clearSuggestion(chatId)}
+            suggestion={suggestion}
+            onTextChange={(text, mentions) => {
+              setWriting(true)
+              changeDraft(chatId, { text, mentions })
+            }}
+            text={text}
+          />
+        </div>
         <div
           className="flex items-center justify-between gap-2 pt-1.5"
           ref={setupRef}

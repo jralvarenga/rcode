@@ -1,6 +1,9 @@
 //! What creating a project needs from the computer (FR-PR-1): an empty folder,
 //! a clone of a repository, and the icons a folder already has.
-use crate::cli::{environment, stream};
+use crate::cli::{
+    environment::{self, Environment},
+    stream,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use std::{
@@ -136,7 +139,7 @@ fn new_folder(parent: &str, name: &str) -> Result<String, String> {
 
 /// Only takes addresses that reach a server, never ones that run a command or
 /// carry a password, which git would save in the folder.
-fn check_url(url: &str) -> Result<(), String> {
+pub(crate) fn check_url(url: &str) -> Result<(), String> {
     let host = if let Some(rest) = url.strip_prefix("https://") {
         let host = rest.split('/').next().unwrap_or_default();
         if host.contains('@') {
@@ -168,6 +171,18 @@ fn check_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Lets private repositories work with gh's sign-in, for one command only.
+pub(crate) fn gh_credentials(env: &Environment) -> Vec<String> {
+    let Some(gh) = env.resolve("gh") else {
+        return Vec::new();
+    };
+    let gh = gh.to_string_lossy().replace('\'', r"'\''");
+    vec![
+        "-c".into(),
+        format!("credential.https://github.com.helper=!'{gh}' auth git-credential"),
+    ]
+}
+
 fn clone(
     url: &str,
     parent: &str,
@@ -180,14 +195,7 @@ fn clone(
     let git = env.resolve("git").ok_or("Git isn't installed.")?;
     let folder = new_folder(parent, name)?;
     let mut command = env.command(&git);
-    // Lets private repositories work with gh's sign-in, for this command only.
-    if let Some(gh) = env.resolve("gh") {
-        let gh = gh.to_string_lossy().replace('\'', r"'\''");
-        command.args([
-            "-c",
-            &format!("credential.https://github.com.helper=!'{gh}' auth git-credential"),
-        ]);
-    }
+    command.args(gh_credentials(&env));
     command
         .args(["clone", "--progress", "--", url, &folder])
         .env("GIT_TERMINAL_PROMPT", "0")

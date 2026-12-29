@@ -8,6 +8,7 @@ import { useChatActions } from "@/hooks/chat/use-chat-actions"
 import {
   refreshStorage,
   type StorageTarget,
+  totalUsage,
   useClearStorage,
   useStorageUsage,
 } from "@/hooks/storage/use-storage-usage"
@@ -56,22 +57,12 @@ export function StorageItems() {
     </Button>
   )
 
-  const total = data
-    ? data.historyBytes +
-      data.attachmentBytes +
-      data.chatFolderBytes +
-      data.cacheBytes
-    : undefined
+  const total = data && totalUsage(data)
 
   return (
     <section className="flex flex-col gap-4">
       <header className="flex items-baseline justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h3 className="text-base font-medium">What rcode keeps</h3>
-          <p className="text-muted-foreground">
-            Your projects’ own files are never touched here.
-          </p>
-        </div>
+        <h3 className="text-base font-medium">What rcode keeps</h3>
         {total !== undefined && (
           <span className="shrink-0 font-mono text-sm tabular-nums">
             {formatBytes(total)}
@@ -110,8 +101,8 @@ export function StorageItems() {
             }
             detail={
               archived.length
-                ? `${archived.length} archived ${archived.length === 1 ? "chat" : "chats"}. Deleting one also deletes its attachments and folder.`
-                : "No archived chats."
+                ? `${archived.length} archived ${archived.length === 1 ? "chat" : "chats"}`
+                : "None"
             }
             title="Archived chats"
           />
@@ -119,25 +110,25 @@ export function StorageItems() {
             action={clearButton("history", "Compact", "Compacting…")}
             detail={
               data.reclaimableBytes
-                ? `Every message, on this computer. ${formatBytes(data.reclaimableBytes)} is left over from deleted chats.`
-                : "Every message, on this computer."
+                ? `${formatBytes(data.reclaimableBytes)} left over from deleted chats`
+                : "Every message"
             }
             size={data.historyBytes}
             title="Chat history"
           />
           <Row
-            detail="Files added to messages. They go with their chat."
+            detail="Deleted with their chat"
             size={data.attachmentBytes}
             title="Attachments"
           />
           <Row
-            detail="Where agents work in chats without a project. They go with their chat."
+            detail="Files from chats without a project"
             size={data.chatFolderBytes}
             title="Chat folders"
           />
           <Row
             action={clearButton("caches", "Clear", "Clearing…")}
-            detail="Context maps and the model price list. rcode makes them again."
+            detail="Made again when needed"
             size={data.cacheBytes}
             title="Caches"
           />

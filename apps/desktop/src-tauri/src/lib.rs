@@ -11,10 +11,12 @@ mod history;
 mod mcp;
 #[cfg(target_os = "macos")]
 mod menu;
+mod mole;
 mod projects;
 mod pull_request_view;
 mod pull_requests;
 mod remote;
+mod settings_sync;
 mod storage;
 mod terminals;
 mod usage;
@@ -141,9 +143,15 @@ pub fn run() {
             history::load_chat,
             history::chat_heads,
             history::chat_storage,
+            settings_sync::read_synced_settings,
+            settings_sync::write_synced_settings,
+            settings_sync::create_settings_repository,
+            settings_sync::forget_settings_repository,
             storage::disk_space,
             storage::storage_usage,
             storage::clear_storage,
+            mole::mole_status,
+            mole::install_mole,
             history::save_chat,
             history::update_chat,
             history::delete_chat,

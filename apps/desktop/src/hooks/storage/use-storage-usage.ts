@@ -16,6 +16,16 @@ const storageUsageSchema = z.object({
 
 export type StorageUsage = z.infer<typeof storageUsageSchema>
 
+/** Everything rcode keeps, added up. */
+export function totalUsage(usage: StorageUsage): number {
+  return (
+    usage.historyBytes +
+    usage.attachmentBytes +
+    usage.chatFolderBytes +
+    usage.cacheBytes
+  )
+}
+
 export type StorageTarget = "caches" | "history"
 
 /** What rcode keeps in its data folder, while Settings → Storage is open. */

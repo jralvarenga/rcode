@@ -286,6 +286,13 @@ Each project has a persistent orchestrator session that knows the project's memo
 - A terminal-inspired, calm interface: monospace accents, a warm neutral palette, dark and light themes.
 - Keyboard-first, with a command palette (⌘K) and shortcuts for every main action.
 
+### FR-UI-3 Settings sync
+
+- Settings can live in a `settings.json` in any remote Git repository. rcode fetches it and pushes what changes, so every connected computer has the same settings.
+- Settings offers three choices: don't sync, connect a repository, or create one.
+- It syncs without saying so: no progress, no "synced" messages.
+- Permissions, credentials, MCP servers and paths never sync.
+
 ## 14. Non-functional requirements
 
 | ID    | Requirement                                                                                              |

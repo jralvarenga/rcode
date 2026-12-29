@@ -74,7 +74,7 @@ const agentSchema = z.enum([
   "antigravity",
 ])
 
-const modelSchema = z.object({
+export const modelSchema = z.object({
   id: z.string(),
   agent: agentSchema,
   cliId: z.string(),

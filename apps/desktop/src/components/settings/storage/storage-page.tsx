@@ -1,14 +1,23 @@
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { isTauri } from "@tauri-apps/api/core"
 
+import { CleanUp } from "@/components/settings/storage/clean-up"
+import { DiskMap } from "@/components/settings/storage/disk-map"
 import { DiskVolume } from "@/components/settings/storage/disk-volume"
 import { StorageItems } from "@/components/settings/storage/storage-items"
 import { useDiskSpace } from "@/hooks/storage/use-disk-space"
+import { totalUsage, useStorageUsage } from "@/hooks/storage/use-storage-usage"
+import { isMac } from "@/lib/platform"
+import { formatBytes } from "@/lib/storage/disk"
 
-/** How full the disk is, and what rcode keeps on it, with ways to free some. */
+/** How full the disk is, what rcode keeps on it, and ways to free some. */
 export function StoragePage() {
   const disk = useDiskSpace()
+  const usage = useStorageUsage()
   const volumes = disk.data?.volumes ?? []
+  const previous = disk.data?.level ?? "ok"
+  const main = volumes.find(({ hasData }) => hasData)
+  const others = volumes.filter(({ hasData }) => !hasData)
 
   if (!isTauri()) {
     return (
@@ -19,33 +28,36 @@ export function StoragePage() {
   }
 
   return (
-    <div className="flex max-w-xl flex-col gap-8">
-      <section className="flex flex-col gap-4">
-        <header className="flex flex-col gap-1">
-          <h3 className="text-base font-medium">Disk</h3>
-          <p className="text-muted-foreground">
-            Agents fail once the disk they work on is full. rcode warns in the
-            sidebar before that happens.
-          </p>
-        </header>
+    <div className="flex max-w-xl flex-col gap-10">
+      <section aria-label="Disk" className="flex flex-col gap-6">
         {disk.isPending ? (
-          <Skeleton className="h-12 rounded-xl" />
+          <Skeleton className="h-36 rounded-xl" />
         ) : volumes.length ? (
-          volumes.map((volume, index) => (
-            <DiskVolume
-              // Volumes have no id, and their order stays put.
-              // biome-ignore lint/suspicious/noArrayIndexKey: see above
-              key={index}
-              previous={disk.data?.level ?? "ok"}
-              volume={volume}
-            />
-          ))
+          <>
+            {main && (
+              <DiskMap
+                ownBytes={usage.data && totalUsage(usage.data)}
+                previous={previous}
+                volume={main}
+              />
+            )}
+            {others.map((volume, index) => (
+              <DiskVolume
+                // Volumes have no id, and their order stays put.
+                // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                key={index}
+                previous={previous}
+                volume={volume}
+              />
+            ))}
+          </>
         ) : (
           <p className="text-muted-foreground" role="status">
             Disk space isn’t available right now.
           </p>
         )}
       </section>
+      {isMac && <CleanUp freeSpace={main && formatBytes(main.freeBytes)} />}
       <StorageItems />
     </div>
   )

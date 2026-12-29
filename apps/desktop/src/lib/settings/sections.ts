@@ -3,6 +3,7 @@ import {
   Brain,
   CalendarClock,
   CircleUser,
+  CloudSync,
   Cpu,
   FolderGit2,
   HardDrive,
@@ -21,6 +22,7 @@ export const settingsSectionIds = [
   "accounts",
   "appearance",
   "keyboard",
+  "sync",
   "worktrees",
   "archived",
   "storage",
@@ -86,6 +88,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         keywords: "shortcuts keys bindings",
       },
       {
+        id: "sync",
+        title: "Settings sync",
+        description:
+          "Keep your settings in a Git repository, the same on every computer.",
+        icon: CloudSync,
+        keywords:
+          "sync settings.json repository repo git github import export backup dotfiles computers machines",
+      },
+      {
         id: "worktrees",
         title: "Worktrees",
         description:
@@ -104,11 +115,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "storage",
         title: "Storage",
-        description:
-          "How full your disk is, and what rcode keeps on it. Free up space when agents run out of room.",
+        description: "What’s left on your disk, and what rcode uses.",
         icon: HardDrive,
         keywords:
-          "disk space full free clear cache caches compact delete attachments folders size",
+          "disk space full free clear clean cleanup clean up mole mo cache caches compact delete attachments folders size",
       },
       {
         id: "remote",
