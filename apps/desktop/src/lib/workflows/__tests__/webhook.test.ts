@@ -126,25 +126,62 @@ test("filters must all match", () => {
   ).toBeDefined()
 })
 
-test("a delivery is told apart by its key, its sender's id, the relay's, or nothing", () => {
-  const trigger = { name: "deploy" }
-  expect(deliveryKey({ ...trigger, key: "{{body.id}}" }, request())).toBe(
-    "hook:deploy:42"
-  )
-  // A key that reads nothing leaves it to the sender's header.
-  expect(deliveryKey({ ...trigger, key: "{{body.none}}" }, request())).toBe(
-    "hook:deploy:x-github-delivery:d-1"
-  )
-  expect(DELIVERY_HEADERS).toContain("x-github-delivery")
+test("filters compare what a credential-like name really holds", () => {
+  const sent = request({
+    headers: { "x-event-key": "repo:push" },
+    query: "token=abc",
+  })
   expect(
-    deliveryKey(
-      trigger,
-      request({ headers: { "x-t3-relay-delivery-id": "r" } })
+    failedFilter(
+      [
+        { path: "headers.x-event-key", op: "equals", value: "repo:push" },
+        { path: "query.token", op: "equals", value: "abc" },
+      ],
+      sent
     )
-  ).toBe("hook:deploy:relay:r")
-  const first = deliveryKey(trigger, request({ headers: {} }))
-  expect(first).toStartWith("hook:deploy:")
-  expect(deliveryKey(trigger, request({ headers: {} }))).not.toBe(first)
+  ).toBeUndefined()
+})
+
+test("a delivery is told apart by its key, its sender's id, the relay's, or nothing", async () => {
+  const keyOf = (change: Partial<WebhookRequest>, key?: string) =>
+    deliveryKey({ name: "deploy", key }, request(change))
+  const byHeader = await keyOf({})
+  expect(byHeader).toMatch(/^hook:deploy:[0-9a-f]{64}$/)
+  expect(await keyOf({ body: "other" })).toBe(byHeader)
+  const byId = await keyOf({}, "{{body.id}}")
+  expect(byId).not.toBe(byHeader)
+  expect(await keyOf({ headers: {} }, "{{body.id}}")).toBe(byId)
+  expect(DELIVERY_HEADERS).toContain("x-github-delivery")
+  const relayed = { headers: { "x-t3-relay-delivery-id": "r" } }
+  expect(await keyOf(relayed)).toBe(await keyOf(relayed))
+  expect(await keyOf({ headers: {} })).not.toBe(await keyOf({ headers: {} }))
+})
+
+test("a key that reads something missing leaves it to the sender's id", async () => {
+  const keyOf = (key?: string) =>
+    deliveryKey({ name: "deploy", key }, request())
+  const byHeader = await keyOf()
+  expect(await keyOf("{{body.none}}")).toBe(byHeader)
+  expect(await keyOf("deploy-{{body.none}}")).toBe(byHeader)
+  expect(await keyOf("{{body.id}}-{{body.none}}")).toBe(byHeader)
+})
+
+test("a key tells credentials and 64-bit ids apart, and keeps neither", async () => {
+  const byHeader = (value: string) =>
+    deliveryKey(
+      { name: "deploy", key: "{{headers.idempotency-key}}" },
+      request({ headers: { "idempotency-key": value } })
+    )
+  expect(await byHeader("one")).not.toBe(await byHeader("two"))
+  expect(await byHeader("very-secret")).not.toContain("very-secret")
+  const byId = (id: string) =>
+    deliveryKey(
+      { name: "deploy", key: "{{body.id}}" },
+      request({ body: `{"id":${id}}` })
+    )
+  expect(await byId("9007199254740993")).not.toBe(
+    await byId("9007199254740992")
+  )
 })
 
 test("what came from a request can't mention, call or close its frame", () => {

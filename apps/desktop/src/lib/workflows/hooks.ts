@@ -61,7 +61,7 @@ const starts = new Map<string, number[]>()
 
 /** Starts the run a webhook's request asks for, once it's saved. */
 export async function deliverHook(payload: unknown): Promise<HookAnswer> {
-  const { isLoaded, isFailed, workflows, runs } = useWorkflowStore.getState()
+  const { isLoaded, isFailed, workflows } = useWorkflowStore.getState()
   if (!isLoaded || isFailed) return { status: "notReady" }
   const { hookId, request } = deliverySchema.parse(payload)
   const found = listHooks(workflows).find((hook) => hook.hookId === hookId)
@@ -70,10 +70,11 @@ export async function deliverHook(payload: unknown): Promise<HookAnswer> {
   if (!workflow.isEnabled) return { status: "paused" }
   const reason = trigger.filters && failedFilter(trigger.filters, request)
   if (reason) return { status: "filtered", reason }
-  const key = deliveryKey(trigger, request)
-  const known = runs.find(
-    (run) => run.workflowId === workflow.id && run.key === key
-  )
+  const key = await deliveryKey(trigger, request)
+  // As they are by now, since making the key takes a moment.
+  const known = useWorkflowStore
+    .getState()
+    .runs.find((run) => run.workflowId === workflow.id && run.key === key)
   // A sender's retry starts nothing, so it takes none of the minute.
   if (known) return { status: "accepted", runId: known.id }
   const now = Date.now()
@@ -104,8 +105,11 @@ export function startHooks(): void {
   if (isStarted) return
   isStarted = true
   let said: string | undefined
-  let retry: ReturnType<typeof setTimeout> | undefined
+  let isSaying = false
+  // One at a time, since commands can overtake each other and an old token
+  // would work again.
   const say = (): void => {
+    if (isSaying) return
     const { isLoaded, isFailed, workflows } = useWorkflowStore.getState()
     if (!isLoaded || isFailed) return
     const hooks = listHooks(workflows).map(({ hookId, trigger }) => ({
@@ -114,13 +118,19 @@ export function startHooks(): void {
     }))
     const text = JSON.stringify(hooks)
     if (text === said) return
-    said = text
-    clearTimeout(retry)
-    void callDesktop("set_workflow_hooks", { hooks }, z.null()).catch(() => {
-      // Until it's told, requests are asked to come back later.
-      said = undefined
-      retry = setTimeout(say, RETRY_MS)
-    })
+    isSaying = true
+    void callDesktop("set_workflow_hooks", { hooks }, z.null()).then(
+      () => {
+        said = text
+        isSaying = false
+        // They can have changed meanwhile.
+        say()
+      },
+      () => {
+        isSaying = false
+        setTimeout(say, RETRY_MS)
+      }
+    )
   }
   useWorkflowStore.subscribe(say)
   say()

@@ -1253,7 +1253,10 @@ test("a webhook's run is saved before it's answered, framed for its agent", asyn
   const answer = await deliver(id)
   if (answer.status !== "accepted") throw new Error(answer.status)
   const saved = disk.runs.get(answer.runId)
-  expect(saved).toMatchObject({ origin: "webhook", key: "hook:deploy:7" })
+  expect(saved).toMatchObject({
+    origin: "webhook",
+    key: expect.stringMatching(/^hook:deploy:[0-9a-f]{64}$/),
+  })
   // Only what its steps use, with credentials left out.
   expect(Object.keys(saved?.hook?.values ?? {}).toSorted()).toEqual([
     "body.title",
@@ -1320,6 +1323,20 @@ test("a webhook starts 60 runs a minute, and a retry doesn't count", async () =>
   expect(await deliver(id, { "x-github-delivery": "d-new" })).toMatchObject({
     status: "accepted",
   })
+})
+
+test("deliveries that arrive together keep to the limit too", async () => {
+  const id = await hooked([approve])
+  const answers = await Promise.all(
+    Array.from({ length: 40 }, (_, index) =>
+      deliver(id, { "x-github-delivery": `t-${index}` })
+    )
+  )
+  const accepted = answers.filter(({ status }) => status === "accepted")
+  expect(accepted).toHaveLength(20)
+  expect(
+    [...disk.runs.values()].filter((run) => run.workflowId === id)
+  ).toHaveLength(20)
 })
 
 test("a webhook with too many unfinished runs says so", async () => {

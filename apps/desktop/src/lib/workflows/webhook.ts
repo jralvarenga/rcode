@@ -85,11 +85,29 @@ function isFormBody({ headers }: WebhookRequest): boolean {
   )
 }
 
+/**
+ * Integers past 2^53, such as 64-bit ids, would round to a neighbour and make
+ * two deliveries look the same, so their digits are kept as text.
+ */
+function keepDigits(
+  _key: string,
+  value: unknown,
+  context?: { source?: string }
+): unknown {
+  const source = context?.source
+  return typeof value === "number" &&
+    !Number.isSafeInteger(value) &&
+    source !== undefined &&
+    /^-?\d+$/.test(source)
+    ? source
+    : value
+}
+
 function parseBody(request: WebhookRequest): unknown {
   if (isFormBody(request)) return paramsObject(parseParams(request.body))
   // Senders mislabel what they send, so any JSON is read.
   try {
-    return JSON.parse(request.body) as unknown
+    return JSON.parse(request.body, keepDigits) as unknown
   } catch {
     return undefined
   }
@@ -157,10 +175,12 @@ export function formatRequest(request: WebhookRequest): string {
 /**
  * Reads a place of a request: `input` for all of it, `body.a.b`,
  * `headers.x-name` or `query.name`. Credentials are redacted, also when a
- * place names one.
+ * place names one. With `isRaw`, a named one is read as it arrived, only to
+ * compare it: what that reads must never be saved, shown or logged.
  */
 export function readPlace(
-  request: WebhookRequest
+  request: WebhookRequest,
+  { isRaw = false }: { isRaw?: boolean } = {}
 ): (expression: string) => unknown {
   let parsed: { body: unknown } | undefined
   return (expression) => {
@@ -180,14 +200,18 @@ export function readPlace(
         if (!segments.length) return redactHeaders(request.headers)
         const header = name.toLowerCase()
         if (!Object.hasOwn(request.headers, header)) return undefined
-        return isCredentialName(header) ? REDACTED : request.headers[header]
+        return !isRaw && isCredentialName(header)
+          ? REDACTED
+          : request.headers[header]
       }
       case "query": {
         if (!segments.length) {
           return paramsObject(parseParams(redactQuery(request.query)))
         }
         const value = parseParams(request.query).get(name) ?? undefined
-        return value !== undefined && isCredentialName(name) ? REDACTED : value
+        return !isRaw && value !== undefined && isCredentialName(name)
+          ? REDACTED
+          : value
       }
       default:
         return undefined
@@ -265,7 +289,7 @@ export function failedFilter(
   filters: readonly WebhookFilter[],
   request: WebhookRequest
 ): string | undefined {
-  const read = readPlace(request)
+  const read = readPlace(request, { isRaw: true })
   const index = filters.findIndex(
     (filter) => !matchesFilter(filter, read(filter.path))
   )
@@ -279,22 +303,42 @@ const KEY_PLACE = /\{\{\s*([^{}\s]+)\s*\}\}/g
 
 /**
  * The run key of a delivery: from the trigger's own key, else the sender's
- * delivery id, else the relay's, else none, which makes every request new.
+ * delivery id, else the relay's, else none, which makes every request new. A
+ * key that reads something the request lacks doesn't count, or requests that
+ * have nothing to do with each other would be one delivery. Only a hash is
+ * kept, since what it reads can be long or a credential.
  */
-export function deliveryKey(
+export async function deliveryKey(
   { name, key }: Pick<WebhookTrigger, "name" | "key">,
   request: WebhookRequest
-): string {
-  const read = readPlace(request)
-  const authored = key?.replace(KEY_PLACE, (_, place: string) =>
-    stringify(read(place))
+): Promise<string> {
+  const header = [...DELIVERY_HEADERS, RELAY_DELIVERY].find(
+    (header) => request.headers[header]
   )
-  if (authored?.trim()) return `hook:${name}:${authored}`
-  const sent = DELIVERY_HEADERS.find((header) => request.headers[header])
-  if (sent) return `hook:${name}:${sent}:${request.headers[sent]}`
-  const relayed = request.headers[RELAY_DELIVERY]
-  if (relayed) return `hook:${name}:relay:${relayed}`
-  return `hook:${name}:${crypto.randomUUID()}`
+  const id =
+    fillKey(key, request) ??
+    (header ? `${header}:${request.headers[header]}` : crypto.randomUUID())
+  return `hook:${name}:${await hash(id)}`
+}
+
+function fillKey(
+  key: string | undefined,
+  request: WebhookRequest
+): string | undefined {
+  if (!key) return undefined
+  const read = readPlace(request, { isRaw: true })
+  let isMissing = false
+  const filled = key.replace(KEY_PLACE, (_, place: string) => {
+    const value = stringify(read(place))
+    if (!value) isMissing = true
+    return value
+  })
+  return isMissing ? undefined : `key:${filled}`
+}
+
+async function hash(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text)
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
 }
 
 // --- Untrusted text in prompts ---
@@ -335,8 +379,11 @@ export function makeHookToken(): string {
 }
 
 function randomHex(bytes: number): string {
-  const random = crypto.getRandomValues(new Uint8Array(bytes))
-  return Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join(
+  return toHex(crypto.getRandomValues(new Uint8Array(bytes)))
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
     ""
   )
 }

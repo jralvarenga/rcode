@@ -75,9 +75,6 @@ const LOOK_EVERY_MS = 15_000
 const PULL_REQUESTS_EVERY_MS = 60_000
 /** Runs of one workflow that aren't over, the queued ones included. */
 const MAX_UNFINISHED = 20
-
-/** A workflow has as many runs that aren't over as it may. */
-export class TooManyRunsError extends Error {}
 /** How long an agent gets to go on by itself once its subagents are done. */
 const SUBAGENT_GRACE_MS = 15_000
 
@@ -104,6 +101,8 @@ const told = new Set<string>()
 const triggering = new Set<string>()
 /** Runs being added, by workflow and key, so asking twice at once finds one. */
 const adding = new Map<string, Promise<WorkflowRun>>()
+/** Runs being saved, by workflow. They count before the store has them. */
+const saving = new Map<string, number>()
 let pullRequestsReadAt = 0
 
 /** Reads what was saved and goes on with every run from its last step. */
@@ -181,6 +180,9 @@ async function attempt(
 
 // --- Starting ---
 
+/** A workflow has as many runs that aren't over as it may. */
+export class TooManyRunsError extends Error {}
+
 interface Launch {
   origin: WorkflowRun["origin"]
   /** Names what starts it. The same key never starts a second run. */
@@ -214,7 +216,8 @@ async function start(
     .runs.filter(({ workflowId }) => workflowId === id)
   const known = own.find((run) => run.key === key)
   if (known) return known
-  if (own.filter((run) => !isEnded(run)).length >= MAX_UNFINISHED) {
+  const unfinished = own.filter((run) => !isEnded(run)).length
+  if (unfinished + (saving.get(id) ?? 0) >= MAX_UNFINISHED) {
     throw new TooManyRunsError(
       `“${workflow.title}” has ${MAX_UNFINISHED} runs that aren’t over. Finish or cancel some first.`
     )
@@ -229,7 +232,12 @@ async function start(
     hook,
     now,
   })
-  await addRun(run)
+  saving.set(id, (saving.get(id) ?? 0) + 1)
+  try {
+    await addRun(run)
+  } finally {
+    saving.set(id, (saving.get(id) ?? 1) - 1)
+  }
   await startNext(id)
   return getRun(run.id) ?? run
 }
