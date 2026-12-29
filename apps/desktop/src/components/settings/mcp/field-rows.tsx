@@ -4,7 +4,9 @@ import { Input } from "@repo/ui/components/input"
 import { Plus, X } from "lucide-react"
 import { useId } from "react"
 
+import { KeyInput } from "@/components/secrets/key-input"
 import { type FieldDraft, newField } from "@/lib/mcp/draft"
+import { REFERENCE_EXAMPLE } from "@/lib/secrets/one-password"
 
 interface Props {
   /** What the rows are, headers or environment variables. */
@@ -66,13 +68,20 @@ export function FieldRows({ kind, fields, toEnter, onChange }: Props) {
               spellCheck={false}
               value={field.name}
             />
-            <Input
-              aria-label={`Value of ${name}`}
-              autoComplete="off"
-              className="flex-1 font-mono md:text-xs"
-              onChange={({ target }) =>
-                change(field.id, { value: target.value })
+            <KeyInput
+              account={field.account}
+              className="flex-1"
+              inputClassName="md:text-xs"
+              isVisible={!field.isSecret}
+              label={`Value of ${name}`}
+              onAccountChange={(account) =>
+                change(field.id, {
+                  account,
+                  ...((!account || !field.account) && { value: "" }),
+                  isSecret: true,
+                })
               }
+              onChange={(value) => change(field.id, { value })}
               placeholder={
                 isKept
                   ? "Saved. Type to replace it"
@@ -80,21 +89,27 @@ export function FieldRows({ kind, fields, toEnter, onChange }: Props) {
                     ? "Enter its value again"
                     : "Value"
               }
-              spellCheck={false}
-              type={field.isSecret ? "password" : "text"}
+              referencePlaceholder={
+                field.name.toLowerCase() === "authorization"
+                  ? `Bearer ${REFERENCE_EXAMPLE}`
+                  : undefined
+              }
               value={field.value}
             />
-            <span className="flex shrink-0 items-center gap-2">
-              <Checkbox
-                checked={field.isSecret}
-                disabled={isKept}
-                id={`${id}-${field.id}`}
-                onCheckedChange={(checked) =>
-                  change(field.id, { isSecret: checked === true })
-                }
-              />
-              <label htmlFor={`${id}-${field.id}`}>Secret</label>
-            </span>
+            {/* What comes from 1Password always is. */}
+            {!field.account && (
+              <span className="flex shrink-0 items-center gap-2">
+                <Checkbox
+                  checked={field.isSecret}
+                  disabled={isKept}
+                  id={`${id}-${field.id}`}
+                  onCheckedChange={(checked) =>
+                    change(field.id, { isSecret: checked === true })
+                  }
+                />
+                <label htmlFor={`${id}-${field.id}`}>Secret</label>
+              </span>
+            )}
             <Button
               aria-label={`Remove ${name}`}
               className="text-muted-foreground"

@@ -10,9 +10,11 @@ import { Toaster } from "@repo/ui/components/toast"
 
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { startAppUpdates } from "@/lib/app-updates"
+import { applyAppearance } from "@/lib/appearance/apply"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import { startSettingsSync } from "@/lib/settings/sync"
+import { startMenuKeys } from "@/lib/shortcuts/menu"
 import { startChats } from "@/lib/start-chats"
 import { restoreTerminals } from "@/lib/terminal/store"
 import { readRunNotice } from "@/lib/workflows/describe"
@@ -21,6 +23,8 @@ import { router } from "@/router"
 if (isMacTauri) {
   document.documentElement.dataset.tauri = ""
 }
+// Before the first render, so the window never shows another theme first.
+applyAppearance()
 
 void startChats((id) => {
   const run = readRunNotice(id)
@@ -32,6 +36,7 @@ void startChats((id) => {
     : router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
 })
 startSettingsSync()
+startMenuKeys()
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
 void startAppUpdates().catch((error: unknown) => {

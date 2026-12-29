@@ -186,3 +186,20 @@ test("says how many files stay out", () => {
   expect(describeUncommitted(1)).toContain("1 file")
   expect(describeUncommitted(3)).toContain("3 files")
 })
+
+test("without a remote, Publish comes after the commit", () => {
+  const local = { hasRemote: false, remote: null, host: null } as const
+  const dirty = planGitActions({
+    status: status({ ...local, files: [file] }),
+    isAgentWorking: false,
+  })
+  expect(dirty.next).toBe("commit")
+  expect(dirty.publish.isEnabled).toBe(true)
+  const clean = planGitActions({ status: status(local), isAgentWorking: false })
+  expect(clean.next).toBe("publish")
+  const detached = planGitActions({
+    status: status({ ...local, branch: null }),
+    isAgentWorking: false,
+  })
+  expect(detached.publish.isEnabled).toBe(false)
+})

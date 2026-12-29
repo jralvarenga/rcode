@@ -119,6 +119,31 @@ export const requests = {
     }),
     answer: z.object({}),
   },
+  /**
+   * Answers a task's secret card from the computer that handed it out. The
+   * secret is saved where the task runs, and a 1Password reference is read
+   * there only with the account it names, when that one is on there. `null`
+   * declines it.
+   */
+  answerTaskSecret: {
+    payload: z.object({
+      chatId,
+      requestId: z.string(),
+      values: z
+        .record(
+          z.string(),
+          z.union([
+            z.string().max(65_536),
+            z.object({
+              reference: z.string().max(1024),
+              account: z.string().max(253).optional(),
+            }),
+          ])
+        )
+        .nullable(),
+    }),
+    answer: z.object({}),
+  },
   /** Packs what a task did since the commit it started from. */
   collectTask: {
     payload: z.object({ chatId, since: z.string() }),

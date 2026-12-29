@@ -8,7 +8,9 @@ import type {
 import type { ContextUsage } from "@/models/agents/usage"
 import type { ChangeRecord } from "@/models/change-record"
 import type { AskedFrom, AwayTask, MovedFrom, MovedTo } from "@/models/computer"
+import type { LineComment } from "@/models/line-comment"
 import type { Delegation, Sender } from "@/models/orchestration"
+import type { SecretRequest } from "@/models/secret"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
 export type AgentId = "claude" | "openai" | "grok" | "gemini" | "antigravity"
@@ -81,6 +83,8 @@ export type Prompt = {
   mode?: PromptMode
   /** What was picked, written in the text as `@name` or `/skill`. */
   mentions?: Mention[]
+  /** Lines of diffs and files it's about. */
+  lineComments?: LineComment[]
   /** The watch that sent it, when the person didn't. */
   watch?: WatchOrigin
   /** The agent or scheduled task that sent it, when the person didn't. */
@@ -151,6 +155,7 @@ export type ChatTurn = Timed & {
 export type ChatRequest =
   | ({ type: "permission" } & AgentPermission)
   | { type: "question"; id: string; questions: AgentQuestion[] }
+  | SecretRequest
 
 /** A worktree still to be made, with what was chosen for it. */
 export type NewWorktree = {
@@ -174,6 +179,7 @@ export type Draft = {
   /** What was picked for it. The ones not in the text anymore don't count. */
   mentions?: Mention[]
   attachments: ChatAttachment[]
+  lineComments?: LineComment[]
   /** Where a new chat will work. A chat that exists keeps its own. */
   folder?: string
   /** Which checkout of the folder. Missing until one is chosen. */
@@ -183,7 +189,29 @@ export type Draft = {
   effort?: string
   /** The pull request it was started about, linked once it's sent. */
   pullRequest?: string
+  /** Set while it goes to several models at once, each in a chat of its own. */
+  models?: ModelChoice[]
   updatedAt: number
+}
+
+/** A model with the reasoning effort chosen for it. */
+export type ModelChoice = {
+  model: ChatModel
+  effort?: string
+}
+
+/** One of the chats that were sent the same prompt. */
+export type ComparedChat = {
+  chatId: string
+  agent: AgentId
+  /** The model's name when it was sent. */
+  model: string
+}
+
+/** The chats one prompt went to, one per model, the same in each of them. */
+export type Comparison = {
+  id: string
+  chats: ComparedChat[]
 }
 
 /** The plan limit that stopped a chat's agent, until it goes on. */
@@ -220,6 +248,8 @@ export type Chat = {
   status?: Exclude<TurnStatus, "running">
   /** Whether it has a reply nobody has seen. */
   isUnread?: boolean
+  /** Who answered last, once its messages were read. */
+  agent?: AgentId
   /** The git branch its agent was last on. */
   branch?: string
   /** The pull requests it's about, the latest linked first. */
@@ -258,9 +288,16 @@ export type ChatSummary = Pick<
   unsettledAt?: Date
   /** When the person last wrote in it. */
   askedAt?: Date
+  /** When it comes back from being snoozed, while it is. */
+  snoozedUntil?: Date
   /** The task it works on, when another chat's agent started it. */
   delegation?: Delegation
+  /** The chat it's a side chat of (`/btw`). Lists leave it to that chat. */
+  sideOf?: SideOrigin
 }
+
+/** The chat a side chat is about, which it knows up to `turnId`. */
+export type SideOrigin = { chatId: string; turnId?: string }
 
 /** A chat as the sidebar lists it, with what decides where. */
 export type ListedChat = Chat &
@@ -272,7 +309,9 @@ export type ListedChat = Chat &
     | "settledAt"
     | "unsettledAt"
     | "askedAt"
+    | "snoozedUntil"
     | "delegation"
+    | "sideOf"
   >
 
 /** Which chats a list shows. */
@@ -299,6 +338,8 @@ export type BranchOrigin = {
 
 export type Conversation = ChatSummary & {
   branchedFrom?: BranchOrigin
+  /** Set when its first prompt went to other models too. */
+  comparison?: Comparison
   /** Set when its agent works on another computer, and this only follows it. */
   away?: AwayTask
   /** Set on the computer that does the work of such a task. */

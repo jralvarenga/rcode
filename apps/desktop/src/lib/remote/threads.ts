@@ -1,5 +1,6 @@
 import { folderName } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
+import { summarizeLineComments } from "@/lib/line-comments/format"
 import { findProject } from "@/lib/projects/projects"
 import {
   iso,
@@ -18,6 +19,7 @@ import type {
 } from "@/models/chat"
 import type { Project } from "@/models/project"
 import type { ChatHead } from "@/models/remote"
+import type { SecretRequest } from "@/models/secret"
 
 const PREVIEW_LENGTH = 280
 
@@ -89,7 +91,8 @@ export function toThread(
   chat: ChatSummary | Conversation,
   context: RemoteContext
 ): Row {
-  const { id, folder, worktree, delegation, updatedAt } = chat
+  const { id, folder, worktree, delegation, sideOf, updatedAt } = chat
+  const parentId = delegation?.parentId ?? sideOf?.chatId
   const { model, effort, access } = chatChoice(chat, context)
   const project = findProject(context.projects, folder)
   const createdAt =
@@ -113,9 +116,11 @@ export function toThread(
     worktreePath: worktree ?? elsewhere,
     activeProviderThreadId: null,
     lineage: {
-      rootThreadId: delegation?.parentId ?? id,
-      parentThreadId: delegation?.parentId ?? null,
-      relationshipToParent: delegation ? "subagent" : null,
+      rootThreadId: parentId ?? id,
+      parentThreadId: parentId ?? null,
+      relationshipToParent: delegation ? "subagent" : sideOf ? "fork" : null,
+      // Apps list it in its chat, not with the rest.
+      ...(sideOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
     createdAt: iso(createdAt),
@@ -124,6 +129,8 @@ export function toThread(
     // Apps would settle chats by rules of their own unless they're told.
     settledOverride: chat.settledAt ? "settled" : "active",
     settledAt: chat.settledAt ? iso(chat.settledAt) : null,
+    snoozedUntil: chat.snoozedUntil ? iso(chat.snoozedUntil) : null,
+    snoozedAt: null,
     pinnedAt: chat.isPinned ? iso(updatedAt) : null,
     lastVisitedAt: iso(visitedAt(chat, context)),
     deletedAt: null,
@@ -157,6 +164,28 @@ export function toThreadRow(
   }
 }
 
+type Asked = Conversation["requests"][number]
+export type RemoteRequest = Exclude<Asked, { type: "secret" }>
+
+/** The permissions and questions a device answers through the chat. */
+export function remoteRequests({
+  requests,
+}: Pick<Conversation, "requests">): RemoteRequest[] {
+  return requests.filter((request) => request.type !== "secret")
+}
+
+/** The secret cards, which apps show as turn items of their own. */
+export function remoteSecrets({
+  requests,
+}: Pick<Conversation, "requests">): SecretRequest[] {
+  return requests.filter((request) => request.type === "secret")
+}
+
+/** The id of a secret card's item, which apps answer it by. */
+export function secretItemId(requestId: string): string {
+  return `request:${requestId}`
+}
+
 /** How the reply that is being written stands. */
 export function runStatus(
   chat: Pick<Conversation, "requests" | "preparing">
@@ -168,7 +197,7 @@ export function runStatus(
 function openState(chat: Conversation): Record<string, unknown> {
   const turn = chat.turns.at(-1)
   const isRunning = turn?.status === "running"
-  const [request] = chat.requests
+  const [request] = remoteRequests(chat)
   const count = chat.turns.reduce((sum, { parts }) => sum + parts.length, 0)
   return {
     latestRunId: turn ? toRunId(turn.id) : null,
@@ -245,7 +274,11 @@ function latestMessage(chat: Conversation): Record<string, unknown> | null {
   return {
     id: turn.prompt.id,
     role: "user",
-    text: clip(turn.prompt.text),
+    text: clip(
+      [turn.prompt.text, summarizeLineComments(turn.prompt.lineComments)]
+        .filter(Boolean)
+        .join("\n\n")
+    ),
     updatedAt: iso(turn.startedAt),
   }
 }
@@ -260,7 +293,7 @@ const requestKinds: Record<string, string> = {
   read: "file-read",
 }
 
-export function requestKind(request: Conversation["requests"][number]): string {
+export function requestKind(request: RemoteRequest): string {
   if (request.type === "question") return "user_input"
   return requestKinds[request.kind] ?? "permission"
 }

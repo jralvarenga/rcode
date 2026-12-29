@@ -33,6 +33,8 @@ interface OpenOptions {
   provider: AgentId
   /** Where the agent works. Without one it gets a folder of its own. */
   folder: string | undefined
+  /** The chat whose own folder it works in without one, when not its own. */
+  folderOf?: string
   /** The rest of its project's folders, where it may work too. */
   otherFolders: string[]
   settings: SessionSettings
@@ -42,8 +44,11 @@ interface OpenOptions {
   followsChanges?: boolean
   /** Whether to predict what the person writes after each reply. */
   suggests?: boolean
-  /** Whether it may start and follow other chats with rcode's own tools. */
-  hasTools?: boolean
+  /**
+   * Which of rcode's own tools it gets: all of them for a chat's agent, only
+   * `request_secret` for a task's, and none for a session outside a chat.
+   */
+  tools?: ToolSet
   /** Whether it gets the MCP servers of Settings. */
   hasServers?: boolean
   onEvents: OnEvents
@@ -66,17 +71,20 @@ export function parseEvents(batch: unknown): SessionEvent[] {
 }
 
 /** Starts the agent of a chat, replacing the one it had. */
+export type ToolSet = "none" | "secrets" | "all"
+
 export async function openSession({
   chatId,
   session = crypto.randomUUID(),
   provider,
   folder,
+  folderOf,
   otherFolders,
   settings,
   resume,
   followsChanges = true,
   suggests = false,
-  hasTools = false,
+  tools = "none",
   hasServers = false,
   onEvents,
 }: OpenOptions): Promise<void> {
@@ -84,12 +92,13 @@ export async function openSession({
     chatId,
     provider,
     folder: folder ?? null,
+    folderOf: folderOf ?? null,
     otherFolders,
     settings,
     resume: resume ?? null,
     followChanges: followsChanges,
     suggest: suggests,
-    tools: hasTools,
+    tools,
     servers: hasServers,
     session,
     events: eventChannel(onEvents),
@@ -275,6 +284,28 @@ export async function videoFile(
     path,
   }).catch(rethrow)
   return convertFileSrc(z.string().parse(found))
+}
+
+const textFileSchema = z.object({
+  /** Relative to the chat's folder, when it's inside. */
+  path: z.string(),
+  text: z.string(),
+})
+
+/** Reads a text file of the chat's folders. */
+export async function readTextFile(
+  chatId: string,
+  folder: string | undefined,
+  otherFolders: string[],
+  path: string
+): Promise<z.infer<typeof textFileSchema>> {
+  const file = await invoke("text_file", {
+    chatId,
+    folder,
+    otherFolders,
+    path,
+  }).catch(rethrow)
+  return textFileSchema.parse(file)
 }
 
 /** Shows a file of the chat's folders in the system's file manager. */

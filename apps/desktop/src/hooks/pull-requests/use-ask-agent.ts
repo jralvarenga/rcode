@@ -1,9 +1,11 @@
+import { toast } from "@repo/ui/components/toast"
 import { useNavigate } from "@tanstack/react-router"
 
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useStartPrompt } from "@/hooks/chat/use-start-prompt"
 import { usePullRequestChat } from "@/hooks/pull-requests/use-pull-request-chats"
 import {
+  addLineComment,
   changeDraft,
   findPullRequestDraft,
   startNewChat,
@@ -11,6 +13,7 @@ import {
 import { openChat } from "@/lib/chat/history"
 import { linkPullRequest } from "@/lib/chat/organize"
 import { continueChat, useChatStore } from "@/lib/chat/store"
+import { countLineComments } from "@/lib/line-comments/format"
 import {
   keepAgentReview,
   reviewRequest,
@@ -19,6 +22,7 @@ import { addPrompt } from "@/lib/pull-requests/chats"
 import { conflictsPrompt } from "@/lib/pull-requests/conflicts"
 import { hostCommands, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import type { ListedChat } from "@/models/chat"
+import type { LineComment } from "@/models/line-comment"
 import type { ListedProject } from "@/models/project"
 import type { PullRequestPreview } from "@/models/pull-request"
 
@@ -32,6 +36,8 @@ interface AskAgent {
   ask: (ask: AgentAsk) => void
   /** Sends a request at once and opens its chat, for those that only read. */
   send: (request: "review" | "explain") => Promise<void>
+  /** Leaves lines in its chat's composer, and stays on the page for more. */
+  addLines: (lines: Omit<LineComment, "id" | "place">) => void
   /** Whether there is an agent to send it to. */
   state: ReturnType<typeof useStartPrompt>["state"]
 }
@@ -65,12 +71,33 @@ export function useAskAgent(pr: PullRequestPreview): AskAgent {
       open(chatId)
       return
     }
+    open(startDraft(text))
+  }
+
+  /** Starts the chat about it, not sent yet. */
+  function startDraft(text: string): string {
     startNewChat()
     const { draftId } = useChatStore.getState()
     // Said even when there is none, or the last folder used would be taken.
     const folder = findFolder(pr, active.projects)
     changeDraft(draftId, { text, folder, pullRequest: pr.url })
-    open(draftId)
+    return draftId
+  }
+
+  function addLines(lines: Omit<LineComment, "id" | "place">): void {
+    const chatId =
+      chat?.id ??
+      findPullRequestDraft(pr.url) ??
+      startDraft(prompts.question(pr))
+    const id = crypto.randomUUID()
+    addLineComment(chatId, { ...lines, id, place: pr.url })
+    const count =
+      useChatStore.getState().drafts[chatId]?.lineComments?.length ?? 1
+    toast.success("Added to the chat", {
+      id: `lines:${pr.url}`,
+      description: `${countLineComments(count)} waiting in its composer.`,
+      action: { label: "Open chat", onAction: () => open(chatId) },
+    })
   }
 
   async function send(request: "review" | "explain"): Promise<void> {
@@ -102,7 +129,7 @@ export function useAskAgent(pr: PullRequestPreview): AskAgent {
     void navigate({ to: "/chats/$chatId", params: { chatId } })
   }
 
-  return { chat, ask, send, state }
+  return { chat, ask, send, addLines, state }
 }
 
 /** The folder of the project that has the repository, if one does. */

@@ -47,6 +47,22 @@ fn can_update_app(app: tauri::AppHandle) -> bool {
     app_updates_enabled(&app)
 }
 
+/// Gives the menu bar's tab and window items the keys of Settings →
+/// Keyboard. Only macOS has that menu.
+#[tauri::command]
+fn set_menu_keys(
+    app: tauri::AppHandle,
+    keys: std::collections::HashMap<String, Option<String>>,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return menu::set_keys(&app, &keys).map_err(|error| error.to_string());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, keys);
+        Ok(())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -87,6 +103,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             can_update_app,
+            set_menu_keys,
             accounts::account_status,
             accounts::switch_account,
             accounts::sign_out_account,
@@ -121,8 +138,10 @@ pub fn run() {
             agents::sessions::find_file,
             agents::sessions::video_file,
             agents::sessions::page_file,
+            agents::sessions::text_file,
             mcp::mcp_servers,
             mcp::save_mcp_server,
+            mcp::save_agent_mcp_server,
             mcp::enable_mcp_server,
             mcp::remove_mcp_server,
             mcp::check_mcp_server,
@@ -193,6 +212,7 @@ pub fn run() {
             git_actions::pull_request_upstream,
             git_actions::create_branch_here,
             git_actions::branch_commits,
+            git_actions::publish_repository,
             worktrees::list_worktrees,
             worktrees::worktree_status,
             worktrees::worktree_branches,
@@ -200,6 +220,10 @@ pub fn run() {
             worktrees::checkout_pull_request,
             worktrees::create_worktree,
             worktrees::clean_worktree,
+            checkpoints::save_checkpoint,
+            checkpoints::checkpoint_state,
+            checkpoints::restore_checkpoint,
+            checkpoints::delete_checkpoints,
             worktrees::remove_worktree,
             worktrees::restore_worktree,
             devices::list_devices,
@@ -262,6 +286,8 @@ pub fn run() {
             remote::connect::cancel_connect_sign_in,
             remote::connect::turn_off_connect,
             remote::connect::sign_out_connect,
+            remote::connect::set_phone_notifications,
+            remote::connect::set_phone_activity,
             remote::remote_send,
             remote::remote_close,
             remote::remote_answer,
@@ -274,6 +300,9 @@ pub fn run() {
             settings_sync::write_synced_settings,
             settings_sync::create_settings_repository,
             settings_sync::forget_settings_repository,
+            secrets::save_secrets,
+            secrets::check_secret_reference,
+            secrets::sweep_secrets,
             shared_storage::load_shared_storage,
             shared_storage::save_shared_storage,
             projects::projects_folder,

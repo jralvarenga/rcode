@@ -1,6 +1,8 @@
 import { useRouter } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
 
+import { matchShortcut } from "@/lib/shortcuts/store"
+
 type HistoryNavigation = {
   canGoBack: boolean
   canGoForward: boolean
@@ -21,7 +23,8 @@ function isBusy(): boolean {
 }
 
 /**
- * Moves through the router's history, and binds ⌘[ and ⌘] to it. The browser
+ * Moves through the router's history, and binds its shortcuts to it, ⌘[ and
+ * ⌘] by default. The browser
  * doesn't tell whether there is a forward entry, so this remembers the last
  * one; a reload forgets it.
  */
@@ -49,21 +52,12 @@ export function useHistoryNavigation(): HistoryNavigation {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (
-        event.defaultPrevented ||
-        !(event.metaKey || event.ctrlKey) ||
-        event.altKey ||
-        isBusy()
-      ) {
-        return
-      }
-      if (event.key === "[") {
-        event.preventDefault()
-        back()
-      } else if (event.key === "]") {
-        event.preventDefault()
-        forward()
-      }
+      if (event.defaultPrevented || isBusy()) return
+      const action = matchShortcut(event, ["history.back", "history.forward"])
+      if (!action) return
+      event.preventDefault()
+      if (action === "history.back") back()
+      else forward()
     }
 
     window.addEventListener("keydown", handleKeyDown)

@@ -131,6 +131,9 @@ fn task_command(id: HostId, kind: Kind, env: &Environment) -> Result<Command, St
     let path = env.resolve(host.binary);
     match (kind, path) {
         (Kind::SignIn, None) => Err(format!("Install {} before signing in.", host.binary)),
+        (Kind::SignIn, Some(_)) if host.login.is_empty() => {
+            Err("Connect it in the 1Password app, under Settings → Developer.".into())
+        }
         (Kind::SignIn, Some(path)) => {
             let mut command = env.command(&path);
             command.args(host.login).env("GH_NO_UPDATE_NOTIFIER", "1");

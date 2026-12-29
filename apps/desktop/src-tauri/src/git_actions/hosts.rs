@@ -131,6 +131,16 @@ pub fn check(status: &GitStatus, request: &Request, expected: &str) -> Result<St
     Ok(branch)
 }
 
+/// Whether an owner or a repository can be called this.
+pub fn is_name(part: &str) -> bool {
+    !part.is_empty()
+        && part != "."
+        && part != ".."
+        && part
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
+}
+
 /// The host of a push URL, refusing what rcode can't open pull requests on.
 pub fn locate(url: &str) -> Result<Place, String> {
     let (hostname, path) =
@@ -140,14 +150,6 @@ pub fn locate(url: &str) -> Result<Place, String> {
         Host::Github => hostname == "github.com",
         Host::Bitbucket => hostname == "bitbucket.org",
         Host::Gitlab | Host::Origin => true,
-    };
-    let is_name = |part: &str| {
-        !part.is_empty()
-            && part != "."
-            && part != ".."
-            && part
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
     };
     let parts: Vec<&str> = path.split('/').collect();
     let has_shape = match host {
@@ -166,7 +168,7 @@ pub fn locate(url: &str) -> Result<Place, String> {
     })
 }
 
-fn run_call(root: &str, call: &Call) -> Result<Value, String> {
+pub fn run_call(root: &str, call: &Call) -> Result<Value, String> {
     let (label, binary) = match call.binary {
         "gh" => ("GitHub", "gh"),
         "glab" => ("GitLab", "glab"),
@@ -276,14 +278,14 @@ pub fn encode(text: &str) -> String {
 }
 
 /// A link the host gave, which must be https.
-fn link(value: &Value) -> Option<String> {
+pub fn link(value: &Value) -> Option<String> {
     value
         .as_str()
         .filter(|url| url.starts_with("https://") && !url.contains(char::is_whitespace))
         .map(str::to_owned)
 }
 
-fn api(binary: &'static str, args: &[&str], input: Option<Value>) -> Call {
+pub fn api(binary: &'static str, args: &[&str], input: Option<Value>) -> Call {
     Call {
         binary,
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),

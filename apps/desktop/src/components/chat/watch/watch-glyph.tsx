@@ -4,6 +4,7 @@ import {
   FileText,
   GitPullRequest,
   Globe,
+  KeyRound,
   ListChecks,
   type LucideIcon,
   Microchip,
@@ -25,6 +26,7 @@ export const watchIcons: Record<WatchOrigin["kind"], LucideIcon> = {
   timer: Timer,
   invalid: CircleExclamationPoint,
   task: Split,
+  secret: KeyRound,
 }
 
 interface Props {

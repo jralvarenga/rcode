@@ -35,6 +35,8 @@ export type Caller = {
   /** The last message the person sent, not a watch, a schedule or an agent. */
   askedId: string | undefined
   own: Choice
+  /** Aborts once the agent no longer waits for the answer. */
+  signal?: AbortSignal
 }
 
 export type AgentTool = {
@@ -43,6 +45,8 @@ export type AgentTool = {
   schema: z.ZodType
   /** Whether it changes nothing, so an agent never has to ask to use it. */
   isReadOnly: boolean
+  /** Whether agents that look tools up have it from the start. */
+  isAlwaysLoaded?: boolean
   run: (input: unknown, caller: Caller) => Promise<unknown>
 }
 

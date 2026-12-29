@@ -17,14 +17,14 @@ import {
   signOutAccount,
   switchAccount,
 } from "@/lib/accounts/connection"
-import { codeHosts } from "@/lib/accounts/hosts"
-import type { HostId, HostStatus } from "@/models/accounts/connection"
+import { accountHosts } from "@/lib/accounts/hosts"
+import type { AccountId, HostStatus } from "@/models/accounts/connection"
 
 const STATUS_KEY = "host-status"
 const FRESH_FOR_MS = 15_000
 
 /** How to read a host's status, for hooks that share its cache. */
-export function hostStatusOptions(id: HostId) {
+export function hostStatusOptions(id: AccountId) {
   return queryOptions<HostStatus>({
     queryKey: [STATUS_KEY, id],
     queryFn: () => fetchHostStatus(id),
@@ -34,14 +34,14 @@ export function hostStatusOptions(id: HostId) {
 }
 
 /** Reads one host. It reloads when the window regains focus. */
-export function useHostStatus(id: HostId): UseQueryResult<HostStatus> {
+export function useHostStatus(id: AccountId): UseQueryResult<HostStatus> {
   return useQuery({ ...hostStatusOptions(id), enabled: isTauri() })
 }
 
 /** Reads every host, each on its own so a slow CLI doesn't hold back others. */
 export function useHostStatuses(): UseQueryResult<HostStatus>[] {
   return useQueries({
-    queries: codeHosts.map(({ id }) => ({
+    queries: accountHosts.map(({ id }) => ({
       ...hostStatusOptions(id),
       enabled: isTauri(),
     })),
@@ -58,7 +58,7 @@ export function useRefreshHosts(): {
   const refresh = useCallback(async () => {
     await client.cancelQueries({ queryKey: [STATUS_KEY] })
     await Promise.all(
-      codeHosts.map(({ id }) =>
+      accountHosts.map(({ id }) =>
         client.prefetchQuery({
           ...hostStatusOptions(id),
           queryFn: () => fetchHostStatus(id, true),
@@ -73,30 +73,30 @@ export function useRefreshHosts(): {
 
 /** Switches the account a host's CLI uses, by its key. */
 export function useSwitchAccount(
-  id: HostId
+  id: AccountId
 ): UseMutationResult<HostStatus, Error, string> {
   return useAccountChange(id, switchAccount)
 }
 
 /** Signs a host's CLI out of an account, by its key. */
 export function useSignOutAccount(
-  id: HostId
+  id: AccountId
 ): UseMutationResult<HostStatus, Error, string> {
   return useAccountChange(id, signOutAccount)
 }
 
-export function accountChangeKey(id: HostId): readonly string[] {
+export function accountChangeKey(id: AccountId): readonly string[] {
   return ["account-change", id]
 }
 
 /** Whether an account of this host is being switched or signed out. */
-export function useIsChangingAccount(id: HostId): boolean {
+export function useIsChangingAccount(id: AccountId): boolean {
   return useIsMutating({ mutationKey: accountChangeKey(id) }) > 0
 }
 
 function useAccountChange(
-  id: HostId,
-  change: (id: HostId, key: string) => Promise<HostStatus>
+  id: AccountId,
+  change: (id: AccountId, key: string) => Promise<HostStatus>
 ): UseMutationResult<HostStatus, Error, string> {
   const client = useQueryClient()
   const { queryKey } = hostStatusOptions(id)

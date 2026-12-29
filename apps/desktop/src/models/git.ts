@@ -56,9 +56,37 @@ export const createdPullRequestSchema = z.object({
   existed: z.boolean(),
 })
 
+/** What a commit would have, for the model that writes its message. */
+export const commitContextSchema = z.object({
+  summary: z.string(),
+  patch: z.string(),
+})
+
+/** What a pull request would have, for the model that writes it. */
+export const pullRequestContextSchema = commitContextSchema.extend({
+  base: z.string(),
+  commits: z.string(),
+})
+
+export const visibilitySchema = z.enum(["private", "public"])
+
+export const publishedSchema = z.object({
+  /** `owner/name`, as the host spells it. */
+  repository: z.string(),
+  url: z.string(),
+  /** The branch that was pushed, or `null` before the first commit. */
+  branch: z.string().nullable(),
+  /** The repository was made and is the remote, but the push failed. */
+  pushError: z.string().nullable(),
+})
+
 export type FileStatus = z.infer<typeof fileStatusSchema>
 export type ChangedFile = z.infer<typeof changedFileSchema>
 export type GitHost = z.infer<typeof gitHostSchema>
 export type GitStatus = z.infer<typeof gitStatusSchema>
 export type BranchCommit = z.infer<typeof branchCommitSchema>
+export type CommitContext = z.infer<typeof commitContextSchema>
+export type PullRequestContext = z.infer<typeof pullRequestContextSchema>
+export type Visibility = z.infer<typeof visibilitySchema>
+export type Published = z.infer<typeof publishedSchema>
 export type CreatedPullRequest = z.infer<typeof createdPullRequestSchema>

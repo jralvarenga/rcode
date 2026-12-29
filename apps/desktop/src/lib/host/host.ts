@@ -68,6 +68,7 @@ const OWN_COMMANDS = new Set([
   "server_status",
   "set_server",
   "open_computer",
+  "set_menu_keys",
 ])
 /** Commands that open something of the chats' computer on this screen. */
 const SCREEN_COMMANDS = new Set([

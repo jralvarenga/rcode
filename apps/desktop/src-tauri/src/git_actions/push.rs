@@ -34,9 +34,34 @@ pub fn push(folder: &str, expected_branch: &str) -> Result<(String, String), Str
     );
     let is_followed =
         follows.is_none_or(|follows| [remote.as_str(), "."].contains(&follows.trim()));
-    let args = arguments(&remote, &branch, is_followed);
+    send(root, &remote, &branch, is_followed).map_err(|refused| refused.reason)?;
+    Ok((remote, branch))
+}
+
+/// Why a push didn't go through.
+#[derive(Debug)]
+pub struct Refused {
+    pub reason: String,
+    /// SSH never got to the repository: no key, an unknown host or no route.
+    pub is_ssh: bool,
+}
+
+impl From<String> for Refused {
+    fn from(reason: String) -> Self {
+        Self {
+            reason,
+            is_ssh: false,
+        }
+    }
+}
+
+/// Pushes one branch, checked out or not.
+pub fn send(root: &str, remote: &str, branch: &str, sets_upstream: bool) -> Result<(), Refused> {
+    let args = arguments(remote, branch, sets_upstream);
     let env = environment::get(false);
-    let git = env.resolve("git").ok_or("Git isn't installed.")?;
+    let git = env
+        .resolve("git")
+        .ok_or_else(|| "Git isn't installed.".to_owned())?;
     let mut command = env.command(&git);
     quiet(&mut command);
     let has_ssh = command
@@ -48,21 +73,41 @@ pub fn push(folder: &str, expected_branch: &str) -> Result<(String, String), Str
         command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
     command.args(&args).current_dir(root);
-    let result = run_command(command, None, WRITE_TIMEOUT).ok_or("Git couldn't start the push.")?;
+    let result = run_command(command, None, WRITE_TIMEOUT)
+        .ok_or_else(|| "Git couldn't start the push.".to_owned())?;
     if result.success() {
-        return Ok((remote, branch));
+        return Ok(());
     }
     if result.status.is_none() {
-        return Err("The push took longer than ten minutes, so rcode stopped it.".into());
+        return Err(
+            "The push took longer than ten minutes, so rcode stopped it."
+                .to_owned()
+                .into(),
+        );
     }
-    Err(explain(&result.text()).unwrap_or_else(|| {
+    let reason = explain(&result.text()).unwrap_or_else(|| {
         let reason = git_error(&result);
         if reason.is_empty() {
             format!("Git didn't push:\n{}", output_of(&result))
         } else {
             format!("Git didn't push: {reason}")
         }
-    }))
+    });
+    Err(Refused {
+        reason,
+        is_ssh: is_ssh_refusal(&String::from_utf8_lossy(&result.stderr)),
+    })
+}
+
+/// Whether ssh itself gave up, by what it writes.
+pub fn is_ssh_refusal(stderr: &str) -> bool {
+    [
+        "Permission denied (",
+        "Host key verification failed",
+        "ssh: connect to host",
+    ]
+    .iter()
+    .any(|words| stderr.contains(words))
 }
 
 /// Never forced, and always to the branch's own name, even when it tracks

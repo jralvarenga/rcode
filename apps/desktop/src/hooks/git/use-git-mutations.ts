@@ -1,9 +1,9 @@
 import { toast } from "@repo/ui/components/toast"
 import { useIsMutating, useMutation } from "@tanstack/react-query"
 
-import { linkPullRequest } from "@/lib/chat/organize"
-import { showNewBranch, useChatStore } from "@/lib/chat/store"
+import { showNewBranch } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
+import { isAgentWorking } from "@/lib/git/agent-working"
 import {
   commitFiles,
   createBranchHere,
@@ -11,9 +11,13 @@ import {
   pushBranch,
 } from "@/lib/git/commands"
 import type { GitTarget } from "@/lib/git/dialogs"
+import { linkToChat } from "@/lib/git/link"
+import { showGitProgress } from "@/lib/git/progress"
 import { refreshGit } from "@/lib/git/refresh"
+import { suggestCommitMessage, suggestPullRequest } from "@/lib/git/suggest"
 
 export type CommitVariables = {
+  /** Empty has the chat's model write it. */
   message: string
   paths: string[]
   /** The branch the checkout was on when the person chose. */
@@ -38,7 +42,7 @@ export type PullRequestVariables = {
 }
 
 /** What every git action of one checkout shares, so only one runs at a time. */
-function gitKey(checkout: string | undefined) {
+export function gitKey(checkout: string | undefined) {
   return ["git", checkout ?? ""] as const
 }
 
@@ -59,13 +63,25 @@ export function useCommit(target: GitTarget) {
     scope: { id: `git:${checkout}` },
     mutationFn: async (variables: CommitVariables) => {
       const branch = variables.newBranch ?? variables.branch
+      let message = variables.message.trim()
+      if (!message) {
+        showGitProgress(checkout, "Writing the message…")
+        message = await suggestCommitMessage(target, branch, variables.paths)
+        // Writing takes a moment, and an agent may have started since.
+        if (isAgentWorking(checkout)) {
+          throw new Error(
+            "An agent started working in this checkout. Commit when it’s done."
+          )
+        }
+        showGitProgress(checkout, undefined)
+      }
       if (variables.newBranch) {
         await createBranchHere(checkout, branch)
         showNewBranch(chatId, branch)
       }
       await commitFiles({
         folder: checkout,
-        message: variables.message,
+        message,
         paths: variables.paths,
         expectedBranch: branch,
       })
@@ -80,7 +96,10 @@ export function useCommit(target: GitTarget) {
         showError(error, "Committed, but couldn’t push")
       }
     },
-    onSettled: () => refreshGit(checkout, folder),
+    onSettled: () => {
+      showGitProgress(checkout, undefined)
+      refreshGit(checkout, folder)
+    },
     meta: { errorTitle: "Couldn’t commit" },
   })
 }
@@ -129,8 +148,7 @@ export function useCreatePullRequest(target: GitTarget, noun: string) {
         draft: request.draft,
         upstream: request.upstream,
       })
-      const { chats, saved } = useChatStore.getState()
-      if (chats[chatId] ?? saved[chatId]) linkPullRequest(chatId, created.url)
+      linkToChat(chatId, created.url)
       toast.success(
         created.existed
           ? `${branch} has an open ${noun} already, now linked to this chat`
@@ -140,5 +158,23 @@ export function useCreatePullRequest(target: GitTarget, noun: string) {
     },
     onSettled: () => refreshGit(checkout, folder),
     meta: { errorTitle: `Couldn’t open the ${noun}` },
+  })
+}
+
+/** Writes a commit message for the person to look at before committing. */
+export function useSuggestMessage(target: GitTarget) {
+  return useMutation({
+    mutationFn: ({ branch, paths }: { branch: string; paths: string[] }) =>
+      suggestCommitMessage(target, branch, paths),
+    meta: { errorTitle: "Couldn’t write the message" },
+  })
+}
+
+/** Writes a pull request's text for the person to look at before opening it. */
+export function useSuggestPullRequest(target: GitTarget, noun: string) {
+  return useMutation({
+    mutationFn: ({ head, base }: { head: string; base: string }) =>
+      suggestPullRequest(target, head, base),
+    meta: { errorTitle: `Couldn’t write the ${noun}` },
   })
 }

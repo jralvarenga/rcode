@@ -20,6 +20,7 @@ import {
   useState,
 } from "react"
 
+import { AddSecretDialog } from "@/components/chat/add-secret-dialog"
 import { AttachmentTile } from "@/components/chat/attachment-tile"
 import {
   ComposerPicker,
@@ -29,10 +30,24 @@ import {
 import { ReferenceIcon } from "@/components/chat/composer-reference"
 import { DictationControl } from "@/components/chat/dictation-control"
 import { ModelPicker } from "@/components/chat/model-picker"
+import { SecretChip } from "@/components/chat/secret-chip"
 import { SendControl } from "@/components/chat/send-control"
+import { LineCommentTile } from "@/components/line-comments/line-comment-tile"
 import type { AgentModels } from "@/hooks/agents/use-agent-models"
 import { useComposerPicker } from "@/hooks/chat/use-composer-picker"
+import type { SeveralModels } from "@/lib/chat/comparison"
 import type { ComposerMetrics } from "@/lib/chat/composer-entry"
+import {
+  COMPACT_END_GAP,
+  composerButtonRow,
+  composerField,
+  composerSurface,
+  morph,
+  readFont,
+  readMetrics,
+  STACKED_PADDING_X,
+  staysCompact,
+} from "@/lib/chat/composer-shape"
 import {
   ICON_SPACE,
   normalizeIconSpace,
@@ -47,8 +62,12 @@ import {
   sendTiming,
 } from "@/lib/chat/motion"
 import { hasModifier } from "@/lib/platform"
+import { detectSecrets } from "@/lib/secrets/detect"
+import { addPastedSecrets, useDraftSecrets } from "@/lib/secrets/pasted"
+import { matchesShortcut } from "@/lib/shortcuts/store"
 import type { AgentCommand } from "@/models/agents/extras"
 import type { ChatAttachment, ChatModel, Mention } from "@/models/chat"
+import type { LineComment } from "@/models/line-comment"
 
 interface Props {
   docked: boolean
@@ -58,19 +77,33 @@ interface Props {
   effort: string | undefined
   text: string
   attachments: ChatAttachment[]
+  /** Lines commented on, which go with the message. */
+  lineComments?: LineComment[]
   isDragging: boolean
   inputRef: Ref<HTMLTextAreaElement>
   mentions?: Mention[]
   folder?: string
   commands?: AgentCommand[]
   chats?: { id: string; title: string }[]
+  /**
+   * The draft whose pasted keys this composer holds out of the text. Without
+   * it, keys are pasted as they are.
+   */
+  secretsDraft?: string
+  /** Whether nothing can be typed, while its keys are being kept. */
+  isLocked?: boolean
   onTextChange: (text: string, mentions?: Mention[]) => void
   onArchive?: () => void
   onNewChat?: () => void
+  /** Opens an empty side chat, from `/btw` in the picker. */
+  onSideChat?: () => void
   onModelChange: (model: ChatModel) => void
   onEffortChange: (effort: string) => void
+  /** Lets several models be chosen at once, in New chat only. */
+  several?: SeveralModels
   onAdd: (files: File[]) => void
   onRemove: (id: string) => void
+  onRemoveLineComment: (id: string) => void
   /**
    * Sends the message. `isAlternate` (⌘↵, or Ctrl+Enter) asks for the other
    * follow-up behavior than the one in Settings: queue instead of steer, or
@@ -94,100 +127,6 @@ interface Props {
 }
 
 const compactStartInset = 44
-const compactEndGap = 16
-const expandedPaddingX = 12
-
-let measureContext: CanvasRenderingContext2D | null | undefined
-
-/** Returns a shared 2D canvas context for single-line width measurement. */
-function getMeasureContext(): CanvasRenderingContext2D | null {
-  if (measureContext !== undefined) return measureContext
-  measureContext =
-    typeof document === "undefined"
-      ? null
-      : document.createElement("canvas").getContext("2d")
-  return measureContext
-}
-
-/** Returns whether a follow-up draft still fits on one compact composer line. */
-function fitsCompactLine(text: string, width: number, font: string): boolean {
-  if (!text) return true
-  if (text.includes("\n") || width <= 0) return false
-  const context = getMeasureContext()
-  if (!context || !font) return text.length < 48
-  context.font = font
-  return context.measureText(text).width <= width
-}
-
-/** Reads the live geometry and animated box styles of the composer slots. */
-function readMetrics(
-  group: HTMLElement,
-  attach: HTMLElement,
-  textarea: HTMLTextAreaElement
-): ComposerMetrics {
-  const groupStyle = getComputedStyle(group)
-  const textareaStyle = getComputedStyle(textarea)
-  return {
-    groupHeight: group.getBoundingClientRect().height,
-    radius: groupStyle.borderTopLeftRadius,
-    attachHeight: attach.getBoundingClientRect().height,
-    textareaHeight: textarea.getBoundingClientRect().height,
-    marginBottom: textareaStyle.marginBottom,
-    paddingLeft: textareaStyle.paddingLeft,
-    paddingRight: textareaStyle.paddingRight,
-    paddingBottom: textareaStyle.paddingBottom,
-  }
-}
-
-/** Animates the composer's box and its textarea from one shape to another. */
-function morph(
-  group: HTMLElement,
-  textarea: HTMLTextAreaElement,
-  from: ComposerMetrics,
-  to: ComposerMetrics,
-  timing: KeyframeAnimationOptions
-): Animation[] {
-  return [
-    group.animate(
-      [
-        {
-          height: `${from.groupHeight}px`,
-          borderRadius: from.radius,
-          overflow: "hidden",
-        },
-        {
-          height: `${to.groupHeight}px`,
-          borderRadius: to.radius,
-          overflow: "hidden",
-        },
-      ],
-      timing
-    ),
-    textarea.animate(
-      [
-        {
-          height: `${from.textareaHeight}px`,
-          minHeight: "0px",
-          marginBottom: from.marginBottom,
-          paddingLeft: from.paddingLeft,
-          paddingRight: from.paddingRight,
-          paddingBottom: from.paddingBottom,
-          overflowY: "hidden",
-        },
-        {
-          height: `${to.textareaHeight}px`,
-          minHeight: "0px",
-          marginBottom: to.marginBottom,
-          paddingLeft: to.paddingLeft,
-          paddingRight: to.paddingRight,
-          paddingBottom: to.paddingBottom,
-          overflowY: "hidden",
-        },
-      ],
-      timing
-    ),
-  ]
-}
 
 /** Reads a composer's shape, for another one to take over from. */
 export function captureComposer(
@@ -220,19 +159,25 @@ export function PromptComposer({
   effort,
   text: draftText,
   attachments,
+  lineComments = [],
   isDragging,
   inputRef,
   mentions = [],
   folder,
   commands,
   chats = [],
+  secretsDraft,
+  isLocked = false,
   onTextChange,
   onArchive,
   onNewChat,
+  onSideChat,
   onModelChange,
   onEffortChange,
+  several,
   onAdd,
   onRemove,
+  onRemoveLineComment,
   onSend,
   onStop,
   placeholder,
@@ -255,6 +200,8 @@ export function PromptComposer({
   const [font, setFont] = useState("")
   const [modelRequest, setModelRequest] = useState(0)
   const [scrollTop, setScrollTop] = useState(0)
+  const [isAddingSecret, setAddingSecret] = useState(false)
+  const secrets = useDraftSecrets(secretsDraft)
   const picker = useComposerPicker({
     input: textareaRef,
     text,
@@ -270,29 +217,31 @@ export function PromptComposer({
     view: picker.view,
     query: picker.query,
     canArchive: Boolean(onArchive),
+    canAddSecret: Boolean(secretsDraft),
+    canSideChat: Boolean(onSideChat),
   })
   const active = picker.activeIndex(rows)
   const pieces = splitTokens(text, mentions)
   const hasReferences = pieces.some((piece) => piece.mention)
   const written = readTokens(text, mentions)
+  const hasTiles = attachments.length > 0 || lineComments.length > 0
+  const hasExtras = hasTiles || secrets.length > 0
   const canSend = Boolean(
-    written.text || (attachments.length && written.mode !== "goal")
+    written.text || (hasExtras && written.mode !== "goal")
   )
 
   function runAction(action: PickerAction): void {
     if (action === "attach") pickerRef.current?.click()
+    if (action === "secret") setAddingSecret(true)
     if (action === "model") setModelRequest((request) => request + 1)
     if (action === "archive") onArchive?.()
     if (action === "newChat") onNewChat?.()
+    if (action === "sideChat") onSideChat?.()
   }
-  const endInset = endWidth + compactEndGap
+  const endInset = endWidth + COMPACT_END_GAP
   const availableCompactWidth = groupWidth - compactStartInset - endInset
-  const fitsSingleLine =
-    !text ||
-    (!text.includes("\n") &&
-      (availableCompactWidth <= 0 ||
-        fitsCompactLine(text, availableCompactWidth, font)))
-  const compact = docked && attachments.length === 0 && fitsSingleLine
+  const compact =
+    docked && !hasExtras && staysCompact(text, availableCompactWidth, font)
   const prevCompactRef = useRef(compact)
   const offered = text ? undefined : suggestion
   const suggestionId = useId()
@@ -304,8 +253,7 @@ export function PromptComposer({
     const textarea = textareaRef.current
     if (!group || !end || !textarea) return
 
-    const style = getComputedStyle(textarea)
-    setFont(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`)
+    setFont(readFont(textarea))
 
     /** Tracks container and toolbar widths without reading mid-transition padding. */
     function measure(): void {
@@ -470,8 +418,8 @@ export function PromptComposer({
   }
 
   /**
-   * Sends with Enter, or with ⌘↵ (Ctrl+Enter) for the other follow-up
-   * behavior, and stops the agent with Escape. Preserves Shift+Enter line
+   * Sends with Enter, or with its shortcut (⌘↵, Ctrl+Enter by default) for
+   * the other follow-up behavior, and stops the agent with Escape. Preserves Shift+Enter line
    * breaks and IME candidate confirmation.
    */
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -494,18 +442,14 @@ export function PromptComposer({
         return
       }
     }
-    if (
-      event.key !== "Enter" ||
-      event.shiftKey ||
-      event.nativeEvent.isComposing ||
-      event.keyCode === 229
-    )
-      return
-    event.preventDefault()
-    if (hasModifier(event)) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (matchesShortcut(event, "chat.sendOtherWay")) {
+      event.preventDefault()
       if (canSend) onSend(true)
       return
     }
+    if (event.key !== "Enter" || event.shiftKey || hasModifier(event)) return
+    event.preventDefault()
     formRef.current?.requestSubmit()
   }
 
@@ -539,11 +483,49 @@ export function PromptComposer({
     )
   }
 
+  /**
+   * Attaches pasted files, and holds known keys out of the text as chips,
+   * so their values never reach the draft.
+   */
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    if (isLocked) {
+      event.preventDefault()
+      return
+    }
     const files = Array.from(event.clipboardData.files)
-    if (!files.length) return
+    if (files.length) {
+      event.preventDefault()
+      onAdd(files)
+      return
+    }
+    if (!secretsDraft) return
+    const found = detectSecrets(event.clipboardData.getData("text/plain"))
+    if (!found) return
     event.preventDefault()
-    onAdd(files)
+    addPastedSecrets(
+      secretsDraft,
+      found.secrets.map(({ name, value, line }) => ({ name, value, line }))
+    )
+    if (found.text) insertText(found.text)
+  }
+
+  /**
+   * Types text where the cursor is, as typing would, so the field's own undo
+   * and the picker follow it.
+   */
+  function insertText(inserted: string): void {
+    const input = textareaRef.current
+    if (!input) return
+    input.focus({ preventScroll: true })
+    // WebKit still supports it, and it's the only way to keep undo.
+    if (document.execCommand("insertText", false, inserted)) return
+    const { selectionStart, selectionEnd, value } = input
+    onTextChange(
+      storeIconSpace(
+        value.slice(0, selectionStart) + inserted + value.slice(selectionEnd)
+      ),
+      mentions
+    )
   }
 
   /** Allows a removed file to be picked again from the system chooser. */
@@ -574,14 +556,31 @@ export function PromptComposer({
       />
       <InputGroup
         className={cn(
-          "h-auto flex-col items-stretch border-0 bg-card shadow-sm ring-1 ring-input dark:bg-card",
-          compact ? "rounded-[22px]" : "rounded-2xl",
+          composerSurface(compact),
           isDragging && "ring-2 ring-ring"
         )}
         ref={groupRef}
       >
         <div className="w-full" data-composer-attach ref={attachRef}>
-          {attachments.length > 0 && (
+          {secretsDraft && secrets.length > 0 && (
+            <InputGroupAddon
+              align="block-start"
+              className="cursor-default flex-wrap gap-1.5 px-3 pt-2 pb-0"
+            >
+              {secrets.map((secret) => (
+                <SecretChip
+                  draftId={secretsDraft}
+                  key={secret.id}
+                  onPasteAsIs={insertText}
+                  secret={secret}
+                  taken={secrets
+                    .filter(({ id }) => id !== secret.id)
+                    .map(({ name }) => name)}
+                />
+              ))}
+            </InputGroupAddon>
+          )}
+          {hasTiles && (
             <InputGroupAddon
               align="block-start"
               className="cursor-default px-2.5 pt-2 pb-0"
@@ -592,6 +591,13 @@ export function PromptComposer({
                     attachment={attachment}
                     key={attachment.id}
                     onRemove={onRemove}
+                  />
+                ))}
+                {lineComments.map((comment) => (
+                  <LineCommentTile
+                    comment={comment}
+                    key={comment.id}
+                    onRemove={onRemoveLineComment}
                   />
                 ))}
               </AttachmentGroup>
@@ -607,8 +613,8 @@ export function PromptComposer({
                 compact ? "pt-2.5 pb-2.5" : "pt-2.5 pb-1"
               )}
               style={{
-                paddingLeft: compact ? compactStartInset : expandedPaddingX,
-                paddingRight: compact ? endInset : expandedPaddingX,
+                paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+                paddingRight: compact ? endInset : STACKED_PADDING_X,
               }}
             >
               <div
@@ -649,10 +655,7 @@ export function PromptComposer({
             aria-expanded={Boolean(!picker.menu && picker.view)}
             role="combobox"
             className={cn(
-              "relative z-0 max-h-[28svh] w-full overflow-y-auto text-sm leading-6 scroll-fade-4",
-              compact
-                ? "-mb-11 min-h-11 overflow-y-hidden pt-2.5 pb-2.5 scroll-fade-none"
-                : "mb-0 min-h-16 pt-2.5 pb-1",
+              composerField(compact),
               offered && "placeholder:text-transparent",
               hasReferences &&
                 "text-transparent caret-foreground selection:bg-link/25"
@@ -667,6 +670,7 @@ export function PromptComposer({
             onKeyDown={handleKeyDown}
             onCopy={copyReferences}
             onPaste={handlePaste}
+            readOnly={isLocked}
             placeholder={
               placeholder ??
               (compact
@@ -676,8 +680,8 @@ export function PromptComposer({
             ref={setTextarea}
             rows={1}
             style={{
-              paddingLeft: compact ? compactStartInset : expandedPaddingX,
-              paddingRight: compact ? endInset : expandedPaddingX,
+              paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+              paddingRight: compact ? endInset : STACKED_PADDING_X,
             }}
             value={text}
           />
@@ -686,8 +690,8 @@ export function PromptComposer({
               className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 pt-2.5 text-sm leading-6 text-muted-foreground"
               data-composer-suggestion
               style={{
-                paddingLeft: compact ? compactStartInset : expandedPaddingX,
-                paddingRight: compact ? endInset : expandedPaddingX,
+                paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+                paddingRight: compact ? endInset : STACKED_PADDING_X,
               }}
             >
               <span
@@ -709,10 +713,7 @@ export function PromptComposer({
             </div>
           )}
         </div>
-        <InputGroupAddon
-          align="block-end"
-          className="pointer-events-none relative z-10 h-11 w-full cursor-default items-center justify-between px-2 py-0"
-        >
+        <InputGroupAddon align="block-end" className={composerButtonRow}>
           <div className="pointer-events-auto flex items-center">
             <InputGroupButton
               aria-label="Add to message"
@@ -736,6 +737,7 @@ export function PromptComposer({
               openRequest={modelRequest}
               onEffortChange={onEffortChange}
               onModelChange={onModelChange}
+              several={several}
             />
             <DictationControl />
             <SendControl canSend={canSend} isBusy={isBusy} onStop={onStop} />
@@ -770,6 +772,13 @@ export function PromptComposer({
         search={Boolean(picker.menu)}
         view={picker.view}
       />
+      {secretsDraft && (
+        <AddSecretDialog
+          draftId={secretsDraft}
+          isOpen={isAddingSecret}
+          onOpenChange={setAddingSecret}
+        />
+      )}
     </form>
   )
 }

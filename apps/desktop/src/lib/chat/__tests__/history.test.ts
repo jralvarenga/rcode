@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
 
 import type { SessionEvent } from "@/models/agents/session"
-import type { ChatModel, Prompt } from "@/models/chat"
+import type { ChatModel, Conversation, Prompt } from "@/models/chat"
 
 type SavedChat = {
   id: string
@@ -305,6 +305,30 @@ test("a chat comes back whole and its agent goes on with it", async () => {
   expect(sent.at(-1)).toBe("More")
 })
 
+test("a card for a secret still waits after a restart", async () => {
+  let app = await launch()
+  app.sendPrompt("a", "/work/app", prompt("Push it"))
+  await wait()
+  const card = {
+    type: "secret" as const,
+    id: "s",
+    turnId: getChat(app)?.turns[0]?.id ?? "",
+    label: "GitHub token",
+    reason: "To push",
+    fields: [{ name: "value", label: "GitHub token" }],
+    isSingle: true,
+  }
+  app.useChatStore.setState(({ chats }) => ({
+    chats: { a: { ...(chats.a as Conversation), requests: [card] } },
+  }))
+  await report(end)
+
+  // Nobody opens the chat, so the launch has to.
+  app = await launch()
+  await wait()
+  expect(getChat(app)?.requests).toEqual([card])
+})
+
 test("a chat remembers which one it was branched off from", async () => {
   let app = await launch()
   app.sendPrompt("a", "/work/app", prompt("Fix it"))
@@ -319,6 +343,28 @@ test("a chat remembers which one it was branched off from", async () => {
   app = await launch()
   await app.openChat("a")
   expect(getChat(app)?.branchedFrom).toEqual(branchedFrom)
+})
+
+test("a side chat comes back with the chat it's about after a restart", async () => {
+  let app = await launch()
+  app.sendPrompt("a", "/work/app", prompt("Fix it"))
+  await wait()
+  await report(end)
+  const chat = getChat(app)
+  if (!chat) throw new Error("The chat isn't open")
+  const sideOf = { chatId: "a", turnId: "Fix it" }
+  const side = { ...chat, id: "side", title: "Why?", sideOf }
+  app.useChatStore.setState({ chats: { a: chat, side } })
+  await wait()
+
+  app = await launch()
+  // Known from the list, so it's never listed as a chat of its own.
+  expect(app.useChatStore.getState().saved.side?.sideOf).toEqual(sideOf)
+  await app.openChat("side")
+  const { chats } = app.useChatStore.getState()
+  expect(chats.side).toMatchObject({ title: "Why?", sideOf })
+  // Its agent is told that chat, so it's read along.
+  expect(chats.a?.turns).toHaveLength(1)
 })
 
 test("summarizes a finished turn in a separate session and saves its record", async () => {

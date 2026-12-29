@@ -20,7 +20,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react"
-
+import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { isSettled } from "@/lib/chat/list"
 import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
@@ -30,7 +30,7 @@ import type { ListedChat } from "@/models/chat"
 
 interface Props {
   chat: ListedChat
-  /** The chats under it in its list. */
+  /** The chats shown under it in its list. */
   below: readonly ListedChat[]
   onRename: () => void
   /** Opens it in a new tab, without leaving the current one. */
@@ -121,6 +121,7 @@ export function ChatMenu({
       )}
       {!isUnsent && !archivedAt && (
         <>
+          <SnoozeMenu chat={chat} />
           {isDone ? (
             <ContextMenuItem onSelect={() => unsettleChat(id)}>
               <Undo2 />

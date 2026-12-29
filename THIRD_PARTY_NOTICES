@@ -25,16 +25,28 @@ Live devices in apps/desktop/src-tauri/src/devices and
 apps/desktop/src/lib/devices, and the device tools in
 apps/desktop/src/lib/orchestration/device-tools.ts, follow the T3 Code device
 stream client and device tools.
+Comments on lines in apps/desktop/src/lib/line-comments,
+apps/desktop/src/hooks/line-comments and
+apps/desktop/src/components/line-comments adapt the T3 Code review comments.
 Remote access in apps/desktop/src-tauri/src/remote and
 apps/desktop/src/lib/remote implements the T3 Code server protocol, following
 its contracts, so that the T3 Code apps can connect. T3 Connect in
 apps/desktop/src-tauri/src/remote/connect adapts the T3 Code link with
-its relay, its tunnel supervision and its cloudflared installer.
+its relay, its tunnel supervision and its cloudflared installer, and
+activity.rs there adapts its agent activity publisher.
 Running the chats in a server that outlives the window, and handing work between
 computers, follow how T3 Code does it. Starting that server on its own, in
 apps/desktop/src-tauri/src/server/service.rs, adapts its boot service, and
 signing in from a browser, in apps/desktop/src-tauri/src/server/web.rs, follows
 its web access.
+Private secret prompts in apps/desktop/src/lib/orchestration/secrets.ts,
+secret-tools.ts and mcp-tools.ts, and apps/desktop/src-tauri/src/secrets, follow
+the T3 Code secret requests, its secret references, its 1Password reader and
+its MCP server update tool. apps/desktop/src/lib/secrets/detect.ts adapts its
+pasted-key detection and patterns. The source picker in
+apps/desktop/src/components/secrets and the 1Password mark in
+apps/desktop/src/assets/hosts/1password.svg come from its secret providers. The
+mark is a trademark of 1Password.
 
 MIT License
 

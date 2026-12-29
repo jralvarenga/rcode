@@ -22,6 +22,8 @@ pub enum HostId {
     Origin,
     Gitlab,
     Bitbucket,
+    /// Not a code host: where keys can be read from.
+    Onepassword,
 }
 
 struct Host {
@@ -31,7 +33,7 @@ struct Host {
     login: &'static [&'static str],
 }
 
-static HOSTS: [Host; 4] = [
+static HOSTS: [Host; 5] = [
     Host {
         id: HostId::Github,
         binary: "gh",
@@ -64,6 +66,14 @@ static HOSTS: [Host; 4] = [
             "cloud",
             "--web",
         ],
+    },
+    // Its accounts come from the 1Password app, which has no command to
+    // connect it.
+    Host {
+        id: HostId::Onepassword,
+        binary: "op",
+        install: "brew install 1password-cli",
+        login: &[],
     },
 ];
 
@@ -185,7 +195,8 @@ fn change_args(id: HostId, key: &str, change: Change) -> Option<Vec<&str>> {
         (HostId::Origin, Change::SignOut) => vec!["auth", "logout"],
         (HostId::Gitlab, Change::SignOut) => vec!["auth", "logout", "--hostname", key],
         (HostId::Bitbucket, Change::SignOut) => vec!["auth", "logout", "--host", key],
-        (_, Change::Switch) => return None,
+        // `op` would forget the account in the person's terminal too.
+        (HostId::Onepassword, _) | (_, Change::Switch) => return None,
     })
 }
 

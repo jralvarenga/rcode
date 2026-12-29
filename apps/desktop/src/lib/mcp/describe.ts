@@ -65,6 +65,8 @@ export function describeCheck(status: McpStatus): StatusText {
           : "Couldn’t be reached",
         tone: "warning",
       }
+    case "unreadableKey":
+      return { text: "1Password didn’t give its key", tone: "warning" }
     case "missingVariables":
       return {
         text: `${status.names.join(", ")} ${status.names.length === 1 ? "isn’t" : "aren’t"} set`,
