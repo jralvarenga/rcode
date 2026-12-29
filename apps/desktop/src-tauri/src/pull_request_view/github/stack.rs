@@ -654,7 +654,12 @@ pub(super) fn merge_native(
         attempt += 1;
         answer = gh
             .run(&strings(&["api", &format!("{path}/{uuid}")]))
-            .map_err(|(timed_out, output)| super::failure(timed_out, &output))?;
+            .map_err(|(timed_out, output)| {
+                format!(
+                    "GitHub took the stack merge, but rcode couldn't read how it went. Check it there before trying again. {}",
+                    super::failure(timed_out, &output)
+                )
+            })?;
     }
 }
 

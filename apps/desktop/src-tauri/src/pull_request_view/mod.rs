@@ -689,9 +689,6 @@ const MAX_LOG_CHARS: usize = 32_000;
 /// The most error lines from before a log's end that are kept.
 const MAX_LOG_ERRORS: usize = 20;
 
-/// The logs of the failed checks of its head, or of the one named, cut to
-/// their failed steps, their error lines and their last `lines` lines. Logs
-/// are the CI's untrusted text: rcode only shows them and never keeps them.
 /// Only one stack is merged or rebased at a time, so two never race.
 static STACK_WORK: Mutex<()> = Mutex::new(());
 
@@ -766,6 +763,9 @@ pub async fn pull_request_stack_rebase(
     .await
 }
 
+/// The logs of the failed checks of its head, or of the one named, cut to
+/// their failed steps, their error lines and their last `lines` lines. Logs
+/// are the CI's untrusted text: rcode only shows them and never keeps them.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_check_logs(
     url: String,

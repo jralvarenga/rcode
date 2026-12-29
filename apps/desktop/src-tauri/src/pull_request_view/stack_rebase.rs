@@ -339,6 +339,23 @@ pub(super) fn rebase_stack(
                 (onto, upstream)
             }
         };
+        // A rebase leaves merge commits out, so what someone changed inside one,
+        // like a conflict they resolved, would go without a word.
+        let by_hand = git
+            .output(&[
+                "log",
+                "--merges",
+                "--remerge-diff",
+                "--format=",
+                "--name-only",
+                &format!("{upstream}..{}", layer.seen),
+            ])
+            .map_err(failed("reading the merges of", number))?;
+        if !by_hand.is_empty() {
+            return Err(failed("rebasing", number)(
+                "It has a merge with changes made by hand, which a rebase would lose. Rebase it by hand.".into(),
+            ));
+        }
         let before = count(git, &upstream, &layer.seen).map_err(failed("rebasing", number))?;
         git.output(&["checkout", "--quiet", "--force", "--detach", &layer.seen])
             .map_err(failed("checking out", number))?;
@@ -588,6 +605,40 @@ mod tests {
                 merged_head: None,
             }
         }
+    }
+
+    #[test]
+    fn refuses_to_lose_what_was_changed_inside_a_merge() {
+        let world = World::new();
+        world.branch("one", "main", &[("one.txt", "1\n")]);
+        world.branch("main", "main", &[("trunk.txt", "t\n")]);
+        world.sh(&["checkout", "--quiet", "-B", "one", "one"], "work");
+        world.sh(&["merge", "--quiet", "--no-ff", "--no-commit", "main"], "work");
+        world.commit("work", "by-hand.txt", "h\n", "Merge main");
+        world.sh(&["push", "--quiet", "origin", "HEAD:one"], "work");
+        let before = world.head("origin", "one");
+        let (_folder, git) = world.git();
+        let layers = [world.layer(1, "one", world.trunk())];
+        let result = rebase_stack(&git, &layers, |_| {});
+        assert!(
+            matches!(&result, Err(Failure::Git { number: Some(1), detail, .. }) if detail.contains("made by hand")),
+            "{result:?}"
+        );
+        assert_eq!(world.head("origin", "one"), before);
+    }
+
+    #[test]
+    fn rebases_past_a_merge_nobody_changed() {
+        let world = World::new();
+        world.branch("one", "main", &[("one.txt", "1\n")]);
+        world.branch("main", "main", &[("trunk.txt", "t\n")]);
+        world.sh(&["checkout", "--quiet", "-B", "one", "one"], "work");
+        world.sh(&["merge", "--quiet", "--no-ff", "-m", "Merge main", "main"], "work");
+        world.sh(&["push", "--quiet", "origin", "HEAD:one"], "work");
+        let (_folder, git) = world.git();
+        let layers = [world.layer(1, "one", world.trunk())];
+        rebase_stack(&git, &layers, |_| {}).unwrap();
+        assert_eq!(world.log("origin", "one"), ["one: one.txt", "main: trunk.txt", "Base"]);
     }
 
     #[test]

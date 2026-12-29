@@ -187,6 +187,8 @@ export interface MergeResult {
   skipped: number[]
   /** Whether GitHub put the stack in its merge queue instead. */
   isQueued: boolean
+  /** Whether GitHub was asked for all at once, so some may have landed. */
+  isUnsure?: boolean
 }
 
 interface MergeRun {
@@ -224,6 +226,7 @@ export async function runMerge({
         failed: { number: target.number, message: messageOf(error) },
         skipped: [],
         isQueued: false,
+        isUnsure: true,
       }
     }
   }
@@ -269,7 +272,10 @@ export function mergeOutcome(
   const parts = [
     result.merged.length
       ? `${numbers(result.merged)} ${result.merged.length === 1 ? "was" : "were"} merged.`
-      : "Nothing was merged.",
+      : result.isUnsure
+        ? // The message says what is known.
+          ""
+        : "Nothing was merged.",
     // What GitHub said, named after the one it's about.
     message.includes(`#${number}`) ? message : `#${number}: ${message}`,
     result.skipped.length

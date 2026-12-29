@@ -185,6 +185,23 @@ describe("runMerge", () => {
   })
 })
 
+describe("mergeOutcome", () => {
+  it("doesn’t claim nothing was merged when GitHub may still be at it", async () => {
+    const message = "GitHub is still merging the stack."
+    const result = await runMerge({
+      scope: { ...mergeScope(branching, url(2)), isNative: true },
+      method: "merge",
+      bypass: false,
+      mergeOne: async () => {},
+      mergeNative: async () => {
+        throw new Error(message)
+      },
+      onStatus: () => {},
+    })
+    expect(mergeOutcome(result, "main").description).toBe(`#2: ${message}`)
+  })
+})
+
 describe("rebaseScope", () => {
   it("rebases every branch onto the one below it", () => {
     const scope = rebaseScope(branching)
