@@ -586,11 +586,20 @@ async fn the_page_has_a_strict_policy_and_only_its_own_files() {
 }
 
 #[tokio::test]
-async fn joining_is_rate_limited() {
+async fn wrong_links_never_hold_up_a_guest() {
     let fixture = serve().await;
+    let token = fixture.share("chat", crate::remote::now());
+    for _ in 0..40 {
+        assert_eq!(
+            reason(fixture.redeem("wrong", "Ana").await).await,
+            (StatusCode::FORBIDDEN, "invalid".into())
+        );
+    }
+    assert_eq!(fixture.redeem(&token, "Ana").await.status(), StatusCode::OK);
+    // The link itself is still limited.
     let mut last = StatusCode::OK;
-    for _ in 0..31 {
-        last = fixture.redeem("wrong", "Ana").await.status();
+    for _ in 0..30 {
+        last = fixture.redeem(&token, "Bo").await.status();
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
 }

@@ -8,7 +8,7 @@
 use super::{
     Store,
     oauth::{
-        Authorize, Caller, Decision, Level, OPERATE_SCOPE, READ_SCOPE, Refusal, TokenAsk,
+        Authorize, Caller, Decision, Level, OPERATE_SCOPE, READ_SCOPE, TokenAsk,
         TokenError,
     },
 };
@@ -27,7 +27,10 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::{
+    net::{IpAddr, Ipv6Addr},
+    sync::Arc,
+};
 
 const LARGEST_BODY: usize = 256 * 1024;
 /// The versions of MCP this speaks, the latest first.
@@ -79,6 +82,29 @@ async fn issuer(place: &Place, headers: &HeaderMap) -> Option<String> {
             let name = connect.public_host().await?.to_ascii_lowercase();
             (host == name).then(|| format!("https://{host}"))
         }
+    }
+}
+
+/// Who starts a sign-in through the tunnel, by the address Cloudflare saw. An
+/// IPv6 network counts as one, since whoever has one has all of its addresses.
+fn who(place: &Place, headers: &HeaderMap) -> Option<String> {
+    match place {
+        Place::Loopback(_) => None,
+        Place::Tunnel(_) => Some(caller_address(headers)),
+    }
+}
+
+pub fn caller_address(headers: &HeaderMap) -> String {
+    let address = headers
+        .get("cf-connecting-ip")
+        .and_then(|value| value.to_str().ok()?.parse::<IpAddr>().ok());
+    match address {
+        Some(IpAddr::V6(address)) if address.to_ipv4_mapped().is_none() => {
+            let [a, b, c, d, ..] = address.segments();
+            Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0).to_string()
+        }
+        Some(address) => address.to_canonical().to_string(),
+        None => "unknown".into(),
     }
 }
 
@@ -194,18 +220,19 @@ async fn register(State(shared): State<Shared>, body: Bytes) -> Response {
 async fn authorize(
     State(shared): State<Shared>,
     Extension(origin): Extension<Origin>,
+    headers: HeaderMap,
     Query(asked): Query<Authorize>,
 ) -> Response {
+    let from = who(&shared.place, &headers);
     let made = shared
         .store
-        .with(|outside| outside.authorize(&origin.0, &origin.resource(), &asked, now()));
+        .with(|outside| outside.authorize(&origin.0, &origin.resource(), &asked, from.as_deref(), now()));
     match made {
         Ok(started) => {
             shared.store.changed();
             Redirect::to(&format!("/oauth/mcp/consent/{}", started.id)).into_response()
         }
-        Err(Refusal::Redirect(back)) => Redirect::to(&back).into_response(),
-        Err(Refusal::Page(message)) => page(
+        Err(message) => page(
             StatusCode::BAD_REQUEST,
             "Can’t sign in",
             &format!("<main><h1>Can’t sign in</h1><p class=\"muted\">{}</p></main>", escape(message)),
@@ -302,14 +329,19 @@ async fn decide(
     }
     let decided = shared.store.with(|outside| {
         if choice.action == "deny" {
-            outside.deny(&id, now()).map_err(|_| "That sign-in is over.")
+            outside.deny_on_page(&id, now())
         } else {
-            outside.approve_with_code(&id, &choice.code, now())
+            outside
+                .approve_with_code(&id, &choice.code, now())
+                .map(|()| format!("/oauth/mcp/consent/{id}"))
         }
     });
-    shared.store.changed();
+    let is_over = shared.store.with(|outside| outside.form_token(&id).is_none());
+    if decided.is_ok() || is_over {
+        shared.store.changed();
+    }
     match decided {
-        Ok(()) => Redirect::to(&format!("/oauth/mcp/consent/{id}")).into_response(),
+        Ok(next) => Redirect::to(&next).into_response(),
         Err(message) => {
             let body = format!(
                 "<main><h1>That didn’t work</h1><p class=\"muted\" role=\"alert\">{}</p>
@@ -370,14 +402,20 @@ async fn token(
     Extension(origin): Extension<Origin>,
     Form(asked): Form<TokenAsk>,
 ) -> Response {
-    let given = shared.store.change(|outside| Ok::<_, String>(outside.token(&origin.resource(), &asked, now())));
+    // Anyone can send wrong tokens, so Settings only reads again for a change.
+    let mut is_change = false;
+    let given = shared.store.change(|outside| {
+        let before = outside.saved.grants.len();
+        let given = outside.token(&origin.resource(), &asked, now());
+        is_change = given.is_ok() || outside.saved.grants.len() != before;
+        Ok::<_, String>(given)
+    });
+    if is_change {
+        shared.store.changed();
+    }
     match given {
-        Ok(Ok(tokens)) => {
-            shared.store.changed();
-            Json(tokens).into_response()
-        }
+        Ok(Ok(tokens)) => Json(tokens).into_response(),
         Ok(Err(error)) => {
-            shared.store.changed();
             let (status, code, description) = match error {
                 TokenError::InvalidRequest(description) => (StatusCode::BAD_REQUEST, "invalid_request", description),
                 TokenError::InvalidClient => (StatusCode::UNAUTHORIZED, "invalid_client", "The client is unknown."),
@@ -405,14 +443,19 @@ struct Revocation {
 
 async fn revoke(State(shared): State<Shared>, Form(asked): Form<Revocation>) -> StatusCode {
     if let Some(token) = asked.token {
+        let mut is_change = false;
         let saved = shared.store.change(|outside| {
+            let before = outside.saved.grants.len();
             outside.revoke_token(&token);
+            is_change = outside.saved.grants.len() != before;
             Ok::<_, String>(())
         });
         if let Err(message) = saved {
             eprintln!("rcode couldn't save a revoked sign-in: {message}");
         }
-        shared.store.changed();
+        if is_change {
+            shared.store.changed();
+        }
     }
     StatusCode::OK
 }
