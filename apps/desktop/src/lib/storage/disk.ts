@@ -71,8 +71,9 @@ export function diskCells(
     bytes > 0
       ? Math.min(max, Math.max(1, Math.round((bytes / totalBytes) * count)))
       : 0
-  const free = cells(freeBytes, count)
-  const own = cells(ownBytes, count - free)
+  const hasOther = totalBytes - freeBytes - ownBytes > 0 ? 1 : 0
+  const free = cells(freeBytes, count - hasOther - (ownBytes > 0 ? 1 : 0))
+  const own = cells(ownBytes, count - free - hasOther)
   return Array.from({ length: count }, (_, index) => {
     if (index < own) return "own"
     return index < count - free ? "used" : "free"
