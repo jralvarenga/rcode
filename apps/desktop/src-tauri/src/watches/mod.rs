@@ -3,8 +3,9 @@
 //!
 //! It only reads. The window keeps each watch, compares what this returns with
 //! what it saw before, and decides when to wake the agent. Pull requests and
-//! checks are read from GitHub, GitLab, Bitbucket Cloud or Origin through
-//! their own CLIs, so rcode never holds their tokens.
+//! checks are read from GitHub, GitLab, Bitbucket Cloud, Origin or Azure
+//! DevOps through their own CLIs, so rcode never holds their tokens.
+mod azure;
 mod bitbucket;
 mod github;
 mod gitlab;
@@ -218,6 +219,7 @@ fn snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String>
                 Host::Gitlab => gitlab::merge_request(pr, &repository, folder),
                 Host::Bitbucket => bitbucket::pull_request(pr, &repository),
                 Host::Origin => origin::change(pr, folder),
+                Host::Azure => azure::pull_request(pr, &repository),
             }
         }
         Target::Checks { reference, host } => {
@@ -236,6 +238,7 @@ fn snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String>
                 Host::Gitlab => gitlab::checks(&reference, folder),
                 Host::Bitbucket => bitbucket::checks(&reference, &repository),
                 Host::Origin => origin::checks(&reference, folder),
+                Host::Azure => azure::checks(&reference, &repository),
             }
         }
         Target::Command { command } => run_command(&command, folder),

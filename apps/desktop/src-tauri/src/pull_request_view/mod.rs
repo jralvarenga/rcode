@@ -1,8 +1,9 @@
 //! The Pull requests page: the account's pull requests, one pull request's
 //! conversation, checks and files, and its diff, on GitHub, GitLab, Bitbucket
-//! Cloud and Origin. Every call goes through the host's own CLI (FR-PR-2),
+//! Cloud, Origin and Azure DevOps. Every call goes through the host's own CLI (FR-PR-2),
 //! which keeps its credentials to itself. Only `pull_request_edit` writes, and
 //! only what the person just asked for.
+mod azure;
 mod bitbucket;
 mod github;
 mod gitlab;
@@ -49,6 +50,7 @@ pub enum Host {
     Gitlab,
     Bitbucket,
     Origin,
+    Azure,
 }
 
 impl Host {
@@ -59,6 +61,7 @@ impl Host {
             Self::Gitlab => "GitLab",
             Self::Bitbucket => "Bitbucket",
             Self::Origin => "Origin",
+            Self::Azure => "Azure DevOps",
         }
     }
 }
@@ -583,6 +586,7 @@ pub async fn pull_request_inbox(
         Host::Gitlab => run_blocking(host, move || gitlab::inbox(&hostname)).await,
         Host::Bitbucket => run_blocking(host, move || bitbucket::inbox(&hostname)).await,
         Host::Origin => run_blocking(host, origin::inbox).await,
+        Host::Azure => run_blocking(host, move || azure::inbox(&hostname)).await,
     }
 }
 
@@ -606,6 +610,7 @@ fn dispatch_preview(link: &Link) -> Result<PullRequestSummary, String> {
         Link::Gitlab(link) => gitlab::preview(link),
         Link::Bitbucket(link) => bitbucket::preview(link),
         Link::Origin(link) => origin::preview(link),
+        Link::Azure(link) => azure::preview(link),
     }
 }
 
@@ -626,6 +631,7 @@ fn dispatch_detail(link: &Link) -> Result<PullRequestDetail, String> {
         Link::Gitlab(link) => gitlab::detail(link),
         Link::Bitbucket(link) => bitbucket::detail(link),
         Link::Origin(link) => origin::detail(link),
+        Link::Azure(link) => azure::detail(link),
     }
 }
 
@@ -638,6 +644,7 @@ pub async fn pull_request_diff(url: String) -> Result<String, String> {
         Link::Gitlab(link) => gitlab::diff(link),
         Link::Bitbucket(link) => bitbucket::diff(link),
         Link::Origin(link) => origin::diff(link),
+        Link::Azure(link) => azure::diff(link),
     })
     .await
 }
@@ -650,6 +657,7 @@ pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, Str
         Link::Gitlab(link) => gitlab::choices(link),
         Link::Bitbucket(link) => bitbucket::choices(link),
         Link::Origin(link) => origin::choices(link),
+        Link::Azure(link) => azure::choices(link),
     })
     .await
 }
@@ -662,6 +670,7 @@ pub async fn pull_request_edit(url: String, change: Edit) -> Result<(), String> 
         Edit::Extra(extra) => {
             return run_blocking(link.host(), move || match &link {
                 Link::Github(link) => github::edit_extra(link, &extra),
+                Link::Azure(link) => azure::edit_extra(link, &extra),
                 link => Err(format!(
                     "rcode can't do that on {} yet.",
                     link.host().name()
@@ -675,6 +684,7 @@ pub async fn pull_request_edit(url: String, change: Edit) -> Result<(), String> 
         Link::Gitlab(link) => gitlab::edit(link, &change),
         Link::Bitbucket(link) => bitbucket::edit(link, &change),
         Link::Origin(link) => origin::edit(link, &change),
+        Link::Azure(link) => azure::edit(link, &change),
     })
     .await
 }
@@ -1110,12 +1120,17 @@ pub(crate) enum Repository {
     Gitlab { hostname: String, project: String },
     Bitbucket { workspace: String, name: String },
     Origin { org: String, name: String },
+    Azure(crate::cli::azure::Repo),
 }
 
 impl Repository {
     /// The repository a remote's host and path name, when they're on GitLab,
     /// Bitbucket Cloud or Origin. Anything else is read as GitHub's.
     pub(crate) fn from_remote(hostname: &str, path: &str) -> Option<Self> {
+        // Azure's names can have spaces, and its paths are read on their own.
+        if crate::cli::azure::is_azure_hostname(hostname) {
+            return crate::cli::azure::Repo::from_remote(hostname, path).map(Self::Azure);
+        }
         let parts: Vec<&str> = path.split('/').collect();
         if !link::is_hostname(hostname) || !parts.iter().all(|part| link::is_name(part)) {
             return None;
@@ -1182,6 +1197,7 @@ pub(crate) fn find_links(links: &[(String, Link)]) -> Vec<Result<Option<Found>, 
         Link::Gitlab(link) => gitlab::find(link, wanted),
         Link::Bitbucket(link) => bitbucket::find(link, wanted),
         Link::Origin(link) => origin::find(link, wanted),
+        Link::Azure(link) => azure::find(link, wanted),
     })
     .into_iter()
     .map(|answer| answer.unwrap_or_else(|| Err("The host didn't answer.".to_owned())))
@@ -1194,6 +1210,7 @@ pub(crate) fn find_in(repository: &Repository, wanted: &[String]) -> Result<Vec<
         Repository::Gitlab { hostname, project } => gitlab::find_in(hostname, project, wanted),
         Repository::Bitbucket { workspace, name } => bitbucket::find_in(workspace, name, wanted),
         Repository::Origin { org, name } => origin::find_in(org, name, wanted),
+        Repository::Azure(repo) => azure::find_in(repo, wanted),
     }
 }
 
