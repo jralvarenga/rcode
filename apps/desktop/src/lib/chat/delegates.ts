@@ -2,6 +2,7 @@ import { toolSubject, toolVerb } from "@/lib/chat/activity"
 import { listEdits } from "@/lib/chat/changes"
 import { isWatching } from "@/lib/chat/watches/state"
 import { isWriting } from "@/lib/chat/written"
+import { sideChatsOf } from "@/lib/side-chats/context"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type {
   AgentId,
@@ -41,11 +42,14 @@ export function delegatesOf(
     .sort((a, b) => a.delegation.startedAt - b.delegation.startedAt)
 }
 
-/** Some chats and everyone their agents handed tasks to. */
+/** Some chats with their side chats, and the tasks all of them handed out. */
 export function withDelegates(state: Chats, ids: readonly string[]): string[] {
   return ids.flatMap((id) => [
     id,
-    ...delegatesOf(state, id).map((delegate) => delegate.id),
+    ...withDelegates(
+      state,
+      [...sideChatsOf(state, id), ...delegatesOf(state, id)].map(({ id }) => id)
+    ),
   ])
 }
 

@@ -144,7 +144,7 @@ fn commits_pushes_and_never_reaches_the_default_branch() {
             .is_up_to_date
     );
 
-    let context = pull_request_context(&here).unwrap();
+    let context = pull_request_context(&here, None).unwrap();
     assert_eq!(context.base, "main");
     assert!(context.commits.contains("- The rest") && context.patch.contains("+changed"));
 }

@@ -80,7 +80,7 @@ pub struct Relay<'a> {
 }
 
 impl Relay<'_> {
-    fn at(&self, path: &str) -> String {
+    pub(super) fn at(&self, path: &str) -> String {
         format!("{}{path}", self.url.trim_end_matches('/'))
     }
 
@@ -224,7 +224,7 @@ fn flags(mut body: Value) -> Value {
 }
 
 /// An id inside a path, where only these characters can't change it.
-fn segment(id: &str) -> String {
+pub(super) fn segment(id: &str) -> String {
     id.chars()
         .map(|letter| {
             if letter.is_ascii_alphanumeric() || "-_.~".contains(letter) {

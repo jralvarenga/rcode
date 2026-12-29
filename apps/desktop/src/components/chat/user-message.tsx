@@ -13,6 +13,7 @@ import {
 import { MessageEditor } from "@/components/chat/message-editor"
 import { SecretText } from "@/components/chat/secret-text"
 import { SentBy } from "@/components/chat/sent-by"
+import { LineCommentTile } from "@/components/line-comments/line-comment-tile"
 import { modeMentions, splitReferences } from "@/lib/chat/mentions"
 import type { Prompt } from "@/models/chat"
 
@@ -38,7 +39,14 @@ export const UserMessage = memo(function UserMessage({
   isBusy,
   onEdit,
 }: Props) {
-  const { attachments, text, sentBy, mode, mentions } = prompt
+  const {
+    attachments,
+    lineComments = [],
+    text,
+    sentBy,
+    mode,
+    mentions,
+  } = prompt
   // False after a cancel, when the pencil takes the focus back.
   const [isEditing, setIsEditing] = useState<boolean>()
   const bubbleRef = useRef<HTMLDivElement>(null)
@@ -53,16 +61,22 @@ export const UserMessage = memo(function UserMessage({
     <Message align="end" className="group/actions" data-sent={prompt.id}>
       <MessageContent className="items-end">
         {sentBy && <SentBy sender={sentBy} />}
-        {attachments.length > 0 && (
+        {(attachments.length > 0 || lineComments.length > 0) && (
           <div className="flex max-w-full flex-wrap items-start justify-end gap-1.5">
             {attachments.map((attachment) => (
               <AttachmentTile attachment={attachment} key={attachment.id} />
+            ))}
+            {lineComments.map((comment) => (
+              <LineCommentTile comment={comment} key={comment.id} />
             ))}
           </div>
         )}
         {isEditing && onEdit && (
           <MessageEditor
-            allowsEmpty={attachments.length > 0 && mode !== "goal"}
+            allowsEmpty={
+              (attachments.length > 0 || lineComments.length > 0) &&
+              mode !== "goal"
+            }
             from={bubbleSize}
             isBusy={isBusy}
             onCancel={() => setIsEditing(false)}

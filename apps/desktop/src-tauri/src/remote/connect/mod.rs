@@ -4,6 +4,7 @@
 //! T3's relay only introduces them. What they say goes through a Cloudflare
 //! tunnel that `cloudflared` runs here, to a listener of its own on this
 //! computer, and every app proves that it has the key its session was made for.
+mod activity;
 mod clerk;
 mod cloudflared;
 mod dpop;
@@ -27,6 +28,7 @@ use crate::{
     server::place::Lock,
 };
 use clerk::Endpoints;
+pub use activity::ChatActivity;
 pub use link::{Connect, ConnectStatus, SignIn};
 pub use sessions::is_session;
 use std::{sync::Arc, time::Duration};
@@ -157,4 +159,31 @@ pub async fn sign_out_connect(
     let connect = own_connect(&app, &state).await?;
     connect.sign_out().await?;
     Ok(connect.status())
+}
+
+/// Turns agent activity on the phones of the account on or off. Turning it off
+/// clears what they show.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn set_phone_notifications(
+    app: AppHandle,
+    state: State<'_, Remote>,
+    on: bool,
+) -> Result<ConnectStatus, String> {
+    let connect = own_connect(&app, &state).await?;
+    connect.set_phone_notifications(on).await?;
+    Ok(connect.status())
+}
+
+/// What each chat's agent is doing, from the page that runs the chats. Only
+/// the one that holds the data sends it on.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn set_phone_activity(
+    app: AppHandle,
+    state: State<'_, Remote>,
+    chats: Vec<ChatActivity>,
+) -> Result<(), String> {
+    if has_data(&app)? {
+        connect(&app, &state).await?.tell_activity(chats);
+    }
+    Ok(())
 }

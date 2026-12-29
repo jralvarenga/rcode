@@ -8,6 +8,7 @@ import { isWriting } from "@/lib/chat/written"
 import { createSummaryQueue } from "@/lib/context/summary-queue"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
+import { withLineComments } from "@/lib/line-comments/format"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { workFolder } from "@/lib/worktrees/workspace"
@@ -214,7 +215,10 @@ function summaryPrompt(
     JSON.stringify({
       areas,
       status: turn.status,
-      prompt: clean(turn.prompt?.text ?? "", 4000),
+      prompt: clean(
+        withLineComments(turn.prompt?.text ?? "", turn.prompt?.lineComments),
+        4000
+      ),
       reply,
       changes,
       pullRequests: chat.pullRequests

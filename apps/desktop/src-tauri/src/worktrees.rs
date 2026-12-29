@@ -236,7 +236,7 @@ fn list(folder: &str) -> Result<Option<Vec<Worktree>>, String> {
     Ok(Some(worktrees))
 }
 
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_owned())
 }
 
@@ -676,7 +676,7 @@ fn remove(folder: &str, path: &str, force: bool, delete_branch: bool) -> Result<
 
 /// What git keeps in its folder while an operation is paused. The files can
 /// look clean meanwhile.
-const PAUSED: [&str; 8] = [
+pub(crate) const PAUSED: [&str; 8] = [
     "rebase-merge",
     "rebase-apply",
     "MERGE_HEAD",

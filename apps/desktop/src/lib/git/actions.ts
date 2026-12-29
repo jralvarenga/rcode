@@ -1,8 +1,8 @@
 import { hostWords } from "@/lib/pull-requests/hosts"
 import type { BranchCommit, FileStatus, GitStatus } from "@/models/git"
 
-/** One of the three buttons under Changes. */
-export type GitStep = "commit" | "push" | "pullRequest"
+/** One of the buttons under Changes. */
+export type GitStep = "commit" | "push" | "pullRequest" | "publish"
 
 /** Whether a button can act now, and why not when it can't. */
 export type StepState = { isEnabled: boolean; reason?: string }
@@ -10,15 +10,23 @@ export type StepState = { isEnabled: boolean; reason?: string }
 export type GitActions = {
   commit: StepState
   /** `needsApproval` asks first, because the branch is the default one. */
-  push: StepState & { needsApproval: boolean }
+  push: StepState & {
+    needsApproval: boolean
+    /** Whether it could push right after a commit. */
+    canFollowCommit: boolean
+  }
   /** `pushesFirst` says the branch goes up before the pull request is opened. */
   pullRequest: StepState & {
     pushesFirst: boolean
     /** Its commits are on the default branch, so a new one takes them. */
     needsBranch: boolean
     openUrl?: string
+    /** Whether it could open right after a commit and a push. */
+    canFollowCommit: boolean
   }
-  /** The step to emphasize, the first of the three that can act. */
+  /** Makes the repository on a host, for one without a remote. */
+  publish: StepState
+  /** The step to emphasize, the first that can act. */
   next: GitStep | undefined
   /** GitLab calls them merge requests. */
   noun: "PR" | "MR"
@@ -38,7 +46,8 @@ const on: StepState = { isEnabled: true }
 /**
  * Works out what Commit, Push and Create PR can do for a checkout, and which
  * of them is the next step: uncommitted files, then unpushed commits, then a
- * pushed branch without a pull request.
+ * pushed branch without a pull request. Without a remote, Publish comes after
+ * the commit instead.
  */
 export function planGitActions({
   status,
@@ -127,6 +136,14 @@ export function planGitActions({
                       )
                     : on
 
+  const publish: StepState = hasRemote
+    ? off("This repository has a remote already.")
+    : branch === null
+      ? off("This checkout isn’t on a branch.")
+      : isRebasing
+        ? off("A rebase is in progress. Finish it first.")
+        : on
+
   const next: GitStep | undefined =
     files.length > 0 && commit.isEnabled
       ? "commit"
@@ -134,17 +151,25 @@ export function planGitActions({
         ? "push"
         : pullRequest.isEnabled && !openPullRequestUrl
           ? "pullRequest"
-          : undefined
+          : publish.isEnabled
+            ? "publish"
+            : undefined
 
   return {
     commit,
-    push: { ...pushState, needsApproval: isOnDefault },
+    push: {
+      ...pushState,
+      needsApproval: isOnDefault,
+      canFollowCommit: hasRemote && branch !== null,
+    },
     pullRequest: {
       ...pullRequest,
       pushesFirst: !openPullRequestUrl && (!isPublished || ahead > 0),
       needsBranch,
       openUrl: openPullRequestUrl,
+      canFollowCommit: hasRemote && host !== null && branch !== null,
     },
+    publish,
     next,
     noun,
   }

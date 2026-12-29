@@ -85,7 +85,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - If I close the window while there's running work, rcode keeps the sidecar and agents alive in the background until the work and any follow-up memory pass or knowledge indexing it triggers finish (FR-ME-2, FR-KN-1, FR-KN-2), then quits. Running work means an active agent turn, an agent waiting for approval, or an unfinished orchestrated task. An idle orchestrator session (FR-OR-1) doesn't count.
 - While rcode runs in the background, a menu bar (tray) icon shows how many agents and tasks count as running work and lets me reopen the window or select "Stop everything", which triggers the global stop (FR-OR-5).
-- A system notification tells me when the background work finishes or fails, and when an agent is waiting for my approval, since that agent can't finish without me.
+- A system notification tells me when the background work finishes or fails, and when an agent is waiting for my approval, since that agent can't finish without me. With "Notifications on your phone" on, my phone says so too (FR-RM-1).
 - If I quit explicitly (⌘Q / Ctrl+Q, or Quit from the tray) while there's running work, rcode asks me to confirm before stopping it.
 - If nothing is running, closing the window quits the app.
 
@@ -116,7 +116,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - Create a project from a local folder, an existing git repo, a cloned remote, or an empty template.
 - Each project has: repos (one or more), chats, an orchestrator, a docs vault, project memory, settings and knowledge.
-- A sidebar lists projects with their recent chats, Berd-style.
+- A sidebar lists the chats of every project in one list, each with its project and agent: the pinned first, then those at work, then the rest. Only snoozed and settled chats have sections of their own, closed by default, and its search finds them by project. Projects have a page of their own.
 - A project has a description: a plain Markdown file in its first folder (`PROJECT.md`), or one it already has, such as a README or a spec. An agent can read all of the folders and write it, and later bring it up to date. The person reviews a new version before it replaces the old one, and can edit the file in the app. New chats are pointed to it.
 
 ### FR-PR-2 Connect any repo
@@ -126,12 +126,14 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Each agent task gets its own **git worktree and branch** so parallel agents never edit the same checkout.
 - By default each chat starts in the main checkout, on its current branch. The branch only changes when the person wants, and a chat can go over several branches and pull requests. A chat can also start in a new worktree, which gets a new branch, or in a worktree that exists, on the branch that is there, and Settings picks the default. A new branch starts from the default branch unless the person picks another. When a chat settles, its worktree is deleted unless something else uses it or it has uncommitted files. Its branch stays, and a new message brings the worktree back. A project's scripts can set up each new worktree.
 - The project page and the workspace panel show the repository's worktrees with their branches, pull requests, uncommitted work and chats, and switch between them. Where new ones are saved is a setting (`~/.rcode/worktrees` by default).
-- Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees. A chat's workspace card commits the chosen files, pushes the branch to its own name and opens a pull request (merge request on GitLab) on GitHub, GitLab, Bitbucket Cloud or Origin. It never force-pushes, asks before pushing the default branch, and offers a new branch before committing there.
+- Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees. A chat's workspace card commits the chosen files, pushes the branch to its own name and opens a pull request (merge request on GitLab) on GitHub, GitLab, Bitbucket Cloud or Origin. It never force-pushes, asks before pushing the default branch, and offers a new branch before committing there. One button does every step that is left. The chat's model writes the commit message and the pull request's title and description when I ask or leave the message empty. Both are written in Markdown, in the same editor as project descriptions. A repository without a remote can be published to any of those hosts, private unless I choose otherwise.
+- A pull request's diff takes comments on lines, drafted on this computer and sent with the review, or handed to an agent. Its threads can be answered and resolved.
 
 ### FR-PR-3 Workspace views
 
 - File tree + editor, diff view (per turn and per task), integrated terminal, and a chat panel.
 - Accept or reject agent changes per file or per hunk.
+- Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
 ## 6. Chat
 
@@ -141,15 +143,19 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Streaming output, tool-call cards, inline diffs, and permission prompts.
 - Attach files and images, and @-mention files, docs, memory and other chats.
 - All chats are kept, searchable, and tagged by project.
+- New chat can send one prompt to 2 to 4 models at once, from any providers, each with its own effort. Each gets an ordinary chat of its own, in a new worktree and branch when the folder has git, and each of those chats shows how the others stand and switches to them.
 - Every message shows when it was sent and can be copied. A sent message can be edited, which replaces it and what came after. A reply can be shared, or branched off into a new chat that starts with a copy of everything up to it.
+- A chat can be rewound to before an earlier message from the files a reply changed: the message returns to the composer, and what came after leaves the chat. In a chat with a worktree of its own, the files can go back too, to how they were before that message.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed, and whether it has merge conflicts.
 - When a pull request the person opened gets merge conflicts, its linked chat is sent a message asking the agent to resolve them, once per commit. Settings can turn it off.
-- A chat that is done can be settled: it leaves its project's chats for a Settled section at the bottom of the sidebar and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.
+- A chat that is done can be settled: it leaves the open chats for a Settled section at the bottom of the sidebar, always in view, and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.
+- Any chat can be snoozed from its menu: in an hour, this evening, tomorrow or next Monday morning, or a date and time the person picks. It leaves the open chats for a Snoozed section above Settled, along with chats snoozed until their plan limit resets, the first to come back first, and comes back to the open chats unread when its time comes, even one that passed while rcode was closed. It comes back sooner when the person writes in it, or when its agent needs an answer, finishes or fails. Snoozing never stops an agent, and a snoozed chat neither settles on its own nor loses its worktree.
 
 ### FR-CH-2 Switching agents
 
 - Switch agents mid-thread, with a handoff summary passed to the new agent.
 - "Ask another agent" asks a second agent for a second opinion on the same context.
+- `/btw` asks a quick side question about a chat in a tab of its own, while its agent works or after, without interrupting it or adding to its conversation. The side chat takes everything a chat does, starts with the chat's model and access, stays out of the lists, and can be kept as a chat of its own.
 
 ## 7. Orchestrator
 
@@ -289,6 +295,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - A device never gets more than rcode has: only known projects, worktrees and models, and no credentials or scripts. A device that says what it needs as it pairs gets only that. One that doesn't, as T3 Code's mobile app, can do everything rcode offers, terminals included. A device paired to read changes nothing.
 - It works while rcode is open, or all the time with a server (FR-RM-2). Plan mode and images in replies aren't covered yet.
 - With T3 Connect, the T3 Code apps signed in to my T3 Code account find this computer and reach it from anywhere, without pairing or a shared network. I sign in there or in Settings → Accounts, and signing in alone lets nobody in. It's off by default, has its own switch, and works from the app and from `rcode connect` on a computer without a screen. Turning it off takes this computer out of the account.
+- With T3 Connect on, a switch of its own, "Notifications on your phone", has the T3 Code apps of my account tell me when an agent finishes, fails or needs an answer, even when they're closed, with T3 Code's push notifications and Live Activities. It's off by default and isn't synced. Only each chat's title, its project's name, the model and what the agent is doing go to T3, never messages, code, paths, commands or what a permission asks. Turning it off, or T3 Connect off, clears what the phones show. The same rules as the system notifications decide what counts (FR-AG-5).
 
 ### FR-RM-2 A real server
 
@@ -331,6 +338,8 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - A terminal-inspired, calm interface: monospace accents, a warm neutral palette, dark and light themes.
 - Keyboard-first, with a command palette (⌘K) and shortcuts for every main action.
+- Settings → Keyboard lists every shortcut by group and place, with a search. Each can get new keys, none, or its defaults again. Keys that can't work there are refused, and keys another shortcut in the same place has are offered to move. The macOS menu bar shows and uses the chosen keys. They sync with the settings (FR-UI-3).
+- Settings → Appearance has light, dark or system, and color themes: rcode's own and a few built in, each with a light and a dark side. The person can copy any into one of their own, name it, change its background, text and accent for each side, see it live, and is warned about text that is hard to read (WCAG AA). Themes can be shared as JSON. Every part of the app follows the theme: the sidebar, terminals, diffs, charts and the pages agents render. Themes sync with the settings (FR-UI-3).
 
 ### FR-UI-3 Settings sync
 

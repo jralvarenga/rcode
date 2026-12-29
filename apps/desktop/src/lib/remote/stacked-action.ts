@@ -4,6 +4,7 @@ import { changeChats } from "@/lib/chat/change-chats"
 import { usePreferences } from "@/lib/chat/preferences"
 import { addLink } from "@/lib/chat/pull-request-links"
 import { callDesktop } from "@/lib/desktop"
+import { writeCommitMessage, writePullRequest } from "@/lib/git/texts"
 import {
   findPullRequest,
   noteGitChange,
@@ -11,7 +12,6 @@ import {
 } from "@/lib/remote/checkouts"
 import { requireIdle } from "@/lib/remote/folders"
 import { cleanGitError, managerFailure } from "@/lib/remote/git-errors"
-import { writeCommitMessage, writePullRequest } from "@/lib/remote/git-texts"
 import { liveStream } from "@/lib/remote/live-stream"
 import type { RemoteStream } from "@/lib/remote/rpc"
 import { allChats } from "@/lib/remote/world"

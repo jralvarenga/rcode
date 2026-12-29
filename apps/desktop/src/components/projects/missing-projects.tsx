@@ -1,4 +1,5 @@
 import { Button } from "@repo/ui/components/button"
+import { CloudOff } from "lucide-react"
 
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { openProjectDialog } from "@/lib/projects/dialog"
@@ -9,7 +10,10 @@ interface Props {
   entries: readonly SyncedProject[]
 }
 
-/** The synced projects that are only on other computers. */
+/**
+ * The synced projects that are only on other computers, to fetch or to take out
+ * of the synced settings.
+ */
 export function MissingProjects({ entries }: Props) {
   return (
     <section className="flex flex-col gap-2">
@@ -37,6 +41,16 @@ export function MissingProjects({ entries }: Props) {
               variant="outline"
             >
               Fetch
+            </Button>
+            <Button
+              aria-label={`Take ${entry.name} out of settings`}
+              className="text-muted-foreground"
+              onClick={() => openProjectDialog({ kind: "unsync", entry })}
+              size="icon-sm"
+              title="Take out of settings…"
+              variant="ghost"
+            >
+              <CloudOff />
             </Button>
           </li>
         ))}

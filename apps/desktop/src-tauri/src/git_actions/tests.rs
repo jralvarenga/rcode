@@ -1,6 +1,7 @@
 //! Real repositories in temporary folders, with local bare remotes. Nothing
 //! here reaches a host.
 use super::hosts::{self, Call, Place, Request};
+use super::publish::{self, Made, Visibility};
 use super::status::{FileStatus, Operation, parse, read_status};
 use super::{READ_TIMEOUT, branch, commit, commits, push, run};
 use crate::watches::remote::Host;
@@ -854,4 +855,156 @@ fn lists_the_commits_a_base_doesnt_have() {
         .collect();
     assert_eq!(read, [("Add g", ""), ("Add f", "Why it matters.")]);
     assert!(commits(&work, "missing").unwrap().is_empty());
+}
+
+/// Makes a repository with answers in order, and gives back what was called.
+fn make(
+    host: Host,
+    repository: &str,
+    visibility: Visibility,
+    answers: &[Value],
+) -> (Result<Made, String>, Vec<Call>) {
+    let calls = std::cell::RefCell::new(Vec::new());
+    let place = publish::check_place(host, "gitlab.com", repository).unwrap();
+    let made = publish::make(&place, visibility, |call: &Call| {
+        let mut calls = calls.borrow_mut();
+        calls.push(Call {
+            binary: call.binary,
+            args: call.args.clone(),
+            input: call.input.clone(),
+        });
+        answers
+            .get(calls.len() - 1)
+            .cloned()
+            .ok_or_else(|| "no".to_owned())
+    });
+    (made, calls.into_inner())
+}
+
+fn body(call: &Call) -> Value {
+    serde_json::from_str(call.input.as_deref().unwrap()).unwrap()
+}
+
+#[test]
+fn a_github_repository_goes_to_the_account_or_the_organization() {
+    let answer = json!({
+        "full_name": "Me/app",
+        "html_url": "https://github.com/Me/app",
+        "clone_url": "https://github.com/Me/app.git",
+        "ssh_url": "git@github.com:Me/app.git",
+    });
+    let answers = [json!({ "login": "Me" }), answer];
+    let (made, calls) = make(Host::Github, "me/app", Visibility::Private, &answers);
+    assert_eq!(made.unwrap().ssh.unwrap(), "git@github.com:Me/app.git");
+    assert!(calls[1].args.contains(&"user/repos".to_owned()));
+    assert_eq!(body(&calls[1]), json!({ "name": "app", "private": true }));
+
+    let (_, calls) = make(Host::Github, "acme/app", Visibility::Public, &answers);
+    assert!(calls[1].args.contains(&"orgs/acme/repos".to_owned()));
+    assert_eq!(body(&calls[1])["private"], false);
+}
+
+#[test]
+fn a_gitlab_project_goes_in_its_group() {
+    let answers = [
+        json!({ "id": 7 }),
+        json!({
+            "path_with_namespace": "acme/tools/app",
+            "web_url": "https://gitlab.com/acme/tools/app",
+            "http_url_to_repo": "https://gitlab.com/acme/tools/app.git",
+            "ssh_url_to_repo": "git@gitlab.com:acme/tools/app.git",
+        }),
+    ];
+    let (made, calls) = make(
+        Host::Gitlab,
+        "acme/tools/app",
+        Visibility::Private,
+        &answers,
+    );
+    assert_eq!(made.unwrap().repository, "acme/tools/app");
+    assert!(
+        calls[0]
+            .args
+            .contains(&"namespaces/acme%2Ftools".to_owned())
+    );
+    assert_eq!(body(&calls[1])["namespace_id"], 7);
+    assert_eq!(body(&calls[1])["visibility"], "private");
+}
+
+#[test]
+fn a_bitbucket_repository_has_a_lowercase_name() {
+    let answers = [json!({
+        "full_name": "acme/app",
+        "links": {
+            "html": { "href": "https://bitbucket.org/acme/app" },
+            "clone": [
+                { "name": "https", "href": "https://bitbucket.org/acme/app.git" },
+                { "name": "ssh", "href": "git@bitbucket.org:acme/app.git" },
+            ],
+        },
+    })];
+    let (made, calls) = make(Host::Bitbucket, "acme/App", Visibility::Private, &answers);
+    assert_eq!(made.unwrap().url, "https://bitbucket.org/acme/app");
+    assert!(calls[0].args.contains(&"/repositories/acme/app".to_owned()));
+}
+
+#[test]
+fn an_origin_repository_is_made_private_or_says_it_isnt() {
+    let answers = [json!({}), json!({})];
+    let (made, calls) = make(Host::Origin, "acme/app", Visibility::Private, &answers);
+    assert_eq!(made.unwrap().ssh, None);
+    assert_eq!(body(&calls[1]), json!({ "visibility": "private" }));
+
+    let (made, _) = make(Host::Origin, "acme/app", Visibility::Private, &answers[..1]);
+    assert!(made.unwrap_err().contains("your team can see it"));
+}
+
+#[test]
+fn refuses_names_that_arent_a_repository() {
+    for name in ["app", "/app", "me/", "me/-x", "me/a b", "me/..", "a/b/c"] {
+        let place = publish::check_place(Host::Github, "github.com", name);
+        assert!(place.is_err(), "{name}");
+    }
+}
+
+#[test]
+fn publishing_falls_back_to_https_and_pushes_the_default_branch_first() {
+    let (_dir, root) = repository();
+    let path = Path::new(&root);
+    git(path, &["switch", "-q", "-c", "feat"]);
+    let bare = TempDir::new().unwrap();
+    git(bare.path(), &["init", "-q", "--bare", "-b", "other"]);
+    // Nothing listens on port 1, like a host that SSH can't reach.
+    let made = Made {
+        repository: "me/app".into(),
+        url: "https://example.com/me/app".into(),
+        https: bare.path().to_str().unwrap().to_owned(),
+        ssh: Some("ssh://git@127.0.0.1:1/me/app.git".into()),
+    };
+    git(
+        path,
+        &["remote", "add", "origin", made.ssh.as_deref().unwrap()],
+    );
+    publish::push_all(&root, "feat", Some("main"), &made).unwrap();
+    assert_eq!(git(path, &["remote", "get-url", "origin"]), made.https);
+    let status = read_status(&root).unwrap().unwrap();
+    assert!(status.is_published);
+    assert_eq!(status.ahead, 0);
+    assert_eq!(
+        git(bare.path(), &["for-each-ref", "--format=%(refname:short)"]),
+        "feat\nmain"
+    );
+}
+
+#[test]
+fn never_publishes_a_repository_that_has_a_remote() {
+    let (_dir, work, _) = with_remote();
+    let refused = publish::publish(
+        &work,
+        Host::Github,
+        "github.com",
+        "me/app",
+        Visibility::Private,
+    );
+    assert!(refused.unwrap_err().contains("has a remote already"));
 }

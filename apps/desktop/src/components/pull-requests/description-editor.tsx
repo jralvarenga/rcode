@@ -82,7 +82,7 @@ export function DescriptionEditor({ url, draft, onClose }: Props) {
     >
       <div inert={saving.isPending}>
         <MarkdownEditor
-          isInline
+          layout="inline"
           onChange={change}
           onTableInput={() => setInTable(true)}
           placeholder="Say what this pull request does and why."

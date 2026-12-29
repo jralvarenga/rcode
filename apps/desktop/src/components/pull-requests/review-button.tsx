@@ -9,19 +9,21 @@ import { Spinner } from "@repo/ui/components/spinner"
 import { Textarea } from "@repo/ui/components/textarea"
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation } from "@tanstack/react-query"
-import { ChevronDown } from "lucide-react"
+import { ChevronDown, X } from "lucide-react"
 import { useState } from "react"
 
 import { AgentReviewButton } from "@/components/pull-requests/agent-review-button"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
 import { useAgentReviewChat } from "@/hooks/pull-requests/use-agent-review"
+import { countLineComments, withLineComments } from "@/lib/line-comments/format"
 import { pullRequestTerm } from "@/lib/pull-requests/hosts"
-import { changePullRequest } from "@/lib/pull-requests/queries"
+import { sendReview } from "@/lib/pull-requests/queries"
 import {
-  dropReview,
-  keepReview,
+  changeReview,
   type ReviewDraft,
   readReview,
+  removePending,
+  useReviewDraft,
 } from "@/lib/pull-requests/review-drafts"
 import type { PullRequestDetail, Verdict } from "@/models/pull-request"
 
@@ -41,39 +43,41 @@ const verdicts: { id: Verdict; label: string; submit: string }[] = [
  */
 export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
   const [isOpen, setOpen] = useState(false)
-  const [kept, setDraft] = useState(() => readReview(pr.url))
+  const kept = useReviewDraft(pr.url)
   const available = verdicts.filter(({ id }) => pr.supports[id])
   const isMineOnly = pr.isMine && pr.supports.comment
   const draft = available.some(({ id }) => id === kept.verdict)
     ? kept
     : { ...kept, verdict: available[0]?.id ?? kept.verdict }
   const sending = useMutation({
-    mutationFn: ({ body, verdict }: ReviewDraft) =>
-      changePullRequest(pr.url, {
-        kind: "review",
-        verdict,
-        body: body.trim(),
-        commit: pr.headSha,
-      }),
-    onSuccess: () => {
-      dropReview(pr.url)
-      setDraft(readReview(pr.url))
+    mutationFn: (sent: ReviewDraft) => sendReview(pr, sent),
+    onSuccess: (_, sent) => {
+      // Comments added meanwhile are for the next review.
+      const ids = new Set(sent.comments.map(({ id }) => id))
+      changeReview(pr.url, {
+        body: "",
+        verdict: "comment",
+        comments: readReview(pr.url).comments.filter(({ id }) => !ids.has(id)),
+      })
       setOpen(false)
     },
     meta: { errorTitle: "Couldn’t send the review" },
   })
   const review = useAgentReviewChat(pr)
+  const { comments } = draft
+  const stale = comments.filter(({ commit }) => commit !== pr.headSha).length
   const canSend =
     !sending.isPending &&
     (pr.state === "open" || pr.state === "draft") &&
     available.some(({ id }) => id === draft.verdict) &&
     (!isMineOnly || draft.verdict === "comment") &&
-    (draft.verdict === "approve" || Boolean(draft.body.trim()))
+    !stale &&
+    (draft.verdict === "approve" ||
+      Boolean(draft.body.trim()) ||
+      (draft.verdict === "comment" && comments.length > 0))
 
   function change(next: Partial<ReviewDraft>): void {
-    const changed = { ...draft, ...next }
-    setDraft(changed)
-    keepReview(pr.url, changed)
+    changeReview(pr.url, { verdict: draft.verdict, ...next })
   }
 
   return (
@@ -90,6 +94,12 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
               <ChatActivity chat={review} />
             ) : null}
             Review
+            {comments.length > 0 && (
+              <span className="rounded-full bg-primary-foreground/20 px-1.5 text-xs tabular-nums">
+                {comments.length}
+                <span className="sr-only"> line comments</span>
+              </span>
+            )}
           </>
         )}
         <ChevronDown
@@ -125,6 +135,50 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
               value={draft.body}
             />
           </div>
+
+          {comments.length > 0 && (
+            <div className="-mt-1 flex flex-col gap-1.5">
+              <p className="text-xs text-muted-foreground">
+                {countLineComments(comments.length)}, only on this computer
+                until you submit
+              </p>
+              <ul className="flex max-h-48 scroll-fade flex-col gap-1 overflow-y-auto">
+                {comments.map(({ id, path, label, body, commit }) => (
+                  <li className="flex items-start gap-1" key={id}>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="truncate font-mono text-xs text-muted-foreground"
+                        title={path}
+                      >
+                        {path.split("/").at(-1)} {label}
+                      </p>
+                      <p className="line-clamp-2 wrap-anywhere">{body}</p>
+                      {commit !== pr.headSha && (
+                        <p className="text-xs text-warning">
+                          Its lines changed since
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      aria-label={`Remove the comment on ${path} ${label}`}
+                      disabled={sending.isPending}
+                      onClick={() => removePending(pr.url, [id])}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <X />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              {stale > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  New commits came in. Open Files to find the lines again, and
+                  remove the comments whose lines are gone.
+                </p>
+              )}
+            </div>
+          )}
 
           {available.length ? (
             <RadioGroup
@@ -165,7 +219,18 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
           ) : null}
 
           <div className="flex flex-col gap-2">
-            <AgentReviewButton notes={draft.body} pr={pr} />
+            <AgentReviewButton
+              notes={withLineComments(
+                draft.body.trim(),
+                comments.map(({ body, ...comment }) => ({
+                  ...comment,
+                  text: body,
+                  language: "diff",
+                  place: pr.url,
+                }))
+              )}
+              pr={pr}
+            />
             {available.length ? (
               <Button
                 className="w-full"

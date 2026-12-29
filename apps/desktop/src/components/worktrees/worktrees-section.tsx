@@ -21,14 +21,14 @@ interface Props {
  * between. Folders git doesn't track are left out, and without any it's hidden.
  */
 export function WorktreesSection({ project }: Props) {
-  const { folders, recentChats, settledChats } = project
+  const { folders, recentChats, settledChats, snoozedChats } = project
   const [selected, setSelected] = useState<string>()
   const [creatingIn, setCreatingIn] = useState<string>()
   const answers = useQueries({
     queries: folders.map((folder) => worktreesOptions(folder)),
   })
   const { active } = useChatList()
-  const chats = [...recentChats, ...settledChats]
+  const chats = [...recentChats, ...snoozedChats, ...settledChats]
     .filter(({ isUnsent }) => !isUnsent)
     .concat(active.tasks)
   const tracked = folders.flatMap((folder, index) => {

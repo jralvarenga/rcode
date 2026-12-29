@@ -1,5 +1,9 @@
 import { isSubagentCall, subagentTitle } from "@/lib/chat/subagents"
 import { isWriting } from "@/lib/chat/written"
+import {
+  countLineComments,
+  summarizeLineComments,
+} from "@/lib/line-comments/format"
 import { secretOutcome } from "@/lib/orchestration/secrets"
 import { iso, named, toDriver, toRunId, toSelection } from "@/lib/remote/names"
 import { toPatch } from "@/lib/remote/patch"
@@ -133,7 +137,7 @@ function makeTurnRecords(place: Place): Records {
       creationSource: message.creationSource,
       messageId: prompt.id,
       inputIntent: "turn_start",
-      text: prompt.text,
+      text: said(prompt),
       attachments: message.attachments,
     })
   }
@@ -203,6 +207,13 @@ function runBase(
   }
 }
 
+/** These apps show line comments as the text they are. */
+function said({ text, lineComments }: Prompt): string {
+  return [text, summarizeLineComments(lineComments)]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
 function userMessage(
   chatId: string,
   turnId: string,
@@ -222,7 +233,7 @@ function userMessage(
     runId: toRunId(turnId),
     nodeId: null,
     role: "user",
-    text: prompt.text,
+    text: said(prompt),
     attachments: prompt.attachments.map(toAttachment),
     streaming: false,
     createdAt: iso(at),
@@ -707,7 +718,12 @@ export function chatRecords(
       startedAt: null,
       completedAt: null,
     })
-    records.messages.push(userMessage(chat.id, prompt.id, prompt, at))
+    const message = userMessage(chat.id, prompt.id, prompt, at)
+    // An app can edit one that waits, and sends back all the text it shows.
+    const count = prompt.lineComments?.length ?? 0
+    const isEmpty = !prompt.text && !prompt.attachments.length && count > 0
+    const text = isEmpty ? countLineComments(count) : prompt.text
+    records.messages.push({ ...message, text })
   })
   for (const request of asked) addRequest(records, chat, request)
   return records

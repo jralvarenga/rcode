@@ -1,5 +1,6 @@
 import { folderName } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
+import { summarizeLineComments } from "@/lib/line-comments/format"
 import { findProject } from "@/lib/projects/projects"
 import {
   iso,
@@ -90,7 +91,8 @@ export function toThread(
   chat: ChatSummary | Conversation,
   context: RemoteContext
 ): Row {
-  const { id, folder, worktree, delegation, updatedAt } = chat
+  const { id, folder, worktree, delegation, sideOf, updatedAt } = chat
+  const parentId = delegation?.parentId ?? sideOf?.chatId
   const { model, effort, access } = chatChoice(chat, context)
   const project = findProject(context.projects, folder)
   const createdAt =
@@ -114,9 +116,11 @@ export function toThread(
     worktreePath: worktree ?? elsewhere,
     activeProviderThreadId: null,
     lineage: {
-      rootThreadId: delegation?.parentId ?? id,
-      parentThreadId: delegation?.parentId ?? null,
-      relationshipToParent: delegation ? "subagent" : null,
+      rootThreadId: parentId ?? id,
+      parentThreadId: parentId ?? null,
+      relationshipToParent: delegation ? "subagent" : sideOf ? "fork" : null,
+      // Apps list it in its chat, not with the rest.
+      ...(sideOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
     createdAt: iso(createdAt),
@@ -125,6 +129,8 @@ export function toThread(
     // Apps would settle chats by rules of their own unless they're told.
     settledOverride: chat.settledAt ? "settled" : "active",
     settledAt: chat.settledAt ? iso(chat.settledAt) : null,
+    snoozedUntil: chat.snoozedUntil ? iso(chat.snoozedUntil) : null,
+    snoozedAt: null,
     pinnedAt: chat.isPinned ? iso(updatedAt) : null,
     lastVisitedAt: iso(visitedAt(chat, context)),
     deletedAt: null,
@@ -268,7 +274,11 @@ function latestMessage(chat: Conversation): Record<string, unknown> | null {
   return {
     id: turn.prompt.id,
     role: "user",
-    text: clip(turn.prompt.text),
+    text: clip(
+      [turn.prompt.text, summarizeLineComments(turn.prompt.lineComments)]
+        .filter(Boolean)
+        .join("\n\n")
+    ),
     updatedAt: iso(turn.startedAt),
   }
 }

@@ -8,8 +8,10 @@ import {
   pinChat,
   renameChat,
   settleChats,
+  snoozeChats,
   unarchiveChat,
   unsettleChat,
+  wakeChats,
 } from "@/lib/chat/organize"
 import {
   answer,
@@ -148,6 +150,17 @@ function organize(
       break
     case "thread.unsettle":
       unsettleChat(threadId)
+      break
+    case "thread.snooze": {
+      const until = new Date(command.snoozedUntil)
+      if (Number.isNaN(until.getTime())) {
+        throw new Error("That isn’t a time rcode can snooze until.")
+      }
+      snoozeChats([threadId], until)
+      break
+    }
+    case "thread.unsnooze":
+      wakeChats([threadId], true)
       break
     case "thread.pin":
       pinChat(threadId, true)

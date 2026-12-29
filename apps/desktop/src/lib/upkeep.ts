@@ -10,6 +10,7 @@ import { startAutoSettle } from "@/lib/chat/auto-settle"
 import { startConflictMessages } from "@/lib/chat/conflict-messages"
 import { startLimitResets } from "@/lib/chat/limit-resets"
 import { usePreferences } from "@/lib/chat/preferences"
+import { startSnoozeWakes } from "@/lib/chat/snooze-wakes"
 import { useChatStore } from "@/lib/chat/store"
 import { startSecretSweep } from "@/lib/orchestration/secrets"
 import {
@@ -53,6 +54,7 @@ const jobs: Job[] = [
     start: () => startConflictMessages(accounts),
   },
   { read: () => [], start: startLimitResets },
+  { read: () => [], start: startSnoozeWakes },
   { read: () => [], start: startWorktreeCleanup },
   { read: () => [], start: startSecretSweep },
 ]

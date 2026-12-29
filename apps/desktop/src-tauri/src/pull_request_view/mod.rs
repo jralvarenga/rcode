@@ -218,6 +218,9 @@ pub struct Thread {
     pub(super) side: &'static str,
     pub(super) resolved: bool,
     pub(super) outdated: bool,
+    /// Whether this account may answer it, and say it's resolved or not.
+    pub(super) can_reply: bool,
+    pub(super) can_resolve: bool,
     pub(super) comment_count: usize,
     pub(super) comments: Vec<ThreadComment>,
 }
@@ -264,6 +267,20 @@ pub struct Supports {
     pub(super) comment: bool,
     /// Asking cubic for a review, which only answers on GitHub.
     pub(super) cubic: bool,
+    /// How comments on lines get there.
+    pub(super) line_comments: LineComments,
+    /// Whether one of them can be about several lines.
+    pub(super) line_ranges: bool,
+}
+
+/// Whether a host takes a review's line comments in one call.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineComments {
+    /// With the review, all or none.
+    Together,
+    /// Each in a call of its own, before the review.
+    Apart,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -353,6 +370,24 @@ pub enum Change {
         verdict: Verdict,
         body: String,
         commit: String,
+        /// Only where the host takes them `Together`.
+        #[serde(default)]
+        comments: Vec<LineComment>,
+    },
+    /// One line comment of a review, where the host takes them `Apart`.
+    LineComment {
+        comment: LineComment,
+        commit: String,
+    },
+    /// Answers a conversation on a line.
+    Reply {
+        thread: String,
+        body: String,
+    },
+    /// Says a conversation is resolved, or takes that back.
+    Resolve {
+        thread: String,
+        on: bool,
     },
     /// Turns it into a draft, or says it's ready for review.
     Draft {
@@ -370,6 +405,86 @@ pub enum Change {
         bypass: bool,
     },
 }
+
+/// A comment the person wrote on lines of the diff.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineComment {
+    pub(super) path: String,
+    /// What the file was called before, when it was renamed.
+    pub(super) old_path: Option<String>,
+    pub(super) body: String,
+    /// The first line, when there are several.
+    pub(super) start: Option<Position>,
+    pub(super) end: Position,
+}
+
+/// A line of the diff, by its number in each version of the file. A line that
+/// is only in one has the number the next line has in the other.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Position {
+    pub(super) kind: LineKind,
+    pub(super) old: u32,
+    pub(super) new: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineKind {
+    Context,
+    Added,
+    Removed,
+}
+
+impl Position {
+    /// Its number on the side it's commented on, the new one if it can be.
+    fn line(self) -> u32 {
+        match self.kind {
+            LineKind::Removed => self.old,
+            LineKind::Context | LineKind::Added => self.new,
+        }
+    }
+
+    fn is_removed(self) -> bool {
+        self.kind == LineKind::Removed
+    }
+}
+
+impl LineComment {
+    /// Its text, once it's known to say something about a line.
+    fn checked(&self) -> Result<&str, String> {
+        let body = self.body.trim();
+        if body.is_empty() {
+            return Err("Write something first.".into());
+        }
+        let lines = [self.start, Some(self.end)];
+        if self.path.is_empty() || lines.into_iter().flatten().any(|at| at.line() == 0) {
+            return Err("That isn't a line of the diff.".into());
+        }
+        Ok(body)
+    }
+
+    /// The first line, unless it's also the last one.
+    fn first(&self) -> Option<Position> {
+        self.start.filter(|start| *start != self.end)
+    }
+}
+
+/// An answer's text, once it says something.
+fn reply_text(body: &str) -> Result<&str, String> {
+    let body = body.trim();
+    if body.is_empty() {
+        Err("Write something first.".into())
+    } else {
+        Ok(body)
+    }
+}
+
+/// Said when a review comes with line comments its host takes one by one.
+const COMMENTS_GO_APART: &str = "Line comments are sent before the review.";
+/// Said when a line comment comes without the review its host wants it in.
+const COMMENTS_GO_TOGETHER: &str = "Line comments are sent with the review.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]

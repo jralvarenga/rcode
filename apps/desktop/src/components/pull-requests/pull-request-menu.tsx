@@ -40,6 +40,7 @@ import { useEffect, useState } from "react"
 import { LinkedChatsDialog } from "@/components/pull-requests/linked-chats-dialog"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { usePullRequestChats } from "@/hooks/pull-requests/use-pull-request-chats"
+import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { useCopy } from "@/hooks/use-copy"
 import { openLink } from "@/lib/external"
 import {
@@ -52,6 +53,7 @@ import {
   changePullRequest,
   refreshPullRequest,
 } from "@/lib/pull-requests/queries"
+import { matchShortcut } from "@/lib/shortcuts/store"
 import type {
   PullRequestChange,
   PullRequestDetail,
@@ -83,10 +85,16 @@ export function PullRequestMenu({ pr }: Props) {
   const hasComments = pr.threads.some(({ resolved }) => !resolved)
   const hasFailures = pr.checks.some(({ status }) => status === "failed")
   const isBusy = refreshing.isPending || change.isPending
+  const copyLinkKeys = useShortcutLabel("pullRequest.copyLink")
+  const copyNumberKeys = useShortcutLabel("pullRequest.copyNumber")
 
   useEffect(() => {
     function onKey(event: KeyboardEvent): void {
-      if (!event.shiftKey || !(event.metaKey || event.ctrlKey)) return
+      const action = matchShortcut(event, [
+        "pullRequest.copyLink",
+        "pullRequest.copyNumber",
+      ])
+      if (!action) return
       // The description's editor and the fields keep their own shortcuts.
       if (
         event.target instanceof HTMLElement &&
@@ -94,10 +102,8 @@ export function PullRequestMenu({ pr }: Props) {
       ) {
         return
       }
-      const key = event.key.toLowerCase()
-      if (key !== "c" && key !== "k") return
       event.preventDefault()
-      copy(key === "c" ? pr.url : String(pr.number))
+      copy(action === "pullRequest.copyLink" ? pr.url : String(pr.number))
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -215,12 +221,16 @@ export function PullRequestMenu({ pr }: Props) {
           <DropdownMenuItem onSelect={() => copy(pr.url)}>
             <Link2 />
             Copy link
-            <DropdownMenuShortcut>⇧⌘C</DropdownMenuShortcut>
+            {copyLinkKeys ? (
+              <DropdownMenuShortcut>{copyLinkKeys}</DropdownMenuShortcut>
+            ) : null}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => copy(String(pr.number))}>
             <Copy />
             Copy {short} number
-            <DropdownMenuShortcut>⇧⌘K</DropdownMenuShortcut>
+            {copyNumberKeys ? (
+              <DropdownMenuShortcut>{copyNumberKeys}</DropdownMenuShortcut>
+            ) : null}
           </DropdownMenuItem>
           {(
             pr.state === "closed"
