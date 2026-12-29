@@ -248,7 +248,7 @@ fn an_agent_installed_later_gets_the_skills_too() {
     assert!(!setup.has(".claude"));
 
     fs::copy(setup.home("codex"), setup.home("claude")).unwrap();
-    store(&setup).link_all().unwrap();
+    store(&setup).link_all();
     assert!(setup.home(".claude/skills/alpha/SKILL.md").is_file());
 }
 
@@ -335,4 +335,88 @@ fn a_long_skill_says_that_it_goes_on() {
     let contents = super::source::read_contents(folder.path());
     assert!(contents.is_cut);
     assert_eq!(contents.text.chars().count(), 64 * 1024);
+}
+
+#[test]
+fn what_a_skills_own_scripts_leave_behind_isnt_a_change() {
+    let setup = Setup::new();
+    setup.add("alpha");
+    for path in ["scripts/__pycache__/a.pyc", "node_modules/b/index.js"] {
+        let file = setup.home(".agents/skills/alpha").join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "x").unwrap();
+    }
+    assert_eq!(setup.status("alpha"), Some(Status::Installed));
+    setup.add("alpha");
+    setup
+        .store
+        .sync(BTreeMap::new(), &["alpha".into()])
+        .unwrap();
+    assert!(!setup.has(".agents/skills/alpha"));
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_can_share_the_folder_of_the_other_agents() {
+    let setup = Setup::new();
+    fs::create_dir_all(setup.home(".agents/skills")).unwrap();
+    fs::create_dir_all(setup.home(".claude")).unwrap();
+    std::os::unix::fs::symlink(setup.home(".agents/skills"), setup.home(".claude/skills")).unwrap();
+    setup.add("alpha");
+    let skills = setup.store.list().unwrap();
+    assert_eq!(
+        skills.skills[0].agents,
+        [ProviderId::Openai, ProviderId::Claude]
+    );
+    assert!(skills.found.is_empty());
+    setup.store.remove("alpha").unwrap();
+    assert!(!setup.has(".agents/skills/alpha"));
+    assert!(setup.has(".claude/skills"));
+}
+
+#[test]
+fn every_skill_is_installed_when_claude_cant_get_them() {
+    let setup = Setup::new();
+    fs::create_dir_all(setup.home(".claude")).unwrap();
+    fs::write(setup.home(".claude/skills"), "").unwrap();
+    let names = ["alpha".to_owned(), "beta".to_owned()];
+    let error = setup.store.install(&setup.url(), None, &names).unwrap_err();
+    assert!(
+        error.contains("alpha couldn't be given to Claude"),
+        "{error}"
+    );
+    setup.store.link_all();
+    for skill in setup.store.list().unwrap().skills {
+        assert_eq!(skill.status, Status::Installed);
+        assert_eq!(skill.agents, [ProviderId::Openai]);
+    }
+    assert_eq!(setup.status("beta"), Some(Status::Installed));
+}
+
+#[test]
+fn only_what_was_installed_from_a_repository_counts_as_added() {
+    let setup = Setup::new();
+    let other = "https://github.com/octocat/skills.git";
+    setup.add("beta");
+    setup.store.sync(synced("alpha", other), &[]).unwrap();
+    let offered = setup.store.look(&setup.url()).unwrap().skills;
+    assert_eq!(offered[0].added_from.as_deref(), Some(other));
+    assert!(!offered[0].is_added && !offered[0].is_taken);
+    assert!(offered[1].is_added && offered[1].added_from.is_none());
+
+    // One that waits, from the same repository, can be installed there.
+    let here = Wanted {
+        source: setup.url(),
+        ..wanted(other)
+    };
+    let saved = Saved {
+        wanted: here,
+        installed: None,
+    };
+    setup
+        .store
+        .write(&BTreeMap::from([("alpha".to_owned(), saved)]))
+        .unwrap();
+    let offered = setup.store.look(&setup.url()).unwrap().skills;
+    assert!(!offered[0].is_added && !offered[0].is_taken && offered[0].added_from.is_none());
 }

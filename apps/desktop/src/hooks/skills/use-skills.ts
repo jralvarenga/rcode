@@ -8,6 +8,7 @@ import { isTauri } from "@tauri-apps/api/core"
 
 import { parseRepository } from "@/lib/projects/repository"
 import {
+  installAll,
   installSkills,
   readSkillSource,
   removeSkill,
@@ -53,9 +54,7 @@ export function useInstallSkills(): UseMutationResult<
   readonly SkillPick[]
 > {
   return useMutation({
-    mutationFn: async (picks: readonly SkillPick[]) => {
-      for (const pick of picks) await installSkills(pick)
-    },
+    mutationFn: installAll,
     meta: { errorTitle: "Couldn’t install the skills" },
   })
 }

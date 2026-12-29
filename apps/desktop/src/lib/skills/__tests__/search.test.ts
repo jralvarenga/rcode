@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { listSources, matchesSkill } from "@/lib/skills/search"
+import { isFree, listSources, matchesSkill } from "@/lib/skills/search"
 
 describe("matchesSkill", () => {
   const skill = { name: "code-review", description: "Reviews a Pull request" }
@@ -24,4 +24,12 @@ test("lists each repository once, the most used first", () => {
     { source: "b", count: 2 },
     { source: "a", count: 1 },
   ])
+})
+
+test("a skill is only free when no other has its name", () => {
+  const free = { isAdded: false, addedFrom: null, isTaken: false }
+  expect(isFree(free)).toBe(true)
+  expect(isFree({ ...free, isAdded: true })).toBe(false)
+  expect(isFree({ ...free, addedFrom: "https://github.com/a/b" })).toBe(false)
+  expect(isFree({ ...free, isTaken: true })).toBe(false)
 })

@@ -106,8 +106,10 @@ struct OfferedSkill {
     offered: Offered,
     #[serde(flatten)]
     contents: Contents,
-    /// Whether rcode added one with this name.
+    /// Whether rcode installed it from this repository.
     is_added: bool,
+    /// The other repository that rcode's skill with this name is from.
+    added_from: Option<String>,
     /// Whether there is one with this name that rcode didn't add.
     is_taken: bool,
 }
@@ -117,7 +119,7 @@ struct OfferedSkill {
 pub async fn list_skills(app: AppHandle) -> Result<Skills, String> {
     blocking(app, |store| {
         let _turn = turn();
-        store.link_all()?;
+        store.link_all();
         store.list()
     })
     .await
@@ -264,13 +266,13 @@ impl Store {
         }
     }
 
-    fn link_all(&self) -> Result<(), String> {
-        for (name, saved) in self.read()? {
+    /// One that can't be linked is listed without Claude, and the rest go on.
+    fn link_all(&self) {
+        for (name, saved) in self.read().unwrap_or_default() {
             if saved.installed.is_some() && self.folders.shared(&name).is_dir() {
-                self.folders.link(&name)?;
+                let _ = self.folders.link(&name);
             }
         }
-        Ok(())
     }
 
     fn look(&self, source: &str) -> Result<SkillSource, String> {
@@ -280,11 +282,19 @@ impl Store {
             .skills()
             .into_iter()
             .map(|offered| {
-                let is_added = manifest.contains_key(&offered.name);
+                let saved = manifest.get(&offered.name);
+                let is_installed = saved.is_some_and(|saved| saved.installed.is_some());
+                let added_from = saved
+                    .map(|saved| &saved.wanted.source)
+                    .filter(|from| *from != source)
+                    .cloned();
                 OfferedSkill {
                     contents: source::read_contents(&checkout.folder(&offered)),
-                    is_added,
-                    is_taken: !is_added && self.folders.is_taken(&offered.name),
+                    is_added: is_installed && added_from.is_none(),
+                    is_taken: !is_installed
+                        && added_from.is_none()
+                        && self.folders.is_taken(&offered.name),
+                    added_from,
                     offered,
                 }
             })
@@ -323,6 +333,7 @@ impl Store {
         for name in names {
             self.check_free(name, source, &manifest)?;
         }
+        let mut linked = Ok(());
         for skill in picked {
             let folder = checkout.folder(skill);
             let hash = self.folders.install(&skill.name, &folder)?;
@@ -342,9 +353,10 @@ impl Store {
             );
             // After each one, so a failure never leaves files nobody owns.
             self.write(&manifest)?;
-            self.folders.link(&skill.name)?;
+            // The other agents have it by now, so the rest are installed too.
+            linked = linked.and(self.folders.link(&skill.name));
         }
-        Ok(())
+        linked
     }
 
     /// Fails when installing would go over something that isn't rcode's.

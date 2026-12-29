@@ -1,6 +1,8 @@
 import { Button } from "@repo/ui/components/button"
 import { Check, Plus } from "lucide-react"
 
+import { describeSource } from "@/lib/skills/describe"
+import { isFree } from "@/lib/skills/search"
 import type { OfferedSkill } from "@/models/skills"
 
 /** How many of its files are named. */
@@ -18,7 +20,8 @@ interface Props {
  * purpose: Markdown would hide comments, which agents do read.
  */
 export function SkillReader({ skill, isChosen, isDisabled, onToggle }: Props) {
-  const { name, description, text, files, isCut, isAdded, isTaken } = skill
+  const { name, description, text, files, isCut } = skill
+  const { isAdded, addedFrom, isTaken } = skill
   const more = files.length - SHOWN
 
   return (
@@ -37,7 +40,7 @@ export function SkillReader({ skill, isChosen, isDisabled, onToggle }: Props) {
               Added
             </span>
           ) : (
-            !isTaken && (
+            isFree(skill) && (
               <Button
                 aria-pressed={isChosen}
                 disabled={isDisabled}
@@ -54,6 +57,13 @@ export function SkillReader({ skill, isChosen, isDisabled, onToggle }: Props) {
         <p className="leading-relaxed text-muted-foreground">
           {description || "It has no description."}
         </p>
+        {addedFrom && (
+          <p className="rounded-lg bg-muted/50 px-3 py-2">
+            You already have a skill with this name from{" "}
+            {describeSource(addedFrom)}. Remove that one first to install this
+            one.
+          </p>
+        )}
         {isTaken && (
           <p className="rounded-lg bg-muted/50 px-3 py-2">
             You already have a skill with this name that rcode didn’t add.

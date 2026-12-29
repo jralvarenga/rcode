@@ -10,7 +10,7 @@ import { OfferedSkillRow } from "@/components/settings/skills/offered-skill-row"
 import { SkillReader } from "@/components/settings/skills/skill-reader"
 import { hasModifier, modifierKey } from "@/lib/platform"
 import { listAgents } from "@/lib/skills/describe"
-import { matchesSkill } from "@/lib/skills/search"
+import { isFree, matchesSkill } from "@/lib/skills/search"
 import type { AgentId } from "@/models/chat"
 import type { OfferedSkill } from "@/models/skills"
 
@@ -164,9 +164,4 @@ export function SkillChooser({
       </footer>
     </div>
   )
-}
-
-/** Whether a skill can be installed, as there is none with its name. */
-function isFree({ isAdded, isTaken }: OfferedSkill): boolean {
-  return !isAdded && !isTaken
 }

@@ -58,7 +58,11 @@ export const skillSourceSchema = z.object({
       isCut: z.boolean(),
       /** The other files that come with it. */
       files: z.array(z.string()),
+      /** Whether it's installed from this repository. */
       isAdded: z.boolean(),
+      /** The other repository that rcode's skill with this name is from. */
+      addedFrom: z.string().nullable(),
+      /** Whether there is one with this name that rcode didn't add. */
       isTaken: z.boolean(),
     })
   ),

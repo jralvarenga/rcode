@@ -14,6 +14,8 @@ const MAX_FILES: usize = 5000;
 const MAX_BYTES: u64 = 100 * 1024 * 1024;
 /// Finder writes these by itself.
 const IGNORED: [&str; 2] = [".git", ".DS_Store"];
+/// What a skill's own scripts leave in its folder, which nobody changed by hand.
+const GENERATED: [&str; 2] = ["__pycache__", "node_modules"];
 
 /// A skill rcode didn't add.
 #[derive(Debug, Serialize)]
@@ -85,12 +87,17 @@ impl Folders {
 
     /// The agents on this computer that have rcode's copy.
     pub fn agents_with(&self, name: &str) -> Vec<ProviderId> {
-        let is_linked = self.is_own_link(name);
+        let is_linked = self.is_claude_shared() || self.is_own_link(name);
         self.agents
             .iter()
             .copied()
             .filter(|id| *id != Claude || is_linked)
             .collect()
+    }
+
+    /// Whether Claude's folder is a link to the shared one, so it reads that.
+    fn is_claude_shared(&self) -> bool {
+        is_same_place(&self.claude, &self.shared)
     }
 
     /// Whether something is already where a skill with this name would go.
@@ -132,7 +139,7 @@ impl Folders {
     /// with that name.
     pub fn link(&self, name: &str) -> Result<(), String> {
         let link = self.claude.join(name);
-        if !self.agents.contains(&Claude) {
+        if !self.agents.contains(&Claude) || self.is_claude_shared() {
             return Ok(());
         }
         if link.symlink_metadata().is_ok() {
@@ -151,10 +158,7 @@ impl Folders {
         let link = self.claude.join(name);
         let target = self.shared(name);
         if cfg!(unix) {
-            fs::read_link(&link).is_ok_and(|to| {
-                to == target
-                    || matches!((link.canonicalize(), target.canonicalize()), (Ok(a), Ok(b)) if a == b)
-            })
+            fs::read_link(&link).is_ok_and(|to| to == target || is_same_place(&link, &target))
         } else {
             matches!((hash(&link), hash(&target)), (Ok(a), Ok(b)) if a == b)
         }
@@ -163,7 +167,7 @@ impl Folders {
     /// Removes rcode's copy and what leads to it, and nothing else.
     pub fn remove(&self, name: &str) -> Result<(), String> {
         let failed = |error: io::Error| format!("{name} couldn't be removed. {error}");
-        if self.is_own_link(name) {
+        if !self.is_claude_shared() && self.is_own_link(name) {
             let link = self.claude.join(name);
             if cfg!(unix) {
                 fs::remove_file(link).map_err(failed)?;
@@ -194,8 +198,10 @@ impl Folders {
             for entry in fs::read_dir(&place.folder).into_iter().flatten().flatten() {
                 let folder = entry.path();
                 let file = entry.file_name().to_string_lossy().into_owned();
-                let is_rcodes = (place.folder == self.shared && is_own(&file))
-                    || (place.folder == self.claude && is_own(&file) && self.is_own_link(&file));
+                // Any of these folders can be a link to the shared one.
+                let is_rcodes = is_own(&file)
+                    && (is_same_place(&folder, &self.shared(&file))
+                        || (place.folder == self.claude && self.is_own_link(&file)));
                 if file.starts_with('.') || is_rcodes {
                     continue;
                 }
@@ -232,6 +238,10 @@ impl Folders {
     }
 }
 
+fn is_same_place(one: &Path, other: &Path) -> bool {
+    matches!((one.canonicalize(), other.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 #[cfg(unix)]
 fn make_link(target: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
@@ -245,14 +255,14 @@ fn make_link(target: &Path, link: &Path) -> io::Result<()> {
 
 /// The files in a folder, by their path from it and in order. Links are left
 /// out, since they could lead anywhere.
-fn files(folder: &Path) -> io::Result<Vec<PathBuf>> {
+fn files(folder: &Path, ignored: &[&str]) -> io::Result<Vec<PathBuf>> {
     let mut all = Vec::new();
     let mut folders = vec![PathBuf::new()];
     let mut bytes = 0;
     while let Some(path) = folders.pop() {
         for entry in fs::read_dir(folder.join(&path))? {
             let entry = entry?;
-            if IGNORED.iter().any(|name| entry.file_name() == *name) {
+            if ignored.iter().any(|name| entry.file_name() == *name) {
                 continue;
             }
             let kind = entry.file_type()?;
@@ -274,7 +284,7 @@ fn files(folder: &Path) -> io::Result<Vec<PathBuf>> {
 
 fn copy(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
-    for path in files(from)? {
+    for path in files(from, &IGNORED)? {
         let target = to.join(&path);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
@@ -287,7 +297,7 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
 /// Tells whether two folders have the same files.
 pub(super) fn hash(folder: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
-    for path in files(folder)? {
+    for path in files(folder, &[&IGNORED[..], &GENERATED].concat())? {
         let content = fs::read(folder.join(&path))?;
         let name = path.to_string_lossy().replace('\\', "/");
         hasher.update((name.len() as u64).to_le_bytes());

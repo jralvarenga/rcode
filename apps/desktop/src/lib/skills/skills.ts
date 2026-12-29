@@ -2,7 +2,9 @@ import { queryOptions } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 
 import { callDesktop } from "@/lib/desktop"
+import { errorMessage } from "@/lib/errors"
 import { queryClient } from "@/lib/query-client"
+import { describeSource } from "@/lib/skills/describe"
 import {
   type Skill,
   type SkillSource,
@@ -67,7 +69,30 @@ export type SkillPick = {
 
 /** Installs skills of a repository for every agent, or updates them. */
 export function installSkills(pick: SkillPick): Promise<Skills> {
-  return keep(callDesktop("install_skills", pick, skillsSchema))
+  return keep(callDesktop("install_skills", pick, skillsSchema)).catch(
+    (error: unknown) => {
+      // Some can be there all the same.
+      void queryClient.invalidateQueries({ queryKey: skillsOptions.queryKey })
+      throw error
+    }
+  )
+}
+
+/**
+ * Installs from one repository after the other. One that fails doesn't stop the
+ * rest, and the error names each that did.
+ */
+export async function installAll(picks: readonly SkillPick[]): Promise<void> {
+  const failures: string[] = []
+  for (const pick of picks) {
+    try {
+      await installSkills(pick)
+    } catch (error) {
+      if (picks.length === 1) throw error
+      failures.push(`${describeSource(pick.source)}: ${errorMessage(error)}`)
+    }
+  }
+  if (failures.length) throw new Error(failures.join("\n"))
 }
 
 /** Removes a skill from this computer and all of its agents. */

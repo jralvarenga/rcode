@@ -128,7 +128,12 @@ async function syncOnce(url: string): Promise<void> {
     const file = readSettingsFile(content)
     const projects = await syncProjects(file.projects)
     if (!isCurrent(url)) return
-    const skills = await syncSkills(file.skills)
+    // The rest still syncs when they can't.
+    let failure: unknown
+    const skills = await syncSkills(file.skills).catch((error: unknown) => {
+      failure = error
+      return undefined
+    })
     if (!isCurrent(url)) return
     // Read only now, so what changed while the server answered counts.
     const { known, linkedProjects } = useSettingsSync.getState()
@@ -158,6 +163,7 @@ async function syncOnce(url: string): Promise<void> {
       useSettingsSync.setState({ known: merged.settings })
       if (projects) keepProjects(projects)
       if (skills) useSettingsSync.setState({ knownSkills: skills.next })
+      if (failure) throw failure
       return
     }
   }
@@ -274,15 +280,25 @@ async function syncSkills(value: unknown): Promise<SkillSync | undefined> {
   // A file without any was started over, so nobody removed them.
   const known = isRecord ? useSettingsSync.getState().knownSkills : {}
   const merged = mergeSkills(mine, known, file)
+  const { known: seen, next } = merged
   if (merged.removed.length || Object.keys(merged.wanted).length) {
     // Before what is known, or one that couldn't be removed would look new.
     const { skills } = await applySyncedSkills(merged.wanted, merged.removed)
     syncedSkills = toSyncedSkills(skills)
+    // One the engine refused isn't known, or it would look removed here later.
+    for (const name of Object.keys(merged.wanted)) {
+      if (isSameSetting(syncedSkills[name], merged.wanted[name])) continue
+      const last = known[name]
+      for (const side of [seen, next]) {
+        if (last) side[name] = last
+        else delete side[name]
+      }
+    }
   }
   return {
     file: isSameSetting(merged.file, file) ? undefined : merged.file,
-    known: merged.known,
-    next: merged.next,
+    known: seen,
+    next,
   }
 }
 

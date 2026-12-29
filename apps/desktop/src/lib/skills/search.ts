@@ -1,4 +1,4 @@
-import type { Skill } from "@/models/skills"
+import type { OfferedSkill, Skill } from "@/models/skills"
 
 /** Whether a skill's name and description have every word of a search. */
 export function matchesSkill(
@@ -10,6 +10,15 @@ export function matchesSkill(
     .toLowerCase()
     .split(/\s+/)
     .every((word) => text.includes(word))
+}
+
+/** Whether a skill can be installed, as there is none with its name. */
+export function isFree({
+  isAdded,
+  addedFrom,
+  isTaken,
+}: Pick<OfferedSkill, "isAdded" | "addedFrom" | "isTaken">): boolean {
+  return !isAdded && !addedFrom && !isTaken
 }
 
 /** The repositories skills were added from, the ones with most of them first. */

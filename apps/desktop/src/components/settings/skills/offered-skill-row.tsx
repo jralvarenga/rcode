@@ -2,6 +2,7 @@ import { Checkbox } from "@repo/ui/components/checkbox"
 import { cn } from "@repo/ui/lib/utils"
 import type { KeyboardEvent } from "react"
 
+import { isFree } from "@/lib/skills/search"
 import type { OfferedSkill } from "@/models/skills"
 
 interface Props {
@@ -24,7 +25,7 @@ export function OfferedSkillRow({
   onToggle,
 }: Props) {
   const { name, isAdded, isTaken } = skill
-  const isHere = isAdded || isTaken
+  const isHere = !isFree(skill)
 
   function onKeyDown(event: KeyboardEvent): void {
     if (event.key !== " ") return
@@ -68,7 +69,7 @@ export function OfferedSkillRow({
         </span>
         {isHere && (
           <span className="shrink-0 text-xs text-muted-foreground">
-            {isAdded ? "Added" : "Yours"}
+            {isAdded ? "Added" : isTaken ? "Yours" : "Name taken"}
           </span>
         )}
       </button>

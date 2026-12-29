@@ -42,7 +42,10 @@ const stubs = {
         for (const [name, wanted] of Object.entries(
           args.wanted as Record<string, SyncedSkill>
         )) {
-          skills[name] = { ...wanted, status: "waiting" }
+          // The Rust side refuses what can't be a folder's name.
+          if (!name.includes(" ")) {
+            skills[name] = { ...wanted, status: "waiting" }
+          }
         }
       }
       if (command === "list_skills" || command === "sync_skills") {
@@ -339,4 +342,29 @@ test("a skill that can't be removed here isn't put back there", async () => {
   await syncSettings()
   expect(skills).toEqual({})
   expect(file().skills).toEqual({})
+})
+
+test("a skill that can't be removed doesn't hold the settings back", async () => {
+  skills = { design: { ...design, status: "installed" } }
+  usePreferences.setState({ showCat: true })
+  await connectSettings(url)
+  server.content = JSON.stringify({ ...file(), skills: {} })
+  server.commit += 1
+  during = (command) => {
+    if (command === "sync_skills") throw new Error("In use")
+  }
+  usePreferences.setState({ showCat: false })
+  await syncSettings().catch(() => undefined)
+  expect(useSettingsSync.getState().error).toBe("In use")
+  expect(file().showCat).toBe(false)
+  expect(file().skills).toEqual({})
+})
+
+test("a skill this computer refuses stays for the others", async () => {
+  const theirs = { "my skill": design }
+  server.content = JSON.stringify({ skills: theirs })
+  await connectSettings(url)
+  await syncSettings()
+  await syncSettings()
+  expect(file().skills).toEqual(theirs)
 })
