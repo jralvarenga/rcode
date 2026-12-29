@@ -587,7 +587,12 @@ pub mod tests {
     fn a_task_gets_the_servers_but_not_the_tools() {
         let shared = Arc::new(Shared::default());
         let relay = Arc::new(|_: &str, request| refuse(request, 204));
-        let handler = Arc::new(|_: Call| Ok(String::new()));
+        let handler = Arc::new(|_: Call| {
+            Ok(Answer {
+                text: String::new(),
+                image: None,
+            })
+        });
         let port = serve(Arc::clone(&shared), handler, relay).unwrap();
         let mut access = shared.admit(port, "task", false).unwrap();
         let token = access.token.clone();
