@@ -8,10 +8,11 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::HashMap, fs, path::Path, sync::Mutex, time::Duration};
 
+pub mod guides;
 pub mod search;
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 14;
+const VERSION: i64 = 15;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -746,6 +747,9 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         }
         if version < 14 {
             search::create(&step)?;
+        }
+        if version < 15 {
+            step.execute_batch(guides::CREATE)?;
         }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;

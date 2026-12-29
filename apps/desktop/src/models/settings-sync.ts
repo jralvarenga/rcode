@@ -30,6 +30,7 @@ export const syncedSettingsSchema = z.object({
   settleAfterDays: z.number().int().positive().nullable(),
   settleOnMerge: z.boolean(),
   resolveConflicts: z.boolean(),
+  reviewGuideInstructions: z.string().max(4000),
   newChatsIn: newChatsInSchema.nullable(),
   worktreesFromRemote: z.boolean(),
   worktreeBranchPrefix: branchPrefixSchema.nullable(),
