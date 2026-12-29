@@ -191,7 +191,7 @@ pub(super) fn read_skill(folder: &Path) -> Option<(String, String)> {
 
 /// What a skill holds. Its name and description are left out of the text, as
 /// they're shown on their own, unless the front matter says anything else:
-/// that can be a permission.
+/// agents read that too, and it can be a permission.
 pub(super) fn read_contents(folder: &Path) -> Contents {
     let bytes = fs::read(folder.join("SKILL.md")).unwrap_or_default();
     let whole = String::from_utf8_lossy(&bytes);
@@ -213,15 +213,37 @@ pub(super) fn read_contents(folder: &Path) -> Contents {
 fn without_plain_front_matter(text: &str) -> Option<&str> {
     let mut lines = text.split_inclusive('\n');
     let mut length = lines.next().filter(|line| line.trim_end() == "---")?.len();
+    let description = field(text, "description").unwrap_or_default();
+    if description.chars().count() > DESCRIPTION_LENGTH {
+        return None;
+    }
+    let (mut has_name, mut has_description, mut in_description) = (false, false, false);
     for line in lines {
         length += line.len();
         if line.trim_end() == "---" {
             return Some(&text[length..]);
         }
-        let is_plain = line.trim().is_empty()
-            || line.starts_with([' ', '\t'])
-            || line.starts_with("name:")
-            || line.starts_with("description:");
+        let is_plain = if line.trim().is_empty() {
+            true
+        } else if line.starts_with([' ', '\t']) {
+            in_description
+        } else if let Some(name) = line.strip_prefix("name:") {
+            in_description = false;
+            // One that can't be used isn't the name that is shown.
+            !std::mem::replace(&mut has_name, true)
+                && is_name(name.trim().trim_matches(['"', '\'']))
+        } else if let Some(first) = line.strip_prefix("description:") {
+            in_description = true;
+            // `field` leaves out what is beside a `>` or `|`.
+            let first = first.trim();
+            let is_shown = !first.starts_with(['>', '|'])
+                || first
+                    .chars()
+                    .all(|ch| ch.is_ascii_digit() || ">|+-".contains(ch));
+            !std::mem::replace(&mut has_description, true) && is_shown
+        } else {
+            false
+        };
         if !is_plain {
             return None;
         }

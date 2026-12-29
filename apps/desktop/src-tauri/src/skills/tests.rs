@@ -302,6 +302,33 @@ fn what_else_the_front_matter_says_is_shown() {
 }
 
 #[test]
+fn front_matter_is_only_left_out_when_all_of_it_is_shown_elsewhere() {
+    let folder = tempfile::tempdir().unwrap();
+    let read = |front: &str| {
+        let text = format!("---\n{front}\n---\nBody");
+        fs::write(folder.path().join("SKILL.md"), &text).unwrap();
+        (super::source::read_contents(folder.path()).text, text)
+    };
+    for front in [
+        "name: a\ndescription: b",
+        "name: \"a\"\ndescription: >-\n  b\n  c",
+    ] {
+        assert_eq!(read(front).0, "Body", "{front}");
+    }
+    for front in [
+        format!("name: a\ndescription: {}", "b".repeat(1025)),
+        "name: a\ndescription: b\ndescription: c".to_owned(),
+        "name: a\n  more\ndescription: b".to_owned(),
+        "name: not a name\ndescription: b".to_owned(),
+        "name: a\ndescription: > c\n  b".to_owned(),
+        "name: a\n# c\ndescription: b".to_owned(),
+    ] {
+        let (shown, text) = read(&front);
+        assert_eq!(shown, text);
+    }
+}
+
+#[test]
 fn a_long_skill_says_that_it_goes_on() {
     let folder = tempfile::tempdir().unwrap();
     fs::write(folder.path().join("SKILL.md"), "é".repeat(70 * 1024)).unwrap();
