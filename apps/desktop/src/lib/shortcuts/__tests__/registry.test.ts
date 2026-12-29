@@ -4,6 +4,7 @@ import { bindingOf, isBinding, type Platform } from "@/lib/shortcuts/keys"
 import {
   resolveBindings,
   withBindings,
+  withDefaultsBack,
   withoutChanges,
 } from "@/lib/shortcuts/overrides"
 import {
@@ -129,6 +130,27 @@ describe("refusing keys", () => {
     )
   })
 
+  test("⌥ with a key on a Mac, which types a character", () => {
+    expect(refusal("alt+e", newChat, "mac")).toContain("types text")
+    expect(refusal("alt+shift+e", newChat, "mac")).toContain("types text")
+    expect(refusal("alt+arrowleft", newChat, "mac")).toBeUndefined()
+    expect(
+      refusal("alt+e", shortcut("pullRequests.next", "mac"), "mac")
+    ).toBeUndefined()
+  })
+
+  test("Ctrl with a key in a terminal, which the shell has", () => {
+    for (const platform of platforms) {
+      const find = shortcut("terminal.find", platform)
+      expect(refusal("ctrl+c", find, platform)).toContain("shell")
+      expect(refusal("ctrl+d", find, platform)).toContain("shell")
+    }
+    expect(
+      refusal("ctrl+shift+g", shortcut("terminal.find", "other"), "other")
+    ).toBeUndefined()
+    expect(refusal("ctrl+d", newChat, "mac")).toBeUndefined()
+  })
+
   test("but not keys held with a modifier", () => {
     expect(refusal("alt+meta+k", newChat, "mac")).toBeUndefined()
   })
@@ -199,4 +221,30 @@ describe("chosen keys", () => {
       resolveBindings(shortcut("tabs.reopen", "mac"), overrides, "mac")
     ).toEqual(["shift+meta+t"])
   })
+})
+
+test("resetting a shortcut takes its keys back from the one they moved to", () => {
+  const all = listShortcuts("mac")
+  const closeTab = shortcut("tabs.close", "mac")
+  const settings = shortcut("settings.open", "mac")
+  const terminalClose = shortcut("terminal.close", "mac")
+  let overrides = withBindings({}, "tabs.close", "mac", [])
+  overrides = withBindings(overrides, "settings.open", "mac", [
+    "meta+,",
+    "meta+w",
+  ])
+  overrides = withDefaultsBack(overrides, closeTab, all, "mac")
+  expect(resolveBindings(closeTab, overrides, "mac")).toEqual(["meta+w"])
+  expect(resolveBindings(settings, overrides, "mac")).toEqual(["meta+,"])
+  // A terminal's own ⌘W isn't in the same place, so it stays.
+  expect(resolveBindings(terminalClose, overrides, "mac")).toEqual(["meta+w"])
+  const clashes = all.flatMap((one) =>
+    resolveBindings(one, overrides, "mac").flatMap((binding) => {
+      const owner = findConflict(binding, one, all, (other) =>
+        resolveBindings(other, overrides, "mac")
+      )
+      return owner ? [`${one.id} and ${owner.id}`] : []
+    })
+  )
+  expect(clashes).toEqual([])
 })

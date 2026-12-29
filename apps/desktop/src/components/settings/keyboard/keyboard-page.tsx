@@ -26,6 +26,7 @@ import { findConflict, refusal } from "@/lib/shortcuts/rules"
 import {
   moveBinding,
   platform,
+  resetBindings,
   resetShortcuts,
   setBindings,
   shortcuts,
@@ -153,7 +154,10 @@ export function KeyboardPage() {
                   setPending(undefined)
                   setRecordingId(shortcut.id)
                 }}
-                onReset={() => setBindings(shortcut.id, undefined)}
+                onReset={() => {
+                  setPending(undefined)
+                  resetBindings(shortcut.id)
+                }}
                 onStopRecording={() => setRecordingId(undefined)}
                 pending={pending?.id === shortcut.id ? pending : undefined}
                 shortcut={shortcut}
