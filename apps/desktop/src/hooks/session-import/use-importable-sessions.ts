@@ -66,7 +66,18 @@ export function useImportSessions() {
         const known = models.get(agent) ?? fetchKnownModels(agent)
         models.set(agent, known)
         try {
-          await importSession(session, await known)
+          const chatId = await importSession(session, await known)
+          // Reading the list again can take a while.
+          client.setQueryData<ImportableSessions>(
+            [KEY, agent],
+            (found) =>
+              found && {
+                ...found,
+                sessions: found.sessions.map((other) =>
+                  other.id === session.id ? { ...other, chatId } : other
+                ),
+              }
+          )
         } catch (error) {
           failures.push(`${title ?? "Untitled"}: ${errorMessage(error)}`)
         }

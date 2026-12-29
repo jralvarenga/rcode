@@ -24,6 +24,7 @@ import {
 import { pullRequestTitle } from "@/lib/pull-requests/hosts"
 import { markTold, useToldConflicts } from "@/lib/pull-requests/told-conflicts"
 import { queryClient } from "@/lib/query-client"
+import { isUntouchedImport } from "@/lib/session-import/conversation"
 import type { ListedChat } from "@/models/chat"
 
 /** Someone may have just resolved them. */
@@ -137,9 +138,16 @@ async function findChat(
   await openChat(chat.id)?.catch(() => undefined)
   const opened = useChatStore.getState().chats[chat.id]
   if (!opened) return undefined
-  // One that only reviews it was asked not to change anything, and one that
-  // moved is asked by the computer it went on on.
-  if (!isReviewChat(opened, pr.url) && !opened.movedTo) return chat
+  // One that only reviews it was asked not to change anything, one that moved
+  // is asked by the computer it went on on, and one that was imported waits for
+  // the person to go on with it.
+  if (
+    !isReviewChat(opened, pr.url) &&
+    !opened.movedTo &&
+    !isUntouchedImport(opened)
+  ) {
+    return chat
+  }
   return findChat(
     chats.filter(({ id }) => id !== chat.id),
     pr

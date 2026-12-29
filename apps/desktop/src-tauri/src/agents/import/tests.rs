@@ -147,23 +147,43 @@ fn lists_and_reads_codex_conversations() {
 fn a_codex_conversation_keeps_what_it_had_before_going_back() {
     let home = Home::new();
     let folder = home.folder("work");
-    let old = ID.replace("0199", "0198");
-    let first = codex_file(&folder, "", &["One"]);
+    let (second, third) = (ID.replace("0199", "0201"), ID.replace("0199", "0202"));
+    let base = |rollout: &str, kept: &str| {
+        format!(
+            r#","history_base":{{"thread_id":"{rollout}","end_byte_offset":{}}}"#,
+            kept.len()
+        )
+    };
+    // The first file has the conversation's own id, and can be archived.
+    let kept = codex_file(&folder, "", &["One"]);
+    let first = codex_file(&folder, "", &["One", "Two"]);
     let day = ".codex/sessions/2026/01/02";
     home.write(
-        &format!("{day}/rollout-2026-01-02T00-00-00-{old}.jsonl"),
-        &(first.clone() + "{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Two\"}}\n"),
+        &format!(".codex/archived_sessions/rollout-2026-01-02T00-00-00-{ID}.jsonl"),
+        &first,
     );
-    let base = format!(
-        r#","history_base":{{"thread_id":"{old}","end_byte_offset":{}}}"#,
-        first.len()
-    );
+    let after_one = codex_file(&folder, &base(ID, &kept), &["Three"]);
+    let path = format!("{day}/rollout-2026-01-02T00-00-01-{ID}_{second}.jsonl");
     home.write(
-        &format!("{day}/rollout-2026-01-03T00-00-00-{ID}.jsonl"),
-        &codex_file(&folder, &base, &["Three"]),
+        &path,
+        &codex_file(&folder, &base(ID, &kept), &["Three", "Four"]),
     );
-    let transcript = read(ProviderId::Openai, &home.env(), ID, &folder).unwrap();
-    assert_eq!(prompts(&transcript), ["One", "Three"]);
+    let told = || {
+        let transcript = read(ProviderId::Openai, &home.env(), ID, &folder).unwrap();
+        prompts(&transcript).join(" ")
+    };
+    assert_eq!(told(), "One Three Four");
+    home.write(
+        &format!("{day}/rollout-2026-01-02T00-00-02-{ID}_{third}.jsonl"),
+        &codex_file(&folder, &base(&second, &after_one), &["Five"]),
+    );
+    assert_eq!(told(), "One Three Five");
+    let found = list(ProviderId::Openai, &home.env()).unwrap();
+    assert_eq!(found.sessions.len(), 1);
+    assert_eq!(found.sessions[0].title.as_deref(), Some("One"));
+    // Without a part of its start, only its own messages are left.
+    fs::remove_file(home.0.path().join(path)).unwrap();
+    assert_eq!(told(), "Five");
 }
 
 #[test]
@@ -286,6 +306,29 @@ fn a_worktree_belongs_to_the_project_it_came_from() {
     assert_eq!(project_of(&tree), (project.clone(), Some(tree)));
     assert_eq!(project_of(&project), (project.clone(), None));
     assert_eq!(project_of("/not/there"), ("/not/there".into(), None));
+}
+
+#[test]
+fn what_rcode_started_isnt_offered() {
+    let home = Home::new();
+    let file = home.0.path().join("own");
+    assert!(read_own(&file).is_empty());
+    note_own(&file, "a");
+    note_own(&file, "b");
+    let mut found = Sessions::found(
+        ["a", "b", "c"]
+            .map(|id| Session::new(id.into(), &home.folder("work"), 0))
+            .into(),
+    );
+    // One a chat still goes on with is shown as that chat.
+    let owners = HashMap::from([("b".into(), "chat".into())]);
+    found.own(&owners, &read_own(&file));
+    let left: Vec<_> = found
+        .sessions
+        .iter()
+        .map(|session| (session.id.as_str(), session.chat_id.as_deref()))
+        .collect();
+    assert_eq!(left, [("b", Some("chat")), ("c", None)]);
 }
 
 /// Reads what this computer has, and prints only counts.

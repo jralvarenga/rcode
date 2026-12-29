@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test"
 
-import { pickModels, toConversation } from "@/lib/session-import/conversation"
+import {
+  isUntouchedImport,
+  pickModels,
+  toConversation,
+} from "@/lib/session-import/conversation"
 import type {
   ImportableSession,
   Transcript,
@@ -92,7 +96,7 @@ test("its agent goes on with the same conversation, in the same checkout", () =>
   const chat = convert([prompt(1000, "Hi")])
   expect(chat).toMatchObject({
     thread: { agent: "claude", id: "native" },
-    importedFrom: { agent: "claude", id: "native" },
+    importedFrom: { agent: "claude", id: "native", turnId: chat.turns[0]?.id },
     folder: "/work/app",
     worktree: "/trees/app",
     branch: "fix",
@@ -131,7 +135,30 @@ test("a subagent that ends later stays in its reply", () => {
     event(3000, tool("1", "done", "agent")),
   ])
   expect(chat.turns).toHaveLength(1)
-  expect(chat.turns[0]?.status).toBe("interrupted")
+})
+
+test("a stop at the end isn’t sent again, but shows in the middle", () => {
+  const stop = { type: "turnEnded", outcome: "interrupted", message: null }
+  const chat = convert([
+    prompt(1000, "One"),
+    event(2000, stop),
+    prompt(3000, "Two"),
+    event(4000, stop),
+  ])
+  expect(chat.turns.map(({ status }) => status)).toEqual([
+    "interrupted",
+    "completed",
+  ])
+})
+
+test("it stays untouched until something is asked in it", () => {
+  const chat = convert([prompt(1000, "Hi")])
+  expect(isUntouchedImport(chat)).toBe(true)
+  const next = convert([prompt(2000, "Go on")]).turns
+  expect(isUntouchedImport({ ...chat, turns: [...chat.turns, ...next] })).toBe(
+    false
+  )
+  expect(isUntouchedImport({ turns: chat.turns })).toBe(false)
 })
 
 test("says how many messages were left out", () => {

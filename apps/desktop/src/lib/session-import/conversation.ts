@@ -76,7 +76,6 @@ export function toConversation(options: Options): Conversation {
     updatedAt: new Date(updatedAt),
     // It would settle right away for being old, or for its merged branch.
     unsettledAt: new Date(options.now),
-    importedFrom: { agent, id },
     thread: { agent, id },
     turns: transcript.omitted ? [omittedTurn(transcript.omitted)] : [],
     queue: [],
@@ -136,14 +135,19 @@ export function toConversation(options: Options): Conversation {
 
   const asked = chat.turns.findLast(({ prompt }) => prompt)
   const first = chat.turns.find(({ prompt }) => prompt)?.prompt?.text
+  const last = chat.turns.at(-1)
   return {
     ...chat,
+    importedFrom: { agent, id, turnId: last?.id ?? "" },
     title: session.title ?? titleOf(first ?? ""),
     updatedAt: new Date(updatedAt),
     askedAt: asked && new Date(asked.startedAt),
     // What it did is from before rcode, so it stays out of the knowledge.
     turns: chat.turns.map((turn) => ({
       ...turn,
+      // The next message would repeat one that was stopped, for an agent that
+      // may have missed it. This one has it in its own conversation.
+      status: turn === last ? "completed" : turn.status,
       parts: turn.parts.map(finishPart),
       record: { skip: true },
     })),
@@ -157,6 +161,17 @@ export function toConversation(options: Options): Conversation {
       id && chat.turns.some(({ parts }) => parts.some((part) => part.id === id))
     )
   }
+}
+
+/**
+ * Whether nothing was asked in an imported chat yet. Until then rcode never
+ * wakes its agent by itself.
+ */
+export function isUntouchedImport({
+  importedFrom,
+  turns,
+}: Pick<Conversation, "importedFrom" | "turns">): boolean {
+  return importedFrom !== undefined && turns.at(-1)?.id === importedFrom.turnId
 }
 
 /** Nothing works anymore, even what never said how it ended. */

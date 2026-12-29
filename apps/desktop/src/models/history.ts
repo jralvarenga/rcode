@@ -290,7 +290,7 @@ export const chatDataSchema = z.object({
     .optional()
     .catch(undefined) satisfies z.ZodType<BranchOrigin | undefined>,
   importedFrom: z
-    .object({ agent: agentSchema, id: z.string() })
+    .object({ agent: agentSchema, id: z.string(), turnId: z.string() })
     .optional()
     .catch(undefined) satisfies z.ZodType<ImportOrigin | undefined>,
   comparison: z

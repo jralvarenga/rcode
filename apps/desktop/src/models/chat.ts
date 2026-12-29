@@ -337,7 +337,12 @@ export type BranchOrigin = {
 }
 
 /** The conversation of a CLI it was imported from. */
-export type ImportOrigin = { agent: AgentId; id: string }
+export type ImportOrigin = {
+  agent: AgentId
+  id: string
+  /** The last turn that was imported. What follows was asked in rcode. */
+  turnId: string
+}
 
 export type Conversation = ChatSummary & {
   importedFrom?: ImportOrigin

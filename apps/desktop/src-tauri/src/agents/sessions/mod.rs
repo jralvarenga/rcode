@@ -230,7 +230,11 @@ pub async fn open_session(
     });
     let journal = Arc::new(Journal::new(events));
     let kept = Arc::clone(&journal);
-    let sink = Box::new(move |batch| kept.push(batch));
+    let note = super::import::own_sessions(&app, provider, resume.clone());
+    let sink = Box::new(move |batch: Vec<event::Event>| {
+        note(&batch);
+        kept.push(batch);
+    });
     state.stop(&chat_id);
     let input = host::start(launch, settings.restricted(), resume, snapshots, sink);
     state.insert(

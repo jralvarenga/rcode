@@ -44,6 +44,12 @@ export async function importSession(
     throw new Error(`Sign in to ${agentNames[agent]} first.`)
   }
   await startHistory()
+  // The list can be from before it was imported.
+  const known = Object.values(useChatStore.getState().chats).find(
+    ({ importedFrom }) =>
+      importedFrom?.agent === agent && importedFrom.id === id
+  )
+  if (known) return known.id
   const chat = toConversation({
     session,
     transcript,

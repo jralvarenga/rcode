@@ -6,7 +6,10 @@ mod claude;
 mod codex;
 mod gemini;
 
-use super::{ProviderId, sessions::replay::Transcript};
+use super::{
+    ProviderId,
+    sessions::{event::Event, replay::Transcript},
+};
 use crate::{
     app::AppHandle,
     cli::environment::{self, Environment},
@@ -15,9 +18,10 @@ use crate::{
 use serde::Serialize;
 use serde_json::Value;
 use std::{
-    collections::HashMap,
-    fs::{self, File},
-    io::{BufRead, BufReader, Read},
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    fs::{self, File, OpenOptions},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     sync::{
         Mutex,
@@ -126,15 +130,72 @@ impl Sessions {
     }
 }
 
+impl Sessions {
+    /// Says which ones are chats already, and leaves out the rest of what
+    /// rcode started, like its summaries.
+    fn own(&mut self, chats: &HashMap<String, String>, started: &HashSet<String>) {
+        for session in &mut self.sessions {
+            session.chat_id = chats.get(&session.id).cloned();
+        }
+        self.sessions
+            .retain(|session| session.chat_id.is_some() || !started.contains(&session.id));
+    }
+}
+
+/// The ids of the conversations rcode started, one per line.
+fn own_file(app: &AppHandle) -> Result<PathBuf, String> {
+    let folder = app.path().app_data_dir();
+    Ok(folder
+        .map_err(|error| error.to_string())?
+        .join("own-sessions"))
+}
+
+fn read_own(file: &Path) -> HashSet<String> {
+    let text = fs::read_to_string(file).unwrap_or_default();
+    text.lines().map(str::to_owned).collect()
+}
+
+fn note_own(file: &Path, session: &str) {
+    let written = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .and_then(|mut file| file.write_all(format!("{session}\n").as_bytes()));
+    if let Err(error) = written {
+        eprintln!("Couldn't note a conversation as rcode's own: {error}");
+    }
+}
+
+/// Looks at what a session reports for the conversations it starts, to not
+/// offer them later. Claude Code and Codex say in their files who started one.
+pub fn own_sessions(
+    app: &AppHandle,
+    id: ProviderId,
+    resumed: Option<String>,
+) -> impl Fn(&[Event]) + Send + use<> {
+    let says_itself = matches!(id.definition().history, History::Claude | History::Codex);
+    let file = own_file(app).ok().filter(|_| !says_itself);
+    let known = RefCell::new(resumed);
+    move |events| {
+        let Some(file) = &file else { return };
+        for event in events {
+            if let Event::Ready { native_id } = event
+                && known.borrow().as_ref() != Some(native_id)
+            {
+                note_own(file, native_id);
+                known.replace(Some(native_id.clone()));
+            }
+        }
+    }
+}
+
 /// Lists the conversations a provider's CLI has on this computer.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn importable_sessions(app: AppHandle, id: ProviderId) -> Result<Sessions, String> {
     crate::app::async_runtime::spawn_blocking(move || {
         let mut found = list(id, &environment::get(false))?;
         let owners = history::native_sessions(&app, &app.state())?;
-        for session in &mut found.sessions {
-            session.chat_id = owners.get(&session.id).cloned();
-        }
+        found.own(&owners, &read_own(&own_file(&app)?));
         Ok(found)
     })
     .await
