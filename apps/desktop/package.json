@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "lint": "biome lint --error-on-warnings .",
     "check-types": "tsc --noEmit",
+    "schema": "bun scripts/write-schema.ts",
     "tauri": "tauri",
     "test": "bun test src"
   },

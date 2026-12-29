@@ -38,10 +38,10 @@ export function WorktreesPage() {
   const preferences = usePreferences()
   const { worktreesFolder, newChatsIn, worktreesFromRemote } = preferences
   const [location, setLocation] = useState(worktreesFolder ?? "")
-  const [prefix, setPrefix] = useState(preferences.worktreeBranchPrefix)
+  const [prefix, setPrefix] = useState(preferences.worktreeBranchPrefix ?? "")
   const problem = locationError(location)
   // Checked with a name after it, since a prefix can end in a slash.
-  const example = branchName("Fix login", prefix)
+  const example = branchName("Fix login", prefix || DEFAULT_BRANCH_PREFIX)
   const isPrefixValid = normalizeBranchName(example) === example
 
   /** Keeps a location that works, or goes back to the default without one. */
@@ -66,7 +66,7 @@ export function WorktreesPage() {
               }}
               size="sm"
               spacing={1}
-              value={[newChatsIn]}
+              value={[newChatsIn ?? "checkout"]}
             >
               {places.map(({ value, title, icon: Icon }) => (
                 <ToggleGroupItem
@@ -80,7 +80,22 @@ export function WorktreesPage() {
               ))}
             </ToggleGroup>
           }
-          detail={places.find(({ value }) => value === newChatsIn)?.description}
+          detail={
+            newChatsIn ? (
+              <span className="flex flex-wrap items-center gap-x-2">
+                {places.find(({ value }) => value === newChatsIn)?.description}
+                <Button
+                  className="h-auto p-0 text-xs"
+                  onClick={() => preferences.setNewChatsIn(undefined)}
+                  variant="link"
+                >
+                  Let projects choose
+                </Button>
+              </span>
+            ) : (
+              "Not chosen here, so a project’s rcode.json can choose. Without one, the main checkout."
+            )
+          }
           title={<span id={`${id}-places`}>New chats start in</span>}
         />
         <SettingRow
@@ -96,7 +111,7 @@ export function WorktreesPage() {
                 setPrefix(next)
                 const name = branchName("Fix login", next)
                 if (normalizeBranchName(name) === name) {
-                  preferences.setWorktreeBranchPrefix(next.trim())
+                  preferences.setWorktreeBranchPrefix(next.trim() || undefined)
                 }
               }}
               placeholder={DEFAULT_BRANCH_PREFIX}
@@ -105,10 +120,17 @@ export function WorktreesPage() {
             />
           }
           detail={
-            isPrefixValid ? (
+            !isPrefixValid ? (
+              "Git doesn’t accept branches that start like this."
+            ) : prefix.trim() ? (
               <span className="font-mono text-xs wrap-anywhere">{example}</span>
             ) : (
-              "Git doesn’t accept branches that start like this."
+              <>
+                <span className="font-mono text-xs wrap-anywhere">
+                  {example}
+                </span>{" "}
+                unless a project’s rcode.json names another prefix.
+              </>
             )
           }
           detailId={`${id}-prefix-description`}

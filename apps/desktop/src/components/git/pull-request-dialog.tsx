@@ -24,7 +24,7 @@ import {
 import { useGitStatus } from "@/hooks/git/use-git-status"
 import { useMessageDraft } from "@/hooks/git/use-message-draft"
 import { useSingleRun } from "@/hooks/git/use-single-run"
-import { usePreferences } from "@/lib/chat/preferences"
+import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { useChatStore } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
 import {
@@ -91,7 +91,7 @@ function PullRequestForm({ target, status, open }: FormProps) {
   // The branch it opened on, so a switch meanwhile is refused, not followed.
   const [branch, setBranch] = useState(status.branch)
   const [newName, setNewName] = useState<string>()
-  const prefix = usePreferences((state) => state.worktreeBranchPrefix)
+  const prefix = useProjectSettings(target.folder).values.worktreeBranchPrefix
   const [base, setBase] = useState(status.defaultBranch ?? "main")
   const [draft, setDraft] = useState(false)
   const commits = useQuery({

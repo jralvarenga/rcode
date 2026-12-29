@@ -22,6 +22,8 @@ export function readLocalSettings(): Partial<SyncedSettings> {
     ...preferences,
     editor: preferences.editor ?? null,
     newChatDefault: preferences.newChatDefault ?? null,
+    newChatsIn: preferences.newChatsIn ?? null,
+    worktreeBranchPrefix: preferences.worktreeBranchPrefix ?? null,
     theme: loadTheme(),
     colorTheme: loadColorTheme(),
     themes: loadThemes(),

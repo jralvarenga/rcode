@@ -13,6 +13,7 @@ import {
   type SettleSettings,
 } from "@/lib/chat/settling"
 import { useChatStore } from "@/lib/chat/store"
+import { settingsFor } from "@/lib/projects/settings"
 import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
 import { queryClient } from "@/lib/query-client"
 import type { ListedChat } from "@/models/chat"
@@ -29,11 +30,9 @@ const JUST_NOW_MS = 10_000
  * follow T3 Code's. Returns how to stop.
  */
 export function startAutoSettle(
-  accounts: readonly PullRequestAccount[],
-  settings: SettleSettings
+  accounts: readonly PullRequestAccount[]
 ): () => void {
-  const run = (freshFor?: number) =>
-    void settleDone(settings, accounts, freshFor)
+  const run = (freshFor?: number) => void settleDone(accounts, freshFor)
   run()
   const timer = setInterval(run, EVERY_MS)
   let soon: ReturnType<typeof setTimeout> | undefined
@@ -64,20 +63,30 @@ function canEndChat(event: QueryCacheNotifyEvent): boolean {
   )
 }
 
+/** How a chat settles, by its project's settings (FR-PR-6). */
+export function settleSettingsOf(
+  chat: Pick<ListedChat, "folder">
+): SettleSettings {
+  const { settleAfterDays, settleOnMerge } = settingsFor(chat.folder)
+  return { afterDays: settleAfterDays, onMerge: settleOnMerge }
+}
+
 async function settleDone(
-  settings: SettleSettings,
   accounts: readonly PullRequestAccount[],
   freshFor?: number
 ): Promise<void> {
   const now = Date.now()
   const chats = findSettleable()
-  const quiet = chats.filter((chat) => isQuiet(chat, settings, now))
+  const quiet = chats.filter((chat) =>
+    isQuiet(chat, settleSettingsOf(chat), now)
+  )
   if (quiet.length) putAwayChats(quiet.map(({ id }) => id))
-  if (!settings.onMerge || !accounts.length) return
+  if (!accounts.length) return
 
   await Promise.all(
     chats.map(async (chat) => {
-      if (quiet.includes(chat)) return
+      const settings = settleSettingsOf(chat)
+      if (quiet.includes(chat) || !settings.onMerge) return
       // Without an answer for all of them, one could still be open.
       const found = await findPullRequests(chat, accounts, freshFor).catch(
         () => []
@@ -93,7 +102,9 @@ async function settleDone(
       const current = findSettleable().find(({ id }) => id === chat.id)
       // One linked meanwhile wasn't asked about: the next look does.
       if (!current || !hasSamePullRequests(current, asked)) return
-      if (isMerged(current, latest, settings)) putAwayChats([chat.id])
+      if (isMerged(current, latest, settleSettingsOf(current))) {
+        putAwayChats([chat.id])
+      }
     })
   )
 }

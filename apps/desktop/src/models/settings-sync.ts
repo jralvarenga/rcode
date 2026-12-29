@@ -1,9 +1,8 @@
 import { z } from "zod"
 
-import { normalizeBranchName } from "@/lib/chat/branches"
 import { themeSchema } from "@/lib/theme"
-import { branchName } from "@/lib/worktrees/branch-name"
 import { chatModelSchema } from "@/models/history"
+import { branchPrefixSchema, newChatsInSchema } from "@/models/project-settings"
 
 /**
  * What `settings.json` holds, in the order it's written. `null` means there is
@@ -31,12 +30,9 @@ export const syncedSettingsSchema = z.object({
   settleAfterDays: z.number().int().positive().nullable(),
   settleOnMerge: z.boolean(),
   resolveConflicts: z.boolean(),
-  newChatsIn: z.enum(["checkout", "worktree"]),
+  newChatsIn: newChatsInSchema.nullable(),
   worktreesFromRemote: z.boolean(),
-  worktreeBranchPrefix: z.string().refine((prefix) => {
-    const name = branchName("Fix login", prefix)
-    return normalizeBranchName(name) === name
-  }),
+  worktreeBranchPrefix: branchPrefixSchema.nullable(),
   newChatDefault: z
     .object({ model: chatModelSchema, effort: z.string().optional() })
     .nullable(),

@@ -190,6 +190,8 @@ pub fn run() {
             descriptions::project_description,
             descriptions::save_project_description,
             projects::project_icons,
+            project_file::read_project_file,
+            project_file::create_project_file,
             pull_requests::pull_requests,
             pull_request_view::pull_request_inbox,
             pull_request_view::pull_request_preview,

@@ -13,6 +13,8 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { startSnoozeWakes } from "@/lib/chat/snooze-wakes"
 import { useChatStore } from "@/lib/chat/store"
 import { startSecretSweep } from "@/lib/orchestration/secrets"
+import { startProjectFiles } from "@/lib/projects/project-file"
+import { useProjectStore } from "@/lib/projects/store"
 import {
   type PullRequestAccount,
   pullRequestAccounts,
@@ -33,31 +35,29 @@ let isStarted = false
 let accounts: readonly PullRequestAccount[] = []
 
 const jobs: Job[] = [
-  {
-    read: () => {
-      const { settleAfterDays, settleOnMerge } = usePreferences.getState()
-      return [accounts, settleAfterDays, settleOnMerge]
-    },
-    start: () => {
-      const { settleAfterDays, settleOnMerge } = usePreferences.getState()
-      return startAutoSettle(accounts, {
-        afterDays: settleAfterDays,
-        onMerge: settleOnMerge,
-      })
-    },
-  },
+  // Each chat is looked at with its project's settings (FR-PR-6).
+  { read: () => [accounts], start: () => startAutoSettle(accounts) },
   {
     read: () =>
-      accounts.length && usePreferences.getState().resolveConflicts
-        ? accounts
-        : undefined,
+      accounts.length && anyResolvesConflicts() ? accounts : undefined,
     start: () => startConflictMessages(accounts),
   },
+  { read: () => [], start: startProjectFiles },
   { read: () => [], start: startLimitResets },
   { read: () => [], start: startSnoozeWakes },
   { read: () => [], start: startWorktreeCleanup },
   { read: () => [], start: startSecretSweep },
 ]
+
+/** Whether this computer or any project has conflicts resolved. */
+function anyResolvesConflicts(): boolean {
+  return (
+    usePreferences.getState().resolveConflicts ||
+    useProjectStore
+      .getState()
+      .projects.some(({ settings }) => settings?.resolveConflicts === true)
+  )
+}
 
 /**
  * Deletes the worktrees of settled chats that couldn't go when they settled,
@@ -128,6 +128,7 @@ export function startUpkeep(): void {
   }
   followAccounts(look)
   usePreferences.subscribe(look)
+  useProjectStore.subscribe(look)
   useChatStore.subscribe((state, before) => {
     if (state.isListed !== before.isListed) look()
   })

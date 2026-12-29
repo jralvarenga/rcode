@@ -36,6 +36,7 @@ import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
+import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { comparedModels } from "@/lib/chat/comparison"
 import { takeEntry } from "@/lib/chat/composer-entry"
@@ -104,6 +105,7 @@ export function ChatPage({ chatId }: Props) {
   const draft = useChatStore(({ drafts }) => drafts[chatId])
   const folder = chat ? chat.folder : (draft ?? preferences).folder
   const { workspace, choose } = useWorkspaceChoice(chatId, folder)
+  const settings = useProjectSettings(folder).values
   const isNewWorktree = !chat && workspace.kind === "new"
   const { worktree, branch } = chat ?? placeOf(workspace)
 
@@ -118,13 +120,12 @@ export function ChatPage({ chatId }: Props) {
   const choice = draft?.model
     ? draft
     : (lastPrompt ??
-      newChatModelChoice(agents, preferences.newChatDefault, preferences))
+      newChatModelChoice(agents, settings.newChatDefault, preferences))
   const model = choice.model
   const commands = useSessionCommands(chatId, model?.agent)
   const effort = model && resolveEffort(model, draft?.effort ?? choice.effort)
-  const [access, setAccess] = useState<Access>(
-    lastPrompt?.access ?? preferences.access
-  )
+  const [chosenAccess, setAccess] = useState<Access>()
+  const access = chosenAccess ?? lastPrompt?.access ?? settings.access
   /** The models New chat sends to at once, while several are being chosen. */
   const several = chat ? undefined : draft?.models
 
@@ -372,9 +373,7 @@ export function ChatPage({ chatId }: Props) {
         effort,
         access,
       },
-      isAlternate
-        ? otherFollowUp(preferences.followUps)
-        : preferences.followUps,
+      isAlternate ? otherFollowUp(settings.followUps) : settings.followUps,
       workspace
     )
     if (about) linkPullRequest(chatId, about)

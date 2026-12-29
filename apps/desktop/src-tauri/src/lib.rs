@@ -22,6 +22,7 @@ mod mcp;
 mod menu;
 mod mole;
 mod private_file;
+mod project_file;
 mod projects;
 mod pull_request_view;
 mod pull_requests;

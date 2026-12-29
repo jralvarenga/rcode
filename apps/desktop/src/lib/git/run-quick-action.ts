@@ -1,4 +1,3 @@
-import { usePreferences } from "@/lib/chat/preferences"
 import { showNewBranch } from "@/lib/chat/store"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { uniqueBranch } from "@/lib/git/actions"
@@ -16,6 +15,7 @@ import { linkToChat } from "@/lib/git/link"
 import { showGitProgress } from "@/lib/git/progress"
 import type { QuickAction } from "@/lib/git/quick-action"
 import { suggestCommitMessage, suggestPullRequest } from "@/lib/git/suggest"
+import { settingsFor } from "@/lib/projects/settings"
 import { branchName } from "@/lib/worktrees/branch-name"
 import type { CreatedPullRequest } from "@/models/git"
 
@@ -74,7 +74,7 @@ export async function runQuickAction(
       }
       say("Committing…")
       if (startsBranch) {
-        const { worktreeBranchPrefix } = usePreferences.getState()
+        const { worktreeBranchPrefix } = settingsFor(target.folder)
         const branches = await fetchBranches(checkout)
         branch = uniqueBranch(
           branchName(message.split("\n")[0] ?? "", worktreeBranchPrefix),

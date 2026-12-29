@@ -1,10 +1,10 @@
 import { z } from "zod"
 
 import { changeChats } from "@/lib/chat/change-chats"
-import { usePreferences } from "@/lib/chat/preferences"
 import { addLink } from "@/lib/chat/pull-request-links"
 import { callDesktop } from "@/lib/desktop"
 import { writeCommitMessage, writePullRequest } from "@/lib/git/texts"
+import { settingsForCheckout } from "@/lib/projects/checkout-settings"
 import {
   findPullRequest,
   noteGitChange,
@@ -161,7 +161,7 @@ async function runSteps(
       if (!message) throw new Error("There are no changes to commit.")
       // The text can take a while, and an agent may have started since.
       requireIdle(folder)
-      const { worktreeBranchPrefix } = usePreferences.getState()
+      const { worktreeBranchPrefix } = settingsForCheckout(folder)
       branch = await callDesktop(
         "checkout_feature_branch",
         {

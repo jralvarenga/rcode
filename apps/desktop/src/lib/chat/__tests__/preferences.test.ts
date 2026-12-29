@@ -1,11 +1,32 @@
 import { expect, test } from "bun:test"
 
-import { migratePreferences, usePreferences } from "@/lib/chat/preferences"
+import {
+  DEFAULT_BRANCH_PREFIX,
+  migratePreferences,
+  usePreferences,
+} from "@/lib/chat/preferences"
 
-test("new chats start in the main checkout until the person says otherwise", () => {
-  expect(usePreferences.getInitialState().newChatsIn).toBe("checkout")
+test("where new chats start isn't chosen until the person chooses", () => {
+  // Unchosen, a project's rcode.json can say, else the main checkout.
+  expect(usePreferences.getInitialState().newChatsIn).toBeUndefined()
   // The old default was saved like a choice.
   const saved = { newChatsIn: "worktree", followUps: "queue" } as const
   expect(migratePreferences(saved, 3)).toEqual({ followUps: "queue" })
   expect(migratePreferences(saved, 4)).toEqual(saved)
+})
+
+test("defaults saved as if chosen stop hiding what rcode.json says", () => {
+  const saved = {
+    newChatsIn: "checkout",
+    worktreeBranchPrefix: DEFAULT_BRANCH_PREFIX,
+    followUps: "queue",
+  } as const
+  expect(migratePreferences(saved, 4)).toEqual({ followUps: "queue" })
+  // Real choices stay.
+  const chosen = {
+    newChatsIn: "worktree",
+    worktreeBranchPrefix: "feat/",
+  } as const
+  expect(migratePreferences(chosen, 4)).toEqual(chosen)
+  expect(migratePreferences(saved, 5)).toEqual(saved)
 })

@@ -312,3 +312,25 @@ test("the last folder stays when its repository was taken out elsewhere", () => 
   expect(next.file).toEqual([theirs])
   expect(next.changes).toEqual([])
 })
+
+test("a project's settings sync with its entry, without access", () => {
+  const settings = { followUps: "queue", access: "full" } as const
+  const { file, changes } = mergeSynced({ settings }, {}, {})
+  expect(file).toEqual([entry({ settings: { followUps: "queue" } })])
+  expect(changes).toEqual([])
+  // An older rcode's entry, without them, keeps them here.
+  const older = mergeSynced({ settings }, { settings: undefined })
+  expect(older.changes).toEqual([])
+})
+
+test("settings from another computer come here, and access stays as it was", () => {
+  const { changes } = mergeSynced(
+    { settings: { access: "ask" } },
+    { settings: { newChatsIn: "worktree", access: "full" } },
+    { settings: {} }
+  )
+  expect(changes[0]?.settings).toEqual({
+    newChatsIn: "worktree",
+    access: "ask",
+  })
+})

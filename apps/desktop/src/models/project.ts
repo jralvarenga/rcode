@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import type { ListedChat } from "@/models/chat"
+import { projectSettingsSchema } from "@/models/project-settings"
 
 export const projectColors = [
   "gray",
@@ -49,9 +50,13 @@ export const projectSchema = z.object({
         isPending: z.boolean().optional(),
         /** The ids it had before it was synced, which workflows can still use. */
         formerIds: z.array(z.string()).optional(),
+        /** Its name in `rcode.json`, when it was imported from there. */
+        fromFile: z.string().optional(),
       })
     )
     .optional(),
+  /** What it changes of this computer's settings (FR-PR-6). */
+  settings: projectSettingsSchema.optional().catch(undefined),
   /** False when it stays out of the synced settings (FR-UI-3). */
   isSynced: z.boolean().optional(),
   createdAt: z.number(),

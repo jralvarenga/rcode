@@ -46,15 +46,18 @@ type Preferences = {
   /** Where new worktrees go. Without one, a folder of rcode's own. */
   worktreesFolder?: string
   setWorktreesFolder: (folder: string | undefined) => void
-  /** Where new chats start: the project's checkout, or a new worktree. */
-  newChatsIn: "checkout" | "worktree"
+  /**
+   * Where new chats start: the project's checkout, or a new worktree. Missing
+   * until chosen, so a project's `rcode.json` can say.
+   */
+  newChatsIn?: "checkout" | "worktree"
   setNewChatsIn: (newChatsIn: Preferences["newChatsIn"]) => void
   /** Whether a new worktree starts from the remote's latest commit. */
   worktreesFromRemote: boolean
   setWorktreesFromRemote: (fromRemote: boolean) => void
-  /** What the branches rcode names start with. */
-  worktreeBranchPrefix: string
-  setWorktreeBranchPrefix: (prefix: string) => void
+  /** What the branches rcode names start with. Missing until chosen. */
+  worktreeBranchPrefix?: string
+  setWorktreeBranchPrefix: (prefix: string | undefined) => void
   /** The quiet days after which a chat settles, or `null` for never. */
   settleAfterDays: number | null
   setSettleAfterDays: (days: number | null) => void
@@ -94,6 +97,14 @@ export function migratePreferences(
   if (version < 2) state.favoriteModels = []
   // Earlier versions kept the default of then, which nobody had to choose.
   if (version < 4) delete state.newChatsIn
+  // Until version 5 the defaults were kept as if chosen, which would hide
+  // what a project's rcode.json says.
+  if (version < 5) {
+    if (state.newChatsIn === "checkout") delete state.newChatsIn
+    if (state.worktreeBranchPrefix === DEFAULT_BRANCH_PREFIX) {
+      delete state.worktreeBranchPrefix
+    }
+  }
   return state
 }
 
@@ -106,9 +117,7 @@ export const usePreferences = create<Preferences>()(
       access: "ask",
       followUps: "steer",
       suggestions: true,
-      newChatsIn: "checkout",
       worktreesFromRemote: false,
-      worktreeBranchPrefix: DEFAULT_BRANCH_PREFIX,
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
       keepAwake: true,
@@ -161,7 +170,7 @@ export const usePreferences = create<Preferences>()(
     {
       name: "rcode-preferences",
       storage: createJSONStorage(() => sharedStorage),
-      version: 4,
+      version: 5,
       migrate: migratePreferences,
     }
   )

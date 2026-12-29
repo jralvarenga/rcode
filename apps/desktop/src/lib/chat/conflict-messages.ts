@@ -3,7 +3,6 @@ import { focusManager } from "@tanstack/react-query"
 import { findPullRequests } from "@/lib/chat/find-pull-requests"
 import { openChat } from "@/lib/chat/history"
 import { listChats } from "@/lib/chat/list"
-import { usePreferences } from "@/lib/chat/preferences"
 import {
   isSamePullRequest,
   readPullRequestUrl,
@@ -12,6 +11,7 @@ import { isPullRequestKey, type PullRequest } from "@/lib/chat/pull-requests"
 import { hasSamePullRequests } from "@/lib/chat/settling"
 import { useChatStore } from "@/lib/chat/store"
 import { wakeAgent } from "@/lib/chat/watches/runner"
+import { settingsFor } from "@/lib/projects/settings"
 import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
 import { isReviewChat } from "@/lib/pull-requests/agent-reviews"
 import { pickChat } from "@/lib/pull-requests/chats"
@@ -178,7 +178,7 @@ async function tell(
   // It can be written in, unlinked or archived while its host answers.
   const now = listChats().find(({ id }) => id === chat.id)
   if (!now || !canBeTold(now) || !hasSamePullRequests(now, chat)) return
-  if (!usePreferences.getState().resolveConflicts) return
+  if (!settingsFor(now.folder).resolveConflicts) return
   const wasSent = wakeAgent(
     chat.id,
     {

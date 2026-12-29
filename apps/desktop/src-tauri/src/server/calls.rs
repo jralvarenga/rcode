@@ -5,8 +5,8 @@ use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
     carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
-    github_activity, history, mcp, mole, projects, pull_request_view, pull_requests, remote,
-    secrets, settings_sync, shared_storage, skills, storage, terminals, usage, watches,
+    github_activity, history, mcp, mole, project_file, projects, pull_request_view, pull_requests,
+    remote, secrets, settings_sync, shared_storage, skills, storage, terminals, usage, watches,
     workspace_changes, workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
@@ -217,6 +217,8 @@ commands! {
     async result descriptions::project_description(folders, path);
     async result descriptions::save_project_description(folders, path, text, expected);
     async result projects::project_icons(folder);
+    async result project_file::read_project_file(folder);
+    async result project_file::create_project_file(folder, text);
     async result pull_requests::pull_requests(folder, wanted);
     async result pull_request_view::pull_request_inbox(app, host, hostname);
     async result pull_request_view::pull_request_preview(app, url);

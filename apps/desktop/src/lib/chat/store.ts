@@ -49,6 +49,7 @@ import {
   folderProject,
   otherFolders,
 } from "@/lib/projects/projects"
+import { settingsFor } from "@/lib/projects/settings"
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
 import {
@@ -664,7 +665,7 @@ export function sendPrompt(
   chatId: string,
   folder: string | undefined,
   prompt: Prompt,
-  followUp = usePreferences.getState().followUps,
+  followUp = settingsFor(folder).followUps,
   workspace?: Workspace
 ): void {
   // A chat being worked in is kept, like an edited file in VS Code.
