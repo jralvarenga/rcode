@@ -38,6 +38,7 @@ function settings(changes: Partial<SyncedSettings> = {}): SyncedSettings {
     newChatDefault: null,
     favoriteModels: [],
     shortcuts: {},
+    trackers: {},
     ...changes,
   }
 }

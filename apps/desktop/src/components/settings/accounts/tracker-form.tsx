@@ -9,31 +9,55 @@ import { KeyInput } from "@/components/secrets/key-input"
 import { FormField } from "@/components/settings/mcp/form-field"
 import { openLink } from "@/lib/external"
 import type { KeyedTracker } from "@/lib/issues/connect"
+import { setTrackerOffer, type TrackerOffer } from "@/lib/issues/offers"
 import { connectTracker } from "@/lib/issues/queries"
 import { trackerName } from "@/lib/issues/trackers"
+import {
+  isOnePasswordReference,
+  useOnePassword,
+} from "@/lib/secrets/one-password"
 
 interface Props {
   tracker: KeyedTracker
+  /** What another computer of the person's offers to fill it in with. */
+  offer: TrackerOffer | undefined
 }
 
-/** Takes a tracker's key, which is checked there before it's kept. */
-export function TrackerForm({ tracker }: Props) {
+/**
+ * Takes a tracker's key, or where 1Password keeps it. It's checked there before
+ * it's kept, also one another computer offers, which only fills this in.
+ */
+export function TrackerForm({ tracker, offer }: Props) {
   const { id, keyName, placeholder, keyUrl, hint, hasSite } = tracker
   const name = trackerName(id)
-  const [site, setSite] = useState("")
-  const [email, setEmail] = useState("")
-  const [token, setToken] = useState("")
+  const accounts = useOnePassword((state) => state.accounts)
+  const [site, setSite] = useState(offer?.site ?? "")
+  const [email, setEmail] = useState(offer?.email ?? "")
+  // Until the person chooses, the offered one with the only account there is.
+  // With several, another one could have a different key at the same place.
+  const [chosen, setChosen] = useState<{
+    account: string | null
+    key: string
+  }>()
+  const only = accounts.length === 1 ? accounts[0] : undefined
+  const { account, key } = chosen ?? {
+    account: (offer && only?.id) ?? null,
+    key: offer && only ? offer.reference : "",
+  }
+  const typed = key.trim()
   const connect = useMutation({
     mutationFn: () =>
       connectTracker(id, {
-        token: token.trim(),
+        ...(account
+          ? { reference: { account, reference: typed } }
+          : { token: typed }),
         ...(hasSite ? { site: site.trim(), email: email.trim() } : {}),
       }),
-    onSuccess: () => setToken(""),
+    onSuccess: () => setChosen(undefined),
     meta: { errorTitle: `Couldn’t connect ${name}` },
   })
   const isReady =
-    Boolean(token.trim()) &&
+    (account ? isOnePasswordReference(typed) : Boolean(typed)) &&
     (!hasSite || Boolean(site.trim() && email.trim())) &&
     !connect.isPending
 
@@ -45,6 +69,15 @@ export function TrackerForm({ tracker }: Props) {
         if (isReady) connect.mutate()
       }}
     >
+      {offer ? (
+        <p className="text-sm text-muted-foreground">
+          {account
+            ? "Filled in from your other computers. Check it, then connect."
+            : accounts.length
+              ? "Your other computers read this key from 1Password. Choose its account beside the key."
+              : "Your other computers read this key from 1Password. Turn on 1Password here in Accounts to use it too."}
+        </p>
+      ) : null}
       {hasSite ? (
         <>
           <FormField label="Site">
@@ -81,16 +114,21 @@ export function TrackerForm({ tracker }: Props) {
       <FormField detail={hint} label={keyName}>
         {({ id: inputId, "aria-describedby": describedBy }) => (
           <KeyInput
-            account={null}
+            account={account}
             describedBy={describedBy}
             id={inputId}
             isDisabled={connect.isPending}
-            isTypedOnly
             label={keyName}
-            onAccountChange={() => undefined}
-            onChange={setToken}
+            onAccountChange={(next) =>
+              setChosen({
+                account: next,
+                // Another account keeps what was written as a reference.
+                key: next ? (account && key) || (offer?.reference ?? "") : "",
+              })
+            }
+            onChange={(next) => setChosen({ account, key: next })}
             placeholder={placeholder}
-            value={token}
+            value={key}
           />
         )}
       </FormField>
@@ -108,6 +146,17 @@ export function TrackerForm({ tracker }: Props) {
           Make a key
           <ArrowUpRight aria-hidden="true" />
         </Button>
+        {offer ? (
+          <Button
+            onClick={() => setTrackerOffer(id, undefined)}
+            size="sm"
+            title="Takes it out of your synced settings"
+            type="button"
+            variant="ghost"
+          >
+            Stop offering it
+          </Button>
+        ) : null}
       </div>
     </form>
   )

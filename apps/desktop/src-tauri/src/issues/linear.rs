@@ -65,6 +65,7 @@ pub(super) fn connect(form: Form) -> Result<Connection, String> {
         id: String::new(),
         email: None,
         token,
+        reference: None,
     };
     let answer =
         Linear::new(&connection)?.ask(&format!("query {{ viewer {{ {USER} }} }}"), json!({}))?;

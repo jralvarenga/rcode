@@ -3,7 +3,7 @@ import { z } from "zod"
 import { agentIdSchema } from "@/models/agents/connection"
 
 /** Where 1Password keeps a key. Rust reads it when a server needs it. */
-const vaultRefSchema = z.object({
+export const vaultRefSchema = z.object({
   account: z.string(),
   /** `op://vault/item/field`, with what goes before it, such as `Bearer `. */
   reference: z.string(),
