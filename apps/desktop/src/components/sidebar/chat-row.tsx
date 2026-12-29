@@ -6,7 +6,7 @@ import { HoverCard, HoverCardTrigger } from "@repo/ui/components/hover-card"
 import { SidebarMenuButton } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
 import { Link, useMatchRoute } from "@tanstack/react-router"
-import { useId, useState } from "react"
+import { type DragEvent, useId, useState } from "react"
 
 import { DeleteChatDialog } from "@/components/chat/delete-chat-dialog"
 import { ChatCard } from "@/components/sidebar/chat-card"
@@ -19,7 +19,11 @@ import { ChatRename } from "@/components/sidebar/chat-rename"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
 import { useChatActions } from "@/hooks/chat/use-chat-actions"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
+import { endDrag, readDrag, startDrag } from "@/lib/chat/group-drag"
+import { canJoinGroup } from "@/lib/chat/grouping"
+import { addToGroup, removeFromGroup } from "@/lib/chat/groups"
 import { renameChat } from "@/lib/chat/organize"
+import { showError } from "@/lib/errors"
 import type { ListedChat } from "@/models/chat"
 
 interface Props {
@@ -46,6 +50,33 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
   const [isCardOpen, setCardOpen] = useState(false)
   const [isRenaming, setRenaming] = useState(false)
   const [isDeleting, setDeleting] = useState(false)
+  const [isTarget, setTarget] = useState(false)
+  // Only the chats a group can hold move between them.
+  const canDrag = canJoinGroup(chat) && !chat.archivedAt
+
+  /** A chat dropped on this one goes to its group, or out of its own. */
+  function takes(event: DragEvent): boolean {
+    const item = readDrag(event.dataTransfer)
+    return (
+      canDrag &&
+      item?.kind === "chat" &&
+      item.id !== id &&
+      item.groupId !== chat.groupId
+    )
+  }
+
+  function handleDrop(event: DragEvent): void {
+    const item = readDrag(event.dataTransfer)
+    setTarget(false)
+    if (item?.kind !== "chat" || !takes(event)) return
+    event.preventDefault()
+    try {
+      if (chat.groupId) addToGroup([item.id], chat.groupId)
+      else removeFromGroup([item.id])
+    } catch (error) {
+      showError(error, "Couldn’t move the chat")
+    }
+  }
 
   if (isRenaming) {
     return (
@@ -73,7 +104,28 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
   return (
     <SidebarRow>
       <ContextMenu onOpenChange={setMenuOpen} open={isMenuOpen}>
-        <ContextMenuTrigger className="group/chat-row relative block pb-0.5">
+        <ContextMenuTrigger
+          className={cn(
+            "group/chat-row relative block rounded-lg pb-0.5",
+            isTarget && "ring-1 ring-sidebar-ring/50"
+          )}
+          draggable={canDrag}
+          onDragEnd={endDrag}
+          onDragLeave={() => setTarget(false)}
+          onDragOver={(event) => {
+            if (!takes(event)) return
+            event.preventDefault()
+            event.dataTransfer.dropEffect = "move"
+            setTarget(true)
+          }}
+          onDragStart={(event) =>
+            startDrag(
+              { kind: "chat", id, groupId: chat.groupId },
+              event.dataTransfer
+            )
+          }
+          onDrop={handleDrop}
+        >
           <HoverCard
             closeDelay={0}
             delay={500}

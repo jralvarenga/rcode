@@ -22,6 +22,7 @@ import { SidebarTools } from "@/components/sidebar/sidebar-tools"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useNavFold } from "@/hooks/use-nav-fold"
+import { useGroupStore } from "@/lib/chat/groups"
 import {
   flattenChats,
   orderChats,
@@ -50,6 +51,7 @@ export function AppSidebar() {
   // Showing the lists once they are read keeps old rows from animating in.
   const isListed = useChatStore((state) => state.isListed)
   const saved = useProjectStore((state) => state.projects)
+  const groups = useGroupStore((state) => state.groups)
   const openNewChat = useOpenNewChat()
   const [view, setView] = useState<ChatView>("active")
   const [query, setQuery] = useState("")
@@ -99,6 +101,8 @@ export function AppSidebar() {
                     </p>
                   </SidebarRow>
                 }
+                // A search and the archive list chats one by one.
+                groups={isSearching || view !== "active" ? undefined : groups}
                 key={view}
                 limit={LIMIT}
               />
