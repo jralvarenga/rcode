@@ -104,7 +104,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - Create a project from a local folder, an existing git repo, a cloned remote, or an empty template.
 - Each project has: repos (one or more), chats, an orchestrator, a docs vault, project memory, settings and knowledge.
-- A sidebar lists projects with their recent chats, Berd-style.
+- A sidebar lists the chats of every project in one list, each with its project and agent: the pinned first, then those at work, then the rest. Only snoozed and settled chats have sections of their own, closed by default, and its search finds them by project. Projects have a page of their own.
 - A project has a description: a plain Markdown file in its first folder (`PROJECT.md`), or one it already has, such as a README or a spec. An agent can read all of the folders and write it, and later bring it up to date. The person reviews a new version before it replaces the old one, and can edit the file in the app. New chats are pointed to it.
 
 ### FR-PR-2 Connect any repo
@@ -136,8 +136,8 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - A chat can be rewound to before an earlier message from the files a reply changed: the message returns to the composer, and what came after leaves the chat. In a chat with a worktree of its own, the files can go back too, to how they were before that message.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed, and whether it has merge conflicts.
 - When a pull request the person opened gets merge conflicts, its linked chat is sent a message asking the agent to resolve them, once per commit. Settings can turn it off.
-- A chat that is done can be settled: it leaves its project's chats for a Settled section at the bottom of the sidebar and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.
-- Any chat can be snoozed from its menu: in an hour, this evening, tomorrow or next Monday morning, or a date and time the person picks. It leaves its section for a Snoozed section near Settled, the first to come back first, and comes back to the top of its section unread when its time comes, even one that passed while rcode was closed. It comes back sooner when the person writes in it, or when its agent needs an answer, finishes or fails. Snoozing never stops an agent, and a snoozed chat neither settles on its own nor loses its worktree.
+- A chat that is done can be settled: it leaves the open chats for a Settled section at the bottom of the sidebar, always in view, and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.
+- Any chat can be snoozed from its menu: in an hour, this evening, tomorrow or next Monday morning, or a date and time the person picks. It leaves the open chats for a Snoozed section above Settled, along with chats snoozed until their plan limit resets, the first to come back first, and comes back to the open chats unread when its time comes, even one that passed while rcode was closed. It comes back sooner when the person writes in it, or when its agent needs an answer, finishes or fails. Snoozing never stops an agent, and a snoozed chat neither settles on its own nor loses its worktree.
 
 ### FR-CH-2 Switching agents
 

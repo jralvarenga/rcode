@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test"
 
-import { findBusy, groupChats, listActive, listDraft } from "@/lib/chat/list"
+import {
+  findBusy,
+  flattenChats,
+  groupChats,
+  listActive,
+  listDraft,
+  orderChats,
+  searchChats,
+  splitAway,
+} from "@/lib/chat/list"
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
 
@@ -197,6 +206,97 @@ test("a task shows in the chat that handed it out, and what it needs", () => {
   expect(list(running).tasks.map(({ id }) => id)).toEqual(["task"])
   const waiting = { ...running, activity: "waiting" }
   expect(list(waiting).chats).toMatchObject([{ activity: "waiting" }])
+})
+
+test("one list holds the chats of every project, the pinned first", () => {
+  const chat = (id: string, minute: number, more = {}) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(minute),
+    ...more,
+  })
+  const listed = groupChats(
+    [
+      chat("a", 1, { folder: "/work/app", isPinned: true }),
+      chat("b", 2),
+      chat("c", 4, { folder: "/work/api" }),
+      chat("d", 3, { folder: "/work/app" }),
+      chat("e", 5, { settledAt: at(6) }),
+      // Snoozed ones are in their own section, never in the list too.
+      chat("f", 7, { folder: "/work/app", snoozedUntil: at(60) }),
+      chat("g", 8, { sideOf: { chatId: "b" } }),
+    ],
+    [],
+    []
+  )
+  expect(flattenChats(listed).map(({ id }) => id)).toEqual(["a", "c", "d", "b"])
+  expect(listed.snoozed.map(({ id }) => id)).toEqual(["f"])
+})
+
+test("pinned chats go first, then those at work, then the rest", () => {
+  const chat = (id: string, more = {}) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(1),
+    ...more,
+  })
+  const ordered = orderChats([
+    chat("a"),
+    chat("b", { activity: "watching" }),
+    chat("c", { activity: "waiting" }),
+    chat("d", { isPinned: true }),
+    chat("e", { activity: "running" }),
+    chat("f", { isPinned: true, activity: "running" }),
+  ])
+  expect(ordered.map(({ id }) => id).join("")).toBe("dfceab")
+})
+
+test("snoozed chats, until a time or a reset, are apart from the settled", () => {
+  const chat = (
+    id: string,
+    limit?: { resetsAt: number; isOver?: boolean },
+    snoozedUntil?: Date
+  ) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(1),
+    limit: limit && { ...limit, isSnoozed: true },
+    snoozedUntil,
+  })
+  const { snoozed, settled } = splitAway({
+    settled: [
+      chat("a"),
+      chat("b", { resetsAt: at(9).getTime() }),
+      chat("c", { resetsAt: at(5).getTime() }),
+      chat("d", { resetsAt: at(1).getTime(), isOver: true }),
+    ],
+    snoozed: [chat("e", undefined, at(7)), chat("f", undefined, at(2))],
+  })
+  expect(snoozed.map(({ id }) => id)).toEqual(["f", "c", "e", "b"])
+  expect(settled.map(({ id }) => id)).toEqual(["a", "d"])
+})
+
+test("a search needs every word, in the title, project or branch", () => {
+  const chats = [
+    { id: "a", title: "Fix login", folder: "/work/api", updatedAt: at(1) },
+    {
+      id: "b",
+      title: "Fix header",
+      folder: "/work/web",
+      branch: "feat/login",
+      updatedAt: at(1),
+    },
+    { id: "c", title: "Notes", folder: undefined, updatedAt: at(1) },
+  ]
+  const find = (query: string) =>
+    searchChats(chats, query, []).map(({ id }) => id)
+  expect(find("LOGIN")).toEqual(["a", "b"])
+  expect(find(" fix  web ")).toEqual(["b"])
+  expect(find("")).toEqual(["a", "b", "c"])
+  expect(find("nothing")).toEqual([])
 })
 
 test("snoozed chats leave their section, the first to come back first", () => {

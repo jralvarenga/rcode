@@ -3,124 +3,129 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupContent,
   SidebarMenu,
 } from "@repo/ui/components/sidebar"
-import {
-  BookOpen,
-  Folders,
-  GitPullRequest,
-  House,
-  SquareTerminal,
-  Workflow,
-} from "lucide-react"
-
-import { ChatsSection } from "@/components/sidebar/chats-section"
+import { AnimatePresence } from "motion/react"
+import { useState } from "react"
+import { ChatRows } from "@/components/sidebar/chat-rows"
+import { ChatSection } from "@/components/sidebar/chat-section"
 import { AppUpdateButton } from "@/components/sidebar/footer/app-update-button"
 import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
 import { OpenComputer } from "@/components/sidebar/footer/open-computer"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
-import { NavItem } from "@/components/sidebar/nav-item"
-import { ProjectsSection } from "@/components/sidebar/projects-section"
-import { RunningTerminals } from "@/components/sidebar/running-terminals"
-import { SettledSection } from "@/components/sidebar/settled-section"
-import { SnoozedSection } from "@/components/sidebar/snoozed-section"
-import { WaitingRuns } from "@/components/sidebar/waiting-runs"
+import { SidebarNav } from "@/components/sidebar/sidebar-nav"
+import { SidebarRow } from "@/components/sidebar/sidebar-row"
+import { SidebarTools } from "@/components/sidebar/sidebar-tools"
 import { useChatList } from "@/hooks/chat/use-chat-list"
-import { useTabActions } from "@/hooks/chat/use-chat-tabs"
+import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
+import { useNavFold } from "@/hooks/use-nav-fold"
+import {
+  flattenChats,
+  orderChats,
+  searchChats,
+  splitAway,
+} from "@/lib/chat/list"
 import { useChatStore } from "@/lib/chat/store"
-import { DOCS_TAB } from "@/lib/chat/tabs"
-import { routes } from "@/lib/routes"
+import { useProjectStore } from "@/lib/projects/store"
+import type { ChatView } from "@/models/chat"
 
-const primaryNav = [
-  { route: routes.home, icon: House, iconClassName: "text-nav-new-chat" },
-  { route: routes.projects, icon: Folders, iconClassName: "text-nav-projects" },
-  {
-    route: routes.docs,
-    icon: BookOpen,
-    iconClassName: "text-nav-docs",
-    tab: DOCS_TAB,
-  },
-  {
-    route: routes.pullRequests,
-    icon: GitPullRequest,
-    iconClassName: "text-nav-prs",
-    // A pull request has no row of its own.
-    hasPages: true,
-  },
-  {
-    route: routes.workflows,
-    icon: Workflow,
-    iconClassName: "text-nav-workflows",
-    hasPages: true,
-    trailing: <WaitingRuns />,
-  },
-  {
-    route: routes.terminals,
-    icon: SquareTerminal,
-    iconClassName: "text-nav-terminals",
-    hasPages: true,
-    trailing: <RunningTerminals />,
-  },
-]
+/** How many chats show before "Show more". */
+const LIMIT = 20
 
 /**
- * Full-height project sidebar (FR-PR-1): primary navigation, projects with
- * their recent chats, standalone chats, the settled ones last, and Settings,
- * usage and updates pinned to the bottom.
+ * The window's sidebar (FR-PR-1): the app's pages, a search with the main
+ * actions, and the chats in one list. The snoozed and settled ones stay in view
+ * under it, and Settings, usage and updates at the bottom.
  * It has no surface of its own; the window's vibrancy (or the body's
  * `bg-sidebar` in a browser) shows through, and the opaque workspace beside
  * it draws the divider.
  */
 export function AppSidebar() {
-  const { active, archived } = useChatList()
+  const lists = useChatList()
   // Showing the lists once they are read keeps old rows from animating in.
   const isListed = useChatStore((state) => state.isListed)
-  const { linkClick, keep } = useTabActions()
+  const saved = useProjectStore((state) => state.projects)
+  const openNewChat = useOpenNewChat()
+  const [view, setView] = useState<ChatView>("active")
+  const [query, setQuery] = useState("")
+
+  const open = orderChats(flattenChats(lists[view]))
+  const away = [...lists[view].snoozed, ...lists[view].settled]
+  // A search looks in the settled ones too.
+  const isSearching = query.trim() !== ""
+  const shown = isSearching
+    ? searchChats([...open, ...away], query, saved)
+    : open
+  const { snoozed, settled } = splitAway(lists[view])
+
+  // Counted in the active ones, or leaving the archive looks like a start.
+  const running = flattenChats(lists.active).filter(
+    ({ activity }) => activity === "running"
+  )
+  const { isFolded, scrollHandlers } = useNavFold(
+    isListed ? running.length : undefined
+  )
 
   return (
     <Sidebar className="group-data-[side=left]:border-r-0 [&>[data-slot=sidebar-inner]]:bg-transparent">
       <div data-tauri-drag-region className="h-10 shrink-0" />
+      <SidebarNav isFolded={isFolded} />
+      <SidebarTools
+        onNewChat={() => openNewChat()}
+        onQueryChange={setQuery}
+        onViewChange={setView}
+        query={query}
+        view={view}
+      />
       {/* The fade is whole after 16px, before a row's text reaches the edge. */}
-      <SidebarContent className="gap-0 pt-1 pb-4 [--scroll-fade-reveal:--spacing(4)]">
-        <SidebarGroup className="pb-1">
-          <SidebarGroupContent>
-            <SidebarMenu className="gap-0.5">
-              {primaryNav.map(
-                ({ route, icon, iconClassName, hasPages, tab, trailing }) => (
-                  <NavItem
-                    key={route.path}
-                    link={{ to: route.path }}
-                    onClick={tab ? linkClick(tab) : undefined}
-                    onDoubleClick={tab ? () => keep(tab) : undefined}
-                    label={route.title}
-                    icon={icon}
-                    iconClassName={iconClassName}
-                    hasPages={hasPages}
-                    trailing={trailing}
-                  />
-                )
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+      <SidebarContent
+        className="gap-0 pb-4 [--scroll-fade-reveal:--spacing(4)]"
+        {...scrollHandlers}
+      >
         {isListed && (
-          <>
-            <ProjectsSection
-              active={active.projects}
-              archived={archived.projects}
-            />
-            <ChatsSection active={active.chats} archived={archived.chats} />
-            {/* Both sit at the bottom, what comes back first above. */}
-            <div className="mt-auto">
-              <SnoozedSection chats={active.snoozed} />
-              <SettledSection chats={active.settled} />
-            </div>
-          </>
+          <SidebarGroup className="py-0">
+            <SidebarMenu aria-label="Chats" className="gap-0">
+              <ChatRows
+                chats={shown}
+                empty={
+                  <SidebarRow key="empty">
+                    <p className="px-2 py-1.5 text-sm text-sidebar-foreground/70">
+                      {describeEmpty(isSearching, view)}
+                    </p>
+                  </SidebarRow>
+                }
+                key={view}
+                limit={LIMIT}
+              />
+            </SidebarMenu>
+          </SidebarGroup>
         )}
       </SidebarContent>
+      {/* Under the list instead of in it, so a long one never hides them. */}
+      {isListed && !isSearching && (
+        <SidebarMenu className="no-scrollbar max-h-2/5 shrink-0 scroll-fade gap-0 overflow-y-auto [--scroll-fade-reveal:--spacing(4)]">
+          <AnimatePresence initial={false}>
+            {snoozed.length > 0 && (
+              <ChatSection
+                chats={snoozed}
+                id="section:snoozed"
+                key="snoozed"
+                label="Snoozed"
+              />
+            )}
+            {settled.length > 0 && (
+              <ChatSection
+                chats={settled}
+                id="section:settled"
+                key="settled"
+                label="Settled"
+              />
+            )}
+          </AnimatePresence>
+        </SidebarMenu>
+      )}
       <SidebarFooter>
         <OpenComputer />
         <div className="flex items-center justify-between">
@@ -137,4 +142,9 @@ export function AppSidebar() {
       </SidebarFooter>
     </Sidebar>
   )
+}
+
+function describeEmpty(isSearching: boolean, view: ChatView): string {
+  if (isSearching) return "No chats match"
+  return view === "archived" ? "No archived chats" : "No chats yet"
 }

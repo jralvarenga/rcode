@@ -1,8 +1,13 @@
 import { isWritten } from "@/lib/chat/drafts"
+import { isLimited } from "@/lib/chat/limits"
 import { isSnoozed } from "@/lib/chat/snooze"
 import { toTitle, useChatStore } from "@/lib/chat/store"
 import { isWatching } from "@/lib/chat/watches/state"
-import { findProject, folderProject } from "@/lib/projects/projects"
+import {
+  findProject,
+  folderProject,
+  workplaceName,
+} from "@/lib/projects/projects"
 import type {
   ChatSummary,
   ChatView,
@@ -26,6 +31,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     isPinned,
     archivedAt,
     isUnread,
+    agent: turns.at(-1)?.model.agent,
     branch,
     pullRequests,
     worktree,
@@ -162,6 +168,75 @@ export function groupChats(
     snoozed: soonestBack(snoozed),
     tasks: viewed.filter(isPartOfAnother),
   }
+}
+
+/** The chats of every project and of none in one list, the pinned first. */
+export function flattenChats({
+  projects,
+  chats,
+}: {
+  projects: readonly ListedProject[]
+  chats: readonly ListedChat[]
+}): ListedChat[] {
+  return pinnedFirst(
+    [...projects.flatMap(({ recentChats }) => recentChats), ...chats].toSorted(
+      (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
+    )
+  )
+}
+
+/**
+ * Orders the sidebar's list: the pinned chats, then those with an agent at work
+ * or waiting for an answer, then the rest, each the latest first.
+ */
+export function orderChats(chats: readonly ListedChat[]): ListedChat[] {
+  const rank = ({ isPinned, activity }: ListedChat) => {
+    if (isPinned) return 0
+    return activity === "running" || activity === "waiting" ? 1 : 2
+  }
+  return chats.toSorted((a, b) => rank(a) - rank(b))
+}
+
+/**
+ * Splits the chats put away into those that come back by themselves, snoozed
+ * until a time or until the plan limit that stopped them resets, and the ones
+ * settled as done. The next one to come back goes first.
+ */
+export function splitAway({
+  settled,
+  snoozed,
+}: {
+  settled: readonly ListedChat[]
+  snoozed: readonly ListedChat[]
+}): Record<"snoozed" | "settled", ListedChat[]> {
+  // Snoozing until a limit resets settles the chat, so it's among the settled.
+  const isUntilReset = ({ limit }: ListedChat) =>
+    isLimited(limit) && Boolean(limit.isSnoozed)
+  return {
+    snoozed: [...snoozed, ...settled.filter(isUntilReset)].toSorted(
+      (a, b) => comesBackAt(a) - comesBackAt(b)
+    ),
+    settled: settled.filter((chat) => !isUntilReset(chat)),
+  }
+}
+
+function comesBackAt({ snoozedUntil, limit }: ListedChat): number {
+  if (snoozedUntil) return snoozedUntil.getTime()
+  return isLimited(limit) ? limit.resetsAt : Number.POSITIVE_INFINITY
+}
+
+/** Finds chats by every word of a search, in their title, place or branch. */
+export function searchChats(
+  chats: readonly ListedChat[],
+  query: string,
+  projects: readonly Project[]
+): ListedChat[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return chats.filter(({ title, folder, branch }) => {
+    const place = folder && workplaceName(projects, folder)
+    const text = [title, place, branch].join(" ").toLowerCase()
+    return words.every((word) => text.includes(word))
+  })
 }
 
 /** Whether a chat is a task or a side chat of another one, which lists it. */
