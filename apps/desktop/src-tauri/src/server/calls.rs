@@ -425,10 +425,14 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 28] = [
+        const NEED_THE_WINDOW: [&str; 32] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
+            "chat_windows::allow_chat_window",
+            "chat_windows::show_chat_window",
+            "chat_windows::close_chat_window",
+            "chat_windows::show_main_window",
             "agents::sessions::show_file",
             "agents::sessions::video_file",
             "background::set_background_work",

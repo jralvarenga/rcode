@@ -369,6 +369,7 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 
 Custom components the spec calls for (to be built on shadcn primitives): the cat mascot, agent status badge, tool-call card, permission prompt, task board card, diff hunk with accept/reject, and the ⌘K palette (shadcn `command`).
 
+- **Chat windows** ([chat-window-topbar.tsx](apps/desktop/src/components/chat-windows/chat-window-topbar.tsx), FR-CH-3): a chat in a window of its own keeps the overlay titlebar and the 40px top row, opaque `bg-background` with no vibrancy. The row clears the traffic lights (`pl-20`), then the chat's title in `text-sm font-medium`, then the chat's own topbar actions and Return to main window (`PanelLeftOpen`). It drags the window like the main header. The window opens at 980×760, at least 800×600. The main window shows an `Empty` with the `AppWindow` icon, "This chat is in its own window", **Bring back** and **Show window** where the chat was. Toasts show in the window the person last worked in.
 - **Menu bar icon** (macOS, only while the window is closed and there is work): a solid cat head, a template image so macOS colors it, with the number of agents beside it. Its menu has one disabled line saying what goes on ("2 agents working, 1 waiting for you", or "Finishing up"), then Open rcode, Stop Everything and Quit rcode. Menus use title case, as macOS does.
 
 ## States

@@ -173,6 +173,13 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - "Ask another agent" asks a second agent for a second opinion on the same context.
 - `/btw` asks a quick side question about a chat in a tab of its own, while its agent works or after, without interrupting it or adding to its conversation. The side chat takes everything a chat does, starts with the chat's model and access, stays out of the lists, and can be kept as a chat of its own.
 
+### FR-CH-3 Chats in their own windows
+
+- "Open in new window" (a chat's right-click menu, its tab's menu, the command palette) shows that chat alone in a native window of its own, which can go to another screen: its composer, workspace details and terminal.
+- One window per chat: opening it again brings that window forward. The main window says the chat is open elsewhere and can bring it back. Closing the window, or "Return to main window", brings the chat back, and its agent goes on.
+- Links to other chats and app-wide actions go to the main window. Closing the main window closes the chat windows.
+- macOS app only to start; a browser has no other windows.
+
 ## 7. Orchestrator
 
 ### FR-OR-1 One orchestrator per project

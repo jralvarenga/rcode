@@ -4,6 +4,8 @@
     "macOSPrivateApi": true,
     "windows": [
       {
+        "label": "main",
+        "create": false,
         "title": "rcode",
         "width": 1292,
         "height": 788,

@@ -1,3 +1,5 @@
+import { activeDocument, chatWindowDocuments } from "@/lib/chat-windows/windows"
+
 /** Past this the person went on to something else. */
 const WAIT_MS = 3000
 
@@ -5,9 +7,13 @@ const WAIT_MS = 3000
 let wanted: { id: string; since: number } | undefined
 
 function find(id: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(
-    `[data-terminal="${CSS.escape(id)}"] textarea.xterm-helper-textarea`
-  )
+  const selector = `[data-terminal="${CSS.escape(id)}"] textarea.xterm-helper-textarea`
+  // It can be in a chat's own window.
+  for (const view of [document, ...chatWindowDocuments()]) {
+    const found = view.querySelector<HTMLElement>(selector)
+    if (found) return found
+  }
+  return null
 }
 
 /** Puts the cursor in a terminal, now or once it shows. */
@@ -28,6 +34,6 @@ export function takeTerminalFocus(id: string): void {
 
 /** The terminal the cursor is in, if any. */
 export function focusedTerminal(): string | undefined {
-  return document.activeElement?.closest<HTMLElement>("[data-terminal]")
+  return activeDocument().activeElement?.closest<HTMLElement>("[data-terminal]")
     ?.dataset.terminal
 }

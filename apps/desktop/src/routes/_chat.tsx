@@ -1,7 +1,9 @@
 import { createFileRoute, useParams } from "@tanstack/react-router"
 
 import { ChatMissing } from "@/components/chat/chat-missing"
+import { ChatElsewhere } from "@/components/chat-windows/chat-elsewhere"
 import { useChatStore } from "@/lib/chat/store"
+import { useChatWindow } from "@/lib/chat-windows/windows"
 import { ChatPage } from "@/pages/chat-page"
 
 /**
@@ -19,6 +21,9 @@ function ChatRoute() {
       !chatId || Object.hasOwn(chats, chatId) || Object.hasOwn(drafts, chatId)
   )
 
+  const away = useChatWindow(chatId)
+
   if (!exists) return <ChatMissing />
+  if (chatId && away) return <ChatElsewhere chatId={chatId} />
   return <ChatPage chatId={chatId ?? draftId} key={chatId ?? draftId} />
 }

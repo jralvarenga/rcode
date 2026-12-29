@@ -7,6 +7,7 @@ import {
   ContextMenuSubTrigger,
 } from "@repo/ui/components/context-menu"
 import {
+  AppWindow,
   Archive,
   ArchiveRestore,
   CircleCheck,
@@ -24,6 +25,8 @@ import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { isSettled } from "@/lib/chat/list"
 import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
+import { popOutChat } from "@/lib/chat-windows/store"
+import { chatWindowsSupported } from "@/lib/chat-windows/windows"
 import { openMoveDialog } from "@/lib/computers/move-dialog"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
@@ -69,6 +72,12 @@ export function ChatMenu({
         <ExternalLink />
         Open in new tab
       </ContextMenuItem>
+      {chatWindowsSupported && !isUnsent && (
+        <ContextMenuItem onSelect={() => popOutChat(id)}>
+          <AppWindow />
+          Open in new window
+        </ContextMenuItem>
+      )}
       <ContextMenuSeparator />
       {!isUnsent && (
         <>

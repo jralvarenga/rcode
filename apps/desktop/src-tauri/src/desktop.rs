@@ -63,6 +63,18 @@ fn set_menu_keys(
     }
 }
 
+/// Makes the main window from its config, which leaves it to the code so it
+/// can open chat windows (see chat_windows.rs).
+fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") else {
+        return Ok(());
+    };
+    tauri::WebviewWindowBuilder::from_config(app, config)?
+        .on_new_window(chat_windows::on_new_window(app.clone()))
+        .build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -94,16 +106,22 @@ pub fn run() {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            open_main_window(app.handle())?;
             background::set_up(app.handle());
             Ok(())
         })
         .manage(background::Background::default())
+        .manage(chat_windows::ChatWindows::default())
         .manage(devices::hub::Hub::default())
         .manage(devices::stream::Streams::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             can_update_app,
             set_menu_keys,
+            chat_windows::allow_chat_window,
+            chat_windows::show_chat_window,
+            chat_windows::close_chat_window,
+            chat_windows::show_main_window,
             accounts::account_status,
             accounts::switch_account,
             accounts::sign_out_account,

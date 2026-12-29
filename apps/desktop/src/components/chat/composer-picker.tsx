@@ -457,23 +457,25 @@ export function ComposerPicker({
     const node = anchor.current
     if (!isOpen || !node) return
     const bounds = node.getBoundingClientRect()
+    // A chat window has a height of its own.
+    const view = node.ownerDocument.defaultView ?? window
     const side =
-      bounds.top >= 220 || bounds.top >= window.innerHeight - bounds.bottom
+      bounds.top >= 220 || bounds.top >= view.innerHeight - bounds.bottom
         ? "top"
         : "bottom"
     const measure = () => {
       const bounds = node.getBoundingClientRect()
       const space =
-        side === "top" ? bounds.top : window.innerHeight - bounds.bottom
+        side === "top" ? bounds.top : view.innerHeight - bounds.bottom
       setPlacement({ side, height: Math.max(0, Math.min(space - 20, 384)) })
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
-    window.addEventListener("resize", measure)
+    view.addEventListener("resize", measure)
     return () => {
       observer.disconnect()
-      window.removeEventListener("resize", measure)
+      view.removeEventListener("resize", measure)
     }
   }, [anchor, isOpen])
 
