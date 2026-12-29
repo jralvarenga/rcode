@@ -18,7 +18,7 @@ import { useGitStatus } from "@/hooks/git/use-git-status"
 import { usePublish } from "@/hooks/git/use-publish"
 import { useSingleRun } from "@/hooks/git/use-single-run"
 import { useSettings } from "@/hooks/use-settings"
-import { codeHosts } from "@/lib/accounts/hosts"
+import { publishHosts } from "@/lib/accounts/hosts"
 import { describeUncommitted } from "@/lib/git/actions"
 import { closeGitDialog, type GitTarget } from "@/lib/git/dialogs"
 import { repositoryName } from "@/lib/git/repository-name"
@@ -63,7 +63,7 @@ export function PublishDialog({ target, open }: Props) {
         return [id, usable.find(({ active }) => active) ?? usable[0]]
       })
   )
-  const ready = codeHosts.filter(({ id }) => accounts.get(id))
+  const ready = publishHosts.filter(({ id }) => accounts.get(id))
   const host = ready.find(({ id }) => id === picked) ?? ready[0]
   const account = host && accounts.get(host.id)
   const name = writtenName ?? (status ? repositoryName(status.root) : "")

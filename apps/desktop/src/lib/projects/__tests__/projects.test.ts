@@ -31,6 +31,27 @@ test("reads the ways people name a repository", () => {
   expect(parseRepository("ssh://git@host:22/a/b.git")?.name).toBe("b")
 })
 
+test("clones Azure DevOps repositories at their page", () => {
+  const web = {
+    url: "https://dev.azure.com/acme/My%20Platform/_git/web",
+    name: "web",
+  }
+  for (const text of [
+    "https://dev.azure.com/acme/My%20Platform/_git/web/pullrequest/3",
+    "https://acme@dev.azure.com/acme/My%20Platform/_git/web",
+    "https://acme.visualstudio.com/My%20Platform/_git/web",
+  ]) {
+    expect(parseRepository(text)).toEqual(web)
+  }
+  expect(parseRepository("git@ssh.dev.azure.com:v3/acme/p/web")?.name).toBe(
+    "web"
+  )
+  expect(parseRepository("https://dev.azure.com/acme/p")).toBeUndefined()
+  expect(
+    parseRepository("https://dev.azure.com/acme/%40etc/_git/web")
+  ).toBeUndefined()
+})
+
 test("leaves out what git can't or shouldn't clone", () => {
   expect(parseRepository("ssh://git:secret@host/a/b.git")).toBeUndefined()
   for (const text of [

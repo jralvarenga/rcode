@@ -11,6 +11,7 @@ export const trackerSchema = z.enum([
   "linear",
   "jira",
   "clickup",
+  "azure",
 ])
 
 export const issueAccountSchema = z.object({

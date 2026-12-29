@@ -48,7 +48,7 @@ const url = z
   .string()
   .max(2000)
   .describe(
-    "An issue's link on GitHub, GitLab, Linear, Jira or ClickUp. The latest one linked to this chat when left out."
+    "An issue's link on GitHub, GitLab, Linear, Jira, ClickUp or Azure DevOps. The latest one linked to this chat when left out."
   )
 const body = z.string().trim().min(1).max(50_000)
 const day = z.iso.date().describe("A day, like `2026-05-04`.")
@@ -151,7 +151,7 @@ export const issueTools: readonly AgentTool[] = [
   tool({
     name: "list_issues",
     description:
-      "Lists the person's issues on their connected trackers (GitHub, GitLab, Linear, Jira, ClickUp): assigned to them, created by them, followed, and in their projects, the latest first. Read one with read_issue.",
+      "Lists the person's issues on their connected trackers (GitHub, GitLab, Linear, Jira, ClickUp, Azure DevOps): assigned to them, created by them, followed, and in their projects, the latest first. Read one with read_issue.",
     isReadOnly: true,
     schema: z.object({
       query: z
@@ -200,7 +200,7 @@ export const issueTools: readonly AgentTool[] = [
   tool({
     name: "read_issue",
     description:
-      "Reads an issue (a task on ClickUp) with its description and latest comments, as Markdown, and the states it can be moved to.",
+      "Reads an issue (a task on ClickUp, a work item on Azure DevOps) with its description and latest comments, as Markdown, and the states it can be moved to.",
     isReadOnly: true,
     schema: z.object({
       url: url.optional(),
@@ -248,7 +248,7 @@ export const issueTools: readonly AgentTool[] = [
         .min(1)
         .max(300)
         .describe(
-          "Where it goes, by name or id: a GitHub repository or GitLab project (`owner/name`), a Linear team, a Jira project or a ClickUp list."
+          "Where it goes, by name or id: a GitHub repository or GitLab project (`owner/name`), a Linear team, a Jira project, a ClickUp list or an Azure DevOps project (`organization/project`)."
         ),
       title: z.string().trim().min(1).max(300),
       body: body.optional().describe("Its description, in Markdown."),
@@ -258,7 +258,9 @@ export const issueTools: readonly AgentTool[] = [
         .min(1)
         .max(4)
         .optional()
-        .describe("1 is urgent and 4 is low. Only on Linear and ClickUp."),
+        .describe(
+          "1 is urgent and 4 is low. Only on Linear, ClickUp and Azure DevOps."
+        ),
       startAt: day
         .optional()
         .describe("The day it starts. Only on Jira and ClickUp."),

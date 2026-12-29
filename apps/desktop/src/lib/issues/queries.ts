@@ -121,9 +121,12 @@ export function findKnownIssue(
 /** The people and labels to choose from, read when a picker opens. */
 export function issueChoicesOptions(url: string, account?: string) {
   const address = readIssueUrl(url)
-  // Issues of a repository share them. Elsewhere a link doesn't say its place.
+  // Issues of a repository or an Azure project share them. Elsewhere a link
+  // doesn't say its place.
   const place =
-    address?.tracker === "github" || address?.tracker === "gitlab"
+    address?.tracker === "github" ||
+    address?.tracker === "gitlab" ||
+    address?.tracker === "azure"
       ? address.place.toLowerCase()
       : url
   return queryOptions({

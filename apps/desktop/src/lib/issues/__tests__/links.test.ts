@@ -79,3 +79,40 @@ test("an issue is known by the link its page has", () => {
   expect(issue).toBe("https://linear.app/acme/issue/ENG-9")
   expect(issue).toBe(issueUrlOf(issueLink(url).params._splat) ?? "")
 })
+
+describe("Azure DevOps work items", () => {
+  test.each([
+    "https://dev.azure.com/acme/My%20Platform/_workitems/edit/77",
+    "https://acme.visualstudio.com/My%20Platform/_workitems/edit/77/",
+    "https://acme.visualstudio.com/DefaultCollection/My%20Platform/_workitems/edit/77",
+    "dev.azure.com/acme/My%20Platform/_workitems/edit/77?fullScreen=true",
+  ])("reads %s into one link", (url) => {
+    expect(readIssueUrl(url)).toEqual({
+      tracker: "azure",
+      host: "dev.azure.com",
+      place: "acme/My Platform",
+      key: "77",
+      url: "https://dev.azure.com/acme/My%20Platform/_workitems/edit/77",
+    })
+  })
+
+  test("names one by its project and number", () => {
+    const url = "https://dev.azure.com/acme/R%26D/_workitems/edit/5"
+    expect(shortIssueName(url)).toBe("R&D #5")
+    const back = issueUrlOf(issueLink(url).params._splat)
+    expect(back).toBe(url)
+  })
+
+  test.each([
+    "https://dev.azure.com/acme/My%20Platform/_workitems/edit/0",
+    "https://dev.azure.com/acme/%40etc/_workitems/edit/3",
+    "https://dev.azure.com/ac.me/web/_workitems/edit/3",
+    "https://dev.azure.com/acme/web/_workitems/3",
+    "https://dev.azure.com/acme/a%2Fb/_workitems/edit/3",
+    "https://dev.azure.com/acme/_web/_workitems/edit/3",
+    "http://dev.azure.com/acme/web/_workitems/edit/3",
+    "https://dev.azure.com.evil.com/acme/web/_workitems/edit/3",
+  ])("refuses %s", (url) => {
+    expect(readIssueUrl(url)).toBeUndefined()
+  })
+})

@@ -1,7 +1,7 @@
 import { Button } from "@repo/ui/components/button"
 
 import { HostIcon } from "@/components/host-icon"
-import { codeHosts } from "@/lib/accounts/hosts"
+import { publishHosts } from "@/lib/accounts/hosts"
 import type {
   AccountId,
   HostAccount,
@@ -18,7 +18,7 @@ interface Props {
   onConnect: () => void
 }
 
-/** Every code host side by side. One without an account goes to connect it. */
+/** Every host rcode publishes to, side by side. One without an account goes to connect it. */
 export function HostTiles({
   accounts,
   selected,
@@ -28,7 +28,7 @@ export function HostTiles({
 }: Props) {
   return (
     <fieldset aria-label="Host" className="grid grid-cols-4 gap-1.5">
-      {codeHosts.map(({ id, name }) => {
+      {publishHosts.map(({ id, name }) => {
         const account = accounts.get(id)
         return (
           <Button

@@ -40,8 +40,8 @@ export function LinkIssueDialog() {
         <div className="flex flex-col gap-1.5 p-5 pb-3">
           <DialogTitle>Link an issue</DialogTitle>
           <DialogDescription>
-            Find one of yours, or paste a link from GitHub, GitLab, Linear, Jira
-            or ClickUp.
+            Find one of yours, or paste a link from GitHub, GitLab, Linear,
+            Jira, ClickUp or Azure DevOps.
           </DialogDescription>
         </div>
         <IssueSearch chatId={last} key={visit} />
