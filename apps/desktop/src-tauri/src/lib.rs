@@ -5,6 +5,7 @@ mod app;
 mod background;
 mod carry;
 mod checkouts;
+mod checkpoints;
 mod cli;
 mod computers;
 mod context_maps;

@@ -132,6 +132,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Attach files and images, and @-mention files, docs, memory and other chats.
 - All chats are kept, searchable, and tagged by project.
 - Every message shows when it was sent and can be copied. A sent message can be edited, which replaces it and what came after. A reply can be shared, or branched off into a new chat that starts with a copy of everything up to it.
+- A chat can be rewound to before an earlier message from the files a reply changed: the message returns to the composer, and what came after leaves the chat. In a chat with a worktree of its own, the files can go back too, to how they were before that message.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed, and whether it has merge conflicts.
 - When a pull request the person opened gets merge conflicts, its linked chat is sent a message asking the agent to resolve them, once per commit. Settings can turn it off.
 - A chat that is done can be settled: it leaves its project's chats for a Settled section at the bottom of the sidebar and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.

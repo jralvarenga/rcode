@@ -374,7 +374,12 @@ export function ChatPage({ chatId }: Props) {
     >
       {chat ? (
         <TasksProvider tasks={tasks}>
-          <ChatThread chat={chat} onEdit={handleEdit} originRef={originRef} />
+          <ChatThread
+            chat={chat}
+            onEdit={handleEdit}
+            onRewound={() => inputRef.current?.focus({ preventScroll: true })}
+            originRef={originRef}
+          />
         </TasksProvider>
       ) : (
         <div className="min-h-4 flex-[2]" />

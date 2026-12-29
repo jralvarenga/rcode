@@ -1,5 +1,6 @@
 import { discardAttachment } from "@/lib/chat/attachments"
 import { changeChats } from "@/lib/chat/change-chats"
+import { dropCheckpoints } from "@/lib/chat/checkpoints"
 import {
   delegatesOf,
   isOver,
@@ -158,7 +159,9 @@ export function deleteChat(id: string): void {
   noteDeletedTask(id)
   endSession(id)
   closeScope(id)
-  const { chats, drafts } = useChatStore.getState()
+  const { chats, saved, drafts } = useChatStore.getState()
+  const deleted = chats[id] ?? saved[id]
+  if (deleted) dropCheckpoints(deleted)
   const prompts = [
     ...(chats[id]?.turns.map(({ prompt }) => prompt) ?? []),
     ...(chats[id]?.queue ?? []),
