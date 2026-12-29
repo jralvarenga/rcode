@@ -9,13 +9,17 @@ const INSIDE = 1
 export type Field = { text: string | undefined; weight: number }
 
 /**
- * The words of a search, without accents or capitals. Quotes around it keep
- * them together, as `words` in `search.rs` does for messages.
+ * The words of a search, without accents or capitals. Quotes around some keep
+ * them together, and one that isn't closed yet doesn't count, as `words` in
+ * `search.rs` does for messages.
  */
 export function searchWords(query: string): string[] {
-  const text = fold(query).text.trim()
-  const phrase = text.match(/^["“”](.+)["“”]$/)?.[1]?.trim()
-  return phrase ? [phrase] : text.split(/\s+/).filter(Boolean)
+  const found = fold(query).text.matchAll(/["“”]([^"“”]+)["“”](?!\S)|\S+/g)
+  return [...found]
+    .map(([word, phrase]) =>
+      (phrase ?? word.replace(/^["“”]+|["“”]+$/g, "")).trim()
+    )
+    .filter(Boolean)
 }
 
 /**

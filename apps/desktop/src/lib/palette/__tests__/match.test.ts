@@ -11,7 +11,11 @@ function show(text: string, query: string): string {
 
 test("quotes keep the words of a search together", () => {
   expect(searchWords(' "Tile  Cache" ')).toEqual(["tile  cache"])
-  expect(searchWords("tile “cache")).toEqual(["tile", "“cache"])
+  expect(searchWords('"tile cache" fix')).toEqual(["tile cache", "fix"])
+  // One that isn't closed yet doesn't count, and one inside a word does.
+  expect(searchWords("tile “cache")).toEqual(["tile", "cache"])
+  expect(searchWords('name="x y')).toEqual(['name="x', "y"])
+  expect(searchWords('" ""')).toEqual([])
   expect(show("the tile cache, a tile", '"tile cache"')).toBe(
     "the [tile cache], a tile"
   )

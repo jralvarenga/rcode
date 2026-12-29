@@ -604,6 +604,7 @@ fn open(path: &Path) -> Result<Connection, String> {
             .map_err(|error| error.to_string())?;
     }
     migrate(&mut db)?;
+    search::index_cut_off(&mut db).map_err(|error| error.to_string())?;
     Ok(db)
 }
 
@@ -890,7 +891,7 @@ fn write_turns(step: &Transaction, chat: &ChatChange) -> rusqlite::Result<()> {
     )?;
     for turn in &chat.turns {
         insert.execute(params![id, turn.position, turn.data])?;
-        search::index_turn(step, id, turn.position, &turn.data)?;
+        search::index_turn(step, id, turn.position, &turn.data, false)?;
     }
     step.execute(
         "DELETE FROM turns WHERE chat_id = ?1 AND position >= ?2",

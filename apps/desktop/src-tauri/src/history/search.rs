@@ -111,17 +111,41 @@ pub(super) fn create(step: &Transaction) -> rusqlite::Result<()> {
         END;",
     )?;
     // The oldest first, since the newest are read from the end.
-    let mut turns = step.prepare(
-        "SELECT turns.chat_id, turns.position, turns.data FROM turns
-        JOIN chats ON chats.id = turns.chat_id
-        ORDER BY chats.updated_at, turns.chat_id, turns.position",
-    )?;
-    let mut rows = turns.query([])?;
-    while let Some(row) = rows.next()? {
-        let (chat_id, position): (String, i64) = (row.get(0)?, row.get(1)?);
-        index_turn(step, &chat_id, position, row.get_ref(2)?.as_str()?)?;
+    // Only the chats are sorted: sorting their turns would copy the whole
+    // history to the disk first.
+    let chats = step
+        .prepare("SELECT id FROM chats ORDER BY updated_at, id")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    let mut turns =
+        step.prepare("SELECT position, data FROM turns WHERE chat_id = ?1 ORDER BY position")?;
+    for chat_id in chats {
+        let mut rows = turns.query([&chat_id])?;
+        while let Some(row) = rows.next()? {
+            index_turn(step, &chat_id, row.get(0)?, row.get_ref(1)?.as_str()?, true)?;
+        }
     }
     Ok(())
+}
+
+/// Indexes the replies rcode was closed in the middle of. They stay `running`
+/// until their chat is opened.
+pub(super) fn index_cut_off(db: &mut Connection) -> rusqlite::Result<()> {
+    let step = db.transaction()?;
+    {
+        let mut turns = step.prepare(
+            "SELECT turns.chat_id, turns.position, turns.data FROM chats
+            JOIN turns ON turns.chat_id = chats.id
+            WHERE chats.status = 'running' AND turns.position =
+                (SELECT MAX(position) FROM turns WHERE chat_id = chats.id)",
+        )?;
+        let mut rows = turns.query([])?;
+        while let Some(row) = rows.next()? {
+            let (chat_id, position): (String, i64) = (row.get(0)?, row.get(1)?);
+            index_turn(&step, &chat_id, position, row.get_ref(2)?.as_str()?, true)?;
+        }
+    }
+    step.commit()
 }
 
 #[derive(Deserialize)]
@@ -161,9 +185,9 @@ impl Turn {
     }
 
     /// What the agent answered, once it's done: the same parts as `isWriting`
-    /// in `written.ts`.
-    fn answered(&self) -> Option<String> {
-        if self.status == "running" {
+    /// in `written.ts`. One that `is_over` was cut off if it says it's running.
+    fn answered(&self, is_over: bool) -> Option<String> {
+        if self.status == "running" && !is_over {
             return None;
         }
         let text = self
@@ -179,16 +203,18 @@ impl Turn {
 }
 
 /// Keeps what a message says as it is now. One that can't be read has nothing
-/// to find, and never holds back saving it.
+/// to find, and never holds back saving it. With `is_over`, no agent can still
+/// be writing its reply.
 pub(super) fn index_turn(
     step: &Transaction,
     chat_id: &str,
     position: i64,
     data: &str,
+    is_over: bool,
 ) -> rusqlite::Result<()> {
     let turn = serde_json::from_str::<Turn>(data).ok();
     let asked = turn.as_ref().and_then(Turn::asked).map(str::to_owned);
-    let answered = turn.as_ref().and_then(Turn::answered);
+    let answered = turn.as_ref().and_then(|turn| turn.answered(is_over));
     for (source, text) in [("user", asked), ("agent", answered)] {
         let (Some(turn), Some(text)) = (&turn, text) else {
             step.prepare_cached(
@@ -231,22 +257,27 @@ pub(super) fn drop_from(
     .map(drop)
 }
 
-/// The words of a search. Double quotes around it keep them together.
+/// The words of a search. Double quotes around some keep them together, and one
+/// that isn't closed yet doesn't count. One inside a word is part of it.
 fn words(query: &str) -> Vec<String> {
-    let query: String = query.trim().chars().take(MAX_QUERY).collect();
+    let query: String = query.chars().take(MAX_QUERY).collect();
     let is_quote = |c: char| matches!(c, '"' | '“' | '”');
-    if query.chars().count() > 2 && query.starts_with(is_quote) && query.ends_with(is_quote) {
-        let phrase = query.trim_matches(is_quote).trim();
-        return (!phrase.is_empty())
-            .then(|| phrase.to_owned())
-            .into_iter()
-            .collect();
-    }
     let mut words: Vec<String> = Vec::new();
-    for word in query.split_whitespace() {
-        if !words.iter().any(|other| other == word) {
+    let mut rest = query.trim_start();
+    while !rest.is_empty() {
+        let quoted = rest
+            .strip_prefix(is_quote)
+            .and_then(|inside| inside.split_once(is_quote))
+            .filter(|(_, after)| after.is_empty() || after.starts_with(char::is_whitespace));
+        let (word, after) = quoted.unwrap_or_else(|| {
+            let (word, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            (word.trim_matches(is_quote), after)
+        });
+        let word = word.trim();
+        if !word.is_empty() && !words.iter().any(|other| other == word) {
             words.push(word.to_owned());
         }
+        rest = after.trim_start();
     }
     words
 }
@@ -494,7 +525,7 @@ mod tests {
 
     fn save(db: &mut Connection, chat: &str, position: i64, turn: &serde_json::Value) {
         let step = db.transaction().unwrap();
-        index_turn(&step, chat, position, &turn.to_string()).unwrap();
+        index_turn(&step, chat, position, &turn.to_string(), false).unwrap();
         step.commit().unwrap();
     }
 
@@ -585,6 +616,12 @@ mod tests {
     fn keeps_quoted_words_together() {
         let db = said(&[("a", "the page to deploy"), ("b", "deploy the page")]);
         assert_eq!(found(&db, "\"deploy the page\""), ["b"]);
+        assert_eq!(found(&db, "\"deploy the\" page"), ["b"]);
+        assert_eq!(found(&db, "page “the page”").len(), 2);
+        // One that isn't closed yet finds what it has so far.
+        assert_eq!(found(&db, "\"deploy pa").len(), 2);
+        let code = said(&[("a", "set name=\"x\" here"), ("b", "set name=x here")]);
+        assert_eq!(found(&code, "name=\"x"), ["a"]);
         // Whatever the index reads as its own syntax is only text.
         for query in ["\"", "dep\"loy", "text: OR NOT (", "page* AND", "\"\"\""] {
             search(&db, query, 20).unwrap();
@@ -688,6 +725,22 @@ mod tests {
         .unwrap();
         super::super::migrate(&mut db).unwrap();
         assert_eq!(found(&db, "sidebar"), ["a"]);
+    }
+
+    #[test]
+    fn finds_a_reply_that_was_cut_off_before_its_chat_is_opened() {
+        let mut db = memory();
+        add_chat(&db, "a");
+        let mut cut = turn("t1", 0, "asked", "half an answer");
+        cut["status"] = "running".into();
+        save(&mut db, "a", 0, &cut);
+        db.execute("INSERT INTO turns VALUES ('a', 0, ?1)", [cut.to_string()])
+            .unwrap();
+        db.execute("UPDATE chats SET status = 'running'", [])
+            .unwrap();
+        assert!(found(&db, "half").is_empty());
+        index_cut_off(&mut db).unwrap();
+        assert_eq!(found(&db, "half"), ["a"]);
     }
 
     #[test]
