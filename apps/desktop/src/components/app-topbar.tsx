@@ -13,6 +13,7 @@ interface Props {
   /** Opens the chat's workspace details. */
   workspace?: ReactNode
   devices?: ReactNode
+  browser?: ReactNode
 }
 
 /**
@@ -21,12 +22,14 @@ interface Props {
  * double-click zooms it. The left cluster lives in `TopbarNav` so it stays put
  * when the sidebar collapses under it, and the tabs make room for it then.
  */
-export function AppTopbar({ terminal, workspace, devices }: Props) {
+export function AppTopbar({ terminal, workspace, devices, browser }: Props) {
   const { state, isMobile } = useSidebar()
 
   return (
     <header
       data-tauri-drag-region
+      // Where a page or the devices are dropped to open in a tab.
+      data-topbar
       className={cn(
         "flex h-10 shrink-0 items-center gap-0.5 pr-2 pl-2 transition-[padding] duration-300 ease-panel select-none motion-reduce:transition-none",
         (state === "collapsed" || isMobile) &&
@@ -39,6 +42,7 @@ export function AppTopbar({ terminal, workspace, devices }: Props) {
       </TopbarAction>
       {terminal}
       {workspace}
+      {browser}
       {devices}
       <GithubAvatar />
     </header>

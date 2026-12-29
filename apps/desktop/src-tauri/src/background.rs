@@ -6,7 +6,7 @@
 //! has to work without the page is here: the menu bar icon, the notifications
 //! and quitting.
 
-use crate::{agents::sessions, context_maps};
+use crate::{agents::sessions, browser::popout, context_maps};
 use serde::Deserialize;
 use std::{
     fs::File,
@@ -223,6 +223,10 @@ pub fn handle_window(window: &Window, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
+    // The small window over other apps just closes.
+    if window.label() != "main" {
+        return;
+    }
     let app = window.app_handle();
     let indexes = context_maps::is_running(app);
     let state = app.state::<Background>();
@@ -230,6 +234,8 @@ pub fn handle_window(window: &Window, event: &WindowEvent) {
         let mut status = lock(&state.status);
         let has_work = status.work.agents() > 0 || status.work.is_finishing || indexes;
         if status.is_quitting || !has_work {
+            // Left open, it would keep rcode from quitting.
+            popout::close(app);
             return;
         }
         api.prevent_close();

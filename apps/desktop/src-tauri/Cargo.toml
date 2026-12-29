@@ -44,6 +44,7 @@ tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
 if-addrs = "0.16"
 sha2 = "0.11"
 qrcode = { version = "0.15", default-features = false }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

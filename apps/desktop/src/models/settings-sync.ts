@@ -16,6 +16,7 @@ import { modelSchema } from "@/models/history"
 export const syncedSettingsSchema = z.object({
   theme: themeSchema,
   showCat: z.boolean(),
+  showBrowser: z.boolean(),
   followUps: z.enum(["steer", "queue"]),
   suggestions: z.boolean(),
   editor: z.string().min(1).nullable(),

@@ -1,3 +1,5 @@
+import { closeBrowserTabs } from "@/lib/browser/engine"
+import { closePlayer } from "@/lib/browser/player-store"
 import { discardAttachment } from "@/lib/chat/attachments"
 import { changeChats } from "@/lib/chat/change-chats"
 import { delegatesOf, withDelegates } from "@/lib/chat/delegates"
@@ -132,6 +134,8 @@ export function deleteChat(id: string): void {
   }
   endSession(id)
   closeScope(id)
+  closeBrowserTabs(id)
+  closePlayer(id)
   const { chats, drafts } = useChatStore.getState()
   const prompts = [
     ...(chats[id]?.turns.map(({ prompt }) => prompt) ?? []),

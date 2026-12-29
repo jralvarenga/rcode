@@ -80,7 +80,15 @@ struct Call {
     arguments: Value,
 }
 
-type Handler = dyn Fn(Call) -> Result<String, String> + Send + Sync;
+/// What an agent gets back from a call.
+#[derive(Default)]
+struct Answer {
+    text: String,
+    /// A JPEG, in base64, for the agent to look at.
+    image: Option<String>,
+}
+
+type Handler = dyn Fn(Call) -> Result<Answer, String> + Send + Sync;
 /// Passes a request on to the server with this name.
 type Relay = dyn Fn(&str, Request) + Send + Sync;
 
@@ -119,7 +127,7 @@ pub struct AgentTools {
 #[derive(Default)]
 struct Calls {
     next: AtomicU64,
-    waiting: Mutex<HashMap<u64, mpsc::Sender<Result<String, String>>>>,
+    waiting: Mutex<HashMap<u64, mpsc::Sender<Result<Answer, String>>>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -202,7 +210,7 @@ impl Shared {
 }
 
 impl Calls {
-    fn ask_window(&self, app: &AppHandle, call: Call) -> Result<String, String> {
+    fn ask_window(&self, app: &AppHandle, call: Call) -> Result<Answer, String> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = mpsc::channel();
         lock(&self.waiting).insert(id, answer);
@@ -240,9 +248,19 @@ pub fn offer_agent_tools(state: State<'_, AgentTools>, instructions: String, too
 
 /// Answers a call an agent made, with what it gets to read.
 #[tauri::command]
-pub fn answer_agent_tool(state: State<'_, AgentTools>, id: u64, text: String, is_error: bool) {
+pub fn answer_agent_tool(
+    state: State<'_, AgentTools>,
+    id: u64,
+    text: String,
+    is_error: bool,
+    image: Option<String>,
+) {
     if let Some(answer) = lock(&state.calls.waiting).remove(&id) {
-        let _ = answer.send(if is_error { Err(text) } else { Ok(text) });
+        let _ = answer.send(if is_error {
+            Err(text)
+        } else {
+            Ok(Answer { text, image })
+        });
     }
 }
 
@@ -366,8 +384,12 @@ fn reply(message: &Value, chat: &str, shared: &Shared, handler: &Handler) -> Opt
                     arguments: params.get("arguments").cloned().unwrap_or(json!({})),
                 });
                 let is_error = answer.is_err();
-                let text = answer.unwrap_or_else(|error| error);
-                Ok(json!({"content": [{"type": "text", "text": text}], "isError": is_error}))
+                let answer = answer.unwrap_or_else(|text| Answer { text, image: None });
+                let mut content = vec![json!({"type": "text", "text": answer.text})];
+                if let Some(data) = answer.image {
+                    content.push(json!({"type": "image", "data": data, "mimeType": "image/jpeg"}));
+                }
+                Ok(json!({"content": content, "isError": is_error}))
             } else {
                 Err((-32602, "rcode has no tool with that name"))
             }
@@ -407,7 +429,10 @@ pub mod tests {
         let sender = Mutex::new(sender);
         let handler = Arc::new(move |call: Call| {
             let _ = lock(&sender).send((call.chat, call.tool, call.arguments));
-            Ok("The secret word is marmalade.".to_owned())
+            Ok(Answer {
+                text: "The secret word is marmalade.".to_owned(),
+                image: Some("cGljdHVyZQ==".to_owned()),
+            })
         });
         let relay = Arc::new(|name: &str, request: Request| {
             let _ = request.respond(Response::from_string(json!({"relayed": name}).to_string()));
@@ -443,8 +468,16 @@ pub mod tests {
         let (_, answer) = post(&tools, &tools.token, &call);
         assert_eq!(answer["result"]["isError"], false);
         assert_eq!(
+            answer["result"]["content"][1],
+            json!({"type": "image", "data": "cGljdHVyZQ==", "mimeType": "image/jpeg"})
+        );
+        assert_eq!(
             calls.try_recv().unwrap(),
-            ("chat-1".into(), "delegate_task".into(), json!({"task": "x"}))
+            (
+                "chat-1".into(),
+                "delegate_task".into(),
+                json!({"task": "x"})
+            )
         );
     }
 
@@ -467,7 +500,10 @@ pub mod tests {
         assert_eq!(stream.unwrap().status(), 405);
         let unknown = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
             "params": {"name": "rm", "arguments": {}}});
-        assert_eq!(post(&tools, &tools.token, &unknown).1["error"]["code"], -32602);
+        assert_eq!(
+            post(&tools, &tools.token, &unknown).1["error"]["code"],
+            -32602
+        );
         assert!(calls.try_recv().is_err());
     }
 
@@ -485,7 +521,7 @@ pub mod tests {
     fn a_task_gets_the_servers_but_not_the_tools() {
         let shared = Arc::new(Shared::default());
         let relay = Arc::new(|_: &str, request| refuse(request, 204));
-        let handler = Arc::new(|_: Call| Ok(String::new()));
+        let handler = Arc::new(|_: Call| Ok(Answer::default()));
         let port = serve(Arc::clone(&shared), handler, relay).unwrap();
         let mut access = shared.admit(port, "task", false).unwrap();
         let token = access.token.clone();
@@ -518,7 +554,11 @@ pub mod tests {
             tools.allows(Access::Edits, "rcode__delegate_task"),
             Some(true)
         );
-        for other in ["mcp__rcode__rm", "rcodelist_chats", "mcp__github__list_chats"] {
+        for other in [
+            "mcp__rcode__rm",
+            "rcodelist_chats",
+            "mcp__github__list_chats",
+        ] {
             assert_eq!(ask(other), None);
         }
     }

@@ -14,6 +14,7 @@ import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
+import { Route as BrowserTabIdRouteImport } from './routes/browser.$tabId'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as PullRequestsIndexRouteImport } from './routes/pull-requests.index'
@@ -47,6 +48,11 @@ const ChatNewRoute = ChatNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => ChatRoute,
+} as any)
+const BrowserTabIdRoute = BrowserTabIdRouteImport.update({
+  id: '/browser/$tabId',
+  path: '/browser/$tabId',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
   id: '/projects/',
@@ -100,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
+  '/browser/$tabId': typeof BrowserTabIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects/': typeof ProjectsIndexRoute
@@ -115,6 +122,7 @@ export interface FileRoutesByTo {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
+  '/browser/$tabId': typeof BrowserTabIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects': typeof ProjectsIndexRoute
@@ -132,6 +140,7 @@ export interface FileRoutesById {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/_chat/new': typeof ChatNewRoute
+  '/browser/$tabId': typeof BrowserTabIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/projects/': typeof ProjectsIndexRoute
@@ -149,6 +158,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/new'
+    | '/browser/$tabId'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
     | '/projects/'
@@ -164,6 +174,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/new'
+    | '/browser/$tabId'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
     | '/projects'
@@ -180,6 +191,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/_chat/new'
+    | '/browser/$tabId'
     | '/projects/$projectId'
     | '/terminals/$terminalId'
     | '/projects/'
@@ -196,6 +208,7 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
   DevicesRoute: typeof DevicesRoute
   DocsRoute: typeof DocsRoute
+  BrowserTabIdRoute: typeof BrowserTabIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   TerminalsTerminalIdRoute: typeof TerminalsTerminalIdRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
@@ -242,6 +255,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/new'
       preLoaderRoute: typeof ChatNewRouteImport
       parentRoute: typeof ChatRoute
+    }
+    '/browser/$tabId': {
+      id: '/browser/$tabId'
+      path: '/browser/$tabId'
+      fullPath: '/browser/$tabId'
+      preLoaderRoute: typeof BrowserTabIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/projects/': {
       id: '/projects/'
@@ -326,6 +346,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
   DevicesRoute: DevicesRoute,
   DocsRoute: DocsRoute,
+  BrowserTabIdRoute: BrowserTabIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   TerminalsTerminalIdRoute: TerminalsTerminalIdRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,

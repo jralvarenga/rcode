@@ -1,6 +1,7 @@
 mod accounts;
 mod agents;
 mod background;
+mod browser;
 mod cli;
 mod context_maps;
 mod descriptions;
@@ -60,7 +61,10 @@ pub fn run() {
     let builder = builder.menu(menu::build).on_menu_event(menu::handle);
     builder
         .on_menu_event(background::handle_menu)
-        .on_window_event(background::handle_window)
+        .on_window_event(|window, event| {
+            background::handle_window(window, event);
+            browser::popout::handle_window(window, event);
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -74,6 +78,7 @@ pub fn run() {
             Ok(())
         })
         .manage(background::Background::default())
+        .manage(browser::BrowserState::default())
         .manage(agents::TaskState::default())
         .manage(agents::sessions::SessionState::default())
         .manage(agents::tools::AgentTools::default())
@@ -133,6 +138,19 @@ pub fn run() {
             mcp::found_mcp_servers,
             mcp::leave_out_agent_server,
             background::set_background_work,
+            browser::start_browser,
+            browser::browser_call,
+            browser::watch_browser,
+            browser::drew_browser_frame,
+            browser::leave_browser,
+            browser::start_browser_recording,
+            browser::stop_browser_recording,
+            browser::save_browser_picture,
+            browser::browser_upload_files,
+            browser::browser_chat_files,
+            browser::popout::open_popout,
+            browser::popout::close_popout,
+            browser::popout::leave_popout,
             context_maps::context_index,
             context_maps::context_graph,
             context_maps::context_note,
@@ -227,6 +245,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 // First, because this reads the processes with a command of its own.
                 terminals::shutdown(app);
+                browser::shutdown(app);
                 agents::shutdown();
             }
             // A click on the Dock icon, or opening rcode again.

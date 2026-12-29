@@ -118,7 +118,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 ### FR-PR-3 Workspace views
 
-- File tree + editor, diff view (per turn and per task), integrated terminal, and a chat panel.
+- File tree + editor, diff view (per turn and per task), integrated terminal, built-in browser, and a chat panel.
 - Accept or reject agent changes per file or per hunk.
 
 ## 6. Chat
@@ -132,6 +132,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Every message shows when it was sent and can be copied. A sent message can be edited, which replaces it and what came after. A reply can be shared, or branched off into a new chat that starts with a copy of everything up to it.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed, and whether it has merge conflicts.
 - When a pull request the person opened gets merge conflicts, its linked chat is sent a message asking the agent to resolve them, once per commit. Settings can turn it off.
+- A built-in browser opens beside a chat or in a tab of its own. I can point at an element or an area to comment on it, and the comment goes into the message with a picture. A page or a device can float over the chat or over other apps, and each tab says which chat it's from. I can drag the browser or the devices from beside the chat to the topbar to show them in a tab, and the last place I chose for each is where every chat opens it.
 - A chat that is done can be settled: it leaves its project's chats for a Settled section at the bottom of the sidebar and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.
 
 ### FR-CH-2 Switching agents
@@ -175,6 +176,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - A task runs in a chat of its own, in the same folder or in a worktree. When it ends, its answer goes back to the agent that asked, which never has to poll.
 - An agent can't give more access than it has, a task can't hand out other tasks, and a provider or model that isn't available is an error.
 - The server only listens on this computer, and each session has its own token, which is never saved.
+- With the same tools an agent opens pages in the built-in browser, reads them, clicks, types and records a video. It only reaches the pages of its own chat.
 
 ### FR-OR-7 Scheduled tasks
 

@@ -28,6 +28,7 @@ import {
   Bot,
   Box,
   ChevronDown,
+  CornerDownRight,
   FileText,
   GitPullRequest,
   MessageCircle,
@@ -56,6 +57,7 @@ import {
   useState,
 } from "react"
 import { useShallow } from "zustand/react/shallow"
+import { PageIcon } from "@/components/browser/page-icon"
 import { MatchHighlight } from "@/components/chat/match-highlight"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
@@ -70,7 +72,10 @@ import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useNewChat } from "@/hooks/chat/use-new-chat"
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useScopeName } from "@/hooks/terminal/use-scope-name"
 import { useTerminals } from "@/hooks/terminal/use-terminals"
+import { useBrowserStore } from "@/lib/browser/store"
+import { pageName } from "@/lib/browser/url"
 import { renameChat } from "@/lib/chat/organize"
 import { listPlans } from "@/lib/chat/plans"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
@@ -87,6 +92,7 @@ import {
   searchTabs,
   useTabStore,
 } from "@/lib/chat/tabs"
+import { useDeviceSelection } from "@/lib/devices/selection"
 import { modifierKey } from "@/lib/platform"
 import { findListed } from "@/lib/pull-requests/queries"
 import { terminalName } from "@/lib/terminal/describe"
@@ -438,7 +444,12 @@ function ChatTab({
               onMouseDown={(event) => {
                 if (event.button === 1) event.preventDefault()
               }}
-              title={isPreview ? `${view.title} (preview)` : view.title}
+              title={[
+                isPreview ? `${view.title} (preview)` : view.title,
+                view.from && `From ${view.from}`,
+              ]
+                .filter(Boolean)
+                .join("\n")}
               type="button"
             >
               {/* What a replaced preview tab showed slides out as the new one comes in. */}
@@ -452,11 +463,24 @@ function ChatTab({
                   transition={transition}
                 >
                   {view.icon}
-                  <TabTitle
-                    isPreview={isPreview}
-                    isReduced={isReduced}
-                    title={view.title}
-                  />
+                  {view.from ? (
+                    <span className="flex min-w-0 flex-1 flex-col text-xs leading-3.5">
+                      <span className="flex min-w-0">
+                        <TabTitle
+                          isPreview={isPreview}
+                          isReduced={isReduced}
+                          title={view.title}
+                        />
+                      </span>
+                      <TabOrigin title={view.from} />
+                    </span>
+                  ) : (
+                    <TabTitle
+                      isPreview={isPreview}
+                      isReduced={isReduced}
+                      title={view.title}
+                    />
+                  )}
                   {view.trailing}
                 </motion.span>
               </AnimatePresence>
@@ -562,6 +586,16 @@ function TabTitle({
       >
         {title}
       </motion.span>
+    </span>
+  )
+}
+
+/** The chat a tab is from, under its title, like on a delegated message. */
+function TabOrigin({ title }: { title: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-[10px] leading-3 text-muted-foreground">
+      <CornerDownRight aria-hidden="true" className="size-2.5 shrink-0" />
+      <span className="truncate">From {title}</span>
     </span>
   )
 }
@@ -905,6 +939,11 @@ function TabsMenuItem({
         <span className={cn("min-w-0 flex-1 truncate", isPreview && "italic")}>
           <MatchHighlight query={query} text={title} />
         </span>
+        {view.from && (
+          <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">
+            From {view.from}
+          </span>
+        )}
         {isCurrent && (
           <span
             aria-label="Current"
@@ -966,12 +1005,17 @@ function useTabTitles(
 
   const { terminals } = useTerminals("none")
 
+  const pages = useBrowserStore((state) => state.tabs)
+
   const titles = new Map<string, string>()
   ids.forEach((id, index) => {
     const page = readPageTab(id)
     if (page?.kind === "docs") titles.set(id, "Knowledge")
     else if (page?.kind === "devices") titles.set(id, "Devices")
-    else if (page?.kind === "project") {
+    else if (page?.kind === "browser") {
+      const tab = pages.find((one) => one.id === page.tabId)
+      titles.set(id, tab ? pageName(tab) : "Page")
+    } else if (page?.kind === "project") {
       titles.set(id, projects.get(page.projectId)?.name ?? "Project")
     } else if (page?.kind === "terminal") {
       const terminal = terminals.find((one) => one.id === page.terminalId)
@@ -1005,7 +1049,13 @@ function useTabView(
   chat: ListedChat | undefined,
   projects: Map<string, ListedProject>,
   isNewChat: boolean
-): { title: string; icon: ReactNode; trailing?: ReactNode } {
+): {
+  title: string
+  icon: ReactNode
+  trailing?: ReactNode
+  /** The chat it's from, by its title. */
+  from?: string
+} {
   const subagent = useSubagentTab(id)
   const pullRequest = usePullRequestTab(id)
   const page = readPageTab(id)
@@ -1018,6 +1068,22 @@ function useTabView(
       chat && listPlans(chat.turns).find(({ id }) => id === page.planId)?.title
     )
   })
+  const browserPage = useBrowserStore(({ tabs }) =>
+    page?.kind === "browser"
+      ? tabs.find((one) => one.id === page.tabId)
+      : undefined
+  )
+  const deviceChat = useDeviceSelection(({ chatId }) =>
+    page?.kind === "devices" ? chatId : undefined
+  )
+  const from = useScopeName(browserPage?.chatId ?? deviceChat ?? null)
+  if (page?.kind === "browser") {
+    return {
+      title: browserPage ? pageName(browserPage) : "Page",
+      icon: <PageIcon tab={browserPage} />,
+      from,
+    }
+  }
   if (page?.kind === "plan") {
     return {
       title: planTitle ?? "Plan",
@@ -1040,6 +1106,7 @@ function useTabView(
           className="size-3.5 shrink-0 text-nav-projects"
         />
       ),
+      from,
     }
   }
   if (page?.kind === "docs") {

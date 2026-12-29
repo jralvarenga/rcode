@@ -37,6 +37,8 @@ export function GeneralPage() {
   const setSuggestions = usePreferences((state) => state.setSuggestions)
   const showCat = usePreferences((state) => state.showCat)
   const setShowCat = usePreferences((state) => state.setShowCat)
+  const showBrowser = usePreferences((state) => state.showBrowser)
+  const setShowBrowser = usePreferences((state) => state.setShowBrowser)
   const isDesktop = isTauri()
   const version = useQuery({
     queryKey: ["app-version"],
@@ -148,6 +150,33 @@ export function GeneralPage() {
             >
               Animates while the agent thinks, edits, runs commands and waits
               for an answer.
+            </span>
+          </label>
+        </div>
+      </section>
+      <section className="flex flex-col gap-4">
+        <header className="flex flex-col gap-1">
+          <h3 className="text-base font-medium">Built-in browser</h3>
+          <p className="text-muted-foreground">
+            Where agents open, use and record web pages.
+          </p>
+        </header>
+        <div className="flex gap-3 py-1">
+          <Checkbox
+            aria-describedby={`${id}-browser-description`}
+            checked={showBrowser}
+            className="mt-1"
+            id={`${id}-browser`}
+            onCheckedChange={(checked) => setShowBrowser(checked === true)}
+          />
+          <label className="flex-1" htmlFor={`${id}-browser`}>
+            <span className="block font-medium">Show pages agents open</span>
+            <span
+              className="block text-muted-foreground"
+              id={`${id}-browser-description`}
+            >
+              Floats the page over the chat. Either way it’s in the chat’s
+              browser.
             </span>
           </label>
         </div>

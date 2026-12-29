@@ -7,11 +7,14 @@ import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react"
 
+import { closeLostTabs } from "@/lib/browser/engine"
+import { findTab, useBrowserStore } from "@/lib/browser/store"
 import { startNewChat } from "@/lib/chat/drafts"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { useChatStore } from "@/lib/chat/store"
 import { parseTab, subagentTab } from "@/lib/chat/subagents"
 import {
+  browserTab,
   closeTabs,
   DEVICES_TAB,
   DOCS_TAB,
@@ -56,6 +59,8 @@ export function useCurrentTab(): string | undefined {
   if (project) return projectTab(project.projectId)
   const terminal = matchRoute({ to: "/terminals/$terminalId" })
   if (terminal) return terminalTab(terminal.terminalId)
+  const browser = matchRoute({ to: "/browser/$tabId" })
+  if (browser) return browserTab(browser.tabId)
   const plan = matchRoute({ to: "/plans/$chatId/$planId" })
   if (plan) return planTab(plan.chatId, plan.planId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
@@ -76,11 +81,15 @@ function tabExists(tab: string): boolean {
   if (page?.kind === "terminal" && isOwnTerminal(page.terminalId)) {
     return findGroup(useTerminalStore.getState(), page.terminalId) !== undefined
   }
+  if (page?.kind === "browser") return findTab(page.tabId) !== undefined
   // The other pages say themselves when what they show is gone.
   if (page && page.kind !== "plan") return true
   if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
+  return chatExists(page?.chatId ?? parseTab(tab).chatId)
+}
+
+function chatExists(id: string): boolean {
   const { chats, saved, drafts, draftId } = useChatStore.getState()
-  const id = page?.chatId ?? parseTab(tab).chatId
   return id === draftId || id in chats || id in saved || id in drafts
 }
 
@@ -148,6 +157,13 @@ export function useTabActions(): TabActions {
         return navigate({
           to: "/terminals/$terminalId",
           params: { terminalId: page.terminalId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
+      if (page?.kind === "browser") {
+        return navigate({
+          to: "/browser/$tabId",
+          params: { tabId: page.tabId },
           search: ({ settings, usage }) => ({ settings, usage }),
         })
       }
@@ -310,10 +326,15 @@ export function useChatTabs(): void {
 
   // A chat deleted, archived elsewhere, or a draft that was emptied.
   useEffect(() => {
+    let isFirst = true
     const prune = () => {
       // Chats that couldn't be listed may still be there.
       const { isListed, historyError } = useChatStore.getState()
-      if (isListed && !historyError) pruneTabs(tabExists)
+      if (!isListed || historyError) return
+      // Before their tabs, since those go with the pages.
+      if (isFirst) closeLostTabs(chatExists)
+      isFirst = false
+      pruneTabs(tabExists)
     }
     prune()
     return useChatStore.subscribe(prune)
@@ -333,6 +354,21 @@ export function useChatTabs(): void {
           .map(({ id }) => terminalTab(id))
         const { ids } = useTabStore.getState()
         const closing = ended.filter((id) => ids.includes(id))
+        if (closing.length > 0) void latest.current.close(closing)
+      }),
+    []
+  )
+
+  // So does a page of the browser. Closing only its tab here leaves it open.
+  useEffect(
+    () =>
+      useBrowserStore.subscribe((state, before) => {
+        if (state.tabs.length >= before.tabs.length) return
+        const { ids } = useTabStore.getState()
+        const closing = before.tabs
+          .filter(({ id }) => !state.tabs.some((tab) => tab.id === id))
+          .map(({ id }) => browserTab(id))
+          .filter((id) => ids.includes(id))
         if (closing.length > 0) void latest.current.close(closing)
       }),
     []

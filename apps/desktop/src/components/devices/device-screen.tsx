@@ -3,9 +3,8 @@ import { invoke } from "@tauri-apps/api/core"
 import type { PointerEvent } from "react"
 import { useEffect, useRef, useState } from "react"
 
+import type { Platform } from "@/lib/devices/selection"
 import { showError } from "@/lib/errors"
-
-export type Platform = "ios" | "android"
 
 type Point = { x: number; y: number }
 
@@ -39,10 +38,13 @@ export function DeviceScreen({
   platform,
   id,
   name,
+  onSize,
 }: {
   platform: Platform
   id: string
   name: string
+  /** Hears the screen's own size, once it's known. */
+  onSize?: (size: { width: number; height: number }) => void
 }) {
   const frame = useQuery({
     queryKey: ["device-frame", platform, id],
@@ -111,6 +113,12 @@ export function DeviceScreen({
         alt={`${name} screen`}
         className={`size-full object-contain select-none ${android ? "touch-none" : ""}`}
         draggable={false}
+        onLoad={({ currentTarget }) =>
+          onSize?.({
+            width: currentTarget.naturalWidth,
+            height: currentTarget.naturalHeight,
+          })
+        }
         onPointerDown={android ? startGesture : undefined}
         onPointerUp={android ? endGesture : undefined}
         onPointerCancel={() => {

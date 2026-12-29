@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import {
+  browserTab,
   followPage,
   insertTab,
   keepTabs,
@@ -106,4 +107,12 @@ test("searching tabs keeps the ones whose title matches, in order", () => {
   expect(searchTabs(["a", "b", "c"], titles, " LOGIN ")).toEqual(["a", "c"])
   expect(searchTabs(["a", "b", "c"], titles, "")).toEqual(["a", "b", "c"])
   expect(searchTabs(["a", "missing"], titles, "zzz")).toEqual([])
+})
+
+test("a page of the built-in browser has a tab of its own", () => {
+  expect(readPageTab(browserTab("t1"))).toEqual({
+    kind: "browser",
+    tabId: "t1",
+  })
+  expect(readPageTab("/browser/")).toBeUndefined()
 })

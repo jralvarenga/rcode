@@ -9,6 +9,7 @@ import { Toaster } from "@repo/ui/components/toast"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { startAppUpdates } from "@/lib/app-updates"
 import { startBackground } from "@/lib/background/runner"
+import { startPopout } from "@/lib/browser/popout"
 import { startHistory } from "@/lib/chat/history"
 import { startWatches } from "@/lib/chat/watches/runner"
 import { showError } from "@/lib/errors"
@@ -29,6 +30,9 @@ if (isMacTauri) {
 // Before the chats come back, so their watches go on.
 startWatches()
 startBackground((chatId) => {
+  void router.navigate({ to: "/chats/$chatId", params: { chatId } })
+})
+startPopout((chatId) => {
   void router.navigate({ to: "/chats/$chatId", params: { chatId } })
 })
 startOrchestration()

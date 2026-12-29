@@ -22,6 +22,7 @@ function settings(changes: Partial<SyncedSettings> = {}): SyncedSettings {
   return {
     theme: "system",
     showCat: true,
+    showBrowser: true,
     followUps: "steer",
     suggestions: true,
     editor: null,

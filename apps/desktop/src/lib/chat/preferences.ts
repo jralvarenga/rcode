@@ -69,6 +69,13 @@ type Preferences = {
   /** Whether the cat sits on the composer. */
   showCat: boolean
   setShowCat: (showCat: boolean) => void
+  /** Whether a page an agent opens shows over its chat. */
+  showBrowser: boolean
+  setShowBrowser: (showBrowser: boolean) => void
+  /** Where pages and devices open: beside the chat, or in a tab. The last
+   * place one was moved to. */
+  browserIn: "panel" | "tab"
+  devicesIn: "panel" | "tab"
   /** The projects and sections closed in the sidebar. */
   collapsed: string[]
   setCollapsed: (id: string, isCollapsed: boolean) => void
@@ -110,6 +117,9 @@ export const usePreferences = create<Preferences>()(
       keepAwake: true,
       resolveConflicts: true,
       showCat: true,
+      showBrowser: true,
+      browserIn: "panel",
+      devicesIn: "panel",
       collapsed: [],
       favoriteModels: [],
       toggleFavoriteModel: (model) =>
@@ -151,6 +161,7 @@ export const usePreferences = create<Preferences>()(
       setKeepAwake: (keepAwake) => set({ keepAwake }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
       setShowCat: (showCat) => set({ showCat }),
+      setShowBrowser: (showBrowser) => set({ showBrowser }),
     }),
     {
       name: "rcode-preferences",
