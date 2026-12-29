@@ -1,5 +1,5 @@
 import { useSidebar } from "@repo/ui/components/sidebar"
-import { useNavigate } from "@tanstack/react-router"
+import { useMatchRoute, useNavigate } from "@tanstack/react-router"
 import {
   ChartNoAxesColumn,
   FolderPlus,
@@ -7,6 +7,7 @@ import {
   PanelLeft,
   Settings2,
   SunMoon,
+  Users,
 } from "lucide-react"
 
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
@@ -14,6 +15,8 @@ import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useUsageDialog } from "@/hooks/usage/use-usage-dialog"
 import { useSettings } from "@/hooks/use-settings"
 import { resolveMode } from "@/lib/appearance/apply"
+import { useChatStore } from "@/lib/chat/store"
+import { openShareDialog } from "@/lib/guests/dialog"
 import type { PaletteAction } from "@/lib/palette/items"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import { settingsGroups } from "@/lib/settings/sections"
@@ -31,6 +34,7 @@ export function usePaletteActions(
   const settings = useSettings()
   const usage = useUsageDialog()
   const { toggleSidebar } = useSidebar()
+  const shared = useSharedChat()
 
   return [
     {
@@ -74,6 +78,17 @@ export function usePaletteActions(
       keywords: "tokens cost limits plan",
       run: usage.open,
     },
+    ...(shared
+      ? [
+          {
+            id: "share-guest",
+            title: "Share chat with guest",
+            icon: Users,
+            keywords: "invite link teammate browser stop sharing",
+            run: () => openShareDialog(shared),
+          },
+        ]
+      : []),
     {
       id: "theme",
       title: "Switch between light and dark",
@@ -112,4 +127,19 @@ export function usePaletteActions(
       }))
     ),
   ]
+}
+
+/** The chat on screen that can be shared, when there is one. */
+function useSharedChat(): { id: string; title: string } | undefined {
+  const matchRoute = useMatchRoute()
+  const match = matchRoute({ to: "/chats/$chatId" })
+  const chatId = match ? match.chatId : undefined
+  return useChatStore((state) => {
+    if (!chatId) return undefined
+    const chat = state.chats[chatId] ?? state.saved[chatId]
+    if (!chat || chat.archivedAt || chat.sideOf || chat.delegation) {
+      return undefined
+    }
+    return chat
+  })
 }

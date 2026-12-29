@@ -89,6 +89,15 @@ export type Prompt = {
   watch?: WatchOrigin
   /** The agent or scheduled task that sent it, when the person didn't. */
   sentBy?: Sender
+  /** The guest who wrote it, when the person sent a guest's message. */
+  guest?: GuestAuthor
+}
+
+/** A guest the chat was shared with (FR-RM-5), whose message the person sent. */
+export type GuestAuthor = {
+  /** What they called themselves. Untrusted, like their text. */
+  name: string
+  shareId: string
 }
 
 type Timed = {

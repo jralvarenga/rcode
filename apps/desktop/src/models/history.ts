@@ -164,6 +164,10 @@ export const promptSchema = z.object({
   lineComments: lineCommentsSchema,
   watch: watchOriginSchema.optional(),
   sentBy: senderSchema.optional(),
+  guest: z
+    .object({ name: z.string(), shareId: z.string() })
+    .optional()
+    .catch(undefined),
 }) satisfies z.ZodType<Prompt>
 
 const timed = {

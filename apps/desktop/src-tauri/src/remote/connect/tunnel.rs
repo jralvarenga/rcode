@@ -127,23 +127,40 @@ impl Tunnel {
 
     /// Where Cloudflare sends what comes through the tunnel, once it says so.
     pub fn origin(&self) -> impl Future<Output = Option<String>> + use<> {
+        self.public_rule("service")
+    }
+
+    /// The name the tunnel answers at on the internet, over HTTPS, once
+    /// Cloudflare says so. T3 Code's guest links point there too.
+    pub fn hostname(&self) -> impl Future<Output = Option<String>> + use<> {
+        self.public_rule("hostname")
+    }
+
+    /// A field of the rule for the tunnel's public name.
+    fn public_rule(&self, field: &'static str) -> impl Future<Output = Option<String>> + use<> {
         let metrics = self.metrics.clone();
         async move {
             let address = lock(&metrics).clone()?;
             let answer = ask(&address, "config").await?;
             let config: Value = answer.json().await.ok()?;
-            config["config"]["ingress"]
-                .as_array()?
-                .iter()
-                .find(|rule| {
-                    rule["hostname"]
-                        .as_str()
-                        .is_some_and(|name| !name.is_empty())
-                })?["service"]
-                .as_str()
-                .map(str::to_owned)
+            rule_field(&config, field)
         }
     }
+}
+
+/// A field of the first ingress rule with a public name, in cloudflared's
+/// `/config` answer.
+fn rule_field(config: &Value, field: &str) -> Option<String> {
+    config["config"]["ingress"]
+        .as_array()?
+        .iter()
+        .find(|rule| {
+            rule["hostname"]
+                .as_str()
+                .is_some_and(|name| !name.is_empty())
+        })?[field]
+        .as_str()
+        .map(str::to_owned)
 }
 
 impl Drop for Tunnel {
@@ -557,6 +574,24 @@ impl Watch<'_> {
 
 #[cfg(test)]
 pub mod tests {
+    #[test]
+    fn the_public_name_comes_from_the_rule_that_has_one() {
+        let config = serde_json::json!({ "config": { "ingress": [
+            { "service": "http_status:404" },
+            { "hostname": "abc.tunnel.example", "service": "http://127.0.0.1:4141" },
+        ] } });
+        assert_eq!(
+            super::rule_field(&config, "hostname").as_deref(),
+            Some("abc.tunnel.example")
+        );
+        assert_eq!(
+            super::rule_field(&config, "service").as_deref(),
+            Some("http://127.0.0.1:4141")
+        );
+        let none = serde_json::json!({ "config": { "ingress": [{ "hostname": "" }] } });
+        assert_eq!(super::rule_field(&none, "hostname"), None);
+    }
+
     use super::*;
 
     #[test]

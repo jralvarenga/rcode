@@ -331,6 +331,15 @@ Each project has a persistent orchestrator session that knows the project's memo
 - It's never open to the internet by itself: rcode refuses public addresses.
 - The chats are in one window or browser at a time. What needs the computer's screen only works in the app.
 
+### FR-RM-5 Guest links
+
+- I can share one chat with a teammate in their browser, from the chat's menu, its tab or the command palette. The link works in one browser and ends after 24 hours, when I stop sharing, archive or delete the chat, or make a new link.
+- The guest follows that chat live (messages, reasoning, plans, tool output and images) and can write messages with up to 4 files, 10 MB a message and 20 MB waiting.
+- A guest's message waits in the chat, marked in the sidebar, until I send it to the agent or dismiss it. Nothing of a guest's reaches an agent, a queue or a tool without that click, and the agent is told it comes from a guest.
+- Guests see nothing else: no other chats, projects, diffs, files, terminals or settings, and can't change the model or access or answer what the agent asks.
+- Settings → Remote access lists what is shared, to stop it.
+- It opens through T3 Connect from anywhere over HTTPS, or over Tailscale or the local network when remote access is on.
+
 ### Still to come
 
 - A hosted page at `code.jralvarenga.com` that connects to my computers.

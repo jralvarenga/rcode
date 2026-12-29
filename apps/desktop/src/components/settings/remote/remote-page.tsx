@@ -10,6 +10,7 @@ import { PairedDevices } from "@/components/settings/remote/paired-devices"
 import { PairingCode } from "@/components/settings/remote/pairing-code"
 import { RemoteToggle } from "@/components/settings/remote/remote-toggle"
 import { ServerPanel } from "@/components/settings/remote/server-panel"
+import { SharedChats } from "@/components/settings/remote/shared-chats"
 import {
   type PairingKind,
   usePairDevice,
@@ -79,6 +80,7 @@ export function RemotePage() {
       />
       <PairedDevices devices={status.devices} />
       <ConnectPanel />
+      <SharedChats />
       {/* It's about this computer, not the one that is open. */}
       {isHere && <ServerPanel />}
       <Computers />

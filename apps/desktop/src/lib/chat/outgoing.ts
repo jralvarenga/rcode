@@ -1,5 +1,6 @@
 import { keptMentions, splitReferences, toReference } from "@/lib/chat/mentions"
 import { agentNames } from "@/lib/chat/options"
+import { fromGuest } from "@/lib/guests/prompt"
 import { withLineComments } from "@/lib/line-comments/format"
 import type { TurnExtras } from "@/models/agents/session"
 import type { AgentId, Mention, Prompt } from "@/models/chat"
@@ -25,7 +26,10 @@ export function toOutgoing({
   mentions,
   lineComments,
   model,
+  guest,
 }: Prompt): Outgoing {
+  // A guest's words never pick skills, commands or modes.
+  if (guest) return { text: fromGuest(text, guest.name), notes: [] }
   const { agent } = model
   const picked = keptMentions(text, mentions)
   const command = picked.find(

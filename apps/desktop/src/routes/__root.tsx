@@ -7,6 +7,7 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { SnoozeDialog } from "@/components/chat/snooze-dialog"
 import { WorkspaceFrame } from "@/components/chat/workspace-frame"
 import { MoveChatDialog } from "@/components/computers/move-chat-dialog"
+import { ShareDialog } from "@/components/guests/share-dialog"
 import { FolderDialog } from "@/components/host/folder-dialog"
 import { HostNotice } from "@/components/host/host-notice"
 import { CommandPalette } from "@/components/palette/command-palette"
@@ -89,6 +90,7 @@ function WindowLayout() {
       <LinkPullRequestDialog />
       <SnoozeDialog />
       <MoveChatDialog />
+      <ShareDialog />
     </SidebarProvider>
   )
 }

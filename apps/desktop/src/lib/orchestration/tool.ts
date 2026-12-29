@@ -113,6 +113,11 @@ export function refuseUnasked({ chat }: Caller): void {
       "Another agent or a workflow gave you this work. Only the person can ask for this."
     )
   }
+  if (asked?.guest) {
+    throw new Error(
+      "A guest of this chat asked for this work. Only the person can ask for this."
+    )
+  }
 }
 
 /** A picture that goes with what a tool answers, for the agent to look at. */

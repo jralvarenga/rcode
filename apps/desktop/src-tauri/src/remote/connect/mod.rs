@@ -59,6 +59,21 @@ async fn connect(app: &AppHandle, state: &Remote) -> Result<Arc<Connect>, String
         .cloned()
 }
 
+/// The name T3 Connect's tunnel answers at on the internet, while it runs.
+pub(super) async fn public_host(state: &Remote) -> Option<String> {
+    let connect = state.connect.get()?;
+    let hostname = super::hub::lock(&connect.tunnel)
+        .as_ref()
+        .map(tunnel::Tunnel::hostname)?;
+    let hostname = hostname.await?;
+    // Only a plain name goes into a link.
+    let is_name = !hostname.is_empty()
+        && hostname
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.');
+    is_name.then_some(hostname)
+}
+
 /// Goes on when it was on, once there is a page to answer apps.
 pub(super) async fn resume(app: &AppHandle, state: &Remote) -> Result<(), String> {
     let connect = connect(app, state).await?;

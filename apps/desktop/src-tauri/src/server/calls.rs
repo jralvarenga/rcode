@@ -307,6 +307,12 @@ commands! {
     async result remote::remote_send(app, state, connection, frames);
     async result remote::remote_close(app, state, connection);
     async result remote::set_workflow_hooks(app, state, hooks);
+    async result remote::guests::create_guest_share(app, state, chat_id, title);
+    async result remote::guests::stop_guest_share(app, state, chat_id);
+    async result remote::guests::guest_shares(app, state);
+    async result remote::guests::set_guest_view(app, state, share_id, view, files);
+    async result remote::guests::send_guest_message(app, state, share_id, message_id);
+    async result remote::guests::dismiss_guest_message(app, state, share_id, message_id);
     async result watches::watch_snapshot(target, folder);
     sync plain watches::watch_command_risk(command, folders);
     async result carry::repository_key(folder);

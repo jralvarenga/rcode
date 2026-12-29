@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { GuestCard } from "@/components/chat/tray/guest-card"
 import { PermissionCard } from "@/components/chat/tray/permission-card"
 import { QuestionCard } from "@/components/chat/tray/question-card"
 import { QueuedPrompt } from "@/components/chat/tray/queued-prompt"
@@ -7,6 +8,7 @@ import { SubagentsWorking } from "@/components/chat/tray/subagents-working"
 import { TasksWorking } from "@/components/chat/tray/tasks-working"
 import { TrayItem } from "@/components/chat/tray/tray-item"
 import { WatchTray } from "@/components/chat/tray/watch-tray"
+import { useChatShare } from "@/hooks/guests/use-guest-shares"
 import { isOver, type TaskRow } from "@/lib/chat/delegates"
 import {
   answer,
@@ -43,6 +45,7 @@ export function ChatTray({ chat, tasks }: Props) {
   const last = turns.at(-1)
   const isRunning = last?.status === "running"
   const subagents = useMemo(() => runningSubagents(chat), [chat])
+  const share = useChatShare(chatId)
 
   const working = tasks.filter(({ status }) => !isOver(status))
   const watches = activeWatches(chat)
@@ -83,6 +86,15 @@ export function ChatTray({ chat, tasks }: Props) {
             onSend={() => steer(chatId, prompt.id)}
             prompt={prompt}
             switchesModel={prompt.model.id !== last?.model.id}
+          />
+        </TrayItem>
+      ))}
+      {share?.messages.map((message) => (
+        <TrayItem key={message.id}>
+          <GuestCard
+            guestName={share.guestName}
+            message={message}
+            shareId={share.shareId}
           />
         </TrayItem>
       ))}

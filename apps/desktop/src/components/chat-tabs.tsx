@@ -95,6 +95,7 @@ import {
   searchTabs,
   useTabStore,
 } from "@/lib/chat/tabs"
+import { openShareDialog } from "@/lib/guests/dialog"
 import { accountFor, accountKeyOf } from "@/lib/pull-requests/accounts"
 import { shortName } from "@/lib/pull-requests/hosts"
 import { findListed } from "@/lib/pull-requests/queries"
@@ -520,7 +521,12 @@ function ChatTab({
                   Rename
                 </ContextMenuItem>
                 {!chat.archivedAt && (
-                  <SnoozeMenu chat={chat} hasIcons={false} />
+                  <>
+                    <SnoozeMenu chat={chat} hasIcons={false} />
+                    <ContextMenuItem onSelect={() => openShareDialog(chat)}>
+                      Share with guest…
+                    </ContextMenuItem>
+                  </>
                 )}
                 <ContextMenuSeparator />
               </>
