@@ -105,7 +105,10 @@ struct Checkout {
 impl Checkout {
     /// What a checkpoint says about where it was made.
     fn label(&self) -> String {
-        format!("rcode checkpoint\n\n{}", real(Path::new(&self.root)).display())
+        format!(
+            "rcode checkpoint\n\n{}",
+            real(Path::new(&self.root)).display()
+        )
     }
 
     fn find(folder: &str) -> Result<Self, String> {
