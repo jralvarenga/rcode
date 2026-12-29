@@ -16,7 +16,10 @@
             "maintainerCanModify": false,
             "mergeStateStatus": "BLOCKED",
             "viewerCanMergeAsAdmin": true,
-            "headRepository": { "nameWithOwner": "acme/app", "viewerPermission": "WRITE" },
+            "headRepository": {
+              "nameWithOwner": "acme/app",
+              "viewerPermission": "WRITE"
+            },
             "timelineItems": { "nodes": [] }
           },
           {
@@ -32,7 +35,10 @@
             "maintainerCanModify": true,
             "mergeStateStatus": "CLEAN",
             "viewerCanMergeAsAdmin": false,
-            "headRepository": { "nameWithOwner": "them/app", "viewerPermission": "READ" },
+            "headRepository": {
+              "nameWithOwner": "them/app",
+              "viewerPermission": "READ"
+            },
             "timelineItems": { "nodes": [] }
           }
         ]
@@ -52,7 +58,10 @@
             "maintainerCanModify": false,
             "mergeStateStatus": "DRAFT",
             "viewerCanMergeAsAdmin": false,
-            "headRepository": { "nameWithOwner": "acme/app", "viewerPermission": "WRITE" },
+            "headRepository": {
+              "nameWithOwner": "acme/app",
+              "viewerPermission": "WRITE"
+            },
             "timelineItems": { "nodes": [] }
           },
           {
@@ -68,7 +77,10 @@
             "maintainerCanModify": false,
             "mergeStateStatus": "CLEAN",
             "viewerCanMergeAsAdmin": false,
-            "headRepository": { "nameWithOwner": "friend/app", "viewerPermission": "READ" },
+            "headRepository": {
+              "nameWithOwner": "friend/app",
+              "viewerPermission": "READ"
+            },
             "timelineItems": { "nodes": [] }
           }
         ]

@@ -11,6 +11,7 @@ import { PullRequestDiscussion } from "@/components/pull-requests/pull-request-d
 import { PullRequestSection } from "@/components/pull-requests/pull-request-section"
 import { PullRequestSidebar } from "@/components/pull-requests/pull-request-sidebar"
 import { PullRequestStack } from "@/components/pull-requests/pull-request-stack"
+import { StackActionButtons } from "@/components/pull-requests/stack-action-buttons"
 import {
   ConflictsBadge,
   PullRequestIcon,
@@ -48,10 +49,11 @@ export function PullRequestOverview({
   const { ask } = useAskAgent(pr)
   const listedStack = usePullRequestStack(pr.url)
   const listedMember = listedStack?.members[listedStack.position - 1]
+  const isOpen = pr.state === "open" || pr.state === "draft"
   const stack =
     listedMember?.baseRef === pr.baseRef &&
     listedMember?.headRef === pr.headRef &&
-    (pr.state === "open" || pr.state === "draft")
+    isOpen
       ? listedStack
       : undefined
   const [isCopied, setCopied] = useState(false)
@@ -70,28 +72,33 @@ export function PullRequestOverview({
 
           <PullRequestSection
             actions={
-              <Button
-                onClick={async () => {
-                  if (
-                    !(await navigator.clipboard?.writeText(pr.url).then(
-                      () => true,
-                      () => false
-                    ))
-                  )
-                    return
-                  setCopied(true)
-                  window.setTimeout(() => setCopied(false), 1200)
-                }}
-                size="xs"
-                variant="ghost"
-              >
-                {isCopied ? (
-                  <Check aria-hidden="true" className="text-success" />
-                ) : (
-                  <Link2 aria-hidden="true" />
-                )}
-                {isCopied ? "Copied" : "Share"}
-              </Button>
+              <>
+                {(stack || detail?.stackedOn) && isOpen ? (
+                  <StackActionButtons url={pr.url} />
+                ) : null}
+                <Button
+                  onClick={async () => {
+                    if (
+                      !(await navigator.clipboard?.writeText(pr.url).then(
+                        () => true,
+                        () => false
+                      ))
+                    )
+                      return
+                    setCopied(true)
+                    window.setTimeout(() => setCopied(false), 1200)
+                  }}
+                  size="xs"
+                  variant="ghost"
+                >
+                  {isCopied ? (
+                    <Check aria-hidden="true" className="text-success" />
+                  ) : (
+                    <Link2 aria-hidden="true" />
+                  )}
+                  {isCopied ? "Copied" : "Share"}
+                </Button>
+              </>
             }
             meta={
               stack

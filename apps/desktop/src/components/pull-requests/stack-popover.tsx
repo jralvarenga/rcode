@@ -10,6 +10,7 @@ import { Link } from "@tanstack/react-router"
 import { Layers } from "lucide-react"
 import { useState } from "react"
 
+import { StackActionButtons } from "@/components/pull-requests/stack-action-buttons"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { isSamePullRequest } from "@/lib/chat/pull-request-links"
@@ -95,6 +96,11 @@ export function StackPopover({ stack, url, compact = false }: Props) {
             </li>
           ))}
         </ul>
+        <StackActionButtons
+          className="border-t border-border/60 pt-2"
+          onOpen={() => setOpen(false)}
+          url={url}
+        />
       </PopoverContent>
     </Popover>
   )

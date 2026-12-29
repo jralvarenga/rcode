@@ -21,7 +21,10 @@
         "maintainerCanModify": false,
         "mergeStateStatus": "CLEAN",
         "viewerCanMergeAsAdmin": false,
-        "headRepository": { "nameWithOwner": "acme/app", "viewerPermission": "WRITE" },
+        "headRepository": {
+          "nameWithOwner": "acme/app",
+          "viewerPermission": "WRITE"
+        },
         "timelineItems": { "nodes": [] }
       }
     }

@@ -504,7 +504,7 @@ pub(super) fn merge_one(
         gh.wait(CHECK_EVERY);
         state = merge_state(gh, link)?;
     }
-    super::check_mergeable(&state.status, bypass).map_err(|reason| format!("{name}: {reason}"))?;
+    super::check_mergeable(&state.status, bypass)?;
     let path = format!(
         "repos/{}/{}/pulls/{}/merge",
         link.owner, link.name, link.number

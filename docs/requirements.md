@@ -150,6 +150,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Auto-merge can be turned on, with the merge method, for the head commit the person saw, and off again, where the host and the repository allow it. The Merge popover and the pull request's status show it. Merge queues stay out.
 - Files of a pull request's diff can be marked as viewed: a viewed file folds, the Files tab counts how many are viewed, and the file tree marks them. A file that changed since shows as changed again. The host keeps them where it can, and the app on this computer elsewhere.
 - Agents read a pull request's failed check logs without asking (`ci_logs`), and run checks again only with the person's permission (`ci_rerun`).
+- A GitHub stack of pull requests can be merged or rebased as a whole from wherever the stack is shown, after a confirmation that lists what happens to each pull request in order, with its progress. Merging goes base first, each at the head commit the person saw and read again right before its merge, never past unmet rules unless the person ticks it, and stops at the first one that can't, saying what was merged and what wasn't. GitHub's own stacks merge in one request. Rebasing never touches the person's checkouts, pushes only once every branch rebased, and only over the commits the person saw, so a conflict leaves every branch as it was. Other hosts don't offer it.
 
 ### FR-PR-5 Review guides
 

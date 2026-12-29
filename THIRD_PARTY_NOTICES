@@ -82,6 +82,11 @@ apps/desktop/src/lib/browser and apps/desktop/src/components/browser follows the
 T3 Code preview: its agent tools, its pinned browser, its recorder, its device
 sizes and pointing at an element. The floating preview in
 apps/desktop/src/components/preview follows the T3 Code mini player.
+Merging and rebasing a stack of pull requests, in
+apps/desktop/src-tauri/src/pull_request_view/github/stack.rs,
+apps/desktop/src-tauri/src/pull_request_view/stack_rebase.rs and
+apps/desktop/src/lib/pull-requests/stack-actions.ts, adapts the T3 Code GitHub
+stack actions, its cascade rebase and its stack merge scope.
 
 MIT License
 

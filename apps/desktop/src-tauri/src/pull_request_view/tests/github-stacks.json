@@ -6,9 +6,39 @@
     "html_url": "https://github.com/acme/app/stacks/3",
     "base": { "ref": "main" },
     "pull_requests": [
-      { "number": 10, "title": "Merged first", "draft": false, "state": "closed", "merged_at": "2026-12-01T10:00:00Z", "head": { "ref": "setup", "sha": "0000000000000000000000000000000000000000" } },
-      { "number": 11, "title": "Add the models", "draft": false, "state": "open", "merged_at": null, "head": { "ref": "models", "sha": "1111111111111111111111111111111111111111" } },
-      { "number": 12, "title": "Add the API", "draft": false, "state": "open", "merged_at": null, "head": { "ref": "api", "sha": "2222222222222222222222222222222222222222" } }
+      {
+        "number": 10,
+        "title": "Merged first",
+        "draft": false,
+        "state": "closed",
+        "merged_at": "2026-12-01T10:00:00Z",
+        "head": {
+          "ref": "setup",
+          "sha": "0000000000000000000000000000000000000000"
+        }
+      },
+      {
+        "number": 11,
+        "title": "Add the models",
+        "draft": false,
+        "state": "open",
+        "merged_at": null,
+        "head": {
+          "ref": "models",
+          "sha": "1111111111111111111111111111111111111111"
+        }
+      },
+      {
+        "number": 12,
+        "title": "Add the API",
+        "draft": false,
+        "state": "open",
+        "merged_at": null,
+        "head": {
+          "ref": "api",
+          "sha": "2222222222222222222222222222222222222222"
+        }
+      }
     ]
   }
 ]
