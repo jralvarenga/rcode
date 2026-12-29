@@ -21,6 +21,7 @@ import {
   readProviders,
 } from "@/lib/orchestration/targets"
 import { projectOf } from "@/lib/orchestration/tool"
+import { settingsFor } from "@/lib/projects/settings"
 import { useProjectStore } from "@/lib/projects/store"
 import { agentIdSchema } from "@/models/agents/connection"
 import type { Access, AgentId, Conversation } from "@/models/chat"
@@ -96,7 +97,9 @@ function mostAccess({ level }: OutsideCaller): Access {
 /** The access a chat started by an outside app gets. Never more than the grant. */
 export function chooseOutsideAccess(
   wanted: Access | undefined,
-  level: OutsideLevel
+  level: OutsideLevel,
+  /** Where it works, whose project can choose the access chats start with. */
+  folder?: string
 ): Access {
   const most = mostAccess({ id: "", name: "", level })
   if (wanted && lowestAccess(wanted, most) !== wanted) {
@@ -104,7 +107,7 @@ export function chooseOutsideAccess(
       `The person let this app give chats ${JSON.stringify(most)} access at most, so it can't give ${JSON.stringify(wanted)}.`
     )
   }
-  return wanted ?? lowestAccess(usePreferences.getState().access, most)
+  return wanted ?? lowestAccess(settingsFor(folder).access, most)
 }
 
 /** One of rcode's projects, by its id, name or one of its folders. */
@@ -342,27 +345,32 @@ export const outsideTools: readonly OutsideTool[] = [
         .describe("A key of yours, so calling again doesn't start it twice."),
     }),
     run: async (input, caller) => {
-      const access = chooseOutsideAccess(input.access, caller.level)
+      const folder = input.project
+        ? findProject(input.project).folders[0]
+        : undefined
+      const access = chooseOutsideAccess(input.access, caller.level, folder)
       const { clientRequestId: requestId } = input
       const before = requestId && startedBefore(caller, requestId)
       if (before) {
         const chat = await readChat(before)
         return { chatId: before, title: chat.title, isNew: false }
       }
-      const folder = input.project
-        ? findProject(input.project).folders[0]
-        : undefined
-      const preferences = usePreferences.getState()
+      const { newChatDefault, newChatsIn } = settingsFor(folder)
       const agent: AgentId =
         input.provider ??
-        preferences.newChatDefault?.model.agent ??
-        preferences.model?.agent ??
+        newChatDefault?.model.agent ??
+        usePreferences.getState().model?.agent ??
         "claude"
-      const choice = await chooseListedModel(agent, input.model, input.effort)
+      const choice = await chooseListedModel(
+        agent,
+        input.model,
+        input.effort,
+        folder
+      )
       // A retry that came in meanwhile found nothing above.
       const meanwhile = requestId && startedBefore(caller, requestId)
       if (meanwhile) return { chatId: meanwhile, isNew: false }
-      const place = input.workspace ?? preferences.newChatsIn
+      const place = input.workspace ?? newChatsIn
       const id = startChat({
         title: input.title,
         folder,

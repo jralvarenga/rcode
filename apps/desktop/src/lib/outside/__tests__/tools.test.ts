@@ -144,6 +144,19 @@ test("a chat never gets more access than the app was given", async () => {
   expect(getChat(chatId)?.folder).toBe("/work/shop")
 })
 
+test("a chat starts with its project's own settings", async () => {
+  useProjectStore.setState(({ projects }) => ({
+    projects: projects.map((one) => ({
+      ...one,
+      settings: { access: "ask" as const },
+    })),
+  }))
+  const inProject = await startOne({ project: "Shop" })
+  expect(getChat(inProject.chatId)?.turns[0]?.prompt?.access).toBe("ask")
+  const outside = await startOne({})
+  expect(getChat(outside.chatId)?.turns[0]?.prompt?.access).toBe("edits")
+})
+
 test("only the projects rcode lists", async () => {
   const answer = await ask(operator, "start_chat", {
     prompt: "Go",
