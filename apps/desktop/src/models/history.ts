@@ -114,7 +114,7 @@ export const chatModelSchema = z.object({
   defaultEffort: z.string().nullable(),
 }) satisfies z.ZodType<ChatModel>
 
-const attachmentSchema = z.object({
+export const attachmentSchema = z.object({
   id: z.string(),
   chatId: z.string(),
   name: z.string(),
@@ -124,7 +124,7 @@ const attachmentSchema = z.object({
   saved: z.string().optional(),
 }) satisfies z.ZodType<ChatAttachment>
 
-const mentionsSchema = z
+export const mentionsSchema = z
   .array(
     z.object({
       kind: z.enum([
@@ -147,7 +147,7 @@ const mentionsSchema = z
   .optional()
   .catch(undefined)
 
-const lineCommentsSchema = z
+export const lineCommentsSchema = z
   .array(lineCommentSchema)
   .optional()
   .catch(undefined)
