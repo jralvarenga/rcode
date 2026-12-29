@@ -1,10 +1,11 @@
 //! GitLab's issues, through `glab api`, on gitlab.com or a self-managed
 //! instance glab is signed in to.
 use super::{
-    Category, Change, Comment, Event, EventKind, Format, IssueChoices, IssueDetail, IssueInbox,
-    IssueSummary, LISTED, Label, Link, LinkedPullRequest, Lists, NewIssue, Permissions, Person,
-    Place, Source, State, Tracker, all_of, check_unchanged, color, encode, list, optional,
-    signed_in, text,
+    CANT_READ_OLDER, Category, Change, Comment, CommentPage, Emoji, Event, EventKind, Format,
+    IssueChoices, IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, LinkedPullRequest,
+    Lists, NewIssue, Permissions, Person, Place, Reaction, Schedule, Source, State, Template,
+    TemplateFormat, Tracker, all_of, check_unchanged, color, count_reactions, encode, list,
+    optional, signed_in, text,
 };
 use crate::accounts::HostId;
 use crate::pull_request_view::{Cli, Host, Job};
@@ -14,6 +15,29 @@ const CLI: Cli = Cli {
     binary: "glab",
     host: Host::Gitlab,
 };
+
+/// How many comments each page has, in both of GitLab's APIs.
+const COMMENTS: usize = 100;
+const MAX_TEMPLATES: usize = 40;
+
+/// GitLab's names, in the order of `Emoji::ALL`.
+const EMOJIS: [&str; 8] = [
+    "thumbsup",
+    "thumbsdown",
+    "laughing",
+    "tada",
+    "confused",
+    "heart",
+    "rocket",
+    "eyes",
+];
+
+/// The reactions to comments, which REST only gives one comment at a time.
+const AWARDS: &str = "query($path: ID!, $iid: String!, $before: String) { \
+     currentUser { username } project(fullPath: $path) { issue(iid: $iid) { \
+     notes(filter: ONLY_COMMENTS, last: 100, before: $before) { \
+     pageInfo { hasPreviousPage startCursor } \
+     nodes { id awardEmoji { nodes { name user { username } } } } } } } }";
 
 pub(super) struct Gitlab {
     hostname: String,
@@ -59,6 +83,46 @@ impl Gitlab {
             .write(&args, Some(&body.to_string()))
             .map_err(about_issue)?;
         Ok(serde_json::from_str(&answer).unwrap_or_default())
+    }
+
+    fn me(&self) -> Result<String, String> {
+        if self.login.is_empty() {
+            Ok(text(&self.get("user")?["username"]))
+        } else {
+            Ok(self.login.clone())
+        }
+    }
+
+    /// The reactions to a page of comments. An instance too old to say them
+    /// answers with nothing, and the comments still read.
+    fn awards(&self, link: &Link, before: Option<&str>) -> Value {
+        let body = json!({"query": AWARDS, "variables": {
+            "path": link.place, "iid": link.key, "before": before,
+        }});
+        self.send("POST", "graphql", &body)
+            .map(|mut answer| answer["data"].take())
+            .unwrap_or_default()
+    }
+
+    fn react(&self, subject: &str, emoji: Emoji, add: bool) -> Result<(), String> {
+        let name = EMOJIS[emoji as usize];
+        let awards = format!("{subject}/award_emoji");
+        let me = self.me()?;
+        let found = self.get(&format!("{awards}?per_page=100"))?;
+        let mine = list(&found)
+            .iter()
+            .find(|award| award["name"] == name && award["user"]["username"] == me.as_str())
+            .and_then(|award| award["id"].as_i64());
+        match (mine, add) {
+            (None, true) => self
+                .send("POST", &awards, &json!({"name": name}))
+                .map(|_| ()),
+            (Some(id), false) => CLI
+                .write(&self.args("DELETE", &format!("{awards}/{id}")), None)
+                .map(|_| ())
+                .map_err(about_issue),
+            _ => Ok(()),
+        }
     }
 
     fn rows(&self, answer: &Value) -> Vec<IssueSummary> {
@@ -124,34 +188,70 @@ impl Source for Gitlab {
         let issue = format!("{project}/issues/{}", link.key);
         let endpoints = [
             issue.clone(),
-            format!("{issue}/notes?sort=desc&order_by=created_at&per_page=100"),
+            notes(&issue, "only_comments", 1),
+            notes(&issue, "only_activity", 1),
             format!("{issue}/closed_by?per_page=50"),
             format!("{issue}/related_merge_requests?per_page=50"),
             format!("{project}/labels?per_page=100"),
+            format!("{issue}/award_emoji?per_page=100"),
         ];
-        let mut answers = crate::pull_request_view::together(
-            endpoints
-                .iter()
-                .map(|endpoint| Box::new(move || self.get(endpoint)) as Job<_>)
-                .collect(),
-        )
-        .into_iter()
-        .map(|answer| answer.unwrap_or_else(|| Err("GitLab didn't answer.".into())));
+        let mut jobs: Vec<Job<Result<Value, String>>> = endpoints
+            .iter()
+            .map(|endpoint| Box::new(move || self.get(endpoint)) as Job<_>)
+            .collect();
+        jobs.push(Box::new(|| Ok(self.awards(link, None))));
+        let mut answers = crate::pull_request_view::together(jobs)
+            .into_iter()
+            .map(|answer| answer.unwrap_or_else(|| Err("GitLab didn't answer.".into())));
         let mut next = || answers.next().unwrap_or(Ok(Value::Null));
         let issue = next()?;
-        let notes = next()?;
-        // What is linked and the labels' colors are extras.
+        let comments = next()?;
+        // The rest are extras.
+        let activity = next().unwrap_or_default();
         let closing = next().unwrap_or_default();
         let related = next().unwrap_or_default();
         let colors = next().unwrap_or_default();
-        detail(
+        let awards = next().unwrap_or_default();
+        let on_comments = next().unwrap_or_default();
+        let mut detail = detail(
             &issue,
-            &notes,
+            comment_page(&comments, &on_comments, 1),
+            &activity,
             [&closing, &related],
             &colors,
             &self.hostname,
         )
-        .ok_or_else(|| "GitLab couldn't be read.".into())
+        .ok_or("GitLab couldn't be read.")?;
+        let me = match text(&on_comments["currentUser"]["username"]) {
+            me if me.is_empty() => self.login.clone(),
+            me => me,
+        };
+        detail.reactions = reactions(&awards, &me);
+        Ok(detail)
+    }
+
+    fn older_comments(&self, link: &Link, before: &str) -> Result<CommentPage, String> {
+        // The page, and where its reactions start in GitLab's other API.
+        let (page, cursor) = before.split_once(':').unwrap_or((before, ""));
+        let page: usize = page.parse().map_err(|_| CANT_READ_OLDER)?;
+        let issue = format!("projects/{}/issues/{}", encode(&link.place), link.key);
+        let endpoint = notes(&issue, "only_comments", page);
+        let mut answers = all_of(
+            "GitLab",
+            vec![
+                Box::new(|| self.get(&endpoint)) as Job<_>,
+                Box::new(|| {
+                    Ok(if cursor.is_empty() {
+                        Value::Null
+                    } else {
+                        self.awards(link, Some(cursor))
+                    })
+                }),
+            ],
+        )?
+        .into_iter();
+        let mut next = || answers.next().unwrap_or_default();
+        Ok(comment_page(&next(), &next(), page))
     }
 
     fn choices(&self, link: &Link) -> Result<IssueChoices, String> {
@@ -193,6 +293,20 @@ impl Source for Gitlab {
                 let current = self.get(&issue)?;
                 json!({"assignee_ids": assignees(&current, id, *add)})
             }
+            Change::Reaction {
+                emoji,
+                comment,
+                add,
+            } => {
+                let subject = match comment {
+                    Some(id) => {
+                        let id: u64 = id.parse().map_err(|_| "GitLab has no such comment.")?;
+                        format!("{issue}/notes/{id}")
+                    }
+                    None => issue,
+                };
+                return self.react(&subject, *emoji, *add);
+            }
             Change::Comment { body } => {
                 return self
                     .send("POST", &format!("{issue}/notes"), &json!({"body": body}))
@@ -223,6 +337,40 @@ impl Source for Gitlab {
             }
         }
         Ok(places)
+    }
+
+    fn templates(&self, place: &str) -> Result<Vec<Template>, String> {
+        if !super::link::is_path(place) {
+            return Err("That isn't a GitLab project.".into());
+        }
+        let folder = format!("projects/{}/templates/issues", encode(place));
+        let listed = self.get(&format!("{folder}?per_page={MAX_TEMPLATES}"))?;
+        let mut templates = Vec::new();
+        // The list has no texts, and each is a call of its own.
+        for some in list(&listed).chunks(8) {
+            let texts: Vec<Value> = all_of(
+                "GitLab",
+                some.iter()
+                    .map(|one| {
+                        let endpoint = format!("{folder}/{}", encode(&text(&one["key"])));
+                        Box::new(move || self.get(&endpoint)) as Job<_>
+                    })
+                    .collect(),
+            )?;
+            templates.extend(some.iter().zip(texts).filter_map(|(one, found)| {
+                Some(Template {
+                    id: optional(&one["key"])?,
+                    name: text(&one["name"]),
+                    about: String::new(),
+                    title: String::new(),
+                    body: text(&found["content"]),
+                    format: TemplateFormat::Markdown,
+                    labels: Vec::new(),
+                    url: None,
+                })
+            }));
+        }
+        Ok(templates)
     }
 
     fn create(&self, issue: &NewIssue) -> Result<String, String> {
@@ -319,9 +467,63 @@ fn summary(issue: &Value, hostname: &str) -> Option<IssueSummary> {
     })
 }
 
+fn notes(issue: &str, kind: &str, page: usize) -> String {
+    format!(
+        "{issue}/notes?sort=desc&order_by=created_at&activity_filter={kind}&per_page={COMMENTS}&page={page}"
+    )
+}
+
+/// Awards as they come from either API.
+fn reactions(awards: &Value, me: &str) -> Vec<Reaction> {
+    count_reactions(list(awards).iter().filter_map(|award| {
+        let at = EMOJIS.iter().position(|name| award["name"] == *name)?;
+        Some((Emoji::ALL[at], award["user"]["username"] == me))
+    }))
+}
+
+/// A page of comments, which come the latest first, with their reactions.
+fn comment_page(notes: &Value, awards: &Value, page: usize) -> CommentPage {
+    let me = text(&awards["currentUser"]["username"]);
+    let on = &awards["project"]["issue"]["notes"];
+    let comments = list(notes)
+        .iter()
+        .rev()
+        // An older GitLab sends its own notes too.
+        .filter(|note| note["system"] != true)
+        .map(|note| {
+            let id = id(note);
+            // `gid://gitlab/Note/12`, or `DiscussionNote`.
+            let awards = list(&on["nodes"])
+                .iter()
+                .find(|one| text(&one["id"]).rsplit('/').next() == Some(&id))
+                .map(|one| reactions(&one["awardEmoji"]["nodes"], &me));
+            Comment {
+                id,
+                person: person(&note["author"]),
+                body: text(&note["body"]),
+                at: text(&note["created_at"]),
+                is_internal: note["internal"] == true || note["confidential"] == true,
+                reactions: awards.unwrap_or_default(),
+            }
+        })
+        .collect();
+    let cursor = optional(&on["pageInfo"]["startCursor"])
+        .filter(|_| on["pageInfo"]["hasPreviousPage"] == true)
+        .unwrap_or_default();
+    CommentPage {
+        comments,
+        older_comments: (list(notes).len() >= COMMENTS).then(|| format!("{}:{cursor}", page + 1)),
+    }
+}
+
+fn id(note: &Value) -> String {
+    note["id"].as_i64().unwrap_or_default().to_string()
+}
+
 fn detail(
     issue: &Value,
-    notes: &Value,
+    page: CommentPage,
+    activity: &Value,
     merge_requests: [&Value; 2],
     colors: &Value,
     hostname: &str,
@@ -353,27 +555,15 @@ fn detail(
             state: Some(state.into()),
         });
     }
-    let (activity, comments): (Vec<_>, Vec<_>) = list(notes)
-        .iter()
-        .rev()
-        .partition(|note| note["system"] == true);
-    let id = |note: &Value| note["id"].as_i64().unwrap_or_default().to_string();
     Some(IssueDetail {
         body: text(&issue["description"]),
         format: Format::Markdown,
-        comments: comments
-            .into_iter()
-            .map(|note| Comment {
-                id: id(note),
-                person: person(&note["author"]),
-                body: text(&note["body"]),
-                at: text(&note["created_at"]),
-                is_internal: note["internal"] == true || note["confidential"] == true,
-            })
-            .collect(),
-        has_older_comments: list(notes).len() >= 100,
-        events: activity
-            .into_iter()
+        page,
+        reactions: Vec::new(),
+        events: list(activity)
+            .iter()
+            .rev()
+            .filter(|note| note["system"] == true)
             .map(|note| Event {
                 id: id(note),
                 kind: EventKind::Note,
@@ -390,7 +580,7 @@ fn detail(
         permissions: Permissions::ALL,
         has_one_assignee: false,
         has_priority: false,
-        has_schedule: false,
+        schedule: Schedule::default(),
         start_at: None,
         estimate_minutes: None,
         comments_internally: false,
@@ -416,8 +606,16 @@ mod tests {
             {"id": 1, "body": "Agreed", "system": false, "author": {"username": "leo"}, "created_at": "1"}
         ]);
         let request = json!([{"title": "Fix", "web_url": "https://gitlab.com/a/b/-/merge_requests/4", "state": "opened", "draft": true}]);
+        let awards = json!({"currentUser": {"username": "me"}, "project": {"issue": {"notes": {"nodes": [
+            {"id": "gid://gitlab/DiscussionNote/1", "awardEmoji": {"nodes": [
+                {"name": "tada", "user": {"username": "me"}},
+                {"name": "tada", "user": {"username": "leo"}},
+                {"name": "parrot", "user": {"username": "leo"}}
+            ]}}
+        ]}}}});
         let detail = detail(
             &issue,
+            comment_page(&notes, &awards, 1),
             &notes,
             [&request, &request],
             &json!([{"name": "perf", "color": "#00ff00"}]),
@@ -426,13 +624,34 @@ mod tests {
         .unwrap();
         assert_eq!(detail.summary.place, "a/b");
         assert_eq!(detail.summary.labels[0].color.as_deref(), Some("00ff00"));
-        assert_eq!(detail.comments.len(), 1);
+        assert_eq!(detail.page.comments.len(), 1);
+        assert_eq!(detail.page.older_comments, None);
+        assert_eq!(
+            detail.page.comments[0].reactions,
+            [Reaction {
+                emoji: Emoji::Hooray,
+                count: 2,
+                is_mine: true
+            }]
+        );
+        assert_eq!(detail.events.len(), 1);
         assert_eq!(detail.events[0].detail.as_deref(), Some("assigned to @leo"));
         assert_eq!(detail.linked_pull_requests.len(), 1);
         assert_eq!(
             detail.linked_pull_requests[0].state.as_deref(),
             Some("draft")
         );
+    }
+
+    #[test]
+    fn a_full_page_says_where_the_next_one_and_its_reactions_are() {
+        let notes = Value::Array(vec![json!({"id": 1, "system": false}); COMMENTS]);
+        let awards = json!({"project": {"issue": {"notes": {
+            "pageInfo": {"hasPreviousPage": true, "startCursor": "abc"}
+        }}}});
+        let older = |awards| comment_page(&notes, awards, 2).older_comments;
+        assert_eq!(older(&awards).as_deref(), Some("3:abc"));
+        assert_eq!(older(&Value::Null).as_deref(), Some("3:"));
     }
 
     #[test]

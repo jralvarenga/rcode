@@ -11,6 +11,7 @@ import {
   changeIssue,
   createIssue,
   fetchIssue,
+  fetchOlderComments,
   issueAccountsOptions,
   issueInboxOptions,
   issuePlacesOptions,
@@ -25,6 +26,8 @@ import {
 import { queryClient } from "@/lib/query-client"
 import {
   type IssueAccount,
+  type IssueCommentPage,
+  type IssueDetail,
   type IssueSummary,
   type TrackerId,
   trackerSchema,
@@ -109,6 +112,22 @@ function describeIssue(issue: IssueSummary) {
   }
 }
 
+/** Comments, and what reads the ones before them. */
+function describeComments(
+  { comments, olderComments }: IssueCommentPage,
+  format: IssueDetail["format"]
+) {
+  return {
+    olderComments,
+    comments: comments.map((comment) => ({
+      author: comment.person?.login ?? null,
+      at: comment.at.toISOString(),
+      isInternal: comment.isInternal,
+      body: clip(toMarkdown(comment.body, format), COMMENT_LENGTH),
+    })),
+  }
+}
+
 /** Finds a place by its name or id, or says which there are. */
 async function findPlace(account: IssueAccount, wanted: string) {
   const places = await queryClient.fetchQuery(issuePlacesOptions(account))
@@ -183,10 +202,29 @@ export const issueTools: readonly AgentTool[] = [
     description:
       "Reads an issue (a task on ClickUp) with its description and latest comments, as Markdown, and the states it can be moved to.",
     isReadOnly: true,
-    schema: z.object({ url: url.optional() }),
+    schema: z.object({
+      url: url.optional(),
+      olderComments: z
+        .string()
+        .min(1)
+        .max(500)
+        .optional()
+        .describe(
+          "The `olderComments` of an earlier answer, to read the comments before those instead."
+        ),
+    }),
     run: async (input, caller) => {
       const link = pickIssue(input.url, caller)
       await checkConnected(link)
+      if (input.olderComments) {
+        const page = await fetchOlderComments(link, input.olderComments)
+        const isJira = readIssueUrl(link)?.tracker === "jira"
+        return {
+          note: CAUTION,
+          url: link,
+          ...describeComments(page, isJira ? "adf" : "markdown"),
+        }
+      }
       const issue = await fetchIssue(link)
       const { format } = issue
       return {
@@ -195,13 +233,7 @@ export const issueTools: readonly AgentTool[] = [
         body: clip(toMarkdown(issue.body, format), BODY_LENGTH),
         states: issue.states.map(({ name }) => name),
         pullRequests: issue.linkedPullRequests.map(({ url }) => url),
-        hasOlderComments: issue.hasOlderComments,
-        comments: issue.comments.map((comment) => ({
-          author: comment.person?.login ?? null,
-          at: comment.at.toISOString(),
-          isInternal: comment.isInternal,
-          body: clip(toMarkdown(comment.body, format), COMMENT_LENGTH),
-        })),
+        ...describeComments(issue, format),
       }
     },
   }),
@@ -227,8 +259,12 @@ export const issueTools: readonly AgentTool[] = [
         .max(4)
         .optional()
         .describe("1 is urgent and 4 is low. Only on Linear and ClickUp."),
-      startAt: day.optional().describe("The day it starts. Only on ClickUp."),
-      dueAt: day.optional().describe("The day it's due. Only on ClickUp."),
+      startAt: day
+        .optional()
+        .describe("The day it starts. Only on Jira and ClickUp."),
+      dueAt: day
+        .optional()
+        .describe("The day it's due. Only on Linear, Jira and ClickUp."),
       estimateMinutes: z
         .number()
         .int()
@@ -244,12 +280,20 @@ export const issueTools: readonly AgentTool[] = [
     run: async (input, caller) => {
       refuseUnasked(caller)
       const { tracker } = input
-      const isScheduled = input.startAt || input.dueAt || input.estimateMinutes
-      if (isScheduled && tracker !== "clickup") {
-        throw new Error("rcode only sets dates and estimates on ClickUp.")
+      const { takes, name } = trackerWords(tracker)
+      const given = {
+        priority: input.priority,
+        start: input.startAt,
+        due: input.dueAt,
+        estimate: input.estimateMinutes,
       }
-      if (input.priority && tracker !== "clickup" && tracker !== "linear") {
-        throw new Error("rcode only sets a priority on Linear and ClickUp.")
+      for (const field of ["priority", "start", "due", "estimate"] as const) {
+        if (given[field] && !takes.includes(field)) {
+          const noun = { start: "start date", due: "due date" }
+          throw new Error(
+            `rcode can't set a ${field === "start" || field === "due" ? noun[field] : field} on ${name}.`
+          )
+        }
       }
       const [account] = await chooseAccounts(tracker)
       if (!account) throw new Error("That tracker isn't connected in rcode.")
@@ -261,8 +305,8 @@ export const issueTools: readonly AgentTool[] = [
           ? fromMarkdown(input.body, tracker === "jira" ? "adf" : "markdown")
           : "",
         priority: input.priority ?? null,
-        startAt: input.startAt ? fromDateField(input.startAt) : null,
-        dueAt: input.dueAt ? fromDateField(input.dueAt) : null,
+        start: input.startAt ? fromDateField(input.startAt) : null,
+        due: input.dueAt ? fromDateField(input.dueAt) : null,
         estimateMinutes: input.estimateMinutes ?? null,
       })
       if (input.linksToChat) linkIssue(caller.chat.id, created)

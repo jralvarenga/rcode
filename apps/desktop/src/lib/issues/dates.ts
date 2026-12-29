@@ -1,3 +1,5 @@
+import type { IssueDay } from "@/models/issue"
+
 const DAY_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 
 /**
@@ -37,9 +39,10 @@ export function toDateField(date: Date | undefined): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** Milliseconds of that day here, or `null` for an empty field. */
-export function fromDateField(value: string): number | null {
-  return readDate(value)?.getTime() ?? null
+/** That day as the trackers take it, or `null` for an empty field. */
+export function fromDateField(value: string): IssueDay | null {
+  const date = readDate(value)
+  return date ? { on: toDateField(date), at: date.getTime() } : null
 }
 
 /** `1h 30m`, `45m`, `2h`. */

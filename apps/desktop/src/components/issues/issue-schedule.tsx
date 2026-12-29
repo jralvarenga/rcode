@@ -26,35 +26,45 @@ import {
   toDateField,
 } from "@/lib/issues/dates"
 import { changeIssue } from "@/lib/issues/queries"
-import type { IssueDetail } from "@/models/issue"
+import type { IssueDay, IssueDetail } from "@/models/issue"
 
 interface Props {
   issue: IssueDetail
 }
 
-/** Its dates and time estimate, on the trackers where rcode can set them. */
+/** Its dates and time estimate: those it has, and those rcode can set. */
 export function IssueSchedule({ issue }: Props) {
+  const { schedule } = issue
   const start = readDate(issue.startAt)
   const due = readDate(issue.dueAt)
   const isLate =
     due !== undefined && issue.state.category === "open" && isPast(due)
   const rows = [
-    { name: "Start", value: start && formatDay(start) },
+    {
+      name: "Start",
+      value: start && formatDay(start),
+      canSet: schedule.start,
+    },
     {
       name: "Due",
       value: due && `${formatDay(due)}${isLate ? ", late" : ""}`,
       isLate,
+      canSet: schedule.due,
     },
     {
       name: "Estimate",
       value: issue.estimateMinutes
         ? formatEstimate(issue.estimateMinutes)
         : undefined,
+      canSet: schedule.estimate,
     },
-  ]
+  ].filter(({ value, canSet }) => value || canSet)
+  if (!rows.length) return null
+  const canEdit =
+    issue.permissions.edit && Object.values(schedule).includes(true)
   return (
     <StatusGroup
-      action={issue.permissions.edit ? <EditSchedule issue={issue} /> : null}
+      action={canEdit ? <EditSchedule issue={issue} /> : null}
       index={3}
       title="Schedule"
     >
@@ -88,8 +98,8 @@ function EditSchedule({ issue }: Props) {
       return changeIssue(issue.url, {
         kind: "schedule",
         // One left as it was keeps its time of the day.
-        startAt: dateOf(start, kept.start, issue.startAt),
-        dueAt: dateOf(due, kept.due, issue.dueAt),
+        start: dayOf(start, kept.start, issue.startAt),
+        due: dayOf(due, kept.due, issue.dueAt),
         estimateMinutes: readEstimate(estimate) ?? null,
       })
     },
@@ -128,6 +138,7 @@ function EditSchedule({ issue }: Props) {
             }}
           >
             <ScheduleFields
+              fields={issue.schedule}
               isDisabled={save.isPending}
               onChange={setText}
               value={text}
@@ -160,12 +171,11 @@ function readText({
   }
 }
 
-function dateOf(
+function dayOf(
   field: string,
   before: string,
   value: string | null
-): number | null {
-  return field === before
-    ? (readDate(value)?.getTime() ?? null)
-    : fromDateField(field)
+): IssueDay | null {
+  const at = field === before ? readDate(value)?.getTime() : undefined
+  return at === undefined ? fromDateField(field) : { on: field, at }
 }

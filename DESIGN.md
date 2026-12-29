@@ -172,6 +172,9 @@ Installed today:
 - **State:** open is `success`, closed is `nav-prs`, each with its icon. The tracker's own name for it is always written, since "In Review" and "Todo" are both open. The state pill is a menu when the account may change it.
 - **Colors of the tracker:** a label's and a state's dot take the color they have there, through an inline `style`. It's the one exception to tokens, and the name always stands beside it.
 - **Priority** is bars, and a triangle for urgent, always with its name in the label.
+- **Reactions** are 24px pills under the description and each comment, the emoji and its count, with a `ring` border on yours. A quiet smile button after them opens the eight in one row. Trackers that can't take one show none.
+- **Load older comments** is a small outline button over the first comment, and leaves with the last page. The count beside Discussion ends in `+` while the tracker doesn't say how many there are.
+- **New issue** offers **Template** under the repository only where there are some. A template takes the place of another's text, and goes after what the person wrote.
 - **Start work** is the page's one primary button. Once a chat is linked, an outline **Open chat** takes its place.
 - **Words** follow the tracker: ClickUp has tasks and lists.
 

@@ -3,9 +3,10 @@
 use super::http::{Auth, Http, graphql_error};
 use super::store::{Connection, Form};
 use super::{
-    Category, Change, Comment, Event, EventKind, Format, IssueChoices, IssueDetail, IssueInbox,
-    IssueSummary, LISTED, Label, Link, LinkedPullRequest, Lists, NewIssue, Permissions, Person,
-    Place, Source, State, Tracker, all_of, check_unchanged, color, link, list, optional, text,
+    Category, Change, Comment, CommentPage, Emoji, Event, EventKind, Format, IssueChoices,
+    IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, LinkedPullRequest, Lists, NewIssue,
+    Permissions, Person, Place, Reaction, Schedule, Source, State, Template, TemplateFormat,
+    Tracker, all_of, check_unchanged, color, count_reactions, encode, link, list, optional, text,
 };
 use crate::pull_request_view::Job;
 use reqwest::Method;
@@ -24,6 +25,22 @@ const ORDER: [&str; 7] = [
     "duplicate",
 ];
 
+/// The emoji Linear takes and the name it answers with, in the order of
+/// `Emoji::ALL`.
+const EMOJIS: [(&str, &str); 8] = [
+    ("👍", "+1"),
+    ("👎", "-1"),
+    ("😄", "smile"),
+    ("🎉", "tada"),
+    ("😕", "confused"),
+    ("❤️", "heart"),
+    ("🚀", "rocket"),
+    ("👀", "eyes"),
+];
+const COMMENTS: &str = "pageInfo { hasNextPage endCursor } nodes { id body createdAt \
+     user { id displayName avatarUrl } botActor { name avatarUrl } \
+     reactions { id emoji user { id } } }";
+
 const USER: &str = "id displayName avatarUrl";
 const ROW: &str = "identifier title url createdAt updatedAt completedAt canceledAt priority dueDate \
      state { name type color } team { name } \
@@ -33,6 +50,7 @@ const ROW: &str = "identifier title url createdAt updatedAt completedAt canceled
 pub(super) struct Linear {
     http: Http,
     login: String,
+    id: String,
 }
 
 /// Checks a key, and says whose it is.
@@ -64,6 +82,7 @@ impl Linear {
                 Auth::Key(connection.token.clone()),
             )?,
             login: connection.login.clone(),
+            id: connection.id.clone(),
         })
     }
 
@@ -84,6 +103,57 @@ impl Linear {
             Ok(())
         } else {
             Err("Linear didn't make the change.".into())
+        }
+    }
+
+    /// Reacts to the issue, or to one of its comments, or takes it back.
+    fn react(
+        &self,
+        issue: &Value,
+        comment: Option<&str>,
+        emoji: Emoji,
+        add: bool,
+    ) -> Result<(), String> {
+        let subject = match comment {
+            None => {
+                let query =
+                    "query($id: String!) { issue(id: $id) { reactions { id emoji user { id } } } }";
+                self.ask(query, json!({"id": issue}))?["issue"].take()
+            }
+            Some(id) => {
+                let query = "query($id: String!) { comment(id: $id) { issue { id } \
+                     reactions { id emoji user { id } } } }";
+                let found = self.ask(query, json!({"id": id}))?["comment"].take();
+                if found["issue"]["id"] != *issue {
+                    return Err("That comment is on another issue.".into());
+                }
+                found
+            }
+        };
+        let mine = list(&subject["reactions"]).iter().find(|one| {
+            one["user"]["id"] == self.id.as_str() && known(&one["emoji"]) == Some(emoji)
+        });
+        match (mine, add) {
+            (None, true) => {
+                let mut input = json!({"emoji": EMOJIS[emoji as usize].0});
+                match comment {
+                    Some(id) => input["commentId"] = json!(id),
+                    None => input["issueId"] = issue.clone(),
+                }
+                self.change(
+                    "reactionCreate",
+                    "$input: ReactionCreateInput!",
+                    "input: $input",
+                    json!({"input": input}),
+                )
+            }
+            (Some(mine), false) => self.change(
+                "reactionDelete",
+                "$id: String!",
+                "id: $id",
+                json!({"id": mine["id"]}),
+            ),
+            _ => Ok(()),
         }
     }
 
@@ -147,8 +217,8 @@ impl Source for Linear {
             "query($id: String!) {{ issue(id: $id) {{ {ROW} description \
              allLabels: labels(first: 100) {{ nodes {{ id name color }} }} \
              states: team {{ states(first: 100) {{ nodes {{ name type color position }} }} }} \
-             comments(first: 100, orderBy: createdAt) {{ pageInfo {{ hasNextPage }} nodes {{ \
-               id body createdAt user {{ {USER} }} botActor {{ name avatarUrl }} }} }} \
+             reactions {{ id emoji user {{ id }} }} \
+             comments(first: 100, orderBy: createdAt) {{ {COMMENTS} }} \
              attachments(first: 50) {{ nodes {{ url title metadata }} }} \
              history(first: 100, orderBy: createdAt) {{ nodes {{ id createdAt \
                actor {{ {USER} }} botActor {{ name avatarUrl }} \
@@ -157,17 +227,27 @@ impl Source for Linear {
                addedLabels {{ name }} removedLabels {{ name }} fromTitle toTitle }} }} }} }}"
         );
         let answer = self.ask(&query, json!({"id": link.key}))?;
-        let detail = detail(&answer["issue"])
+        let detail = detail(&answer["issue"], &self.id)
             .ok_or("Linear doesn't know that issue, or this account can't see it.")?;
         // A key belongs to one workspace, and the same number is another issue
         // in another one.
-        let is_same = Link::parse(&detail.summary.url)
-            .is_ok_and(|found| found.place.eq_ignore_ascii_case(&link.place));
-        if is_same {
+        if is_in(&json!(detail.summary.url), link) {
             Ok(detail)
         } else {
-            Err("That issue is in another Linear workspace than the connected one.".into())
+            Err(OTHER_WORKSPACE.into())
         }
+    }
+
+    fn older_comments(&self, link: &Link, before: &str) -> Result<CommentPage, String> {
+        let query = format!(
+            "query($id: String!, $after: String!) {{ issue(id: $id) {{ url \
+             comments(first: 100, after: $after, orderBy: createdAt) {{ {COMMENTS} }} }} }}"
+        );
+        let answer = self.ask(&query, json!({"id": link.key, "after": before}))?;
+        if !is_in(&answer["issue"]["url"], link) {
+            return Err(OTHER_WORKSPACE.into());
+        }
+        Ok(comment_page(&answer["issue"]["comments"], &self.id))
     }
 
     fn choices(&self, link: &Link) -> Result<IssueChoices, String> {
@@ -209,10 +289,8 @@ impl Source for Linear {
         let query = "query($id: String!) { issue(id: $id) { id url description \
              team { states(first: 100) { nodes { id name } } } } }";
         let current = &self.ask(query, json!({"id": key}))?["issue"];
-        let is_same = Link::parse(&text(&current["url"]))
-            .is_ok_and(|found| found.place.eq_ignore_ascii_case(&link.place));
-        if !is_same {
-            return Err("That issue is in another Linear workspace than the connected one.".into());
+        if !is_in(&current["url"], link) {
+            return Err(OTHER_WORKSPACE.into());
         }
         match change {
             Change::Title { title } => self.update(key, json!({"title": title.trim()})),
@@ -248,7 +326,15 @@ impl Source for Linear {
                 json!({"input": {"issueId": current["id"], "body": body}}),
             ),
             Change::Priority { level } => self.update(key, json!({"priority": level.unwrap_or(0)})),
-            Change::Schedule { .. } => Err("rcode can't set dates on Linear.".into()),
+            // Linear's issues have a due date, and no start or time estimate.
+            Change::Schedule { due, .. } => {
+                self.update(key, json!({"dueDate": due.as_ref().map(|day| &day.on)}))
+            }
+            Change::Reaction {
+                emoji,
+                comment,
+                add,
+            } => self.react(&current["id"], comment.as_deref(), *emoji, *add),
         }
     }
 
@@ -268,19 +354,125 @@ impl Source for Linear {
             .collect())
     }
 
+    fn templates(&self, place: &str) -> Result<Vec<Template>, String> {
+        const FIELDS: &str =
+            "nodes { id name description content type hasFormFields templateData }";
+        let query = format!(
+            "query($id: String!) {{ team(id: $id) {{ key templates(first: 100) {{ {FIELDS} }} }} \
+             organization {{ templates(first: 100) {{ {FIELDS} }} }} }}"
+        );
+        Ok(templates(&self.ask(&query, json!({"id": place}))?))
+    }
+
     fn create(&self, issue: &NewIssue) -> Result<String, String> {
-        let input = json!({
-            "teamId": issue.place,
-            "title": issue.title.trim(),
-            "description": issue.body,
-            "priority": issue.priority.unwrap_or(0),
-        });
+        let input = new_issue(issue);
         let answer = self.ask(
             "mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { url } } }",
             json!({"input": input}),
         )?;
         optional(&answer["issueCreate"]["issue"]["url"])
             .ok_or_else(|| "Linear didn't create the issue.".into())
+    }
+}
+
+const OTHER_WORKSPACE: &str = "That issue is in another Linear workspace than the connected one.";
+
+/// Whether an issue's address is in the workspace of a link.
+fn is_in(url: &Value, link: &Link) -> bool {
+    Link::parse(&text(url)).is_ok_and(|found| found.place.eq_ignore_ascii_case(&link.place))
+}
+
+/// What is left out takes the template's own value.
+fn new_issue(issue: &NewIssue) -> Value {
+    let mut input = json!({"teamId": issue.place, "title": issue.title.trim()});
+    if !issue.body.trim().is_empty() {
+        input["description"] = json!(issue.body);
+    }
+    if let Some(level) = issue.priority {
+        input["priority"] = json!(level);
+    }
+    if let Some(day) = &issue.due {
+        input["dueDate"] = json!(day.on);
+    }
+    if let Some(id) = &issue.template {
+        input["templateId"] = json!(id);
+    }
+    input
+}
+
+/// The team's templates for issues, then the workspace's. One with a form is
+/// only a link to Linear, which draws it.
+fn templates(answer: &Value) -> Vec<Template> {
+    let team = text(&answer["team"]["key"]);
+    let mut templates: Vec<Template> = Vec::new();
+    for found in list(&answer["team"]["templates"]["nodes"])
+        .iter()
+        .chain(list(&answer["organization"]["templates"]["nodes"]))
+    {
+        let Some(id) = optional(&found["id"]) else {
+            continue;
+        };
+        if found["type"] != "issue" || templates.iter().any(|one| one.id == id) {
+            continue;
+        }
+        // It comes as JSON, or as text that holds it.
+        let data = match &found["templateData"] {
+            Value::String(data) => serde_json::from_str(data).unwrap_or_default(),
+            data => data.clone(),
+        };
+        templates.push(Template {
+            name: text(&found["name"]),
+            about: text(&found["description"]),
+            title: text(&data["title"]),
+            body: text(&found["content"]),
+            format: TemplateFormat::Markdown,
+            labels: Vec::new(),
+            url: (found["hasFormFields"] == true).then(|| {
+                format!(
+                    "https://linear.app/team/{}/new?template={}",
+                    encode(&team),
+                    encode(&id)
+                )
+            }),
+            id,
+        });
+    }
+    templates
+}
+
+fn known(emoji: &Value) -> Option<Emoji> {
+    let at = EMOJIS
+        .iter()
+        .position(|(character, name)| emoji == character || emoji == name)?;
+    Some(Emoji::ALL[at])
+}
+
+fn reactions(subject: &Value, me: &str) -> Vec<Reaction> {
+    count_reactions(
+        list(&subject["reactions"])
+            .iter()
+            .filter_map(|one| Some((known(&one["emoji"])?, one["user"]["id"] == me))),
+    )
+}
+
+fn comment_page(comments: &Value, me: &str) -> CommentPage {
+    let page = &comments["pageInfo"];
+    // Linear sends the latest first.
+    let mut found: Vec<_> = list(&comments["nodes"])
+        .iter()
+        .map(|comment| Comment {
+            id: text(&comment["id"]),
+            person: actor(&comment["user"], &comment["botActor"]),
+            body: text(&comment["body"]),
+            at: text(&comment["createdAt"]),
+            is_internal: false,
+            reactions: reactions(comment, me),
+        })
+        .collect();
+    found.sort_by(|a, b| a.at.cmp(&b.at));
+    CommentPage {
+        comments: found,
+        older_comments: optional(&page["endCursor"]).filter(|_| page["hasNextPage"] == true),
     }
 }
 
@@ -395,7 +587,7 @@ fn events(entry: &Value) -> Vec<Event> {
     found
 }
 
-fn detail(issue: &Value) -> Option<IssueDetail> {
+fn detail(issue: &Value, me: &str) -> Option<IssueDetail> {
     let mut summary = summary(issue)?;
     summary.labels = list(&issue["allLabels"]["nodes"])
         .iter()
@@ -414,18 +606,6 @@ fn detail(issue: &Value) -> Option<IssueDetail> {
             .partial_cmp(&rank(b))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    // Linear sends the latest first.
-    let mut comments: Vec<_> = list(&issue["comments"]["nodes"])
-        .iter()
-        .map(|comment| Comment {
-            id: text(&comment["id"]),
-            person: actor(&comment["user"], &comment["botActor"]),
-            body: text(&comment["body"]),
-            at: text(&comment["createdAt"]),
-            is_internal: false,
-        })
-        .collect();
-    comments.sort_by(|a, b| a.at.cmp(&b.at));
     let mut events: Vec<_> = list(&issue["history"]["nodes"])
         .iter()
         .flat_map(events)
@@ -434,8 +614,8 @@ fn detail(issue: &Value) -> Option<IssueDetail> {
     Some(IssueDetail {
         body: text(&issue["description"]),
         format: Format::Markdown,
-        comments,
-        has_older_comments: issue["comments"]["pageInfo"]["hasNextPage"] == true,
+        page: comment_page(&issue["comments"], me),
+        reactions: reactions(issue, me),
         events,
         // Linear's GitHub and GitLab integrations attach them as links.
         linked_pull_requests: list(&issue["attachments"]["nodes"])
@@ -456,7 +636,10 @@ fn detail(issue: &Value) -> Option<IssueDetail> {
         permissions: Permissions::ALL,
         has_one_assignee: true,
         has_priority: true,
-        has_schedule: false,
+        schedule: Schedule {
+            due: true,
+            ..Schedule::default()
+        },
         start_at: None,
         estimate_minutes: None,
         comments_internally: false,
@@ -485,9 +668,13 @@ mod tests {
                 {"name": "In Progress", "type": "started", "position": 1},
                 {"name": "Backlog", "type": "backlog", "position": 9}
             ]}},
-            "comments": {"pageInfo": {"hasNextPage": false}, "nodes": [
+            "comments": {"pageInfo": {"hasNextPage": true, "endCursor": "c9"}, "nodes": [
                 {"id": "2", "body": "Later", "createdAt": "2026-01-03", "user": {"displayName": "leo"}},
-                {"id": "1", "body": "First", "createdAt": "2026-01-02", "user": {"displayName": "ana"}}
+                {"id": "1", "body": "First", "createdAt": "2026-01-02", "user": {"displayName": "ana"}, "reactions": [
+                    {"id": "r1", "emoji": "+1", "user": {"id": "u1"}},
+                    {"id": "r2", "emoji": "👍", "user": {"id": "u2"}},
+                    {"id": "r3", "emoji": "partyparrot", "user": {"id": "u2"}}
+                ]}
             ]},
             "attachments": {"nodes": [
                 {"url": "https://github.com/me/app/pull/7", "title": "PR", "metadata": {"status": "merged"}},
@@ -504,18 +691,65 @@ mod tests {
 
     #[test]
     fn reads_an_issue_in_the_boards_order() {
-        let detail = detail(&issue()).unwrap();
+        let detail = detail(&issue(), "u1").unwrap();
         let states: Vec<_> = detail.states.iter().map(|state| &state.name[..]).collect();
         assert_eq!(states, ["Backlog", "In Progress", "Review", "Done"]);
         assert_eq!(detail.summary.priority, Some(2));
         assert_eq!(detail.summary.author.unwrap().login, "Zapier");
-        assert_eq!(detail.comments[0].body, "First");
+        assert_eq!(detail.page.comments[0].body, "First");
+        assert_eq!(
+            detail.page.comments[0].reactions,
+            [Reaction {
+                emoji: Emoji::ThumbsUp,
+                count: 2,
+                is_mine: true
+            }]
+        );
+        assert_eq!(detail.page.older_comments.as_deref(), Some("c9"));
         assert_eq!(detail.linked_pull_requests.len(), 1);
         let kinds: Vec<_> = detail.events.iter().map(|event| event.kind).collect();
         assert_eq!(
             kinds,
             [EventKind::Reopened, EventKind::Assigned, EventKind::Labeled]
         );
+    }
+
+    #[test]
+    fn lists_issue_templates_once_and_links_to_forms() {
+        let template = |id: &str, kind: &str, has_form: bool| {
+            json!({"id": id, "name": id, "type": kind, "content": "Steps",
+                "hasFormFields": has_form, "templateData": "{\"title\": \"Bug: \"}"})
+        };
+        let found = templates(&json!({
+            "team": {"key": "ENG", "templates": {"nodes": [
+                template("a", "issue", false), template("b", "project", false)]}},
+            "organization": {"templates": {"nodes": [
+                template("a", "issue", false), template("c", "issue", true)]}}
+        }));
+        let ids: Vec<_> = found.iter().map(|one| &one.id[..]).collect();
+        assert_eq!(ids, ["a", "c"]);
+        assert_eq!((&found[0].title[..], &found[0].url), ("Bug: ", &None));
+        assert_eq!(
+            found[1].url.as_deref(),
+            Some("https://linear.app/team/ENG/new?template=c")
+        );
+    }
+
+    #[test]
+    fn a_new_issue_only_replaces_what_was_filled_in() {
+        let mut issue: NewIssue = serde_json::from_value(json!({
+            "place": "t", "title": " One ", "body": "", "template": "x"
+        }))
+        .unwrap();
+        assert_eq!(
+            new_issue(&issue),
+            json!({"teamId": "t", "title": "One", "templateId": "x"})
+        );
+        issue.due = Some(super::super::Day {
+            on: "2026-05-04".into(),
+            at: 0,
+        });
+        assert_eq!(new_issue(&issue)["dueDate"], "2026-05-04");
     }
 
     #[test]

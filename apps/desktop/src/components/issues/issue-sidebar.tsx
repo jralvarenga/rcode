@@ -12,7 +12,6 @@ import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import { openLink } from "@/lib/external"
-import { formatDay, isPast, readDate } from "@/lib/issues/dates"
 import { formatNumber } from "@/lib/pull-requests/hosts"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 import type { IssueDetail, IssueLabel, IssuePerson } from "@/models/issue"
@@ -31,7 +30,6 @@ interface Props {
  */
 export function IssueSidebar({ issue }: Props) {
   const { permissions, assignees, labels, linkedPullRequests } = issue
-  const due = readDate(issue.dueAt)
   return (
     <aside aria-label="Status" className="flex flex-col gap-5 text-sm">
       {issue.hasPriority ? <IssuePriority issue={issue} /> : null}
@@ -114,22 +112,7 @@ export function IssueSidebar({ issue }: Props) {
         )}
       </StatusGroup>
 
-      {issue.hasSchedule ? (
-        <IssueSchedule issue={issue} />
-      ) : due ? (
-        <StatusGroup index={3} title="Due">
-          <p
-            className={
-              issue.state.category === "open" && isPast(due)
-                ? "flex h-8 items-center text-destructive"
-                : "flex h-8 items-center"
-            }
-          >
-            {formatDay(due)}
-            {issue.state.category === "open" && isPast(due) ? ", late" : null}
-          </p>
-        </StatusGroup>
-      ) : null}
+      <IssueSchedule issue={issue} />
 
       {linkedPullRequests.length ? (
         <StatusGroup index={4} title="Pull requests">

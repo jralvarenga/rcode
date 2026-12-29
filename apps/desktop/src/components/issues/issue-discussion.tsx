@@ -1,5 +1,6 @@
 import { Badge } from "@repo/ui/components/badge"
 import { Button } from "@repo/ui/components/button"
+import { Spinner } from "@repo/ui/components/spinner"
 import {
   ArrowUpRight,
   CircleCheck,
@@ -13,12 +14,13 @@ import {
 
 import { Markdown } from "@/components/chat/reply/markdown"
 import { CommentComposer } from "@/components/issues/comment-composer"
+import { IssueReactions } from "@/components/issues/issue-reactions"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { cleanBody } from "@/components/pull-requests/pull-request-discussion"
+import { useOlderComments } from "@/hooks/issues/use-older-comments"
 import { openLink } from "@/lib/external"
 import { toMarkdown } from "@/lib/issues/bodies"
 import { issueTimeline } from "@/lib/issues/timeline"
-import { trackerName } from "@/lib/issues/trackers"
 import { formatRelativeTime } from "@/lib/utils"
 import type { IssueComment, IssueDetail, IssueEvent } from "@/models/issue"
 
@@ -56,17 +58,25 @@ interface Props {
 /** What was said and what happened, in order on one line, then a new comment. */
 export function IssueDiscussion({ issue }: Props) {
   const now = new Date()
-  const timeline = issueTimeline(issue)
+  const older = useOlderComments(issue)
+  const timeline = issueTimeline({
+    comments: older.comments,
+    events: issue.events,
+    hasOlderComments: older.hasOlder,
+  })
   return (
     <div className="flex flex-col gap-6">
-      {issue.hasOlderComments ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          Only the latest comments are here.
-          <Button onClick={() => openLink(issue.url)} size="xs" variant="ghost">
-            See all on {trackerName(issue.tracker)}
-            <ArrowUpRight aria-hidden="true" />
-          </Button>
-        </p>
+      {older.hasOlder ? (
+        <Button
+          className="self-start"
+          disabled={older.isLoading}
+          onClick={() => void older.load()}
+          size="sm"
+          variant="outline"
+        >
+          {older.isLoading ? <Spinner /> : null}
+          {older.isLoading ? "Reading older comments…" : "Load older comments"}
+        </Button>
       ) : null}
       {timeline.length ? (
         <ol className="relative flex flex-col gap-6 before:absolute before:top-3 before:bottom-3 before:left-[11px] before:w-px before:bg-border">
@@ -132,6 +142,11 @@ function Comment({ comment, issue, now }: CommentProps) {
             />
           </div>
         ) : null}
+        <IssueReactions
+          comment={comment.id}
+          issue={issue}
+          reactions={comment.reactions}
+        />
       </div>
     </>
   )

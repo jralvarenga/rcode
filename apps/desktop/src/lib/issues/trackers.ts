@@ -10,14 +10,46 @@ type TrackerWords = {
   place: string
   /** What goes before its keys, when they are only a number. */
   mark: "#" | ""
+  /** What rcode can give a new one, besides its text. */
+  takes: readonly ("priority" | "start" | "due" | "estimate" | "templates")[]
 }
 
 const words: Record<TrackerId, TrackerWords> = {
-  github: { name: "GitHub", term: "issue", place: "repository", mark: "#" },
-  gitlab: { name: "GitLab", term: "issue", place: "project", mark: "#" },
-  linear: { name: "Linear", term: "issue", place: "team", mark: "" },
-  jira: { name: "Jira", term: "issue", place: "project", mark: "" },
-  clickup: { name: "ClickUp", term: "task", place: "list", mark: "" },
+  github: {
+    name: "GitHub",
+    term: "issue",
+    place: "repository",
+    mark: "#",
+    takes: ["templates"],
+  },
+  gitlab: {
+    name: "GitLab",
+    term: "issue",
+    place: "project",
+    mark: "#",
+    takes: ["templates"],
+  },
+  linear: {
+    name: "Linear",
+    term: "issue",
+    place: "team",
+    mark: "",
+    takes: ["priority", "due", "templates"],
+  },
+  jira: {
+    name: "Jira",
+    term: "issue",
+    place: "project",
+    mark: "",
+    takes: ["start", "due"],
+  },
+  clickup: {
+    name: "ClickUp",
+    term: "task",
+    place: "list",
+    mark: "",
+    takes: ["priority", "start", "due", "estimate"],
+  },
 }
 
 export function trackerWords(tracker: TrackerId): TrackerWords {

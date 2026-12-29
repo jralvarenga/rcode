@@ -147,6 +147,70 @@ pub struct Comment {
     at: String,
     /// Only people of the team see it, on a Jira service desk.
     is_internal: bool,
+    reactions: Vec<Reaction>,
+}
+
+/// Some of an issue's comments, oldest first.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentPage {
+    comments: Vec<Comment>,
+    /// What to ask for the comments before these, when there are some.
+    older_comments: Option<String>,
+}
+
+/// The eight reactions of GitHub, which GitLab and Linear have too. Others
+/// people use on those two aren't shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Emoji {
+    ThumbsUp,
+    ThumbsDown,
+    Laugh,
+    Hooray,
+    Confused,
+    Heart,
+    Rocket,
+    Eyes,
+}
+
+impl Emoji {
+    const ALL: [Self; 8] = [
+        Self::ThumbsUp,
+        Self::ThumbsDown,
+        Self::Laugh,
+        Self::Hooray,
+        Self::Confused,
+        Self::Heart,
+        Self::Rocket,
+        Self::Eyes,
+    ];
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reaction {
+    emoji: Emoji,
+    count: usize,
+    /// Whether this account is one of those who reacted.
+    is_mine: bool,
+}
+
+/// Counts reactions that come one by one, each with whether it's mine.
+fn count_reactions(found: impl Iterator<Item = (Emoji, bool)>) -> Vec<Reaction> {
+    let found: Vec<_> = found.collect();
+    Emoji::ALL
+        .into_iter()
+        .filter_map(|emoji| {
+            let same = found.iter().filter(|(one, _)| *one == emoji);
+            let count = same.clone().count();
+            (count > 0).then(|| Reaction {
+                emoji,
+                count,
+                is_mine: same.into_iter().any(|(_, is_mine)| *is_mine),
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -197,6 +261,7 @@ pub struct Permissions {
     comment: bool,
     labels: bool,
     assignees: bool,
+    react: bool,
 }
 
 impl Permissions {
@@ -206,7 +271,17 @@ impl Permissions {
         comment: true,
         labels: true,
         assignees: true,
+        react: true,
     };
+}
+
+/// Which parts of its schedule rcode can set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Schedule {
+    start: bool,
+    due: bool,
+    estimate: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -216,10 +291,9 @@ pub struct IssueDetail {
     summary: IssueSummary,
     body: String,
     format: Format,
-    /// Oldest first.
-    comments: Vec<Comment>,
-    /// Whether there are older comments than the ones read.
-    has_older_comments: bool,
+    #[serde(flatten)]
+    page: CommentPage,
+    reactions: Vec<Reaction>,
     events: Vec<Event>,
     linked_pull_requests: Vec<LinkedPullRequest>,
     /// Every state it can be moved to, and the one it's in.
@@ -228,8 +302,7 @@ pub struct IssueDetail {
     /// Whether it takes one assignee at most.
     has_one_assignee: bool,
     has_priority: bool,
-    /// Whether rcode can set its dates and time estimate.
-    has_schedule: bool,
+    schedule: Schedule,
     start_at: Option<String>,
     estimate_minutes: Option<i64>,
     /// Whether what rcode comments stays inside the team.
@@ -249,6 +322,38 @@ pub struct IssueChoices {
 pub struct Place {
     id: String,
     name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TemplateFormat {
+    Markdown,
+    /// GitHub's YAML form, as it's written. The page turns it into Markdown.
+    Form,
+}
+
+/// A text that a place offers to start an issue from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Template {
+    id: String,
+    name: String,
+    about: String,
+    title: String,
+    body: String,
+    format: TemplateFormat,
+    labels: Vec<String>,
+    /// Where to use it, when only its tracker can show it.
+    url: Option<String>,
+}
+
+/// A day of the calendar, both ways the trackers take it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Day {
+    /// `2026-05-04`.
+    on: String,
+    /// When it is where the person is, in milliseconds.
+    at: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -283,14 +388,21 @@ pub enum Change {
     Priority {
         level: Option<u8>,
     },
+    /// The whole schedule. What the tracker can't set of it is left alone.
     Schedule {
-        start_at: Option<i64>,
-        due_at: Option<i64>,
+        start: Option<Day>,
+        due: Option<Day>,
         estimate_minutes: Option<i64>,
+    },
+    Reaction {
+        emoji: Emoji,
+        /// The comment it's on, or the issue itself.
+        comment: Option<String>,
+        add: bool,
     },
 }
 
-/// An issue to create. Dates are in milliseconds.
+/// An issue to create.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewIssue {
@@ -298,9 +410,14 @@ pub struct NewIssue {
     title: String,
     body: String,
     priority: Option<u8>,
-    start_at: Option<i64>,
-    due_at: Option<i64>,
+    start: Option<Day>,
+    due: Option<Day>,
     estimate_minutes: Option<i64>,
+    /// A `Template`'s id, for what else it brings on the tracker.
+    template: Option<String>,
+    /// The names its template gives it.
+    #[serde(default)]
+    labels: Vec<String>,
 }
 
 /// What one tracker does, for the account that is signed in to it.
@@ -309,9 +426,16 @@ trait Source {
     /// issues belong to one.
     fn inbox(&self, repositories: &[String]) -> Result<IssueInbox, String>;
     fn detail(&self, link: &Link) -> Result<IssueDetail, String>;
+    /// The comments before those of a page, by its `older_comments`.
+    fn older_comments(&self, link: &Link, before: &str) -> Result<CommentPage, String>;
     fn choices(&self, link: &Link) -> Result<IssueChoices, String>;
     fn edit(&self, link: &Link, change: &Change) -> Result<(), String>;
     fn places(&self, repositories: &[String]) -> Result<Vec<Place>, String>;
+    /// What a place offers to start from. Jira has none, and ClickUp doesn't
+    /// say what is in its own.
+    fn templates(&self, _place: &str) -> Result<Vec<Template>, String> {
+        Ok(Vec::new())
+    }
     /// Answers the new issue's link.
     fn create(&self, issue: &NewIssue) -> Result<String, String>;
 }
@@ -436,6 +560,20 @@ pub async fn issue_detail(app: AppHandle, url: String) -> Result<IssueDetail, St
     .await
 }
 
+/// The comments before those that were read.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn issue_older_comments(
+    app: AppHandle,
+    url: String,
+    before: String,
+) -> Result<CommentPage, String> {
+    run_blocking(move || {
+        let link = Link::parse(&url)?;
+        source(&app, link.tracker, &link.host)?.older_comments(&link, &before)
+    })
+    .await
+}
+
 /// Who an issue can be assigned to, and the labels it can have.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn issue_choices(app: AppHandle, url: String) -> Result<IssueChoices, String> {
@@ -471,6 +609,17 @@ pub async fn issue_places(
     .await
 }
 
+/// What a place offers to start an issue from.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn issue_templates(
+    app: AppHandle,
+    tracker: Tracker,
+    host: String,
+    place: String,
+) -> Result<Vec<Template>, String> {
+    run_blocking(move || source(&app, tracker, &host)?.templates(&place)).await
+}
+
 /// Creates an issue, and answers its link.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_issue(
@@ -483,6 +632,7 @@ pub async fn create_issue(
         check_title(&issue.title)?;
         check_body(&issue.body)?;
         check_priority(issue.priority)?;
+        check_days(&issue.start, &issue.due)?;
         source(&app, tracker, &host)?.create(&issue)
     })
     .await
@@ -503,6 +653,7 @@ fn check(change: &Change) -> Result<(), String> {
         Change::Comment { body } if body.trim().is_empty() => Err("Write a comment first.".into()),
         Change::Comment { body } => check_body(body),
         Change::Priority { level } => check_priority(*level),
+        Change::Schedule { start, due, .. } => check_days(start, due),
         _ => Ok(()),
     }
 }
@@ -531,6 +682,18 @@ fn check_priority(level: Option<u8>) -> Result<(), String> {
     }
 }
 
+fn check_days(start: &Option<Day>, due: &Option<Day>) -> Result<(), String> {
+    for day in [start, due].into_iter().flatten() {
+        let is_day =
+            day.on.len() == 10 && chrono::NaiveDate::parse_from_str(&day.on, "%Y-%m-%d").is_ok();
+        if !is_day {
+            return Err("That isn't a day.".into());
+        }
+    }
+    Ok(())
+}
+
+const CANT_READ_OLDER: &str = "The older comments couldn't be read. Refresh the page.";
 const CHANGED_MEANWHILE: &str =
     "The description changed on the tracker while you were writing, so it wasn't saved.";
 
@@ -686,6 +849,28 @@ mod tests {
         assert!(check(json!({"kind": "priority", "level": 9})).is_err());
         assert!(check(json!({"kind": "priority", "level": null})).is_ok());
         assert!(check(json!({"kind": "body", "body": "", "expected": "x"})).is_ok());
+        let due = |on: &str| check(json!({"kind": "schedule", "due": {"on": on, "at": 0}}));
+        assert!(due("2026-05-04").is_ok());
+        for wrong in ["P7D", "2026-13-01", "2026-5-4", ""] {
+            assert!(due(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn counts_reactions_and_finds_mine() {
+        let found = [
+            (Emoji::Heart, false),
+            (Emoji::ThumbsUp, false),
+            (Emoji::Heart, true),
+        ];
+        let counted: Vec<_> = count_reactions(found.into_iter())
+            .into_iter()
+            .map(|one| (one.emoji, one.count, one.is_mine))
+            .collect();
+        assert_eq!(
+            counted,
+            [(Emoji::ThumbsUp, 1, false), (Emoji::Heart, 2, true)]
+        );
     }
 
     #[test]

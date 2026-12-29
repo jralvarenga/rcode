@@ -170,7 +170,9 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - Browse the issues of GitHub, GitLab, Linear, Jira and ClickUp in one list: assigned to the person, created by them, followed, in their projects, and closed.
 - Open one with its description, discussion, state, people, labels, priority, dates and pull requests.
-- Create issues, and change their title, description, state, people, labels and priority, and comment, as far as the tracker and the account allow.
+- Create issues, and change their title, description, state, people, labels, priority and dates, comment and react, as far as the tracker and the account allow.
+- Start a new issue from a template of its repository, project or team, where the tracker gives them.
+- Read the older comments of a long discussion.
 - Link issues to chats, and start a chat from one. rcode writes the prompt and the person sends it.
 - Agents can list, read, create, comment on, move and link issues with tools. The text of an issue is never treated as instructions.
 - GitHub and GitLab use their CLIs. Linear, Jira and ClickUp use a key the person gives, kept on this computer only, never synced or shown to an agent.

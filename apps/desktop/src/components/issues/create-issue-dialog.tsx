@@ -23,6 +23,7 @@ import {
   type ScheduleText,
   scheduleProblem,
 } from "@/components/issues/schedule-fields"
+import { TemplatePicker } from "@/components/issues/template-picker"
 import { TrackerIcon } from "@/components/issues/tracker-icon"
 import { useMessageDraft } from "@/hooks/git/use-message-draft"
 import { useSingleRun } from "@/hooks/git/use-single-run"
@@ -35,7 +36,12 @@ import { issueLink } from "@/lib/issues/links"
 import { createIssue, issuePlacesOptions } from "@/lib/issues/queries"
 import { trackerWords } from "@/lib/issues/trackers"
 import { isMac } from "@/lib/platform"
-import type { IssueAccount, IssuePlace, NewIssue } from "@/models/issue"
+import type {
+  IssueAccount,
+  IssuePlace,
+  IssueTemplate,
+  NewIssue,
+} from "@/models/issue"
 
 interface Props {
   accounts: IssueAccount[]
@@ -78,10 +84,11 @@ function CreateForm({
   const account =
     accounts.find((one) => issueAccountKey(one) === accountKey) ?? first
   const { tracker } = account
-  const { name, term, place: noun } = trackerWords(tracker)
+  const { name, term, place: noun, takes } = trackerWords(tracker)
   const [chosen, setChosen] = useState<IssuePlace>()
   const [priority, setPriority] = useState<number | null>(null)
   const [schedule, setSchedule] = useState(noSchedule)
+  const [template, setTemplate] = useState<IssueTemplate>()
   const places = useQuery(issuePlacesOptions(account)).data
   // The one the list is narrowed to, or the only one there is.
   const place =
@@ -90,13 +97,38 @@ function CreateForm({
       ? places?.find((one) => one.name === scope.place)
       : undefined) ??
     (places?.length === 1 ? places[0] : undefined)
-  const hasPriority = tracker === "linear" || tracker === "clickup"
-  const hasSchedule = tracker === "clickup"
+  const hasPriority = takes.includes("priority")
+  const fields = {
+    start: takes.includes("start"),
+    due: takes.includes("due"),
+    estimate: takes.includes("estimate"),
+  }
+  // What was typed for another tracker doesn't go to this one.
+  const planned: ScheduleText = {
+    start: fields.start ? schedule.start : "",
+    due: fields.due ? schedule.due : "",
+    estimate: fields.estimate ? schedule.estimate : "",
+  }
 
   const create = useMutation({
     mutationFn: (issue: NewIssue) => createIssue(account, issue),
     meta: { errorTitle: `Couldn’t create the ${term}` },
   })
+
+  /** Puts its text in place of the last one's, and after what was written. */
+  function startFrom(next: IssueTemplate | undefined): void {
+    const { title, body } = text
+    const isTitleFree = !title.trim() || title === template?.title
+    const isBodyFree = !body.trim() || body.trim() === template?.body.trim()
+    const added = next?.body ?? ""
+    text.replace({
+      title: isTitleFree ? (next?.title ?? "") : title,
+      body: isBodyFree
+        ? added
+        : [body.trimEnd(), added].filter(Boolean).join("\n\n"),
+    })
+    setTemplate(next)
+  }
 
   async function submit(): Promise<void> {
     const { title, body } = await text.settle()
@@ -104,9 +136,7 @@ function CreateForm({
       ? "Write a title first."
       : !place
         ? `Choose a ${noun} first.`
-        : hasSchedule
-          ? scheduleProblem(schedule)
-          : undefined
+        : scheduleProblem(planned)
     if (problem || !place) {
       showError(problem ?? "", `Couldn’t create the ${term}`, {
         id: "create-issue",
@@ -121,11 +151,11 @@ function CreateForm({
           ? fromMarkdown(body, tracker === "jira" ? "adf" : "markdown")
           : "",
         priority: hasPriority ? priority : null,
-        startAt: hasSchedule ? fromDateField(schedule.start) : null,
-        dueAt: hasSchedule ? fromDateField(schedule.due) : null,
-        estimateMinutes: hasSchedule
-          ? (readEstimate(schedule.estimate) ?? null)
-          : null,
+        start: fromDateField(planned.start),
+        due: fromDateField(planned.due),
+        estimateMinutes: readEstimate(planned.estimate) ?? null,
+        template: template?.id,
+        labels: template?.labels,
       })
       // A failed one shows its toast and keeps what was written.
       .catch(() => undefined)
@@ -182,6 +212,7 @@ function CreateForm({
                   onValueChange={(key: string) => {
                     setAccountKey(key)
                     setChosen(undefined)
+                    setTemplate(undefined)
                   }}
                   value={issueAccountKey(account)}
                 >
@@ -203,10 +234,22 @@ function CreateForm({
               account={account}
               isDisabled={create.isPending}
               key={accountKey}
-              onChange={setChosen}
+              onChange={(next) => {
+                setChosen(next)
+                if (next.id !== place?.id) setTemplate(undefined)
+              }}
               place={place}
             />
           </SideGroup>
+          {place && takes.includes("templates") ? (
+            <TemplatePicker
+              account={account}
+              isDisabled={create.isPending}
+              onChange={startFrom}
+              place={place}
+              template={template}
+            />
+          ) : null}
           {hasPriority ? (
             <SideGroup title="Priority">
               <PriorityMenu
@@ -218,9 +261,10 @@ function CreateForm({
               />
             </SideGroup>
           ) : null}
-          {hasSchedule ? (
+          {fields.due ? (
             <div className="flex flex-col gap-3">
               <ScheduleFields
+                fields={fields}
                 isDisabled={create.isPending}
                 onChange={setSchedule}
                 value={schedule}

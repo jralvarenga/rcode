@@ -78,6 +78,25 @@ export const issueInboxSchema = z.object({
   closed: z.array(issueSummarySchema),
 })
 
+/** GitHub's eight reactions, which GitLab and Linear have too. */
+export const reactionEmojiSchema = z.enum([
+  "thumbsUp",
+  "thumbsDown",
+  "laugh",
+  "hooray",
+  "confused",
+  "heart",
+  "rocket",
+  "eyes",
+])
+
+export const issueReactionSchema = z.object({
+  emoji: reactionEmojiSchema,
+  count: z.number(),
+  /** Whether this account is one of those who reacted. */
+  isMine: z.boolean(),
+})
+
 export const issueCommentSchema = z.object({
   id: z.string(),
   person: issuePersonSchema.nullable(),
@@ -85,6 +104,14 @@ export const issueCommentSchema = z.object({
   at: z.coerce.date(),
   /** Only the team sees it, on a Jira service desk. */
   isInternal: z.boolean(),
+  reactions: z.array(issueReactionSchema),
+})
+
+/** Some of an issue's comments, oldest first. */
+export const issueCommentPageSchema = z.object({
+  comments: z.array(issueCommentSchema),
+  /** What to ask for the comments before these, when there are some. */
+  olderComments: z.string().nullable(),
 })
 
 export const issueEventSchema = z.object({
@@ -112,9 +139,8 @@ export const issueDetailSchema = issueSummarySchema.extend({
   /** Markdown, or Jira's JSON document. */
   body: z.string(),
   format: z.enum(["markdown", "adf"]),
-  /** Oldest first. */
-  comments: z.array(issueCommentSchema),
-  hasOlderComments: z.boolean(),
+  ...issueCommentPageSchema.shape,
+  reactions: z.array(issueReactionSchema),
   events: z.array(issueEventSchema),
   linkedPullRequests: z.array(
     z.object({
@@ -131,11 +157,16 @@ export const issueDetailSchema = issueSummarySchema.extend({
     comment: z.boolean(),
     labels: z.boolean(),
     assignees: z.boolean(),
+    react: z.boolean(),
   }),
   hasOneAssignee: z.boolean(),
   hasPriority: z.boolean(),
-  /** Whether rcode can set its dates and time estimate. */
-  hasSchedule: z.boolean(),
+  /** Which parts of its schedule rcode can set. */
+  schedule: z.object({
+    start: z.boolean(),
+    due: z.boolean(),
+    estimate: z.boolean(),
+  }),
   startAt: z.string().nullable(),
   estimateMinutes: z.number().nullable(),
   /** Whether what rcode comments stays inside the team. */
@@ -151,6 +182,20 @@ export const issuePlacesSchema = z.array(
   z.object({ id: z.string(), name: z.string() })
 )
 
+/** A text a place offers to start an issue from, as its tracker keeps it. */
+export const issueTemplateSourceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  about: z.string(),
+  title: z.string(),
+  body: z.string(),
+  /** A form is GitHub's YAML. */
+  format: z.enum(["markdown", "form"]),
+  labels: z.array(z.string()),
+  /** Where to use it, when only its tracker can show it. */
+  url: z.string().nullable(),
+})
+
 export type TrackerId = z.infer<typeof trackerSchema>
 export type IssueAccount = z.infer<typeof issueAccountSchema>
 export type IssuePerson = z.infer<typeof issuePersonSchema>
@@ -159,12 +204,33 @@ export type IssueState = z.infer<typeof issueStateSchema>
 export type IssueSummary = z.infer<typeof issueSummarySchema>
 export type IssueInbox = z.infer<typeof issueInboxSchema>
 export type IssueComment = z.infer<typeof issueCommentSchema>
+export type IssueCommentPage = z.infer<typeof issueCommentPageSchema>
+export type IssueReaction = z.infer<typeof issueReactionSchema>
+export type ReactionEmoji = z.infer<typeof reactionEmojiSchema>
+export type IssueTemplateSource = z.infer<typeof issueTemplateSourceSchema>
+/** A template whose text is Markdown. */
+export type IssueTemplate = Omit<IssueTemplateSource, "format">
 export type IssueEvent = z.infer<typeof issueEventSchema>
 export type IssueDetail = z.infer<typeof issueDetailSchema>
 export type IssueChoices = z.infer<typeof issueChoicesSchema>
 export type IssuePlace = z.infer<typeof issuePlacesSchema>[number]
 
-/** A change to an issue, as `issue_edit` takes it. Dates are milliseconds. */
+/** A day, both ways the trackers take it. */
+export type IssueDay = {
+  /** `2026-05-04`. */
+  on: string
+  /** When it is here, in milliseconds. */
+  at: number
+}
+
+/** A reaction to add or take back, on a comment or the issue itself. */
+export type ReactionChange = {
+  emoji: ReactionEmoji
+  comment: string | null
+  add: boolean
+}
+
+/** A change to an issue, as `issue_edit` takes it. */
 export type IssueChange =
   | { kind: "title"; title: string }
   | { kind: "body"; body: string; expected: string }
@@ -175,21 +241,25 @@ export type IssueChange =
   | { kind: "priority"; level: number | null }
   | {
       kind: "schedule"
-      startAt: number | null
-      dueAt: number | null
+      start: IssueDay | null
+      due: IssueDay | null
       estimateMinutes: number | null
     }
+  | ({ kind: "reaction" } & ReactionChange)
 
-/** An issue to create. Dates are milliseconds. */
+/** An issue to create. */
 export type NewIssue = {
   /** An `IssuePlace`'s id. */
   place: string
   title: string
   body: string
   priority: number | null
-  startAt: number | null
-  dueAt: number | null
+  start: IssueDay | null
+  due: IssueDay | null
   estimateMinutes: number | null
+  /** The `IssueTemplate` it started from, and the labels that one gives. */
+  template?: string
+  labels?: string[]
 }
 
 /** What connects a tracker without a CLI. */

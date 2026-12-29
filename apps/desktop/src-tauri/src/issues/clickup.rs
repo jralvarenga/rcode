@@ -3,9 +3,10 @@
 use super::http::{Auth, Http};
 use super::store::{Connection, Form};
 use super::{
-    Category, Change, Comment, Format, IssueChoices, IssueDetail, IssueInbox, IssueSummary, Label,
-    Link, Lists, NewIssue, Permissions, Person, Place, Source, State, Tracker, all_of,
-    check_unchanged, color, encode, from_millis, list, optional, text,
+    CANT_READ_OLDER, Category, Change, Comment, CommentPage, Day, Format, IssueChoices,
+    IssueDetail, IssueInbox, IssueSummary, Label, Link, Lists, NewIssue, Permissions, Person,
+    Place, Schedule, Source, State, Tracker, all_of, check_unchanged, color, encode, from_millis,
+    list, optional, text,
 };
 use crate::pull_request_view::Job;
 use reqwest::Method;
@@ -175,6 +176,18 @@ impl Source for Clickup {
             .ok_or_else(|| "ClickUp couldn't be read.".into())
     }
 
+    fn older_comments(&self, link: &Link, before: &str) -> Result<CommentPage, String> {
+        // When the oldest one read was written, and its id.
+        let is_number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        let (date, id) = before
+            .split_once(':')
+            .filter(|(date, id)| is_number(date) && is_number(id))
+            .ok_or(CANT_READ_OLDER)?;
+        let query = format!("start={date}&start_id={id}");
+        let answer = self.http.get(&task(link, "/comment", &query))?;
+        Ok(comment_page(&answer))
+    }
+
     fn choices(&self, link: &Link) -> Result<IssueChoices, String> {
         let current = self.http.get(&task(link, "", ""))?;
         let answers = self.get_all(&[
@@ -229,10 +242,11 @@ impl Source for Clickup {
                 .map(|_| ()),
             Change::Priority { level } => self.put(link, json!({"priority": level})),
             Change::Schedule {
-                start_at,
-                due_at,
+                start,
+                due,
                 estimate_minutes,
-            } => self.put(link, schedule(*start_at, *due_at, *estimate_minutes)),
+            } => self.put(link, schedule(start, due, *estimate_minutes)),
+            Change::Reaction { .. } => Err("ClickUp doesn't let rcode react.".into()),
         }
     }
 
@@ -273,7 +287,7 @@ impl Source for Clickup {
     }
 
     fn create(&self, issue: &NewIssue) -> Result<String, String> {
-        let mut body = schedule(issue.start_at, issue.due_at, issue.estimate_minutes);
+        let mut body = schedule(&issue.start, &issue.due, issue.estimate_minutes);
         body["name"] = json!(issue.title.trim());
         body["markdown_content"] = json!(issue.body);
         body["priority"] = json!(issue.priority);
@@ -317,11 +331,11 @@ fn lists_of(space: &str, folders: &Value, lists: &Value) -> Vec<Place> {
 }
 
 /// The dates and estimate as ClickUp takes them: days, without a time.
-fn schedule(start_at: Option<i64>, due_at: Option<i64>, estimate_minutes: Option<i64>) -> Value {
+fn schedule(start: &Option<Day>, due: &Option<Day>, estimate_minutes: Option<i64>) -> Value {
     json!({
-        "start_date": start_at,
+        "start_date": start.as_ref().map(|day| day.at),
         "start_date_time": false,
-        "due_date": due_at,
+        "due_date": due.as_ref().map(|day| day.at),
         "due_date_time": false,
         "time_estimate": estimate_minutes.map(|minutes| minutes.saturating_mul(MINUTE)),
     })
@@ -401,36 +415,60 @@ fn summary(task: &Value) -> Option<IssueSummary> {
     })
 }
 
+/// A page of comments, which come the latest first.
+fn comment_page(answer: &Value) -> CommentPage {
+    let found = list(&answer["comments"]);
+    let comments = found
+        .iter()
+        .rev()
+        .map(|comment| Comment {
+            id: text(&comment["id"]),
+            person: person(&comment["user"]),
+            body: text(&comment["comment_text"]),
+            at: from_millis(&comment["date"]).unwrap_or_default(),
+            is_internal: false,
+            reactions: Vec::new(),
+        })
+        .collect();
+    let oldest = found.last().filter(|_| found.len() >= COMMENTS);
+    CommentPage {
+        comments,
+        older_comments: oldest.and_then(|comment| {
+            Some(format!(
+                "{}:{}",
+                number(&comment["date"])?,
+                number(&comment["id"])?
+            ))
+        }),
+    }
+}
+
 fn detail(task: &Value, comments: &Value, statuses: &Value) -> Option<IssueDetail> {
     let summary = summary(task)?;
     let mut states: Vec<_> = list(statuses).iter().map(state).collect();
     if !states.iter().any(|one| one.name == summary.state.name) {
         states.insert(0, summary.state.clone());
     }
-    let comments = list(&comments["comments"]);
     Some(IssueDetail {
         body: written(task),
         format: Format::Markdown,
-        // The latest come first.
-        comments: comments
-            .iter()
-            .rev()
-            .map(|comment| Comment {
-                id: text(&comment["id"]),
-                person: person(&comment["user"]),
-                body: text(&comment["comment_text"]),
-                at: from_millis(&comment["date"]).unwrap_or_default(),
-                is_internal: false,
-            })
-            .collect(),
-        has_older_comments: comments.len() >= COMMENTS,
+        page: comment_page(comments),
+        reactions: Vec::new(),
         events: Vec::new(),
         linked_pull_requests: Vec::new(),
         states,
-        permissions: Permissions::ALL,
+        permissions: Permissions {
+            // Its API has no way to react to a task or a comment.
+            react: false,
+            ..Permissions::ALL
+        },
         has_one_assignee: false,
         has_priority: true,
-        has_schedule: true,
+        schedule: Schedule {
+            start: true,
+            due: true,
+            estimate: true,
+        },
         start_at: from_millis(&task["start_date"]),
         estimate_minutes: number(&task["time_estimate"]).map(|millis| millis / MINUTE),
         comments_internally: false,
@@ -471,10 +509,20 @@ mod tests {
         assert_eq!(detail.summary.priority, Some(2));
         assert_eq!(detail.estimate_minutes, Some(90));
         assert_eq!(detail.body, "**Hi**");
-        assert_eq!(detail.comments[0].body, "First");
-        assert!(detail.comments[1].person.as_ref().unwrap().is_bot);
+        assert_eq!(detail.page.comments[0].body, "First");
+        assert_eq!(detail.page.older_comments, None);
+        assert!(detail.page.comments[1].person.as_ref().unwrap().is_bot);
         assert_eq!(detail.states.len(), 3);
         assert_eq!(detail.states[2].category, Category::Closed);
+    }
+
+    #[test]
+    fn a_full_page_says_which_comment_the_next_one_goes_before() {
+        let comments: Vec<_> = (0..COMMENTS)
+            .map(|at| json!({"id": (900 - at).to_string(), "date": (5000 - at).to_string()}))
+            .collect();
+        let page = comment_page(&json!({"comments": comments}));
+        assert_eq!(page.older_comments.as_deref(), Some("4976:876"));
     }
 
     #[test]
@@ -503,10 +551,7 @@ mod tests {
 
     #[test]
     fn sends_estimates_in_milliseconds() {
-        assert_eq!(
-            schedule(None, Some(7), Some(90))["time_estimate"],
-            5_400_000
-        );
-        assert_eq!(schedule(None, None, None)["due_date"], Value::Null);
+        assert_eq!(schedule(&None, &None, Some(90))["time_estimate"], 5_400_000);
+        assert_eq!(schedule(&None, &None, None)["due_date"], Value::Null);
     }
 }

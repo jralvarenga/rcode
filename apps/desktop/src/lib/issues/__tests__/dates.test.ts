@@ -17,8 +17,9 @@ test("a date without a time is that day here", () => {
 })
 
 test("a date field goes to milliseconds and back", () => {
-  const at = fromDateField("2026-05-04")
-  expect(toDateField(new Date(at ?? 0))).toBe("2026-05-04")
+  const day = fromDateField("2026-05-04")
+  expect(day?.on).toBe("2026-05-04")
+  expect(toDateField(new Date(day?.at ?? 0))).toBe("2026-05-04")
   expect(fromDateField("")).toBeNull()
 })
 

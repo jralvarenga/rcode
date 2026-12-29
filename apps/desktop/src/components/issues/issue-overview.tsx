@@ -2,6 +2,7 @@ import { Skeleton } from "@repo/ui/components/skeleton"
 
 import { IssueDescription } from "@/components/issues/issue-description"
 import { IssueDiscussion } from "@/components/issues/issue-discussion"
+import { IssueReactions } from "@/components/issues/issue-reactions"
 import { IssueSidebar } from "@/components/issues/issue-sidebar"
 import { IssueStateMenu } from "@/components/issues/issue-state-menu"
 import { IssueTitle } from "@/components/issues/issue-title"
@@ -28,9 +29,12 @@ export function IssueOverview({ issue, detail }: Props) {
         <div className="flex min-w-0 flex-col gap-5">
           <Header detail={detail} issue={issue} />
           <IssueDescription detail={detail} issue={issue} />
+          {detail ? (
+            <IssueReactions issue={detail} reactions={detail.reactions} />
+          ) : null}
           <div className="@[880px]:hidden">{status}</div>
           <PullRequestSection
-            meta={(detail?.comments.length ?? issue.commentCount) || undefined}
+            meta={countComments(issue, detail) || undefined}
             title="Discussion"
           >
             {detail ? (
@@ -46,6 +50,16 @@ export function IssueOverview({ issue, detail }: Props) {
       </div>
     </div>
   )
+}
+
+/** How many there are, or that there are more than the ones read. */
+function countComments(
+  issue: IssueSummary,
+  detail: IssueDetail | undefined
+): number | string | null {
+  if (!detail) return issue.commentCount
+  const read = detail.comments.length
+  return detail.olderComments ? (detail.commentCount ?? `${read}+`) : read
 }
 
 function Header({ issue, detail }: Props) {

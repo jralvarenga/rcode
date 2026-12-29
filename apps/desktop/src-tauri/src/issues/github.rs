@@ -1,8 +1,9 @@
 //! GitHub's issues, through `gh`. GraphQL for reads, REST for changes.
 use super::{
-    Category, Change, Comment, Event, EventKind, Format, IssueChoices, IssueDetail, IssueInbox,
-    IssueSummary, LISTED, Label, Link, LinkedPullRequest, Lists, NewIssue, Permissions, Person,
-    Place, Source, State, Tracker, all_of, check_unchanged, color, encode, list, optional, text,
+    Category, Change, Comment, CommentPage, Emoji, Event, EventKind, Format, IssueChoices,
+    IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, LinkedPullRequest, Lists, NewIssue,
+    Permissions, Person, Place, Reaction, Schedule, Source, State, Template, TemplateFormat,
+    Tracker, all_of, check_unchanged, color, encode, list, optional, text,
 };
 use crate::pull_request_view::{Cli, Host, Job};
 use serde_json::{Value, json};
@@ -17,6 +18,20 @@ const ROW: &str = "number title url state stateReason createdAt updatedAt closed
      author { __typename login avatarUrl } repository { nameWithOwner } \
      assignees(first: 10) { nodes { login avatarUrl } } \
      labels(first: 20) { nodes { name color } }";
+
+const REACTIONS: &str = "reactionGroups { content viewerHasReacted reactors { totalCount } }";
+
+/// GitHub's names, in the order of `Emoji::ALL`.
+const EMOJIS: [&str; 8] = [
+    "THUMBS_UP",
+    "THUMBS_DOWN",
+    "LAUGH",
+    "HOORAY",
+    "CONFUSED",
+    "HEART",
+    "ROCKET",
+    "EYES",
+];
 
 const ACTOR: &str = "id createdAt actor { __typename login avatarUrl }";
 
@@ -78,9 +93,8 @@ impl Source for Github {
         let query = format!(
             "query($owner: String!, $name: String!, $number: Int!) {{ \
              repository(owner: $owner, name: $name) {{ viewerPermission issue(number: $number) {{ {ROW} \
-             body viewerCanUpdate viewerCanClose viewerCanReopen locked \
-             comments(last: 100) {{ totalCount pageInfo {{ hasPreviousPage }} nodes {{ \
-               id body createdAt isMinimized author {{ __typename login avatarUrl }} }} }} \
+             body viewerCanUpdate viewerCanClose viewerCanReopen viewerCanReact locked {REACTIONS} \
+             comments(last: 100) {{ totalCount {} }} \
              closedByPullRequestsReferences(first: 20, includeClosedPrs: true) {{ \
                nodes {{ title url state isDraft }} }} \
              timelineItems(last: 100, itemTypes: [CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT, \
@@ -95,7 +109,8 @@ impl Source for Github {
                ... on RenamedTitleEvent {{ {ACTOR} currentTitle }} \
                ... on CrossReferencedEvent {{ {ACTOR} source {{ __typename \
                  ... on PullRequest {{ title url state isDraft }} \
-                 ... on Issue {{ title url }} }} }} }} }} }} }} }}"
+                 ... on Issue {{ title url }} }} }} }} }} }} }} }}",
+            comment_fields()
         );
         let (owner, name) = link.owner_and_name();
         let answer = graphql(
@@ -106,6 +121,22 @@ impl Source for Github {
         detail(&answer["repository"]).ok_or_else(|| {
             "GitHub doesn't know that issue, or this account can't see it.".to_owned()
         })
+    }
+
+    fn older_comments(&self, link: &Link, before: &str) -> Result<CommentPage, String> {
+        let query = format!(
+            "query($owner: String!, $name: String!, $number: Int!, $before: String!) {{ \
+             repository(owner: $owner, name: $name) {{ issue(number: $number) {{ \
+             comments(last: 100, before: $before) {{ {} }} }} }} }}",
+            comment_fields()
+        );
+        let (owner, name) = link.owner_and_name();
+        let answer = graphql(
+            &query,
+            &[("owner", owner), ("name", name), ("before", before)],
+            &[("number", number(link)?)],
+        )?;
+        Ok(comment_page(&answer["repository"]["issue"]["comments"]))
     }
 
     fn choices(&self, link: &Link) -> Result<IssueChoices, String> {
@@ -131,6 +162,21 @@ impl Source for Github {
                 .read_json(&["api".into(), issue.clone()])
                 .map_err(about_issue)?;
             check_unchanged(&text(&current["body"]), expected)?;
+        }
+        if let Change::Reaction {
+            emoji,
+            comment,
+            add,
+        } = change
+        {
+            let subject = match comment {
+                Some(id) => id.clone(),
+                None => {
+                    let issue = CLI.read_json(&["api".into(), issue]).map_err(about_issue)?;
+                    text(&issue["node_id"])
+                }
+            };
+            return react(&subject, *emoji, *add);
         }
         let (method, path, body) = request(&issue, change)?;
         send(method, &path, body.as_ref()).map(|_| ())
@@ -163,11 +209,26 @@ impl Source for Github {
         Ok(places)
     }
 
+    fn templates(&self, place: &str) -> Result<Vec<Template>, String> {
+        let (owner, name) = repository(place)?;
+        // GitHub only lists the Markdown ones. Forms are read from their files.
+        let answer = graphql(
+            "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \
+             issueTemplates { filename name about title body labels(first: 50) { nodes { name } } } \
+             folder: object(expression: \"HEAD:.github/ISSUE_TEMPLATE\") { ... on Tree { \
+             entries { name object { ... on Blob { text isTruncated } } } } } } }",
+            &[("owner", owner), ("name", name)],
+            &[],
+        )?;
+        Ok(templates(&answer["repository"]))
+    }
+
     fn create(&self, issue: &NewIssue) -> Result<String, String> {
-        if !super::link::is_path(&issue.place) || issue.place.split('/').count() != 2 {
-            return Err("That isn't a GitHub repository.".into());
+        repository(&issue.place)?;
+        let mut body = json!({"title": issue.title.trim(), "body": issue.body});
+        if !issue.labels.is_empty() {
+            body["labels"] = json!(issue.labels);
         }
-        let body = json!({"title": issue.title.trim(), "body": issue.body});
         let answer = send(
             "POST",
             &format!("repos/{}/issues", issue.place),
@@ -176,6 +237,14 @@ impl Source for Github {
         let answer: Value = serde_json::from_str(&answer).unwrap_or_default();
         optional(&answer["html_url"]).ok_or_else(|| "GitHub didn't say where it is.".into())
     }
+}
+
+/// The owner and name of a repository, as `owner/name`.
+fn repository(place: &str) -> Result<(&str, &str), String> {
+    place
+        .split_once('/')
+        .filter(|(_, name)| super::link::is_path(place) && !name.contains('/'))
+        .ok_or_else(|| "That isn't a GitHub repository.".into())
 }
 
 fn number(link: &Link) -> Result<i64, String> {
@@ -223,6 +292,18 @@ fn send(method: &str, path: &str, body: Option<&Value>) -> Result<String, String
     CLI.write(&args, input.as_deref()).map_err(about_issue)
 }
 
+fn react(subject: &str, emoji: Emoji, add: bool) -> Result<(), String> {
+    let name = if add { "addReaction" } else { "removeReaction" };
+    let body = json!({
+        "query": format!(
+            "mutation($id: ID!, $content: ReactionContent!) {{ \
+             {name}(input: {{ subjectId: $id, content: $content }}) {{ clientMutationId }} }}"
+        ),
+        "variables": {"id": subject, "content": EMOJIS[emoji as usize]},
+    });
+    send("POST", "graphql", Some(&body)).map(|_| ())
+}
+
 fn request(issue: &str, change: &Change) -> Result<(&'static str, String, Option<Value>), String> {
     let patch = |body| ("PATCH", issue.to_owned(), Some(body));
     Ok(match change {
@@ -252,7 +333,7 @@ fn request(issue: &str, change: &Change) -> Result<(&'static str, String, Option
             format!("{issue}/comments"),
             Some(json!({"body": body})),
         ),
-        Change::Priority { .. } | Change::Schedule { .. } => {
+        Change::Priority { .. } | Change::Schedule { .. } | Change::Reaction { .. } => {
             return Err("GitHub's issues have no priority or dates.".into());
         }
     })
@@ -378,6 +459,88 @@ fn event(value: &Value) -> Option<Event> {
     })
 }
 
+fn comment_fields() -> String {
+    format!(
+        "pageInfo {{ hasPreviousPage startCursor }} nodes {{ id body createdAt isMinimized \
+         {REACTIONS} author {{ __typename login avatarUrl }} }}"
+    )
+}
+
+fn comment_page(comments: &Value) -> CommentPage {
+    let page = &comments["pageInfo"];
+    CommentPage {
+        comments: list(&comments["nodes"])
+            .iter()
+            .filter(|comment| comment["isMinimized"] != true)
+            .map(|comment| Comment {
+                id: text(&comment["id"]),
+                person: person(&comment["author"]),
+                body: text(&comment["body"]),
+                at: text(&comment["createdAt"]),
+                is_internal: false,
+                reactions: reactions(comment),
+            })
+            .collect(),
+        older_comments: optional(&page["startCursor"]).filter(|_| page["hasPreviousPage"] == true),
+    }
+}
+
+fn reactions(subject: &Value) -> Vec<Reaction> {
+    list(&subject["reactionGroups"])
+        .iter()
+        .filter_map(|group| {
+            let at = EMOJIS.iter().position(|name| group["content"] == *name)?;
+            let count = group["reactors"]["totalCount"].as_u64()?;
+            (count > 0).then(|| Reaction {
+                emoji: Emoji::ALL[at],
+                count: count as usize,
+                is_mine: group["viewerHasReacted"] == true,
+            })
+        })
+        .collect()
+}
+
+fn templates(repository: &Value) -> Vec<Template> {
+    let written = list(&repository["issueTemplates"])
+        .iter()
+        .filter_map(|template| {
+            let title = text(&template["title"]);
+            Some(Template {
+                id: optional(&template["filename"])?,
+                name: optional(&template["name"])?,
+                about: text(&template["about"]),
+                title: title.trim().to_owned(),
+                body: text(&template["body"]),
+                format: TemplateFormat::Markdown,
+                labels: labels(&template["labels"])
+                    .into_iter()
+                    .map(|label| label.name)
+                    .collect(),
+                url: None,
+            })
+        });
+    let forms = list(&repository["folder"]["entries"])
+        .iter()
+        .filter_map(|file| {
+            let name = optional(&file["name"])?;
+            let (stem, kind) = name.rsplit_once('.')?;
+            let is_form = ["yml", "yaml"].contains(&kind.to_ascii_lowercase().as_str())
+                && !stem.eq_ignore_ascii_case("config")
+                && file["object"]["isTruncated"] != true;
+            is_form.then(|| Template {
+                name: stem.to_owned(),
+                about: String::new(),
+                title: String::new(),
+                body: text(&file["object"]["text"]),
+                format: TemplateFormat::Form,
+                labels: Vec::new(),
+                url: None,
+                id: name.clone(),
+            })
+        });
+    written.chain(forms).collect()
+}
+
 fn detail(repository: &Value) -> Option<IssueDetail> {
     let issue = &repository["issue"];
     let summary = summary(issue)?;
@@ -415,18 +578,8 @@ fn detail(repository: &Value) -> Option<IssueDetail> {
     Some(IssueDetail {
         body: text(&issue["body"]),
         format: Format::Markdown,
-        comments: list(&issue["comments"]["nodes"])
-            .iter()
-            .filter(|comment| comment["isMinimized"] != true)
-            .map(|comment| Comment {
-                id: text(&comment["id"]),
-                person: person(&comment["author"]),
-                body: text(&comment["body"]),
-                at: text(&comment["createdAt"]),
-                is_internal: false,
-            })
-            .collect(),
-        has_older_comments: issue["comments"]["pageInfo"]["hasPreviousPage"] == true,
+        page: comment_page(&issue["comments"]),
+        reactions: reactions(issue),
         // A pull request that mentions it is already with the linked ones.
         events: timeline
             .iter()
@@ -441,10 +594,11 @@ fn detail(repository: &Value) -> Option<IssueDetail> {
             comment: issue["locked"] != true || can_triage,
             labels: can_triage,
             assignees: can_triage,
+            react: issue["viewerCanReact"] == true,
         },
         has_one_assignee: false,
         has_priority: false,
-        has_schedule: false,
+        schedule: Schedule::default(),
         start_at: None,
         estimate_minutes: None,
         comments_internally: false,
@@ -469,8 +623,11 @@ mod tests {
                 "assignees": {"nodes": [{"login": "ana"}]},
                 "labels": {"nodes": [{"name": "bug", "color": "D73A4A"}]},
                 "body": "It breaks", "viewerCanUpdate": true, "viewerCanReopen": true,
-                "comments": {"totalCount": 2, "pageInfo": {"hasPreviousPage": true}, "nodes": [
-                    {"id": "a", "body": "Same", "createdAt": "2026-01-01T01:00:00Z", "author": null},
+                "comments": {"totalCount": 2, "pageInfo": {"hasPreviousPage": true, "startCursor": "c1"}, "nodes": [
+                    {"id": "a", "body": "Same", "createdAt": "2026-01-01T01:00:00Z", "author": null, "reactionGroups": [
+                        {"content": "THUMBS_UP", "viewerHasReacted": false, "reactors": {"totalCount": 0}},
+                        {"content": "HEART", "viewerHasReacted": true, "reactors": {"totalCount": 3}}
+                    ]},
                     {"id": "b", "body": "spam", "createdAt": "2026-01-01T02:00:00Z", "isMinimized": true}
                 ]},
                 "closedByPullRequestsReferences": {"nodes": [
@@ -494,8 +651,16 @@ mod tests {
         assert_eq!(detail.summary.state.name, "Duplicate");
         assert!(detail.states.contains(&detail.summary.state));
         assert!(detail.summary.author.unwrap().is_bot);
-        assert_eq!(detail.comments.len(), 1);
-        assert!(detail.has_older_comments);
+        assert_eq!(detail.page.comments.len(), 1);
+        assert_eq!(
+            detail.page.comments[0].reactions,
+            [Reaction {
+                emoji: Emoji::Heart,
+                count: 3,
+                is_mine: true
+            }]
+        );
+        assert_eq!(detail.page.older_comments.as_deref(), Some("c1"));
         assert_eq!(detail.linked_pull_requests.len(), 1);
         assert_eq!(
             detail.linked_pull_requests[0].state.as_deref(),
@@ -530,6 +695,45 @@ mod tests {
     }
 
     #[test]
+    fn finds_templates_and_forms_but_not_their_config() {
+        let found = templates(&json!({
+            "issueTemplates": [{"filename": "bug.md", "name": "Bug", "about": null, "title": "",
+                "body": "### What", "labels": {"nodes": [{"name": "bug", "color": "ff0000"}]}}],
+            "folder": {"entries": [
+                {"name": "bug.md", "object": {"text": "x"}},
+                {"name": "config.yml", "object": {"text": "x"}},
+                {"name": "idea.YAML", "object": {"text": "name: Idea", "isTruncated": false}}
+            ]}
+        }));
+        let ids: Vec<_> = found.iter().map(|one| (&one.id[..], one.format)).collect();
+        assert_eq!(
+            ids,
+            [
+                ("bug.md", TemplateFormat::Markdown),
+                ("idea.YAML", TemplateFormat::Form)
+            ]
+        );
+        assert_eq!(found[0].labels, ["bug"]);
+        assert!(repository("a/b").is_ok() && repository("a/b/c").is_err());
+    }
+
+    #[test]
+    #[ignore = "asks GitHub with this computer's gh"]
+    fn live_reads_older_comments_reactions_and_templates() {
+        let link = Link::parse("https://github.com/cli/cli/issues/326").unwrap();
+        let detail = Github.detail(&link).unwrap();
+        assert!(!detail.reactions.is_empty());
+        let before = detail.page.older_comments.unwrap();
+        let older = Github.older_comments(&link, &before).unwrap();
+        let first = &detail.page.comments[0];
+        assert!(older.comments.iter().all(|one| one.at <= first.at));
+        assert!(!older.comments.is_empty());
+        let forms = Github.templates("astral-sh/uv").unwrap();
+        assert!(forms.iter().any(|one| one.format == TemplateFormat::Form));
+        assert!(!Github.templates("cli/cli").unwrap().is_empty());
+    }
+
+    #[test]
     #[ignore = "asks GitHub with this computer's gh"]
     fn live_reads_issues() {
         let inbox = Github.inbox(&["cli/cli".into()]).unwrap();
@@ -539,7 +743,7 @@ mod tests {
         assert_eq!(&detail.summary.url, url);
         println!(
             "{url}: {} comments, {} events",
-            detail.comments.len(),
+            detail.page.comments.len(),
             detail.events.len()
         );
     }

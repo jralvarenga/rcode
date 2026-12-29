@@ -5,9 +5,10 @@
 use super::http::{Auth, Http};
 use super::store::{Connection, Form};
 use super::{
-    CHANGED_MEANWHILE, Category, Change, Comment, Event, EventKind, Format, IssueChoices,
-    IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, Lists, NewIssue, Permissions,
-    Person, Place, Source, State, Tracker, all_of, encode, list, optional, text,
+    CANT_READ_OLDER, CHANGED_MEANWHILE, Category, Change, Comment, CommentPage, Day, Event,
+    EventKind, Format, IssueChoices, IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link,
+    Lists, NewIssue, Permissions, Person, Place, Schedule, Source, State, Tracker, all_of, encode,
+    list, optional, text,
 };
 use crate::pull_request_view::Job;
 use reqwest::Method;
@@ -150,10 +151,9 @@ impl Source for Jira {
         let key = &link.key;
         let paths = [
             format!(
-                "/issue/{key}?fields={},description&expand=transitions,changelog",
-                FIELDS.join(",")
+                "/issue/{key}?fields=*all,-comment,-worklog,-attachment&expand=transitions,changelog,editmeta,names"
             ),
-            format!("/issue/{key}/comment?maxResults=100&orderBy=-created"),
+            comments_from(key, 0),
             format!(
                 "/mypermissions?issueKey={key}&permissions=TRANSITION_ISSUES,ADD_COMMENTS,EDIT_ISSUES,ASSIGN_ISSUES"
             ),
@@ -171,6 +171,12 @@ impl Source for Jira {
         let allowed = next().unwrap_or_default();
         detail(&issue, &comments, &allowed, &self.host)
             .ok_or_else(|| "Jira couldn't be read.".into())
+    }
+
+    fn older_comments(&self, link: &Link, before: &str) -> Result<CommentPage, String> {
+        let start: u64 = before.parse().map_err(|_| CANT_READ_OLDER)?;
+        let answer = self.http.get(&comments_from(&link.key, start))?;
+        Ok(comment_page(&answer, start))
     }
 
     fn choices(&self, link: &Link) -> Result<IssueChoices, String> {
@@ -247,7 +253,22 @@ impl Source for Jira {
                 self.http
                     .send(Method::POST, &format!("{issue}/comment"), Some(&comment))
             }
-            Change::Priority { .. } | Change::Schedule { .. } => {
+            Change::Schedule { start, due, .. } => {
+                let meta = self.http.get(&format!("{issue}/editmeta"))?;
+                let editable = DateFields::of(each_field(&meta["fields"]));
+                let mut fields = json!({});
+                if editable.has_due {
+                    fields["duedate"] = json!(due.as_ref().map(|day| &day.on));
+                }
+                if let Some(id) = editable.start {
+                    fields[id] = json!(start.as_ref().map(|day| &day.on));
+                }
+                if fields == json!({}) {
+                    return Err("This account can't change this issue's dates on Jira.".into());
+                }
+                put(&issue, json!({"fields": fields}))
+            }
+            Change::Priority { .. } | Change::Reaction { .. } => {
                 Err("rcode can't set that on Jira.".into())
             }
         }
@@ -291,12 +312,122 @@ impl Source for Jira {
         if !description.is_null() {
             fields["description"] = description;
         }
+        if issue.start.is_some() || issue.due.is_some() {
+            let meta = self.http.get(&format!(
+                "/issue/createmeta/{}/issuetypes/{}?maxResults=200",
+                encode(project),
+                encode(&text(&kind["id"]))
+            ))?;
+            let found = list(&meta["fields"])
+                .iter()
+                .chain(list(&meta["results"]))
+                .filter_map(|field| Some((field["fieldId"].as_str()?, field)));
+            DateFields::of(found).fill(&mut fields, &issue.start, &issue.due)?;
+        }
         let answer = self
             .http
             .send(Method::POST, "/issue", Some(&json!({"fields": fields})))?;
         optional(&answer["key"])
             .map(|key| format!("https://{}/browse/{key}", self.host))
             .ok_or_else(|| "Jira didn't say where it is.".into())
+    }
+}
+
+/// The dates a form of Jira has. The start date is a field each site has with
+/// an id of its own, so it's found by its name.
+#[derive(Debug, Default, PartialEq)]
+struct DateFields {
+    has_due: bool,
+    start: Option<String>,
+}
+
+impl DateFields {
+    fn of<'a>(fields: impl Iterator<Item = (&'a str, &'a Value)>) -> Self {
+        let mut found = Self::default();
+        for (id, field) in fields {
+            if id == "duedate" {
+                found.has_due = true;
+            } else if field["schema"]["type"] == "date" && is_start(&field["name"]) {
+                found.start = Some(id.to_owned());
+            }
+        }
+        found
+    }
+
+    /// Adds the dates to a new issue, or says which one its form lacks.
+    fn fill(
+        self,
+        fields: &mut Value,
+        start: &Option<Day>,
+        due: &Option<Day>,
+    ) -> Result<(), String> {
+        if let Some(day) = due {
+            if !self.has_due {
+                return Err("New issues of this project have no due date on Jira.".into());
+            }
+            fields["duedate"] = json!(day.on);
+        }
+        if let Some(day) = start {
+            let id = self
+                .start
+                .ok_or("New issues of this project have no start date on Jira.")?;
+            fields[id] = json!(day.on);
+        }
+        Ok(())
+    }
+}
+
+fn is_start(name: &Value) -> bool {
+    name.as_str()
+        .is_some_and(|name| name.trim().eq_ignore_ascii_case("start date"))
+}
+
+fn each_field(fields: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    fields
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(id, field)| (id.as_str(), field))
+}
+
+/// When it starts, whichever field its site keeps that in.
+fn start_date(issue: &Value) -> Option<String> {
+    each_field(&issue["names"])
+        .filter(|(_, name)| is_start(name))
+        .find_map(|(id, _)| optional(&issue["fields"][id]))
+}
+
+fn comments_from(key: &str, start: u64) -> String {
+    format!("/issue/{key}/comment?startAt={start}&maxResults=100&orderBy=-created")
+}
+
+/// The document as the page takes it. No text at all is empty.
+fn written(document: &Value) -> String {
+    match document {
+        Value::Null => String::new(),
+        document => document.to_string(),
+    }
+}
+
+/// A page of comments, which come the latest first.
+fn comment_page(comments: &Value, start: u64) -> CommentPage {
+    let read = list(&comments["comments"]);
+    let end = start + read.len() as u64;
+    CommentPage {
+        comments: read
+            .iter()
+            .rev()
+            .map(|comment| Comment {
+                id: text(&comment["id"]),
+                person: person(&comment["author"]),
+                body: written(&comment["body"]),
+                at: date(&comment["created"]).unwrap_or_default(),
+                is_internal: comment["jsdPublic"] == false,
+                reactions: Vec::new(),
+            })
+            .collect(),
+        older_comments: (!read.is_empty() && comments["total"].as_u64().unwrap_or_default() > end)
+            .then(|| end.to_string()),
     }
 }
 
@@ -473,32 +604,18 @@ fn detail(issue: &Value, comments: &Value, allowed: &Value, host: &str) -> Optio
             states.push(state);
         }
     }
-    let written = |document: &Value| match document {
-        Value::Null => String::new(),
-        document => document.to_string(),
-    };
     let mut events: Vec<_> = list(&issue["changelog"]["histories"])
         .iter()
         .flat_map(events)
         .collect();
     events.sort_by(|a, b| a.at.cmp(&b.at));
     let may = |name: &str| allowed["permissions"][name]["havePermission"] != false;
-    let read = list(&comments["comments"]);
+    let dates = DateFields::of(each_field(&issue["editmeta"]["fields"]));
     Some(IssueDetail {
         body: written(&issue["fields"]["description"]),
         format: Format::Adf,
-        comments: read
-            .iter()
-            .rev()
-            .map(|comment| Comment {
-                id: text(&comment["id"]),
-                person: person(&comment["author"]),
-                body: written(&comment["body"]),
-                at: date(&comment["created"]).unwrap_or_default(),
-                is_internal: comment["jsdPublic"] == false,
-            })
-            .collect(),
-        has_older_comments: comments["total"].as_u64().unwrap_or_default() > read.len() as u64,
+        page: comment_page(comments, 0),
+        reactions: Vec::new(),
         events,
         linked_pull_requests: Vec::new(),
         states,
@@ -508,11 +625,17 @@ fn detail(issue: &Value, comments: &Value, allowed: &Value, host: &str) -> Optio
             comment: may("ADD_COMMENTS"),
             labels: may("EDIT_ISSUES"),
             assignees: may("ASSIGN_ISSUES"),
+            // Its API has no reactions.
+            react: false,
         },
         has_one_assignee: true,
         has_priority: false,
-        has_schedule: false,
-        start_at: None,
+        schedule: Schedule {
+            start: dates.start.is_some(),
+            due: dates.has_due,
+            estimate: false,
+        },
+        start_at: start_date(issue),
         estimate_minutes: None,
         comments_internally: is_service_desk(issue),
         summary,
@@ -568,7 +691,9 @@ mod tests {
         assert_eq!(detail.summary.updated_at, "2026-01-02T10:00:00.000-06:00");
         let states: Vec<_> = detail.states.iter().map(|state| &state.name[..]).collect();
         assert_eq!(states, ["To Do", "Doing", "Resolve", "Cancel"]);
-        assert!(detail.has_older_comments && detail.comments[0].is_internal);
+        assert_eq!(detail.page.older_comments.as_deref(), Some("1"));
+        assert!(detail.page.comments[0].is_internal);
+        assert_eq!(comment_page(&comments, 4).older_comments, None);
         assert!(detail.comments_internally);
         let kinds: Vec<_> = detail.events.iter().map(|event| event.kind).collect();
         assert_eq!(
@@ -579,6 +704,41 @@ mod tests {
                 EventKind::Unlabeled
             ]
         );
+    }
+
+    #[test]
+    fn finds_the_start_date_by_its_name() {
+        let mut issue = issue();
+        issue["names"] = json!({"customfield_7": "Start date", "duedate": "Due date"});
+        issue["fields"]["customfield_7"] = json!("2026-02-01");
+        issue["editmeta"] = json!({"fields": {
+            "duedate": {"name": "Due date", "schema": {"type": "date"}},
+            "customfield_7": {"name": "Start date", "schema": {"type": "date"}},
+            "customfield_8": {"name": "Start date", "schema": {"type": "string"}}
+        }});
+        let detail = detail(&issue, &Value::Null, &Value::Null, "a.atlassian.net").unwrap();
+        assert_eq!(detail.start_at.as_deref(), Some("2026-02-01"));
+        assert!(detail.schedule.start && detail.schedule.due);
+        assert_eq!(
+            DateFields::of(each_field(&issue["editmeta"]["fields"])).start,
+            Some("customfield_7".into())
+        );
+    }
+
+    #[test]
+    fn a_new_issue_only_takes_dates_its_form_has() {
+        let day = Some(Day {
+            on: "2026-05-04".into(),
+            at: 0,
+        });
+        let form = || DateFields {
+            has_due: true,
+            start: None,
+        };
+        let mut fields = json!({});
+        form().fill(&mut fields, &None, &day).unwrap();
+        assert_eq!(fields, json!({"duedate": "2026-05-04"}));
+        assert!(form().fill(&mut fields, &day, &None).is_err());
     }
 
     #[test]

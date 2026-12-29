@@ -110,21 +110,33 @@ const stubs = {
           body: "It jumps.",
           format: "markdown",
           comments: [],
-          hasOlderComments: false,
+          olderComments: "c1",
+          reactions: [],
           events: [],
           linkedPullRequests: [],
           states: [
             savedIssue.state,
             { category: "closed", name: "Closed", color: null },
           ],
-          permissions: { ...all, labels: true, assignees: true },
+          permissions: { ...all, labels: true, assignees: true, react: true },
           hasOneAssignee: false,
           hasPriority: false,
-          hasSchedule: false,
+          schedule: { start: false, due: false, estimate: false },
           startAt: null,
           estimateMinutes: null,
           commentsInternally: false,
         }
+      }
+      if (command === "issue_older_comments") {
+        const said = {
+          id: "1",
+          person: null,
+          body: "Same here.",
+          at: "2026-01-01T00:00:00Z",
+          isInternal: false,
+          reactions: [],
+        }
+        return { comments: [said], olderComments: null }
       }
       if (command === "workspace_branches") {
         return { current: "feat/a", main: "main", names: [] }
@@ -616,7 +628,14 @@ test("an issue is found, linked and read without its link after that", async () 
     title: "The list jumps",
     body: "It jumps.",
     states: ["Open", "Closed"],
+    olderComments: "c1",
   })
+  expect(await call(parent, "read_issue", { olderComments: "c1" })).toEqual(
+    expect.objectContaining({
+      olderComments: null,
+      comments: [expect.objectContaining({ body: "Same here." })],
+    })
+  )
   await call(parent, "unlink_issue", { url: savedIssue.url })
   expect(getChat(parent)?.issues).toEqual([])
 })
@@ -632,7 +651,7 @@ test("issue tools refuse trackers, places and states that aren't there", async (
   )
   await expect(
     create({ tracker: "github", dueAt: "2026-05-04" })
-  ).rejects.toThrow("only sets dates")
+  ).rejects.toThrow("can't set a due date on GitHub")
   await expect(
     call(parent, "set_issue_state", { url: savedIssue.url, state: "Later" })
   ).rejects.toThrow("Open, Closed")

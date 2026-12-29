@@ -234,7 +234,9 @@ commands! {
     async result issues::disconnect_issue_tracker(app, tracker);
     async result issues::issue_inbox(app, tracker, host, folders);
     async result issues::issue_detail(app, url);
+    async result issues::issue_older_comments(app, url, before);
     async result issues::issue_choices(app, url);
+    async result issues::issue_templates(app, tracker, host, place);
     async result issues::issue_edit(app, url, change);
     async result issues::issue_places(app, tracker, host, folders);
     async result issues::create_issue(app, tracker, host, issue);

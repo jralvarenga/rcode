@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { issueTimeline } from "@/lib/issues/timeline"
+import { issueTimeline, mergeComments } from "@/lib/issues/timeline"
 import type { IssueComment, IssueEvent } from "@/models/issue"
 
 const comment = (id: string, at: number): IssueComment => ({
@@ -9,6 +9,7 @@ const comment = (id: string, at: number): IssueComment => ({
   person: null,
   body: id,
   isInternal: false,
+  reactions: [],
 })
 const event = (id: string, at: number): IssueEvent => ({
   id,
@@ -37,4 +38,17 @@ test("what happened before comments that weren't read is left out", () => {
     hasOlderComments: true,
   }
   expect(ids(issue)).toEqual(["b", "c"])
+})
+
+test("older comments go before the latest, each once", () => {
+  const latest = [comment("c", 3), comment("d", 4)]
+  // Pages can overlap, and what was read first is kept with them.
+  const older = [comment("b", 2), comment("c", 3), comment("a", 1)]
+  const merged = mergeComments(latest, [...older, comment("b", 2)])
+  expect(merged.map(({ id }) => id)).toEqual(["a", "b", "c", "d"])
+})
+
+test("a comment deleted since doesn't stay among the latest", () => {
+  const merged = mergeComments([comment("a", 1)], [comment("gone", 2)])
+  expect(merged.map(({ id }) => id)).toEqual(["a"])
 })

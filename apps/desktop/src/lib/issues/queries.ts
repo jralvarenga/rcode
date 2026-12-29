@@ -1,4 +1,8 @@
-import { queryOptions } from "@tanstack/react-query"
+import {
+  type InfiniteData,
+  infiniteQueryOptions,
+  queryOptions,
+} from "@tanstack/react-query"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
@@ -9,19 +13,25 @@ import {
   readKeptIssueInbox,
 } from "@/lib/issues/kept-inbox"
 import { isSameIssue, readIssueUrl } from "@/lib/issues/links"
+import { withCommentReaction, withReaction } from "@/lib/issues/reactions"
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
 import {
   type IssueAccount,
   type IssueChange,
+  type IssueComment,
+  type IssueCommentPage,
   type IssueDetail,
   type IssueSummary,
   issueAccountSchema,
   issueChoicesSchema,
+  issueCommentPageSchema,
   issueDetailSchema,
   issueInboxSchema,
   issuePlacesSchema,
+  issueTemplateSourceSchema,
   type NewIssue,
+  type ReactionChange,
   type TrackerForm,
   type TrackerId,
 } from "@/models/issue"
@@ -140,6 +150,68 @@ export function issuePlacesOptions(account: IssueAccount) {
   })
 }
 
+/** What a place offers to start an issue from. */
+export function issueTemplatesOptions(account: IssueAccount, place: string) {
+  const { tracker, host } = account
+  return queryOptions({
+    queryKey: ["issue-templates", issueAccountKey(account), place],
+    queryFn: async () => {
+      const [found, { readTemplates }] = await Promise.all([
+        callDesktop(
+          "issue_templates",
+          { tracker, host, place },
+          z.array(issueTemplateSourceSchema)
+        ),
+        import("@/lib/issues/forms"),
+      ])
+      return readTemplates(found)
+    },
+    staleTime: REFRESH_MS,
+    retry: 1,
+  })
+}
+
+/** Reads the comments before those of a page, by its `olderComments`. */
+export function fetchOlderComments(
+  url: string,
+  before: string
+): Promise<IssueCommentPage> {
+  return callDesktop(
+    "issue_older_comments",
+    { url, before },
+    issueCommentPageSchema
+  )
+}
+
+type OlderPage = { before: string | null; kept: IssueComment[] }
+
+/**
+ * The comments before the ones an issue came with, a page each time it's
+ * asked. The first page keeps those too: once new ones are written, the
+ * oldest of them don't come with the issue anymore.
+ */
+export function olderCommentsOptions(
+  { url, comments, olderComments }: IssueDetail,
+  account?: string
+) {
+  return infiniteQueryOptions({
+    queryKey: ["issue-older-comments", url, account],
+    queryFn: async ({ pageParam: { before, kept } }) => {
+      const page: IssueCommentPage = before
+        ? await fetchOlderComments(url, before)
+        : { comments: [], olderComments: null }
+      return { ...page, comments: [...page.comments, ...kept] }
+    },
+    initialPageParam: { before: olderComments, kept: comments } as OlderPage,
+    getNextPageParam: ({ olderComments }): OlderPage | undefined =>
+      olderComments ? { before: olderComments, kept: [] } : undefined,
+    // Only read when the person asks for them.
+    enabled: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: KEEP_MS,
+  })
+}
+
 /** Reads it again now, with how it stands in the lists. */
 export async function refreshIssue(url: string): Promise<void> {
   void queryClient.invalidateQueries({ queryKey: ["issue-inbox"] })
@@ -153,6 +225,54 @@ export async function changeIssue(
 ): Promise<void> {
   await callDesktop("issue_edit", { url, change }, z.null())
   await refreshIssue(url)
+}
+
+/** Reacts to an issue or a comment. It shows at once, and goes if it fails. */
+export async function reactToIssue(
+  url: string,
+  { emoji, comment, add }: ReactionChange
+): Promise<void> {
+  function show(isOn: boolean): void {
+    queryClient.setQueriesData<IssueDetail>(
+      { queryKey: ["issue-detail", url] },
+      (issue) =>
+        issue &&
+        (comment
+          ? {
+              ...issue,
+              comments: withCommentReaction(
+                issue.comments,
+                comment,
+                emoji,
+                isOn
+              ),
+            }
+          : { ...issue, reactions: withReaction(issue.reactions, emoji, isOn) })
+    )
+    if (!comment) return
+    queryClient.setQueriesData<InfiniteData<IssueCommentPage>>(
+      { queryKey: ["issue-older-comments", url] },
+      (older) =>
+        older && {
+          ...older,
+          pages: older.pages.map((page) => ({
+            ...page,
+            comments: withCommentReaction(page.comments, comment, emoji, isOn),
+          })),
+        }
+    )
+  }
+  show(add)
+  try {
+    await callDesktop(
+      "issue_edit",
+      { url, change: { kind: "reaction", emoji, comment, add } },
+      z.null()
+    )
+  } catch (error) {
+    show(!add)
+    throw error
+  }
 }
 
 /** Creates an issue and answers its link. */
@@ -194,12 +314,15 @@ export async function disconnectTracker(account: IssueAccount): Promise<void> {
   queryClient.setQueryData(issueAccountsOptions.queryKey, (accounts) =>
     accounts?.filter((other) => issueAccountKey(other) !== key)
   )
-  for (const kind of ["issue-inbox", "issue-places"]) {
+  for (const kind of ["issue-inbox", "issue-places", "issue-templates"]) {
     queryClient.removeQueries({ queryKey: [kind, key] })
   }
   queryClient.removeQueries({
     predicate: ({ queryKey: [kind, , account] }) =>
-      (kind === "issue-detail" || kind === "issue-choices") && account === key,
+      account === key &&
+      ["issue-detail", "issue-choices", "issue-older-comments"].includes(
+        String(kind)
+      ),
   })
 }
 
