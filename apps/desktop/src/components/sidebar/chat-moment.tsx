@@ -1,8 +1,10 @@
 import { cn } from "@repo/ui/lib/utils"
+import { UserRound } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 
 import { ChatActivity } from "@/components/sidebar/chat-activity"
 import { UnreadDot, useMinute } from "@/components/sidebar/chat-status"
+import { useChatShare } from "@/hooks/guests/use-guest-shares"
 import { formatWait, isLimited } from "@/lib/chat/limits"
 import { formatSnooze, isSnoozed } from "@/lib/chat/snooze"
 import { formatRelativeTime } from "@/lib/utils"
@@ -43,9 +45,21 @@ export function ChatMoment({ chat, isActive }: Props) {
         ? "draft"
         : "time"
   const isSeen = !activity && !limit && !isUnread && status === "completed"
+  const waiting = useChatShare(chat.id)?.messages.length ?? 0
 
   return (
     <span className="flex items-center gap-1.5">
+      {waiting > 0 && (
+        <UserRound
+          aria-label={
+            waiting === 1
+              ? "A guest’s message waits for you"
+              : `${waiting} guest messages wait for you`
+          }
+          className="size-3.5 shrink-0 text-question"
+          role="img"
+        />
+      )}
       {/* The color of a result already says it's new. */}
       {isUnread &&
         (activity || limit || !status ? (

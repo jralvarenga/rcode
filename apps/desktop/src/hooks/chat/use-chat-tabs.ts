@@ -28,6 +28,7 @@ import {
   useTabStore,
   workflowTab,
 } from "@/lib/chat/tabs"
+import { activeDocument } from "@/lib/chat-windows/windows"
 import { hasModifier, isDesktopApp } from "@/lib/platform"
 import {
   pullRequestLink,
@@ -327,7 +328,7 @@ const TAB_SHORTCUTS = [
 /** Whether an open dialog should get the keys instead. */
 export function hasDialog(): boolean {
   return (
-    document.querySelector(
+    activeDocument().querySelector(
       '[role="dialog"]:not([hidden], [data-closed], [aria-hidden="true"]), [role="alertdialog"]:not([hidden], [data-closed])'
     ) !== null
   )

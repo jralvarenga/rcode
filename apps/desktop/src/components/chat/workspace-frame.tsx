@@ -55,6 +55,8 @@ import {
   useWorkspacePanel,
   type WorkspaceView,
 } from "@/lib/chat/workspace-panel"
+import { useOwnChatWindow } from "@/lib/chat-windows/context"
+import { useChatWindow } from "@/lib/chat-windows/windows"
 import { useProjectStore } from "@/lib/projects/store"
 import { APP_SCOPE, projectScope } from "@/lib/terminal/store"
 import { findUsed } from "@/lib/worktrees/describe"
@@ -88,10 +90,17 @@ const panel = {
 }
 
 export function WorkspaceFrame({ children }: { children: ReactNode }) {
-  const route = useMatch({ from: "/_chat", shouldThrow: false })
-  const { chatId, projectId } = useParams({ strict: false })
+  const own = useOwnChatWindow()
+  const matched = useMatch({ from: "/_chat", shouldThrow: false })
+  const params = useParams({ strict: false })
+  // A chat window shows its own chat, whatever the main window's address.
+  const route = own ? true : matched
+  const chatId = own ? own.chatId : params.chatId
+  const projectId = own ? undefined : params.projectId
   const draftId = useChatStore((state) => state.draftId)
   const id = chatId ?? draftId
+  // The main window leaves a chat that is in its own window alone.
+  const isAway = Boolean(useChatWindow(own ? undefined : chatId))
   const saved = useChatStore(({ chats }) => Boolean(chats[id]))
   const chatFolder = useChatStore(({ chats }) => chats[id]?.folder)
   const chatWorktree = useChatStore(({ chats }) => chats[id]?.worktree)
@@ -116,7 +125,8 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     : chatWorktree
       ? { kind: "worktree", path: chatWorktree, branch: chatBranch }
       : { kind: isMaking ? "new" : "checkout" }
-  const scope = route && (!chatId || saved || hasDraft) ? id : undefined
+  const scope =
+    route && !isAway && (!chatId || saved || hasDraft) ? id : undefined
   const inWorktree = workspace.kind === "worktree"
   const trees = useWorktrees(folder, Boolean(scope) && inWorktree)
   const used = trees.data && findUsed(trees.data, workspace)
@@ -143,16 +153,18 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     const chat = state.chats[id] ?? state.saved[id]
     return chat && workFolder(chat)
   })
-  const terminal = route
-    ? // A worktree that is gone or isn't made yet leaves the project's own folder.
-      {
-        scope: id,
-        folder: isGone ? folder : (listedFolder ?? checkout ?? folder),
-        chatId: scope,
-      }
-    : projectId
-      ? { scope: projectScope(projectId), folder: projectFolder }
-      : { scope: APP_SCOPE }
+  const terminal = isAway
+    ? { scope: APP_SCOPE }
+    : route
+      ? // A worktree that is gone or isn't made yet leaves the project's own folder.
+        {
+          scope: id,
+          folder: isGone ? folder : (listedFolder ?? checkout ?? folder),
+          chatId: scope,
+        }
+      : projectId
+        ? { scope: projectScope(projectId), folder: projectFolder }
+        : { scope: APP_SCOPE }
   const selection = useWorkspacePanel((state) => state.selection)
   const select = useWorkspacePanel((state) => state.select)
   const openFile = useWorkspacePanel((state) => state.openFile)

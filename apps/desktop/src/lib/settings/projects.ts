@@ -1,4 +1,8 @@
 import { isSameSetting } from "@/lib/settings/merge"
+import {
+  mergeProjectSettings,
+  toSyncedSettings,
+} from "@/lib/settings/project-settings"
 import { describeRepository } from "@/lib/settings/repository"
 import type { Project } from "@/models/project"
 import {
@@ -223,6 +227,7 @@ export function mergeProjects(input: Input): Merged {
       icon: mine.icon,
       repositories,
       scripts: toSynced(mine.scripts),
+      settings: toSyncedSettings(mine.settings),
     })
     if (!entry.success) continue
     file.push(entry.data)
@@ -290,10 +295,17 @@ function mergeProject({ mine, theirs, last, before, remotes }: ProjectInput): {
     last?.scripts,
     theirs.scripts
   )
+  const settings = mergeProjectSettings({
+    mine: mine.settings,
+    last: last?.settings,
+    hasLink: last !== undefined,
+    theirs: theirs.settings,
+  })
   const project: Project = {
     ...mine,
     name,
     icon,
+    settings: settings.settings,
     // A project always has one, even if every other computer dropped it.
     folders: kept.length ? kept : mine.folders,
     scripts: scripts.length || mine.scripts ? scripts : undefined,
@@ -304,6 +316,7 @@ function mergeProject({ mine, theirs, last, before, remotes }: ProjectInput): {
     icon,
     repositories,
     scripts: scripts.length || theirs.scripts ? toSynced(scripts) : undefined,
+    settings: settings.entry,
   }
   return { project, entry: repositories.length ? entry : undefined }
 }
@@ -376,8 +389,15 @@ function toSyncedScript({
   name,
   command,
   runsInWorktrees,
+  fromFile,
 }: Script): SyncedScript {
-  return { id, name, command, ...(runsInWorktrees && { runsInWorktrees }) }
+  return {
+    id,
+    name,
+    command,
+    ...(runsInWorktrees && { runsInWorktrees }),
+    ...(fromFile !== undefined && { fromFile }),
+  }
 }
 
 /**

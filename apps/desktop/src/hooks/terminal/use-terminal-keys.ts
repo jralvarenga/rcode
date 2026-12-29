@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react"
 import { hasDialog, useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { focusComposer } from "@/lib/chat/composer-focus"
 import { openTab, terminalTab } from "@/lib/chat/tabs"
+import { useOwnerWindow } from "@/lib/chat-windows/context"
+import { activeDocument } from "@/lib/chat-windows/windows"
 import type { ShortcutId } from "@/lib/shortcuts/registry"
 import { matchesShortcut, matchShortcut } from "@/lib/shortcuts/store"
 import { focusedTerminal, requestTerminalFocus } from "@/lib/terminal/focus"
@@ -59,9 +61,8 @@ export function toggleDrawer(scope: string, folder: string | undefined): void {
   hideDrawer(scope)
   if (!hadFocus) return
   // It stays for a moment while it closes, and shouldn't get more keys.
-  if (document.activeElement instanceof HTMLElement) {
-    document.activeElement.blur()
-  }
+  const active = activeDocument().activeElement
+  if (active instanceof HTMLElement) active.blur()
   focusComposer()
 }
 
@@ -78,6 +79,8 @@ export function useTerminalKeys(
 ): void {
   const { goTo, close } = useTabActions()
   const isPage = useIsTerminalTab()
+  // A chat window has keys of its own.
+  const view = useOwnerWindow()
   const place = { scope, folder, isPage, goTo, close }
   const latest = useRef(place)
   latest.current = place
@@ -98,7 +101,7 @@ export function useTerminalKeys(
         toggleDrawer(scope, folder)
         return
       }
-      const shown = document.querySelector<HTMLElement>("[data-terminal]")
+      const shown = view.document.querySelector<HTMLElement>("[data-terminal]")
       const id = shown?.dataset.terminal
       if (id) requestTerminalFocus(id)
       else show(openTerminal(APP_SCOPE))
@@ -159,8 +162,8 @@ export function useTerminalKeys(
       else if (action && id) run(action, id)
     }
 
-    window.addEventListener("keydown", onKeyDown, { capture: true })
+    view.addEventListener("keydown", onKeyDown, { capture: true })
     return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true })
-  }, [])
+      view.removeEventListener("keydown", onKeyDown, { capture: true })
+  }, [view])
 }

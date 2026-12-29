@@ -32,8 +32,11 @@ export type AgentAsk =
 interface AskAgent {
   /** The chat that gets what is asked, unless it's the first thing asked. */
   chat: ListedChat | undefined
-  /** Writes a prompt and opens its chat: the person sends it. */
-  ask: (ask: AgentAsk) => void
+  /**
+   * Writes a prompt and opens its chat: the person sends it. `details` go
+   * after it, like the failed checks' logs.
+   */
+  ask: (ask: AgentAsk, details?: string) => void
   /** Sends a request at once and opens its chat, for those that only read. */
   send: (request: "review" | "explain") => Promise<void>
   /** Leaves lines in its chat's composer, and stays on the page for more. */
@@ -61,8 +64,9 @@ export function useAskAgent(pr: PullRequestPreview): AskAgent {
     } else void navigate({ to: "/chats/$chatId", params: { chatId } })
   }
 
-  function ask(kind: AgentAsk): void {
-    const text = prompts[kind](pr)
+  function ask(kind: AgentAsk, details?: string): void {
+    const prompt = prompts[kind](pr)
+    const text = details?.trim() ? `${prompt}\n\n${details.trim()}` : prompt
     const chatId = chat?.id ?? findPullRequestDraft(pr.url)
     if (chatId) {
       const written = useChatStore.getState().drafts[chatId]?.text ?? ""

@@ -8,6 +8,7 @@ import { useId } from "react"
 import { DefaultEditor } from "@/components/settings/general/default-editor"
 import { KeepAwake } from "@/components/settings/general/keep-awake"
 import { MergeConflicts } from "@/components/settings/general/merge-conflicts"
+import { ReviewGuides } from "@/components/settings/general/review-guides"
 import { Settling } from "@/components/settings/general/settling"
 import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { usePreferences } from "@/lib/chat/preferences"
@@ -134,6 +135,7 @@ export function GeneralPage() {
       <Settling />
       {isMacTauri && <KeepAwake />}
       <MergeConflicts />
+      <ReviewGuides />
     </div>
   )
 }

@@ -6,11 +6,12 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
 import "@repo/ui/globals.css"
-import { Toaster } from "@repo/ui/components/toast"
 
+import { MainToaster } from "@/components/chat-windows/chat-windows-host"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { startAppUpdates } from "@/lib/app-updates"
 import { applyAppearance } from "@/lib/appearance/apply"
+import { showChatWindow } from "@/lib/chat-windows/store"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import { startSettingsSync } from "@/lib/settings/sync"
@@ -34,7 +35,8 @@ void startChats((id) => {
         to: "/workflows/runs/$runId",
         params: { runId: run },
       })
-    : router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
+    : showChatWindow(id) ||
+      router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
 })
 startSettingsSync()
 startSkills()
@@ -55,7 +57,7 @@ createRoot(root).render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
-        <Toaster />
+        <MainToaster />
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>

@@ -63,6 +63,18 @@ fn set_menu_keys(
     }
 }
 
+/// Makes the main window from its config, which leaves it to the code so it
+/// can open chat windows (see chat_windows.rs).
+fn open_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") else {
+        return Ok(());
+    };
+    tauri::WebviewWindowBuilder::from_config(app, config)?
+        .on_new_window(chat_windows::on_new_window(app.clone()))
+        .build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -82,6 +94,9 @@ pub fn run() {
                 && let Some(app) = webview.try_state::<app::AppHandle>()
             {
                 terminals::forget_page(&app);
+                // The page that drew the chat windows is gone, without a
+                // close of its own when it reloads or goes to another computer.
+                chat_windows::close_all(webview.app_handle());
             }
         })
         .plugin(tauri_plugin_opener::init())
@@ -94,16 +109,22 @@ pub fn run() {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            open_main_window(app.handle())?;
             background::set_up(app.handle());
             Ok(())
         })
         .manage(background::Background::default())
+        .manage(chat_windows::ChatWindows::default())
         .manage(devices::hub::Hub::default())
         .manage(devices::stream::Streams::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             can_update_app,
             set_menu_keys,
+            chat_windows::allow_chat_window,
+            chat_windows::show_chat_window,
+            chat_windows::close_chat_window,
+            chat_windows::show_main_window,
             accounts::account_status,
             accounts::switch_account,
             accounts::sign_out_account,
@@ -182,6 +203,8 @@ pub fn run() {
             history::load_schedules,
             history::save_schedule,
             history::delete_schedule,
+            history::guides::load_pull_request_guide,
+            history::guides::save_pull_request_guide,
             history::load_workflows,
             history::save_workflow,
             history::delete_workflow,
@@ -190,6 +213,8 @@ pub fn run() {
             descriptions::project_description,
             descriptions::save_project_description,
             projects::project_icons,
+            project_file::read_project_file,
+            project_file::create_project_file,
             pull_requests::pull_requests,
             pull_request_view::pull_request_inbox,
             pull_request_view::pull_request_preview,
@@ -197,6 +222,7 @@ pub fn run() {
             pull_request_view::pull_request_diff,
             pull_request_view::pull_request_choices,
             pull_request_view::pull_request_edit,
+            pull_request_view::pull_request_check_logs,
             github_activity::github_activity,
             projects::check_folder,
             projects::create_project_folder,
@@ -297,6 +323,18 @@ pub fn run() {
             remote::remote_send,
             remote::remote_close,
             remote::set_workflow_hooks,
+            remote::outside::outside_status,
+            remote::outside::set_outside_enabled,
+            remote::outside::approve_outside_sign_in,
+            remote::outside::deny_outside_sign_in,
+            remote::outside::create_outside_code,
+            remote::outside::revoke_outside_agent,
+            remote::guests::create_guest_share,
+            remote::guests::stop_guest_share,
+            remote::guests::guest_shares,
+            remote::guests::set_guest_view,
+            remote::guests::send_guest_message,
+            remote::guests::dismiss_guest_message,
             remote::remote_answer,
             carry::repository_key,
             carry::folder_remote,

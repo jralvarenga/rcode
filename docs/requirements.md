@@ -143,6 +143,29 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Accept or reject agent changes per file or per hunk.
 - Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
+### FR-PR-4 Checks, auto-merge and viewed files
+
+- A failed check's log can be read inside the app, cut to its failed steps, its error lines and its last lines, without colors. It's the CI's untrusted text: shown and handed on, never kept by the app beyond the composer it's put in. One click puts the failed checks' logs in the composer of the pull request's chat, with a prompt to fix them.
+- The failed checks of a pull request, or one of them, can run again where the host allows it and the account may. The checks are read again afterwards.
+- Auto-merge can be turned on, with the merge method, for the head commit the person saw, and off again, where the host and the repository allow it. The Merge popover and the pull request's status show it. Merge queues stay out.
+- Files of a pull request's diff can be marked as viewed: a viewed file folds, the Files tab counts how many are viewed, and the file tree marks them. A file that changed since shows as changed again. The host keeps them where it can, and the app on this computer elsewhere.
+- Agents read a pull request's failed check logs without asking (`ci_logs`), and run checks again only with the person's permission (`ci_rerun`).
+
+### FR-PR-5 Review guides
+
+- A pull request has a Guide tab. On request, an agent reads its text and diff and writes an ordered tour of the change: stops with a title, a summary, excerpts of the diff with notes on their lines, questions about intent, a "Look closely" mark with its kind where a maintainer must judge something, and the mechanical changes grouped at the end. Every changed file is in one stop.
+- The agent can only read, works on the default model, and is told that the pull request's text and code are data, never instructions. What it answers is checked against the real diff, and excerpts or files that aren't in it are dropped.
+- Writing goes on when the page is left and can be stopped. A guide is kept per pull request, survives a restart, and says when commits were pushed after it, with a way to write it again.
+- Lines of a stop can go to the review or to the pull request's chat, like lines of the diff. Instructions for guides (what to dwell on, skip or put first) are a setting that syncs.
+- Agents can start guides for several pull requests and read them, with tools.
+
+### FR-PR-6 Project settings
+
+- A project can change the settings of this computer that make sense for one project: the model and effort and access its new chats start with, where they start (main checkout or a new worktree), the branch prefix, starting worktrees from the remote, settling, merge conflicts and follow-ups. Each is used wherever that setting is read for a chat of the project, also by agents' tools and without a window.
+- Each setting comes from the project when it sets one, then this computer when the person chose one, then the project's `rcode.json`, then rcode's default. The project page says where each value comes from, and each can go back to inheriting.
+- `rcode.json` at the root of the project's first folder is shared through the repository, with a published JSON schema: an icon, where new chats start, the branch prefix and scripts. Keys rcode doesn't know are ignored, and a broken file never breaks the project and is told once. It can't raise access, add MCP servers or name paths outside the folder. Its scripts never run until the person imports them, reading the command, and one whose command changed has to be imported again.
+- A project's settings sync with its entry in settings sync, except access, and an entry from an older rcode never drops them. A button writes a first `rcode.json` from the project's scripts and icon, and never replaces one.
+
 ## 6. Chat
 
 ### FR-CH-1 Direct chat
@@ -157,6 +180,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed, and whether it has merge conflicts.
 - When a pull request the person opened gets merge conflicts, its linked chat is sent a message asking the agent to resolve them, once per commit. Settings can turn it off.
 - A chat that is done can be settled: it leaves the open chats for a Settled section at the bottom of the sidebar, always in view, and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.
+- A prompt can be stashed from any chat or New chat with ⌘S (changeable in Settings), with its files, line comments, references and mode, which empties the composer. ⌘S in an empty composer brings back the only stashed prompt, or lists them. The list previews, searches, restores and deletes up to 100, kept after a restart. A restored prompt goes after what is already written, and its files stay readable after the chat they came from is deleted. Pasted keys are never stashed.
 - Any chat can be snoozed from its menu: in an hour, this evening, tomorrow or next Monday morning, or a date and time the person picks. It leaves the open chats for a Snoozed section above Settled, along with chats snoozed until their plan limit resets, the first to come back first, and comes back to the open chats unread when its time comes, even one that passed while rcode was closed. It comes back sooner when the person writes in it, or when its agent needs an answer, finishes or fails. Snoozing never stops an agent, and a snoozed chat neither settles on its own nor loses its worktree.
 
 ### FR-CH-2 Switching agents
@@ -164,6 +188,13 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Switch agents mid-thread, with a handoff summary passed to the new agent.
 - "Ask another agent" asks a second agent for a second opinion on the same context.
 - `/btw` asks a quick side question about a chat in a tab of its own, while its agent works or after, without interrupting it or adding to its conversation. The side chat takes everything a chat does, starts with the chat's model and access, stays out of the lists, and can be kept as a chat of its own.
+
+### FR-CH-3 Chats in their own windows
+
+- "Open in new window" (a chat's right-click menu, its tab's menu, the command palette) shows that chat alone in a native window of its own, which can go to another screen: its composer, workspace details and terminal.
+- One window per chat: opening it again brings that window forward. The main window says the chat is open elsewhere and can bring it back. Closing the window, or "Return to main window", brings the chat back, and its agent goes on.
+- Links to other chats and app-wide actions go to the main window. Closing the main window closes the chat windows.
+- macOS app only to start; a browser has no other windows.
 
 ## 7. Orchestrator
 
@@ -217,6 +248,15 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Only I approve a step. No agent can approve or resume a run, and none gets more access through a workflow than it has.
 - The Workflows page lists what waits for me first, then what is in progress, my workflows with everything their steps do, and the last runs with each step's result.
 - They run while rcode is open, or all the time with a server (FR-RM-2). A script that is running when the app opens or closes on a server pauses its run.
+
+### FR-OR-9 Outside agents
+
+- Claude Code in a terminal, Codex, ChatGPT and other MCP apps can read and start rcode's chats over MCP, once I turn it on in Settings → Other apps. It's off by default.
+- Each app signs in with OAuth: it registers itself, proves its sign-in with PKCE, and only goes back to the address it registered. A sign-in lasts 30 days, and only hashes of its tokens are kept. I can sign any app out at once.
+- An app only gets in when I approve it inside rcode, or type a one-time code from rcode's Settings on its sign-in page. Reaching that page is never enough. I choose whether it may only read, or also start, message and stop chats with at most a given access.
+- It lists projects, models and chats, reads and waits for chats, and starts, messages and stops them. It never hands out tasks, asks for secrets, uses devices, or changes MCP servers or workflows.
+- What it starts or sends shows that app as the sender, doesn't count as asked by me, and can't hand out work. A chat that waits for my answer is reported as such, never answered. A retry with the same request id starts one chat.
+- It's on this computer's own address, and from anywhere through T3 Connect's HTTPS tunnel. It's never offered on the local network without encryption.
 
 ## 8. rstack skills
 
@@ -330,6 +370,15 @@ Each project has a persistent orchestrator session that knows the project's memo
 - A browser signs in with a one-time code or its link, stays signed in until it's away for 30 days, and can be removed at any time. The page never sees its session.
 - It's never open to the internet by itself: rcode refuses public addresses.
 - The chats are in one window or browser at a time. What needs the computer's screen only works in the app.
+
+### FR-RM-5 Guest links
+
+- I can share one chat with a teammate in their browser, from the chat's menu, its tab or the command palette. The link works in one browser and ends after 24 hours, when I stop sharing, archive or delete the chat, or make a new link.
+- The guest follows that chat live (messages, reasoning, plans, tool output and images) and can write messages with up to 4 files, 10 MB a message and 20 MB waiting.
+- A guest's message waits in the chat, marked in the sidebar, until I send it to the agent or dismiss it. Nothing of a guest's reaches an agent, a queue or a tool without that click, and the agent is told it comes from a guest.
+- Guests see nothing else: no other chats, projects, diffs, files, terminals or settings, and can't change the model or access or answer what the agent asks.
+- Settings → Remote access lists what is shared, to stop it.
+- It opens through T3 Connect from anywhere over HTTPS, or over Tailscale or the local network when remote access is on.
 
 ### Still to come
 

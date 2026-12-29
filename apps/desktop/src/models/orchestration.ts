@@ -46,19 +46,26 @@ export type TaskStatus =
 
 /** Who sent a message, when the person didn't write it. */
 export type Sender = {
-  kind: "chat" | "schedule" | "workflow"
-  /** The chat whose agent sent it, the scheduled task or the workflow's run. */
+  /** `outside` is an agent outside rcode, over MCP (FR-OR-9). */
+  kind: "chat" | "schedule" | "workflow" | "outside"
+  /**
+   * The chat whose agent sent it, the scheduled task, the workflow's run, or
+   * the outside app's sign-in.
+   */
   id: string
   title: string
   /** Set when that chat is on another computer. */
   computerName?: string
+  /** The key an outside app started a chat with, so a retry starts none. */
+  requestId?: string
 }
 
 export const senderSchema = z.object({
-  kind: z.enum(["chat", "schedule", "workflow"]),
+  kind: z.enum(["chat", "schedule", "workflow", "outside"]),
   id: z.string(),
   title: z.string(),
   computerName: z.string().optional(),
+  requestId: z.string().optional(),
 }) satisfies z.ZodType<Sender>
 
 export const MIN_INTERVAL_SECONDS = 60

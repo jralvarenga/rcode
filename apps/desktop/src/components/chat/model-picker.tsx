@@ -29,6 +29,7 @@ import {
 import { matchesModel } from "@/lib/chat/model-search"
 import { agentNames, resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
+import { useOwnerWindow } from "@/lib/chat-windows/context"
 import { pickModelIds } from "@/lib/shortcuts/registry"
 import { matchesShortcut } from "@/lib/shortcuts/store"
 import type { AgentId, ChatModel } from "@/models/chat"
@@ -144,6 +145,8 @@ export function ModelPicker({
     setFocusId(model?.id)
   }
 
+  // A chat window has keys of its own.
+  const view = useOwnerWindow()
   const pickRef = useRef(pick)
   pickRef.current = pick
   useEffect(() => {
@@ -156,9 +159,9 @@ export function ModelPicker({
       event.preventDefault()
       pickRef.current(next)
     }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [open, visible])
+    view.addEventListener("keydown", onKeyDown)
+    return () => view.removeEventListener("keydown", onKeyDown)
+  }, [open, visible, view])
 
   /** Resets search and filter whenever the picker opens. */
   function changeOpen(next: boolean): void {

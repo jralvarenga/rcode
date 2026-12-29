@@ -7,6 +7,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { startWatches } from "@/lib/chat/watches/runner"
 import { startAwayTasks } from "@/lib/computers/follow"
 import { showError } from "@/lib/errors"
+import { startGuests } from "@/lib/guests/runner"
 import { loadSharedStorage } from "@/lib/host/shared-storage"
 import { useMcpRevision } from "@/lib/mcp/revision"
 import { startOrchestration } from "@/lib/orchestration/runner"
@@ -16,6 +17,7 @@ import { useAgentReviews } from "@/lib/pull-requests/agent-reviews"
 import { useToldConflicts } from "@/lib/pull-requests/told-conflicts"
 import { startRemote } from "@/lib/remote/server"
 import { useOnePassword } from "@/lib/secrets/one-password"
+import { reloadStash } from "@/lib/stash/stash"
 import { startUpkeep } from "@/lib/upkeep"
 import { startHooks } from "@/lib/workflows/hooks"
 import { startWorkflows } from "@/lib/workflows/runner"
@@ -42,6 +44,7 @@ export async function startChats(
       ]) {
         void persist.rehydrate()
       }
+      reloadStash()
     }).catch((error: unknown) =>
       showError(error, "Couldn’t read your preferences")
     )
@@ -58,6 +61,8 @@ export async function startChats(
   void startRemote()
   // Rust turns webhooks away until it's told which there are.
   startHooks()
+  // Guests see their chat as soon as it's back.
+  startGuests()
   // It waits for the chats too, and its page says so when they can't be read.
   startWorkflows().catch((error: unknown) =>
     showError(error, "Couldn’t read your workflows")

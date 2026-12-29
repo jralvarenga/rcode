@@ -1,6 +1,6 @@
 import { Bubble, BubbleContent } from "@repo/ui/components/bubble"
 import { Message, MessageContent } from "@repo/ui/components/message"
-import { Pencil } from "lucide-react"
+import { Pencil, UserRound } from "lucide-react"
 import { memo, useRef, useState } from "react"
 import { AttachmentTile } from "@/components/chat/attachment-tile"
 import { ReferenceIcon } from "@/components/chat/composer-reference"
@@ -44,6 +44,7 @@ export const UserMessage = memo(function UserMessage({
     lineComments = [],
     text,
     sentBy,
+    guest,
     mode,
     mentions,
   } = prompt
@@ -61,6 +62,12 @@ export const UserMessage = memo(function UserMessage({
     <Message align="end" className="group/actions" data-sent={prompt.id}>
       <MessageContent className="items-end">
         {sentBy && <SentBy sender={sentBy} />}
+        {guest && (
+          <p className="flex max-w-[85%] items-center gap-1.5 px-1 text-xs text-muted-foreground">
+            <UserRound aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">From {guest.name} (guest)</span>
+          </p>
+        )}
         {(attachments.length > 0 || lineComments.length > 0) && (
           <div className="flex max-w-full flex-wrap items-start justify-end gap-1.5">
             {attachments.map((attachment) => (
@@ -122,7 +129,7 @@ export const UserMessage = memo(function UserMessage({
             <MessageTime at={sentAt} />
             {text && <CopyAction label="Copy message" text={text} />}
             {/* Another agent's words aren't the person's to change. */}
-            {!sentBy && onEdit && (
+            {!sentBy && !guest && onEdit && (
               <MessageAction
                 autoFocus={isEditing === false}
                 label="Edit message"

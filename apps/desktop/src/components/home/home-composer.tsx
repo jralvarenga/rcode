@@ -13,6 +13,7 @@ import {
 } from "@/hooks/agents/use-agent-models"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
+import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { handOver } from "@/lib/chat/composer-entry"
 import {
   addDraftFiles,
@@ -48,9 +49,12 @@ export function HomeComposer({ onLeave }: Props) {
   const draft = useChatStore(({ drafts }) => drafts[chatId])
   const preferences = usePreferences()
   const agents = useAgentModels()
+  const { newChatDefault } = useProjectSettings(
+    draft ? draft.folder : preferences.folder
+  ).values
   const choice = draft?.model
     ? draft
-    : newChatModelChoice(agents, preferences.newChatDefault, preferences)
+    : newChatModelChoice(agents, newChatDefault, preferences)
   const model = choice.model
   const effort = model && resolveEffort(model, draft?.effort ?? choice.effort)
   const wrapRef = useRef<HTMLDivElement>(null)

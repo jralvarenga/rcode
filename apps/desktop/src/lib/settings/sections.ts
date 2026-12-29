@@ -1,6 +1,7 @@
 import {
   Archive,
   Brain,
+  Cable,
   CalendarClock,
   CircleUser,
   CloudSync,
@@ -29,6 +30,7 @@ export const settingsSectionIds = [
   "archived",
   "storage",
   "remote",
+  "outside",
   "providers",
   "models",
   "mcp",
@@ -66,7 +68,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "How rcode behaves in every chat, and where it opens your code.",
         icon: Settings2,
         keywords:
-          "steer steering queue follow-up followup message wait interrupt chat settle settled settling inactive merged editor open in vscode vs code cursor zed windsurf finder terminal",
+          "steer steering queue follow-up followup message wait interrupt chat settle settled settling inactive merged editor open in vscode vs code cursor zed windsurf finder terminal review guide tour instructions",
       },
       {
         id: "accounts",
@@ -135,6 +137,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: Smartphone,
         keywords:
           "remote mobile phone ios iphone ipad android t3 t3code tailscale server headless service background browser web vps login computer computers machine desktop hand off network lan wifi pair pairing qr code device devices connect cloudflare tunnel account anywhere internet",
+      },
+      {
+        id: "outside",
+        title: "Other apps",
+        description:
+          "Use rcode from Claude Code in a terminal, Codex or ChatGPT. They can read your chats and, if you let them, start new ones.",
+        icon: Cable,
+        keywords:
+          "mcp outside agents other apps external claude code codex chatgpt connector oauth sign in approve revoke terminal cli api integration use rcode in another app",
       },
     ],
   },

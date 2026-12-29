@@ -1,7 +1,7 @@
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 
-/** The overview, and the changed files kept apart on their own. */
-export const pullRequestTabs = ["overview", "files"] as const
+/** The overview, the changed files kept apart, and the review guide. */
+export const pullRequestTabs = ["overview", "files", "guide"] as const
 export type PullRequestTab = (typeof pullRequestTabs)[number]
 
 interface PullRequestParams {

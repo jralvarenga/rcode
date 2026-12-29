@@ -38,7 +38,10 @@ export function WorktreesPage() {
   const preferences = usePreferences()
   const { worktreesFolder, newChatsIn, worktreesFromRemote } = preferences
   const [location, setLocation] = useState(worktreesFolder ?? "")
-  const [prefix, setPrefix] = useState(preferences.worktreeBranchPrefix)
+  const [prefix, setPrefix] = useState(
+    preferences.worktreeBranchPrefix ?? DEFAULT_BRANCH_PREFIX
+  )
+  const isPrefixChosen = preferences.worktreeBranchPrefix !== undefined
   const problem = locationError(location)
   // Checked with a name after it, since a prefix can end in a slash.
   const example = branchName("Fix login", prefix)
@@ -66,7 +69,7 @@ export function WorktreesPage() {
               }}
               size="sm"
               spacing={1}
-              value={[newChatsIn]}
+              value={[newChatsIn ?? "checkout"]}
             >
               {places.map(({ value, title, icon: Icon }) => (
                 <ToggleGroupItem
@@ -80,7 +83,22 @@ export function WorktreesPage() {
               ))}
             </ToggleGroup>
           }
-          detail={places.find(({ value }) => value === newChatsIn)?.description}
+          detail={
+            newChatsIn ? (
+              <span className="flex flex-wrap items-center gap-x-2">
+                {places.find(({ value }) => value === newChatsIn)?.description}
+                <Button
+                  className="h-auto p-0 text-xs"
+                  onClick={() => preferences.setNewChatsIn(undefined)}
+                  variant="link"
+                >
+                  Let projects choose
+                </Button>
+              </span>
+            ) : (
+              "Not chosen here, so a project’s rcode.json can choose. Without one, the main checkout."
+            )
+          }
           title={<span id={`${id}-places`}>New chats start in</span>}
         />
         <SettingRow
@@ -99,16 +117,37 @@ export function WorktreesPage() {
                   preferences.setWorktreeBranchPrefix(next.trim())
                 }
               }}
-              placeholder={DEFAULT_BRANCH_PREFIX}
+              placeholder="No prefix"
               spellCheck={false}
               value={prefix}
             />
           }
           detail={
-            isPrefixValid ? (
-              <span className="font-mono text-xs wrap-anywhere">{example}</span>
-            ) : (
+            !isPrefixValid ? (
               "Git doesn’t accept branches that start like this."
+            ) : isPrefixChosen ? (
+              <span className="flex flex-wrap items-center gap-x-2">
+                <span className="font-mono text-xs wrap-anywhere">
+                  {example}
+                </span>
+                <Button
+                  className="h-auto p-0 text-xs"
+                  onClick={() => {
+                    setPrefix(DEFAULT_BRANCH_PREFIX)
+                    preferences.setWorktreeBranchPrefix(undefined)
+                  }}
+                  variant="link"
+                >
+                  Let projects choose
+                </Button>
+              </span>
+            ) : (
+              <>
+                <span className="font-mono text-xs wrap-anywhere">
+                  {example}
+                </span>{" "}
+                unless a project’s rcode.json names another prefix.
+              </>
             )
           }
           detailId={`${id}-prefix-description`}

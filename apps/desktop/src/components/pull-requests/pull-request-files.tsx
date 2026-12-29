@@ -7,6 +7,7 @@ import type {
 import { parsePatchFiles } from "@pierre/diffs"
 import { CodeView, type CodeViewHandle } from "@pierre/diffs/react"
 import { Button } from "@repo/ui/components/button"
+import { Checkbox } from "@repo/ui/components/checkbox"
 import { Input } from "@repo/ui/components/input"
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group"
@@ -49,6 +50,7 @@ import {
 } from "@/lib/line-comments/lines"
 import { versionOf } from "@/lib/line-comments/version"
 import { buildFileTree, flattenFileTree } from "@/lib/pull-requests/file-tree"
+import { setViewed } from "@/lib/pull-requests/mark-viewed"
 import { pullRequestDiffOptions } from "@/lib/pull-requests/queries"
 import { threadsByFile } from "@/lib/pull-requests/readiness"
 import {
@@ -61,6 +63,14 @@ import {
   removePending,
   useReviewDraft,
 } from "@/lib/pull-requests/review-drafts"
+import {
+  countViewed,
+  fileRevision,
+  useLocalViewed,
+  useViewedPresses,
+  type ViewedState,
+  viewedState,
+} from "@/lib/pull-requests/viewed-files"
 import type {
   ChangedFile,
   PullRequestDetail,
@@ -144,7 +154,9 @@ export function PullRequestFiles({ pr, detail }: Props) {
     () => readStored(WRAP_KEY, ["on", "off"], "off") === "on"
   )
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  // Folded or opened by hand. A viewed file is folded unless it's opened.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const [activePath, setActivePath] = useState<string>()
   const [filter, setFilter] = useState("")
   const query = useDeferredValue(filter.trim().toLowerCase())
@@ -184,6 +196,46 @@ export function PullRequestFiles({ pr, detail }: Props) {
       ? listedFiles
       : [...listedFiles.filter(({ path }) => parsed.has(path)), ...extra]
   }, [listedFiles, parsed, diff.data])
+
+  const presses = useViewedPresses((state) => state.presses[pr.url])
+  const kept = useLocalViewed((state) => state.files[pr.url])
+  const isOnHost = detail?.supports.viewedFiles ?? false
+  const revisions = useMemo(
+    () =>
+      new Map([...parsed].map(([path, file]) => [path, fileRevision(file)])),
+    [parsed]
+  )
+  const viewed = useMemo(
+    () =>
+      new Map<string, ViewedState>(
+        files.map(({ path, viewed }) => [
+          path,
+          viewedState({
+            host: viewed,
+            pressed: presses?.[path],
+            kept: kept?.[path],
+            revision: revisions.get(path),
+            isOnHost,
+          }),
+        ])
+      ),
+    [files, presses, kept, revisions, isOnHost]
+  )
+  const progress = countViewed(viewed)
+  const canMarkViewed = detail !== undefined
+
+  function markViewed(path: string, on: boolean): void {
+    if (!detail) return
+    const change = (list: ReadonlySet<string>) => {
+      const next = new Set(list)
+      next.delete(path)
+      return next
+    }
+    // Viewed, it folds. Taken back, it opens.
+    setOpened(change)
+    if (!on) setCollapsed(change)
+    void setViewed(detail, path, on, revisions.get(path))
+  }
 
   const shown = useMemo(
     () =>
@@ -276,10 +328,14 @@ export function PullRequestFiles({ pr, detail }: Props) {
           at(side, lineNumber).isWriting = true
         }
         const annotations = [...notes.values()]
-        const isFolded = collapsed.has(path)
+        const state = viewed.get(path) ?? "unviewed"
+        const isFolded =
+          collapsed.has(path) || (state === "viewed" && !opened.has(path))
         const version = versionOf(
           pr.headSha,
           isFolded,
+          state,
+          canMarkViewed,
           ...annotations.flatMap(({ side, lineNumber, metadata }) => [
             side,
             lineNumber,
@@ -303,7 +359,19 @@ export function PullRequestFiles({ pr, detail }: Props) {
           },
         ]
       }),
-    [order, parsed, threads, collapsed, pending, draft, picked, pr.headSha]
+    [
+      order,
+      parsed,
+      threads,
+      collapsed,
+      opened,
+      viewed,
+      canMarkViewed,
+      pending,
+      draft,
+      picked,
+      pr.headSha,
+    ]
   )
 
   function addToReview(body: string): void {
@@ -433,7 +501,38 @@ export function PullRequestFiles({ pr, detail }: Props) {
     [order]
   )
 
-  const allCollapsed = items.length > 0 && collapsed.size >= items.length
+  const allCollapsed =
+    items.length > 0 && items.every(({ collapsed }) => collapsed)
+
+  function renderViewed(path: string) {
+    if (!canMarkViewed) return null
+    const state = viewed.get(path) ?? "unviewed"
+    return (
+      // biome-ignore lint/a11y/noLabelWithoutControl: the checkbox is inside
+      <label
+        className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 font-sans text-xs text-muted-foreground select-none hover:text-foreground"
+        title={
+          state === "changed"
+            ? "It changed since you viewed it"
+            : state === "viewed"
+              ? "Mark as not viewed"
+              : "Mark as viewed"
+        }
+      >
+        <Checkbox
+          aria-label={`Viewed ${path}`}
+          checked={state === "viewed"}
+          className="after:hidden"
+          onCheckedChange={(checked) => markViewed(path, checked === true)}
+        />
+        {state === "changed" ? (
+          <span className="text-warning">Changed</span>
+        ) : (
+          "Viewed"
+        )}
+      </label>
+    )
+  }
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -461,6 +560,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
               closed={closed}
               comments={comments}
               nodes={tree}
+              viewed={canMarkViewed ? viewed : undefined}
               onSelect={select}
               onToggle={(path) =>
                 setClosed((current) => {
@@ -511,11 +611,34 @@ export function PullRequestFiles({ pr, detail }: Props) {
               </span>
             ) : null}
           </p>
+          {canMarkViewed && progress.total ? (
+            <div
+              className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums"
+              title={`${progress.viewed} of ${progress.total} files viewed`}
+            >
+              <span>
+                <span className="text-foreground">{progress.viewed}</span> of{" "}
+                {progress.total} viewed
+              </span>
+              <span
+                aria-hidden="true"
+                className="hidden h-1 w-16 overflow-hidden rounded-full bg-muted @[880px]:block"
+              >
+                <span
+                  className="block h-full rounded-full bg-success transition-[width] duration-250 ease-panel motion-reduce:transition-none"
+                  style={{
+                    width: `${(progress.viewed / progress.total) * 100}%`,
+                  }}
+                />
+              </span>
+            </div>
+          ) : null}
           <Button
             aria-label={allCollapsed ? "Open every file" : "Fold every file"}
-            onClick={() =>
+            onClick={() => {
               setCollapsed(allCollapsed ? new Set() : new Set(order))
-            }
+              setOpened(allCollapsed ? new Set(order) : new Set())
+            }}
             size="icon-sm"
             title={allCollapsed ? "Open every file" : "Fold every file"}
             variant="ghost"
@@ -619,6 +742,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
                 }}
                 ref={viewer}
                 renderAnnotation={(...[{ metadata }]) => renderNotes(metadata)}
+                renderHeaderMetadata={(item) => renderViewed(item.id)}
                 selectedLines={writing.selected}
               />
             </div>

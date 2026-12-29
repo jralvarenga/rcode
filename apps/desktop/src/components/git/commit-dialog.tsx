@@ -16,7 +16,7 @@ import { useCommit, useSuggestMessage } from "@/hooks/git/use-git-mutations"
 import { useGitStatus } from "@/hooks/git/use-git-status"
 import { useMessageDraft } from "@/hooks/git/use-message-draft"
 import { useSingleRun } from "@/hooks/git/use-single-run"
-import { usePreferences } from "@/lib/chat/preferences"
+import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { useChatStore } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
 import { planGitActions, uniqueBranch } from "@/lib/git/actions"
@@ -49,7 +49,7 @@ export function CommitDialog({ target, open }: Props) {
   const chatTitle = useChatStore(
     ({ chats, saved }) => chats[chatId]?.title ?? saved[chatId]?.title ?? ""
   )
-  const prefix = usePreferences((state) => state.worktreeBranchPrefix)
+  const prefix = useProjectSettings(target.folder).values.worktreeBranchPrefix
   const progress = useGitProgress((state) => state[checkout])
   const draft = useMessageDraft(EMPTY)
   const runOnce = useSingleRun()

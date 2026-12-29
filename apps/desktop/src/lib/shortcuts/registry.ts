@@ -215,6 +215,12 @@ const definitions = {
     scope: "composer",
     keys: ["mod+enter"],
   },
+  "chat.stash": {
+    name: "Stash the prompt, or bring one back",
+    group: "Chat",
+    scope: "composer",
+    keys: ["mod+s"],
+  },
   ...numbered("models.pick", MODEL_NUMBERS, (number) => ({
     name: `Choose model ${number}`,
     group: "Chat",

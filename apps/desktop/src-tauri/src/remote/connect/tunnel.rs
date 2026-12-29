@@ -92,6 +92,8 @@ impl Program {
 pub struct Tunnel {
     task: JoinHandle<()>,
     metrics: Metrics,
+    /// The public name Cloudflare gives it, once `cloudflared` said it.
+    host: Metrics,
     /// Also held by whatever still has a process to end.
     alive: Arc<()>,
 }
@@ -112,6 +114,7 @@ impl Tunnel {
         Self {
             task,
             metrics,
+            host: Metrics::default(),
             alive,
         }
     }
@@ -128,22 +131,45 @@ impl Tunnel {
     /// Where Cloudflare sends what comes through the tunnel, once it says so.
     pub fn origin(&self) -> impl Future<Output = Option<String>> + use<> {
         let metrics = self.metrics.clone();
+        async move { ingress(&metrics).await.map(|(service, _)| service) }
+    }
+
+    /// The name the tunnel answers at on the internet, over HTTPS, for guest
+    /// links and outside agents. It stays the same while the tunnel runs.
+    pub fn public_host(&self) -> impl Future<Output = Option<String>> + use<> {
+        let (metrics, host) = (self.metrics.clone(), self.host.clone());
         async move {
-            let address = lock(&metrics).clone()?;
-            let answer = ask(&address, "config").await?;
-            let config: Value = answer.json().await.ok()?;
-            config["config"]["ingress"]
-                .as_array()?
-                .iter()
-                .find(|rule| {
-                    rule["hostname"]
-                        .as_str()
-                        .is_some_and(|name| !name.is_empty())
-                })?["service"]
-                .as_str()
-                .map(str::to_owned)
+            if let Some(known) = lock(&host).clone() {
+                return Some(known);
+            }
+            let (_, name) = ingress(&metrics).await?;
+            // Only a plain name goes into a link.
+            let is_name = name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.');
+            if !is_name {
+                return None;
+            }
+            *lock(&host) = Some(name.clone());
+            Some(name)
         }
     }
+}
+
+/// The service and the public name of the first rule that has a name.
+async fn ingress(metrics: &Metrics) -> Option<(String, String)> {
+    let address = lock(metrics).clone()?;
+    let answer = ask(&address, "config").await?;
+    let config: Value = answer.json().await.ok()?;
+    let rule = config["config"]["ingress"].as_array()?.iter().find(|rule| {
+        rule["hostname"]
+            .as_str()
+            .is_some_and(|name| !name.is_empty())
+    })?;
+    Some((
+        rule["service"].as_str()?.to_owned(),
+        rule["hostname"].as_str()?.to_owned(),
+    ))
 }
 
 impl Drop for Tunnel {
@@ -558,6 +584,31 @@ impl Watch<'_> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn reads_the_public_name_cloudflared_got() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let config = axum::Router::new().route(
+            "/config",
+            axum::routing::get(|| async {
+                axum::Json(serde_json::json!({ "config": { "ingress": [
+                    { "hostname": "", "service": "http_status:403" },
+                    { "hostname": "quiet-river-0123456789abcdef.t3.example", "service": "http://127.0.0.1:4153" },
+                    { "service": "http_status:404" },
+                ] } }))
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, config).await.unwrap() });
+        let metrics = Metrics::new(Mutex::new(Some(address)));
+        assert_eq!(
+            ingress(&metrics).await,
+            Some((
+                "http://127.0.0.1:4153".to_owned(),
+                "quiet-river-0123456789abcdef.t3.example".to_owned()
+            ))
+        );
+    }
 
     #[test]
     fn reads_what_cloudflared_says() {

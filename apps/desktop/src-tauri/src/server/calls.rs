@@ -5,8 +5,8 @@ use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
     carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
-    github_activity, history, mcp, mole, projects, pull_request_view, pull_requests, remote,
-    secrets, settings_sync, shared_storage, skills, storage, terminals, usage, watches,
+    github_activity, history, mcp, mole, project_file, projects, pull_request_view, pull_requests,
+    remote, secrets, settings_sync, shared_storage, skills, storage, terminals, usage, watches,
     workspace_changes, workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
@@ -209,6 +209,8 @@ commands! {
     async result history::load_schedules(app, state);
     async result history::save_schedule(app, state, id, data);
     async result history::delete_schedule(app, state, id);
+    async result history::guides::load_pull_request_guide(app, state, url);
+    async result history::guides::save_pull_request_guide(app, state, url, data);
     async result history::load_workflows(app, state);
     async result history::save_workflow(app, state, id, data);
     async result history::delete_workflow(app, state, id);
@@ -217,6 +219,8 @@ commands! {
     async result descriptions::project_description(folders, path);
     async result descriptions::save_project_description(folders, path, text, expected);
     async result projects::project_icons(folder);
+    async result project_file::read_project_file(folder);
+    async result project_file::create_project_file(folder, text);
     async result pull_requests::pull_requests(folder, wanted);
     async result pull_request_view::pull_request_inbox(app, host, hostname);
     async result pull_request_view::pull_request_preview(app, url);
@@ -224,6 +228,7 @@ commands! {
     async result pull_request_view::pull_request_diff(url);
     async result pull_request_view::pull_request_choices(url);
     async result pull_request_view::pull_request_edit(url, change);
+    async result pull_request_view::pull_request_check_logs(url, check, lines);
     async result github_activity::github_activity();
     async result projects::check_folder(app, path);
     async result projects::create_project_folder(parent, name);
@@ -307,6 +312,18 @@ commands! {
     async result remote::remote_send(app, state, connection, frames);
     async result remote::remote_close(app, state, connection);
     async result remote::set_workflow_hooks(app, state, hooks);
+    async result remote::outside::outside_status(app, state);
+    async result remote::outside::set_outside_enabled(app, state, is_enabled);
+    async result remote::outside::approve_outside_sign_in(app, state, request_id, level);
+    async result remote::outside::deny_outside_sign_in(app, state, request_id);
+    async result remote::outside::create_outside_code(app, state, level);
+    async result remote::outside::revoke_outside_agent(app, state, agent_id);
+    async result remote::guests::create_guest_share(app, state, chat_id, title);
+    async result remote::guests::stop_guest_share(app, state, chat_id);
+    async result remote::guests::guest_shares(app, state);
+    async result remote::guests::set_guest_view(app, state, share_id, view, files);
+    async result remote::guests::send_guest_message(app, state, share_id, message_id);
+    async result remote::guests::dismiss_guest_message(app, state, share_id, message_id);
     async result watches::watch_snapshot(target, folder);
     sync plain watches::watch_command_risk(command, folders);
     async result carry::repository_key(folder);
@@ -417,10 +434,14 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 28] = [
+        const NEED_THE_WINDOW: [&str; 32] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
+            "chat_windows::allow_chat_window",
+            "chat_windows::show_chat_window",
+            "chat_windows::close_chat_window",
+            "chat_windows::show_main_window",
             "agents::sessions::show_file",
             "agents::sessions::video_file",
             "background::set_background_work",

@@ -2,12 +2,14 @@
 //! connected now.
 use super::{
     auth::{Access, Device, Introduction, PairError},
+    guests::Guests,
     hooks::Hooks,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    sync::Arc,
     path::PathBuf,
     sync::{
         Mutex, MutexGuard, PoisonError,
@@ -60,6 +62,8 @@ pub enum Notice {
     },
     /// Something Settings shows is different.
     Changed,
+    /// A guest link changed: someone joined one, or a guest's message waits.
+    Guests,
 }
 
 /// Who asks the page something. Set by the route it came through, never by
@@ -71,6 +75,9 @@ pub enum Asker {
     Computer,
     /// A request to a workflow's webhook.
     Hook,
+    /// An agent outside rcode, over MCP. Rust says who it is and what the
+    /// person let it do.
+    Outside,
 }
 
 /// What a connection may do besides reading.
@@ -114,6 +121,10 @@ pub struct Hub {
     is_ready: AtomicBool,
     /// The webhooks of workflows, as the page says them.
     pub(super) hooks: Mutex<Hooks>,
+    /// Outside agents, which T3 Connect's tunnel lets in too.
+    pub(super) outside: std::sync::OnceLock<Arc<super::outside::Store>>,
+    /// Guest links of chats (FR-RM-5).
+    pub guests: Guests,
     /// Tells the page, and says whether it got there.
     notify: Box<dyn Fn(Notice) -> bool + Send + Sync>,
 }
@@ -138,8 +149,10 @@ impl Hub {
         label: String,
         notify: impl Fn(Notice) -> bool + Send + Sync + 'static,
     ) -> Self {
+        let guests = Guests::new(path.parent().unwrap_or(&path));
         Self {
             access: Mutex::new(access),
+            guests,
             path,
             label,
             connections: Mutex::default(),
@@ -147,6 +160,7 @@ impl Hub {
             next: AtomicU64::new(1),
             is_ready: AtomicBool::new(false),
             hooks: Mutex::default(),
+            outside: std::sync::OnceLock::new(),
             notify: Box::new(notify),
         }
     }
@@ -337,6 +351,11 @@ impl Hub {
         });
         self.changed();
         Some((id, receiver))
+    }
+
+    /// Tells the page that a guest link changed.
+    pub fn guests_changed(&self) {
+        (self.notify)(Notice::Guests);
     }
 
     /// Something Settings shows is different.

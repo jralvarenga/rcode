@@ -34,9 +34,16 @@ export const syncedProjectSchema = z.object({
         name: z.string(),
         command: z.string(),
         runsInWorktrees: z.boolean().optional(),
+        /** The script of `rcode.json` it was imported from. */
+        fromFile: z.string().optional(),
       })
     )
     .optional(),
+  /**
+   * What the project changes of each computer's settings, without access.
+   * Read key by key, so a newer rcode's keys stay (FR-PR-6).
+   */
+  settings: z.record(z.string(), z.unknown()).optional(),
 })
 
 export type SyncedProject = z.infer<typeof syncedProjectSchema>

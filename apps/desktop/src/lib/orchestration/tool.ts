@@ -108,9 +108,19 @@ export function refuseUnasked({ chat }: Caller): void {
     ({ prompt }) => prompt && !prompt.watch
   )?.prompt
   const kind = asked?.sentBy?.kind
-  if (kind === "chat" || kind === "workflow" || isInWorkflow(chat.id)) {
+  if (
+    kind === "chat" ||
+    kind === "workflow" ||
+    kind === "outside" ||
+    isInWorkflow(chat.id)
+  ) {
     throw new Error(
       "Another agent or a workflow gave you this work. Only the person can ask for this."
+    )
+  }
+  if (asked?.guest) {
+    throw new Error(
+      "A guest of this chat asked for this work. Only the person can ask for this."
     )
   }
 }

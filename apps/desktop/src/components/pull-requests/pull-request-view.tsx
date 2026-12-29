@@ -12,6 +12,7 @@ import { ArrowUpRight, MessageSquareText } from "lucide-react"
 import { useEffect } from "react"
 
 import { LoadFailed } from "@/components/load-failed"
+import { PullRequestGuide } from "@/components/pull-requests/guide/pull-request-guide"
 import { MergeButton } from "@/components/pull-requests/merge-button"
 import { PullRequestFiles } from "@/components/pull-requests/pull-request-files"
 import { PullRequestMenu } from "@/components/pull-requests/pull-request-menu"
@@ -134,7 +135,7 @@ interface LoadedProps extends Omit<Props, "url"> {
 
 function Loaded({ pr, detail, tab, onTab, onOpen }: LoadedProps) {
   const threads = [...threadsByFile(detail?.threads ?? []).values()].flat()
-  const isFiles = tab === "files"
+  const showsTitle = tab !== "overview"
   const lineComments = threads.reduce(
     (sum, thread) => sum + (thread.commentCount ?? thread.comments.length),
     0
@@ -161,9 +162,12 @@ function Loaded({ pr, detail, tab, onTab, onOpen }: LoadedProps) {
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger className="h-7 px-2.5" value="guide">
+            Guide
+          </TabsTrigger>
         </TabsList>
         <div className="flex min-w-0 flex-1">
-          {isFiles ? (
+          {showsTitle ? (
             <Button
               className="h-auto min-w-0 shrink animate-appear justify-start px-1 font-normal text-muted-foreground hover:text-foreground motion-reduce:animate-none"
               onClick={() => openLink(pr.url)}
@@ -228,6 +232,9 @@ function Loaded({ pr, detail, tab, onTab, onOpen }: LoadedProps) {
       </TabsContent>
       <TabsContent className="flex min-h-0 flex-1 flex-col" value="files">
         <PullRequestFiles detail={detail} pr={pr} />
+      </TabsContent>
+      <TabsContent className="flex min-h-0 flex-1 flex-col" value="guide">
+        <PullRequestGuide detail={detail} pr={pr} />
       </TabsContent>
     </Tabs>
   )

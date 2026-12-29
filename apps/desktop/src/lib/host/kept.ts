@@ -8,6 +8,7 @@ const OWN_KEYS = [
   "rcode-seen-pull-requests",
   "rcode-disk-warning",
   "rcode-mcp-revision",
+  "rcode-prompt-stash",
 ]
 /** What it read there, which is read again anyway. */
 const CACHE_PREFIXES = ["rcode.home.", "rcode-pull-request-list"]

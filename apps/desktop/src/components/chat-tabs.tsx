@@ -95,6 +95,9 @@ import {
   searchTabs,
   useTabStore,
 } from "@/lib/chat/tabs"
+import { popOutChat } from "@/lib/chat-windows/store"
+import { chatWindowsSupported } from "@/lib/chat-windows/windows"
+import { openShareDialog } from "@/lib/guests/dialog"
 import { accountFor, accountKeyOf } from "@/lib/pull-requests/accounts"
 import { shortName } from "@/lib/pull-requests/hosts"
 import { findListed } from "@/lib/pull-requests/queries"
@@ -519,8 +522,18 @@ function ChatTab({
                 <ContextMenuItem onSelect={() => setRenaming(id)}>
                   Rename
                 </ContextMenuItem>
+                {chatWindowsSupported && (
+                  <ContextMenuItem onSelect={() => popOutChat(id)}>
+                    Open in new window
+                  </ContextMenuItem>
+                )}
                 {!chat.archivedAt && (
-                  <SnoozeMenu chat={chat} hasIcons={false} />
+                  <>
+                    <SnoozeMenu chat={chat} hasIcons={false} />
+                    <ContextMenuItem onSelect={() => openShareDialog(chat)}>
+                      Share with guest…
+                    </ContextMenuItem>
+                  </>
                 )}
                 <ContextMenuSeparator />
               </>

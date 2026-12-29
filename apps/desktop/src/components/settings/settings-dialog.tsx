@@ -14,6 +14,7 @@ import { GeneralPage } from "@/components/settings/general/general-page"
 import { KeyboardPage } from "@/components/settings/keyboard/keyboard-page"
 import { McpPage } from "@/components/settings/mcp/mcp-page"
 import { ModelsPage } from "@/components/settings/models/models-page"
+import { OutsidePage } from "@/components/settings/outside/outside-page"
 import { ProvidersPage } from "@/components/settings/providers/providers-page"
 import { RemotePage } from "@/components/settings/remote/remote-page"
 import { SchedulesPage } from "@/components/settings/schedules/schedules-page"
@@ -88,6 +89,8 @@ export function SettingsDialog() {
             <StoragePage />
           ) : sectionId === "remote" ? (
             <RemotePage />
+          ) : sectionId === "outside" ? (
+            <OutsidePage />
           ) : sectionId === "sync" ? (
             <SyncPage />
           ) : sectionId === "appearance" ? (

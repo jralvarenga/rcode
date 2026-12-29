@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { usePreferences } from "@/lib/chat/preferences"
 import { callDesktop } from "@/lib/desktop"
+import { settingsFor } from "@/lib/projects/settings"
 import { queryClient } from "@/lib/query-client"
 import { DEFAULT_LOCATION } from "@/lib/worktrees/location"
 import {
@@ -84,7 +85,8 @@ export async function createWorktree({
   isUnique = false,
   fromRemote,
 }: NewWorktree): Promise<Worktree> {
-  const { worktreesFolder, worktreesFromRemote } = usePreferences.getState()
+  const { worktreesFolder } = usePreferences.getState()
+  const { worktreesFromRemote } = settingsFor(folder)
   const worktree = await callDesktop(
     "create_worktree",
     {

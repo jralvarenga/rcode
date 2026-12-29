@@ -9,13 +9,14 @@ import {
 } from "@/lib/chat/delegates"
 import { openChat } from "@/lib/chat/history"
 import { listChats } from "@/lib/chat/list"
-import { usePreferences } from "@/lib/chat/preferences"
 import { sendPrompt, startChat, stop, useChatStore } from "@/lib/chat/store"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
 import { chooseAway, findComputer, listComputers } from "@/lib/computers/tasks"
 import { withLineComments } from "@/lib/line-comments/format"
+import { ciTools } from "@/lib/orchestration/ci-tools"
 import { deviceTools } from "@/lib/orchestration/device-tools"
+import { guideTools } from "@/lib/orchestration/guide-tools"
 import { mcpTools } from "@/lib/orchestration/mcp-tools"
 import {
   cancelTask,
@@ -59,6 +60,7 @@ import {
 } from "@/lib/orchestration/tool"
 import { workflowTools } from "@/lib/orchestration/workflow-tools"
 import { publishPage } from "@/lib/pages/publish"
+import { settingsFor } from "@/lib/projects/settings"
 import { useProjectStore } from "@/lib/projects/store"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { Conversation, Workspace } from "@/models/chat"
@@ -195,7 +197,7 @@ export const agentTools: readonly AgentTool[] = [
       const choice = computer
         ? await chooseAway(computer, chat, own, { target, access })
         : {
-            ...(await chooseModel(target, own)),
+            ...(await chooseModel(target, own, chat.folder)),
             access: chooseAccess(access, own.access),
           }
       const taskId = startTask({
@@ -282,18 +284,21 @@ export const agentTools: readonly AgentTool[] = [
       const { chat, own } = caller
       // All of them are checked before any starts.
       const planned = await Promise.all(
-        chats.map(async (wanted) => ({
-          wanted,
-          folder: chooseFolder(wanted.project, chat),
-          choice: {
-            ...(await chooseModel(wanted.target ?? {}, own)),
-            access: chooseAccess(wanted.access, own.access),
-          },
-        }))
+        chats.map(async (wanted) => {
+          const folder = chooseFolder(wanted.project, chat)
+          return {
+            wanted,
+            folder,
+            choice: {
+              ...(await chooseModel(wanted.target ?? {}, own, folder)),
+              access: chooseAccess(wanted.access, own.access),
+            },
+          }
+        })
       )
       return {
         chats: planned.map(({ wanted, folder, choice }) => {
-          const place = wanted.workspace ?? usePreferences.getState().newChatsIn
+          const place = wanted.workspace ?? settingsFor(folder).newChatsIn
           const chatId = startChat({
             title: wanted.title,
             folder,
@@ -574,8 +579,10 @@ export const agentTools: readonly AgentTool[] = [
   }),
   ...secretTools,
   ...mcpTools,
+  ...guideTools,
   ...workflowTools,
   ...deviceTools,
+  ...ciTools,
 ]
 
 /** The tools a task's agent gets, as `TASK_TOOLS` in tools.rs. */

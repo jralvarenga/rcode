@@ -138,6 +138,8 @@ pub struct Check {
     pub(super) completed_at: Option<String>,
     /// Whether the base branch's rules ask for it before a merge.
     pub(super) is_required: bool,
+    /// Whether the host keeps a log of it that rcode can read and re-run.
+    pub(super) has_log: bool,
 }
 
 /// What it takes to merge it, as the host sees it for this account.
@@ -155,6 +157,20 @@ pub struct Merging {
     pub(super) can_merge: bool,
     /// Whether it may merge past the branch's rules. Only when the host says.
     pub(super) can_bypass: bool,
+    /// The merge waiting for its checks and reviews, when one is on.
+    pub(super) auto_merge: Option<AutoMerge>,
+    /// Whether this account may turn auto-merge on, and off once it's on.
+    pub(super) can_auto_merge: bool,
+    pub(super) can_cancel_auto_merge: bool,
+}
+
+/// A merge the host makes on its own once the rules are met.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoMerge {
+    pub(super) method: Option<Method>,
+    pub(super) by: Option<Person>,
+    pub(super) at: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -251,6 +267,9 @@ pub struct ChangedFile {
     pub(super) deletions: i64,
     /// GitHub's change type, lowercased: `added`, `modified`, `deleted`…
     pub(super) change: String,
+    /// Whether this account marked it as viewed, on hosts that keep it:
+    /// `viewed`, `unviewed`, or `dismissed` when it changed since.
+    pub(super) viewed: Option<&'static str>,
 }
 
 /// What the host can do at all. Whether this account may is `can_*`.
@@ -271,6 +290,14 @@ pub struct Supports {
     pub(super) line_comments: LineComments,
     /// Whether one of them can be about several lines.
     pub(super) line_ranges: bool,
+    /// Reading a failed check's log, and running checks again.
+    pub(super) check_logs: bool,
+    pub(super) rerun: bool,
+    /// Merging on its own once the rules are met.
+    pub(super) auto_merge: bool,
+    /// Whether the host keeps which files this account viewed. Where it
+    /// doesn't, rcode keeps it on this computer.
+    pub(super) viewed_files: bool,
 }
 
 /// Whether a host takes a review's line comments in one call.
@@ -329,6 +356,8 @@ pub struct PullRequestDetail {
     pub(super) can_manage: bool,
     /// Whether this account opened it.
     pub(super) is_mine: bool,
+    /// Whether it may run its checks again.
+    pub(super) can_rerun: bool,
 }
 
 /// Who can review or be assigned, and the labels the repository has.
@@ -404,6 +433,53 @@ pub enum Change {
         commit: String,
         bypass: bool,
     },
+}
+
+/// What `pull_request_edit` takes: a change every host has, or one of the
+/// few only some have, as their `Supports` say.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Edit {
+    Extra(Extra),
+    Change(Change),
+}
+
+/// Changes only some hosts make. Each is one click of the person, or a tool
+/// call the person allowed.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Extra {
+    /// Runs the failed checks of its head again, or the one named.
+    Rerun {
+        #[serde(default)]
+        check: Option<String>,
+    },
+    /// Turns auto-merge on for `commit`, the head the person saw, or off.
+    AutoMerge {
+        on: bool,
+        #[serde(default)]
+        method: Option<Method>,
+        #[serde(default)]
+        commit: Option<String>,
+    },
+    /// Marks a file as viewed, or takes that back.
+    Viewed { path: String, on: bool },
+}
+
+/// The log of a check, cut to what says why it failed.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckLog {
+    pub(super) name: String,
+    pub(super) url: Option<String>,
+    /// The steps that failed, in their order.
+    pub(super) failed_steps: Vec<String>,
+    /// Its error lines and its last lines, without colors or timestamps.
+    pub(super) log: Option<String>,
+    /// Whether lines were left out.
+    pub(super) is_cut: bool,
+    /// Why there is no log, or what to know about it.
+    pub(super) detail: Option<String>,
 }
 
 /// A comment the person wrote on lines of the diff.
@@ -579,8 +655,21 @@ pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, Str
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_edit(url: String, change: Change) -> Result<(), String> {
+pub async fn pull_request_edit(url: String, change: Edit) -> Result<(), String> {
     let link = Link::parse(&url)?;
+    let change = match change {
+        Edit::Change(change) => change,
+        Edit::Extra(extra) => {
+            return run_blocking(link.host(), move || match &link {
+                Link::Github(link) => github::edit_extra(link, &extra),
+                link => Err(format!(
+                    "rcode can't do that on {} yet.",
+                    link.host().name()
+                )),
+            })
+            .await;
+        }
+    };
     run_blocking(link.host(), move || match &link {
         Link::Github(link) => github::edit(link, &change),
         Link::Gitlab(link) => gitlab::edit(link, &change),
@@ -588,6 +677,82 @@ pub async fn pull_request_edit(url: String, change: Change) -> Result<(), String
         Link::Origin(link) => origin::edit(link, &change),
     })
     .await
+}
+
+/// The most lines of a log's end that are kept.
+const MAX_LOG_LINES: usize = 2000;
+/// The lines kept when nobody says how many.
+const LOG_LINES: usize = 200;
+/// Keeps one minified or progress-bar line from filling an agent's context.
+const MAX_LOG_CHARS: usize = 32_000;
+/// The most error lines from before a log's end that are kept.
+const MAX_LOG_ERRORS: usize = 20;
+
+/// The logs of the failed checks of its head, or of the one named, cut to
+/// their failed steps, their error lines and their last `lines` lines. Logs
+/// are the CI's untrusted text: rcode only shows them and never keeps them.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn pull_request_check_logs(
+    url: String,
+    check: Option<String>,
+    lines: Option<usize>,
+) -> Result<Vec<CheckLog>, String> {
+    let link = Link::parse(&url)?;
+    let lines = lines.unwrap_or(LOG_LINES).clamp(1, MAX_LOG_LINES);
+    run_blocking(link.host(), move || match &link {
+        Link::Github(link) => github::check_logs(link, check.as_deref(), lines),
+        link => Err(format!(
+            "rcode can't read check logs on {} yet.",
+            link.host().name()
+        )),
+    })
+    .await
+}
+
+/// A log as a person reads it: without colors, carriage returns or the
+/// timestamps GitHub puts first.
+fn clean_log(raw: &str) -> String {
+    static ANSI: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+            .expect("valid ANSI pattern")
+    });
+    static STAMP: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\u{feff}?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ")
+            .expect("valid timestamp pattern")
+    });
+    let plain = ANSI.replace_all(raw, "");
+    plain
+        .lines()
+        .map(|line| {
+            // A progress bar rewrites its line: only the last state counts.
+            let line = line.rsplit('\r').find(|part| !part.is_empty()).unwrap_or("");
+            STAMP.replace(line, "").into_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The part of a cleaned log that says why it failed: its error lines that
+/// come before its end, then its last `lines` lines. Past `MAX_LOG_CHARS` the
+/// end is cut shorter, and the error lines stay.
+fn cut_log(log: &str, lines: usize) -> (String, bool) {
+    let all: Vec<&str> = log.trim_end().lines().collect();
+    let tail_start = all.len().saturating_sub(lines);
+    let errors: Vec<&str> = all[..tail_start]
+        .iter()
+        .filter(|line| line.starts_with("##[error]"))
+        .copied()
+        .collect();
+    let mut head = errors[errors.len().saturating_sub(MAX_LOG_ERRORS)..].join("\n");
+    if !head.is_empty() {
+        head = head.chars().take(MAX_LOG_CHARS / 4).collect();
+        head.push_str("\n…\n");
+    }
+    let tail = all[tail_start..].join("\n");
+    let room = MAX_LOG_CHARS - head.chars().count();
+    let over = tail.chars().count().saturating_sub(room);
+    let is_cut = tail_start > 0 || over > 0;
+    (head + &tail.chars().skip(over).collect::<String>(), is_cut)
 }
 
 async fn run_blocking<T: Send + 'static>(
@@ -1318,5 +1483,62 @@ mod tests {
                 "{hostname} {path}"
             );
         }
+    }
+
+    #[test]
+    fn reads_both_kinds_of_edit() {
+        let edit = |value: serde_json::Value| serde_json::from_value::<Edit>(value).unwrap();
+        assert!(matches!(
+            edit(json!({ "kind": "rerun" })),
+            Edit::Extra(Extra::Rerun { check: None })
+        ));
+        assert!(matches!(
+            edit(json!({ "kind": "autoMerge", "on": true, "method": "squash", "commit": "abc1234" })),
+            Edit::Extra(Extra::AutoMerge { on: true, method: Some(Method::Squash), .. })
+        ));
+        assert!(matches!(
+            edit(json!({ "kind": "viewed", "path": "a.rs", "on": false })),
+            Edit::Extra(Extra::Viewed { on: false, .. })
+        ));
+        assert!(matches!(
+            edit(json!({ "kind": "merge", "method": "merge", "commit": "abc1234", "bypass": false })),
+            Edit::Change(Change::Merge { .. })
+        ));
+        assert!(serde_json::from_value::<Edit>(json!({ "kind": "nope" })).is_err());
+    }
+
+    #[test]
+    fn cleans_a_log_as_a_person_reads_it() {
+        let raw = "\u{feff}2026-01-01T10:00:00.1234567Z ##[group]Run tests\n\
+                   2026-01-01T10:00:01.0000000Z \x1b[31merror\x1b[0m: boom\n\
+                   2026-01-01T10:00:02.0000000Z 10%\r50%\r100%\n\
+                   plain line";
+        assert_eq!(
+            clean_log(raw),
+            "##[group]Run tests\nerror: boom\n100%\nplain line"
+        );
+    }
+
+    #[test]
+    fn keeps_the_errors_and_the_end_of_a_log() {
+        let mut lines: Vec<String> = (1..=10).map(|n| format!("line {n}")).collect();
+        lines.insert(2, "##[error]Process completed with exit code 1.".into());
+        let log = lines.join("\n");
+        let (cut, is_cut) = cut_log(&log, 3);
+        assert_eq!(
+            cut,
+            "##[error]Process completed with exit code 1.\n…\nline 8\nline 9\nline 10"
+        );
+        assert!(is_cut);
+        let (whole, is_cut) = cut_log("a\nb\n", 200);
+        assert_eq!((whole.as_str(), is_cut), ("a\nb", false));
+        let (long, is_cut) = cut_log(&"x".repeat(MAX_LOG_CHARS + 10), 200);
+        assert_eq!(long.chars().count(), MAX_LOG_CHARS);
+        assert!(is_cut);
+        // A long end never pushes out the line that says what failed.
+        let log = format!("##[error]boom\nnoise\n{}", "x".repeat(MAX_LOG_CHARS));
+        let (long, _) = cut_log(&log, 1);
+        assert!(long.starts_with("##[error]boom\n…\nx"));
+        assert_eq!(long.chars().count(), MAX_LOG_CHARS);
     }
 }

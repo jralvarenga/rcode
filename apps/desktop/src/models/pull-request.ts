@@ -101,6 +101,8 @@ export const pullRequestCheckSchema = z.object({
   completedAt: z.string().nullable(),
   /** Whether the base branch asks for it before a merge. */
   isRequired: z.boolean(),
+  /** Whether rcode can read its log and run it again. */
+  hasLog: z.boolean().optional(),
 })
 
 export const threadCommentSchema = z.object({
@@ -142,6 +144,13 @@ export const pullRequestSupportsSchema = z.object({
   lineComments: z.enum(["together", "apart"]).default("together"),
   /** Whether one can be about several lines. */
   lineRanges: z.boolean().default(true),
+  /** Reading failed checks' logs, and running checks again. */
+  checkLogs: z.boolean().default(false),
+  rerun: z.boolean().default(false),
+  /** Merging on its own once the rules are met. */
+  autoMerge: z.boolean().default(false),
+  /** Whether the host keeps viewed files. rcode keeps them where it doesn't. */
+  viewedFiles: z.boolean().default(false),
 })
 
 /** Everything, as GitHub could always do it. */
@@ -157,6 +166,10 @@ const githubSupports = {
   cubic: true,
   lineComments: "together" as const,
   lineRanges: true,
+  checkLogs: true,
+  rerun: true,
+  autoMerge: true,
+  viewedFiles: true,
 }
 
 export const pullRequestDetailSchema = z.object({
@@ -191,6 +204,18 @@ export const pullRequestDetailSchema = z.object({
     canMerge: z.boolean(),
     /** Whether this account may merge past the branch's rules. */
     canBypass: z.boolean(),
+    /** The merge the host makes once the rules are met, when it's on. */
+    autoMerge: z
+      .object({
+        method: mergeMethodSchema.nullable(),
+        by: personSchema.nullable(),
+        at: z.coerce.date().nullable(),
+      })
+      .nullish()
+      .transform((auto) => auto ?? null),
+    /** Whether this account may turn it on, and off. */
+    canAutoMerge: z.boolean().default(false),
+    canCancelAutoMerge: z.boolean().default(false),
   }),
   commitCount: z.number(),
   commits: z.array(
@@ -228,6 +253,11 @@ export const pullRequestDetailSchema = z.object({
       additions: z.number(),
       deletions: z.number(),
       change: z.string(),
+      /**
+       * Whether this account viewed it, where the host keeps that:
+       * `dismissed` when it changed since.
+       */
+      viewed: z.enum(["viewed", "unviewed", "dismissed"]).nullish(),
     })
   ),
   labels: z.array(labelSchema),
@@ -250,6 +280,20 @@ export const pullRequestDetailSchema = z.object({
   canManage: z.boolean(),
   /** Whether this account opened it. GitHub only lets it comment then. */
   isMine: z.boolean(),
+  /** Whether it may run its checks again. */
+  canRerun: z.boolean().default(false),
+})
+
+/** A check's log, cut to what says why it failed. Never kept. */
+export const checkLogSchema = z.object({
+  name: z.string(),
+  url: z.string().nullable(),
+  failedSteps: z.array(z.string()),
+  log: z.string().nullable(),
+  /** Whether lines were left out. */
+  isCut: z.boolean(),
+  /** Why there's no log, or what to know about it. */
+  detail: z.string().nullable(),
 })
 
 /**
@@ -296,6 +340,13 @@ export type PullRequestChange =
   | { kind: "draft"; on: boolean }
   | { kind: "close"; on: boolean }
   | { kind: "merge"; method: MergeMethod; commit: string; bypass: boolean }
+  /** Runs the failed checks again, or the one named. `supports.rerun`. */
+  | { kind: "rerun"; check?: string }
+  /** On for the head the person saw, or off. `supports.autoMerge`. */
+  | { kind: "autoMerge"; on: true; method: MergeMethod; commit: string }
+  | { kind: "autoMerge"; on: false }
+  /** Where the host keeps viewed files, `supports.viewedFiles`. */
+  | { kind: "viewed"; path: string; on: boolean }
 
 export type MergeMethod = z.infer<typeof mergeMethodSchema>
 
@@ -312,6 +363,7 @@ export type PullRequestPreview = Omit<
 >
 export type PullRequestInbox = z.infer<typeof pullRequestInboxSchema>
 export type PullRequestCheck = z.infer<typeof pullRequestCheckSchema>
+export type CheckLog = z.infer<typeof checkLogSchema>
 export type ReviewThread = z.infer<typeof reviewThreadSchema>
 export type PullRequestDetail = z.infer<typeof pullRequestDetailSchema>
 export type ChangedFile = PullRequestDetail["files"][number]

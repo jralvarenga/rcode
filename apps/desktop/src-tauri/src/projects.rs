@@ -290,6 +290,12 @@ fn find_icons(root: &Path) -> Vec<FoundIcon> {
         roots.extend(inner);
     }
     let mut found: Vec<FoundIcon> = Vec::new();
+    // The one the repository's rcode.json names goes first.
+    if let Some(path) = crate::project_file::icon_path(&root)
+        && let Some(url) = read_icon(&root, &root.join(&path))
+    {
+        found.push(FoundIcon { path, url });
+    }
     for base in roots {
         for folder in ICON_FOLDERS {
             let folder: PathBuf = base.join(folder);
@@ -384,6 +390,34 @@ mod tests {
         let paths: Vec<_> = icons.iter().map(|icon| icon.path.as_str()).collect();
         assert_eq!(paths, ["public/favicon.ico", "public/icon.png"]);
         assert!(icons[0].url.starts_with("data:image/x-icon;base64,"));
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
+    fn the_icon_rcode_json_names_goes_first() {
+        let root = temp("named-icon");
+        fs::create_dir_all(root.join("public")).unwrap();
+        fs::create_dir_all(root.join("brand")).unwrap();
+        fs::write(root.join("public/favicon.ico"), [0, 0, 1, 0, 1]).unwrap();
+        fs::write(root.join("brand/mark.svg"), "<svg></svg>").unwrap();
+        fs::write(root.join("rcode.json"), r#"{"icon":"brand/mark.svg"}"#).unwrap();
+        let paths: Vec<_> = find_icons(&root)
+            .into_iter()
+            .map(|icon| icon.path)
+            .collect();
+        assert_eq!(paths, ["brand/mark.svg", "public/favicon.ico"]);
+
+        // Never one outside the folder, even through a link.
+        let outside = temp("named-icon-outside");
+        fs::write(outside.join("logo.svg"), "<svg></svg>").unwrap();
+        std::os::unix::fs::symlink(outside.join("logo.svg"), root.join("brand/link.svg")).unwrap();
+        fs::write(root.join("rcode.json"), r#"{"icon":"brand/link.svg"}"#).unwrap();
+        let paths: Vec<_> = find_icons(&root)
+            .into_iter()
+            .map(|icon| icon.path)
+            .collect();
+        assert_eq!(paths, ["public/favicon.ico"]);
         fs::remove_dir_all(root).unwrap();
         fs::remove_dir_all(outside).unwrap();
     }

@@ -1,12 +1,15 @@
 import { useSidebar } from "@repo/ui/components/sidebar"
-import { useNavigate } from "@tanstack/react-router"
+import { useMatchRoute, useNavigate, useParams } from "@tanstack/react-router"
 import {
+  AppWindow,
+  Cable,
   ChartNoAxesColumn,
   FolderPlus,
   MessageCirclePlus,
   PanelLeft,
   Settings2,
   SunMoon,
+  Users,
 } from "lucide-react"
 
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
@@ -14,6 +17,10 @@ import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useUsageDialog } from "@/hooks/usage/use-usage-dialog"
 import { useSettings } from "@/hooks/use-settings"
 import { resolveMode } from "@/lib/appearance/apply"
+import { useChatStore } from "@/lib/chat/store"
+import { popOutChat } from "@/lib/chat-windows/store"
+import { chatWindowsSupported } from "@/lib/chat-windows/windows"
+import { openShareDialog } from "@/lib/guests/dialog"
 import type { PaletteAction } from "@/lib/palette/items"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import { settingsGroups } from "@/lib/settings/sections"
@@ -31,6 +38,11 @@ export function usePaletteActions(
   const settings = useSettings()
   const usage = useUsageDialog()
   const { toggleSidebar } = useSidebar()
+  const { chatId } = useParams({ strict: false })
+  const canPopOut = useChatStore(
+    ({ chats }) => chatWindowsSupported && Boolean(chatId && chats[chatId])
+  )
+  const shared = useSharedChat()
 
   return [
     {
@@ -74,6 +86,17 @@ export function usePaletteActions(
       keywords: "tokens cost limits plan",
       run: usage.open,
     },
+    ...(shared
+      ? [
+          {
+            id: "share-guest",
+            title: "Share chat with guest",
+            icon: Users,
+            keywords: "invite link teammate browser stop sharing",
+            run: () => openShareDialog(shared),
+          },
+        ]
+      : []),
     {
       id: "theme",
       title: "Switch between light and dark",
@@ -83,6 +106,13 @@ export function usePaletteActions(
       run: () => saveTheme(resolveMode() === "dark" ? "light" : "dark"),
     },
     {
+      id: "outside",
+      title: "Use rcode in another app",
+      icon: Cable,
+      keywords: "mcp claude code codex chatgpt connect outside oauth",
+      run: () => settings.open("outside"),
+    },
+    {
       id: "sidebar",
       title: "Show or hide the sidebar",
       icon: PanelLeft,
@@ -90,6 +120,17 @@ export function usePaletteActions(
       shortcut: "sidebar.toggle",
       run: toggleSidebar,
     },
+    ...(canPopOut && chatId
+      ? [
+          {
+            id: "chat-window",
+            title: "Open chat in new window",
+            icon: AppWindow,
+            keywords: "pop out separate window screen move",
+            run: () => popOutChat(chatId),
+          },
+        ]
+      : []),
     ...projects.flatMap(({ id, name, folders }) => {
       const [folder] = folders
       if (!folder) return []
@@ -112,4 +153,19 @@ export function usePaletteActions(
       }))
     ),
   ]
+}
+
+/** The chat on screen that can be shared, when there is one. */
+function useSharedChat(): { id: string; title: string } | undefined {
+  const matchRoute = useMatchRoute()
+  const match = matchRoute({ to: "/chats/$chatId" })
+  const chatId = match ? match.chatId : undefined
+  return useChatStore((state) => {
+    if (!chatId) return undefined
+    const chat = state.chats[chatId] ?? state.saved[chatId]
+    if (!chat || chat.archivedAt || chat.sideOf || chat.delegation) {
+      return undefined
+    }
+    return chat
+  })
 }

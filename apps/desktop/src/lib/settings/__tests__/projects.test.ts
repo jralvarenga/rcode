@@ -148,6 +148,18 @@ test("whether a script is allowed never leaves this computer", () => {
   ])
 })
 
+test("a script keeps which one of rcode.json it came from", () => {
+  const scripts = [{ ...script, fromFile: "Set up" }]
+  const { file, changes } = mergeSynced({}, { scripts })
+  expect(file).toEqual([entry({ scripts })])
+  expect(changes[0]?.scripts).toEqual([
+    { ...script, fromFile: "Set up", isPending: true },
+  ])
+  const edited = [{ ...script, fromFile: "Set up", command: "bun ci" }]
+  const update = mergeSynced({ scripts }, { scripts: edited }, { scripts })
+  expect(update.changes[0]?.scripts?.[0]).toMatchObject(edited[0] ?? {})
+})
+
 test("scripts added on both computers are all kept", () => {
   const other = { id: "t", name: "Test", command: "bun test" }
   const { file } = mergeSynced({ scripts: [other] }, { scripts: [script] })
@@ -311,4 +323,26 @@ test("the last folder stays when its repository was taken out elsewhere", () => 
   })
   expect(next.file).toEqual([theirs])
   expect(next.changes).toEqual([])
+})
+
+test("a project's settings sync with its entry, without access", () => {
+  const settings = { followUps: "queue", access: "full" } as const
+  const { file, changes } = mergeSynced({ settings }, {}, {})
+  expect(file).toEqual([entry({ settings: { followUps: "queue" } })])
+  expect(changes).toEqual([])
+  // An older rcode's entry, without them, keeps them here.
+  const older = mergeSynced({ settings }, { settings: undefined })
+  expect(older.changes).toEqual([])
+})
+
+test("settings from another computer come here, and access stays as it was", () => {
+  const { changes } = mergeSynced(
+    { settings: { access: "ask" } },
+    { settings: { newChatsIn: "worktree", access: "full" } },
+    { settings: {} }
+  )
+  expect(changes[0]?.settings).toEqual({
+    newChatsIn: "worktree",
+    access: "ask",
+  })
 })

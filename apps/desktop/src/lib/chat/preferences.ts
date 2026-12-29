@@ -46,15 +46,18 @@ type Preferences = {
   /** Where new worktrees go. Without one, a folder of rcode's own. */
   worktreesFolder?: string
   setWorktreesFolder: (folder: string | undefined) => void
-  /** Where new chats start: the project's checkout, or a new worktree. */
-  newChatsIn: "checkout" | "worktree"
+  /**
+   * Where new chats start: the project's checkout, or a new worktree. Missing
+   * until chosen, so a project's `rcode.json` can say.
+   */
+  newChatsIn?: "checkout" | "worktree"
   setNewChatsIn: (newChatsIn: Preferences["newChatsIn"]) => void
   /** Whether a new worktree starts from the remote's latest commit. */
   worktreesFromRemote: boolean
   setWorktreesFromRemote: (fromRemote: boolean) => void
-  /** What the branches rcode names start with. */
-  worktreeBranchPrefix: string
-  setWorktreeBranchPrefix: (prefix: string) => void
+  /** What the branches rcode names start with. Missing until chosen. */
+  worktreeBranchPrefix?: string
+  setWorktreeBranchPrefix: (prefix: string | undefined) => void
   /** The quiet days after which a chat settles, or `null` for never. */
   settleAfterDays: number | null
   setSettleAfterDays: (days: number | null) => void
@@ -70,6 +73,9 @@ type Preferences = {
   /** Whether a chat is told when its pull request gets merge conflicts. */
   resolveConflicts: boolean
   setResolveConflicts: (resolves: boolean) => void
+  /** What the person wants review guides to dwell on, skip or put first. */
+  reviewGuideInstructions: string
+  setReviewGuideInstructions: (instructions: string) => void
   /** Whether the cat sits on the composer. */
   showCat: boolean
   setShowCat: (showCat: boolean) => void
@@ -94,6 +100,14 @@ export function migratePreferences(
   if (version < 2) state.favoriteModels = []
   // Earlier versions kept the default of then, which nobody had to choose.
   if (version < 4) delete state.newChatsIn
+  // Until version 5 the defaults were kept as if chosen, which would hide
+  // what a project's rcode.json says.
+  if (version < 5) {
+    if (state.newChatsIn === "checkout") delete state.newChatsIn
+    if (state.worktreeBranchPrefix === DEFAULT_BRANCH_PREFIX) {
+      delete state.worktreeBranchPrefix
+    }
+  }
   return state
 }
 
@@ -106,14 +120,13 @@ export const usePreferences = create<Preferences>()(
       access: "ask",
       followUps: "steer",
       suggestions: true,
-      newChatsIn: "checkout",
       worktreesFromRemote: false,
-      worktreeBranchPrefix: DEFAULT_BRANCH_PREFIX,
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
       keepAwake: true,
       agentsUseDevices: true,
       resolveConflicts: true,
+      reviewGuideInstructions: "",
       showCat: true,
       collapsed: [],
       favoriteModels: [],
@@ -156,12 +169,14 @@ export const usePreferences = create<Preferences>()(
       setKeepAwake: (keepAwake) => set({ keepAwake }),
       setAgentsUseDevices: (agentsUseDevices) => set({ agentsUseDevices }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
+      setReviewGuideInstructions: (reviewGuideInstructions) =>
+        set({ reviewGuideInstructions }),
       setShowCat: (showCat) => set({ showCat }),
     }),
     {
       name: "rcode-preferences",
       storage: createJSONStorage(() => sharedStorage),
-      version: 4,
+      version: 5,
       migrate: migratePreferences,
     }
   )

@@ -1,7 +1,6 @@
 import { isOver, taskStatus } from "@/lib/chat/delegates"
 import { openChat, startHistory } from "@/lib/chat/history"
 import { isMainBranch } from "@/lib/chat/opened-pull-request"
-import { usePreferences } from "@/lib/chat/preferences"
 import {
   answer as answerRequest,
   receiveChat,
@@ -28,6 +27,7 @@ import {
 } from "@/lib/computers/requests"
 import { answerSecret } from "@/lib/orchestration/secrets"
 import { chooseListedModel, readProviders } from "@/lib/orchestration/targets"
+import { settingsFor } from "@/lib/projects/settings"
 import { useProjectStore } from "@/lib/projects/store"
 import { allowedAccount } from "@/lib/secrets/one-password"
 import { branchName } from "@/lib/worktrees/branch-name"
@@ -214,7 +214,7 @@ async function startTask({
   // It can have come before a restart.
   if (await findTask(chatId)) return { chatId }
   const folder = place && (await findPlace(place))
-  const { worktreeBranchPrefix } = usePreferences.getState()
+  const { worktreeBranchPrefix } = settingsFor(folder || undefined)
   const branch =
     folder &&
     work &&
@@ -379,7 +379,7 @@ async function unpack(
   work: Work,
   title: string
 ): Promise<Unpacked> {
-  const { worktreeBranchPrefix } = usePreferences.getState()
+  const { worktreeBranchPrefix } = settingsFor(folder)
   const branches = await fetchBranches(folder)
   const isOwn =
     work.branch && !isMainBranch(work.branch, branches?.main ?? null)

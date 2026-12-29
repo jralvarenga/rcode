@@ -6,6 +6,7 @@ import {
 } from "@/hooks/agents/use-agent-models"
 import { usePreferences } from "@/lib/chat/preferences"
 import { sendPrompt, useChatStore } from "@/lib/chat/store"
+import { settingsFor } from "@/lib/projects/settings"
 import { draftWorkspace } from "@/lib/worktrees/workspace"
 
 interface NewPrompt {
@@ -25,23 +26,28 @@ interface StartPrompt {
 
 /**
  * Starts a new chat from anywhere, with the default model and access, and
- * stays on the page. It works where Settings says new chats do. What is written in New chat isn't touched.
+ * stays on the page. It works where the project's settings say new chats do. What is written in New chat isn't touched.
  */
 export function useStartPrompt(): StartPrompt {
   const agents = useAgentModels()
   const preferences = usePreferences()
-  const { newChatDefault, access } = preferences
-  const { model, effort } = newChatModelChoice(
+  // Before a folder is known, to say whether there is a model at all.
+  const { model: anyModel } = newChatModelChoice(
     agents,
-    newChatDefault,
+    preferences.newChatDefault,
     preferences
   )
 
   const start = useCallback(
     ({ text, folder, chatId = crypto.randomUUID() }: NewPrompt) => {
+      const { newChatDefault, access, newChatsIn } = settingsFor(folder)
+      const { model, effort } = newChatModelChoice(
+        agents,
+        newChatDefault,
+        usePreferences.getState()
+      )
       if (!model) return undefined
-      const { rememberModel, newChatsIn } = usePreferences.getState()
-      rememberModel(model, effort)
+      usePreferences.getState().rememberModel(model, effort)
       const chosen = useChatStore.getState().drafts[chatId]?.workspace
       sendPrompt(
         chatId,
@@ -59,9 +65,12 @@ export function useStartPrompt(): StartPrompt {
       )
       return chatId
     },
-    [model, effort, access]
+    [agents]
   )
 
   const isLoading = agents.some(({ state }) => state === "loading")
-  return { start, state: model ? "ready" : isLoading ? "loading" : "noModel" }
+  return {
+    start,
+    state: anyModel ? "ready" : isLoading ? "loading" : "noModel",
+  }
 }

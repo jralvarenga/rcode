@@ -220,6 +220,9 @@ fn notify(app: &AppHandle, notice: Notice) {
 
 /// Hides the window instead of closing it while there is work.
 pub fn handle_window(window: &Window, event: &WindowEvent) {
+    if crate::chat_windows::handle_window(window, event) {
+        return;
+    }
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };

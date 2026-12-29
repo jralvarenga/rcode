@@ -15,6 +15,7 @@ import {
   pickFolders,
 } from "@/lib/projects/folders"
 import { suggestIcon } from "@/lib/projects/icons"
+import { readFileIcon } from "@/lib/projects/project-file"
 import { findProject, toFolderName } from "@/lib/projects/projects"
 import { isRepositoryLink, parseRepository } from "@/lib/projects/repository"
 import { saveProject, useProjectStore } from "@/lib/projects/store"
@@ -60,6 +61,13 @@ export function useProjectForm(
     combine: (results) => results.flatMap(({ data }) => data ?? []),
   })
 
+  // The icon a repository's rcode.json chose, before the ones it has.
+  const chosenInFile = useQuery({
+    queryKey: ["project-file-icon", shown[0]],
+    queryFn: () => readFileIcon(shown[0] ?? ""),
+    enabled: Boolean(shown[0]),
+  }).data
+
   const parsed = parseRepository(repository)
   const suggestedName =
     (source === "folders" && folders[0] && folderName(folders[0])) ||
@@ -67,7 +75,8 @@ export function useProjectForm(
     ""
   const name = typed ?? suggestedName
   const finalName = name.trim() || suggestedName
-  const icon = picked ?? toImage(found) ?? suggestIcon(suggestedName)
+  const icon =
+    picked ?? chosenInFile ?? toImage(found) ?? suggestIcon(suggestedName)
   const newFolder =
     source === "clone" ? (parsed?.name ?? "") : toFolderName(name)
   const isBusy = progress !== undefined

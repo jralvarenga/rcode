@@ -12,6 +12,25 @@ import type { SecretRequest } from "@/models/secret"
 
 type Call = { command: string; args: Record<string, unknown> }
 
+const savedGuide = {
+  url: "https://github.com/a/b/pull/7",
+  headSha: "abc1234",
+  writtenAt: 0,
+  model: { agent: "claude", name: "Opus" },
+  stops: [
+    {
+      title: "The cache moves",
+      summary: "It's read once.",
+      attention: null,
+      excerpts: [],
+      files: [{ path: "src/cache.ts" }],
+      notes: [],
+      questions: [],
+    },
+  ],
+  leftOut: [],
+}
+
 /** Stands in for the Rust side, the only part that isn't ours to run here. */
 const calls: Call[] = []
 const callbacks: ((message: unknown) => void)[] = []
@@ -51,6 +70,11 @@ const stubs = {
         return { servers: [{ ...saved, server }], agentServersOff: [] }
       }
       if (command === "list_worktrees") return []
+      if (command === "load_pull_request_guide") {
+        return args.url === "https://github.com/a/b/pull/7"
+          ? JSON.stringify(savedGuide)
+          : null
+      }
       if (command === "workspace_branches") {
         return { current: "feat/a", main: "main", names: [] }
       }
@@ -490,15 +514,43 @@ test("every tool is described, and only the ones that read say so", () => {
     "list_scheduled_tasks",
     "request_secret",
     "list_mcp_servers",
+    "read_pull_request_guide",
     "list_workflows",
     "read_workflow_run",
     "device_list",
     "device_snapshot",
     "device_screenshot",
+    "ci_logs",
   ])
   for (const { inputSchema } of describeTools()) {
     expect(inputSchema).toMatchObject({ type: "object" })
   }
+})
+
+test("a review guide is read by its pull request's link", async () => {
+  const read = await call(parent, "read_pull_request_guide", {
+    url: "https://github.com/A/b/pull/7/files",
+  })
+  expect(read).toMatchObject({
+    url: "https://github.com/A/b/pull/7",
+    run: null,
+    guide: {
+      headSha: "abc1234",
+      // The host couldn't be asked, so it isn't known.
+      isCurrent: null,
+      model: "Opus",
+      stops: [{ title: "The cache moves" }],
+    },
+  })
+})
+
+test("guide tools need a pull request's link when the chat has none", async () => {
+  await expect(call(parent, "read_pull_request_guide", {})).rejects.toThrow(
+    "no pull request"
+  )
+  await expect(
+    call(parent, "write_pull_request_guides", { urls: ["not a link"] })
+  ).rejects.toThrow("isn't a pull request")
 })
 
 test("HTML tools require one source and an active reply", async () => {
@@ -798,6 +850,7 @@ test("the agent of a workflow's step can't start or change workflows", async () 
     ["delete_workflow", { workflowId: workflow?.id }],
     ["save_workflow", { title: "More", steps: [approvalStep] }],
     ["create_chats", { chats: [{ prompt: "Go" }] }],
+    ["write_pull_request_guides", { urls: ["https://github.com/a/b/pull/7"] }],
     [
       "schedule_task",
       {

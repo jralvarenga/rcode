@@ -7,6 +7,8 @@ import { PendingScripts } from "@/components/projects/pending-scripts"
 import { ProjectChats } from "@/components/projects/project-chats"
 import { ProjectFolders } from "@/components/projects/project-folders"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
+import { ProjectFileSection } from "@/components/projects/settings/project-file-section"
+import { ProjectSettings } from "@/components/projects/settings/project-settings"
 import { WorktreesSection } from "@/components/worktrees/worktrees-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
@@ -122,6 +124,12 @@ export function ProjectPage({ projectId }: Props) {
             </h2>
             <ProjectChats chats={settledChats} />
           </section>
+        )}
+        {project.isSaved && (
+          <>
+            <ProjectSettings project={project} />
+            <ProjectFileSection project={project} />
+          </>
         )}
       </div>
     </div>
