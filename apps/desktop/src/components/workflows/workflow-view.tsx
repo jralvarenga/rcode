@@ -2,6 +2,7 @@ import { ListSection } from "@/components/workflows/list-section"
 import { RunItem } from "@/components/workflows/run-item"
 import { StepDetails } from "@/components/workflows/step-details"
 import { ViewHeader } from "@/components/workflows/view-header"
+import { WebhooksSection } from "@/components/workflows/webhooks-section"
 import { WorkflowActions } from "@/components/workflows/workflow-actions"
 import { workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
@@ -41,6 +42,7 @@ export function WorkflowView({ workflow }: Props) {
             <StepDetails key={step.id} step={step} steps={steps} />
           ))}
         </ol>
+        <WebhooksSection workflow={workflow} />
         <ListSection title="Runs">
           {runs.map((run) => (
             <RunItem isInWorkflow key={run.id} run={run} />

@@ -16,7 +16,11 @@ and keep-awake service. The tools that let agents control rcode in
 apps/desktop/src/lib/orchestration follow the T3 Code orchestrator's MCP tools,
 and schedule.ts there adapts its schedule rules.
 Workflows in apps/desktop/src/lib/workflows follow the T3 Code workflow engine:
-its saved steps, its pauses and the rests between new tries.
+its saved steps, its pauses and the rests between new tries. Their webhooks, in
+apps/desktop/src/lib/workflows/webhook.ts, hooks.ts and hook-address.ts and in
+apps/desktop/src-tauri/src/remote/hooks.rs, adapt its webhook route, its hook
+delivery, its webhook templates, filters and redaction, and its webhook
+addresses.
 MCP servers in apps/desktop/src-tauri/src/mcp, apps/desktop/src/lib/mcp and
 apps/desktop/src/components/settings/mcp follow the T3 Code MCP settings, its
 reading of the agents' own config files, its gateway, its OAuth client and its

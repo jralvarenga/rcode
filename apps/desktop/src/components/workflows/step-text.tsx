@@ -1,4 +1,4 @@
-import { splitPlaces } from "@/lib/workflows/definition"
+import { splitPlaces, type TextPiece } from "@/lib/workflows/definition"
 import type { WorkflowStep } from "@/models/workflow"
 
 interface Props {
@@ -21,12 +21,25 @@ export function StepText({ text, steps }: Props) {
             key={index}
             title={piece.text}
           >
-            {piece.kind === "input"
-              ? "What it’s started with"
-              : `Result of “${steps.find(({ id }) => id === piece.stepId)?.title ?? piece.stepId}”`}
+            {describePiece(piece, steps)}
           </span>
         )
       )}
     </p>
   )
+}
+
+/** What a place brings in, in words. */
+function describePiece(
+  piece: Exclude<TextPiece, { kind: "text" }>,
+  steps: readonly WorkflowStep[]
+): string {
+  switch (piece.kind) {
+    case "input":
+      return "What it’s started with"
+    case "request":
+      return `From the request: ${piece.place}`
+    case "step":
+      return `Result of “${steps.find(({ id }) => id === piece.stepId)?.title ?? piece.stepId}”`
+  }
 }

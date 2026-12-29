@@ -167,6 +167,9 @@ pub struct ConnectStatus {
     pub apps: Vec<App>,
     /// Whether agent activity goes to the phones of the account.
     pub phone_notifications: bool,
+    /// Where T3's relay takes requests to workflows' webhooks, while there is
+    /// a tunnel.
+    pub hook_base: Option<String>,
 }
 
 struct Running {
@@ -179,6 +182,18 @@ struct Running {
 struct Signing {
     is_canceled: Arc<AtomicBool>,
     task: JoinHandle<()>,
+}
+
+/// Where the relay takes a hook's requests, as T3 Code's `relayHookBaseUrl`
+/// (MIT) makes it: the tunnel's name ends with its endpoint key.
+pub fn hook_base(relay: &str, tunnel_name: &str) -> Option<String> {
+    let key = tunnel_name.rsplit('-').next()?;
+    let is_key = key.len() == 16
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    let relay = relay.trim_end_matches('/');
+    (is_key && !relay.is_empty()).then(|| format!("{relay}/v1/hooks/{key}"))
 }
 
 pub struct Connect {
@@ -273,8 +288,13 @@ impl Connect {
     }
 
     pub fn status(&self) -> ConnectStatus {
-        let (is_on, account, phone_notifications) = {
+        let (is_on, account, phone_notifications, hook_base) = {
             let saved = lock(&self.saved);
+            let tunnel = saved.link.as_ref().and_then(|link| link.runtime.as_ref());
+            let hook_base = tunnel
+                .and_then(|runtime| runtime.tunnel_name.as_deref())
+                .filter(|_| saved.is_wanted)
+                .and_then(|name| hook_base(&self.endpoints.relay, name));
             let account = saved.tokens.as_ref().map(|tokens| {
                 let name = tokens.identity.clone();
                 name.unwrap_or_else(|| "T3 Code account".into())
@@ -283,6 +303,7 @@ impl Connect {
                 saved.is_wanted,
                 account,
                 saved.is_wanted && saved.phone_notifications,
+                hook_base,
             )
         };
         let connected = self.hub.connected_devices();
@@ -292,6 +313,7 @@ impl Connect {
             phase: lock(&self.phase).clone(),
             apps: self.sessions(|sessions| sessions.apps(&connected, super::now_ms())),
             phone_notifications,
+            hook_base,
         }
     }
 

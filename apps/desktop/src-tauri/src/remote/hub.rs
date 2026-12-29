@@ -1,6 +1,9 @@
 //! What the server, the page and Settings share: who may connect, and who is
 //! connected now.
-use super::auth::{Access, Device, Introduction, PairError};
+use super::{
+    auth::{Access, Device, Introduction, PairError},
+    hooks::Hooks,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -47,14 +50,27 @@ pub enum Notice {
         id: u64,
         text: String,
     },
-    /// Another computer asks for something, and waits for the answer.
+    /// Another computer or a webhook asks for something, and waits for the
+    /// answer. `from` says which, so neither can pass for the other.
     Asked {
         id: u64,
+        from: Asker,
         method: String,
         payload: Value,
     },
     /// Something Settings shows is different.
     Changed,
+}
+
+/// Who asks the page something. Set by the route it came through, never by
+/// what was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Asker {
+    /// A paired computer with rcode.
+    Computer,
+    /// A request to a workflow's webhook.
+    Hook,
 }
 
 /// What a connection may do besides reading.
@@ -96,6 +112,8 @@ pub struct Hub {
     asked: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
     next: AtomicU64,
     is_ready: AtomicBool,
+    /// The webhooks of workflows, as the page says them.
+    pub(super) hooks: Mutex<Hooks>,
     /// Tells the page, and says whether it got there.
     notify: Box<dyn Fn(Notice) -> bool + Send + Sync>,
 }
@@ -128,6 +146,7 @@ impl Hub {
             asked: Mutex::default(),
             next: AtomicU64::new(1),
             is_ready: AtomicBool::new(false),
+            hooks: Mutex::default(),
             notify: Box::new(notify),
         }
     }
@@ -230,16 +249,24 @@ impl Hub {
         self.disconnect_all(|_| true);
         // Dropping them says that no answer comes.
         lock(&self.asked).clear();
+        // The hooks stay: the next page answers that it isn't ready until its
+        // workflows are read, and then says them again.
     }
 
-    /// Asks the page something for another computer. `None` means that nobody
-    /// answered.
-    pub async fn ask(&self, method: String, payload: Value) -> Result<Answer, Unanswered> {
+    /// Asks the page something for another computer or a webhook. `None`
+    /// means that nobody answered.
+    pub async fn ask(
+        &self,
+        from: Asker,
+        method: String,
+        payload: Value,
+    ) -> Result<Answer, Unanswered> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = oneshot::channel();
         lock(&self.asked).insert(id, answer);
         let is_told = (self.notify)(Notice::Asked {
             id,
+            from,
             method,
             payload,
         });

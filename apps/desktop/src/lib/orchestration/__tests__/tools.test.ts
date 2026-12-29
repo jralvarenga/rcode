@@ -96,6 +96,7 @@ const { answerSecret, patienceOf, requestSecret } = await import(
 )
 const { describeTools } = await import("@/lib/orchestration/server")
 const { useProjectStore } = await import("@/lib/projects/store")
+const { rotateHook } = await import("@/lib/workflows/hooks")
 const { holdWorkflows } = await import("@/lib/workflows/runner")
 const { useWorkflowStore } = await import("@/lib/workflows/store")
 const { run, useScheduleStore } = await import("@/lib/orchestration/schedules")
@@ -626,6 +627,76 @@ test("a workflow is saved with the agent's own model and access", async () => {
   expect(useWorkflowStore.getState().workflows).toEqual([
     { ...workflow, title: "Ship" },
   ] as never)
+})
+
+test("a webhook keeps its address when the workflow changes, and no agent sees it", async () => {
+  const hook = {
+    type: "webhook",
+    name: "deploy",
+    key: "{{body.id}}",
+    filters: [{ path: "headers.x-github-event", op: "equals", value: "push" }],
+  }
+  const saved = await call(parent, "save_workflow", {
+    title: "Deploy",
+    steps: [reviewStep],
+    triggers: [hook],
+  })
+  const [workflow] = useWorkflowStore.getState().workflows
+  const [trigger] = workflow?.triggers ?? []
+  if (trigger?.type !== "webhook") throw new Error("No webhook was saved")
+  expect(trigger.token).toMatch(/^[0-9a-f]{64}$/)
+  expect(saved.startsOn).toEqual(["Webhook “deploy”"])
+  // Changing its triggers keeps the token of the hook with the same name.
+  const changed = await call(parent, "save_workflow", {
+    workflowId: workflow?.id,
+    triggers: [hook, { ...hook, name: "other" }],
+  })
+  const after = useWorkflowStore.getState().workflows[0]?.triggers ?? []
+  expect(after[0]).toMatchObject({ name: "deploy", token: trigger.token })
+  expect(after[1]).toMatchObject({ name: "other" })
+  expect(after[1]?.type === "webhook" && after[1].token).not.toBe(trigger.token)
+  const listed = await call(parent, "list_workflows")
+  for (const answer of [saved, changed, listed]) {
+    const text = JSON.stringify(answer)
+    for (const one of after) {
+      if (one.type === "webhook") expect(text).not.toContain(one.token)
+    }
+    expect(text).not.toContain("/api/hooks/")
+  }
+  expect(JSON.stringify(listed)).toContain("workflow's page")
+  // Two of one name, or a key that reads something else, aren't saved.
+  for (const triggers of [
+    [hook, hook],
+    [{ ...hook, key: "{{steps.a}}" }],
+    [{ ...hook, filters: [{ path: "cookies.a", op: "exists" }] }],
+  ]) {
+    await expect(
+      call(parent, "save_workflow", { workflowId: workflow?.id, triggers })
+    ).rejects.toThrow()
+  }
+})
+
+test("an address changed while an agent saves the workflow stays changed", async () => {
+  addProject()
+  const hook = { type: "webhook", name: "deploy" }
+  await call(parent, "save_workflow", {
+    title: "Deploy",
+    steps: [reviewStep],
+    triggers: [hook],
+    workspace: "worktree",
+  })
+  const tokenNow = () => {
+    const [trigger] = useWorkflowStore.getState().workflows[0]?.triggers ?? []
+    return trigger?.type === "webhook" ? trigger.token : undefined
+  }
+  const workflowId = useWorkflowStore.getState().workflows[0]?.id ?? ""
+  const first = tokenNow()
+  const saving = call(parent, "save_workflow", { workflowId, triggers: [hook] })
+  await rotateHook(workflowId, "deploy")
+  const rotated = tokenNow()
+  expect(rotated).not.toBe(first)
+  await saving
+  expect(tokenNow()).toBe(rotated)
 })
 
 test("a workflow gives nobody more access than they have", async () => {

@@ -8,6 +8,7 @@ use super::{
     proofs::{HEALTH_REQUEST, MINT_REQUEST},
     sessions::{Asked, Refused, SESSION_MS, Session},
 };
+use crate::remote::hooks;
 use crate::remote::server::{
     LARGEST_FORM, TokenRequest, accept, guard, invalid_request, iso, permissions, scopes,
     ticket_answer, token_answer, trace_id,
@@ -36,7 +37,8 @@ pub fn router(connect: Arc<Connect>) -> Router {
         .route("/ws", get(socket))
         .layer(DefaultBodyLimit::max(LARGEST_FORM))
         .layer(middleware::from_fn(guard))
-        .with_state(connect)
+        .with_state(connect.clone())
+        .merge(hooks::router(connect.hub.clone()).layer(middleware::from_fn(guard)))
 }
 
 async fn environment(State(connect): State<Arc<Connect>>) -> Json<Value> {
