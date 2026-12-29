@@ -1,6 +1,6 @@
 import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
-import { FileText, PenLine, Sparkles } from "lucide-react"
+import { FileText } from "lucide-react"
 
 import { ModelPicker } from "@/components/chat/model-picker"
 import { DescriptionSheet } from "@/components/projects/description/description-sheet"
@@ -78,7 +78,6 @@ export function DescriptionEmpty({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={!model} onClick={onWrite}>
-            <Sparkles />
             Generate
           </Button>
           <Button
@@ -87,7 +86,6 @@ export function DescriptionEmpty({
             onPointerEnter={onPrepareEdit}
             variant="outline"
           >
-            <PenLine />
             Write it
           </Button>
         </div>

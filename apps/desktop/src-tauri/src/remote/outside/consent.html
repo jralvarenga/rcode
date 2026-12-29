@@ -7,28 +7,31 @@
     __refresh__
     <title>__title__ · rcode</title>
     <style>
+      /* The app's own tokens, from packages/ui's globals.css. */
       :root {
-        --background: #fafaf9;
-        --card: #ffffff;
-        --foreground: #1c1917;
-        --muted: #78716c;
-        --border: #e7e5e4;
-        --primary: #1c1917;
-        --primary-foreground: #fafaf9;
-        --warning: #b45309;
-        --destructive: #b91c1c;
+        --background: oklch(0.97 0 0);
+        --card: oklch(1 0 0);
+        --foreground: oklch(0.145 0 0);
+        --muted: oklch(0.97 0 0);
+        --muted-foreground: oklch(0.5 0 0);
+        --border: oklch(0.922 0 0);
+        --primary: oklch(0.205 0 0);
+        --primary-foreground: oklch(0.985 0 0);
+        --ring: oklch(0.708 0 0 / 50%);
+        --working: oklch(0.68 0.15 85);
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --background: #0c0a09;
-          --card: #1c1917;
-          --foreground: #fafaf9;
-          --muted: #a8a29e;
-          --border: #292524;
-          --primary: #fafaf9;
-          --primary-foreground: #1c1917;
-          --warning: #f59e0b;
-          --destructive: #f87171;
+          --background: oklch(0.145 0 0);
+          --card: oklch(0.205 0 0);
+          --foreground: oklch(0.985 0 0);
+          --muted: oklch(0.269 0 0);
+          --muted-foreground: oklch(0.708 0 0);
+          --border: oklch(1 0 0 / 10%);
+          --primary: oklch(0.922 0 0);
+          --primary-foreground: oklch(0.205 0 0);
+          --ring: oklch(0.556 0 0 / 50%);
+          --working: oklch(0.8 0.14 85);
         }
       }
       * {
@@ -37,115 +40,188 @@
       body {
         margin: 0;
         min-height: 100vh;
-        display: grid;
-        place-items: center;
-        padding: 16px;
+        display: flex;
+        padding: 48px 16px;
         background: var(--background);
         color: var(--foreground);
-        font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+        font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
-      main {
+      .place {
         width: 100%;
         max-width: 26rem;
-        padding: 24px;
-        border: 1px solid var(--border);
-        border-radius: 16px;
-        background: var(--card);
+        margin: auto;
       }
-      .brand {
-        margin: 0 0 16px;
-        color: var(--muted);
-        font: 12px/1 ui-monospace, monospace;
+      .cat {
+        display: block;
+        width: 64px;
+        height: 52px;
+        margin-left: 28px;
+      }
+      main {
+        padding: 32px;
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        background: var(--card);
       }
       h1 {
         margin: 0 0 8px;
-        font-size: 20px;
+        font-size: 24px;
         font-weight: 500;
-        letter-spacing: -0.01em;
-      }
-      p {
-        margin: 0 0 12px;
-      }
-      .muted {
-        color: var(--muted);
-      }
-      dl {
-        margin: 16px 0;
-        padding: 12px;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: 6px 12px;
-      }
-      dt {
-        color: var(--muted);
-      }
-      dd {
-        margin: 0;
+        line-height: 1.25;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
         overflow-wrap: anywhere;
       }
-      label {
-        display: block;
-        margin: 16px 0 6px;
-        font-weight: 500;
+      p {
+        margin: 0;
+        text-wrap: pretty;
       }
-      input {
-        width: 100%;
-        height: 36px;
-        padding: 0 10px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: transparent;
-        color: inherit;
-        font: 14px ui-monospace, monospace;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
+      .muted {
+        color: var(--muted-foreground);
       }
-      .actions {
+      .letters {
         display: flex;
-        flex-wrap: wrap;
         gap: 8px;
-        margin-top: 12px;
+        margin: 28px 0 16px;
       }
-      button {
-        height: 36px;
-        padding: 0 14px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        font-weight: 500;
-        cursor: pointer;
-      }
-      button.primary {
-        border-color: var(--primary);
-        background: var(--primary);
-        color: var(--primary-foreground);
-      }
-      .check {
-        font-family: ui-monospace, monospace;
-        letter-spacing: 0.08em;
-      }
-      .error {
-        color: var(--destructive);
+      .letters span {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        height: 72px;
+        border-radius: 14px;
+        background: var(--muted);
+        font: 500 32px/1 ui-monospace, "SF Mono", Menlo, monospace;
       }
       .waiting {
         display: flex;
         align-items: center;
+        gap: 10px;
+        margin-top: 24px;
+        color: var(--muted-foreground);
+        font-size: 14px;
+      }
+      .waiting::before {
+        content: "";
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--working);
+        animation: pulse 2s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .waiting::before {
+          animation: none;
+        }
+      }
+      .foot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px 16px;
+        margin-top: 24px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        font-size: 14px;
+      }
+      details[open] {
+        flex-basis: 100%;
+      }
+      summary,
+      .deny {
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: var(--muted-foreground);
+        font: inherit;
+        cursor: pointer;
+        list-style: none;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      .deny {
+        margin-left: auto;
+      }
+      summary:hover,
+      .deny:hover {
+        color: var(--foreground);
+      }
+      label {
+        display: block;
+        margin: 12px 0 8px;
+      }
+      .code {
+        display: flex;
         gap: 8px;
-        padding: 10px 12px;
+        margin-bottom: 12px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        height: 40px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
         border-radius: 10px;
-        background: color-mix(in oklab, var(--warning) 10%, transparent);
-        color: var(--warning);
+        background: transparent;
+        color: inherit;
+        font: 16px ui-monospace, "SF Mono", Menlo, monospace;
+        text-transform: uppercase;
+      }
+      input::placeholder {
+        color: var(--muted-foreground);
+        opacity: 0.6;
+      }
+      .primary {
+        display: inline-flex;
+        align-items: center;
+        height: 40px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 500;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .primary:hover {
+        opacity: 0.88;
+      }
+      a.primary {
+        margin-top: 24px;
+      }
+      :focus-visible {
+        outline: 3px solid var(--ring);
+        outline-offset: 2px;
+      }
+      .returns {
+        margin-top: 16px;
+        text-align: center;
+        font-size: 14px;
+        overflow-wrap: anywhere;
+      }
+      .returns b {
+        color: var(--foreground);
+        font-weight: 500;
       }
     </style>
   </head>
   <body>
-    <main>
-      <p class="brand">rcode</p>
+    <div class="place">
+      __cat__
       __body__
-    </main>
+    </div>
   </body>
 </html>

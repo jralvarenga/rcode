@@ -357,7 +357,7 @@ async fn the_sign_in_page_waits_without_loading_again() {
 
     // The person tells it from another app with the same name by these.
     let check = fixture.store.with(|outside| outside.request(id, crate::remote::hub::now())).unwrap().check;
-    assert!(page.contains(&check));
+    assert!(page.contains(&super::routes::letters(&check)));
 
     let waits = || async {
         let asked = client().get(format!("{}{consent}/waiting", fixture.base)).send().await.unwrap();

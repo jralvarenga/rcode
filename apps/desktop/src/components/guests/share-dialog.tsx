@@ -1,3 +1,4 @@
+import { Avatar, AvatarFallback } from "@repo/ui/components/avatar"
 import { Button } from "@repo/ui/components/button"
 import {
   Dialog,
@@ -5,15 +6,8 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@repo/ui/components/dialog"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@repo/ui/components/input-group"
 import { Spinner } from "@repo/ui/components/spinner"
-import { Check, Copy, Globe, Shield, TriangleAlert } from "lucide-react"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import {
   useChatShare,
@@ -29,23 +23,19 @@ import {
 } from "@/lib/guests/dialog"
 import type { GuestLink, GuestReach } from "@/models/guest"
 
-const reaches: Record<
-  GuestReach,
-  { detail: string; Icon: typeof Globe; isWarning?: boolean }
-> = {
+/** Where a link opens, and what that means for the person. */
+const reaches: Record<GuestReach, { where: string; detail: string }> = {
   connect: {
-    detail: "Opens from anywhere, over HTTPS through T3 Connect.",
-    Icon: Globe,
+    where: "Opens anywhere",
+    detail: "Encrypted, through T3 Connect.",
   },
   tailscale: {
-    detail: "Opens on your Tailscale network only.",
-    Icon: Shield,
+    where: "Opens on your Tailscale network",
+    detail: "Your guest has to be on it too.",
   },
   local: {
-    detail:
-      "Opens on your local network only, unencrypted. Share it on a network you trust.",
-    Icon: TriangleAlert,
-    isWarning: true,
+    where: "Opens on this Wi-Fi or network only",
+    detail: "It isn’t encrypted, so use a network you trust.",
   },
 }
 
@@ -63,7 +53,7 @@ export function ShareDialog() {
       }}
       open={chat !== undefined}
     >
-      <DialogContent className="gap-4 motion-reduce:animate-none sm:max-w-md">
+      <DialogContent className="rounded-2xl motion-reduce:animate-none sm:max-w-[27rem]">
         <ShareForm chat={last} key={last.id} />
       </DialogContent>
     </Dialog>
@@ -92,6 +82,11 @@ function ShareForm({ chat }: Props) {
   const isBusy = create.isPending || stop.isPending
   const fresh = link && share?.shareId === link.share.shareId ? link : undefined
 
+  function openRemote(): void {
+    closeShareDialog()
+    settings.open("remote")
+  }
+
   function makeLink(): void {
     create.mutate(
       { chatId: chat.id, title: chat.title },
@@ -99,80 +94,107 @@ function ShareForm({ chat }: Props) {
     )
   }
 
+  const stopButton = share && (
+    <Button
+      className="mr-auto -ml-3 text-muted-foreground"
+      disabled={isBusy}
+      onClick={() =>
+        stop.mutate(chat.id, { onSuccess: () => setLink(undefined) })
+      }
+      type="button"
+      variant="ghost"
+    >
+      {stop.isPending && <Spinner />}
+      Stop sharing
+    </Button>
+  )
+
+  if (fresh) {
+    return (
+      <FreshLink link={fresh} onOpenRemote={openRemote}>
+        {stopButton}
+      </FreshLink>
+    )
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <DialogTitle>Share with a guest</DialogTitle>
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex min-w-0 flex-col gap-1.5 pr-8">
+        <DialogTitle className="text-lg">
+          {share ? "This chat is shared" : "Share this chat"}
+        </DialogTitle>
         <DialogDescription className="wrap-anywhere">
-          Someone with the link can follow “{chat.title}” in their browser for
-          24 hours and write messages. Theirs wait for you to send them to the
-          agent.
+          {share
+            ? `Your guest follows “${chat.title}”, and you approve what they write.`
+            : `Invite someone to follow “${chat.title}” in their browser.`}
         </DialogDescription>
       </div>
-      {fresh ? (
-        <FreshLink link={fresh} />
-      ) : share ? (
-        <div className="flex flex-col gap-0.5 rounded-lg border px-3 py-2.5 text-sm">
-          <p className="font-medium">
-            {share.guestName
-              ? `Shared with ${share.guestName}`
-              : "Nobody opened the link yet"}
-          </p>
-          <p className="text-muted-foreground">
-            Until {until(share.expiresAt)}. A new link ends this one.
-          </p>
+      {share ? (
+        <div className="flex items-center gap-3">
+          <Avatar size="lg">
+            <AvatarFallback className="font-medium text-foreground">
+              {share.guestName?.slice(0, 1).toUpperCase() ?? "?"}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <p className="truncate font-medium">
+              {share.guestName ?? "Nobody has opened the link yet"}
+            </p>
+            <p className="text-muted-foreground">
+              Has access until {until(share.expiresAt)}
+            </p>
+          </div>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          The guest sees this chat only: no other chats, files, diffs, terminals
-          or settings. The link works in one browser.
-        </p>
+        <dl className="flex flex-col gap-4">
+          <Fact term="They see only this chat">
+            Not your other chats, files, terminals or settings.
+          </Fact>
+          <Fact term="You approve what they write">
+            Their messages reach the agent when you send them on.
+          </Fact>
+          <Fact term="It ends after 24 hours">
+            Or when you stop sharing. The link works in one browser.
+          </Fact>
+        </dl>
       )}
-      <div className="flex flex-wrap justify-end gap-2">
-        {share && (
-          <Button
-            className="mr-auto"
-            disabled={isBusy}
-            onClick={() =>
-              stop.mutate(chat.id, { onSuccess: () => setLink(undefined) })
-            }
-            type="button"
-            variant="ghost"
-          >
-            {stop.isPending && <Spinner />}
-            Stop sharing
-          </Button>
-        )}
-        {fresh ? (
-          <Button onClick={closeShareDialog} type="button">
-            Done
-          </Button>
-        ) : (
-          <>
-            <Button
-              onClick={() => {
-                closeShareDialog()
-                settings.open("remote")
-              }}
-              type="button"
-              variant="ghost"
-            >
-              Remote access
-            </Button>
-            <Button disabled={isBusy} onClick={makeLink} type="button">
-              {create.isPending && <Spinner />}
-              {share ? "New link" : "Make link"}
-            </Button>
-          </>
-        )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {stopButton}
+        <Button
+          className={share ? undefined : "w-full"}
+          disabled={isBusy}
+          onClick={makeLink}
+          size={share ? "default" : "lg"}
+          type="button"
+          variant={share ? "outline" : "default"}
+        >
+          {create.isPending && <Spinner />}
+          {share ? "Replace the link" : "Create link"}
+        </Button>
       </div>
     </div>
   )
 }
 
-function FreshLink({ link }: { link: GuestLink }) {
+function Fact({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="font-medium">{term}</dt>
+      <dd className="text-muted-foreground">{children}</dd>
+    </div>
+  )
+}
+
+interface FreshLinkProps {
+  link: GuestLink
+  onOpenRemote: () => void
+  /** What else can be done, beside Copy. */
+  children: ReactNode
+}
+
+/** The link just made. It's shown this once, so copying it is the one action. */
+function FreshLink({ link, onOpenRemote, children }: FreshLinkProps) {
   const [isCopied, setCopied] = useState(false)
-  const { detail, Icon, isWarning } = reaches[link.reach]
+  const { where, detail } = reaches[link.reach]
 
   async function copy(): Promise<void> {
     try {
@@ -184,32 +206,44 @@ function FreshLink({ link }: { link: GuestLink }) {
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <InputGroup>
-        <InputGroupInput
-          aria-label="Guest link"
-          className="font-mono text-xs"
-          onFocus={(event) => event.currentTarget.select()}
-          readOnly
-          value={link.url}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton onClick={() => void copy()} size="xs">
-            {isCopied ? <Check /> : <Copy />}
-            {isCopied ? "Copied" : "Copy"}
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-      <p
-        className={
-          isWarning
-            ? "flex items-start gap-2 text-xs text-warning"
-            : "flex items-start gap-2 text-xs text-muted-foreground"
-        }
-      >
-        <Icon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-        {detail} Copy it now: rcode can’t show it again.
-      </p>
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex min-w-0 flex-col gap-1.5 pr-8">
+        <DialogTitle className="text-lg">Your link is ready</DialogTitle>
+        <DialogDescription>
+          Send it to your guest now. rcode can’t show it again.
+        </DialogDescription>
+      </div>
+      <input
+        aria-label="Guest link"
+        className="h-12 w-full min-w-0 rounded-xl bg-muted px-4 font-mono text-[13px] text-ellipsis outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        onFocus={(event) => event.currentTarget.select()}
+        readOnly
+        value={link.url}
+      />
+      <div className="flex flex-col gap-0.5">
+        <p className="font-medium">{where}</p>
+        <p className="text-muted-foreground">
+          {detail}
+          {link.reach === "local" && (
+            <>
+              {" "}
+              <button
+                className="rounded-sm text-foreground underline underline-offset-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                onClick={onOpenRemote}
+                type="button"
+              >
+                Make links open anywhere
+              </button>
+            </>
+          )}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {children}
+        <Button className="min-w-28" onClick={() => void copy()} type="button">
+          <span aria-live="polite">{isCopied ? "Copied" : "Copy link"}</span>
+        </Button>
+      </div>
     </div>
   )
 }

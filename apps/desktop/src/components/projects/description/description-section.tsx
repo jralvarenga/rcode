@@ -9,7 +9,7 @@ import {
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Ellipsis, FileX2, FolderOpen, Pencil, Sparkles } from "lucide-react"
+import { Ellipsis, FileX2, FolderOpen, Pencil } from "lucide-react"
 import { lazy, Suspense, useState } from "react"
 
 import { LoadFailed } from "@/components/load-failed"
@@ -165,7 +165,6 @@ export function DescriptionSection({ project }: Props) {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuItem disabled={!model} onSelect={write}>
-                    <Sparkles />
                     Update with {model?.name ?? "an agent"}
                   </DropdownMenuItem>
                   <DropdownMenuItem

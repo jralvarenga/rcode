@@ -1,6 +1,6 @@
 /**
  * Draws the app icon and the favicon: `bun mascot/build-icon.ts` from
- * `apps/desktop`. Run it again when the cat or the theme's colors change.
+ * `apps/desktop`, and the cat of the sign-in page for other apps. Run it again when the cat or the theme's colors change.
  *
  * It's the cat from the chest up, on the dark theme's background. macOS wants
  * its icons with an empty margin around the tile, so `icon.icns` has one, and
@@ -67,13 +67,16 @@ function token(name: string, scope: ":root" | ".dark"): string {
   return `#${channels.join("")}`
 }
 
-function draw(viewBox: string): string {
-  const { at, size, radius } = TILE
-  const tile = `x="${at}" y="${at}" width="${size}" height="${size}" rx="${radius}"`
-  const cat = catFrames("idle")[0]?.paths.map(
+const cat = catFrames("idle")[0]
+  ?.paths.map(
     ({ color, d }) =>
       `<path fill="${token(`cat-${color}`, ":root")}" d="${d}"/>`
   )
+  .join("\n")
+
+function draw(viewBox: string): string {
+  const { at, size, radius } = TILE
+  const tile = `x="${at}" y="${at}" width="${size}" height="${size}" rx="${radius}"`
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">
 <title>rcode</title>
 <defs>
@@ -83,7 +86,7 @@ function draw(viewBox: string): string {
 <rect ${tile} fill="${token("background", ".dark")}"/>
 <g clip-path="url(#tile)">
 <g transform="translate(${CAT.x} ${CAT.y}) scale(${UNIT})" shape-rendering="crispEdges"><g clip-path="url(#body)">
-${cat?.join("\n")}
+${cat}
 </g></g>
 </g>
 <rect x="${at + 2}" y="${at + 2}" width="${size - 4}" height="${size - 4}" rx="${radius - 2}" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="4"/>
@@ -131,6 +134,13 @@ const work = mkdtempSync(join(tmpdir(), "rcode-icon-"))
 try {
   const filled = draw(`${TILE.at} ${TILE.at} ${TILE.size} ${TILE.size}`)
   writeFileSync(join(app, "public/icon.svg"), filled)
+
+  // The page is served by Rust, which has no way to read the theme. Her paws
+  // end at 52, so she sits on what is under her.
+  writeFileSync(
+    join(app, "src-tauri/src/remote/outside/cat.svg"),
+    `<svg class="cat" viewBox="0 0 64 52" shape-rendering="crispEdges" aria-hidden="true">\n${cat}\n</svg>\n`
+  )
 
   // Tauri also makes icons for phones, which rcode doesn't have.
   const all = render("all", filled)

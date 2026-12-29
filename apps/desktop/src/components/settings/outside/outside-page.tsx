@@ -32,9 +32,9 @@ export function OutsidePage() {
     )
   }
   return (
-    <div className="@container flex max-w-2xl flex-col gap-7">
-      <OutsideSwitch status={status} />
+    <div className="@container flex max-w-2xl flex-col gap-9">
       {status.waiting.length > 0 && <WaitingSignIns waiting={status.waiting} />}
+      <OutsideSwitch status={status} />
       {status.isRunning && <SetupSteps status={status} />}
       <ConnectedAgents agents={status.agents} />
     </div>

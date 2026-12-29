@@ -208,7 +208,7 @@ async fn authorize(
         Err(Refusal::Page(message)) => page(
             StatusCode::BAD_REQUEST,
             "Can’t sign in",
-            &format!("<h1>Can’t sign in</h1><p class=\"muted\">{}</p>", escape(message)),
+            &format!("<main><h1>Can’t sign in</h1><p class=\"muted\">{}</p></main>", escape(message)),
             false,
         ),
     }
@@ -226,35 +226,47 @@ async fn consent(State(shared): State<Shared>, Path(id): Path<String>) -> Respon
         None => {}
     }
     let asks = if request.asks.can_operate() {
-        "Read your projects, models and chats, and start, message and stop chats"
+        "It asks to read your projects and chats, and to start, message and stop chats."
     } else {
-        "Read your projects, models and chats"
+        "It asks to read your projects and chats."
     };
     let body = format!(
-        "<h1>{name} wants to use rcode</h1>
-        <p class=\"muted\">An agent outside rcode asks to reach your chats over MCP. Only approve an app you just started signing in.</p>
-        <dl>
-          <dt>App</dt><dd>{name}</dd>
-          <dt>Returns to</dt><dd>{host}</dd>
-          <dt>Asks to</dt><dd>{asks}</dd>
-          <dt>Letters</dt><dd class=\"check\">{check}</dd>
-        </dl>
-        <p class=\"waiting\" role=\"status\">Approve it in rcode, under Settings → Other apps, if it shows the letters {check}. This page goes on by itself.</p>
-        <form method=\"post\">
-          <input type=\"hidden\" name=\"form_token\" value=\"{token}\" />
-          <label for=\"code\">Or type a code from rcode’s Settings</label>
-          <input id=\"code\" name=\"code\" autocomplete=\"one-time-code\" spellcheck=\"false\" placeholder=\"XXXXX-XXXXX\" maxlength=\"20\" />
-          <div class=\"actions\">
-            <button class=\"primary\" type=\"submit\" name=\"action\" value=\"code\">Approve with code</button>
-            <button type=\"submit\" name=\"action\" value=\"deny\">Deny</button>
-          </div>
-        </form>",
+        "<main>
+          <h1>{name} wants to use rcode</h1>
+          <p class=\"muted\">{asks}</p>
+          {letters}
+          <p>Approve it in rcode if the letters match.</p>
+          <p class=\"waiting\" role=\"status\">Waiting for you in Settings → Other apps</p>
+          <form class=\"foot\" method=\"post\">
+            <input type=\"hidden\" name=\"form_token\" value=\"{token}\" />
+            <details>
+              <summary>Use a code instead</summary>
+              <label for=\"code\">You make one in Settings → Other apps.</label>
+              <div class=\"code\">
+                <input id=\"code\" name=\"code\" autocomplete=\"one-time-code\" spellcheck=\"false\" placeholder=\"XXXXX-XXXXX\" maxlength=\"20\" />
+                <button class=\"primary\" type=\"submit\" name=\"action\" value=\"code\">Approve</button>
+              </div>
+            </details>
+            <button class=\"deny\" type=\"submit\" name=\"action\" value=\"deny\">Deny</button>
+          </form>
+        </main>
+        <p class=\"returns muted\">Goes back to <b>{host}</b> once you answer</p>",
         name = escape(&request.name),
         host = escape(&request.redirect_host()),
         token = escape(&request.form_token),
-        check = escape(&request.check),
+        letters = letters(&request.check),
     );
     page(StatusCode::OK, &format!("Approve {}", request.name), &body, true)
+}
+
+/// The letters in cells, like the ones Settings shows for the same sign-in.
+pub fn letters(check: &str) -> String {
+    let cells: String = check
+        .chars()
+        .map(|letter| format!("<span aria-hidden=\"true\">{}</span>", escape(&letter.to_string())))
+        .collect();
+    let spoken: Vec<String> = check.chars().map(|letter| escape(&letter.to_string())).collect();
+    format!("<div class=\"letters\" role=\"img\" aria-label=\"Letters {}\">{cells}</div>", spoken.join(" "))
 }
 
 /// Whether the person still has to answer, for the sign-in page to ask.
@@ -300,8 +312,8 @@ async fn decide(
         Ok(()) => Redirect::to(&format!("/oauth/mcp/consent/{id}")).into_response(),
         Err(message) => {
             let body = format!(
-                "<h1>That didn’t work</h1><p class=\"error\" role=\"alert\">{}</p>
-                <div class=\"actions\"><a href=\"/oauth/mcp/consent/{}\"><button type=\"button\">Back</button></a></div>",
+                "<main><h1>That didn’t work</h1><p class=\"muted\" role=\"alert\">{}</p>
+                <a class=\"primary\" href=\"/oauth/mcp/consent/{}\">Try again</a></main>",
                 escape(message),
                 escape(&id),
             );
@@ -314,7 +326,7 @@ fn over() -> Response {
     page(
         StatusCode::NOT_FOUND,
         "Sign-in over",
-        "<h1>This sign-in is over</h1><p class=\"muted\">It ran out or rcode restarted. Start it again from the app.</p>",
+        "<main><h1>This sign-in is over</h1><p class=\"muted\">It ran out or rcode restarted. Start it again from the app.</p></main>",
         false,
     )
 }
@@ -324,6 +336,7 @@ fn page(status: StatusCode, title: &str, body: &str, waits: bool) -> Response {
     let refresh = if waits { WAIT_SCRIPT } else { "" };
     let html = include_str!("consent.html")
         .replace("__refresh__", refresh)
+        .replace("__cat__", include_str!("cat.svg"))
         .replace("__title__", &escape(title))
         .replace("__body__", body);
     let mut response = (status, Html(html)).into_response();

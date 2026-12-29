@@ -29,11 +29,11 @@ export function CopyField({ value, label, className }: Props) {
   return (
     <div
       className={cn(
-        "flex min-w-0 items-center gap-1 rounded-lg border bg-muted/40 py-1 pr-1 pl-3",
+        "flex min-w-0 items-center gap-1 rounded-lg bg-muted py-1 pr-1 pl-2",
         className
       )}
     >
-      <code className="min-w-0 flex-1 overflow-x-auto scroll-fade-x py-1 font-mono text-xs whitespace-nowrap select-text">
+      <code className="min-w-0 flex-1 overflow-x-auto scroll-fade-x px-1 py-1 font-mono text-[13px] whitespace-nowrap select-text">
         {value}
       </code>
       <Button

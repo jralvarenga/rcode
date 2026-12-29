@@ -1,6 +1,5 @@
 import { Button } from "@repo/ui/components/button"
 import { Spinner } from "@repo/ui/components/spinner"
-import { Sparkles } from "lucide-react"
 
 interface Props {
   isWriting: boolean
@@ -26,7 +25,7 @@ export function WriteButton({
       type="button"
       variant="ghost"
     >
-      {isWriting ? <Spinner /> : <Sparkles aria-hidden="true" />}
+      {isWriting ? <Spinner /> : null}
       <span aria-live="polite">
         {isWriting ? "Writing…" : hasText ? "Rewrite it" : "Write it for me"}
       </span>

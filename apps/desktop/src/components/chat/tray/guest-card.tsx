@@ -1,14 +1,6 @@
+import { Avatar, AvatarFallback } from "@repo/ui/components/avatar"
 import { Button } from "@repo/ui/components/button"
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemMedia,
-  ItemTitle,
-} from "@repo/ui/components/item"
 import { Spinner } from "@repo/ui/components/spinner"
-import { Paperclip, UserRound } from "lucide-react"
 
 import { useAnswerGuest } from "@/hooks/guests/use-guest-shares"
 import { describeFile } from "@/lib/chat/attachments"
@@ -31,47 +23,50 @@ export function GuestCard({ shareId, guestName, message }: Props) {
   const isDismissing = answer.isPending && !answer.variables?.isSent
 
   return (
-    <Item
+    <section
       aria-label={`${name} wants to send a message`}
-      className="gap-3 rounded-2xl bg-card shadow-sm"
+      className="flex flex-col gap-4 rounded-2xl border bg-card p-4 text-sm shadow-sm"
       role="alertdialog"
-      variant="outline"
     >
-      <ItemMedia className="self-start" variant="icon">
-        <UserRound />
-      </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemTitle className="min-w-0">
-          <span className="truncate">{name}</span>
-          <span className="shrink-0 font-normal text-muted-foreground">
-            (guest) wants to send
-          </span>
-        </ItemTitle>
-        <ItemDescription className="line-clamp-none max-h-40 scroll-fade overflow-y-auto wrap-anywhere whitespace-pre-wrap text-foreground">
-          {message.text}
-        </ItemDescription>
-        {message.files.length > 0 && (
-          <ul className="mt-1 flex flex-wrap gap-1.5">
-            {message.files.map((file) => (
-              <li
-                className="flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground"
-                key={file.id}
-              >
-                <Paperclip aria-hidden="true" className="size-3 shrink-0" />
-                <span className="truncate">{file.name}</span>
-                <span className="shrink-0">
-                  {describeFile({
-                    name: file.name,
-                    size: file.size,
-                    type: file.mime,
-                  })}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </ItemContent>
-      <ItemActions className="w-full justify-end gap-1.5">
+      <div className="flex min-w-0 gap-3">
+        <Avatar>
+          <AvatarFallback className="font-medium text-foreground">
+            {name.slice(0, 1).toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate font-medium">{name}</span>
+            <span className="shrink-0 text-muted-foreground">Guest</span>
+          </p>
+          <p className="max-h-40 scroll-fade overflow-y-auto leading-relaxed wrap-anywhere whitespace-pre-wrap">
+            {message.text}
+          </p>
+          {message.files.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {message.files.map((file) => (
+                <li
+                  className="flex max-w-full items-baseline gap-2 rounded-lg bg-muted px-3 py-1.5"
+                  key={file.id}
+                >
+                  <span className="truncate">{file.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {describeFile({
+                      name: file.name,
+                      size: file.size,
+                      type: file.mime,
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pl-11">
+        <p className="mr-auto text-muted-foreground">
+          The agent hasn’t seen this
+        </p>
         <Button
           disabled={answer.isPending}
           onClick={() =>
@@ -93,7 +88,7 @@ export function GuestCard({ shareId, guestName, message }: Props) {
           {isSending && <Spinner />}
           Send to agent
         </Button>
-      </ItemActions>
-    </Item>
+      </div>
+    </section>
   )
 }

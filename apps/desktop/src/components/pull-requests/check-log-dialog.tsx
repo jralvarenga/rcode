@@ -8,16 +8,16 @@ import {
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { Spinner } from "@repo/ui/components/spinner"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowUpRight, RotateCw, Sparkles } from "lucide-react"
-import { useCallback, useState } from "react"
-
+import { useState } from "react"
 import { LoadFailed } from "@/components/load-failed"
+import { LogSteps } from "@/components/pull-requests/log-steps"
 import { CheckIcon } from "@/components/pull-requests/status-icons"
 import { useChecks } from "@/hooks/pull-requests/use-checks"
 import { openLink } from "@/lib/external"
 import { hasFailed } from "@/lib/pull-requests/check-logs"
 import { openOnHost } from "@/lib/pull-requests/hosts"
 import { readCheckLogs } from "@/lib/pull-requests/queries"
+import { formatDuration } from "@/lib/pull-requests/readiness"
 import type { PullRequestCheck, PullRequestDetail } from "@/models/pull-request"
 
 interface Props {
@@ -43,7 +43,7 @@ export function CheckLogDialog({ pr, check, onClose }: Props) {
       }}
       open={check !== undefined}
     >
-      <DialogContent className="flex max-h-[min(44rem,calc(100vh-4rem))] flex-col gap-4 motion-reduce:animate-none sm:max-w-3xl">
+      <DialogContent className="flex max-h-[min(44rem,calc(100vh-4rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 motion-reduce:animate-none sm:max-w-3xl">
         {last ? (
           <CheckLog
             check={last}
@@ -79,33 +79,35 @@ function CheckLog({
   const log = logs.data?.[0]
   const isRunning = rerunning !== undefined
   const isReading = reading !== undefined
-  // The end of a log says why it failed, so it opens there.
-  const showEnd = useCallback((node: HTMLPreElement | null) => {
-    if (node) node.scrollTop = node.scrollHeight
-  }, [])
+  const duration = formatDuration(check.startedAt, check.completedAt)
+  const [failedStep] = log?.failedSteps ?? []
 
   return (
     <>
-      <div className="flex flex-col gap-1.5 pr-8">
-        <DialogTitle className="flex min-w-0 items-center gap-2">
+      <div className="flex items-start gap-3 py-5 pr-14 pl-6">
+        <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center">
           <CheckIcon status={check.status} />
-          <span className="truncate">{check.name}</span>
-        </DialogTitle>
-        <DialogDescription>
-          {check.workflow ? `${check.workflow} · ` : null}
-          {log?.failedSteps.length
-            ? `Failed at ${log.failedSteps.join(", ")}`
-            : hasFailed(check)
-              ? "Its error lines and its last lines"
-              : "Its last lines"}
-        </DialogDescription>
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <DialogTitle className="truncate text-base">{check.name}</DialogTitle>
+          <DialogDescription>
+            {[
+              failedStep
+                ? `Failed at “${failedStep.replace(/^Run /, "")}”`
+                : check.workflow,
+              duration && `ran for ${duration}`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+          </DialogDescription>
+        </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-muted/40">
+      <div className="flex min-h-40 flex-1 flex-col overflow-hidden border-y bg-muted/40">
         {logs.isPending ? (
           <div
             aria-label="Reading the log"
-            className="flex flex-col gap-2 p-3"
+            className="flex flex-col gap-3 px-6 py-5"
             role="status"
           >
             {[80, 64, 92, 48, 72, 56].map((width) => (
@@ -118,54 +120,42 @@ function CheckLog({
           </div>
         ) : logs.isError ? (
           <LoadFailed
-            className="p-3"
+            className="px-6 py-5"
             refetch={logs.refetch}
             title="Couldn’t read the log"
           >
             The log isn’t available right now.
           </LoadFailed>
         ) : log?.log ? (
-          <pre
-            className="min-h-0 flex-1 scroll-fade overflow-auto p-3 font-mono text-xs leading-5 whitespace-pre text-foreground/90"
-            ref={showEnd}
-          >
-            {log.isCut ? (
-              <span className="text-muted-foreground">
-                {"… earlier lines left out\n"}
-              </span>
-            ) : null}
-            {log.log}
-          </pre>
+          <LogSteps isCut={log.isCut} log={log.log} />
         ) : (
-          <p className="p-3 text-sm text-muted-foreground">
+          <p className="px-6 py-5 text-muted-foreground">
             {log?.detail ?? "This check has no log."}
           </p>
         )}
       </div>
-      {log?.log && log.detail ? (
-        <p className="text-xs text-muted-foreground">{log.detail}</p>
-      ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 px-6 py-4">
         {check.url ? (
           <Button
+            className="px-0 text-muted-foreground hover:text-foreground hover:no-underline"
             onClick={() => check.url && openLink(check.url)}
-            size="sm"
-            variant="ghost"
+            variant="link"
           >
             {openOnHost(pr.host)}
-            <ArrowUpRight aria-hidden="true" />
           </Button>
+        ) : null}
+        {log?.log && log.detail ? (
+          <p className="min-w-0 text-muted-foreground">{log.detail}</p>
         ) : null}
         <div className="ml-auto flex gap-2">
           {canRerun && check.hasLog && hasFailed(check) ? (
             <Button
               disabled={isRunning}
               onClick={() => rerun(check.name)}
-              size="sm"
               variant="outline"
             >
-              {isRunning ? <Spinner /> : <RotateCw aria-hidden="true" />}
+              {isRunning ? <Spinner /> : null}
               Re-run
             </Button>
           ) : null}
@@ -176,9 +166,8 @@ function CheckLog({
                 await fix(check.name, logs.data)
                 onClose()
               }}
-              size="sm"
             >
-              {isReading ? <Spinner /> : <Sparkles aria-hidden="true" />}
+              {isReading ? <Spinner /> : null}
               Fix with an agent
             </Button>
           ) : null}

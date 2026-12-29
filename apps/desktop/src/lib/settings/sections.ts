@@ -142,7 +142,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "outside",
         title: "Other apps",
         description:
-          "Let agents outside rcode, like Claude Code in a terminal, Codex or ChatGPT, read your chats and start new ones over MCP. You approve each app, and choose what it may do.",
+          "Use rcode from Claude Code in a terminal, Codex or ChatGPT. They can read your chats and, if you let them, start new ones.",
         icon: Cable,
         keywords:
           "mcp outside agents other apps external claude code codex chatgpt connector oauth sign in approve revoke terminal cli api integration use rcode in another app",
