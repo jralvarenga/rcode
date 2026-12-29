@@ -45,6 +45,13 @@ test("rcode's own record shows a file that changed since as changed", () => {
   expect(viewedState({ ...local, host: "viewed" })).toBe("unviewed")
 })
 
+test("a file the host didn't list stands as rcode kept it", () => {
+  const unlisted = { ...base, revision: "a..b" }
+  expect(viewedState(unlisted)).toBe("unviewed")
+  expect(viewedState({ ...unlisted, kept: "a..b" })).toBe("viewed")
+  expect(viewedState({ ...unlisted, kept: "a..a" })).toBe("changed")
+})
+
 test("a file's version is its blobs, or its hunks without them", () => {
   const file = (more: Partial<FileDiffMetadata>) =>
     ({ type: "change", hunks: [], ...more }) as unknown as FileDiffMetadata

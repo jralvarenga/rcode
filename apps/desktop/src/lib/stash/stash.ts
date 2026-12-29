@@ -175,7 +175,10 @@ export async function stashDraft(chatId: string): Promise<boolean> {
       ),
       lineComments: now?.lineComments?.filter(({ id }) => !commented.has(id)),
     })
-    for (const file of draft.attachments) discardAttachment(file)
+    // A message sent while they were copied has the rest.
+    for (const file of now?.attachments ?? []) {
+      if (stashed.has(file.id)) discardAttachment(file)
+    }
     return true
   } finally {
     busy.delete(chatId)

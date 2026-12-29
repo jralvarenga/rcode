@@ -389,8 +389,15 @@ function toSyncedScript({
   name,
   command,
   runsInWorktrees,
+  fromFile,
 }: Script): SyncedScript {
-  return { id, name, command, ...(runsInWorktrees && { runsInWorktrees }) }
+  return {
+    id,
+    name,
+    command,
+    ...(runsInWorktrees && { runsInWorktrees }),
+    ...(fromFile !== undefined && { fromFile }),
+  }
 }
 
 /**

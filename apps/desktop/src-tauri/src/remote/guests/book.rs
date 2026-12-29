@@ -373,6 +373,19 @@ impl Book {
         (ended, gone)
     }
 
+    /// The share a link's token is for, live or not.
+    pub fn invited(&self, token: &str) -> Option<String> {
+        let invite = hash(token);
+        // Compared with every share, so how long it takes says nothing.
+        self.shares.iter().fold(None, |found, share| {
+            if same(&share.invite, &invite) {
+                Some(share.id.clone())
+            } else {
+                found
+            }
+        })
+    }
+
     /// Trades a link's token for a session, once. Returns the share and the
     /// session's token.
     pub fn redeem(
@@ -381,16 +394,8 @@ impl Book {
         name: &str,
         now: i64,
     ) -> Result<(String, String, i64), Refusal> {
-        let invite = hash(token);
-        // Compared with every share, so how long it takes says nothing.
-        let found = self.shares.iter().fold(None, |found, share| {
-            if same(&share.invite, &invite) {
-                Some(share.id.clone())
-            } else {
-                found
-            }
-        });
-        let share = found
+        let share = self
+            .invited(token)
             .and_then(|id| self.find_mut(&id))
             .filter(|share| share.is_live(now))
             .ok_or(Refusal::Invalid)?;

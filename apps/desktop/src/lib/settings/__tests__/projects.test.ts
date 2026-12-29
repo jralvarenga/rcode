@@ -148,6 +148,18 @@ test("whether a script is allowed never leaves this computer", () => {
   ])
 })
 
+test("a script keeps which one of rcode.json it came from", () => {
+  const scripts = [{ ...script, fromFile: "Set up" }]
+  const { file, changes } = mergeSynced({}, { scripts })
+  expect(file).toEqual([entry({ scripts })])
+  expect(changes[0]?.scripts).toEqual([
+    { ...script, fromFile: "Set up", isPending: true },
+  ])
+  const edited = [{ ...script, fromFile: "Set up", command: "bun ci" }]
+  const update = mergeSynced({ scripts }, { scripts: edited }, { scripts })
+  expect(update.changes[0]?.scripts?.[0]).toMatchObject(edited[0] ?? {})
+})
+
 test("scripts added on both computers are all kept", () => {
   const other = { id: "t", name: "Test", command: "bun test" }
   const { file } = mergeSynced({ scripts: [other] }, { scripts: [script] })

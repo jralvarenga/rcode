@@ -370,3 +370,47 @@ async fn the_sign_in_page_waits_without_loading_again() {
         .unwrap();
     assert!(!waits().await);
 }
+
+#[tokio::test]
+async fn only_the_person_s_answer_sends_the_browser_on() {
+    let fixture = serve().await;
+    let client_id = fixture.register().await;
+    // Anyone can register an address, so a wrong sign-in never goes to it.
+    let wrong = with_params(
+        &format!("{}/oauth/mcp/authorize", fixture.base),
+        &[("client_id", Some(&client_id)), ("redirect_uri", Some(REDIRECT)), ("response_type", Some("x"))],
+    );
+    let answer = client().get(wrong).send().await.unwrap();
+    assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
+    assert!(answer.headers().get(header::LOCATION).is_none());
+
+    // Whoever starts one can deny it, and its link leads nowhere after that.
+    let consent = fixture.authorize(&client_id, "rcode:read").await;
+    let id = consent.rsplit('/').next().unwrap();
+    let form_token = fixture.store.with(|outside| outside.form_token(id)).unwrap();
+    let denied = client()
+        .post(format!("{}{consent}", fixture.base))
+        .header(header::ORIGIN, &fixture.base)
+        .form(&[("form_token", form_token.as_str()), ("action", "deny")])
+        .send()
+        .await
+        .unwrap();
+    let back = denied.headers()[header::LOCATION].to_str().unwrap();
+    assert!(back.starts_with(REDIRECT) && back.contains("error=access_denied"));
+    let again = client().get(format!("{}{consent}", fixture.base)).send().await.unwrap();
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn a_caller_is_its_address_or_its_ipv6_network() {
+    let who = |address: &str| {
+        let mut headers = header::HeaderMap::new();
+        headers.insert("cf-connecting-ip", address.parse().unwrap());
+        super::routes::caller_address(&headers)
+    };
+    assert_eq!(who("203.0.113.7"), "203.0.113.7");
+    assert_eq!(who("::ffff:203.0.113.7"), "203.0.113.7");
+    assert_eq!(who("2001:db8:1:2:3::4"), who("2001:db8:1:2:ffff::1"));
+    assert_ne!(who("2001:db8:1:2::1"), who("2001:db8:1:3::1"));
+    assert_eq!(who("x"), "unknown");
+}

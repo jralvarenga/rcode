@@ -24,16 +24,21 @@ const CODE_MS: i64 = 60 * 1000;
 /// How long the person has to approve a sign-in.
 pub const REQUEST_MS: i64 = 10 * 60 * 1000;
 pub const APPROVAL_CODE_MS: i64 = 10 * 60 * 1000;
+/// Sign-ins that wait at once, from this computer and from the internet apart.
 const MOST_REQUESTS: usize = 20;
+/// Those of one address on the internet. One more takes its oldest's place.
+const MOST_OF_ONE: usize = 3;
+/// Sign-ins one address on the internet can start in a minute.
+const MOST_STARTED: usize = 10;
+const START_WINDOW_MS: i64 = 60 * 1000;
 const MOST_REDIRECTS: usize = 10;
 const LONGEST_REDIRECT: usize = 512;
 const LONGEST_NAME: usize = 80;
 const LONGEST_STATE: usize = 1024;
 /// Refresh tokens kept after use, to catch one used twice.
 const MOST_SPENT: usize = 20;
-/// Wrong approval codes in a minute before every one is refused for the rest of it.
+/// Wrong approval codes that end the sign-in they were typed in.
 const MOST_FAILURES: usize = 10;
-const FAILURE_WINDOW_MS: i64 = 60 * 1000;
 const SEEN_EVERY_MS: i64 = 60 * 1000;
 const ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const APPROVAL_CODE_LENGTH: usize = 10;
@@ -143,6 +148,9 @@ pub struct Request {
     /// they started and not another app that took its name.
     pub check: String,
     pub decision: Option<Decision>,
+    /// Who on the internet started it, or none when it was on this computer.
+    from: Option<String>,
+    failures: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -193,15 +201,6 @@ pub struct Authorize {
     pub resource: Option<String>,
 }
 
-/// Why a sign-in can't start.
-#[derive(Debug, PartialEq)]
-pub enum Refusal {
-    /// Shown on the page, since the client or its address can't be trusted.
-    Page(&'static str),
-    /// Sent back to the client, whose address is known.
-    Redirect(String),
-}
-
 /// What `/oauth/token` was given.
 #[derive(Debug, Default, Deserialize)]
 pub struct TokenAsk {
@@ -249,7 +248,8 @@ pub struct Outside {
     codes: HashMap<String, Code>,
     access: HashMap<String, AccessToken>,
     approval_codes: Vec<ApprovalCode>,
-    failures: Vec<i64>,
+    /// Who started a sign-in from the internet in the last minute, and when.
+    started: Vec<(String, i64)>,
 }
 
 impl Outside {
@@ -261,7 +261,7 @@ impl Outside {
             codes: HashMap::new(),
             access: HashMap::new(),
             approval_codes: Vec::new(),
-            failures: Vec::new(),
+            started: Vec::new(),
         }
     }
 
@@ -296,18 +296,22 @@ impl Outside {
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(body).ok()?).ok()
     }
 
-    /// Checks a sign-in and keeps it for the person to approve.
+    /// Checks a sign-in and keeps it for the person to approve. `from` is who
+    /// asks when it comes from the internet. Why it can't start is only for
+    /// the page: anyone can register any address, so the browser goes to one
+    /// only once the person answered (RFC 9700 §4.11).
     pub fn authorize(
         &mut self,
         issuer: &str,
         resource: &str,
         asked: &Authorize,
+        from: Option<&str>,
         now: i64,
-    ) -> Result<Request, Refusal> {
+    ) -> Result<Request, &'static str> {
         let client_id = asked.client_id.as_deref().unwrap_or_default();
         let client = self
             .client(client_id)
-            .ok_or(Refusal::Page("rcode doesn’t know this app. Start the sign-in again from it."))?;
+            .ok_or("rcode doesn’t know this app. Start the sign-in again from it.")?;
         let redirect_uri = asked
             .redirect_uri
             .clone()
@@ -317,23 +321,10 @@ impl Outside {
                     .iter()
                     .any(|registered| redirect_matches(registered, presented))
             })
-            .ok_or(Refusal::Page(
-                "This sign-in would send you to an address the app didn’t register.",
-            ))?;
+            .ok_or("This sign-in would send you to an address the app didn’t register.")?;
         let state = asked.state.clone().filter(|state| state.len() <= LONGEST_STATE);
-        let back = |error: &str, description: &str| {
-            Refusal::Redirect(with_params(
-                &redirect_uri,
-                &[
-                    ("error", Some(error)),
-                    ("error_description", Some(description)),
-                    ("state", state.as_deref()),
-                    ("iss", Some(issuer)),
-                ],
-            ))
-        };
         if asked.response_type.as_deref() != Some("code") {
-            return Err(back("unsupported_response_type", "Only response_type=code is supported."));
+            return Err("The app asked for a kind of sign-in rcode doesn’t have. Only response_type=code works.");
         }
         let challenge = asked
             .code_challenge
@@ -341,26 +332,24 @@ impl Outside {
             .filter(|challenge| {
                 asked.code_challenge_method.as_deref() == Some("S256") && is_challenge(challenge)
             })
-            .ok_or_else(|| back("invalid_request", "PKCE with code_challenge_method=S256 is required."))?;
+            .ok_or("The app has to use PKCE with code_challenge_method=S256.")?;
         if !same_resource(resource, asked.resource.as_deref()) {
-            return Err(back("invalid_target", "This server only issues tokens for its own /mcp."));
+            return Err("The app asked to use another server, not this rcode.");
         }
         let asks = match asked.scope.as_deref() {
             None => Level::Full,
             Some(scope) => {
                 let scopes: Vec<&str> = scope.split_whitespace().collect();
                 if scopes.iter().any(|one| *one != READ_SCOPE && *one != OPERATE_SCOPE) {
-                    return Err(back("invalid_scope", "Ask for rcode:read, and rcode:operate to start chats."));
+                    return Err("The app asked for something rcode doesn’t offer. It can ask for rcode:read and rcode:operate.");
                 }
                 if scopes.contains(&OPERATE_SCOPE) { Level::Full } else { Level::Read }
             }
         };
         self.forget_old(now);
-        if self.requests.len() >= MOST_REQUESTS {
-            self.requests.remove(0);
-        }
+        self.make_room(from, now)?;
         let request = Request {
-            id: random(24).map_err(|_| Refusal::Page("rcode couldn’t start the sign-in."))?,
+            id: random(24).map_err(|_| "rcode couldn’t start the sign-in.")?,
             client_id: client_id.to_owned(),
             name: client.name,
             redirect_uri,
@@ -370,12 +359,41 @@ impl Outside {
             issuer: issuer.to_owned(),
             asks,
             created_at: now,
-            form_token: random(24).map_err(|_| Refusal::Page("rcode couldn’t start the sign-in."))?,
-            check: random_letters(CHECK_LENGTH).map_err(|_| Refusal::Page("rcode couldn’t start the sign-in."))?,
+            form_token: random(24).map_err(|_| "rcode couldn’t start the sign-in.")?,
+            check: random_letters(CHECK_LENGTH).map_err(|_| "rcode couldn’t start the sign-in.")?,
             decision: None,
+            from: from.map(str::to_owned),
+            failures: 0,
         };
         self.requests.push(request.clone());
         Ok(request)
+    }
+
+    /// Makes room for one more sign-in. Anyone on the internet can start one,
+    /// so nobody can take the place of someone else's.
+    fn make_room(&mut self, from: Option<&str>, now: i64) -> Result<(), &'static str> {
+        let waits = |request: &Request| request.decision.is_none();
+        let Some(from) = from else {
+            self.drop_oldest(MOST_REQUESTS, |request| waits(request) && request.from.is_none());
+            return Ok(());
+        };
+        if self.started.iter().filter(|(who, _)| who == from).count() >= MOST_STARTED {
+            return Err("That was a lot of sign-ins at once. Wait a minute, then try again.");
+        }
+        self.drop_oldest(MOST_OF_ONE, |request| waits(request) && request.from.as_deref() == Some(from));
+        if self.requests.iter().filter(|request| waits(request) && request.from.is_some()).count() >= MOST_REQUESTS {
+            return Err("Too many sign-ins are waiting. Answer them in rcode’s Settings, or try again in ten minutes.");
+        }
+        self.started.push((from.to_owned(), now));
+        Ok(())
+    }
+
+    /// Leaves fewer than `most` of the requests that match, the latest ones.
+    fn drop_oldest(&mut self, most: usize, matches: impl Fn(&Request) -> bool) {
+        while self.requests.iter().filter(|request| matches(request)).count() >= most {
+            let Some(oldest) = self.requests.iter().position(&matches) else { return };
+            self.requests.remove(oldest);
+        }
     }
 
     fn forget_old(&mut self, now: i64) {
@@ -384,7 +402,7 @@ impl Outside {
         self.codes.retain(|_, code| code.expires_at > now);
         self.access.retain(|_, token| token.expires_at > now);
         self.approval_codes.retain(|code| code.expires_at > now);
-        self.failures.retain(|at| now - at < FAILURE_WINDOW_MS);
+        self.started.retain(|(_, at)| now - at < START_WINDOW_MS);
     }
 
     /// The sign-ins that wait for the person.
@@ -457,6 +475,17 @@ impl Outside {
         Ok(())
     }
 
+    /// Denies a sign-in on its own page, and says where the browser goes on.
+    /// Whoever started it can do that, so its link never leads there again.
+    pub fn deny_on_page(&mut self, id: &str, now: i64) -> Result<String, &'static str> {
+        self.deny(id, now).map_err(|_| "That sign-in is over.")?;
+        let index = self.requests.iter().position(|request| request.id == id);
+        match index.and_then(|index| self.requests.remove(index).decision) {
+            Some(Decision::Denied(back)) => Ok(back),
+            _ => Err("That sign-in is over."),
+        }
+    }
+
     fn decide(&mut self, id: &str, decision: Decision) {
         if let Some(request) = self.requests.iter_mut().find(|request| request.id == id) {
             request.decision = Some(decision);
@@ -478,15 +507,21 @@ impl Outside {
         Ok((code, expires_at))
     }
 
-    /// Approves a sign-in with a code from Settings. The code works once.
+    /// Approves a sign-in with a code from Settings. The code works once. Wrong
+    /// ones only count for the sign-in they were typed in, so nobody can lock
+    /// the person out of theirs.
     pub fn approve_with_code(&mut self, id: &str, code: &str, now: i64) -> Result<(), &'static str> {
         self.forget_old(now);
-        if self.failures.len() >= MOST_FAILURES {
-            return Err("Too many wrong codes. Wait a minute, then try again.");
-        }
+        let Some(at) = self.requests.iter().position(|one| one.id == id && one.decision.is_none()) else {
+            return Err("That sign-in is over. Start it again from the app.");
+        };
         let wanted = hash(&normalize_code(code));
         let Some(found) = self.approval_codes.iter().position(|one| same(&one.hash, &wanted)) else {
-            self.failures.push(now);
+            self.requests[at].failures += 1;
+            if self.requests[at].failures >= MOST_FAILURES {
+                self.requests.remove(at);
+                return Err("Too many wrong codes. Start the sign-in again from the app.");
+            }
             return Err("That code is wrong or has expired. Make a new one in rcode’s Settings.");
         };
         let level = self.approval_codes.remove(found).level;
@@ -913,7 +948,7 @@ mod tests {
     /// Approves a sign-in in rcode and returns its code and client.
     fn approved(outside: &mut Outside, level: Level) -> (String, String) {
         let client = outside.register(Some("Claude Code"), &[REDIRECT.into()]).unwrap();
-        let request = outside.authorize(ISSUER, RESOURCE, &ask(&client), 0).unwrap();
+        let request = outside.authorize(ISSUER, RESOURCE, &ask(&client), None, 0).unwrap();
         outside.approve(&request.id, level, 0).unwrap();
         let Some(Decision::Approved(back)) = outside.request(&request.id, 0).unwrap().decision else {
             panic!("not approved");
@@ -971,7 +1006,7 @@ mod tests {
         let client = outside.register(Some("App"), &[REDIRECT.into()]).unwrap();
         let (body, _) = client.split_once('.').unwrap();
         let forged = format!("{body}.{}", URL_SAFE_NO_PAD.encode([0_u8; 32]));
-        assert!(matches!(outside.authorize(ISSUER, RESOURCE, &ask(&forged), 0), Err(Refusal::Page(_))));
+        assert!(outside.authorize(ISSUER, RESOURCE, &ask(&forged), None, 0).is_err());
     }
 
     #[test]
@@ -981,12 +1016,12 @@ mod tests {
         for wrong in ["http://localhost:1/other", "https://evil.example/callback", "http://evil.example/callback"] {
             let mut asked = ask(&client);
             asked.redirect_uri = Some(wrong.into());
-            assert!(matches!(outside.authorize(ISSUER, RESOURCE, &asked, 0), Err(Refusal::Page(_))));
+            assert!(outside.authorize(ISSUER, RESOURCE, &asked, None, 0).is_err());
         }
         // A loopback port may change.
         let mut asked = ask(&client);
         asked.redirect_uri = Some("http://localhost:9999/callback".into());
-        assert!(outside.authorize(ISSUER, RESOURCE, &asked, 0).is_ok());
+        assert!(outside.authorize(ISSUER, RESOURCE, &asked, None, 0).is_ok());
     }
 
     #[test]
@@ -1005,10 +1040,7 @@ mod tests {
         let client = outside.register(Some("App"), &[REDIRECT.into()]).unwrap();
         let mut plain = ask(&client);
         plain.code_challenge_method = Some("plain".into());
-        let Err(Refusal::Redirect(back)) = outside.authorize(ISSUER, RESOURCE, &plain, 0) else {
-            panic!("plain PKCE went through");
-        };
-        assert!(back.starts_with(REDIRECT) && back.contains("error=invalid_request"));
+        assert!(outside.authorize(ISSUER, RESOURCE, &plain, None, 0).is_err());
         let (code, client) = approved(&mut outside, Level::Read);
         let wrong = "another-verifier-that-is-also-long-enough-for-pkce";
         assert_eq!(exchange(&mut outside, &code, &client, wrong), Err(TokenError::InvalidGrant));
@@ -1063,7 +1095,7 @@ mod tests {
         let client = outside.register(Some("App"), &[REDIRECT.into()]).unwrap();
         let mut asked = ask(&client);
         asked.scope = Some(READ_SCOPE.into());
-        let request = outside.authorize(ISSUER, RESOURCE, &asked, 0).unwrap();
+        let request = outside.authorize(ISSUER, RESOURCE, &asked, None, 0).unwrap();
         assert_eq!(request.asks, Level::Read);
         outside.approve(&request.id, Level::Full, 0).unwrap();
         let Some(Decision::Approved(back)) = outside.request(&request.id, 0).unwrap().decision else {
@@ -1077,28 +1109,56 @@ mod tests {
     fn an_approval_code_works_once_and_guessing_is_cut_off() {
         let (mut outside, _folder) = outside();
         let client = outside.register(Some("App"), &[REDIRECT.into()]).unwrap();
-        let first = outside.authorize(ISSUER, RESOURCE, &ask(&client), 0).unwrap();
-        let second = outside.authorize(ISSUER, RESOURCE, &ask(&client), 0).unwrap();
+        let first = outside.authorize(ISSUER, RESOURCE, &ask(&client), None, 0).unwrap();
+        let second = outside.authorize(ISSUER, RESOURCE, &ask(&client), None, 0).unwrap();
         let (code, _) = outside.create_approval_code(Level::Ask, 0).unwrap();
         assert!(outside.approve_with_code(&first.id, &code.to_lowercase(), 1).is_ok());
         assert!(outside.approve_with_code(&second.id, &code, 1).is_err());
+        let third = outside.authorize(ISSUER, RESOURCE, &ask(&client), None, 0).unwrap();
         for _ in 0..MOST_FAILURES {
-            let _ = outside.approve_with_code(&second.id, "WRONG-CODES", 2);
+            assert!(outside.approve_with_code(&second.id, "WRONG-CODES", 2).is_err());
         }
         let (fresh, _) = outside.create_approval_code(Level::Ask, 3).unwrap();
+        // It ended the sign-in they were typed in, and no other.
         assert!(outside.approve_with_code(&second.id, &fresh, 4).is_err());
+        assert!(outside.approve_with_code(&third.id, &fresh, 4).is_ok());
     }
 
     #[test]
-    fn an_unknown_scope_or_resource_goes_back_to_the_app() {
+    fn nobody_can_push_out_or_hold_up_someone_elses_sign_in() {
+        let (mut outside, _folder) = outside();
+        let client = outside.register(Some("App"), &[REDIRECT.into()]).unwrap();
+        let asked = ask(&client);
+        let start = |outside: &mut Outside, from: Option<&str>, now: i64| {
+            outside.authorize(ISSUER, RESOURCE, &asked, from, now).map(|request| request.id)
+        };
+        let here = start(&mut outside, None, 0).unwrap();
+        let phone = start(&mut outside, Some("phone"), 0).unwrap();
+        let made: Vec<_> = (0..50).filter_map(|_| start(&mut outside, Some("flood"), 1).ok()).collect();
+        assert_eq!(made.len(), MOST_STARTED);
+        let waiting: Vec<_> = outside.waiting(2).into_iter().map(|request| request.id).collect();
+        assert_eq!(waiting.len(), 2 + MOST_OF_ONE);
+        assert!(waiting.contains(&here) && waiting.contains(&phone));
+        // From many addresses, the internet's places fill, and this computer's don't.
+        for who in 0..50 {
+            let _ = start(&mut outside, Some(&format!("flood-{who}")), 3);
+        }
+        assert!(start(&mut outside, Some("late"), 4).is_err());
+        assert!(start(&mut outside, None, 4).is_ok());
+        assert!(outside.request(&phone, 5).is_some());
+        assert!(start(&mut outside, Some("flood"), START_WINDOW_MS + 5).is_ok());
+    }
+
+    #[test]
+    fn an_unknown_scope_or_resource_is_refused() {
         let (mut outside, _folder) = outside();
         let client = outside.register(Some("App"), &[REDIRECT.into()]).unwrap();
         let mut asked = ask(&client);
         asked.scope = Some("admin".into());
-        assert!(matches!(outside.authorize(ISSUER, RESOURCE, &asked, 0), Err(Refusal::Redirect(_))));
+        assert!(outside.authorize(ISSUER, RESOURCE, &asked, None, 0).is_err());
         let mut asked = ask(&client);
         asked.resource = Some("https://other.example/mcp".into());
-        assert!(matches!(outside.authorize(ISSUER, RESOURCE, &asked, 0), Err(Refusal::Redirect(_))));
+        assert!(outside.authorize(ISSUER, RESOURCE, &asked, None, 0).is_err());
     }
 
     #[test]
