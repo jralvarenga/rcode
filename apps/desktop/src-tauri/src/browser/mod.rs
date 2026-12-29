@@ -47,6 +47,15 @@ impl BrowserState {
         }
     }
 
+    /// Lets go of a browser that ended by itself, or its process would stay in
+    /// the system's list until the next start.
+    fn forget_ended(&self) {
+        // After a start in progress, which may be of the one that ended.
+        let _turn = lock(&self.starting);
+        let ended = lock(&self.running).take_if(|browser| browser.has_ended());
+        drop(ended);
+    }
+
     /// Ends the browser, giving it a moment to save its sign-ins.
     fn stop(&self) {
         let running = lock(&self.running).take();
@@ -83,8 +92,16 @@ pub async fn start_browser(
             let params = json!({ "received": received, "total": total });
             let _ = events.send(json!({ "method": "rcode.installing", "params": params }));
         })?;
+        let handle = app.clone();
         let browser = Connection::open(&program, &data.join("profile"), move |event| {
-            let _ = events.send(event.unwrap_or(json!({ "method": "rcode.closed" })));
+            if let Some(event) = event {
+                let _ = events.send(event);
+                return;
+            }
+            let _ = events.send(json!({ "method": "rcode.closed" }));
+            // On a thread of its own, since whoever starts waits for this one.
+            let app = handle.clone();
+            std::thread::spawn(move || app.state::<BrowserState>().forget_ended());
         })?;
         *lock(&state.running) = Some(Arc::new(browser));
         Ok(())
@@ -327,7 +344,9 @@ mod tests {
                 .any(|target| target["openerId"] == made["targetId"]),
             "the link opened a page"
         );
+        assert!(!browser.has_ended());
         browser.quit();
+        assert!(browser.has_ended());
         has_closed.recv_timeout(Duration::from_secs(5)).unwrap();
     }
 }

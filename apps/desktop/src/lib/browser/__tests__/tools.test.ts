@@ -70,6 +70,16 @@ test("a guest's message can't drive the browser", async () => {
   await expect(run("preview_status", {}, guest)).rejects.toThrow("guest")
 })
 
+test("work the person didn't ask for can't drive the browser", async () => {
+  addTab("chat-a", "https://a.dev/")
+  for (const kind of ["outside", "workflow", "chat"]) {
+    const from = caller("chat-a", { sentBy: { kind } })
+    await expect(run("preview_snapshot", {}, from)).rejects.toThrow(
+      "Only the person"
+    )
+  }
+})
+
 test("a window that shows another computer's chats has no browser", async () => {
   useHost.setState({ computer: { id: "vps", name: "vps" } })
   await expect(run("preview_status", {}, caller("chat-a"))).rejects.toThrow(

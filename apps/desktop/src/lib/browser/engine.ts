@@ -43,6 +43,8 @@ const IDLE_MS = 60_000
 /** How long the person has to stop before an agent goes on in the same tab. */
 const PERSON_MS = 1500
 const PERSON_PATIENCE_MS = 15_000
+/** How long a call of an agent may take in all, since CLIs give up after a minute. */
+const CALL_MS = 50_000
 
 let running: Promise<void> | undefined
 let idle: ReturnType<typeof setTimeout> | undefined
@@ -390,14 +392,28 @@ export function touch(id: string): void {
   touched.set(id, Date.now())
 }
 
-/** Does something in a tab for an agent, once the person isn't using it. */
+/** When a call that starts now has to be over. */
+export function callEnd(): number {
+  return Date.now() + CALL_MS
+}
+
+/** How much of `patience` a call that has to be over at `by` has left. */
+export function timeLeft(by: number, patience: number): number {
+  return Math.max(1, Math.min(patience, by - Date.now()))
+}
+
+/**
+ * Does something in a tab for an agent, once the person isn't using it. It has
+ * to be over at `by`, so `run` limits what it waits for with `timeLeft`.
+ */
 export async function actAsAgent<T>(
   id: string,
+  by: number,
   run: (page: BrowserPage) => Promise<T>
 ): Promise<T> {
   const page = await openPage(id)
-  return await page.inTurn(async () => {
-    const deadline = Date.now() + PERSON_PATIENCE_MS
+  return await page.turns.run(async () => {
+    const deadline = Date.now() + timeLeft(by, PERSON_PATIENCE_MS)
     while (Date.now() - (touched.get(id) ?? 0) < PERSON_MS) {
       if (Date.now() > deadline) {
         throw new Error(
@@ -412,7 +428,7 @@ export async function actAsAgent<T>(
     } finally {
       changeTab(id, { isAgentActing: false })
     }
-  })
+  }, by)
 }
 
 export async function startRecording(

@@ -21,6 +21,7 @@ import {
   viewScript,
   WORLD,
 } from "@/lib/browser/scripts"
+import { Turns } from "@/lib/browser/turns"
 import type { Size } from "@/lib/browser/viewport"
 
 /** Sends a command of the DevTools protocol and returns its result. */
@@ -176,7 +177,8 @@ export class BrowserPage {
 
   private requests = new Map<string, { url: string; method: string }>()
   private drag: { data: unknown; isOver: boolean } | undefined
-  private turn: Promise<unknown> = Promise.resolve()
+  /** What its agent asked for, one thing at a time. */
+  readonly turns = new Turns()
   private isGone = false
   /** Why the last page couldn't load, said right before its error page. */
   private documentError: string | undefined
@@ -421,13 +423,6 @@ export class BrowserPage {
     ) {
       this.change({ icon })
     }
-  }
-
-  /** Runs one thing an agent does after the ones before it. */
-  inTurn<T>(run: () => Promise<T>): Promise<T> {
-    const next = this.turn.then(run, run)
-    this.turn = next.catch(() => undefined)
-    return next
   }
 
   async navigate(
