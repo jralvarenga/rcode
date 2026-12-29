@@ -1,0 +1,78 @@
+{
+  "data": {
+    "repository": {
+      "up": {
+        "nodes": [
+          {
+            "number": 11,
+            "title": "Add the models",
+            "url": "https://github.com/acme/app/pull/11",
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "models",
+            "headRefOid": "1111111111111111111111111111111111111111",
+            "baseRefName": "main",
+            "isCrossRepository": false,
+            "maintainerCanModify": false,
+            "mergeStateStatus": "BLOCKED",
+            "viewerCanMergeAsAdmin": true,
+            "headRepository": { "nameWithOwner": "acme/app", "viewerPermission": "WRITE" },
+            "timelineItems": { "nodes": [] }
+          },
+          {
+            "number": 7,
+            "title": "Someone else's models",
+            "url": "https://github.com/acme/app/pull/7",
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "models",
+            "headRefOid": "7777777777777777777777777777777777777777",
+            "baseRefName": "main",
+            "isCrossRepository": true,
+            "maintainerCanModify": true,
+            "mergeStateStatus": "CLEAN",
+            "viewerCanMergeAsAdmin": false,
+            "headRepository": { "nameWithOwner": "them/app", "viewerPermission": "READ" },
+            "timelineItems": { "nodes": [] }
+          }
+        ]
+      },
+      "d0": {
+        "nodes": [
+          {
+            "number": 14,
+            "title": "Draw the screen",
+            "url": "https://github.com/acme/app/pull/14",
+            "state": "OPEN",
+            "isDraft": true,
+            "headRefName": "screen",
+            "headRefOid": "4444444444444444444444444444444444444444",
+            "baseRefName": "api",
+            "isCrossRepository": false,
+            "maintainerCanModify": false,
+            "mergeStateStatus": "DRAFT",
+            "viewerCanMergeAsAdmin": false,
+            "headRepository": { "nameWithOwner": "acme/app", "viewerPermission": "WRITE" },
+            "timelineItems": { "nodes": [] }
+          },
+          {
+            "number": 13,
+            "title": "A contributor's client",
+            "url": "https://github.com/acme/app/pull/13",
+            "state": "OPEN",
+            "isDraft": false,
+            "headRefName": "client",
+            "headRefOid": "3333333333333333333333333333333333333333",
+            "baseRefName": "api",
+            "isCrossRepository": true,
+            "maintainerCanModify": false,
+            "mergeStateStatus": "CLEAN",
+            "viewerCanMergeAsAdmin": false,
+            "headRepository": { "nameWithOwner": "friend/app", "viewerPermission": "READ" },
+            "timelineItems": { "nodes": [] }
+          }
+        ]
+      }
+    }
+  }
+}

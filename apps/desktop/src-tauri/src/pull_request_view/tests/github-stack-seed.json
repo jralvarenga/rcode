@@ -1,0 +1,29 @@
+{
+  "data": {
+    "repository": {
+      "nameWithOwner": "acme/app",
+      "viewerPermission": "WRITE",
+      "mergeCommitAllowed": true,
+      "squashMergeAllowed": true,
+      "rebaseMergeAllowed": false,
+      "viewerDefaultMergeMethod": "SQUASH",
+      "defaultBranchRef": { "name": "main" },
+      "seed": {
+        "number": 12,
+        "title": "Add the API",
+        "url": "https://github.com/acme/app/pull/12",
+        "state": "OPEN",
+        "isDraft": false,
+        "headRefName": "api",
+        "headRefOid": "2222222222222222222222222222222222222222",
+        "baseRefName": "models",
+        "isCrossRepository": false,
+        "maintainerCanModify": false,
+        "mergeStateStatus": "CLEAN",
+        "viewerCanMergeAsAdmin": false,
+        "headRepository": { "nameWithOwner": "acme/app", "viewerPermission": "WRITE" },
+        "timelineItems": { "nodes": [] }
+      }
+    }
+  }
+}
