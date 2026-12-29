@@ -88,7 +88,11 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
               )}
               render={
                 <SidebarMenuButton
-                  aria-describedby={`${detailsId}-moment ${detailsId}-place`}
+                  aria-describedby={
+                    isCompact
+                      ? `${detailsId}-moment`
+                      : `${detailsId}-moment ${detailsId}-place`
+                  }
                   aria-label={title}
                   isActive={isActive}
                   render={
