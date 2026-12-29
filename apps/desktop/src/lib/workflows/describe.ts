@@ -30,6 +30,7 @@ export function describeOrigin({
     agent: "Started by an agent",
     schedule: "Started on schedule",
     pullRequest: "Started by a new pull request",
+    webhook: "Started by a webhook",
   }[origin]
 }
 

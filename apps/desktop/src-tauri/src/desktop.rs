@@ -292,6 +292,7 @@ pub fn run() {
             remote::connect::set_phone_activity,
             remote::remote_send,
             remote::remote_close,
+            remote::set_workflow_hooks,
             remote::remote_answer,
             carry::repository_key,
             carry::folder_remote,

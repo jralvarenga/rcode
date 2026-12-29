@@ -4,6 +4,7 @@
 //! through them.
 mod auth;
 pub mod connect;
+mod hooks;
 mod hub;
 mod network;
 mod server;
@@ -416,7 +417,19 @@ pub async fn may_have_window(app: &AppHandle, id: &str) -> bool {
     })
 }
 
-/// Answers what another computer asked.
+/// Says which webhooks of workflows there are, each time they change. Until
+/// the page has, requests to them are told to come back later.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn set_workflow_hooks(
+    app: AppHandle,
+    state: State<'_, Remote>,
+    hooks: Vec<hooks::Hook>,
+) -> Result<(), String> {
+    hub(&app, &state).await?.set_hooks(hooks);
+    Ok(())
+}
+
+/// Answers what another computer or a webhook asked.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn remote_answer(
     state: State<'_, Remote>,

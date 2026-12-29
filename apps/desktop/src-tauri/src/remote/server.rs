@@ -2,7 +2,8 @@
 //! is, pairing, and the sockets. What goes through a socket is up to the page.
 use super::{
     auth::{Device, Introduction, PairError},
-    hub::{Closed, Hub, Powers, Unanswered, now},
+    hooks,
+    hub::{Asker, Closed, Hub, Powers, Unanswered, now},
     network::is_nearby,
 };
 use axum::{
@@ -61,7 +62,8 @@ pub fn router(hub: Arc<Hub>) -> Router {
         )
         .layer(DefaultBodyLimit::max(LARGEST_ASK))
         .layer(middleware::from_fn(guard))
-        .with_state(hub)
+        .with_state(hub.clone())
+        .merge(hooks::router(hub).layer(middleware::from_fn(guard)))
 }
 
 /// Turns away the open internet.
@@ -354,7 +356,7 @@ struct Ask {
 
 /// Another computer's rcode asks this one's page something.
 async fn ask(State(hub): State<Arc<Hub>>, Json(ask): Json<Ask>) -> Response {
-    match hub.ask(ask.method, ask.payload).await {
+    match hub.ask(Asker::Computer, ask.method, ask.payload).await {
         Ok(Ok(answer)) => Json(json!({ "ok": answer })).into_response(),
         Ok(Err(error)) => Json(json!({ "error": error })).into_response(),
         Err(Unanswered::Unasked) => StatusCode::SERVICE_UNAVAILABLE.into_response(),

@@ -628,6 +628,53 @@ test("a workflow is saved with the agent's own model and access", async () => {
   ] as never)
 })
 
+test("a webhook keeps its address when the workflow changes, and no agent sees it", async () => {
+  const hook = {
+    type: "webhook",
+    name: "deploy",
+    key: "{{body.id}}",
+    filters: [{ path: "headers.x-github-event", op: "equals", value: "push" }],
+  }
+  const saved = await call(parent, "save_workflow", {
+    title: "Deploy",
+    steps: [reviewStep],
+    triggers: [hook],
+  })
+  const [workflow] = useWorkflowStore.getState().workflows
+  const [trigger] = workflow?.triggers ?? []
+  if (trigger?.type !== "webhook") throw new Error("No webhook was saved")
+  expect(trigger.token).toMatch(/^[0-9a-f]{64}$/)
+  expect(saved.startsOn).toEqual(["Webhook “deploy”"])
+  // Changing its triggers keeps the token of the hook with the same name.
+  const changed = await call(parent, "save_workflow", {
+    workflowId: workflow?.id,
+    triggers: [hook, { ...hook, name: "other" }],
+  })
+  const after = useWorkflowStore.getState().workflows[0]?.triggers ?? []
+  expect(after[0]).toMatchObject({ name: "deploy", token: trigger.token })
+  expect(after[1]).toMatchObject({ name: "other" })
+  expect(after[1]?.type === "webhook" && after[1].token).not.toBe(trigger.token)
+  const listed = await call(parent, "list_workflows")
+  for (const answer of [saved, changed, listed]) {
+    const text = JSON.stringify(answer)
+    for (const one of after) {
+      if (one.type === "webhook") expect(text).not.toContain(one.token)
+    }
+    expect(text).not.toContain("/api/hooks/")
+  }
+  expect(JSON.stringify(listed)).toContain("workflow's page")
+  // Two of one name, or a key that reads something else, aren't saved.
+  for (const triggers of [
+    [hook, hook],
+    [{ ...hook, key: "{{steps.a}}" }],
+    [{ ...hook, filters: [{ path: "cookies.a", op: "exists" }] }],
+  ]) {
+    await expect(
+      call(parent, "save_workflow", { workflowId: workflow?.id, triggers })
+    ).rejects.toThrow()
+  }
+})
+
 test("a workflow gives nobody more access than they have", async () => {
   addProject()
   const save = (chat: string, steps: unknown[]) =>

@@ -291,6 +291,9 @@ const {
   runWorkflow,
   startWorkflows,
 } = await import("@/lib/workflows/runner")
+const { deliverHook, rotateHook, startHooks } = await import(
+  "@/lib/workflows/hooks"
+)
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
 const received = new Map<number, number>()
@@ -1184,4 +1187,147 @@ test("an agent that calls off its own task is done when it says so", async () =>
   })
   await finish(chatId, "Didn't need it. Two bugs")
   expect(getRun(id)?.states[0]?.output).toBe("Didn't need it. Two bugs")
+})
+
+// --- Webhooks ---
+
+const TOKEN = "a".repeat(64)
+const hookRequest = (change: Record<string, unknown> = {}) => ({
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    authorization: "Bearer very-secret",
+    "x-github-event": "push",
+    ...change,
+  },
+  query: "",
+  body: JSON.stringify({
+    id: 7,
+    title: "@team ship it",
+    big: "x".repeat(9000),
+  }),
+})
+
+async function hooked(
+  steps: WorkflowStep[],
+  change: Partial<Workflow["triggers"][number]> = {}
+): Promise<string> {
+  const id = crypto.randomUUID()
+  await addWorkflow(
+    workflow(id, {
+      steps,
+      triggers: [
+        { type: "webhook", name: "deploy", token: TOKEN, ...change } as never,
+      ],
+    })
+  )
+  return id
+}
+
+const deliver = (workflowId: string, change: Record<string, unknown> = {}) =>
+  deliverHook({
+    hookId: `wf-${workflowId}.deploy`,
+    request: hookRequest(change),
+  })
+
+test("Rust is told each webhook's id and token, and again when one changes", async () => {
+  startHooks()
+  const id = await hooked([approve])
+  await settle()
+  const said = () =>
+    calls.findLast(({ command }) => command === "set_workflow_hooks")?.args
+      .hooks as { id: string; token: string }[]
+  expect(said()).toContainEqual({ id: `wf-${id}.deploy`, token: TOKEN })
+  await rotateHook(id, "deploy")
+  await settle()
+  const rotated = said().find((hook) => hook.id === `wf-${id}.deploy`)
+  expect(rotated?.token).toMatch(/^[0-9a-f]{64}$/)
+  expect(rotated?.token).not.toBe(TOKEN)
+})
+
+test("a webhook's run is saved before it's answered, framed for its agent", async () => {
+  const id = await hooked(
+    [{ ...review, prompt: "Ship {{body.title}}. Request: {{input}}" }],
+    { key: "{{body.id}}" }
+  )
+  const answer = await deliver(id)
+  if (answer.status !== "accepted") throw new Error(answer.status)
+  const saved = disk.runs.get(answer.runId)
+  expect(saved).toMatchObject({ origin: "webhook", key: "hook:deploy:7" })
+  // Only what its steps use, with credentials left out.
+  expect(Object.keys(saved?.hook?.values ?? {}).toSorted()).toEqual([
+    "body.title",
+    "input",
+  ])
+  expect(JSON.stringify(saved)).not.toContain("very-secret")
+  await settle()
+  const prompt = lastTurn(chatOf(answer.runId))?.prompt?.text ?? ""
+  const tag = saved?.hook?.tag
+  expect(prompt).toContain(
+    `<webhook-data-${tag}>@\u2060team ship it</webhook-data-${tag}>`
+  )
+  expect(prompt).toContain("untrusted data")
+  // The same delivery again is the same run.
+  expect(await deliver(id)).toEqual(answer)
+  expect(
+    [...disk.runs.values()].filter((run) => run.workflowId === id)
+  ).toHaveLength(1)
+})
+
+test("a webhook's filters, pause and unknown hooks start nothing", async () => {
+  const id = await hooked([approve], {
+    filters: [
+      { path: "headers.x-github-event", op: "equals", value: "release" },
+    ],
+  })
+  expect(await deliver(id)).toEqual({
+    status: "filtered",
+    reason: "Filter 1 (headers.x-github-event) did not match.",
+  })
+  const other = await hooked([approve])
+  await enableWorkflow(other, false)
+  expect(await deliver(other)).toEqual({ status: "paused" })
+  expect(
+    await deliverHook({ hookId: "wf-none.deploy", request: hookRequest() })
+  ).toEqual({ status: "notFound" })
+  useWorkflowStore.setState({ isLoaded: false })
+  expect(await deliver(id)).toEqual({ status: "notReady" })
+  useWorkflowStore.setState({ isLoaded: true })
+  const ids = new Set([id, other])
+  expect([...disk.runs.values()].some((run) => ids.has(run.workflowId))).toBe(
+    false
+  )
+})
+
+test("a webhook starts 60 runs a minute, and a retry doesn't count", async () => {
+  const id = await hooked([approve])
+  let first = ""
+  for (let index = 0; index < 60; index += 1) {
+    const answer = await deliver(id, { "x-github-delivery": `d-${index}` })
+    if (answer.status !== "accepted") throw new Error(answer.status)
+    first ||= answer.runId
+    await cancelWorkflowRun(answer.runId)
+  }
+  expect(await deliver(id, { "x-github-delivery": "d-new" })).toEqual({
+    status: "rateLimited",
+  })
+  expect(await deliver(id, { "x-github-delivery": "d-0" })).toEqual({
+    status: "accepted",
+    runId: first,
+  })
+  await pass(1)
+  await settle()
+  expect(await deliver(id, { "x-github-delivery": "d-new" })).toMatchObject({
+    status: "accepted",
+  })
+})
+
+test("a webhook with too many unfinished runs says so", async () => {
+  const id = await hooked([approve])
+  for (let index = 0; index < 20; index += 1) {
+    await deliver(id, { "x-github-delivery": `full-${index}` })
+  }
+  expect(await deliver(id, { "x-github-delivery": "one-more" })).toEqual({
+    status: "tooManyRuns",
+  })
 })

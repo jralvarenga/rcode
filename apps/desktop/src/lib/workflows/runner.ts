@@ -75,6 +75,9 @@ const LOOK_EVERY_MS = 15_000
 const PULL_REQUESTS_EVERY_MS = 60_000
 /** Runs of one workflow that aren't over, the queued ones included. */
 const MAX_UNFINISHED = 20
+
+/** A workflow has as many runs that aren't over as it may. */
+export class TooManyRunsError extends Error {}
 /** How long an agent gets to go on by itself once its subagents are done. */
 const SUBAGENT_GRACE_MS = 15_000
 
@@ -184,6 +187,7 @@ interface Launch {
   key?: string
   title?: string
   input?: string
+  hook?: WorkflowRun["hook"]
 }
 
 /** Starts a workflow, or finds the run that the same key started before. */
@@ -201,7 +205,7 @@ export function runWorkflow(
 
 async function start(
   id: string,
-  { origin, key, title, input }: Launch & { key: string }
+  { origin, key, title, input, hook }: Launch & { key: string }
 ): Promise<WorkflowRun> {
   const workflow = getWorkflow(id)
   if (!workflow) throw new Error("This workflow was deleted.")
@@ -211,7 +215,7 @@ async function start(
   const known = own.find((run) => run.key === key)
   if (known) return known
   if (own.filter((run) => !isEnded(run)).length >= MAX_UNFINISHED) {
-    throw new Error(
+    throw new TooManyRunsError(
       `“${workflow.title}” has ${MAX_UNFINISHED} runs that aren’t over. Finish or cancel some first.`
     )
   }
@@ -222,6 +226,7 @@ async function start(
     origin,
     title,
     input,
+    hook,
     now,
   })
   await addRun(run)
@@ -529,7 +534,7 @@ function launch(run: WorkflowRun, step: AgentStep, chatId: string): void {
     prompt: toPrompt(
       run,
       step,
-      `${fillIn(step.prompt, run)}\n\n${stepNote(run, step)}`
+      `${fillIn(step.prompt, run, { isPrompt: true })}\n\n${stepNote(run, step)}`
     ),
   })
 }
@@ -872,9 +877,15 @@ export async function enableWorkflow(
 
 /** Has a trigger count from now, so what passed while it was off is left out. */
 export function armTrigger(trigger: WorkflowTrigger): WorkflowTrigger {
-  return trigger.type === "schedule"
-    ? { ...trigger, nextRunAt: nextRun(trigger.schedule, Date.now()) }
-    : { type: "pullRequest", since: Date.now() }
+  switch (trigger.type) {
+    case "schedule":
+      return { ...trigger, nextRunAt: nextRun(trigger.schedule, Date.now()) }
+    case "pullRequest":
+      return { type: "pullRequest", since: Date.now() }
+    case "webhook":
+      // Nothing passes while it's paused: requests are turned away then.
+      return trigger
+  }
 }
 
 /** Deletes a workflow for good, after calling off its runs. */

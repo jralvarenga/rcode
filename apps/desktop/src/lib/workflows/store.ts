@@ -12,6 +12,12 @@ import {
 
 /** How many runs that are over each workflow keeps. */
 const ENDED_KEPT = 30
+/**
+ * Runs a webhook started are kept a day besides, so a sender that delivers
+ * again finds the run its key started. Only so many, for a busy hook.
+ */
+const HOOK_RUNS_KEPT_MS = 24 * 60 * 60_000
+const HOOK_RUNS_KEPT = 500
 
 type WorkflowStore = {
   /** In the order they were made. */
@@ -175,14 +181,31 @@ export function removeWorkflow(id: string): Promise<void> {
   })
 }
 
+/** The runs of a workflow that are over and can be forgotten. */
+export function oldRuns(
+  runs: readonly WorkflowRun[],
+  workflowId: string,
+  now: number
+): WorkflowRun[] {
+  let hookRuns = 0
+  return runs
+    .filter((run) => run.workflowId === workflowId && isEnded(run))
+    .toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+    .filter((run, index) => {
+      if (index < ENDED_KEPT) return false
+      const isRecentHook =
+        run.origin === "webhook" &&
+        now - (run.endedAt ?? 0) < HOOK_RUNS_KEPT_MS &&
+        hookRuns < HOOK_RUNS_KEPT
+      if (isRecentHook) hookRuns += 1
+      return !isRecentHook
+    })
+}
+
 /** Forgets the oldest runs of a workflow that are over. */
 export async function pruneRuns(workflowId: string): Promise<void> {
-  const old = useWorkflowStore
-    .getState()
-    .runs.filter((run) => run.workflowId === workflowId && isEnded(run))
-    .toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
-    .slice(ENDED_KEPT)
-  for (const { id } of old) {
+  const { runs } = useWorkflowStore.getState()
+  for (const { id } of oldRuns(runs, workflowId, Date.now())) {
     await callDesktop("delete_workflow_run", { id }, z.null())
     useWorkflowStore.setState(({ runs }) => ({
       runs: runs.filter((run) => run.id !== id),
