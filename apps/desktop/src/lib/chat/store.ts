@@ -24,6 +24,7 @@ import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import { isLimited } from "@/lib/chat/limits"
 import { keptMentions } from "@/lib/chat/mentions"
+import { isBeforeMove, moveNote } from "@/lib/chat/moves"
 import {
   findOpenedPullRequest,
   isMainBranch,
@@ -357,6 +358,38 @@ export function moveChat(chatId: string, worktree: string | undefined): void {
   endSession(chatId)
   forgetAgent(chatId)
   update(chatId, (chat) => ({ ...chat, worktree }))
+}
+
+/**
+ * Moves a chat to another project's folder, or to none, in its main checkout.
+ * No CLI can take its conversation to another folder, so another session takes
+ * over with the next message, told what was said. The branch and worktree were
+ * the old project's, and stay there with their files.
+ */
+export function relocateChat(chatId: string, folder: string | undefined): void {
+  const chat = getChat(chatId)
+  if (!chat || chat.folder === folder) return
+  if (isRunning(chat)) {
+    throw new Error("The agent is working. Stop it first.")
+  }
+  endSession(chatId)
+  forgetAgent(chatId)
+  update(chatId, (chat) => ({
+    ...chat,
+    folder,
+    worktree: undefined,
+    newWorktree: undefined,
+    branch: undefined,
+    projectMoves: [
+      ...(chat.projectMoves ?? []),
+      {
+        at: Date.now(),
+        from: chat.folder,
+        fromWorktree: chat.worktree,
+        to: folder,
+      },
+    ],
+  }))
 }
 
 /** Keeps which conversation to go on with after a restart. */
@@ -1062,6 +1095,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     )
   if (!informed && isHandedTask(chat)) notes.push(delegateNote)
   if (!informed && chat.sideOf) notes.push(sideNote)
+  const moved = !informed ? moveNote(chat) : undefined
+  if (moved) notes.push(moved)
   if (!informed && chat.movedFrom) {
     const { folder } = chat.movedFrom
     notes.push(
@@ -1346,6 +1381,11 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   const chat = getChat(chatId)
   const turn = chat?.turns.find(({ id }) => id === turnId)
   if (!chat || !turn || turn.isUndone || isRunning(chat) || chat.away) return
+  if (isBeforeMove(chat, turn)) {
+    throw new Error(
+      "This reply worked in the project the chat left, so it can’t be undone here."
+    )
+  }
   const { projects } = useProjectStore.getState()
   const others = otherFolders(projects, chat.folder)
   await undoChanges(
