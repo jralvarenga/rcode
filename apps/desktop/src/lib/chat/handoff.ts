@@ -1,6 +1,7 @@
 import { toolSubject, toolVerb } from "@/lib/chat/activity"
 import { agentNames } from "@/lib/chat/options"
 import { relativePath } from "@/lib/chat/workspaces"
+import { withLineComments } from "@/lib/line-comments/format"
 import type { FileDiff } from "@/models/agents/session"
 import type { ChatAttachment, ChatTurn, ReplyPart } from "@/models/chat"
 
@@ -51,7 +52,8 @@ function describeTurn(turn: ChatTurn, folder: string | undefined): string {
   if (isUndone) lines.push("[The user undid these file changes]")
   if (status === "failed") lines.push(`[This failed: ${error ?? "no reason"}]`)
   return [
-    prompt && `User: ${prompt.text}${nameFiles(prompt.attachments)}`,
+    prompt &&
+      `User: ${withLineComments(prompt.text, prompt.lineComments)}${nameFiles(prompt.attachments)}`,
     lines.length &&
       `Assistant (${agentNames[model.agent]}, ${model.name}): ${lines.join("\n")}`,
   ]

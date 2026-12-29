@@ -30,6 +30,7 @@ import { ReferenceIcon } from "@/components/chat/composer-reference"
 import { DictationControl } from "@/components/chat/dictation-control"
 import { ModelPicker } from "@/components/chat/model-picker"
 import { SendControl } from "@/components/chat/send-control"
+import { LineCommentTile } from "@/components/line-comments/line-comment-tile"
 import type { AgentModels } from "@/hooks/agents/use-agent-models"
 import { useComposerPicker } from "@/hooks/chat/use-composer-picker"
 import type { SeveralModels } from "@/lib/chat/comparison"
@@ -62,6 +63,7 @@ import { hasModifier } from "@/lib/platform"
 import { matchesShortcut } from "@/lib/shortcuts/store"
 import type { AgentCommand } from "@/models/agents/extras"
 import type { ChatAttachment, ChatModel, Mention } from "@/models/chat"
+import type { LineComment } from "@/models/line-comment"
 
 interface Props {
   docked: boolean
@@ -71,6 +73,8 @@ interface Props {
   effort: string | undefined
   text: string
   attachments: ChatAttachment[]
+  /** Lines commented on, which go with the message. */
+  lineComments?: LineComment[]
   isDragging: boolean
   inputRef: Ref<HTMLTextAreaElement>
   mentions?: Mention[]
@@ -88,6 +92,7 @@ interface Props {
   several?: SeveralModels
   onAdd: (files: File[]) => void
   onRemove: (id: string) => void
+  onRemoveLineComment: (id: string) => void
   /**
    * Sends the message. `isAlternate` (⌘↵, or Ctrl+Enter) asks for the other
    * follow-up behavior than the one in Settings: queue instead of steer, or
@@ -143,6 +148,7 @@ export function PromptComposer({
   effort,
   text: draftText,
   attachments,
+  lineComments = [],
   isDragging,
   inputRef,
   mentions = [],
@@ -158,6 +164,7 @@ export function PromptComposer({
   several,
   onAdd,
   onRemove,
+  onRemoveLineComment,
   onSend,
   onStop,
   placeholder,
@@ -201,8 +208,9 @@ export function PromptComposer({
   const pieces = splitTokens(text, mentions)
   const hasReferences = pieces.some((piece) => piece.mention)
   const written = readTokens(text, mentions)
+  const hasExtras = attachments.length > 0 || lineComments.length > 0
   const canSend = Boolean(
-    written.text || (attachments.length && written.mode !== "goal")
+    written.text || (hasExtras && written.mode !== "goal")
   )
 
   function runAction(action: PickerAction): void {
@@ -215,9 +223,7 @@ export function PromptComposer({
   const endInset = endWidth + COMPACT_END_GAP
   const availableCompactWidth = groupWidth - compactStartInset - endInset
   const compact =
-    docked &&
-    attachments.length === 0 &&
-    staysCompact(text, availableCompactWidth, font)
+    docked && !hasExtras && staysCompact(text, availableCompactWidth, font)
   const prevCompactRef = useRef(compact)
   const offered = text ? undefined : suggestion
   const suggestionId = useId()
@@ -500,7 +506,7 @@ export function PromptComposer({
         ref={groupRef}
       >
         <div className="w-full" data-composer-attach ref={attachRef}>
-          {attachments.length > 0 && (
+          {hasExtras && (
             <InputGroupAddon
               align="block-start"
               className="cursor-default px-2.5 pt-2 pb-0"
@@ -511,6 +517,13 @@ export function PromptComposer({
                     attachment={attachment}
                     key={attachment.id}
                     onRemove={onRemove}
+                  />
+                ))}
+                {lineComments.map((comment) => (
+                  <LineCommentTile
+                    comment={comment}
+                    key={comment.id}
+                    onRemove={onRemoveLineComment}
                   />
                 ))}
               </AttachmentGroup>

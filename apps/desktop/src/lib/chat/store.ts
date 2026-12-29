@@ -19,6 +19,7 @@ import {
   discardAttachment,
 } from "@/lib/chat/attachments"
 import { listEdits } from "@/lib/chat/changes"
+import { dropCheckpoints, saveCheckpoint } from "@/lib/chat/checkpoints"
 import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import { isLimited } from "@/lib/chat/limits"
@@ -178,6 +179,10 @@ const WORKTREE_PATIENCE_MS = 6000
 const setupNotes = new Map<string, string>()
 /** Follow-ups being edited, which wait until the edit ends. */
 const editing = new Set<string>()
+/** Chats whose files are being put back, so no agent works in them. */
+const held = new Set<string>()
+/** The messages sent again and the tries they take the place of. */
+const retried = new Map<string, string>()
 const pending = new Map<string, { events: SessionEvent[]; seq: number }>()
 let frame: { cancel: () => void } | undefined
 
@@ -669,6 +674,10 @@ export function sendPrompt(
     update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
     return
   }
+  if (held.has(chatId)) {
+    update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
+    return
+  }
   if (isRunning(chat)) {
     update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
     if (followUp === "steer") {
@@ -959,6 +968,8 @@ async function setUp(
 }
 
 async function deliver(chatId: string, prompt: Prompt): Promise<void> {
+  const replaces = retried.get(prompt.id)
+  retried.delete(prompt.id)
   const place = ensureWorktree(chatId)
   if (place) {
     await place
@@ -1015,7 +1026,13 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     chat.folder
       ? fetchBranches(workFolder(chat) ?? chat.folder).catch(() => null)
       : null,
-    connection.opened,
+    // The files as they are before the agent reads the message. Its worktree
+    // can be on its way back until then.
+    connection.opened.then(() =>
+      chat.worktree && !prompt.watch && !prompt.sentBy
+        ? saveCheckpoint(chatId, chat.worktree, prompt.id, replaces)
+        : undefined
+    ),
   ])
   // It was stopped on the way.
   if (!undelivered.delete(prompt.id)) return
@@ -1150,7 +1167,7 @@ export function sendNext(chatId: string): void {
 export function sendQueued(chatId: string, promptId: string): void {
   const chat = getChat(chatId)
   const prompt = chat?.queue.find(({ id }) => id === promptId)
-  if (!prompt || isRunning(chat)) return
+  if (!prompt || isRunning(chat) || held.has(chatId)) return
   steering.delete(promptId)
   update(chatId, (chat) => ({
     ...chat,
@@ -1201,8 +1218,10 @@ export function retry(chatId: string, choice?: SessionChoice): void {
   const chat = getChat(chatId)
   const last = chat?.turns.at(-1)
   if (!last?.prompt || last.status === "running" || chat?.away) return
+  if (held.has(chatId)) return
   for (const { id } of chat?.queue ?? []) steering.delete(id)
   const prompt = { ...last.prompt, ...choice, id: crypto.randomUUID() }
+  retried.set(prompt.id, last.id)
   update(chatId, (chat) => ({ ...chat, turns: chat.turns.slice(0, -1) }))
   start(chatId, prompt)
 }
@@ -1340,12 +1359,39 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   }))
 }
 
-/** Goes back to before a message, dropping it and everything after it. */
-export function restore(chatId: string, turnId: string): void {
+/**
+ * Goes back to before a message, dropping it and everything after it. The files
+ * in `kept` stay, for whoever takes them.
+ */
+export function restore(
+  chatId: string,
+  turnId: string,
+  kept?: readonly ChatAttachment[]
+): void {
   const chat = getChat(chatId)
   const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
-  if (index < 1 || isRunning(chat) || chat?.away) return
-  dropTurns(chatId, index)
+  if (index < 0 || isRunning(chat) || chat?.away) return
+  dropTurns(chatId, index, kept)
+}
+
+/**
+ * Closes a chat's agent and keeps it from starting while `work` changes its
+ * files. What is sent meanwhile waits, and goes out after.
+ */
+export async function holdAgent(
+  chatId: string,
+  work: () => Promise<void>
+): Promise<void> {
+  // What a failure held back goes on waiting for the person.
+  const wasWaiting = Boolean(getChat(chatId)?.queue.length)
+  held.add(chatId)
+  endSession(chatId)
+  try {
+    await work()
+  } finally {
+    held.delete(chatId)
+    if (!wasWaiting) sendNext(chatId)
+  }
 }
 
 /**
@@ -1362,6 +1408,7 @@ export function resendEdited(
   const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
   const prompt = chat?.turns[index]?.prompt
   if (!chat || !prompt || isRunning(chat) || chat.away) return
+  if (held.has(chatId)) return
   dropTurns(chatId, index, prompt.attachments)
   sendPrompt(chatId, chat.folder, {
     ...prompt,
@@ -1384,6 +1431,11 @@ function dropTurns(
   // The agent still remembers what was dropped, so a new one takes its place.
   const connection = connections.get(chatId)
   if (connection) connections.set(chatId, { ...connection, isStale: true })
+  const chat = getChat(chatId)
+  if (chat) {
+    const ids = chat.turns.slice(index).map(({ id }) => id)
+    dropCheckpoints(chat, ids)
+  }
   update(chatId, (chat) => {
     const dropped = chat.turns.slice(index)
     const isDropped = (watch: Watch) =>
@@ -1497,7 +1549,16 @@ export function receiveChat(
 export function toTitle({
   text,
   attachments,
-}: Pick<Prompt, "text" | "attachments">): string {
-  const line = text.split("\n").find((part) => part.trim())
-  return line?.trim().slice(0, 80) || attachments[0]?.name || "New chat"
+  lineComments,
+}: Pick<Prompt, "text" | "attachments" | "lineComments">): string {
+  const said = [text, ...(lineComments ?? []).map((comment) => comment.text)]
+  const line = said
+    .flatMap((part) => part.split("\n"))
+    .find((part) => part.trim())
+  return (
+    line?.trim().slice(0, 80) ||
+    attachments[0]?.name ||
+    lineComments?.[0]?.path ||
+    "New chat"
+  )
 }

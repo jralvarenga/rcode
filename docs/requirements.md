@@ -115,11 +115,13 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - By default each chat starts in the main checkout, on its current branch. The branch only changes when the person wants, and a chat can go over several branches and pull requests. A chat can also start in a new worktree, which gets a new branch, or in a worktree that exists, on the branch that is there, and Settings picks the default. A new branch starts from the default branch unless the person picks another. When a chat settles, its worktree is deleted unless something else uses it or it has uncommitted files. Its branch stays, and a new message brings the worktree back. A project's scripts can set up each new worktree.
 - The project page and the workspace panel show the repository's worktrees with their branches, pull requests, uncommitted work and chats, and switch between them. Where new ones are saved is a setting (`~/.rcode/worktrees` by default).
 - Built-in git: status, diff, stage, commit, push, open a PR, and clean up worktrees. A chat's workspace card commits the chosen files, pushes the branch to its own name and opens a pull request (merge request on GitLab) on GitHub, GitLab, Bitbucket Cloud or Origin. It never force-pushes, asks before pushing the default branch, and offers a new branch before committing there.
+- A pull request's diff takes comments on lines, drafted on this computer and sent with the review, or handed to an agent. Its threads can be answered and resolved.
 
 ### FR-PR-3 Workspace views
 
 - File tree + editor, diff view (per turn and per task), integrated terminal, and a chat panel.
 - Accept or reject agent changes per file or per hunk.
+- Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
 ## 6. Chat
 
@@ -131,6 +133,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - All chats are kept, searchable, and tagged by project.
 - New chat can send one prompt to 2 to 4 models at once, from any providers, each with its own effort. Each gets an ordinary chat of its own, in a new worktree and branch when the folder has git, and each of those chats shows how the others stand and switches to them.
 - Every message shows when it was sent and can be copied. A sent message can be edited, which replaces it and what came after. A reply can be shared, or branched off into a new chat that starts with a copy of everything up to it.
+- A chat can be rewound to before an earlier message from the files a reply changed: the message returns to the composer, and what came after leaves the chat. In a chat with a worktree of its own, the files can go back too, to how they were before that message.
 - The sidebar shows how each chat stands (working, waiting for an answer, finished, failed or stopped), whether it has an unread reply, and its pull request: open, draft, merged or closed, and whether it has merge conflicts.
 - When a pull request the person opened gets merge conflicts, its linked chat is sent a message asking the agent to resolve them, once per commit. Settings can turn it off.
 - A chat that is done can be settled: it leaves its project's chats for a Settled section at the bottom of the sidebar and a list on its project's page. Chats settle on their own after a number of quiet days or as soon as all their pull requests are merged, which Settings can turn off. A new message brings one back.

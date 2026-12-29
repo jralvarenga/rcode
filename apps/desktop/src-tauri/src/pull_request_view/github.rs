@@ -1,16 +1,16 @@
 //! GitHub, through its own CLI. GraphQL for reads, REST for writes.
 use super::{
-    Change, ChangedFile, Check, Commit, Event, Host, Label, Merging, Method, Person,
-    PullRequestChoices, PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer,
-    SENSITIVE_TEXT, StackedOn, Supports, Thread, ThreadComment, Verdict, encode, is_commit,
-    is_same_text, optional, run_blocking, text,
+    COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, Commit, Event, Host, Label, LineComments,
+    Merging, Method, Person, Position, PullRequestChoices, PullRequestDetail, PullRequestInbox,
+    PullRequestSummary, Reviewer, SENSITIVE_TEXT, StackedOn, Supports, Thread, ThreadComment,
+    Verdict, encode, is_commit, is_same_text, optional, reply_text, run_blocking, text,
 };
 use crate::app::AppHandle;
 use crate::cli::{environment, process};
 use serde_json::{Value, json};
-use std::{collections::HashSet, sync::atomic::AtomicBool};
+use std::collections::HashSet;
 
-use super::{LISTED, LISTED_CLOSED, TIMEOUT};
+use super::{LISTED, LISTED_CLOSED};
 
 const HOST: Host = Host::Github;
 
@@ -25,6 +25,8 @@ const SUPPORTS: Supports = Supports {
     request_changes: true,
     comment: true,
     cubic: true,
+    line_comments: LineComments::Together,
+    line_ranges: true,
 };
 
 fn context_pr(
@@ -280,13 +282,51 @@ pub(super) fn edit(link: &Link, change: &Change) -> Result<(), String> {
     if let Change::Merge { bypass, .. } = change {
         check_mergeable(&merge_status(link)?, *bypass)?;
     }
+    if let Change::Reply { thread, .. } | Change::Resolve { thread, .. } = change {
+        check_thread(link, thread)?;
+    }
     let args = change_args(link, change)?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let result = run_gh(&args)?;
+    let input = review_comments(change)?.map(|review| review.to_string());
+    let result = run_gh(&args, input.as_deref())?;
     if result.success() {
         return Ok(());
     }
     Err(write_failure(result.status.is_none(), &result.combined()))
+}
+
+/// Refuses a conversation that isn't on this pull request.
+fn check_thread(link: &Link, thread: &str) -> Result<(), String> {
+    if !is_node_id(thread) {
+        return Err("That isn't a conversation.".into());
+    }
+    let answer = read_answer(&gh(&[
+        "api",
+        "graphql",
+        "-f",
+        "query=query($thread: ID!) { node(id: $thread) { ... on PullRequestReviewThread { \
+         pullRequest { number repository { nameWithOwner } } } } }",
+        "-f",
+        &format!("thread={thread}"),
+    ])?)?;
+    let found = &answer["data"]["node"]["pullRequest"];
+    let repository = format!("{}/{}", link.owner, link.name);
+    if found["number"] == link.number
+        && text(&found["repository"]["nameWithOwner"]).eq_ignore_ascii_case(&repository)
+    {
+        Ok(())
+    } else {
+        Err("That conversation isn't on this pull request anymore.".into())
+    }
+}
+
+/// An id GitHub gives, which never needs quoting.
+fn is_node_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 200
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_=+/".contains(&byte))
 }
 
 /// How GitHub sees the merge right now, since the page can be minutes old.
@@ -336,9 +376,40 @@ fn change_args(link: &Link, change: &Change) -> Result<Vec<String>, String> {
         verdict,
         body,
         commit,
+        comments,
     } = change
     {
+        if !comments.is_empty() {
+            review_event(*verdict, body, commit, true)?;
+            // They don't fit in fields, so the whole review goes on stdin.
+            return Ok([
+                "api",
+                "-X",
+                "POST",
+                &format!("{repo}/pulls/{number}/reviews"),
+                "--input",
+                "-",
+            ]
+            .map(str::to_owned)
+            .into());
+        }
         return review_args(&repo, number, *verdict, body, commit);
+    }
+    if let Change::Reply { thread, body } = change {
+        return thread_args(
+            "mutation($thread: ID!, $body: String!) { addPullRequestReviewThreadReply(input: \
+             { pullRequestReviewThreadId: $thread, body: $body }) { comment { id } } }",
+            thread,
+            Some(reply_text(body)?),
+        );
+    }
+    if let Change::Resolve { thread, on } = change {
+        let query = if *on {
+            "mutation($thread: ID!) { resolveReviewThread(input: { threadId: $thread }) { thread { id } } }"
+        } else {
+            "mutation($thread: ID!) { unresolveReviewThread(input: { threadId: $thread }) { thread { id } } }"
+        };
+        return thread_args(query, thread, None);
     }
     if let Change::Merge { method, commit, .. } = change {
         if !is_commit(commit) {
@@ -413,7 +484,12 @@ fn change_args(link: &Link, change: &Change) -> Result<Vec<String>, String> {
             format!("{repo}/issues/{number}/comments"),
             Some("body=@cubic-dev-ai review this PR".into()),
         ),
-        Change::Review { .. } | Change::Merge { .. } | Change::Draft { .. } => {
+        Change::LineComment { .. } => return Err(COMMENTS_GO_TOGETHER.into()),
+        Change::Review { .. }
+        | Change::Merge { .. }
+        | Change::Draft { .. }
+        | Change::Reply { .. }
+        | Change::Resolve { .. } => {
             unreachable!("they have their own arguments")
         }
     };
@@ -431,18 +507,8 @@ fn review_args(
     body: &str,
     commit: &str,
 ) -> Result<Vec<String>, String> {
-    if !is_commit(commit) {
-        return Err("That isn't a commit.".into());
-    }
+    let event = review_event(verdict, body, commit, false)?;
     let body = body.trim();
-    if body.is_empty() && verdict != Verdict::Approve {
-        return Err("Write something first.".into());
-    }
-    let event = match verdict {
-        Verdict::Approve => "APPROVE",
-        Verdict::Comment => "COMMENT",
-        Verdict::RequestChanges => "REQUEST_CHANGES",
-    };
     let mut args: Vec<String> = vec![
         "api".into(),
         "-X".into(),
@@ -457,6 +523,103 @@ fn review_args(
         args.extend(["-f".into(), format!("body={body}")]);
     }
     Ok(args)
+}
+
+/// What GitHub calls a verdict, once the review can be sent. Comments on lines
+/// say enough, except to request changes.
+fn review_event(
+    verdict: Verdict,
+    body: &str,
+    commit: &str,
+    has_comments: bool,
+) -> Result<&'static str, String> {
+    if !is_commit(commit) {
+        return Err("That isn't a commit.".into());
+    }
+    let needs_body = match verdict {
+        Verdict::Approve => false,
+        Verdict::Comment => !has_comments,
+        Verdict::RequestChanges => true,
+    };
+    if needs_body && body.trim().is_empty() {
+        return Err("Write something first.".into());
+    }
+    Ok(match verdict {
+        Verdict::Approve => "APPROVE",
+        Verdict::Comment => "COMMENT",
+        Verdict::RequestChanges => "REQUEST_CHANGES",
+    })
+}
+
+/// The arguments of a change to one conversation.
+fn thread_args(query: &str, thread: &str, body: Option<&str>) -> Result<Vec<String>, String> {
+    if !is_node_id(thread) {
+        return Err("That isn't a conversation.".into());
+    }
+    let mut args = vec![
+        "api".into(),
+        "graphql".into(),
+        "-f".into(),
+        format!("query={query}"),
+        "-f".into(),
+        format!("thread={thread}"),
+    ];
+    if let Some(body) = body {
+        args.extend(["-f".into(), format!("body={body}")]);
+    }
+    Ok(args)
+}
+
+/// A review with comments on lines, as GitHub takes it, or `None` for any
+/// other change.
+fn review_comments(change: &Change) -> Result<Option<Value>, String> {
+    let Change::Review {
+        verdict,
+        body,
+        commit,
+        comments,
+    } = change
+    else {
+        return Ok(None);
+    };
+    if comments.is_empty() {
+        return Ok(None);
+    }
+    let side = |at: Position| if at.is_removed() { "LEFT" } else { "RIGHT" };
+    let mut sent: Vec<Value> = Vec::new();
+    for comment in comments {
+        let body = comment.checked()?;
+        let mut anchor = json!({
+            "path": comment.path,
+            "line": comment.end.line(),
+            "side": side(comment.end),
+        });
+        if let Some(start) = comment.first() {
+            anchor["start_line"] = json!(start.line());
+            anchor["start_side"] = json!(side(start));
+        }
+        // GitHub fails on two comments about the very same lines.
+        let same = sent.iter_mut().find(|sent| {
+            ["path", "line", "side", "start_line", "start_side"]
+                .iter()
+                .all(|field| sent[*field] == anchor[*field])
+        });
+        if let Some(same) = same {
+            same["body"] = json!(format!("{}\n\n{body}", text(&same["body"])));
+        } else {
+            anchor["body"] = json!(body);
+            sent.push(anchor);
+        }
+    }
+    let mut review = json!({
+        "event": review_event(*verdict, body, commit, true)?,
+        "commit_id": commit,
+        "comments": sent,
+    });
+    if !body.trim().is_empty() {
+        review["body"] = json!(body.trim());
+    }
+    Ok(Some(review))
 }
 
 /// Why a change wasn't made, in GitHub's words when it gives them.
@@ -488,7 +651,7 @@ fn write_failure(timed_out: bool, output: &str) -> String {
 }
 
 fn gh(args: &[&str]) -> Result<String, String> {
-    let result = run_gh(args)?;
+    let result = run_gh(args, None)?;
     if result.success() {
         return Ok(result.text());
     }
@@ -524,7 +687,7 @@ fn read_together(queries: &[String], variables: &[(&str, String)]) -> Result<Vec
     })
 }
 
-fn run_gh(args: &[&str]) -> Result<process::Capture, String> {
+fn run_gh(args: &[&str], input: Option<&str>) -> Result<process::Capture, String> {
     let env = environment::get(false);
     let gh = env.resolve("gh").ok_or("GitHub's CLI isn't installed.")?;
     let mut command = env.command(&gh);
@@ -532,15 +695,7 @@ fn run_gh(args: &[&str]) -> Result<process::Capture, String> {
     if let Some(home) = std::env::var_os("HOME") {
         command.current_dir(home);
     }
-    process::run_with_stdout_limit(
-        command,
-        TIMEOUT,
-        &AtomicBool::new(false),
-        None,
-        super::MAX_ANSWER_BYTES,
-        |_, _, _| false,
-    )
-    .ok_or_else(|| "GitHub's CLI couldn't start.".into())
+    super::feed(command, input).ok_or_else(|| "GitHub's CLI couldn't start.".into())
 }
 
 /// Says why a read failed, and only sends a missing login to Settings.
@@ -649,7 +804,7 @@ fn detail_fields() -> String {
 /// By far the slowest part.
 fn threads_fields() -> String {
     format!(
-        "reviewThreads(last: 100) {{ nodes {{ id path line originalLine diffSide isResolved isOutdated comments(first: 30) {{ totalCount nodes {{ id {PERSON} body createdAt }} }} }} }}"
+        "reviewThreads(last: 100) {{ nodes {{ id path line originalLine diffSide isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve comments(first: 30) {{ totalCount nodes {{ id {PERSON} body createdAt }} }} }} }}"
     )
 }
 
@@ -887,6 +1042,12 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
             },
             resolved: node["isResolved"] == true,
             outdated: node["isOutdated"] == true,
+            can_reply: node["viewerCanReply"] == true,
+            can_resolve: node[if node["isResolved"] == true {
+                "viewerCanUnresolve"
+            } else {
+                "viewerCanResolve"
+            }] == true,
             comment_count: node["comments"]["totalCount"]
                 .as_u64()
                 .map_or_else(|| nodes(&node["comments"]).len(), |count| count as usize),
@@ -1559,5 +1720,69 @@ mod tests {
             detail.can_edit, detail.can_manage
         );
         println!("{:?}", choices.unwrap());
+    }
+
+    #[test]
+    fn sends_line_comments_with_the_review() {
+        let change = |verdict: &str, body: &str, comments: Value| -> Change {
+            serde_json::from_value(json!({
+                "kind": "review", "verdict": verdict, "body": body, "commit": "abc1",
+                "comments": comments,
+            }))
+            .unwrap()
+        };
+        let added = |line: u32| json!({ "kind": "added", "old": 3, "new": line });
+        let comments = json!([
+            { "path": "a.rs", "body": " One ", "start": added(4), "end": added(6) },
+            { "path": "a.rs", "body": "Two", "start": added(4), "end": added(6) },
+            { "path": "a.rs", "body": "Gone", "end": { "kind": "removed", "old": 9, "new": 12 } },
+        ]);
+        let asked = change("comment", "", comments.clone());
+        let link = Link::parse("https://github.com/acme/app/pull/7").unwrap();
+        assert_eq!(
+            change_args(&link, &asked).unwrap().join(" "),
+            "api -X POST repos/acme/app/pulls/7/reviews --input -"
+        );
+        assert_eq!(
+            review_comments(&asked).unwrap().unwrap(),
+            json!({
+                "event": "COMMENT",
+                "commit_id": "abc1",
+                "comments": [
+                    // GitHub fails on two about the same lines, so they're one.
+                    {
+                        "path": "a.rs", "line": 6, "side": "RIGHT",
+                        "start_line": 4, "start_side": "RIGHT", "body": "One\n\nTwo",
+                    },
+                    { "path": "a.rs", "line": 9, "side": "LEFT", "body": "Gone" },
+                ],
+            })
+        );
+        // Asking for changes still takes a reason.
+        assert!(review_comments(&change("requestChanges", " ", comments)).is_err());
+        let empty = json!([{ "path": "a.rs", "body": " ", "end": added(1) }]);
+        assert!(review_comments(&change("comment", "Hi", empty)).is_err());
+        assert!(
+            review_comments(&change("comment", "Hi", json!([])))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn answers_and_resolves_conversations() {
+        let link = Link::parse("https://github.com/acme/app/pull/7").unwrap();
+        let args = |change: Value| change_args(&link, &serde_json::from_value(change).unwrap());
+        let reply =
+            args(json!({ "kind": "reply", "thread": "PRRT_a1", "body": " @file " })).unwrap();
+        assert!(reply[3].contains("addPullRequestReviewThreadReply"));
+        assert_eq!(reply[4..], ["-f", "thread=PRRT_a1", "-f", "body=@file"]);
+        assert!(args(json!({ "kind": "reply", "thread": "PRRT_a1", "body": " " })).is_err());
+        assert!(args(json!({ "kind": "reply", "thread": "a\"b", "body": "Hi" })).is_err());
+        let resolve = |on: bool| {
+            args(json!({ "kind": "resolve", "thread": "PRRT_a1", "on": on })).unwrap()[3].clone()
+        };
+        assert!(resolve(true).contains(" resolveReviewThread"));
+        assert!(resolve(false).contains(" unresolveReviewThread"));
     }
 }

@@ -87,6 +87,7 @@ export function ChatTray({ chat, tasks }: Props) {
           {request.type === "permission" ? (
             <PermissionCard
               agent={last.model.agent}
+              chatId={chat.id}
               folder={workFolder(chat)}
               onAnswer={respond}
               request={request}

@@ -3,9 +3,9 @@ import {
   CodeBlockHeader,
   CodeBlockTitle,
 } from "@repo/ui/components/code-block"
-
 import { DiffLines } from "@/components/chat/reply/diff-lines"
 import { LineCount } from "@/components/chat/reply/line-count"
+import type { DiffComments } from "@/hooks/line-comments/use-diff-comments"
 import { relativePath } from "@/lib/chat/workspaces"
 import type { FileDiff } from "@/models/agents/session"
 
@@ -13,10 +13,12 @@ interface Props {
   diff: FileDiff
   folder: string | undefined
   className?: string
+  /** Where comments on its lines go. Without it they can only be read. */
+  comments?: DiffComments
 }
 
 /** The lines an agent changed in one file. */
-export function DiffView({ diff, folder, className }: Props) {
+export function DiffView({ diff, folder, className, comments }: Props) {
   return (
     <CodeBlock size="sm">
       <CodeBlockHeader>
@@ -29,7 +31,7 @@ export function DiffView({ diff, folder, className }: Props) {
           removed={diff.removed}
         />
       </CodeBlockHeader>
-      <DiffLines className={className} diff={diff} />
+      <DiffLines className={className} comments={comments} diff={diff} />
     </CodeBlock>
   )
 }

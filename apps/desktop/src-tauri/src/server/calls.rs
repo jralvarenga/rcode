@@ -4,9 +4,10 @@
 use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
-    carry, checkouts, computers, context_maps, descriptions, git_actions, github_activity, history,
-    mcp, projects, pull_request_view, pull_requests, remote, settings_sync, shared_storage,
-    storage, terminals, usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
+    carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
+    github_activity, history, mcp, projects, pull_request_view, pull_requests, remote,
+    settings_sync, shared_storage, storage, terminals, usage, watches, workspace_changes,
+    workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -166,6 +167,7 @@ commands! {
     async result agents::sessions::undo_changes(app, chat_id, folder, other_folders, diffs);
     async result agents::sessions::find_file(app, chat_id, folder, other_folders, path);
     async result agents::sessions::page_file(app, chat_id, folder, other_folders, path, is_image);
+    async result agents::sessions::text_file(app, chat_id, folder, other_folders, path);
     async result mcp::mcp_servers(app);
     async result mcp::save_mcp_server(app, name, server, is_new);
     async result mcp::enable_mcp_server(app, name, is_enabled);
@@ -241,6 +243,10 @@ commands! {
     async result worktrees::checkout_pull_request(folder, number);
     async result worktrees::create_worktree(app, worktree);
     async result worktrees::clean_worktree(app, folder, worktree, branches, locations, force);
+    async result checkpoints::save_checkpoint(folder, chat_id, turn_id, replaces);
+    async result checkpoints::checkpoint_state(folder, chat_id, turn_id, others);
+    async result checkpoints::restore_checkpoint(folder, chat_id, turn_id, others);
+    async result checkpoints::delete_checkpoints(folder, chat_id, turn_ids);
     async result worktrees::remove_worktree(folder, path, force, delete_branch);
     async result worktrees::restore_worktree(folder, worktree, branch);
     async result checkouts::status::checkout_status(folder);

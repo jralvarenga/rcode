@@ -2,12 +2,13 @@ import { Button } from "@repo/ui/components/button"
 import { ItemGroup } from "@repo/ui/components/item"
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation } from "@tanstack/react-query"
-import { Undo2 } from "lucide-react"
+import { Rewind, Undo2 } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { PieceIn } from "@/components/chat/piece-in"
 import { ChangedFile } from "@/components/chat/reply/changed-file"
 import { LineCount } from "@/components/chat/reply/line-count"
+import { useWorkspace } from "@/contexts/chat/workspace-context"
 import { isWhole, joinEdits, listEdits } from "@/lib/chat/changes"
 import type { FileDiff } from "@/models/agents/session"
 import type { ChatTurn } from "@/models/chat"
@@ -22,13 +23,23 @@ interface Props {
   isBusy: boolean
   /** Left out when the files are on another computer. */
   onUndo: ((turnId: string) => Promise<void>) | undefined
+  /** Asks to go back to before the message. Left out when there is none. */
+  onRewind: ((turnId: string) => void) | undefined
 }
 
 /**
  * Every file a finished reply created, edited or deleted, each with its lines.
- * Undoing asks first, since it can't be taken back.
+ * Undoing asks first, since it can't be taken back. Rewinding also takes back
+ * the message, and what came after it.
  */
-export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
+export function ReplyChanges({
+  turn,
+  folder,
+  isBusy,
+  onUndo,
+  onRewind,
+}: Props) {
+  const workspace = useWorkspace()
   const [showsAll, setShowsAll] = useState(false)
   // False after an answer, when the button that asked takes the focus back.
   const [isAsking, setIsAsking] = useState<boolean>()
@@ -43,6 +54,10 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
   if (turn.status === "running" || !files.length) return null
 
   const isUndone = turn.isUndone ?? false
+  const comments = workspace && {
+    chatId: workspace.chatId,
+    place: `reply:${turn.id}` as const,
+  }
   const [only] = files.length === 1 ? files : []
   const shown = showsAll ? files : files.slice(0, MAX_FILES)
   const hidden = files.length - shown.length
@@ -52,7 +67,7 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
     edits.every(isWhole) && (
       <Button
         autoFocus={isAsking === false}
-        className="mr-1.5 text-muted-foreground hover:text-foreground"
+        className="text-muted-foreground hover:text-foreground"
         disabled={isBusy}
         onClick={() => setIsAsking(true)}
         size="xs"
@@ -62,6 +77,23 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
         Undo
       </Button>
     )
+  const actions = (undoButton || onRewind) && (
+    <div className="mr-1.5 flex shrink-0 items-center">
+      {undoButton}
+      {onRewind && !isAsking && (
+        <Button
+          className="text-muted-foreground hover:text-foreground"
+          disabled={isBusy}
+          onClick={() => onRewind(turn.id)}
+          size="xs"
+          variant="ghost"
+        >
+          <Rewind aria-hidden="true" />
+          Rewind
+        </Button>
+      )}
+    </div>
+  )
   const notice = isAsking ? (
     <div className="flex flex-wrap items-center gap-1.5 border-t bg-muted/30 py-1.5 pr-1.5 pl-3">
       <span className="mr-auto" role="status">
@@ -91,7 +123,12 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
     return (
       <PieceIn className="overflow-hidden rounded-xl border text-sm">
         <ItemGroup className="gap-0!">
-          <ChangedFile action={undoButton} diff={only} isUndone={isUndone} />
+          <ChangedFile
+            action={actions}
+            comments={comments}
+            diff={only}
+            isUndone={isUndone}
+          />
         </ItemGroup>
         {notice}
       </PieceIn>
@@ -109,12 +146,13 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
           className={cn("mr-auto", isUndone && "opacity-60")}
           removed={files.reduce((sum, { removed }) => sum + removed, 0)}
         />
-        {undoButton}
+        {actions}
       </div>
       {notice}
       <ItemGroup className="gap-0! divide-y border-t">
         {shown.map((diff) => (
           <ChangedFile
+            comments={comments}
             diff={diff}
             isUndone={isUndone}
             key={diff.path}

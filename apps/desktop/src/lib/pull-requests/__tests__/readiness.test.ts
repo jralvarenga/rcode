@@ -63,6 +63,8 @@ test("threadsByFile leaves out outdated threads and ones without a line", () => 
     side: "additions",
     resolved: false,
     outdated: false,
+    canReply: true,
+    canResolve: true,
     comments: [{ id: "c", person: null, body: "Hi", at: "" }],
     ...extra,
   })
