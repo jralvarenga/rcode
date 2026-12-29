@@ -1,0 +1,546 @@
+//! GitHub's issues, through `gh`. GraphQL for reads, REST for changes.
+use super::{
+    Category, Change, Comment, Event, EventKind, Format, IssueChoices, IssueDetail, IssueInbox,
+    IssueSummary, LISTED, Label, Link, LinkedPullRequest, Lists, NewIssue, Permissions, Person,
+    Place, Source, State, Tracker, all_of, check_unchanged, color, encode, list, optional, text,
+};
+use crate::pull_request_view::{Cli, Host, Job};
+use serde_json::{Value, json};
+
+const CLI: Cli = Cli {
+    binary: "gh",
+    host: Host::Github,
+};
+const HOST: &str = "github.com";
+
+const ROW: &str = "number title url state stateReason createdAt updatedAt closedAt \
+     author { __typename login avatarUrl } repository { nameWithOwner } \
+     assignees(first: 10) { nodes { login avatarUrl } } \
+     labels(first: 20) { nodes { name color } }";
+
+const ACTOR: &str = "id createdAt actor { __typename login avatarUrl }";
+
+pub(super) struct Github;
+
+impl Source for Github {
+    fn inbox(&self, repositories: &[String]) -> Result<IssueInbox, String> {
+        let open = "is:issue is:open archived:false sort:updated-desc";
+        let mut searches = vec![
+            format!("{open} assignee:@me"),
+            format!("{open} author:@me"),
+            format!("{open} involves:@me"),
+            "is:issue is:closed archived:false sort:updated-desc involves:@me".to_owned(),
+        ];
+        if !repositories.is_empty() {
+            let of: Vec<_> = repositories
+                .iter()
+                .map(|path| format!("repo:{path}"))
+                .collect();
+            searches.push(format!("{open} {}", of.join(" ")));
+        }
+        let query = format!(
+            "query($q: String!, $rows: Int!) {{ viewer {{ login }} \
+             search(query: $q, type: ISSUE, first: $rows) {{ \
+             nodes {{ ... on Issue {{ {ROW} comments {{ totalCount }} }} }} }} }}"
+        );
+        let answers = all_of(
+            "GitHub",
+            searches
+                .iter()
+                .map(|search| {
+                    let query = &query;
+                    Box::new(move || graphql(query, &[("q", search)], &[("rows", LISTED as i64)]))
+                        as Job<_>
+                })
+                .collect(),
+        )?;
+        let rows = |at: usize| -> Vec<IssueSummary> {
+            answers
+                .get(at)
+                .map(|answer: &Value| list(&answer["search"]["nodes"]).iter().filter_map(summary))
+                .into_iter()
+                .flatten()
+                .collect()
+        };
+        Ok(Lists {
+            login: text(&answers[0]["viewer"]["login"]),
+            notice: None,
+            assigned: rows(0),
+            created: rows(1),
+            involved: rows(2),
+            others: rows(4),
+            closed: rows(3),
+        }
+        .into_inbox())
+    }
+
+    fn detail(&self, link: &Link) -> Result<IssueDetail, String> {
+        let query = format!(
+            "query($owner: String!, $name: String!, $number: Int!) {{ \
+             repository(owner: $owner, name: $name) {{ viewerPermission issue(number: $number) {{ {ROW} \
+             body viewerCanUpdate viewerCanClose viewerCanReopen locked \
+             comments(last: 100) {{ totalCount pageInfo {{ hasPreviousPage }} nodes {{ \
+               id body createdAt isMinimized author {{ __typename login avatarUrl }} }} }} \
+             closedByPullRequestsReferences(first: 20, includeClosedPrs: true) {{ \
+               nodes {{ title url state isDraft }} }} \
+             timelineItems(last: 100, itemTypes: [CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT, \
+               UNLABELED_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, RENAMED_TITLE_EVENT, \
+               CROSS_REFERENCED_EVENT]) {{ nodes {{ __typename \
+               ... on ClosedEvent {{ {ACTOR} stateReason }} \
+               ... on ReopenedEvent {{ {ACTOR} }} \
+               ... on LabeledEvent {{ {ACTOR} label {{ name }} }} \
+               ... on UnlabeledEvent {{ {ACTOR} label {{ name }} }} \
+               ... on AssignedEvent {{ {ACTOR} assignee {{ ... on User {{ login }} ... on Bot {{ login }} }} }} \
+               ... on UnassignedEvent {{ {ACTOR} assignee {{ ... on User {{ login }} ... on Bot {{ login }} }} }} \
+               ... on RenamedTitleEvent {{ {ACTOR} currentTitle }} \
+               ... on CrossReferencedEvent {{ {ACTOR} source {{ __typename \
+                 ... on PullRequest {{ title url state isDraft }} \
+                 ... on Issue {{ title url }} }} }} }} }} }} }} }}"
+        );
+        let (owner, name) = link.owner_and_name();
+        let answer = graphql(
+            &query,
+            &[("owner", owner), ("name", name)],
+            &[("number", number(link)?)],
+        )?;
+        detail(&answer["repository"]).ok_or_else(|| {
+            "GitHub doesn't know that issue, or this account can't see it.".to_owned()
+        })
+    }
+
+    fn choices(&self, link: &Link) -> Result<IssueChoices, String> {
+        let (owner, name) = link.owner_and_name();
+        let answer = graphql(
+            "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { \
+             assignableUsers(first: 100) { nodes { login avatarUrl } } \
+             labels(first: 100, orderBy: { field: NAME, direction: ASC }) { nodes { name color } } } }",
+            &[("owner", owner), ("name", name)],
+            &[],
+        )?;
+        let repository = &answer["repository"];
+        Ok(IssueChoices {
+            people: people(&repository["assignableUsers"]),
+            labels: labels(&repository["labels"]),
+        })
+    }
+
+    fn edit(&self, link: &Link, change: &Change) -> Result<(), String> {
+        let issue = format!("repos/{}/issues/{}", link.place, number(link)?);
+        if let Change::Body { expected, .. } = change {
+            let current = CLI
+                .read_json(&["api".into(), issue.clone()])
+                .map_err(about_issue)?;
+            check_unchanged(&text(&current["body"]), expected)?;
+        }
+        let (method, path, body) = request(&issue, change)?;
+        send(method, &path, body.as_ref()).map(|_| ())
+    }
+
+    fn places(&self, repositories: &[String]) -> Result<Vec<Place>, String> {
+        let answer = graphql(
+            "query { viewer { repositories(first: 100, orderBy: { field: PUSHED_AT, direction: DESC }, \
+             ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) { \
+             nodes { nameWithOwner hasIssuesEnabled isArchived } } } }",
+            &[],
+            &[],
+        )?;
+        let place = |path: String| Place {
+            id: path.clone(),
+            name: path,
+        };
+        let mut places: Vec<_> = repositories.iter().cloned().map(place).collect();
+        for repository in list(&answer["viewer"]["repositories"]["nodes"]) {
+            let Some(path) = optional(&repository["nameWithOwner"]) else {
+                continue;
+            };
+            let is_open =
+                repository["hasIssuesEnabled"] == true && repository["isArchived"] != true;
+            let is_listed = places.iter().any(|one| one.id.eq_ignore_ascii_case(&path));
+            if is_open && !is_listed {
+                places.push(place(path));
+            }
+        }
+        Ok(places)
+    }
+
+    fn create(&self, issue: &NewIssue) -> Result<String, String> {
+        if !super::link::is_path(&issue.place) || issue.place.split('/').count() != 2 {
+            return Err("That isn't a GitHub repository.".into());
+        }
+        let body = json!({"title": issue.title.trim(), "body": issue.body});
+        let answer = send(
+            "POST",
+            &format!("repos/{}/issues", issue.place),
+            Some(&body),
+        )?;
+        let answer: Value = serde_json::from_str(&answer).unwrap_or_default();
+        optional(&answer["html_url"]).ok_or_else(|| "GitHub didn't say where it is.".into())
+    }
+}
+
+fn number(link: &Link) -> Result<i64, String> {
+    link.key
+        .parse::<i32>()
+        .map(i64::from)
+        .map_err(|_| "That isn't an issue's number.".into())
+}
+
+/// The CLI's words are about pull requests, which it's shared with.
+fn about_issue(error: String) -> String {
+    error.replace("that pull request", "that issue")
+}
+
+fn graphql(query: &str, texts: &[(&str, &str)], numbers: &[(&str, i64)]) -> Result<Value, String> {
+    let mut args = vec![
+        "api".to_owned(),
+        "graphql".into(),
+        "-f".into(),
+        format!("query={query}"),
+    ];
+    for (name, value) in texts {
+        args.extend(["-f".into(), format!("{name}={value}")]);
+    }
+    for (name, value) in numbers {
+        args.extend(["-F".into(), format!("{name}={value}")]);
+    }
+    let mut answer = CLI.read_json(&args).map_err(about_issue)?;
+    Ok(answer["data"].take())
+}
+
+/// A change through REST, whose body goes on stdin so no value is read as a
+/// file or seen in the process list.
+fn send(method: &str, path: &str, body: Option<&Value>) -> Result<String, String> {
+    let mut args = vec![
+        "api".to_owned(),
+        path.into(),
+        "--method".into(),
+        method.into(),
+    ];
+    let input = body.map(Value::to_string);
+    if input.is_some() {
+        args.extend(["--input".into(), "-".into()]);
+    }
+    CLI.write(&args, input.as_deref()).map_err(about_issue)
+}
+
+fn request(issue: &str, change: &Change) -> Result<(&'static str, String, Option<Value>), String> {
+    let patch = |body| ("PATCH", issue.to_owned(), Some(body));
+    Ok(match change {
+        Change::Title { title } => patch(json!({"title": title.trim()})),
+        Change::Body { body, .. } => patch(json!({"body": body})),
+        Change::State { name } => patch(match name.as_str() {
+            "Open" => json!({"state": "open"}),
+            "Completed" => json!({"state": "closed", "state_reason": "completed"}),
+            "Not planned" => json!({"state": "closed", "state_reason": "not_planned"}),
+            _ => return Err(format!("GitHub has no state “{name}”.")),
+        }),
+        Change::Label { id, add: true } => (
+            "POST",
+            format!("{issue}/labels"),
+            Some(json!({"labels": [id]})),
+        ),
+        Change::Label { id, add: false } => {
+            ("DELETE", format!("{issue}/labels/{}", encode(id)), None)
+        }
+        Change::Assignee { id, add } => (
+            if *add { "POST" } else { "DELETE" },
+            format!("{issue}/assignees"),
+            Some(json!({"assignees": [id]})),
+        ),
+        Change::Comment { body } => (
+            "POST",
+            format!("{issue}/comments"),
+            Some(json!({"body": body})),
+        ),
+        Change::Priority { .. } | Change::Schedule { .. } => {
+            return Err("GitHub's issues have no priority or dates.".into());
+        }
+    })
+}
+
+fn person(value: &Value) -> Option<Person> {
+    Some(Person {
+        login: optional(&value["login"])?,
+        id: None,
+        avatar_url: optional(&value["avatarUrl"]),
+        is_bot: value["__typename"] == "Bot",
+    })
+}
+
+fn people(value: &Value) -> Vec<Person> {
+    list(&value["nodes"]).iter().filter_map(person).collect()
+}
+
+fn labels(value: &Value) -> Vec<Label> {
+    list(&value["nodes"])
+        .iter()
+        .filter_map(|label| {
+            Some(Label {
+                name: optional(&label["name"])?,
+                id: None,
+                color: color(&label["color"]),
+            })
+        })
+        .collect()
+}
+
+fn state(issue: &Value) -> State {
+    let (category, name) = match (issue["state"].as_str(), issue["stateReason"].as_str()) {
+        (Some("CLOSED"), Some("NOT_PLANNED")) => (Category::Closed, "Not planned"),
+        (Some("CLOSED"), Some("DUPLICATE")) => (Category::Closed, "Duplicate"),
+        (Some("CLOSED"), _) => (Category::Closed, "Completed"),
+        _ => (Category::Open, "Open"),
+    };
+    State {
+        category,
+        name: name.into(),
+        color: None,
+    }
+}
+
+fn summary(issue: &Value) -> Option<IssueSummary> {
+    Some(IssueSummary {
+        tracker: Tracker::Github,
+        host: HOST.into(),
+        place: text(&issue["repository"]["nameWithOwner"]),
+        key: issue["number"].as_i64()?.to_string(),
+        url: optional(&issue["url"])?,
+        title: text(&issue["title"]),
+        author: person(&issue["author"]),
+        state: state(issue),
+        created_at: text(&issue["createdAt"]),
+        updated_at: text(&issue["updatedAt"]),
+        closed_at: optional(&issue["closedAt"]),
+        assignees: people(&issue["assignees"]),
+        labels: labels(&issue["labels"]),
+        comment_count: issue["comments"]["totalCount"].as_i64(),
+        priority: None,
+        due_at: None,
+    })
+}
+
+fn pull_request(value: &Value) -> Option<LinkedPullRequest> {
+    let state = match (value["state"].as_str()?, value["isDraft"] == true) {
+        ("MERGED", _) => "merged",
+        ("CLOSED", _) => "closed",
+        (_, true) => "draft",
+        _ => "open",
+    };
+    Some(LinkedPullRequest {
+        title: text(&value["title"]),
+        url: optional(&value["url"])?,
+        state: Some(state.into()),
+    })
+}
+
+fn event(value: &Value) -> Option<Event> {
+    let (kind, detail, url) = match value["__typename"].as_str()? {
+        "ClosedEvent" => {
+            let reason = match value["stateReason"].as_str() {
+                Some("NOT_PLANNED") => Some("not planned".to_owned()),
+                Some("DUPLICATE") => Some("a duplicate".to_owned()),
+                _ => None,
+            };
+            (EventKind::Closed, reason, None)
+        }
+        "ReopenedEvent" => (EventKind::Reopened, None, None),
+        "LabeledEvent" => (EventKind::Labeled, optional(&value["label"]["name"]), None),
+        "UnlabeledEvent" => (
+            EventKind::Unlabeled,
+            optional(&value["label"]["name"]),
+            None,
+        ),
+        "AssignedEvent" => (
+            EventKind::Assigned,
+            optional(&value["assignee"]["login"]),
+            None,
+        ),
+        "UnassignedEvent" => (
+            EventKind::Unassigned,
+            optional(&value["assignee"]["login"]),
+            None,
+        ),
+        "RenamedTitleEvent" => (EventKind::Renamed, optional(&value["currentTitle"]), None),
+        "CrossReferencedEvent" => (
+            EventKind::Referenced,
+            optional(&value["source"]["title"]),
+            optional(&value["source"]["url"]),
+        ),
+        _ => return None,
+    };
+    Some(Event {
+        id: optional(&value["id"])?,
+        kind,
+        person: person(&value["actor"]),
+        at: text(&value["createdAt"]),
+        detail,
+        url,
+    })
+}
+
+fn detail(repository: &Value) -> Option<IssueDetail> {
+    let issue = &repository["issue"];
+    let summary = summary(issue)?;
+    let timeline = list(&issue["timelineItems"]["nodes"]);
+    let mut linked: Vec<LinkedPullRequest> = Vec::new();
+    // Those that close it first, then the ones that only mention it.
+    let mentioned = timeline.iter().map(|event| &event["source"]);
+    for found in list(&issue["closedByPullRequestsReferences"]["nodes"])
+        .iter()
+        .chain(mentioned)
+        .filter_map(pull_request)
+    {
+        if !linked.iter().any(|one| one.url == found.url) {
+            linked.push(found);
+        }
+    }
+    let can_triage = matches!(
+        repository["viewerPermission"].as_str(),
+        Some("ADMIN" | "MAINTAIN" | "WRITE" | "TRIAGE")
+    );
+    let mut states: Vec<_> = [
+        ("Open", Category::Open),
+        ("Completed", Category::Closed),
+        ("Not planned", Category::Closed),
+    ]
+    .map(|(name, category)| State {
+        category,
+        name: name.into(),
+        color: None,
+    })
+    .into();
+    if !states.contains(&summary.state) {
+        states.push(summary.state.clone());
+    }
+    Some(IssueDetail {
+        body: text(&issue["body"]),
+        format: Format::Markdown,
+        comments: list(&issue["comments"]["nodes"])
+            .iter()
+            .filter(|comment| comment["isMinimized"] != true)
+            .map(|comment| Comment {
+                id: text(&comment["id"]),
+                person: person(&comment["author"]),
+                body: text(&comment["body"]),
+                at: text(&comment["createdAt"]),
+                is_internal: false,
+            })
+            .collect(),
+        has_older_comments: issue["comments"]["pageInfo"]["hasPreviousPage"] == true,
+        // A pull request that mentions it is already with the linked ones.
+        events: timeline
+            .iter()
+            .filter(|event| event["source"]["__typename"] != "PullRequest")
+            .filter_map(event)
+            .collect(),
+        linked_pull_requests: linked,
+        states,
+        permissions: Permissions {
+            edit: issue["viewerCanUpdate"] == true,
+            state: issue["viewerCanClose"] == true || issue["viewerCanReopen"] == true,
+            comment: issue["locked"] != true || can_triage,
+            labels: can_triage,
+            assignees: can_triage,
+        },
+        has_one_assignee: false,
+        has_priority: false,
+        has_schedule: false,
+        start_at: None,
+        estimate_minutes: None,
+        comments_internally: false,
+        summary,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn issue() -> Value {
+        json!({
+            "viewerPermission": "WRITE",
+            "issue": {
+                "number": 12, "title": "Crash", "url": "https://github.com/me/app/issues/12",
+                "state": "CLOSED", "stateReason": "DUPLICATE",
+                "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z",
+                "closedAt": "2026-01-02T00:00:00Z",
+                "author": {"__typename": "Bot", "login": "robot"},
+                "repository": {"nameWithOwner": "me/app"},
+                "assignees": {"nodes": [{"login": "ana"}]},
+                "labels": {"nodes": [{"name": "bug", "color": "D73A4A"}]},
+                "body": "It breaks", "viewerCanUpdate": true, "viewerCanReopen": true,
+                "comments": {"totalCount": 2, "pageInfo": {"hasPreviousPage": true}, "nodes": [
+                    {"id": "a", "body": "Same", "createdAt": "2026-01-01T01:00:00Z", "author": null},
+                    {"id": "b", "body": "spam", "createdAt": "2026-01-01T02:00:00Z", "isMinimized": true}
+                ]},
+                "closedByPullRequestsReferences": {"nodes": [
+                    {"title": "Fix", "url": "https://github.com/me/app/pull/13", "state": "MERGED"}
+                ]},
+                "timelineItems": {"nodes": [
+                    {"__typename": "CrossReferencedEvent", "id": "1", "createdAt": "x", "source":
+                        {"__typename": "PullRequest", "title": "Fix", "url": "https://github.com/me/app/pull/13", "state": "MERGED"}},
+                    {"__typename": "CrossReferencedEvent", "id": "2", "createdAt": "x", "source":
+                        {"__typename": "Issue", "title": "Other", "url": "https://github.com/me/app/issues/9"}},
+                    {"__typename": "LabeledEvent", "id": "3", "createdAt": "x", "label": {"name": "bug"}}
+                ]}
+            }
+        })
+    }
+
+    #[test]
+    fn reads_an_issue_with_its_conversation() {
+        let detail = detail(&issue()).unwrap();
+        assert_eq!(detail.summary.key, "12");
+        assert_eq!(detail.summary.state.name, "Duplicate");
+        assert!(detail.states.contains(&detail.summary.state));
+        assert!(detail.summary.author.unwrap().is_bot);
+        assert_eq!(detail.comments.len(), 1);
+        assert!(detail.has_older_comments);
+        assert_eq!(detail.linked_pull_requests.len(), 1);
+        assert_eq!(
+            detail.linked_pull_requests[0].state.as_deref(),
+            Some("merged")
+        );
+        let kinds: Vec<_> = detail.events.iter().map(|event| event.kind).collect();
+        assert_eq!(kinds, [EventKind::Referenced, EventKind::Labeled]);
+        assert!(detail.permissions.edit && detail.permissions.labels);
+    }
+
+    #[test]
+    fn a_number_that_is_a_pull_request_reads_as_nothing() {
+        assert!(detail(&json!({"viewerPermission": "READ", "issue": null})).is_none());
+    }
+
+    #[test]
+    fn asks_for_each_change_the_way_rest_wants_it() {
+        let sent = |change: Value| {
+            request(
+                "repos/me/app/issues/1",
+                &serde_json::from_value(change).unwrap(),
+            )
+        };
+        let (method, path, body) =
+            sent(json!({"kind": "label", "id": "good first/issue", "add": false})).unwrap();
+        assert_eq!((method, body), ("DELETE", None));
+        assert_eq!(path, "repos/me/app/issues/1/labels/good%20first%2Fissue");
+        let (_, _, body) = sent(json!({"kind": "state", "name": "Not planned"})).unwrap();
+        assert_eq!(body.unwrap()["state_reason"], "not_planned");
+        assert!(sent(json!({"kind": "state", "name": "Doing"})).is_err());
+        assert!(sent(json!({"kind": "priority", "level": 1})).is_err());
+    }
+
+    #[test]
+    #[ignore = "asks GitHub with this computer's gh"]
+    fn live_reads_issues() {
+        let inbox = Github.inbox(&["cli/cli".into()]).unwrap();
+        assert!(!inbox.others.is_empty());
+        let url = &inbox.others[0].url;
+        let detail = Github.detail(&Link::parse(url).unwrap()).unwrap();
+        assert_eq!(&detail.summary.url, url);
+        println!(
+            "{url}: {} comments, {} events",
+            detail.comments.len(),
+            detail.events.len()
+        );
+    }
+}
