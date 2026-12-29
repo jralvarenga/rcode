@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  diskCells,
   diskLevel,
   diskWarning,
   dismissDisk,
@@ -94,4 +95,29 @@ test("formatBytes uses powers of 1000", () => {
   expect(formatBytes(0)).toBe("0 B")
   expect(formatBytes(1500)).toBe("1.5 KB")
   expect(formatBytes(4_200_000_000)).toBe("4.2 GB")
+})
+
+describe("diskCells", () => {
+  const count = (cells: string[], kind: string) =>
+    cells.filter((cell) => cell === kind).length
+
+  test("splits the disk by what uses it", () => {
+    const cells = diskCells({ totalBytes: 1000, freeBytes: 400 }, 100, 100)
+    expect(cells).toHaveLength(100)
+    expect(count(cells, "own")).toBe(10)
+    expect(count(cells, "used")).toBe(50)
+    expect(count(cells, "free")).toBe(40)
+  })
+
+  test("shows small parts, and none that aren't there", () => {
+    const small = diskCells({ totalBytes: 1e12, freeBytes: 1e6 }, 1e6, 100)
+    expect(count(small, "own")).toBe(1)
+    expect(count(small, "free")).toBe(1)
+    const empty = diskCells({ totalBytes: 1e12, freeBytes: 997e9 }, 1e9, 120)
+    expect(count(empty, "own")).toBe(1)
+    expect(count(empty, "used")).toBe(1)
+    expect(count(empty, "free")).toBe(118)
+    const none = diskCells({ totalBytes: 1000, freeBytes: 0 }, 0, 100)
+    expect(count(none, "used")).toBe(100)
+  })
 })

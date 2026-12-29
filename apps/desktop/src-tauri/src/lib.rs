@@ -20,6 +20,7 @@ mod history;
 mod mcp;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod menu;
+mod mole;
 mod private_file;
 mod projects;
 mod pull_request_view;
