@@ -220,6 +220,8 @@ impl Hub {
                 "threadSnooze": true,
                 "threadStop": true,
                 "threadVisitedTracking": true,
+                "threadGroups": true,
+                "threadWorkspaceMoves": true,
                 "vcsBranchStatus": true,
                 "cloudMintKeyManifests": true,
             },

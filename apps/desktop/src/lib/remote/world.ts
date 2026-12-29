@@ -1,5 +1,5 @@
 import { z } from "zod"
-
+import { useGroupStore } from "@/lib/chat/groups"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { callDesktop } from "@/lib/desktop"
@@ -12,6 +12,7 @@ import type {
   ChatSummary,
   Conversation,
 } from "@/models/chat"
+import type { ChatGroup } from "@/models/chat-group"
 import { chatHeadsSchema, type RemoteHost } from "@/models/remote"
 
 /** What a device chose for a chat's next message, before it's sent. */
@@ -29,6 +30,8 @@ let choices: ReadonlyMap<string, NextChoice> = new Map()
 let reading: Promise<void> | undefined
 let isRead = false
 let context: RemoteContext | undefined
+/** The groups `context` was made from. */
+let groupsOf: readonly ChatGroup[] | undefined
 
 export function setHost(value: RemoteHost): void {
   host = value
@@ -106,6 +109,7 @@ export function setChoice(
 /** What decides how chats look. It's the same object until any of it changes. */
 export function getContext(): RemoteContext {
   const { projects } = useProjectStore.getState()
+  const { groups: grouped } = useGroupStore.getState()
   const { newChatDefault, model, effort, access } = usePreferences.getState()
   const start = newChatDefault ?? { model, effort }
   const fallback: Choice = {
@@ -115,6 +119,7 @@ export function getContext(): RemoteContext {
   }
   if (
     context?.projects === projects &&
+    groupsOf === grouped &&
     context.heads === heads &&
     context.choices === choices &&
     context.fallback.model.cliId === fallback.model.cliId &&
@@ -123,7 +128,16 @@ export function getContext(): RemoteContext {
   ) {
     return context
   }
-  context = { projects, home: host?.home ?? "", heads, choices, fallback }
+  groupsOf = grouped
+  const groups = new Map(grouped.map((group) => [group.id, group]))
+  context = {
+    projects,
+    home: host?.home ?? "",
+    heads,
+    choices,
+    fallback,
+    groups,
+  }
   return context
 }
 
