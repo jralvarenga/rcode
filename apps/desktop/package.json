@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "build:app": "tauri build",
     "build:engine": "bun scripts/build-engine.ts",
-    "build:web": "bun run build && bun scripts/build-web.ts",
+    "build:web": "bun run build && vite build --config vite.guest.config.ts && bun scripts/build-web.ts",
     "preview": "vite preview",
     "lint": "biome lint --error-on-warnings .",
     "check-types": "tsc --noEmit",

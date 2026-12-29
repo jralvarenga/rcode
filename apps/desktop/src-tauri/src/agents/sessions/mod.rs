@@ -407,6 +407,28 @@ pub async fn delete_attachment(
     fs::remove_file(path).map_err(|error| format!("{name} couldn't be deleted. {error}"))
 }
 
+/// Saves bytes as a new attachment of a chat, as a guest's file the person
+/// sends, and returns its name.
+pub(crate) fn add_attachment(
+    app: &AppHandle,
+    chat: &str,
+    name: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
+    let folder = chat_dir(app, "attachments", chat)?;
+    save_new(&folder, name, bytes).map_err(|error| format!("{name} couldn't be saved. {error}"))
+}
+
+/// A saved attachment of a chat in the data folder `data`, which guests of
+/// the chat may open.
+pub(crate) fn attachment_in(data: &Path, chat: &str, name: &str) -> Result<PathBuf, String> {
+    let valid = |ch: char| ch.is_ascii_alphanumeric() || ch == '-';
+    if chat.is_empty() || !chat.chars().all(valid) {
+        return Err("This chat can't be opened.".into());
+    }
+    saved_file(&data.join("attachments").join(chat), name)
+}
+
 /// Counts only the attachment copies rcode keeps for this chat.
 pub(crate) fn attachment_bytes(app: &AppHandle, chat_id: &str) -> Result<u64, String> {
     let path = chat_path(app, "attachments", chat_id)?;

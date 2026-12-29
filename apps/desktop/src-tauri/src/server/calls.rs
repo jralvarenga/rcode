@@ -317,6 +317,12 @@ commands! {
     async result remote::outside::deny_outside_sign_in(app, state, request_id);
     async result remote::outside::create_outside_code(app, state, level);
     async result remote::outside::revoke_outside_agent(app, state, agent_id);
+    async result remote::guests::create_guest_share(app, state, chat_id, title);
+    async result remote::guests::stop_guest_share(app, state, chat_id);
+    async result remote::guests::guest_shares(app, state);
+    async result remote::guests::set_guest_view(app, state, share_id, view, files);
+    async result remote::guests::send_guest_message(app, state, share_id, message_id);
+    async result remote::guests::dismiss_guest_message(app, state, share_id, message_id);
     async result watches::watch_snapshot(target, folder);
     sync plain watches::watch_command_risk(command, folders);
     async result carry::repository_key(folder);

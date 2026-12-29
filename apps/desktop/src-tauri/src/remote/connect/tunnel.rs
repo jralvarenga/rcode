@@ -134,8 +134,8 @@ impl Tunnel {
         async move { ingress(&metrics).await.map(|(service, _)| service) }
     }
 
-    /// The name the tunnel has on the internet, for outside agents. It stays
-    /// the same while the tunnel runs.
+    /// The name the tunnel answers at on the internet, over HTTPS, for guest
+    /// links and outside agents. It stays the same while the tunnel runs.
     pub fn public_host(&self) -> impl Future<Output = Option<String>> + use<> {
         let (metrics, host) = (self.metrics.clone(), self.host.clone());
         async move {
@@ -143,22 +143,33 @@ impl Tunnel {
                 return Some(known);
             }
             let (_, name) = ingress(&metrics).await?;
+            // Only a plain name goes into a link.
+            let is_name = name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.');
+            if !is_name {
+                return None;
+            }
             *lock(&host) = Some(name.clone());
             Some(name)
         }
     }
 }
 
-/// The service and the public name of the tunnel's first rule.
+/// The service and the public name of the first rule that has a name.
 async fn ingress(metrics: &Metrics) -> Option<(String, String)> {
     let address = lock(metrics).clone()?;
     let answer = ask(&address, "config").await?;
     let config: Value = answer.json().await.ok()?;
-    let rule = config["config"]["ingress"]
-        .as_array()?
-        .iter()
-        .find(|rule| rule["hostname"].as_str().is_some_and(|name| !name.is_empty()))?;
-    Some((rule["service"].as_str()?.to_owned(), rule["hostname"].as_str()?.to_owned()))
+    let rule = config["config"]["ingress"].as_array()?.iter().find(|rule| {
+        rule["hostname"]
+            .as_str()
+            .is_some_and(|name| !name.is_empty())
+    })?;
+    Some((
+        rule["service"].as_str()?.to_owned(),
+        rule["hostname"].as_str()?.to_owned(),
+    ))
 }
 
 impl Drop for Tunnel {
@@ -582,6 +593,7 @@ pub mod tests {
             "/config",
             axum::routing::get(|| async {
                 axum::Json(serde_json::json!({ "config": { "ingress": [
+                    { "hostname": "", "service": "http_status:403" },
                     { "hostname": "quiet-river-0123456789abcdef.t3.example", "service": "http://127.0.0.1:4153" },
                     { "service": "http_status:404" },
                 ] } }))

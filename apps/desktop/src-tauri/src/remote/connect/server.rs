@@ -8,11 +8,11 @@ use super::{
     proofs::{HEALTH_REQUEST, MINT_REQUEST},
     sessions::{Asked, Refused, SESSION_MS, Session},
 };
-use crate::remote::hooks;
 use crate::remote::server::{
     LARGEST_FORM, TokenRequest, accept, guard, invalid_request, iso, permissions, scopes,
     ticket_answer, token_answer, trace_id,
 };
+use crate::remote::{guests, hooks};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Form, Path, Query, State, ws::WebSocketUpgrade},
@@ -41,6 +41,8 @@ pub fn router(connect: Arc<Connect>) -> Router {
         .with_state(connect.clone())
         .merge(hooks::router(connect.hub.clone()).layer(middleware::from_fn(guard)))
         .merge(outside)
+        // A guest's browser comes through the tunnel over HTTPS.
+        .merge(guests::router(connect.hub.clone()))
 }
 
 async fn environment(State(connect): State<Arc<Connect>>) -> Json<Value> {

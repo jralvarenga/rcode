@@ -7,6 +7,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { startWatches } from "@/lib/chat/watches/runner"
 import { startAwayTasks } from "@/lib/computers/follow"
 import { showError } from "@/lib/errors"
+import { startGuests } from "@/lib/guests/runner"
 import { loadSharedStorage } from "@/lib/host/shared-storage"
 import { useMcpRevision } from "@/lib/mcp/revision"
 import { startOrchestration } from "@/lib/orchestration/runner"
@@ -60,6 +61,8 @@ export async function startChats(
   void startRemote()
   // Rust turns webhooks away until it's told which there are.
   startHooks()
+  // Guests see their chat as soon as it's back.
+  startGuests()
   // It waits for the chats too, and its page says so when they can't be read.
   startWorkflows().catch((error: unknown) =>
     showError(error, "Couldn’t read your workflows")

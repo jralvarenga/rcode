@@ -4,6 +4,7 @@
 //! through them.
 mod auth;
 pub mod connect;
+pub mod guests;
 mod hooks;
 mod hub;
 mod network;
@@ -107,22 +108,23 @@ async fn hub(app: &AppHandle, state: &Remote) -> Result<Arc<Hub>, String> {
             let saved = Saved::read(&path)?;
             let label = crate::workspace_changes::workspace_machine().await;
             let app = app.clone();
-            Ok(Arc::new(Hub::new(
-                Access::new(saved),
-                path,
-                label,
-                move |notice| {
-                    if notice == Notice::Changed {
-                        // Settings has to read again, when someone looks at it.
-                        return app.emit("remote-changed", ()).is_ok();
-                    }
-                    let told = app.emit("remote-event", notice);
-                    if let Err(error) = &told {
-                        eprintln!("rcode couldn't pass on a remote event: {error}");
-                    }
-                    told.is_ok()
-                },
-            )))
+            let resources = app.path().resources.join("web/guest");
+            let hub = Arc::new(Hub::new(Access::new(saved), path, label, move |notice| {
+                if notice == Notice::Guests {
+                    return app.emit("guests-changed", ()).is_ok();
+                }
+                if notice == Notice::Changed {
+                    // Settings has to read again, when someone looks at it.
+                    return app.emit("remote-changed", ()).is_ok();
+                }
+                let told = app.emit("remote-event", notice);
+                if let Err(error) = &told {
+                    eprintln!("rcode couldn't pass on a remote event: {error}");
+                }
+                told.is_ok()
+            }));
+            hub.guests.set_page(resources);
+            Ok(hub)
         })
         .await
         .cloned()
@@ -130,14 +132,15 @@ async fn hub(app: &AppHandle, state: &Remote) -> Result<Arc<Hub>, String> {
 
 /// Everything devices and other computers can reach.
 fn routes(app: &AppHandle, hub: &Arc<Hub>) -> axum::Router {
-    let router = server::router(hub.clone());
+    // The page trusts a cookie, so no other origin may read its answers.
+    let nearby = axum::middleware::from_fn(server::only_nearby);
+    let router =
+        server::router(hub.clone()).merge(guests::router(hub.clone()).layer(nearby.clone()));
     // Another computer's window needs a server to come and go from.
     if app.try_state::<Server>().is_none() {
         return router;
     }
     let guard = axum::middleware::from_fn(server::guard);
-    // The page trusts a cookie, so no other origin may read its answers.
-    let nearby = axum::middleware::from_fn(server::only_nearby);
     router
         .merge(device_router(app.clone()).layer(guard))
         .merge(web_router(app, hub).layer(nearby))

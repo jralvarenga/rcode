@@ -2,6 +2,7 @@
 //! connected now.
 use super::{
     auth::{Access, Device, Introduction, PairError},
+    guests::Guests,
     hooks::Hooks,
 };
 use serde::Serialize;
@@ -61,6 +62,8 @@ pub enum Notice {
     },
     /// Something Settings shows is different.
     Changed,
+    /// A guest link changed: someone joined one, or a guest's message waits.
+    Guests,
 }
 
 /// Who asks the page something. Set by the route it came through, never by
@@ -120,6 +123,8 @@ pub struct Hub {
     pub(super) hooks: Mutex<Hooks>,
     /// Outside agents, which T3 Connect's tunnel lets in too.
     pub(super) outside: std::sync::OnceLock<Arc<super::outside::Store>>,
+    /// Guest links of chats (FR-RM-5).
+    pub guests: Guests,
     /// Tells the page, and says whether it got there.
     notify: Box<dyn Fn(Notice) -> bool + Send + Sync>,
 }
@@ -144,8 +149,10 @@ impl Hub {
         label: String,
         notify: impl Fn(Notice) -> bool + Send + Sync + 'static,
     ) -> Self {
+        let guests = Guests::new(path.parent().unwrap_or(&path));
         Self {
             access: Mutex::new(access),
+            guests,
             path,
             label,
             connections: Mutex::default(),
@@ -344,6 +351,11 @@ impl Hub {
         });
         self.changed();
         Some((id, receiver))
+    }
+
+    /// Tells the page that a guest link changed.
+    pub fn guests_changed(&self) {
+        (self.notify)(Notice::Guests);
     }
 
     /// Something Settings shows is different.

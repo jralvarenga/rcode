@@ -239,10 +239,7 @@ fn halt(state: &Remote, store: &Store) {
 }
 
 async fn status(state: &Remote, store: &Store) -> OutsideStatus {
-    let tunnel = match state.connect.get() {
-        Some(connect) => connect.public_host().await,
-        None => None,
-    };
+    let tunnel = super::connect::public_host(state).await;
     let running = lock(&state.outside.server).as_ref().map(|running| running.port);
     let now = super::now();
     store.with(|outside| {
