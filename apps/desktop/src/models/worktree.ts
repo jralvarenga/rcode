@@ -63,6 +63,7 @@ export const openPullRequestSchema = z.object({
   isDraft: z.boolean(),
   /** Whether its branch is in a fork. */
   isCrossRepository: z.boolean(),
+  createdAt: z.string(),
   mergeable: mergeableSchema,
 })
 

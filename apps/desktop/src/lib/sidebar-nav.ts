@@ -5,6 +5,7 @@ import {
   House,
   type LucideIcon,
   SquareTerminal,
+  Workflow,
 } from "lucide-react"
 
 import { DOCS_TAB } from "@/lib/chat/tabs"
@@ -41,6 +42,12 @@ export const navEntries: readonly NavEntry[] = [
     icon: GitPullRequest,
     iconClassName: "text-nav-prs",
     // Nor does a pull request.
+    hasPages: true,
+  },
+  {
+    route: routes.workflows,
+    icon: Workflow,
+    iconClassName: "text-nav-workflows",
     hasPages: true,
   },
   {

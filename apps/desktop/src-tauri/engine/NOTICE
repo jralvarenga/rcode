@@ -1,0 +1,5 @@
+rcode-engine is rcode's own page code compiled with Bun, which is under the MIT
+license and links JavaScriptCore, under the LGPL-2. Their licenses, and how to
+relink JavaScriptCore, are at https://bun.sh/docs/project/licensing.
+
+`bun run build:engine` puts the program here.

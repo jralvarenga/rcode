@@ -1,5 +1,6 @@
 import { isWritten } from "@/lib/chat/drafts"
 import { isLimited } from "@/lib/chat/limits"
+import { isSnoozed } from "@/lib/chat/snooze"
 import { toTitle, useChatStore } from "@/lib/chat/store"
 import { isWatching } from "@/lib/chat/watches/state"
 import {
@@ -20,6 +21,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
   const { isPinned, archivedAt, isUnread, branch, pullRequests } = chat
   const { worktree, settledAt, unsettledAt, askedAt, delegation, limit } = chat
+  const { snoozedUntil, sideOf } = chat
   const status = turns.at(-1)?.status
   return {
     id,
@@ -36,7 +38,9 @@ export function listOpenChat(chat: Conversation): ListedChat {
     settledAt,
     unsettledAt,
     askedAt,
+    snoozedUntil,
     delegation,
+    sideOf,
     limit,
     status: status === "running" ? undefined : status,
     activity:
@@ -78,7 +82,7 @@ export function listDraft(id: string, draft: Draft): ListedChat | undefined {
  * each project under it, and the rest on their own. A chat that was never sent
  * is listed by its draft. Archived chats are only listed in their own view,
  * and settled ones apart from the rest, all together and by project. Tasks
- * agents handed out are apart too, since they show in the chat that did.
+ * agents handed out and side chats are apart too, since they show in their chat.
  */
 export function groupChats(
   chats: readonly ListedChat[],
@@ -89,6 +93,7 @@ export function groupChats(
   projects: ListedProject[]
   chats: ListedChat[]
   settled: ListedChat[]
+  snoozed: ListedChat[]
   tasks: ListedChat[]
 } {
   const drafted = new Set(drafts.map(({ id }) => id))
@@ -99,7 +104,7 @@ export function groupChats(
   )
   const listed = [
     ...viewed
-      .filter(({ delegation }) => !delegation)
+      .filter((chat) => !isPartOfAnother(chat))
       .map((chat) => ({
         ...chat,
         activity: activityWith(chat, tasks.get(chat.id)),
@@ -110,21 +115,25 @@ export function groupChats(
 
   const alone: ListedChat[] = []
   const settled: ListedChat[] = []
+  const snoozed: ListedChat[] = []
   const groups = new Map<string, ListedProject>()
   for (const project of saved) {
     groups.set(project.id, {
       ...project,
       recentChats: [],
       settledChats: [],
+      snoozedChats: [],
       isSaved: true,
     })
   }
   for (const chat of listed) {
     const { folder } = chat
     const isDone = view === "active" && isSettled(chat)
+    const isAway = view === "active" && isSnoozed(chat)
     if (isDone) settled.push(chat)
+    if (isAway) snoozed.push(chat)
     if (!folder) {
-      if (!isDone) alone.push(chat)
+      if (!isDone && !isAway) alone.push(chat)
       continue
     }
     const { id } = findProject(saved, folder) ?? { id: folder }
@@ -132,10 +141,16 @@ export function groupChats(
       ...folderProject(folder),
       recentChats: [],
       settledChats: [],
+      snoozedChats: [],
       isSaved: false,
     }
     groups.set(id, group)
-    ;(isDone ? group.settledChats : group.recentChats).push(chat)
+    ;(isDone
+      ? group.settledChats
+      : isAway
+        ? group.snoozedChats
+        : group.recentChats
+    ).push(chat)
   }
   return {
     projects: [...groups.values()]
@@ -146,10 +161,12 @@ export function groupChats(
         ...project,
         recentChats: pinnedFirst(project.recentChats),
         settledChats: latestSettled(project.settledChats),
+        snoozedChats: soonestBack(project.snoozedChats),
       })),
     chats: pinnedFirst(alone),
     settled: latestSettled(settled),
-    tasks: viewed.filter(({ delegation }) => delegation),
+    snoozed: soonestBack(snoozed),
+    tasks: viewed.filter(isPartOfAnother),
   }
 }
 
@@ -180,21 +197,32 @@ export function orderChats(chats: readonly ListedChat[]): ListedChat[] {
   return chats.toSorted((a, b) => rank(a) - rank(b))
 }
 
-/** Splits the chats put away into those that come back by themselves, and not. */
-export function splitAway(
-  chats: readonly ListedChat[]
-): Record<"snoozed" | "settled", ListedChat[]> {
-  const isSnoozed = ({ limit }: ListedChat) =>
+/**
+ * Splits the chats put away into those that come back by themselves, snoozed
+ * until a time or until the plan limit that stopped them resets, and the ones
+ * settled as done. The next one to come back goes first.
+ */
+export function splitAway({
+  settled,
+  snoozed,
+}: {
+  settled: readonly ListedChat[]
+  snoozed: readonly ListedChat[]
+}): Record<"snoozed" | "settled", ListedChat[]> {
+  // Snoozing until a limit resets settles the chat, so it's among the settled.
+  const isUntilReset = ({ limit }: ListedChat) =>
     isLimited(limit) && Boolean(limit.isSnoozed)
   return {
-    // The next one to come back goes first.
-    snoozed: chats
-      .filter(isSnoozed)
-      .toSorted(
-        (a, b) => Number(a.limit?.resetsAt) - Number(b.limit?.resetsAt)
-      ),
-    settled: chats.filter((chat) => !isSnoozed(chat)),
+    snoozed: [...snoozed, ...settled.filter(isUntilReset)].toSorted(
+      (a, b) => comesBackAt(a) - comesBackAt(b)
+    ),
+    settled: settled.filter((chat) => !isUntilReset(chat)),
   }
+}
+
+function comesBackAt({ snoozedUntil, limit }: ListedChat): number {
+  if (snoozedUntil) return snoozedUntil.getTime()
+  return isLimited(limit) ? limit.resetsAt : Number.POSITIVE_INFINITY
 }
 
 /** Finds chats by every word of a search, in their title, place or branch. */
@@ -211,12 +239,19 @@ export function searchChats(
   })
 }
 
-/** The tasks each chat's agent handed out, by chat. */
+/** Whether a chat is a task or a side chat of another one, which lists it. */
+export function isPartOfAnother(
+  chat: Pick<ChatSummary, "delegation" | "sideOf">
+): boolean {
+  return Boolean(chat.delegation || chat.sideOf)
+}
+
+/** The tasks each chat's agent handed out and its side chats, by chat. */
 function groupTasks(chats: readonly ListedChat[]): Map<string, ListedChat[]> {
   const tasks = new Map<string, ListedChat[]>()
   for (const chat of chats) {
-    if (!chat.delegation || chat.archivedAt) continue
-    const { parentId } = chat.delegation
+    const parentId = chat.delegation?.parentId ?? chat.sideOf?.chatId
+    if (!parentId || chat.archivedAt) continue
     tasks.set(parentId, [...(tasks.get(parentId) ?? []), chat])
   }
   return tasks
@@ -256,6 +291,12 @@ function latestSettled(chats: readonly ListedChat[]): ListedChat[] {
   return chats.toSorted((a, b) => Number(b.settledAt) - Number(a.settledAt))
 }
 
+function soonestBack(chats: readonly ListedChat[]): ListedChat[] {
+  return chats.toSorted(
+    (a, b) => Number(a.snoozedUntil) - Number(b.snoozedUntil)
+  )
+}
+
 /** The chats that work in some folders and aren't archived. */
 export function listActive(
   chats: Record<string, ChatSummary>,
@@ -270,8 +311,8 @@ export function listActive(
 export function listArchived(chats: Record<string, ChatSummary>): ListedChat[] {
   return (
     Object.values(chats)
-      // A task comes back, and goes, with the chat that handed it out.
-      .filter(({ archivedAt, delegation }) => archivedAt && !delegation)
+      // A task or side chat comes back, and goes, with its chat.
+      .filter((chat) => chat.archivedAt && !isPartOfAnother(chat))
       .sort((a, b) => Number(b.archivedAt) - Number(a.archivedAt))
   )
 }

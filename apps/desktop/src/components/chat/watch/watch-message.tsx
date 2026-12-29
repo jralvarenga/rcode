@@ -27,7 +27,7 @@ export const WatchMessage = memo(function WatchMessage({
   turn,
 }: Props) {
   const { watch, text } = prompt
-  const { goTo } = useTabActions()
+  const { openInTab } = useTabActions()
   const time = new Date(watch.at ?? turn.startedAt).toLocaleTimeString(
     undefined,
     {
@@ -67,7 +67,7 @@ export const WatchMessage = memo(function WatchMessage({
         {watch.kind === "task" && (
           <Button
             className="text-muted-foreground"
-            onClick={() => void goTo(watch.id)}
+            onClick={(event) => openInTab(watch.id, event)}
             size="xs"
             variant="ghost"
           >

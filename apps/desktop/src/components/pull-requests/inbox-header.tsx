@@ -19,15 +19,22 @@ import {
   UserRound,
 } from "lucide-react"
 
-import { repositoryOwners } from "@/lib/pull-requests/inbox"
+import { HostIcon } from "@/components/host-icon"
+import { readScope, repositoryOwners } from "@/lib/pull-requests/inbox"
 import { useInboxView } from "@/lib/pull-requests/inbox-view"
 
 interface Props {
+  /** The repositories, as `scopeId` names them. */
   repositories: string[]
   /** The only repository or owner shown. */
   scope: string | undefined
-  /** The account, to tell its own repositories from an organization's. */
-  login: string | undefined
+  /**
+   * The accounts, as `scopeId` names them, to tell their own repositories from
+   * an organization's.
+   */
+  logins: string[]
+  /** Whether more than one host is connected, so each says which it is. */
+  showsHost: boolean
   isFetching: boolean
   onRefresh: () => void
 }
@@ -36,7 +43,8 @@ interface Props {
 export function InboxHeader({
   repositories,
   scope,
-  login,
+  logins,
+  showsHost,
   isFetching,
   onRefresh,
 }: Props) {
@@ -91,12 +99,12 @@ export function InboxHeader({
           }
         >
           {scope && owners.includes(scope) ? (
-            <OwnerIcon isPerson={scope === login} />
+            <OwnerIcon isPerson={logins.includes(scope)} />
           ) : (
             <BookMarked aria-hidden="true" className="text-muted-foreground" />
           )}
           <span className="hidden truncate @[640px]:block">
-            {scope ?? "All repositories"}
+            {scope ? readScope(scope).name : "All repositories"}
           </span>
           <ChevronDown aria-hidden="true" className="text-muted-foreground" />
         </DropdownMenuTrigger>
@@ -111,16 +119,20 @@ export function InboxHeader({
               All repositories
             </DropdownMenuRadioItem>
             <DropdownMenuSeparator />
-            {owners.map((name) => (
-              <DropdownMenuRadioItem key={name} value={name}>
-                <OwnerIcon isPerson={name === login} />
-                <span className="truncate">{name}</span>
+            {owners.map((id) => (
+              <DropdownMenuRadioItem key={id} value={id}>
+                <OwnerIcon isPerson={logins.includes(id)} />
+                <ScopeName id={id} showsHost={showsHost} />
               </DropdownMenuRadioItem>
             ))}
             <DropdownMenuSeparator />
-            {repositories.map((name) => (
-              <DropdownMenuRadioItem key={name} title={name} value={name}>
-                <span className="truncate">{name}</span>
+            {repositories.map((id) => (
+              <DropdownMenuRadioItem
+                key={id}
+                title={readScope(id).name}
+                value={id}
+              >
+                <ScopeName id={id} showsHost={showsHost} />
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -142,6 +154,17 @@ export function InboxHeader({
         />
       </Button>
     </header>
+  )
+}
+
+/** A repository's or owner's name, after its host's mark when there are two. */
+function ScopeName({ id, showsHost }: { id: string; showsHost: boolean }) {
+  const { host, name } = readScope(id)
+  return (
+    <>
+      {showsHost ? <HostIcon className="size-3.5" host={host} /> : null}
+      <span className="truncate">{name}</span>
+    </>
   )
 }
 

@@ -3,6 +3,7 @@ import {
   Brain,
   CalendarClock,
   CircleUser,
+  CloudSync,
   Cpu,
   FolderGit2,
   HardDrive,
@@ -13,6 +14,7 @@ import {
   Settings2,
   Smartphone,
   Sparkles,
+  Wrench,
 } from "lucide-react"
 
 export const settingsSectionIds = [
@@ -20,12 +22,14 @@ export const settingsSectionIds = [
   "accounts",
   "appearance",
   "keyboard",
+  "sync",
   "worktrees",
   "archived",
   "storage",
   "remote",
   "providers",
   "models",
+  "mcp",
   "schedules",
   "skills",
   "memory",
@@ -64,24 +68,36 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "accounts",
         title: "Accounts",
         description:
-          "Where your code lives. rcode uses each host’s own CLI, so your sign-in stays there and rcode never sees it.",
+          "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. T3 Code is here too, to use rcode from its apps.",
         icon: CircleUser,
         keywords:
-          "github gh gitlab glab bitbucket bkt cursor origin git host sign in login out switch",
+          "github gh gitlab glab bitbucket bkt cursor origin git host t3 connect sign in login out switch",
       },
       {
         id: "appearance",
         title: "Appearance",
-        description: "Theme, density and the mascot.",
+        description: "Light or dark, the colors and the mascot.",
         icon: Palette,
-        keywords: "theme dark light mascot",
+        keywords:
+          "theme dark light system mode color palette custom import export contrast mascot cat",
       },
       {
         id: "keyboard",
         title: "Keyboard",
-        description: "Shortcuts for every main action.",
+        description:
+          "Shortcuts for every main action. Click one’s keys to press new ones.",
         icon: Keyboard,
-        keywords: "shortcuts keys bindings",
+        keywords:
+          "shortcuts shortcut keys keyboard bindings keybindings hotkeys record reset menu",
+      },
+      {
+        id: "sync",
+        title: "Settings sync",
+        description:
+          "Keep your settings in a Git repository, the same on every computer.",
+        icon: CloudSync,
+        keywords:
+          "sync settings.json repository repo git github import export backup dotfiles computers machines",
       },
       {
         id: "worktrees",
@@ -112,10 +128,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "remote",
         title: "Remote access",
         description:
-          "Follow your chats, answer agents and start new ones from the T3 Code app on your phone or another computer.",
+          "Use rcode from a browser, or from your phone with the T3 Code app, keep it running without a window, and let it hand work to your other computers.",
         icon: Smartphone,
         keywords:
-          "remote mobile phone ios iphone ipad android t3 t3code tailscale network lan wifi pair pairing qr code device devices",
+          "remote mobile phone ios iphone ipad android t3 t3code tailscale server headless service background browser web vps login computer computers machine desktop hand off network lan wifi pair pairing qr code device devices connect cloudflare tunnel account anywhere internet",
       },
     ],
   },
@@ -139,6 +155,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: Cpu,
         keywords:
           "default reasoning effort new chat star starred favorite favorites access permissions",
+      },
+      {
+        id: "mcp",
+        title: "MCP servers",
+        description:
+          "Tools your agents reach outside of rcode. Add a server once and every agent gets it, and see the ones each agent already has.",
+        icon: Wrench,
+        keywords:
+          "mcp server servers tools connector connectors integration plugin oauth sign in stdio http linear github notion figma neon",
       },
       {
         id: "schedules",

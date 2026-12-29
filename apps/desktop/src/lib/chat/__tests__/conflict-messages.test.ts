@@ -2,6 +2,15 @@ import { afterAll, beforeEach, expect, test } from "bun:test"
 
 import type { Conversation, Prompt } from "@/models/chat"
 
+const accounts = [
+  {
+    host: "github" as const,
+    hostname: "github.com",
+    key: "github:github.com:me",
+    login: "me",
+  },
+]
+
 const url = "https://github.com/me/app/pull/7"
 /** What GitHub answers for the link. */
 let answer: Record<string, unknown> = {}
@@ -71,6 +80,12 @@ function open(...chats: Conversation[]): void {
   })
 }
 
+test("a chat that moved is left to the computer it went on on", async () => {
+  open(chat("moved", { movedTo: { id: "s", name: "Studio", chatId: "moved" } }))
+  await tellConflicts(accounts)
+  expect(told("moved")).toEqual([])
+})
+
 /** The messages a chat was sent for the conflicts. */
 const told = (id: string) =>
   (useChatStore.getState().chats[id]?.turns ?? []).flatMap(({ prompt }) =>
@@ -95,7 +110,7 @@ function finish(id: string): void {
 
 async function look(): Promise<void> {
   queryClient.clear()
-  await tellConflicts("me")
+  await tellConflicts(accounts)
 }
 
 beforeEach(() => {
@@ -211,7 +226,7 @@ test("the chat that handed out a task is told, not the task's", async () => {
     isPending: false,
   } as const
   open(chat("parent"), chat("task", { delegation, updatedAt: new Date(9) }))
-  await tellConflicts("me")
+  await tellConflicts(accounts)
   expect(told("parent")).toHaveLength(1)
   expect(told("task")).toEqual([])
 })

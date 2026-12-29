@@ -8,6 +8,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener"
 import { Box, FolderOpen, FolderX, Pencil, SquarePen } from "lucide-react"
 
 import { useStartChat } from "@/hooks/projects/use-start-chat"
+import { isElsewhere } from "@/lib/host/host"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import type { ListedProject } from "@/models/project"
 
@@ -43,7 +44,7 @@ export function ProjectMenu({ project }: Props) {
         <Pencil />
         Edit project…
       </ContextMenuItem>
-      {folder && (
+      {folder && !isElsewhere() && (
         <ContextMenuItem onSelect={() => void revealItemInDir(folder)}>
           <FolderOpen />
           Show in folder

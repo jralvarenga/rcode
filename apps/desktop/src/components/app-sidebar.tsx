@@ -11,6 +11,7 @@ import { ChatRows } from "@/components/sidebar/chat-rows"
 import { ChatSection } from "@/components/sidebar/chat-section"
 import { AppUpdateButton } from "@/components/sidebar/footer/app-update-button"
 import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
+import { OpenComputer } from "@/components/sidebar/footer/open-computer"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
@@ -34,8 +35,9 @@ import type { ChatView } from "@/models/chat"
 const LIMIT = 20
 
 /**
- * The window's sidebar: the app's pages, a search with the main actions, and
- * the chats in one list. The snoozed and settled ones stay in view under it, and Settings, usage and updates at the bottom.
+ * The window's sidebar (FR-PR-1): the app's pages, a search with the main
+ * actions, and the chats in one list. The snoozed and settled ones stay in view
+ * under it, and Settings, usage and updates at the bottom.
  * It has no surface of its own; the window's vibrancy (or the body's
  * `bg-sidebar` in a browser) shows through, and the opaque workspace beside
  * it draws the divider.
@@ -50,13 +52,13 @@ export function AppSidebar() {
   const [query, setQuery] = useState("")
 
   const open = orderChats(flattenChats(lists[view]))
-  const away = lists[view].settled
+  const away = [...lists[view].snoozed, ...lists[view].settled]
   // A search looks in the settled ones too.
   const isSearching = query.trim() !== ""
   const shown = isSearching
     ? searchChats([...open, ...away], query, saved)
     : open
-  const { snoozed, settled } = splitAway(away)
+  const { snoozed, settled } = splitAway(lists[view])
 
   // Counted in the active ones, or leaving the archive looks like a start.
   const running = flattenChats(lists.active).filter(
@@ -125,6 +127,7 @@ export function AppSidebar() {
         </SidebarMenu>
       )}
       <SidebarFooter>
+        <OpenComputer />
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1">
             <SettingsButton />

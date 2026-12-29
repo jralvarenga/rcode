@@ -1,14 +1,15 @@
 import { Button } from "@repo/ui/components/button"
 import { Link } from "@tanstack/react-router"
-import { Folder, Network, Pencil, SquarePen } from "lucide-react"
+import { Network, Pencil, SquarePen } from "lucide-react"
 
 import { DescriptionSection } from "@/components/projects/description/description-section"
+import { PendingScripts } from "@/components/projects/pending-scripts"
 import { ProjectChats } from "@/components/projects/project-chats"
+import { ProjectFolders } from "@/components/projects/project-folders"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { WorktreesSection } from "@/components/worktrees/worktrees-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
-import { folderName, relativePath } from "@/lib/chat/workspaces"
 import { openProjectDialog } from "@/lib/projects/dialog"
 
 interface Props {
@@ -37,7 +38,8 @@ export function ProjectPage({ projectId }: Props) {
     )
   }
 
-  const { name, icon, folders, recentChats, settledChats } = project
+  const { name, icon, folders, recentChats, settledChats, snoozedChats } =
+    project
   return (
     <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-8 pb-12">
@@ -60,6 +62,7 @@ export function ProjectPage({ projectId }: Props) {
             New chat
           </Button>
         </header>
+        <PendingScripts project={project} />
         <WorktreesSection project={project} />
         <DescriptionSection key={project.id} project={project} />
         <section className="flex flex-col gap-2">
@@ -82,35 +85,7 @@ export function ProjectPage({ projectId }: Props) {
               them.
             </p>
           )}
-          <ul className="divide-y overflow-hidden rounded-xl border">
-            {folders.map((folder) => (
-              <li
-                className="group flex h-14 items-center gap-3 px-4"
-                key={folder}
-              >
-                <Folder
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-                <span className="flex min-w-0 flex-1 flex-col text-sm">
-                  <span className="truncate">{folderName(folder)}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {relativePath(folder, undefined)}
-                  </span>
-                </span>
-                {folders.length > 1 && (
-                  <Button
-                    aria-label={`New chat in ${folderName(folder)}`}
-                    onClick={() => void startChat(folder)}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    New chat
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <ProjectFolders project={project} />
         </section>
         <section className="flex flex-col gap-2">
           <h2 className="text-sm text-muted-foreground">Chats</h2>
@@ -118,12 +93,25 @@ export function ProjectPage({ projectId }: Props) {
             <ProjectChats chats={recentChats} />
           ) : (
             <p className="text-sm text-muted-foreground">
-              {settledChats.length > 0
-                ? "Nothing going on. Every chat here is settled."
-                : "No chats yet. The first one you start here shows up in this list."}
+              {snoozedChats.length > 0
+                ? "Nothing going on. The snoozed chats come back here."
+                : settledChats.length > 0
+                  ? "Nothing going on. Every chat here is settled."
+                  : "No chats yet. The first one you start here shows up in this list."}
             </p>
           )}
         </section>
+        {snoozedChats.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h2 className="flex items-center gap-2 text-sm text-muted-foreground">
+              Snoozed
+              <span className="font-mono text-xs tabular-nums">
+                {snoozedChats.length}
+              </span>
+            </h2>
+            <ProjectChats chats={snoozedChats} />
+          </section>
+        )}
         {settledChats.length > 0 && (
           <section className="flex flex-col gap-2">
             <h2 className="flex items-center gap-2 text-sm text-muted-foreground">

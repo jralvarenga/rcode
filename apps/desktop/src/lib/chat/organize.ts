@@ -1,9 +1,15 @@
 import { discardAttachment } from "@/lib/chat/attachments"
 import { changeChats } from "@/lib/chat/change-chats"
-import { delegatesOf, withDelegates } from "@/lib/chat/delegates"
+import {
+  delegatesOf,
+  isOver,
+  taskStatus,
+  withDelegates,
+} from "@/lib/chat/delegates"
 import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
+import { sideChatsOf } from "@/lib/side-chats/context"
 import { closeScope } from "@/lib/terminal/store"
 import { cleanWorktrees } from "@/lib/worktrees/cleanup"
 import type { PullRequestLink, ReachedLimit } from "@/models/chat"
@@ -51,13 +57,14 @@ export async function findMissingBranches(): Promise<void> {
 
 /** Takes chats off the list, and stops the agents that work in them. */
 export function archiveChats(chats: readonly string[]): void {
-  // The tasks its agent handed out are part of a chat.
+  // Its side chats and the tasks its agent handed out are part of a chat.
   const ids = withDelegates(useChatStore.getState(), chats)
   for (const id of ids) endSession(id)
   // Out of sight, nothing should start by itself.
   changeChats(ids, {
     archivedAt: new Date(),
     isPinned: false,
+    snoozedUntil: undefined,
     limit: undefined,
   })
 }
@@ -72,7 +79,12 @@ export function unarchiveChat(id: string): void {
  * brings both back.
  */
 export function settleChats(ids: readonly string[]): void {
-  changeChats(ids, { settledAt: new Date(), isPinned: false, isUnread: false })
+  changeChats(ids, {
+    settledAt: new Date(),
+    isPinned: false,
+    isUnread: false,
+    snoozedUntil: undefined,
+  })
   void cleanWorktrees({ ids, isAsked: true })
 }
 
@@ -88,6 +100,27 @@ export function putAwayChats(ids: readonly string[]): void {
     if (settledAt) changeChats([id], { settledAt, isPinned: false })
   }
   void cleanWorktrees({ ids })
+}
+
+/**
+ * Puts chats away until a time, and brings them back then. Their agents go on
+ * meanwhile, and a pinned one is still pinned when it's back. A settled one
+ * isn't settled anymore, since it's coming back.
+ */
+export function snoozeChats(ids: readonly string[], until: Date): void {
+  changeChats(ids, { snoozedUntil: until, settledAt: undefined })
+}
+
+/**
+ * Brings snoozed chats back to the top of their sections. One that comes back
+ * by itself is unread, so it's seen.
+ */
+export function wakeChats(ids: readonly string[], isAsked = false): void {
+  changeChats(ids, {
+    snoozedUntil: undefined,
+    updatedAt: new Date(),
+    ...(isAsked ? {} : { isUnread: true }),
+  })
 }
 
 function findLimit(id: string): ReachedLimit | undefined {
@@ -125,11 +158,36 @@ export function unsettleChat(id: string): void {
   changeLimit(id, { isSnoozed: false })
 }
 
+/** Notes on the chat that waits for a task that it will never hear of it. */
+function noteDeletedTask(id: string): void {
+  const { chats, saved } = useChatStore.getState()
+  const task = chats[id] ?? saved[id]
+  if (!task?.delegation) return
+  const { parentId, isPending, canceledAt } = task.delegation
+  if (!isPending && !canceledAt && isOver(taskStatus(task))) return
+  // One that was called off before goes with its record of that.
+  const deletedAt = canceledAt ?? Date.now()
+  useChatStore.setState(({ chats }) => {
+    const parent = chats[parentId]
+    if (!parent) return {}
+    const noted = {
+      ...parent,
+      taskDeletedAt: Math.max(parent.taskDeletedAt ?? 0, deletedAt),
+    }
+    return { chats: { ...chats, [parentId]: noted } }
+  })
+}
+
 /** Deletes a chat or a draft for good, along with its files. */
 export function deleteChat(id: string): void {
-  for (const task of delegatesOf(useChatStore.getState(), id)) {
-    deleteChat(task.id)
+  const state = useChatStore.getState()
+  for (const { id: part } of [
+    ...sideChatsOf(state, id),
+    ...delegatesOf(state, id),
+  ]) {
+    deleteChat(part)
   }
+  noteDeletedTask(id)
   endSession(id)
   closeScope(id)
   const { chats, drafts } = useChatStore.getState()

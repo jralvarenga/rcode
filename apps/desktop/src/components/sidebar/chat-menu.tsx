@@ -13,16 +13,18 @@ import {
   Copy,
   ExternalLink,
   GitPullRequest,
+  Monitor,
   Pencil,
   Pin,
   PinOff,
   Trash2,
   Undo2,
 } from "lucide-react"
-
+import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { isSettled } from "@/lib/chat/list"
 import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
+import { openMoveDialog } from "@/lib/computers/move-dialog"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
 
@@ -84,6 +86,12 @@ export function ChatMenu({
             <GitPullRequest />
             Link pull request…
           </ContextMenuItem>
+          {!archivedAt && (
+            <ContextMenuItem onSelect={() => openMoveDialog(chat)}>
+              <Monitor />
+              Continue on another computer…
+            </ContextMenuItem>
+          )}
           <ContextMenuSeparator />
         </>
       )}
@@ -113,6 +121,7 @@ export function ChatMenu({
       )}
       {!isUnsent && !archivedAt && (
         <>
+          <SnoozeMenu chat={chat} />
           {isDone ? (
             <ContextMenuItem onSelect={() => unsettleChat(id)}>
               <Undo2 />

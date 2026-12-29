@@ -45,15 +45,13 @@ export function RouteError({ error }: ErrorComponentProps) {
   return (
     <div className="flex min-h-0 flex-1 scroll-fade flex-col items-center overflow-y-auto p-6">
       <div className="my-auto flex animate-appear flex-col items-center text-center motion-reduce:animate-none">
-        <UnpluggedCat plug={plug} />
+        <UnpluggedCat isAgain={isAgain} plug={plug} />
         <div className="mt-8 flex flex-col gap-1.5" role="status">
-          <h1 className="text-xl font-medium">
-            {isAgain ? "The cat did it again" : "The cat pulled the plug"}
-          </h1>
+          <h1 className="text-xl font-medium">This page stopped working</h1>
           <p className="max-w-sm text-balance text-muted-foreground">
             {isAgain
-              ? "This page still won’t open. Restart rcode while the cat isn’t looking."
-              : "This page isn’t available. Plug it back in to try again."}
+              ? "It still won’t open. Restarting rcode may fix it."
+              : "Try again to reload it."}
           </p>
         </div>
         <Button

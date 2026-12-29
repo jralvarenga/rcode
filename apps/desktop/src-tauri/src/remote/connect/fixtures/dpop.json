@@ -1,0 +1,7 @@
+{
+  "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiQjd3RlozTXQyRVBsekxJUHd0QzVhR3VMMjBIRlNIMTdBZ2hjNmlUMzgwZyIsInkiOiJER3JFSzZzOEpGNGdhOHhFa25ZME4xSERqLVZ1ektSMmZnRGoxMW5Hc2FJIn19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9maXh0dXJlLmV4YW1wbGUuY29tL2FwaS9hdXRoL3dlYnNvY2tldC10aWNrZXQvcnBjIiwianRpIjoiMGRiNjQ0YTMtODI4My00ZWJhLWEyMTktMzU4OGM4NzZjZjU2IiwiaWF0IjoxNzk4MDAwMDAwLCJhdGgiOiIzcVV5eHZWZ0lTak4waGZsWUNDWkJzc0pNZUZHS181T2pUUkxfNk1XYXZJIn0.gvh1SL4GY7ki2CHmHqKrfR8zCI6pMtrBwiNcjgnjZbp-mxHPqDT-9AeNJ2tNBw5RPWf8RKQdhIpAR-nJVuw2mg",
+  "htu": "https://fixture.example.com/api/auth/websocket-ticket/rpc",
+  "iat": 1798000000,
+  "accessToken": "fixture-access-token",
+  "thumbprint": "NXiCPBDaD8NSZ77A_OdAiWFN_Z8qT-JOcUMvFnPLVsc"
+}

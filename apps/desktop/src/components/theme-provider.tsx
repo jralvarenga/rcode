@@ -1,14 +1,18 @@
-import { isTauri } from "@tauri-apps/api/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import * as React from "react"
 
-type Theme = "dark" | "light" | "system"
-type ResolvedTheme = "dark" | "light"
+import {
+  applyAppearance,
+  onSystemModeChange,
+  resolveMode,
+} from "@/lib/appearance/apply"
+import { onAppearanceChange } from "@/lib/appearance/store"
+import { isDesktopApp } from "@/lib/platform"
+import { matchesShortcut } from "@/lib/shortcuts/store"
+import { loadTheme, onThemeChange, saveTheme, type Theme } from "@/lib/theme"
 
 type ThemeProviderProps = {
   children: React.ReactNode
-  defaultTheme?: Theme
-  storageKey?: string
   disableTransitionOnChange?: boolean
 }
 
@@ -17,28 +21,9 @@ type ThemeProviderState = {
   setTheme: (theme: Theme) => void
 }
 
-const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)"
-const THEME_VALUES: Theme[] = ["dark", "light", "system"]
-
 const ThemeProviderContext = React.createContext<
   ThemeProviderState | undefined
 >(undefined)
-
-function isTheme(value: string | null): value is Theme {
-  if (value === null) {
-    return false
-  }
-
-  return THEME_VALUES.includes(value as Theme)
-}
-
-function getSystemTheme(): ResolvedTheme {
-  if (window.matchMedia(COLOR_SCHEME_QUERY).matches) {
-    return "dark"
-  }
-
-  return "light"
-}
 
 function disableTransitionsTemporarily() {
   const style = document.createElement("style")
@@ -64,7 +49,7 @@ function disableTransitionsTemporarily() {
  * vibrancy switches with it. `system` hands control back to the OS.
  */
 function syncNativeTheme(theme: Theme): Promise<void> {
-  if (!isTauri()) {
+  if (!isDesktopApp) {
     return Promise.resolve()
   }
 
@@ -96,46 +81,21 @@ function isEditableTarget(target: EventTarget | null) {
 
 export function ThemeProvider({
   children,
-  defaultTheme = "system",
-  storageKey = "theme",
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = React.useState<Theme>(() => {
-    const storedTheme = localStorage.getItem(storageKey)
-    if (isTheme(storedTheme)) {
-      return storedTheme
-    }
+  const theme = React.useSyncExternalStore(onThemeChange, loadTheme)
 
-    return defaultTheme
-  })
+  /** Shows the chosen mode and color theme, without animating the swap. */
+  const applyTheme = React.useCallback(() => {
+    const restoreTransitions = disableTransitionOnChange
+      ? disableTransitionsTemporarily()
+      : null
+    applyAppearance()
+    restoreTransitions?.()
+  }, [disableTransitionOnChange])
 
-  const setTheme = React.useCallback(
-    (nextTheme: Theme) => {
-      localStorage.setItem(storageKey, nextTheme)
-      setThemeState(nextTheme)
-    },
-    [storageKey]
-  )
-
-  const applyTheme = React.useCallback(
-    (nextTheme: Theme) => {
-      const root = document.documentElement
-      const resolvedTheme =
-        nextTheme === "system" ? getSystemTheme() : nextTheme
-      const restoreTransitions = disableTransitionOnChange
-        ? disableTransitionsTemporarily()
-        : null
-
-      root.classList.remove("light", "dark")
-      root.classList.add(resolvedTheme)
-
-      if (restoreTransitions) {
-        restoreTransitions()
-      }
-    },
-    [disableTransitionOnChange]
-  )
+  React.useEffect(() => onAppearanceChange(applyTheme), [applyTheme])
 
   React.useEffect(() => {
     let cancelled = false
@@ -143,11 +103,11 @@ export function ThemeProvider({
     async function sync(): Promise<void> {
       if (theme === "system") {
         await syncNativeTheme(theme)
-        if (!cancelled) applyTheme(theme)
+        if (!cancelled) applyTheme()
         return
       }
 
-      applyTheme(theme)
+      applyTheme()
       await syncNativeTheme(theme)
     }
 
@@ -159,50 +119,23 @@ export function ThemeProvider({
       }
     }
 
-    const mediaQuery = window.matchMedia(COLOR_SCHEME_QUERY)
-    const handleChange = () => {
-      applyTheme("system")
-    }
-
-    mediaQuery.addEventListener("change", handleChange)
+    const stop = onSystemModeChange(applyTheme)
 
     return () => {
       cancelled = true
-      mediaQuery.removeEventListener("change", handleChange)
+      stop()
     }
   }, [theme, applyTheme])
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat) {
-        return
-      }
+      if (event.repeat || event.defaultPrevented) return
+      if (isEditableTarget(event.target)) return
+      if (!matchesShortcut(event, "appearance.toggleMode")) return
 
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return
-      }
-
-      if (isEditableTarget(event.target)) {
-        return
-      }
-
-      if (event.key.toLowerCase() !== "d") {
-        return
-      }
-
-      setThemeState((currentTheme) => {
-        const nextTheme =
-          currentTheme === "dark"
-            ? "light"
-            : currentTheme === "light"
-              ? "dark"
-              : getSystemTheme() === "dark"
-                ? "light"
-                : "dark"
-
-        localStorage.setItem(storageKey, nextTheme)
-        return nextTheme
-      })
+      const current = loadTheme()
+      const resolved = resolveMode(current)
+      saveTheme(resolved === "dark" ? "light" : "dark")
     }
 
     window.addEventListener("keydown", handleKeyDown)
@@ -210,39 +143,14 @@ export function ThemeProvider({
     return () => {
       window.removeEventListener("keydown", handleKeyDown)
     }
-  }, [storageKey])
-
-  React.useEffect(() => {
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.storageArea !== localStorage) {
-        return
-      }
-
-      if (event.key !== storageKey) {
-        return
-      }
-
-      if (isTheme(event.newValue)) {
-        setThemeState(event.newValue)
-        return
-      }
-
-      setThemeState(defaultTheme)
-    }
-
-    window.addEventListener("storage", handleStorageChange)
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange)
-    }
-  }, [defaultTheme, storageKey])
+  }, [])
 
   const value = React.useMemo(
     () => ({
       theme,
-      setTheme,
+      setTheme: saveTheme,
     }),
-    [theme, setTheme]
+    [theme]
   )
 
   return (

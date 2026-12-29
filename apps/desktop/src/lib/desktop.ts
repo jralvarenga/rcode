@@ -1,6 +1,7 @@
-import { invoke, isTauri } from "@tauri-apps/api/core"
-import { listen } from "@tauri-apps/api/event"
+import { isTauri } from "@tauri-apps/api/core"
 import type { z } from "zod"
+
+import { invoke, listen } from "@/lib/host/host"
 
 /** Runs one of rcode's own commands and checks what it returns. */
 export async function callDesktop<T>(
@@ -34,7 +35,7 @@ export function onDesktopEvent<T>(
 ): { ready: Promise<void>; stop: () => void } {
   let stopped = false
   let unlisten: (() => void) | undefined
-  const ready = listen<unknown>(name, ({ payload }) => {
+  const ready = listen(name, (payload) => {
     const parsed = schema.safeParse(payload)
     if (stopped) return
     if (parsed.success) {

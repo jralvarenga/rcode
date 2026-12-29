@@ -1,3 +1,5 @@
+import { formatNumber } from "@/lib/pull-requests/hosts"
+import type { HostId } from "@/models/accounts/connection"
 import type {
   PullRequestInbox,
   PullRequestSummary,
@@ -5,6 +7,51 @@ import type {
 
 /** How many closed ones rcode reads, the same as `LISTED_CLOSED` in Rust. */
 const CLOSED_READ = 50
+
+type Lists = "review" | "mine" | "assigned" | "watching" | "closed"
+
+/** The lists of one account, or of every account together. */
+export type InboxLists = Pick<PullRequestInbox, Lists> & {
+  /** Whether a host has more closed ones than the ones read. */
+  isClosedPartial?: boolean
+}
+
+const lists: readonly Lists[] = [
+  "review",
+  "mine",
+  "assigned",
+  "watching",
+  "closed",
+]
+
+/**
+ * Puts the lists of several accounts together, the latest first. A host that
+ * couldn't be read has nothing to add, and holds back none of the others.
+ */
+export function mergeInboxes(
+  inboxes: readonly (PullRequestInbox | undefined)[]
+): InboxLists {
+  const read = inboxes.filter((inbox) => inbox !== undefined)
+  const merged = Object.fromEntries(
+    lists.map((list) => {
+      const seen = new Set<string>()
+      const rows = read
+        .flatMap((inbox) => inbox[list])
+        .filter((pr) => {
+          const key = pr.url.toLowerCase()
+          if (seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      return [list, rows]
+    })
+  ) as Pick<PullRequestInbox, Lists>
+  return {
+    ...merged,
+    isClosedPartial: read.some(({ closed }) => closed.length >= CLOSED_READ),
+  }
+}
 
 export type InboxSectionId =
   | "review"
@@ -21,7 +68,7 @@ export interface InboxSection {
   title: string
   rows: PullRequestSummary[]
   isFoldedAtFirst?: boolean
-  /** Whether GitHub has more than the ones read. */
+  /** Whether a host has more than the ones read. */
   isPartial?: boolean
 }
 
@@ -29,7 +76,7 @@ export interface InboxSection {
  * The sections of the list, by what each pull request waits for: the person's
  * own are split by how their review is going. Empty ones are there too.
  */
-export function inboxSections(inbox: PullRequestInbox): InboxSection[] {
+export function inboxSections(inbox: InboxLists): InboxSection[] {
   const drafts = inbox.mine.filter(({ state }) => state === "draft")
   const ready = inbox.mine.filter(({ state }) => state !== "draft")
   const isReturned = (pr: PullRequestSummary) =>
@@ -57,26 +104,54 @@ export function inboxSections(inbox: PullRequestInbox): InboxSection[] {
       title: "Merged and closed",
       rows: inbox.closed,
       isFoldedAtFirst: true,
-      isPartial: inbox.closed.length >= CLOSED_READ,
+      isPartial: inbox.isClosedPartial ?? inbox.closed.length >= CLOSED_READ,
     },
   ]
 }
 
+/**
+ * What a repository or an owner is chosen by: its name on GitHub, as before
+ * other hosts, and `host:name` on the others, since names repeat across hosts.
+ */
+export function scopeId(host: HostId, name: string): string {
+  return host === "github" ? name : `${host}:${name}`
+}
+
+/** The host and name a scope stands for. */
+export function readScope(scope: string): { host: HostId; name: string } {
+  const [, host, name] = scope.match(/^(gitlab|bitbucket|origin):(.+)$/) ?? []
+  return host && name
+    ? { host: host as HostId, name }
+    : { host: "github", name: scope }
+}
+
 /** The repositories of the pull requests read, in order. */
 export function inboxRepositories(sections: InboxSection[]): string[] {
-  const names = sections.flatMap(({ rows }) => rows.map((pr) => pr.repository))
+  const names = sections.flatMap(({ rows }) =>
+    rows.map((pr) => scopeId(pr.host, pr.repository))
+  )
   return [...new Set(names)].sort((a, b) => a.localeCompare(b))
 }
 
-/** Who has those repositories: organizations and people, in order. */
+/** Who has those repositories: organizations, groups and people, in order. */
 export function repositoryOwners(repositories: string[]): string[] {
-  const owners = repositories.map((name) => name.split("/")[0] ?? name)
+  const owners = repositories.map((scope) => {
+    const { host, name } = readScope(scope)
+    return scopeId(host, name.split("/")[0] ?? name)
+  })
   return [...new Set(owners)].sort((a, b) => a.localeCompare(b))
 }
 
-/** Whether a repository is in a scope: an owner's name, or `owner/name`. */
-export function isInScope(repository: string, scope: string): boolean {
-  return repository === scope || repository.startsWith(`${scope}/`)
+/** Whether a pull request is in a scope: an owner, or `owner/name`. */
+export function isInScope(
+  pr: Pick<PullRequestSummary, "host" | "repository">,
+  scope: string
+): boolean {
+  const { host, name } = readScope(scope)
+  return (
+    pr.host === host &&
+    (pr.repository === name || pr.repository.startsWith(`${name}/`))
+  )
 }
 
 /** Keeps the rows of a repository or an owner that have every word. */
@@ -86,9 +161,9 @@ export function filterSections(
 ): InboxSection[] {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const matches = (pr: PullRequestSummary) => {
-    if (scope && !isInScope(pr.repository, scope)) return false
+    if (scope && !isInScope(pr, scope)) return false
     const about =
-      `${pr.title} ${pr.repository} ${pr.headRef} ${pr.author?.login ?? ""} #${pr.number}`.toLowerCase()
+      `${pr.title} ${pr.repository} ${pr.headRef} ${pr.author?.login ?? ""} ${formatNumber(pr.host, pr.number)} #${pr.number}`.toLowerCase()
     return words.every((word) => about.includes(word))
   }
   return sections.map((section) => ({
@@ -119,13 +194,18 @@ export function sortRows(
   const compare = {
     updated: (a, b) => a.updatedAt.getTime() - b.updatedAt.getTime(),
     title: (a, b) => a.title.localeCompare(b.title),
-    changes: (a, b) => a.additions + a.deletions - (b.additions + b.deletions),
+    changes: (a, b) => changes(a) - changes(b),
   } satisfies Record<
     InboxSortKey,
     (a: PullRequestSummary, b: PullRequestSummary) => number
   >
   const sign = isDescending ? -1 : 1
   return [...rows].sort((a, b) => sign * compare[key](a, b))
+}
+
+/** How many lines changed, or none when the host's list doesn't say. */
+function changes({ additions, deletions }: PullRequestSummary): number {
+  return (additions ?? 0) + (deletions ?? 0)
 }
 
 export interface StackPlace {
@@ -146,12 +226,14 @@ export function stackPlaces(sections: InboxSection[]): Map<string, StackPlace> {
     }
   }
 
-  const branch = (repository: string, name: string) =>
-    `${repository.toLowerCase()}\n${name}`
+  const branch = (
+    { host, repository }: Pick<PullRequestSummary, "host" | "repository">,
+    name: string
+  ) => `${host}\n${repository.toLowerCase()}\n${name}`
   const byHead = new Map<string, PullRequestSummary | null>()
   for (const pr of open.values()) {
     if (pr.isFork) continue
-    const head = branch(pr.repository, pr.headRef)
+    const head = branch(pr, pr.headRef)
     // Two PRs can use the same head with different bases.
     byHead.set(head, byHead.has(head) ? null : pr)
   }
@@ -159,7 +241,7 @@ export function stackPlaces(sections: InboxSection[]): Map<string, StackPlace> {
   const roots: PullRequestSummary[] = []
   const children = new Map<PullRequestSummary, PullRequestSummary[]>()
   for (const pr of open.values()) {
-    const parent = byHead.get(branch(pr.repository, pr.baseRef))
+    const parent = byHead.get(branch(pr, pr.baseRef))
     if (!parent || parent === pr) {
       roots.push(pr)
       continue
@@ -189,12 +271,10 @@ export function stackPlaces(sections: InboxSection[]): Map<string, StackPlace> {
   return places
 }
 
-const stackIndexes = new WeakMap<PullRequestInbox, Map<string, StackPlace>>()
+const stackIndexes = new WeakMap<InboxLists, Map<string, StackPlace>>()
 
 /** Shares one stack index per inbox response across the inbox and chat rows. */
-export function inboxStackPlaces(
-  inbox: PullRequestInbox
-): Map<string, StackPlace> {
+export function inboxStackPlaces(inbox: InboxLists): Map<string, StackPlace> {
   const cached = stackIndexes.get(inbox)
   if (cached) return cached
   const places = stackPlaces(inboxSections(inbox))

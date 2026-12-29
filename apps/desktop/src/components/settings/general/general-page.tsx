@@ -3,15 +3,15 @@ import { Kbd } from "@repo/ui/components/kbd"
 import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { useQuery } from "@tanstack/react-query"
 import { getVersion } from "@tauri-apps/api/app"
-import { isTauri } from "@tauri-apps/api/core"
 import { useId } from "react"
 
 import { DefaultEditor } from "@/components/settings/general/default-editor"
 import { KeepAwake } from "@/components/settings/general/keep-awake"
 import { MergeConflicts } from "@/components/settings/general/merge-conflicts"
 import { Settling } from "@/components/settings/general/settling"
+import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { usePreferences } from "@/lib/chat/preferences"
-import { isMacTauri, modifierKey } from "@/lib/platform"
+import { isDesktopApp, isMacTauri } from "@/lib/platform"
 
 const options = [
   {
@@ -35,17 +35,17 @@ export function GeneralPage() {
   const setFollowUps = usePreferences((state) => state.setFollowUps)
   const suggestions = usePreferences((state) => state.suggestions)
   const setSuggestions = usePreferences((state) => state.setSuggestions)
-  const isDesktop = isTauri()
+  const sendKeys = useShortcutLabel("chat.sendOtherWay")
   const version = useQuery({
     queryKey: ["app-version"],
     queryFn: getVersion,
-    enabled: isDesktop,
+    enabled: isDesktopApp,
     staleTime: Number.POSITIVE_INFINITY,
   })
 
   return (
     <div className="flex max-w-xl flex-col gap-8">
-      {isDesktop && (
+      {isDesktopApp && (
         <dl className="flex items-center justify-between gap-4">
           <dt className="font-medium">App version</dt>
           <dd className="font-mono text-muted-foreground">
@@ -91,8 +91,15 @@ export function GeneralPage() {
           ))}
         </RadioGroup>
         <p className="text-muted-foreground">
-          Send with <Kbd>{modifierKey}↵</Kbd> to{" "}
-          {followUps === "steer" ? "queue" : "steer with"} one message instead.
+          {sendKeys ? (
+            <>
+              Send with <Kbd>{sendKeys}</Kbd> to{" "}
+              {followUps === "steer" ? "queue" : "steer with"} one message
+              instead.
+            </>
+          ) : (
+            "Give sending the other way keys in Keyboard to use it for one message."
+          )}
         </p>
       </section>
       <section className="flex flex-col gap-4">

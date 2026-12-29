@@ -327,6 +327,22 @@ pub fn end(pids: &[u32], patience: Duration) -> bool {
     wait(FORCED)
 }
 
+/// Ends what an rcode that was killed left running, by something only its
+/// command has. Nothing that runs now may have it.
+pub fn end_leftovers(marker: &str) {
+    let Ok(processes) = read_processes() else {
+        return;
+    };
+    let left: Vec<u32> = processes
+        .iter()
+        .filter(|process| process.command.contains(marker) && process.pid != std::process::id())
+        .map(|process| process.pid)
+        .collect();
+    if !left.is_empty() {
+        end(&left, Duration::from_secs(2));
+    }
+}
+
 /// Whether a process is still in the terminal that `shell` started.
 fn is_in(pid: u32, shell: u32) -> bool {
     // SAFETY: reads the session of a process, which may be gone.

@@ -3,12 +3,15 @@ import { expect, test } from "bun:test"
 import {
   followPage,
   insertTab,
+  isPullRequestTab,
   keepTabs,
   neighborOf,
   readPageTab,
+  runTab,
   searchTabs,
   type Tabs,
   terminalTab,
+  workflowTab,
 } from "@/lib/chat/tabs"
 
 const kept = (...ids: string[]): Tabs => ({ ids, preview: undefined })
@@ -86,6 +89,12 @@ test("pages are read from their path", () => {
     kind: "terminal",
     terminalId: "ttys003:30",
   })
+  expect(readPageTab("/workflows")).toBeUndefined()
+  expect(readPageTab(workflowTab("w1"))).toEqual({
+    kind: "workflow",
+    workflowId: "w1",
+  })
+  expect(readPageTab(runTab("r1"))).toEqual({ kind: "run", runId: "r1" })
   expect(readPageTab("chat-1")).toBeUndefined()
   expect(readPageTab("chat-1/call-2")).toBeUndefined()
 })
@@ -106,4 +115,23 @@ test("searching tabs keeps the ones whose title matches, in order", () => {
   expect(searchTabs(["a", "b", "c"], titles, " LOGIN ")).toEqual(["a", "c"])
   expect(searchTabs(["a", "b", "c"], titles, "")).toEqual(["a", "b", "c"])
   expect(searchTabs(["a", "missing"], titles, "zzz")).toEqual([])
+})
+
+test("a pull request's tab is its link on any host, never a chat's id", () => {
+  for (const url of [
+    "https://github.com/me/app/pull/7",
+    "https://gitlab.com/g/app/-/merge_requests/7",
+    "https://bitbucket.org/team/app/pull-requests/7",
+    "https://cursor.com/codebase/acme/app/pull/7",
+  ]) {
+    expect(isPullRequestTab(url)).toBe(true)
+  }
+  for (const id of [
+    "4f1c2b7e-9d3a-4b8e-a1f0-2c3d4e5f6a7b",
+    "chat/https://github.com/me/app/pull/7",
+    "/projects/p1",
+    "github.com/me/app/pull/7",
+  ]) {
+    expect(isPullRequestTab(id)).toBe(false)
+  }
 })

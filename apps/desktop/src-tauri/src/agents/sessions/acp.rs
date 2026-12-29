@@ -12,8 +12,10 @@ use super::{
         Tool, ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
+    servers::{acp_servers, http_server},
     text::{clean, count, is_usage_limit, string, suggestion, with_input},
 };
+use crate::mcp::Launch;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -72,6 +74,8 @@ pub struct Acp {
     suggestion: Option<String>,
     /// rcode's own tools, when it may use them.
     own_tools: Option<ToolAccess>,
+    /// The MCP servers of Settings, and the token that reaches them.
+    servers: (Vec<Launch>, String),
 }
 
 struct Subagent {
@@ -160,6 +164,7 @@ impl Acp {
             suggests: false,
             suggestion: None,
             own_tools: None,
+            servers: Default::default(),
         }
     }
 
@@ -167,6 +172,12 @@ impl Acp {
     /// over HTTP.
     pub fn with_tools(mut self, tools: ToolAccess) -> Self {
         self.own_tools = Some(tools);
+        self
+    }
+
+    /// Connects its session to the MCP servers of Settings.
+    pub fn with_servers(mut self, servers: Vec<Launch>, token: String) -> Self {
+        self.servers = (servers, token);
         self
     }
 
@@ -345,19 +356,16 @@ impl Acp {
         let result = &message["result"];
         match id {
             INITIALIZE if error.is_none() => {
-                let mut params = json!({"cwd": self.folders[0], "mcpServers": []});
-                if result["agentCapabilities"]["mcpCapabilities"]["http"] != true {
+                let has_http = result["agentCapabilities"]["mcpCapabilities"]["http"] == true;
+                if !has_http {
                     self.own_tools = None;
                 }
+                let (launches, token) = &self.servers;
+                let mut servers = acp_servers(launches, token, has_http);
                 if let Some(ToolAccess { url, token, .. }) = &self.own_tools {
-                    let authorization = format!("Bearer {token}");
-                    params["mcpServers"] = json!([{
-                        "type": "http",
-                        "name": tools::SERVER,
-                        "url": url,
-                        "headers": [{"name": "Authorization", "value": authorization}],
-                    }]);
+                    servers.push(http_server(tools::SERVER, url, token));
                 }
+                let mut params = json!({"cwd": self.folders[0], "mcpServers": servers});
                 let method = if self.resume {
                     params["sessionId"] = json!(self.session);
                     "session/load"

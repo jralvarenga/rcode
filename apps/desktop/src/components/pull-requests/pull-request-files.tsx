@@ -20,8 +20,10 @@ import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react"
 import { LoadFailed } from "@/components/load-failed"
 import { FileTree } from "@/components/pull-requests/file-tree"
 import { ReviewThreadCard } from "@/components/pull-requests/review-thread"
-import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useThemeColors } from "@/hooks/appearance/use-theme-colors"
+import { useAccountOf } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useResolvedTheme } from "@/hooks/use-resolved-theme"
+import { diffThemeCSS } from "@/lib/appearance/diffs"
 import { buildFileTree, flattenFileTree } from "@/lib/pull-requests/file-tree"
 import { pullRequestDiffOptions } from "@/lib/pull-requests/queries"
 import { threadsByFile } from "@/lib/pull-requests/readiness"
@@ -81,7 +83,7 @@ const none: never[] = []
  * beside a tree of them. Comments on lines sit under their line.
  */
 export function PullRequestFiles({ pr, detail }: Props) {
-  const account = useGithubAccountKey()
+  const account = useAccountOf(pr.url).account?.key
   const listedFiles = detail?.files ?? none
   const reviewThreads = detail?.threads ?? none
   const diff = useQuery({
@@ -90,6 +92,9 @@ export function PullRequestFiles({ pr, detail }: Props) {
     meta: { errorTitle: "Couldn’t read the diff" },
   })
   const theme = useResolvedTheme()
+  const colors = useThemeColors()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the colors change
+  const unsafeCSS = useMemo(() => diffThemeCSS(), [colors])
   const viewer = useRef<CodeViewHandle<ReviewThread, undefined>>(null)
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
     readStored(STYLE_KEY, ["split", "unified"], "unified")
@@ -111,7 +116,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
     return new Map(files.map((file) => [file.name, file]))
   }, [diff.data])
 
-  // The tree comes from GitHub's list, so it shows before the diff arrives.
+  // The tree comes from the host's list, so it shows before the diff arrives.
   // Files past the first 100 only the diff knows are added from it.
   const files = useMemo<ChangedFile[]>(() => {
     const listed = new Set(listedFiles.map(({ path }) => path))
@@ -282,16 +287,20 @@ export function PullRequestFiles({ pr, detail }: Props) {
         <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border/60 px-4">
           <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
             <span className="text-foreground">
-              {files.length || pr.changedFiles}
+              {files.length || (pr.changedFiles ?? 0)}
             </span>{" "}
             {(files.length || pr.changedFiles) === 1 ? "file" : "files"}
-            {diff.data !== undefined && files.length < pr.changedFiles
+            {diff.data !== undefined &&
+            pr.changedFiles !== null &&
+            files.length < pr.changedFiles
               ? ` shown of ${pr.changedFiles}`
               : null}
-            <span className="ml-2 font-mono text-xs tabular-nums">
-              <span className="text-success">+{pr.additions}</span>{" "}
-              <span className="text-destructive">−{pr.deletions}</span>
-            </span>
+            {pr.additions !== null && pr.deletions !== null ? (
+              <span className="ml-2 font-mono text-xs tabular-nums">
+                <span className="text-success">+{pr.additions}</span>{" "}
+                <span className="text-destructive">−{pr.deletions}</span>
+              </span>
+            ) : null}
           </p>
           <Button
             aria-label={allCollapsed ? "Open every file" : "Fold every file"}
@@ -394,7 +403,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
                   hunkSeparators: "line-info",
                   stickyHeaders: true,
                   itemMetrics: { diffHeaderHeight: HEADER_HEIGHT },
-                  unsafeCSS: HEADER_CSS,
+                  unsafeCSS: HEADER_CSS + (unsafeCSS ?? ""),
                   layout: { paddingTop: 0, paddingBottom: 64, gap: 4 },
                 }}
                 ref={viewer}

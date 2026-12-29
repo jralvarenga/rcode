@@ -16,6 +16,8 @@ let current = "main"
 /** The worktree git makes, once it's done. */
 let making: Promise<unknown> | undefined
 let isRepository = true
+/** Failures of the next worktrees to be made, one each. */
+const worktreeFailures: string[] = []
 /** Whether the worktree was gone, so it had to be made again. */
 let isRestored = false
 /** The pull requests GitHub has for the branches asked about. */
@@ -51,7 +53,10 @@ const stubs = {
       if (command === "context_for_folder") return contextMap ?? null
       if (command === "project_description") return described
       if (command === "list_worktrees") return isRepository ? [] : null
-      if (command === "create_worktree") return making ?? made
+      if (command === "create_worktree") {
+        const failure = worktreeFailures.shift()
+        return failure ? Promise.reject(failure) : (making ?? made)
+      }
       if (command === "restore_worktree") return isRestored
       if (command === "run_workspace_script")
         return { output: "", success: false, timedOut: false }
@@ -81,6 +86,7 @@ afterAll(() => {
   }
 })
 const {
+  closeLeftAgents,
   continueChat,
   editQueued,
   endSession,
@@ -92,19 +98,30 @@ const {
   sendPrompt,
   steer,
   stop,
+  showNewBranch,
   undoTurn,
   useChatStore,
   newAgentNote,
   videoNote,
 } = await import("@/lib/chat/store")
+// Nothing was running before.
+await closeLeftAgents()
 const { branchOff } = await import("@/lib/chat/branch-off")
 const { countWork } = await import("@/lib/background/work")
 const { finalAnswer } = await import("@/lib/chat/delegates")
 const { changeDraft } = await import("@/lib/chat/drafts")
 const { usePreferences } = await import("@/lib/chat/preferences")
-const { changeLimit, markChatRead, putAwayChats, settleChats, snoozeChat } =
-  await import("@/lib/chat/organize")
+const {
+  changeLimit,
+  markChatRead,
+  putAwayChats,
+  settleChats,
+  snoozeChat,
+  snoozeChats,
+} = await import("@/lib/chat/organize")
+const { startSnoozeWakes } = await import("@/lib/chat/snooze-wakes")
 const { checkLimits } = await import("@/lib/chat/limit-resets")
+const { noteMcpChange } = await import("@/lib/mcp/revision")
 const { useProjectStore } = await import("@/lib/projects/store")
 
 const claude = {
@@ -146,7 +163,7 @@ async function report(...events: SessionEvent[]): Promise<void> {
     ?.args.events as { id: number }
   const index = received.get(channel) ?? 0
   received.set(channel, index + 1)
-  callbacks[channel.id]?.({ message: events, index })
+  callbacks[channel.id]?.({ message: { seq: index + 1, events }, index })
   await settle()
 }
 
@@ -281,6 +298,21 @@ test("steering to another agent stops the first and hands over its work", async 
   expect(text).toContain("stopped this before it was finished")
   expect(text).toEndWith("take over")
   expect(getChat()?.queue[0]?.id).toBe("later")
+})
+
+test("a change of the MCP servers starts the agent again in its conversation", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report({ type: "ready", nativeId: "native" }, end("completed"))
+  noteMcpChange()
+  sendPrompt(chat, undefined, prompt("two"))
+  await settle()
+  const opened = calls.filter(({ command }) => command === "open_session")
+  expect(opened.map(({ args }) => [args.resume, args.servers])).toEqual([
+    [null, true],
+    ["native", true],
+  ])
+  expect(sent()).toEqual(["one", "two"])
 })
 
 test("steering the same agent keeps its session", async () => {
@@ -644,6 +676,20 @@ test("a chat goes over several branches and keeps their pull requests", async ()
   current = "main"
 })
 
+test("a branch made for a chat shows at once, and its agent is told", async () => {
+  sendPrompt(chat, "/w", prompt("one"))
+  await settle()
+  await report(end("completed"))
+  await settle()
+  current = "feat/new"
+  showNewBranch(chat, current)
+  expect(getChat()?.branch).toBe("feat/new")
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  expect(sent().at(-1)).toContain('now on the branch "feat/new"')
+  current = "main"
+})
+
 test("a branch left before the first message isn't part of the chat", async () => {
   current = "feat/b"
   found = [{ wanted: "feat/a", number: 7, title: "A", url: "u", state: "open" }]
@@ -981,6 +1027,50 @@ test("a snoozed chat comes back unread, and waits for the person", async () => {
   expect(sent()).toHaveLength(1)
 })
 
+test("a chat snoozed while its agent works comes back when it's done", async () => {
+  const stopWakes = startSnoozeWakes()
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  snoozeChats([chat], new Date(Date.now() + HOUR_MS))
+  markChatRead(chat)
+  await report({ type: "text", id: "a", delta: "Working" })
+  // Snoozing never stops the agent.
+  expect(getChat()?.snoozedUntil).toBeDefined()
+  expect(calls.some(({ command }) => command === "interrupt_turn")).toBe(false)
+
+  await report(end("completed"))
+  expect(getChat()?.snoozedUntil).toBeUndefined()
+  expect(getChat()?.isUnread).toBe(true)
+  stopWakes()
+})
+
+test("only the person's own message wakes a snoozed chat as it's sent", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  await report(end("completed"))
+  const until = new Date(Date.now() + HOUR_MS)
+  snoozeChats([chat], until)
+  const watch = { id: "w" } as unknown as Prompt["watch"]
+  sendPrompt(chat, undefined, { ...prompt("checks passed"), watch })
+  await settle()
+  expect(getChat()?.snoozedUntil).toEqual(until)
+
+  await report(end("completed"))
+  sendPrompt(chat, undefined, prompt("go on"))
+  await settle()
+  expect(getChat()?.snoozedUntil).toBeUndefined()
+})
+
+test("settling a snoozed chat by hand ends its snooze", async () => {
+  sendPrompt(chat, undefined, prompt("build it"))
+  await settle()
+  await report(end("completed"))
+  snoozeChats([chat], new Date(Date.now() + HOUR_MS))
+  settleChats([chat])
+  expect(getChat()?.snoozedUntil).toBeUndefined()
+  expect(getChat()?.settledAt).toBeDefined()
+})
+
 test("what a watch sends waits for the limit, and keeps the plan to resume", async () => {
   sendPrompt(chat, undefined, prompt("build it"))
   await settle()
@@ -1104,4 +1194,72 @@ test("branching off copies a chat up to a reply and leaves it alone", async () =
   expect(sent().at(-1)).toContain("User: one")
   expect(sent().at(-1)).not.toContain("User: two")
   endSession(id)
+})
+
+test("one prompt goes to several models, each in a worktree of its own", async () => {
+  const { sendToModels } = await import("@/lib/chat/send-to-models")
+  const file = {
+    id: "f",
+    chatId: chat,
+    name: "notes.txt",
+    size: 1,
+    type: "text/plain",
+    kind: "file" as const,
+    saved: "notes.txt",
+  }
+  const ids = sendToModels({
+    chatId: chat,
+    folder: "/w",
+    workspace: { kind: "checkout" },
+    prompt: { text: "Build it", attachments: [file], access: "edits" },
+    models: [{ model: claude }, { model: codex, effort: "high" }],
+    pullRequest: "https://github.com/acme/app/pull/7",
+  })
+  await settle()
+  await settle()
+
+  expect(ids[0]).toBe(chat)
+  const chats = ids.map((id) => useChatStore.getState().chats[id])
+  const group = chats[0]?.comparison
+  expect(group?.chats.map(({ chatId }) => chatId)).toEqual(ids)
+  expect(chats[1]?.comparison).toEqual(group)
+  expect(chats.map((one) => one?.title)).toEqual([
+    `${claude.name}: Build it`,
+    `${codex.name}: Build it`,
+  ])
+  // The second starts after its files are copied, and is linked all the same.
+  expect(chats.map((one) => one?.pullRequests?.length)).toEqual([1, 1])
+  expect(chats.map((one) => one?.turns[0]?.prompt?.model.agent)).toEqual([
+    "claude",
+    "openai",
+  ])
+  expect(chats[1]?.turns[0]?.prompt).toMatchObject({
+    text: "Build it",
+    effort: "high",
+    access: "edits",
+    attachments: [{ chatId: ids[1], name: "notes.txt", saved: "copy.txt" }],
+  })
+  // Whatever was chosen, neither works in the checkout the other uses.
+  expect(called("create_worktree")).toHaveLength(2)
+})
+
+test("a model that can't start fails alone", async () => {
+  const { sendToModels } = await import("@/lib/chat/send-to-models")
+  worktreeFailures.push("No space left.")
+  const ids = sendToModels({
+    chatId: chat,
+    folder: "/w",
+    workspace: undefined,
+    prompt: { text: "Build it", attachments: [], access: "ask" },
+    models: [{ model: claude }, { model: codex }],
+  })
+  await settle()
+  await settle()
+  const [failed, started] = ids.map((id) => useChatStore.getState().chats[id])
+  expect(failed?.turns.at(-1)).toMatchObject({
+    status: "failed",
+    error: "No space left.",
+  })
+  expect(started?.worktree).toBe(made.folder)
+  expect(called("open_session")).toMatchObject([{ folder: made.folder }])
 })

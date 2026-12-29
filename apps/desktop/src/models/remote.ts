@@ -6,9 +6,17 @@ export const remoteEventSchema = z.discriminatedUnion("type", [
     type: z.literal("opened"),
     id: z.number(),
     canOperate: z.boolean(),
+    canUseTerminals: z.boolean(),
   }),
   z.object({ type: z.literal("closed"), id: z.number() }),
   z.object({ type: z.literal("message"), id: z.number(), text: z.string() }),
+  /** Another computer asks something, and waits for the answer. */
+  z.object({
+    type: z.literal("asked"),
+    id: z.number(),
+    method: z.string(),
+    payload: z.unknown(),
+  }),
   /** Sent under its own name, for Settings. */
   z.object({ type: z.literal("changed") }),
 ])
@@ -32,9 +40,14 @@ export const remoteDeviceSchema = z.object({
   deviceType: z.string(),
   os: z.string().nullable(),
   canOperate: z.boolean(),
+  canUseTerminals: z.boolean(),
   createdAt: z.number(),
   lastSeenAt: z.number(),
   isConnected: z.boolean(),
+  /** Whether it's another rcode, not one of T3 Code's apps. */
+  isComputer: z.boolean(),
+  /** Whether it's a browser that uses rcode itself. Older servers don't say. */
+  isBrowser: z.boolean().default(false),
 })
 
 export const remoteStatusSchema = z.object({
@@ -83,3 +96,43 @@ export const chatHeadsSchema = z.array(
 )
 
 export type ChatHead = z.infer<typeof chatHeadsSchema>[number]
+
+/** How T3 Connect is doing, as `Phase` in Rust says it. */
+const connectPhaseSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("off") }),
+  z.object({
+    kind: z.literal("signingIn"),
+    url: z.string(),
+    /** What to type there, when the sign-in isn't in this browser. */
+    code: z.string().nullable(),
+  }),
+  z.object({ kind: z.literal("settingUp") }),
+  z.object({ kind: z.literal("connecting") }),
+  z.object({ kind: z.literal("online") }),
+  z.object({ kind: z.literal("retrying"), reason: z.string() }),
+  z.object({
+    kind: z.literal("stopped"),
+    reason: z.string(),
+    needsSignIn: z.boolean(),
+  }),
+])
+
+export const connectStatusSchema = z.object({
+  isOn: z.boolean(),
+  account: z.string().nullable(),
+  phase: connectPhaseSchema,
+  /** The apps that came through it lately. */
+  apps: z.array(
+    z.object({
+      label: z.string(),
+      deviceType: z.string(),
+      os: z.string().nullable(),
+      isConnected: z.boolean(),
+    })
+  ),
+  /** Whether agent activity goes to the phones of the account. */
+  phoneNotifications: z.boolean(),
+})
+
+export type ConnectPhase = z.infer<typeof connectPhaseSchema>
+export type ConnectStatus = z.infer<typeof connectStatusSchema>

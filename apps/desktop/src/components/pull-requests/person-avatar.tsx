@@ -9,8 +9,12 @@ interface Props {
   className?: string
 }
 
-/** A GitHub account's picture, or its first letter. */
+/**
+ * The picture of an account on any host, or its first letter. Only https
+ * pictures are loaded, and GitHub's are asked for at the size shown.
+ */
 export function PersonAvatar({ person, size = "sm", className }: Props) {
+  const src = person?.avatarUrl ? avatarSource(person.avatarUrl) : undefined
   return (
     <Avatar
       className={cn(
@@ -19,15 +23,17 @@ export function PersonAvatar({ person, size = "sm", className }: Props) {
       )}
       size={size === "sm" ? "sm" : "default"}
     >
-      {person?.avatarUrl ? (
-        <AvatarImage
-          alt=""
-          src={`${person.avatarUrl}${person.avatarUrl.includes("?") ? "&" : "?"}s=64`}
-        />
-      ) : null}
+      {src ? <AvatarImage alt="" src={src} /> : null}
       <AvatarFallback className="text-[10px]">
         {(person?.login ?? "?").slice(0, 1).toUpperCase()}
       </AvatarFallback>
     </Avatar>
   )
+}
+
+/** The address to load a picture from, when it's one to load. */
+function avatarSource(url: string): string | undefined {
+  if (!url.startsWith("https://")) return undefined
+  const isGithub = /^https:\/\/[\w.-]*githubusercontent\.com\//.test(url)
+  return isGithub ? `${url}${url.includes("?") ? "&" : "?"}s=64` : url
 }

@@ -144,6 +144,12 @@ export const commandSchema = z.discriminatedUnion("type", [
   }),
   z.object({ ...base, type: z.literal("thread.settle") }),
   z.object({ ...base, type: z.literal("thread.unsettle") }),
+  z.object({
+    ...base,
+    type: z.literal("thread.snooze"),
+    snoozedUntil: z.string(),
+  }),
+  z.object({ ...base, type: z.literal("thread.unsnooze") }),
   z.object({ ...base, type: z.literal("thread.pin") }),
   z.object({ ...base, type: z.literal("thread.unpin") }),
   z.object({
@@ -156,6 +162,8 @@ export const commandSchema = z.discriminatedUnion("type", [
     ...base,
     type: z.literal("thread.metadata.update"),
     title: z.string().optional(),
+    branch: z.string().nullable().optional(),
+    worktreePath: z.string().nullable().optional(),
   }),
   z.object({
     ...base,

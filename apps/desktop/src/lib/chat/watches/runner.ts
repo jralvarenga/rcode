@@ -58,6 +58,8 @@ export function startWatches(): void {
       const wasLast = was?.turns.at(-1)
       if (
         last &&
+        // The computer that does the work watches for it too.
+        !chat.away &&
         last.status !== "running" &&
         wasLast?.id === last.id &&
         wasLast.status === "running"
@@ -361,7 +363,7 @@ function lastPrompt(chat: Conversation | undefined): Prompt | undefined {
 /**
  * Wakes the agent with the choices of the last message. One that works gets
  * it when it's done, so a watch never interrupts it. Returns whether there
- * was a chat to wake.
+ * was a chat to wake. One that moved is woken where it went on.
  */
 export function wakeAgent(
   chatId: string,
@@ -370,7 +372,7 @@ export function wakeAgent(
 ): boolean {
   const chat = getChat(chatId)
   const base = lastPrompt(chat)
-  if (!chat || !base || chat.archivedAt) return false
+  if (!chat || !base || chat.archivedAt || chat.movedTo) return false
   sendPrompt(
     chatId,
     chat.folder,

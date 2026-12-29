@@ -10,6 +10,7 @@ import { usePullRequestChats } from "@/hooks/pull-requests/use-pull-request-chat
 import { linkPullRequest, unlinkPullRequest } from "@/lib/chat/organize"
 import { workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { formatNumber } from "@/lib/pull-requests/hosts"
 import type { ListedChat } from "@/models/chat"
 import type { PullRequestDetail } from "@/models/pull-request"
 
@@ -48,7 +49,7 @@ export function LinkedChatsDialog({ pr, isOpen, onOpenChange }: Props) {
         showCloseButton={false}
       >
         <DialogTitle className="sr-only">
-          Chats linked to #{pr.number}
+          Chats linked to {formatNumber(pr.host, pr.number)}
         </DialogTitle>
         <Input
           aria-label="Search chats"

@@ -12,7 +12,6 @@ import {
 } from "@repo/ui/components/dropdown-menu"
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { invoke, isTauri } from "@tauri-apps/api/core"
 import { openUrl } from "@tauri-apps/plugin-opener"
 import {
   ArrowLeft,
@@ -28,13 +27,14 @@ import {
   Smartphone,
 } from "lucide-react"
 import type { ReactNode } from "react"
-
 import { DeviceFrame } from "@/components/devices/device-frame"
 import { DeviceScreen, type Platform } from "@/components/devices/device-screen"
 import { LoadFailed } from "@/components/load-failed"
 import { TopbarAction } from "@/components/topbar-action"
 import { useDeviceSelection } from "@/lib/devices/selection"
 import { showError } from "@/lib/errors"
+import { invoke } from "@/lib/host/host"
+import { isDesktopApp } from "@/lib/platform"
 
 type Device = {
   id: string
@@ -69,7 +69,7 @@ function useDevices(platform: Platform) {
     queryKey: ["devices", platform],
     queryFn: () =>
       invoke<Device[]>("list_devices", { platform, refresh: false }),
-    enabled: isTauri(),
+    enabled: isDesktopApp,
     retry: false,
     refetchInterval: 4000,
   })
@@ -88,7 +88,7 @@ export function DevicesView({
   const selection = useDeviceSelection((state) => state.selection)
   const setSelection = useDeviceSelection((state) => state.select)
   const queryClient = useQueryClient()
-  const desktop = isTauri()
+  const desktop = isDesktopApp
   const ios = useDevices("ios")
   const androidDevices = useDevices("android")
   const inventories = [

@@ -1,6 +1,10 @@
 //! What creating a project needs from the computer (FR-PR-1): an empty folder,
 //! a clone of a repository, and the icons a folder already has.
-use crate::cli::{environment, stream};
+use crate::app::{AppHandle, Channel, State};
+use crate::cli::{
+    environment::{self, Environment},
+    stream,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use std::{
@@ -13,7 +17,6 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{State, ipc::Channel};
 
 const CLONE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// Icons are kept with the project, so a huge one isn't worth offering.
@@ -62,20 +65,33 @@ pub struct FoundIcon {
 }
 
 /// Finds the icons a folder has, such as its `favicon.ico`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn project_icons(folder: String) -> Result<Vec<FoundIcon>, String> {
     blocking(move || Ok(find_icons(Path::new(&folder)))).await
 }
 
+/// Where new projects go until another folder is chosen.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn projects_folder(app: AppHandle) -> String {
+    app.path().home.join("rcode").to_string_lossy().into_owned()
+}
+
+/// Finds a folder someone typed, and returns its whole path.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn check_folder(app: AppHandle, path: String) -> Result<String, String> {
+    let home = app.path().home.clone();
+    blocking(move || typed_folder(&home, &path)).await
+}
+
 /// Creates an empty folder and returns its path.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_project_folder(parent: String, name: String) -> Result<String, String> {
     blocking(move || new_folder(&parent, &name)).await
 }
 
 /// Clones a repository into a new folder and returns its path. Git's latest
 /// line of progress goes to `progress`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn clone_repository(
     state: State<'_, CloneState>,
     id: String,
@@ -97,7 +113,7 @@ pub async fn clone_repository(
     result
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn cancel_clone(state: State<'_, CloneState>, id: String) {
     let clones = state.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(cancel) = clones.get(&id) {
@@ -108,9 +124,33 @@ pub fn cancel_clone(state: State<'_, CloneState>, id: String) {
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "Something went wrong. Try again.".to_owned())?
+}
+
+fn typed_folder(home: &Path, path: &str) -> Result<String, String> {
+    let path = path.trim();
+    let folder = match path.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) if rest.starts_with(['/', '\\']) => home.join(&rest[1..]),
+        _ => Path::new(path).to_path_buf(),
+    };
+    if !folder.is_absolute() {
+        return Err("Type the whole path, from / or ~.".into());
+    }
+    if folder
+        .components()
+        .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err("Type the path without “..”.".into());
+    }
+    if !folder.is_dir() {
+        return Err(format!("There is no folder at {}.", folder.display()));
+    }
+    // Chats are told apart by folder, so each has one spelling.
+    let folder: std::path::PathBuf = folder.components().collect();
+    Ok(folder.to_string_lossy().into_owned())
 }
 
 fn new_folder(parent: &str, name: &str) -> Result<String, String> {
@@ -136,7 +176,7 @@ fn new_folder(parent: &str, name: &str) -> Result<String, String> {
 
 /// Only takes addresses that reach a server, never ones that run a command or
 /// carry a password, which git would save in the folder.
-fn check_url(url: &str) -> Result<(), String> {
+pub(crate) fn check_url(url: &str) -> Result<(), String> {
     let host = if let Some(rest) = url.strip_prefix("https://") {
         let host = rest.split('/').next().unwrap_or_default();
         if host.contains('@') {
@@ -168,6 +208,18 @@ fn check_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Lets private repositories work with gh's sign-in, for one command only.
+pub(crate) fn gh_credentials(env: &Environment) -> Vec<String> {
+    let Some(gh) = env.resolve("gh") else {
+        return Vec::new();
+    };
+    let gh = gh.to_string_lossy().replace('\'', r"'\''");
+    vec![
+        "-c".into(),
+        format!("credential.https://github.com.helper=!'{gh}' auth git-credential"),
+    ]
+}
+
 fn clone(
     url: &str,
     parent: &str,
@@ -180,14 +232,7 @@ fn clone(
     let git = env.resolve("git").ok_or("Git isn't installed.")?;
     let folder = new_folder(parent, name)?;
     let mut command = env.command(&git);
-    // Lets private repositories work with gh's sign-in, for this command only.
-    if let Some(gh) = env.resolve("gh") {
-        let gh = gh.to_string_lossy().replace('\'', r"'\''");
-        command.args([
-            "-c",
-            &format!("credential.https://github.com.helper=!'{gh}' auth git-credential"),
-        ]);
-    }
+    command.args(gh_credentials(&env));
     command
         .args(["clone", "--progress", "--", url, &folder])
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -303,6 +348,20 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn a_typed_folder_has_to_be_there() {
+        let home = temp("typed");
+        fs::create_dir_all(home.join("code/app")).unwrap();
+        let app = home.join("code/app").to_string_lossy().into_owned();
+        assert_eq!(typed_folder(&home, " ~/code/app/ ").unwrap(), app);
+        assert_eq!(typed_folder(&home, &format!("{app}/")).unwrap(), app);
+        assert_eq!(typed_folder(&home, "~").unwrap(), home.to_string_lossy());
+        for wrong in ["", "code/app", "~/nothing", "~someone", "~/code/../code"] {
+            assert!(typed_folder(&home, wrong).is_err(), "{wrong}");
+        }
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

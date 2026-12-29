@@ -30,9 +30,31 @@ const callbacks: ((message: unknown) => void)[] = []
 /** What rcode does when its window closes. */
 const closing: (() => void)[] = []
 let isFailing = false
+/** Whether what is sent to an agent never gets there. */
+let isUnreachable = false
 let summariesEnabled = false
 let chatWrite: Promise<void> | undefined
 let draftWrite: Promise<void> | undefined
+
+/** The agents a server keeps while the page changes, by chat. */
+const agents = new Map<
+  string,
+  {
+    session: string
+    lastTurn: string | null
+    batches: { seq: number; events: SessionEvent[] }[]
+    events: { id: number }
+  }
+>()
+/** Changes with each start of rcode's process. */
+let processRun = 0
+
+/** Sends what an agent did to the page that follows it. */
+function pass(events: { id: number }, message: unknown): void {
+  const index = received.get(events.id) ?? 0
+  received.set(events.id, index + 1)
+  callbacks[events.id]?.({ message, index })
+}
 
 function run(command: string, args: Record<string, unknown>): unknown {
   switch (command) {
@@ -77,8 +99,34 @@ function run(command: string, args: Record<string, unknown>): unknown {
       return null
     case "restore_worktree":
       return false
+    case "list_sessions":
+      return {
+        run: String(processRun),
+        sessions: [...agents].map(([chatId, { session }]) => ({
+          chatId,
+          session,
+        })),
+      }
+    case "attach_session": {
+      const agent = agents.get(args.chatId as string)
+      if (!agent || agent.session !== args.session) return null
+      agent.events = args.events as { id: number }
+      for (const batch of agent.batches) {
+        if (batch.seq > (args.after as number)) pass(agent.events, batch)
+      }
+      return { lastTurn: agent.lastTurn }
+    }
+    case "note_session_saved": {
+      const agent = agents.get(args.chatId as string)
+      if (!agent || agent.session !== args.session) return null
+      agent.batches = agent.batches.filter(
+        ({ seq }) => seq > (args.seq as number)
+      )
+      return null
+    }
     case "close_session":
       closed.push(args.chatId as string)
+      agents.delete(args.chatId as string)
       return null
     case "save_draft": {
       const { chatId, data } = args.draft as { chatId: string; data: string }
@@ -94,9 +142,20 @@ function run(command: string, args: Record<string, unknown>): unknown {
       return new TextEncoder().encode("hello").buffer
     case "open_session":
       opened.push(args)
+      agents.set(args.chatId as string, {
+        session: args.session as string,
+        lastTurn: null,
+        batches: [],
+        events: args.events as { id: number },
+      })
       return null
     case "send_turn":
       sent.push(args.text as string)
+      if (isUnreachable) return new Promise(() => undefined)
+      {
+        const agent = agents.get(args.chatId as string)
+        if (agent) agent.lastTurn = args.turnId as string
+      }
       return null
     default:
       return null
@@ -140,6 +199,13 @@ type App = Awaited<ReturnType<typeof launch>>
 
 /** Loads rcode anew, the way a restart does: only what was saved is left. */
 async function launch() {
+  agents.clear()
+  processRun += 1
+  return openPage()
+}
+
+/** Opens another page, while what the last one started goes on. */
+async function openPage() {
   for (const path of Object.keys(require.cache)) {
     if (path.includes("/src/lib/")) delete require.cache[path]
   }
@@ -180,14 +246,15 @@ async function until(isDone: () => boolean): Promise<void> {
 }
 
 const received = new Map<number, number>()
+let batches = 0
 
 async function report(...events: SessionEvent[]): Promise<void> {
-  const channel = opened.at(-1)?.events as { id: number } | undefined
-  if (!channel) throw new Error("No session is open")
-  const { id } = channel
-  const index = received.get(id) ?? 0
-  received.set(id, index + 1)
-  callbacks[id]?.({ message: events, index })
+  const agent = agents.get(opened.at(-1)?.chatId as string)
+  if (!agent) throw new Error("No session is open")
+  batches += 1
+  const batch = { seq: batches, events }
+  agent.batches.push(batch)
+  pass(agent.events, batch)
   await wait()
 }
 
@@ -204,6 +271,7 @@ beforeEach(() => {
   chats.clear()
   drafts.clear()
   isFailing = false
+  isUnreachable = false
   summariesEnabled = false
 })
 
@@ -251,6 +319,28 @@ test("a chat remembers which one it was branched off from", async () => {
   app = await launch()
   await app.openChat("a")
   expect(getChat(app)?.branchedFrom).toEqual(branchedFrom)
+})
+
+test("a side chat comes back with the chat it's about after a restart", async () => {
+  let app = await launch()
+  app.sendPrompt("a", "/work/app", prompt("Fix it"))
+  await wait()
+  await report(end)
+  const chat = getChat(app)
+  if (!chat) throw new Error("The chat isn't open")
+  const sideOf = { chatId: "a", turnId: "Fix it" }
+  const side = { ...chat, id: "side", title: "Why?", sideOf }
+  app.useChatStore.setState({ chats: { a: chat, side } })
+  await wait()
+
+  app = await launch()
+  // Known from the list, so it's never listed as a chat of its own.
+  expect(app.useChatStore.getState().saved.side?.sideOf).toEqual(sideOf)
+  await app.openChat("side")
+  const { chats } = app.useChatStore.getState()
+  expect(chats.side).toMatchObject({ title: "Why?", sideOf })
+  // Its agent is told that chat, so it's read along.
+  expect(chats.a?.turns).toHaveLength(1)
 })
 
 test("summarizes a finished turn in a separate session and saves its record", async () => {
@@ -310,6 +400,78 @@ test("a reply that was cut off comes back as far as it got", async () => {
   const turn = getChat(app)?.turns[0]
   expect(turn?.status).toBe("interrupted")
   expect(turn?.parts[0]).toMatchObject({ text: "Half" })
+})
+
+test("another page goes on with a reply without losing or repeating any", async () => {
+  let app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  app.sendPrompt("a", undefined, prompt("two"), "queue")
+  await wait()
+  await report({ type: "turnStarted" }, { type: "text", id: "t", delta: "On" })
+  await until(() => Boolean(chats.get("a")?.turns[0]?.includes("On")))
+  // The page goes before it saves this.
+  await report({ type: "text", id: "t", delta: "ce" })
+
+  app = await openPage()
+  expect(closed).toEqual([])
+  await wait()
+  expect(getChat(app)?.turns).toHaveLength(1)
+  expect(getChat(app)?.turns[0]).toMatchObject({
+    status: "running",
+    parts: [{ text: "Once" }],
+  })
+
+  await report({ type: "text", id: "t", delta: " more" }, end)
+  expect(getChat(app)?.turns[0]).toMatchObject({
+    status: "completed",
+    parts: [{ text: "Once more" }],
+  })
+  // Its agent goes on with what waited, without a new session.
+  expect(sent.at(-1)).toEndWith("two")
+  expect(sent).toHaveLength(2)
+  expect(opened).toHaveLength(1)
+})
+
+test("another page still shows what the agent asked", async () => {
+  let app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  await wait()
+  const questions = [
+    { id: "q", header: "", text: "Which?", options: [], multiple: false },
+  ]
+  await report({ type: "question", id: "r", questions })
+  await until(() => Boolean(chats.get("a")?.data.includes("Which?")))
+
+  app = await openPage()
+  expect(getChat(app)?.requests).toMatchObject([{ type: "question", id: "r" }])
+})
+
+test("a message that was on its way arrives once from the next page", async () => {
+  let app = await launch()
+  isUnreachable = true
+  app.sendPrompt("a", undefined, prompt("one"))
+  await until(() => sent.length === 1)
+  await until(() => Boolean(chats.get("a")?.data.includes('"live"')))
+  isUnreachable = false
+
+  app = await openPage()
+  await until(() => sent.length === 2)
+  expect(getChat(app)?.turns).toMatchObject([{ id: "one", status: "running" }])
+
+  // It did arrive this time, so the page after that sends nothing.
+  app = await openPage()
+  await wait()
+  expect(sent).toHaveLength(2)
+  expect(getChat(app)?.turns).toMatchObject([{ status: "running" }])
+})
+
+test("an agent whose chat is gone is closed by the next page", async () => {
+  const app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  await wait()
+  chats.delete("a")
+  await openPage()
+  expect(closed).toEqual(["a"])
 })
 
 test("a draft and its files come back until they are sent", async () => {

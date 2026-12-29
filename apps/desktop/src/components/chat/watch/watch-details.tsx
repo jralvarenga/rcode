@@ -64,7 +64,12 @@ function WatchBody({ watch, now }: Pick<Props, "watch" | "now">) {
   switch (spec.kind) {
     case "pullRequest": {
       if (snapshot?.kind !== "pullRequest") {
-        return <Line>Reading the pull request…</Line>
+        return (
+          <Line>
+            Reading the{" "}
+            {spec.host === "gitlab" ? "merge request" : "pull request"}…
+          </Line>
+        )
       }
       return (
         <div className="flex flex-col gap-3">

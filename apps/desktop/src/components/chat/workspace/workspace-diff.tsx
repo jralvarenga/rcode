@@ -1,8 +1,10 @@
 import { parsePatchFiles } from "@pierre/diffs"
 import { CodeView } from "@pierre/diffs/react"
 import { useMemo } from "react"
+import { useThemeColors } from "@/hooks/appearance/use-theme-colors"
 import type { WorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
 import { useResolvedTheme } from "@/hooks/use-resolved-theme"
+import { diffThemeCSS } from "@/lib/appearance/diffs"
 
 export default function WorkspaceDiff({
   changes,
@@ -10,6 +12,9 @@ export default function WorkspaceDiff({
   changes: WorkspaceChanges
 }) {
   const theme = useResolvedTheme()
+  const colors = useThemeColors()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the colors change
+  const unsafeCSS = useMemo(() => diffThemeCSS(), [colors])
   const items = useMemo(
     () =>
       parsePatchFiles(changes.patch).flatMap(({ files }) =>
@@ -38,6 +43,7 @@ export default function WorkspaceDiff({
       options={{
         theme: { light: "pierre-light", dark: "pierre-dark" },
         themeType: theme,
+        unsafeCSS,
         diffStyle: "unified",
         overflow: "wrap",
         stickyHeaders: true,

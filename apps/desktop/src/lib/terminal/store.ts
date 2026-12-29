@@ -179,6 +179,15 @@ export function openTerminal(
   return id
 }
 
+/** Lists a terminal another device opened, without moving anything here. */
+export function adoptTerminal(
+  id: string,
+  scope: string,
+  folder: string | undefined
+): void {
+  change((layout) => reconcile(layout, new Set(), [{ id, scope, folder }]))
+}
+
 /** Opens a terminal beside another one, in `folder`. */
 export function splitFrom(
   id: string,

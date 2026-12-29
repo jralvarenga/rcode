@@ -9,6 +9,7 @@ import { Link, useMatchRoute } from "@tanstack/react-router"
 import { type CSSProperties, useState } from "react"
 
 import { RunningTerminals } from "@/components/sidebar/running-terminals"
+import { WaitingRuns } from "@/components/sidebar/waiting-runs"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { routes } from "@/lib/routes"
 import { navEntries } from "@/lib/sidebar-nav"
@@ -136,6 +137,9 @@ export function SidebarNav({ isFolded }: Props) {
                   >
                     {route.title}
                   </span>
+                  {route.path === routes.workflows.path && (
+                    <WaitingRuns isFolded={isFolded} />
+                  )}
                   {route.path === routes.terminals.path && (
                     <RunningTerminals isFolded={isFolded} />
                   )}

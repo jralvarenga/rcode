@@ -14,6 +14,7 @@ import { MarkdownWord } from "@/components/chat/reply/markdown-word"
 import { MarkdownBaseUrlContext } from "@/contexts/chat/markdown-base-url-context"
 import { prepareMath } from "@/lib/chat/math"
 import { mathPlugin } from "@/lib/chat/math-plugin"
+import { linkReferences } from "@/lib/pull-requests/references"
 
 const components: StreamdownProps["components"] = {
   a: MarkdownLink,
@@ -47,23 +48,25 @@ interface Props {
   isStreaming: boolean
   /**
    * `quiet` is smaller and dimmer, for thoughts. `document` is compact, for
-   * descriptions and comments from GitHub.
+   * descriptions and comments from a code host.
    */
   look?: keyof typeof looks
 }
 
-/** Renders what an agent, or someone on GitHub, writes. */
+/** Renders what an agent, or someone on a code host, writes. */
 export const Markdown = memo(function Markdown({
   text,
   baseUrl,
   isStreaming,
   look = "reply",
 }: Props) {
-  const markdown = useMemo(
+  const markdown = useMemo(() => {
     // The parser blocks `file://` links, but not the plain paths they hold.
-    () => prepareMath(text.replaceAll("](file:///", "](/"), isStreaming),
-    [text, isStreaming]
-  )
+    const local = text.replaceAll("](file:///", "](/")
+    // A pull request's text links its host's references, like `!12`.
+    const linked = baseUrl ? linkReferences(local, baseUrl) : local
+    return prepareMath(linked, isStreaming)
+  }, [text, baseUrl, isStreaming])
   return (
     <MarkdownBaseUrlContext.Provider value={baseUrl}>
       <Streamdown

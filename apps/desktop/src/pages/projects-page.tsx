@@ -6,6 +6,7 @@ import {
 import { Link } from "@tanstack/react-router"
 import { FolderPlus, Plus, SquarePen } from "lucide-react"
 
+import { MissingProjects } from "@/components/projects/missing-projects"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ProjectMenu } from "@/components/projects/project-menu"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
@@ -13,6 +14,7 @@ import { UnreadDot } from "@/components/sidebar/chat-status"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
+import { useMissingProjects } from "@/hooks/settings/use-synced-projects"
 import { findBusy } from "@/lib/chat/list"
 import { projectTab } from "@/lib/chat/tabs"
 import { relativePath } from "@/lib/chat/workspaces"
@@ -23,6 +25,7 @@ import type { ListedProject } from "@/models/project"
 /** Every project, the last one used first. */
 export function ProjectsPage() {
   const { projects } = useChatList().active
+  const missing = useMissingProjects()
 
   return (
     <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
@@ -34,7 +37,7 @@ export function ProjectsPage() {
               {routes.projects.description}
             </p>
           </div>
-          {projects.length > 0 && (
+          {projects.length + missing.length > 0 && (
             <Button onClick={() => openProjectDialog()}>
               <Plus />
               New project
@@ -47,7 +50,7 @@ export function ProjectsPage() {
               <ProjectRow key={project.id} project={project} />
             ))}
           </ul>
-        ) : (
+        ) : missing.length > 0 ? null : (
           <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed px-6 py-16 text-center">
             <FolderPlus
               aria-hidden="true"
@@ -59,13 +62,15 @@ export function ProjectsPage() {
             <Button onClick={() => openProjectDialog()}>New project</Button>
           </div>
         )}
+        {missing.length > 0 && <MissingProjects entries={missing} />}
       </div>
     </div>
   )
 }
 
 function ProjectRow({ project }: { project: ListedProject }) {
-  const { id, name, icon, folders, recentChats, settledChats } = project
+  const { id, name, icon, folders, recentChats, settledChats, snoozedChats } =
+    project
   const [first, ...others] = folders
   const count = recentChats.length
   const startChat = useStartChat()
@@ -96,6 +101,7 @@ function ProjectRow({ project }: { project: ListedProject }) {
             {recentChats.some(({ isUnread }) => isUnread) && <UnreadDot />}
             <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
               {count === 1 ? "1 chat" : `${count} chats`}
+              {snoozedChats.length > 0 && ` · ${snoozedChats.length} snoozed`}
               {settledChats.length > 0 && ` · ${settledChats.length} settled`}
             </span>
           </Link>

@@ -27,6 +27,8 @@ const worktree = {
 /** Everything the server sent, by connection. */
 const frames = new Map<number, Row[]>()
 let onRemoteEvent: ((payload: unknown) => void) | undefined
+/** Reports events of the shells. */
+const tellShell = new Map<string, (payload: unknown) => void>()
 
 const EARLY = 1000
 let early: ReturnType<typeof connect> | undefined
@@ -53,6 +55,9 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
       onRemoteEvent = (payload) =>
         callbacks[handler as number]?.({ event, id: 1, payload })
     }
+    tellShell.set(event as string, (payload) =>
+      callbacks[handler as number]?.({ event, id: 1, payload })
+    )
     return 1
   },
   load_history: () => ({ chats: [], drafts: [], projects: [] }),
@@ -75,6 +80,7 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
 const stubs = {
   isTauri: true,
   window: globalThis,
+  document: { activeElement: null },
   localStorage: { getItem: () => null, setItem: () => undefined },
   requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
   cancelAnimationFrame: clearTimeout,
@@ -107,6 +113,8 @@ const { sendPrompt, useChatStore } = await import("@/lib/chat/store")
 const { usePreferences } = await import("@/lib/chat/preferences")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { startRemote } = await import("@/lib/remote/server")
+const { addTerminal } = await import("@/lib/terminal/groups")
+const { useTerminalStore } = await import("@/lib/terminal/store")
 
 const opus: ChatModel = {
   id: "claude:opus",
@@ -136,9 +144,9 @@ const settle = (time = 20) =>
 const TOLD = 180
 
 /** An app that is connected, speaking as T3 Code's do. */
-function connect(id: number, canOperate = true) {
+function connect(id: number, canOperate = true, canUseTerminals = canOperate) {
   frames.delete(id)
-  onRemoteEvent?.({ type: "opened", id, canOperate })
+  onRemoteEvent?.({ type: "opened", id, canOperate, canUseTerminals })
   let last = 0
   const say = (message: Row) =>
     onRemoteEvent?.({ type: "message", id, text: JSON.stringify(message) })
@@ -150,6 +158,10 @@ function connect(id: number, canOperate = true) {
   const answersTo = (requestId: string) =>
     (frames.get(id) ?? []).filter((frame) => frame.requestId === requestId)
   return {
+    /** Cancels what was asked last. */
+    interrupt: () => say({ _tag: "Interrupt", requestId: String(last) }),
+    /** Loses the connection. */
+    leave: () => onRemoteEvent?.({ type: "closed", id }),
     /** Asks once, and returns how it ended. */
     ask: async (tag: string, payload: Row = {}): Promise<Row> => {
       const requestId = request(tag, payload)
@@ -209,7 +221,7 @@ async function report(...events: SessionEvent[]): Promise<void> {
     ?.args.events as { id: number }
   const index = received.get(channel) ?? 0
   received.set(channel, index + 1)
-  callbacks[channel.id]?.({ message: events, index })
+  callbacks[channel.id]?.({ message: { seq: index + 1, events }, index })
   await settle()
 }
 
@@ -234,9 +246,9 @@ const done: SessionEvent = {
 /** Its own for each test, since connections outlive the store. */
 let chat = ""
 let connection = 0
-const nextApp = (canOperate = true) => {
+const nextApp = (canOperate = true, canUseTerminals = canOperate) => {
   connection += 1
-  return connect(connection, canOperate)
+  return connect(connection, canOperate, canUseTerminals)
 }
 const getChat = () => useChatStore.getState().chats[chat]
 const sentTurns = () => calls.filter(({ command }) => command === "send_turn")
@@ -657,7 +669,670 @@ test("describes rcode and its agents before anything else", async () => {
   expect(providers.find(({ driver }) => driver === "gemini")).toMatchObject({
     installed: false,
   })
-  expect(await app.ask("terminal.open")).toMatchObject({
+  expect(await app.ask("projects.writeFile")).toMatchObject({
     cause: [{ error: { _tag: "EnvironmentAuthorizationError" } }],
   })
+})
+
+const failure = (tag: string) => ({
+  _tag: "Failure",
+  cause: [{ error: { _tag: tag } }],
+})
+
+/** A shell as Rust keeps it, enough to follow what it writes. */
+function openShell() {
+  const shell = {
+    text: "$ ",
+    exitCode: null as number | null,
+    clears: 0,
+    grid: { cols: 80, rows: 24 },
+    isOpen: false,
+    id: "",
+    write: (text: string) => {
+      shell.text += text
+      tellShell.get("terminal-news")?.({ id: shell.id })
+    },
+    end: (code: number) => {
+      shell.exitCode = code
+      shell.isOpen = false
+      tellShell.get("terminal-news")?.({ id: shell.id })
+      tellShell.get("terminal-ended")?.({ id: shell.id })
+    },
+  }
+  Object.assign(answers, {
+    list_terminals: () => [],
+    start_terminal: ({ id }: Row) => {
+      const isNew = !shell.isOpen
+      if (isNew) Object.assign(shell, { id, text: "$ ", exitCode: null })
+      shell.isOpen = true
+      return isNew
+    },
+    follow_terminal: ({ cols, rows }: Row) => {
+      if (cols && rows) Object.assign(shell.grid, { cols, rows })
+      return { pid: 42, folder: FOLDER, openedAt: 1 }
+    },
+    unfollow_terminal: () => null,
+    resize_followed: ({ cols, rows }: Row) => {
+      Object.assign(shell.grid, { cols, rows })
+      return null
+    },
+    write_terminal: () => null,
+    clear_terminal: () => {
+      shell.clears += 1
+      return null
+    },
+    close_terminal: () => {
+      shell.end(1)
+      return null
+    },
+    tail_terminal: ({ after }: Row) => ({
+      data: shell.text.slice((after as number | null) ?? 0),
+      sequence: shell.text.length,
+      isWhole: after === null,
+      clears: shell.clears,
+      exitCode: shell.exitCode,
+      ...shell.grid,
+    }),
+  })
+  return shell
+}
+
+test("runs a terminal in a chat, and follows it until it ends", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  const shell = openShell()
+  const app = nextApp()
+  const place = { threadId: chat, terminalId: "term-1" }
+  const list = app.follow("subscribeTerminalMetadata")
+  expect(await list()).toEqual([{ type: "snapshot", terminals: [] }])
+
+  const output = app.follow("terminal.attach", {
+    ...place,
+    cwd: FOLDER,
+    cols: 50,
+    rows: 40,
+  })
+  expect(await output()).toMatchObject([
+    {
+      type: "snapshot",
+      snapshot: {
+        ...place,
+        cwd: FOLDER,
+        worktreePath: null,
+        status: "running",
+        pid: 42,
+        history: "$ ",
+        exitCode: null,
+        sequence: 2,
+        cols: 50,
+        rows: 40,
+      },
+    },
+  ])
+  // It's in the chat's own drawer too, under an id of rcode's.
+  const { groups } = useTerminalStore.getState()
+  expect(groups).toMatchObject([
+    { scope: chat, panes: [{ id: `${chat}~term-1`, folder: FOLDER }] },
+  ])
+  expect(await list()).toMatchObject([
+    { type: "upsert", terminal: { ...place, status: "running" } },
+  ])
+
+  const typed = ["l", "s", "\r"].map((data) =>
+    app.ask("terminal.write", { ...place, data })
+  )
+  expect(await Promise.all(typed)).toMatchObject(
+    typed.map(() => ({ _tag: "Success" }))
+  )
+  const written = calls.filter(({ command }) => command === "write_terminal")
+  expect(written.map(({ args }) => args.data)).toEqual(["l", "s", "\r"])
+  // What the app's terminal answers by itself is told apart.
+  await app.ask("terminal.write", { ...place, data: "\x1b[0n", reply: true })
+  const viewer = calls.findLast(({ command }) => command === "follow_terminal")
+  expect(
+    calls.findLast(({ command }) => command === "write_terminal")?.args
+  ).toMatchObject({ answersFor: viewer?.args.viewer })
+
+  shell.write("a.txt\r\n")
+  expect(await output()).toEqual([
+    { type: "output", ...place, sequence: 9, data: "a.txt\r\n" },
+  ])
+  shell.end(3)
+  expect(await output()).toEqual([
+    { type: "exited", ...place, exitCode: 3, exitSignal: null },
+  ])
+  await settle(500)
+  expect(await list()).toEqual([{ type: "remove", ...place }])
+  expect(
+    await app.ask("terminal.write", { ...place, data: "x" })
+  ).toMatchObject(failure("TerminalNotRunningError"))
+
+  // The same one can be started again, and who stayed sees it.
+  expect(
+    await app.ask("terminal.open", { ...place, cwd: FOLDER })
+  ).toMatchObject({ value: { status: "running", history: "$ " } })
+  expect(await output()).toMatchObject([{ type: "restarted", ...place }])
+  await app.ask("terminal.close", place)
+  expect(await output()).toEqual([{ type: "closed", ...place }])
+})
+
+test("keeps terminals to who may use them and to rcode's folders", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  openShell()
+  const place = { threadId: chat, terminalId: "term-1", cwd: FOLDER }
+  for (const app of [nextApp(false), nextApp(true, false)]) {
+    for (const method of [
+      "terminal.open",
+      "terminal.attach",
+      "terminal.observe",
+      "terminal.write",
+      "subscribeTerminalMetadata",
+    ]) {
+      expect(await app.ask(method, { ...place, data: "x" })).toMatchObject(
+        failure("EnvironmentAuthorizationError")
+      )
+    }
+  }
+  const app = nextApp()
+  expect(
+    await app.ask("terminal.open", { ...place, cwd: "/etc" })
+  ).toMatchObject(failure("EnvironmentAuthorizationError"))
+  expect(
+    await app.ask("terminal.open", { ...place, threadId: "made-up" })
+  ).toMatchObject(failure("TerminalSessionLookupError"))
+  expect(calls.some(({ command }) => command === "start_terminal")).toBe(false)
+
+  // One of a project's page, which isn't in any chat.
+  const scope = "project:app"
+  const before = useTerminalStore.getState()
+  useTerminalStore.setState((layout) =>
+    addTerminal(layout, { id: "t1", scope, folder: FOLDER })
+  )
+  const shells = () =>
+    useTerminalStore.getState().groups.filter((group) => group.scope === scope)
+  const own = { threadId: scope, terminalId: "t1" }
+  expect(await app.ask("terminal.write", { ...own, data: "x" })).toMatchObject(
+    failure("TerminalNotRunningError")
+  )
+  expect(await app.ask("terminal.clear", own)).toMatchObject(
+    failure("TerminalSessionLookupError")
+  )
+  await app.ask("terminal.close", own)
+  expect(shells()).toHaveLength(1)
+  expect(calls.some(({ command }) => command === "write_terminal")).toBe(false)
+  useTerminalStore.setState(before)
+})
+
+const checkout = {
+  root: FOLDER,
+  branch: "fix",
+  headSha: "a1",
+  isDefault: false,
+  hasRemote: true,
+  files: [{ path: "a.ts", insertions: 2, deletions: 1 }],
+  insertions: 2,
+  deletions: 1,
+  hasUpstream: false,
+  ahead: 1,
+  behind: 0,
+  aheadOfDefault: 1,
+}
+
+test("follows a checkout, and says when git was used", async () => {
+  let status = checkout
+  Object.assign(answers, {
+    checkout_status: () => status,
+    pull_requests: () => [],
+    checkout_refs: () => ({
+      isRoot: true,
+      hasRemote: true,
+      refs: [
+        ["main", false],
+        ["fix", false],
+        ["origin/main", true],
+        ["origin/other", true],
+      ].map(([name, isRemote]) => ({
+        name,
+        isRemote,
+        remote: isRemote ? "origin" : null,
+        upstream: null,
+        isCurrent: name === "fix",
+        isDefault: String(name).endsWith("main"),
+        worktree: null,
+      })),
+    }),
+    checkout_switch: () => {
+      status = { ...checkout, branch: "main", isDefault: true }
+      return "main"
+    },
+  })
+  const app = nextApp()
+  const events = app.follow("subscribeVcsStatus", { cwd: FOLDER })
+  const [snapshot, remote] = await events()
+  expect(snapshot).toMatchObject({
+    _tag: "snapshot",
+    local: {
+      isRepo: true,
+      refName: "fix",
+      hasWorkingTreeChanges: true,
+      workingTree: { files: checkout.files, insertions: 2, deletions: 1 },
+    },
+    remote: null,
+  })
+  expect(remote).toMatchObject({
+    _tag: "remoteUpdated",
+    remote: { hasUpstream: false, aheadCount: 1, pr: null },
+  })
+
+  const { value } = await app.ask("vcs.listRefs", { cwd: FOLDER, limit: 2 })
+  expect(value).toMatchObject({
+    isRepo: true,
+    refs: [{ name: "fix", current: true }, { name: "main" }],
+    nextCursor: 2,
+    totalCount: 3,
+  })
+  expect(
+    await app.ask("vcs.switchRef", { cwd: FOLDER, refName: "main" })
+  ).toMatchObject({ value: { refName: "main" } })
+  expect(await events()).toContainEqual(
+    expect.objectContaining({
+      _tag: "localUpdated",
+      local: expect.objectContaining({ refName: "main", isDefaultRef: true }),
+    })
+  )
+
+  // Nothing is checked out under an agent that is working.
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  expect(
+    await app.ask("vcs.switchRef", { cwd: FOLDER, refName: "fix" })
+  ).toMatchObject(failure("GitCommandError"))
+})
+
+test("commits, pushes and opens a pull request once, step by step", async () => {
+  const url = "https://github.com/a/app/pull/7"
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  await report(done)
+  Object.assign(answers, {
+    checkout_status: () => checkout,
+    pull_requests: () => [],
+    checkout_commit: () => ({ sha: "abcdef1234", subject: "Fix it" }),
+    checkout_push: () => ({
+      isUpToDate: false,
+      branch: "fix",
+      upstream: "origin/fix",
+      isNewUpstream: true,
+    }),
+    checkout_pull_request_context: () => ({
+      base: "main",
+      commits: "- Fix it",
+      summary: "a.ts",
+      patch: "",
+    }),
+    checkout_open_pull_request: () => url,
+  })
+  const input = {
+    actionId: "action-1",
+    cwd: FOLDER,
+    action: "commit_push_pr",
+    commitMessage: "Fix it",
+    threadId: chat,
+  }
+  const reader = await nextApp(false).ask("git.runStackedAction", input)
+  expect(reader).toMatchObject(failure("EnvironmentAuthorizationError"))
+
+  const app = nextApp()
+  const steps = app.follow("git.runStackedAction", input)
+  const seen = await steps()
+  expect(seen.at(-1)).toMatchObject({ kind: "phase_started", phase: "pr" })
+  // The agent that writes the text works in a session of its own.
+  const text = JSON.stringify({ title: "Fix it all", body: "## Summary" })
+  await report({ type: "text", id: "a", delta: text }, done)
+  seen.push(...(await steps()))
+  expect(seen[0]).toMatchObject({
+    kind: "action_started",
+    phases: ["commit", "push", "pr"],
+  })
+  expect(seen.at(-1)).toMatchObject({
+    kind: "action_finished",
+    actionId: "action-1",
+    result: {
+      commit: { status: "created", commitSha: "abcdef1234" },
+      push: { status: "pushed", setUpstream: true },
+      pr: { status: "created", url, number: 7, baseBranch: "main" },
+      toast: { title: "Created PR #7", cta: { kind: "open_pr", url } },
+    },
+  })
+  expect(getChat()?.pullRequests).toMatchObject([{ url }])
+
+  const before = calls.length
+  const again = await app.follow("git.runStackedAction", input)()
+  expect(again).toMatchObject([{ kind: "action_finished" }])
+  expect(
+    calls.slice(before).some(({ command }) => command === "checkout_commit")
+  ).toBe(false)
+  expect(
+    calls.find(({ command }) => command === "checkout_open_pull_request")?.args
+  ).toMatchObject({ title: "Fix it all", base: "main", head: "fix" })
+})
+
+test("says which step failed, without a token in the address", async () => {
+  Object.assign(answers, {
+    checkout_status: () => ({ ...checkout, files: [] }),
+    pull_requests: () => [],
+    checkout_push: () => {
+      throw "unable to access 'https://me:secret@github.com/a/app/'"
+    },
+  })
+  const app = nextApp()
+  const input = { actionId: "action-2", cwd: FOLDER, action: "push" }
+  const events = await app.follow("git.runStackedAction", input)()
+  expect(events.at(-1)).toMatchObject({
+    kind: "action_failed",
+    phase: "push",
+    message: "unable to access 'https://github.com/a/app/'",
+  })
+})
+
+test("stops a push the app cancels, but not when the app is gone", async () => {
+  for (const isCanceled of [true, false]) {
+    calls.length = 0
+    let finish: (value: unknown) => void = () => undefined
+    Object.assign(answers, {
+      checkout_status: () => ({ ...checkout, files: [] }),
+      pull_requests: () => [],
+      checkout_cancel_push: () => null,
+      checkout_push: () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    })
+    const app = nextApp()
+    const actionId = `action-cancel-${isCanceled}`
+    app.follow("git.runStackedAction", {
+      actionId,
+      cwd: FOLDER,
+      action: "push",
+    })
+    await settle()
+    expect(calls.some(({ command }) => command === "checkout_push")).toBe(true)
+    if (isCanceled) app.interrupt()
+    else app.leave()
+    await settle()
+    const stops = calls.filter(
+      ({ command }) => command === "checkout_cancel_push"
+    )
+    expect(stops.map(({ args }) => args)).toEqual(
+      isCanceled ? [{ actionId }] : []
+    )
+    finish({
+      isUpToDate: false,
+      branch: "fix",
+      upstream: "origin/fix",
+      isNewUpstream: false,
+    })
+    await settle()
+  }
+})
+
+test("keeps git and diffs out of the home folder", async () => {
+  const app = nextApp()
+  for (const [method, rest] of [
+    ["vcs.init", {}],
+    ["review.getDiffPreview", {}],
+    ["vcs.pull", {}],
+  ] as const) {
+    expect(await app.ask(method, { cwd: HOME, ...rest })).toMatchObject(
+      failure("EnvironmentAuthorizationError")
+    )
+  }
+  expect(calls.some(({ command }) => command === "checkout_init")).toBe(false)
+  answers.checkout_init = () => {
+    throw "no"
+  }
+  expect(await app.ask("vcs.init", { cwd: FOLDER })).toMatchObject(
+    failure("VcsProcessExitError")
+  )
+})
+
+test("forgets the worktrees of a project that was removed", async () => {
+  const app = nextApp()
+  answers.checkout_status = () => checkout
+  const ask = () => app.ask("vcs.refreshStatus", { cwd: worktree.path })
+  expect(await ask()).toMatchObject({ _tag: "Success" })
+  useProjectStore.setState({ projects: [] })
+  expect(await ask()).toMatchObject({ _tag: "Failure" })
+})
+
+test("opens a terminal again only once the one closed is gone", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  const shell = openShell()
+  const app = nextApp()
+  const place = { threadId: chat, terminalId: "term-1", cwd: FOLDER }
+  const starts = () =>
+    calls.filter(({ command }) => command === "start_terminal").length
+  answers.close_terminal = () => null
+  await app.ask("terminal.open", place)
+  const before = starts()
+  await app.ask("terminal.close", place)
+  const again = app.ask("terminal.open", place)
+  await settle()
+  expect(starts()).toBe(before)
+  tellShell.get("terminal-ended")?.({ id: shell.id })
+  await again
+  expect(starts()).toBe(before + 1)
+})
+
+test("shows the diffs of a checkout, also to who can only read", async () => {
+  const source = {
+    kind: "branch-range",
+    commit: null,
+    subject: null,
+    base: "origin/main",
+    head: "fix",
+    mergeBase: "b".repeat(40),
+    diff: "diff --git a/a.ts b/a.ts\n",
+    hash: "h1",
+    isCut: false,
+    files: [
+      {
+        path: "a.ts",
+        previousPath: null,
+        change: "change",
+        additions: 2,
+        deletions: 1,
+      },
+    ],
+  }
+  Object.assign(answers, {
+    review_diffs: () => [source],
+    review_file: () => ({ before: "a", after: "b" }),
+    review_commits: () => {
+      throw "There is no branch or commit called nope."
+    },
+  })
+  const app = nextApp(false)
+  expect(
+    await app.ask("review.getDiffPreview", {
+      cwd: FOLDER,
+      sourceKind: "branch-range",
+      ignoreWhitespace: true,
+    })
+  ).toMatchObject({
+    value: {
+      cwd: FOLDER,
+      sources: [
+        {
+          id: "branch-range",
+          title: "Changes vs origin/main",
+          baseRef: "origin/main",
+          headRef: "fix",
+          diffHash: "h1",
+          truncated: false,
+          files: [{ path: "a.ts", changeType: "change", additions: 2 }],
+        },
+      ],
+    },
+  })
+  expect(
+    calls.find(({ command }) => command === "review_diffs")?.args
+  ).toMatchObject({
+    request: { kinds: ["branch-range"], ignoresWhitespace: true, paths: [] },
+  })
+  expect(
+    await app.ask("review.getDiffFileContents", {
+      cwd: FOLDER,
+      sourceKind: "working-tree",
+      changeType: "change",
+      baseRef: "HEAD",
+      headRef: null,
+      oldPath: "a.ts",
+      newPath: "a.ts",
+    })
+  ).toMatchObject({ value: { oldContents: "a", newContents: "b" } })
+  expect(
+    await app.ask("review.getBranchCommits", { cwd: FOLDER, baseRef: "nope" })
+  ).toMatchObject(failure("GitCommandError"))
+  expect(await app.ask("review.getDiffPreview", { cwd: "/etc" })).toMatchObject(
+    failure("EnvironmentAuthorizationError")
+  )
+})
+
+test("moves a chat to a worktree git lists, and to no other folder", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  const app = nextApp()
+  const move = (worktreePath: string | null) =>
+    send(app, "thread.metadata.update", {
+      threadId: chat,
+      branch: "fix",
+      worktreePath,
+    })
+  expect(await move(worktree.path)).toMatchObject({ _tag: "Failure" })
+  await report(done)
+  expect(await move("/etc")).toMatchObject({ _tag: "Failure" })
+  expect(await move(worktree.path)).toMatchObject({ _tag: "Success" })
+  expect(getChat()).toMatchObject({ folder: FOLDER, worktree: worktree.folder })
+  expect(await move(null)).toMatchObject({ _tag: "Success" })
+  expect(getChat()?.worktree).toBeUndefined()
+})
+
+test("makes, opens and removes branches and worktrees", async () => {
+  const pr = {
+    number: 7,
+    title: "Fix it",
+    url: "https://github.com/a/app/pull/7",
+    baseRef: "main",
+    headRef: "fix",
+    state: "draft",
+  }
+  const wasListed = answers.list_worktrees
+  Object.assign(answers, {
+    checkout_status: () => checkout,
+    pull_requests: () => [pr],
+    checkout_fetch: () => null,
+    checkout_init: () => null,
+    checkout_create_branch: () => null,
+    switch_branch: () => null,
+    create_worktree: () => worktree,
+    remove_worktree: () => null,
+    checkout_pull_request: () => null,
+    checkout_pull: () => ({
+      isUpToDate: true,
+      branch: "fix",
+      upstream: "origin/fix",
+    }),
+    review_commits: () => ({
+      commits: [
+        {
+          sha: "abcdef1",
+          subject: "Fix it",
+          committedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      isCut: false,
+    }),
+  })
+  const app = nextApp()
+  const cwd = FOLDER
+  const value = async (method: string, input: Row = {}) => {
+    const exit = await app.ask(method, { cwd, ...input })
+    expect(exit).toMatchObject({ _tag: "Success" })
+    return exit.value
+  }
+  expect(await app.follow("subscribeVcsBranch", { cwd })()).toEqual([
+    { refName: "fix", isRepo: true },
+  ])
+  expect(await value("vcs.refreshStatus")).toMatchObject({ refName: "fix" })
+  expect(await value("vcs.refreshStatus", { omitResult: true })).toEqual({
+    omitted: true,
+  })
+  await value("vcs.refreshBranch")
+  await value("vcs.init")
+  expect(await value("vcs.pull")).toMatchObject({
+    status: "skipped_up_to_date",
+  })
+  for (const switchRef of [true, false]) {
+    expect(await value("vcs.createRef", { refName: "new", switchRef })).toEqual(
+      { refName: "new" }
+    )
+  }
+  expect(
+    await value("vcs.createWorktree", {
+      refName: "main",
+      newRefName: "fix",
+      path: "/anywhere/else",
+    })
+  ).toEqual({ worktree: { path: worktree.folder, refName: "fix" } })
+  // Where it goes is never up to the device.
+  expect(
+    JSON.stringify(calls.find(({ command }) => command === "create_worktree"))
+  ).not.toContain("/anywhere/else")
+
+  expect(
+    await value("git.resolvePullRequest", { reference: "#7" })
+  ).toMatchObject({ pullRequest: { number: 7, state: "open" } })
+  for (const mode of ["local", "worktree"]) {
+    expect(
+      await value("git.preparePullRequestThread", { reference: "7", mode })
+    ).toMatchObject({
+      worktreePath: mode === "local" ? null : worktree.folder,
+    })
+  }
+  // Asked again, it opens the worktree made the first time.
+  const path = "/trees/app/pr-7"
+  answers.list_worktrees = () => [
+    { ...worktree, path, folder: path, branch: pr.headRef },
+  ]
+  calls.length = 0
+  const again = { reference: "7", mode: "worktree" }
+  expect(await value("git.preparePullRequestThread", again)).toMatchObject({
+    worktreePath: path,
+    isOnPullRequestHead: true,
+  })
+  expect(calls.some(({ command }) => command === "create_worktree")).toBe(false)
+  answers.checkout_pull_request = () => {
+    throw "Not possible to fast-forward"
+  }
+  expect(await value("git.preparePullRequestThread", again)).toMatchObject({
+    worktreePath: path,
+    isOnPullRequestHead: false,
+  })
+  answers.list_worktrees = wasListed as never
+  expect(await value("review.getBranchCommits")).toMatchObject({
+    commits: [{ sha: "abcdef1" }],
+    truncated: false,
+  })
+  answers.list_worktrees = () => [{ ...worktree, path: FOLDER, isMain: true }]
+  expect(
+    await app.ask("vcs.removeWorktree", { cwd, path: FOLDER })
+  ).toMatchObject(failure("GitCommandError"))
+  answers.list_worktrees = wasListed as never
+  await value("vcs.removeWorktree", { path: worktree.path })
+
+  const reader = nextApp(false)
+  for (const method of ["vcs.pull", "vcs.init", "vcs.switchRef"]) {
+    expect(await reader.ask(method, { cwd, refName: "x" })).toMatchObject(
+      failure("EnvironmentAuthorizationError")
+    )
+  }
 })

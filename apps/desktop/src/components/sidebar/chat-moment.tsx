@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
 import { UnreadDot, useMinute } from "@/components/sidebar/chat-status"
 import { formatWait, isLimited } from "@/lib/chat/limits"
+import { formatSnooze, isSnoozed } from "@/lib/chat/snooze"
 import { formatRelativeTime } from "@/lib/utils"
 import type { ListedChat } from "@/models/chat"
 
@@ -24,20 +25,23 @@ function toneOf({ activity, status, isUnread, limit }: ListedChat): string {
 }
 
 /**
- * How a chat stands and when it was last used, at the end of its row. One
- * stopped by a plan limit counts down to its reset, and one with unsent text
- * says so. A result that was seen steps back.
+ * How a chat stands and when it was last used, at the end of its row. A snoozed
+ * one counts down to when it comes back, one stopped by a plan limit to its
+ * reset, and one with unsent text says so. A result that was seen steps back.
  */
 export function ChatMoment({ chat, isActive }: Props) {
   const isReduced = useReducedMotion()
   const now = useMinute()
   const { activity, status, limit, isUnread } = chat
   const resetsAt = isLimited(limit) ? limit.resetsAt : undefined
-  const kind = resetsAt
-    ? "limit"
-    : chat.hasDraft && !isActive && !activity && !isUnread
-      ? "draft"
-      : "time"
+  const wakesAt = isSnoozed(chat) ? chat.snoozedUntil : undefined
+  const kind = wakesAt
+    ? "snooze"
+    : resetsAt
+      ? "limit"
+      : chat.hasDraft && !isActive && !activity && !isUnread
+        ? "draft"
+        : "time"
   const isSeen = !activity && !limit && !isUnread && status === "completed"
 
   return (
@@ -78,6 +82,15 @@ export function ChatMoment({ chat, isActive }: Props) {
             }}
           >
             {kind === "draft" && "Draft"}
+            {kind === "snooze" && wakesAt && (
+              <time
+                dateTime={wakesAt.toISOString()}
+                title={`Comes back ${formatSnooze(wakesAt, now)}`}
+              >
+                <span className="sr-only">Comes back in </span>
+                {formatWait(wakesAt.getTime(), now.getTime())}
+              </time>
+            )}
             {kind === "limit" && resetsAt && (
               <time dateTime={new Date(resetsAt).toISOString()}>
                 <span className="sr-only">Usage limit resets in </span>
