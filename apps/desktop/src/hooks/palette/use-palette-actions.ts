@@ -24,7 +24,7 @@ import { openShareDialog } from "@/lib/guests/dialog"
 import type { PaletteAction } from "@/lib/palette/items"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import { settingsGroups } from "@/lib/settings/sections"
-import { navEntries } from "@/lib/sidebar-nav"
+import { footerEntries, navEntries } from "@/lib/sidebar-nav"
 import { saveTheme } from "@/lib/theme"
 import type { ListedProject } from "@/models/project"
 
@@ -71,7 +71,7 @@ export function usePaletteActions(
       isSuggested: true,
       run: () => settings.open(),
     },
-    ...navEntries.map(({ route, icon, tab }) => ({
+    ...[...navEntries, ...footerEntries].map(({ route, icon, tab }) => ({
       id: `page:${route.path}`,
       title: route.title,
       place: "Go to",
