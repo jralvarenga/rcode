@@ -19,6 +19,7 @@ import { ComparisonNotice } from "@/components/chat/comparison-notice"
 import { ComparisonRow } from "@/components/chat/comparison-row"
 import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
+import { StashMenu } from "@/components/chat/stash-menu"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
 import { TrayItem } from "@/components/chat/tray/tray-item"
 import { UsageControl } from "@/components/chat/usage-control"
@@ -74,6 +75,7 @@ import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
 import { pastedSecrets, sendPastedSecrets } from "@/lib/secrets/pasted"
 import { readSideQuestion } from "@/lib/side-chats/context"
 import { askSideChat, startSideChat } from "@/lib/side-chats/store"
+import { stashOrRestore } from "@/lib/stash/stash"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access, ChatModel } from "@/models/chat"
 
@@ -189,6 +191,16 @@ export function ChatPage({ chatId }: Props) {
     effort,
     access,
   ])
+
+  /** Puts the cursor after what is written, once a stashed prompt is back. */
+  function focusEnd(): void {
+    requestAnimationFrame(() => {
+      const input = inputRef.current
+      if (!input) return
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(input.value.length, input.value.length)
+    })
+  }
 
   function addFiles(files: File[], hasFolder = false): void {
     setWriting(true)
@@ -687,6 +699,7 @@ export function ChatPage({ chatId }: Props) {
                 onRemoveLineComment={(id) => removeLineComment(chatId, id)}
                 onSend={send}
                 onStop={() => stopWork(chatId)}
+                onStash={() => void stashOrRestore(chatId).then(focusEnd)}
                 onSuggestionDismiss={() => clearSuggestion(chatId)}
                 placeholder={
                   sideOf && !chat.turns.length
@@ -716,6 +729,11 @@ export function ChatPage({ chatId }: Props) {
                 triggerClassName={triggerClass}
               />
               <div className="flex shrink-0 items-center gap-0.5">
+                <StashMenu
+                  chatId={chatId}
+                  className={triggerClass}
+                  onRestored={focusEnd}
+                />
                 <AccessPicker
                   agent={model?.agent}
                   className={triggerClass}

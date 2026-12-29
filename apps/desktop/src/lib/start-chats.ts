@@ -16,6 +16,7 @@ import { useAgentReviews } from "@/lib/pull-requests/agent-reviews"
 import { useToldConflicts } from "@/lib/pull-requests/told-conflicts"
 import { startRemote } from "@/lib/remote/server"
 import { useOnePassword } from "@/lib/secrets/one-password"
+import { reloadStash } from "@/lib/stash/stash"
 import { startUpkeep } from "@/lib/upkeep"
 import { startHooks } from "@/lib/workflows/hooks"
 import { startWorkflows } from "@/lib/workflows/runner"
@@ -42,6 +43,7 @@ export async function startChats(
       ]) {
         void persist.rehydrate()
       }
+      reloadStash()
     }).catch((error: unknown) =>
       showError(error, "Couldn’t read your preferences")
     )

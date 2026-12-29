@@ -111,6 +111,11 @@ interface Props {
    */
   onSend: (isAlternate: boolean) => void
   onStop: () => void
+  /**
+   * Puts the draft aside with its shortcut (⌘S by default), or brings a
+   * stashed one back when the composer is empty.
+   */
+  onStash?: () => void
   /** Overrides the empty field's hint. */
   placeholder?: string
   /**
@@ -180,6 +185,7 @@ export function PromptComposer({
   onRemoveLineComment,
   onSend,
   onStop,
+  onStash,
   placeholder,
   suggestion,
   onSuggestionDismiss,
@@ -443,6 +449,14 @@ export function PromptComposer({
       }
     }
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (onStash && matchesShortcut(event, "chat.stash")) {
+      event.preventDefault()
+      if (!isLocked && !event.repeat) {
+        picker.close()
+        onStash()
+      }
+      return
+    }
     if (matchesShortcut(event, "chat.sendOtherWay")) {
       event.preventDefault()
       if (canSend) onSend(true)
