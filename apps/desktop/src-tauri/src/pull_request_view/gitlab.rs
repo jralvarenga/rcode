@@ -35,6 +35,10 @@ const SUPPORTS: Supports = Supports {
     cubic: false,
     line_comments: LineComments::Apart,
     line_ranges: true,
+    check_logs: false,
+    rerun: false,
+    auto_merge: false,
+    viewed_files: false,
 };
 
 /// The most pages of changed files read, 100 files each.
@@ -452,6 +456,7 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         .map(|diff| {
             let (additions, deletions) = count_lines(diff["diff"].as_str().unwrap_or_default());
             ChangedFile {
+                viewed: None,
                 path: diff["new_path"]
                     .as_str()
                     .or(diff["old_path"].as_str())
@@ -582,6 +587,7 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         can_reopen: can_change && state == "closed",
         can_manage: access_level(project) >= DEVELOPER,
         is_mine,
+        can_rerun: false,
     })
 }
 
@@ -753,6 +759,9 @@ fn read_merging(mr: &Value, project: &Value, approvals: &Value, checks: &[Check]
         status = "unstable";
     }
     Merging {
+        auto_merge: None,
+        can_auto_merge: false,
+        can_cancel_auto_merge: false,
         status: status.into(),
         methods,
         default_method,
@@ -780,6 +789,7 @@ fn read_checks(jobs: &Value, statuses: &Value, pipeline_required: bool) -> Vec<C
             continue;
         };
         checks.push(Check {
+            has_log: false,
             name: name.to_owned(),
             workflow: optional(&job["stage"]),
             status: status(job),
@@ -801,6 +811,7 @@ fn read_checks(jobs: &Value, statuses: &Value, pipeline_required: bool) -> Vec<C
             continue;
         }
         checks.push(Check {
+            has_log: false,
             name: name.to_owned(),
             workflow: None,
             status: status(row),

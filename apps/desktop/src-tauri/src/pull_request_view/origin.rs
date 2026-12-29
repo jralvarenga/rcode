@@ -33,6 +33,10 @@ const SUPPORTS: Supports = Supports {
     cubic: false,
     line_comments: LineComments::Together,
     line_ranges: true,
+    check_logs: false,
+    rerun: false,
+    auto_merge: false,
+    viewed_files: false,
 };
 
 /// The most namespaces the inbox searches.
@@ -477,6 +481,7 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         .collect();
     let files: Vec<ChangedFile> = list(&parts.files, "files")
         .map(|file| ChangedFile {
+            viewed: None,
             path: text(&file["filename"]),
             additions: file["additions"].as_i64().unwrap_or(0),
             deletions: file["deletions"].as_i64().unwrap_or(0),
@@ -556,6 +561,7 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         can_reopen: state == "closed",
         can_manage: open,
         is_mine,
+        can_rerun: false,
     })
 }
 
@@ -748,6 +754,7 @@ fn read_check_runs(check_runs: &Value, required: &HashSet<String>) -> Vec<Check>
             };
             let name = text(&run["name"]);
             Check {
+                has_log: false,
                 is_required: required.contains(&name),
                 name,
                 workflow: None,
@@ -823,6 +830,9 @@ fn read_merging(pr: &Value, repository: &Value, mergeability: &Value, checks: &[
         .find(|method| *method == Method::Squash)
         .or(methods.first().copied());
     Merging {
+        auto_merge: None,
+        can_auto_merge: false,
+        can_cancel_auto_merge: false,
         status: merge_status(pr, mergeability, checks).into(),
         default_method,
         required_approvals: blockers(mergeability)
@@ -1377,6 +1387,7 @@ mod tests {
         stack["evaluatedPullRequests"] = json!([{ "number": "16" }, { "number": "17" }]);
         assert_eq!(status(stack), "blocked");
         let failed = Check {
+            has_log: false,
             name: "x".into(),
             workflow: None,
             status: "failed",

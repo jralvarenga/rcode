@@ -197,6 +197,7 @@ pub fn run() {
             pull_request_view::pull_request_diff,
             pull_request_view::pull_request_choices,
             pull_request_view::pull_request_edit,
+            pull_request_view::pull_request_check_logs,
             github_activity::github_activity,
             projects::check_folder,
             projects::create_project_folder,

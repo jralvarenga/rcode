@@ -143,6 +143,14 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Accept or reject agent changes per file or per hunk.
 - Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
+### FR-PR-4 Checks, auto-merge and viewed files
+
+- A failed check's log can be read inside the app, cut to its failed steps, its error lines and its last lines, without colors. It's the CI's untrusted text: shown and handed on, never kept by the app beyond the composer it's put in. One click puts the failed checks' logs in the composer of the pull request's chat, with a prompt to fix them.
+- The failed checks of a pull request, or one of them, can run again where the host allows it and the account may. The checks are read again afterwards.
+- Auto-merge can be turned on, with the merge method, for the head commit the person saw, and off again, where the host and the repository allow it. The Merge popover and the pull request's status show it. Merge queues stay out.
+- Files of a pull request's diff can be marked as viewed: a viewed file folds, the Files tab counts how many are viewed, and the file tree marks them. A file that changed since shows as changed again. The host keeps them where it can, and the app on this computer elsewhere.
+- Agents read a pull request's failed check logs without asking (`ci_logs`), and run checks again only with the person's permission (`ci_rerun`).
+
 ## 6. Chat
 
 ### FR-CH-1 Direct chat

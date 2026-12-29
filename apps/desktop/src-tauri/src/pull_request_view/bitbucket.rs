@@ -34,6 +34,10 @@ const SUPPORTS: Supports = Supports {
     cubic: false,
     line_comments: LineComments::Apart,
     line_ranges: false,
+    check_logs: false,
+    rerun: false,
+    auto_merge: false,
+    viewed_files: false,
 };
 
 const HOSTNAME: &str = "bitbucket.org";
@@ -515,6 +519,7 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
 
     let files: Vec<ChangedFile> = rows(&parts.diffstat)
         .map(|file| ChangedFile {
+            viewed: None,
             path: file["new"]["path"]
                 .as_str()
                 .or(file["old"]["path"].as_str())
@@ -596,6 +601,7 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         can_reopen: false,
         can_manage: open && can_write,
         is_mine,
+        can_rerun: false,
     })
 }
 
@@ -834,6 +840,9 @@ fn read_merging(pr: &Value, checks: &Value, builds: &[Check], can_write: bool) -
         .max()
         .unwrap_or(0);
     Merging {
+        auto_merge: None,
+        can_auto_merge: false,
+        can_cancel_auto_merge: false,
         status: merge_status(pr, checks, builds).into(),
         methods,
         default_method,
@@ -863,6 +872,7 @@ fn read_statuses(statuses: &Value, head: &str) -> Vec<Check> {
                 _ => "running",
             };
             Check {
+                has_log: false,
                 name: status["name"]
                     .as_str()
                     .or(status["key"].as_str())
@@ -1435,6 +1445,7 @@ mod tests {
         draft["draft"] = json!(true);
         assert_eq!(merge_status(&draft, &checks(json!([])), &[]), "draft");
         let build = Check {
+            has_log: false,
             name: "b".into(),
             workflow: None,
             status: "failed",
