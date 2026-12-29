@@ -1,5 +1,6 @@
 //! CLI-owned agent connections (FR-AG-1, FR-AG-3, NFR-6).
 mod extras;
+pub(crate) mod import;
 mod locate;
 mod models;
 mod probe;
@@ -77,6 +78,8 @@ struct Provider {
     npm: Option<&'static str>,
     handshake: &'static [&'static str],
     protocol: &'static str,
+    /// Where its earlier conversations are, to bring them into rcode.
+    history: import::History,
 }
 
 static PROVIDERS: [Provider; 5] = [
@@ -89,6 +92,7 @@ static PROVIDERS: [Provider; 5] = [
         npm: Some("@openai/codex"),
         handshake: &["app-server"],
         protocol: "Codex app-server",
+        history: import::History::Codex,
     },
     Provider {
         id: ProviderId::Claude,
@@ -108,6 +112,7 @@ static PROVIDERS: [Provider; 5] = [
             "--no-session-persistence",
         ],
         protocol: "stream-json",
+        history: import::History::Claude,
     },
     Provider {
         id: ProviderId::Grok,
@@ -118,6 +123,7 @@ static PROVIDERS: [Provider; 5] = [
         npm: None,
         handshake: &["--no-auto-update", "agent", "stdio"],
         protocol: "ACP",
+        history: import::History::Acp,
     },
     Provider {
         id: ProviderId::Antigravity,
@@ -128,6 +134,7 @@ static PROVIDERS: [Provider; 5] = [
         npm: None,
         handshake: &["acp"],
         protocol: "ACP",
+        history: import::History::Acp,
     },
     Provider {
         id: ProviderId::Gemini,
@@ -138,6 +145,7 @@ static PROVIDERS: [Provider; 5] = [
         npm: Some("@google/gemini-cli"),
         handshake: &["--acp"],
         protocol: "ACP",
+        history: import::History::Gemini,
     },
 ];
 

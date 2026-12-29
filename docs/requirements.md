@@ -110,6 +110,14 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - T3 Code's apps show the card and answer it, and keep a key pasted in them out of the message.
 - The card waits as long as I need, also after a restart, and answering it lets the agent go on. The agent's call waits for my answer up to 10 minutes, or the hour it asks for, where its CLI allows it, and is woken by a later answer.
 
+### FR-AG-8 Session import
+
+- Settings lists the conversations my agents had outside of rcode, from every provider: Claude Code, Codex, Grok Build, Antigravity and Gemini. I can search them, filter them by agent and choose several.
+- An imported one becomes a chat with its messages, tools and edits, in its project and its worktree. My next message goes on with the same conversation of its CLI.
+- One that is a chat already says so and opens it. It's never imported twice.
+- The CLI's own files are never changed, and what was said before rcode never goes to the knowledge repo.
+- A provider added to rcode comes with its import.
+
 ## 5. Projects and repositories
 
 ### FR-PR-1 Projects

@@ -103,6 +103,7 @@ const {
   useChatStore,
   newAgentNote,
   videoNote,
+  watchNote,
 } = await import("@/lib/chat/store")
 // Nothing was running before.
 await closeLeftAgents()
@@ -199,6 +200,48 @@ test("going on with a chat keeps its model and waits for its agent", async () =>
 
   await report(end("completed"))
   expect(sent().at(-1)).toBe("Explain it")
+})
+
+test("an imported chat's agent is told about rcode once, without its history", async () => {
+  const turn = {
+    id: "in-1",
+    startedAt: 1,
+    prompt: prompt("asked before"),
+    model: claude,
+    parts: [],
+    status: "completed",
+  }
+  const imported = {
+    id: chat,
+    title: "Imported",
+    updatedAt: new Date(1),
+    folder: "/work/app",
+    worktree: "/trees/app/a",
+    thread: { agent: "claude", id: "s" },
+    importedFrom: { agent: "claude", id: "s", turnId: "in-1" },
+    turns: [turn],
+    queue: [],
+    requests: [],
+  } as unknown as NonNullable<ReturnType<typeof getChat>>
+  useChatStore.setState({ chats: { [chat]: imported } })
+  const texts = () =>
+    calls
+      .filter(({ command }) => command === "send_turn")
+      .map(({ args }) => String(args.text))
+  const ask = async (id: string) => {
+    sendPrompt(chat, "/work/app", prompt(id))
+    await settle()
+    await report({ type: "started", id: "s" } as never, end("completed"))
+  }
+  await ask("go on")
+  const [first = ""] = texts()
+  expect(first.split(newAgentNote)).toHaveLength(2)
+  expect(first.split(watchNote)).toHaveLength(2)
+  expect(first).toContain("You're working in a git worktree")
+  expect(first).toContain(".knowledge/INDEX.md")
+  expect(first).not.toContain("asked before")
+  await ask("and on")
+  expect(texts()[1]).toBe("and on")
 })
 
 test("resuming a stopped turn uses the selected model and keeps the draft", async () => {

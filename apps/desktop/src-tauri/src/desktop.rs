@@ -115,6 +115,8 @@ pub fn run() {
             agents::agent_models,
             agents::agent_servers,
             agents::agent_usage,
+            agents::import::importable_sessions,
+            agents::import::read_importable_session,
             usage::token_usage,
             agents::tasks::agent_tasks,
             agents::tasks::start_agent_task,

@@ -86,6 +86,20 @@ test("a chat that moved is left to the computer it went on on", async () => {
   expect(told("moved")).toEqual([])
 })
 
+test("an imported chat is only told once the person went on with it", async () => {
+  const importedFrom = { agent: "claude" as const, id: "s", turnId: "in-1" }
+  const imported = chat("in", { importedFrom, updatedAt: new Date(2) })
+  open(imported, chat("own"))
+  await look()
+  expect(told("in")).toEqual([])
+  expect(told("own")).toHaveLength(1)
+  useToldConflicts.setState({ told: {} })
+  const asked = imported.turns.map((turn) => ({ ...turn, id: "in-2" }))
+  open({ ...imported, turns: [...imported.turns, ...asked] })
+  await look()
+  expect(told("in")).toHaveLength(1)
+})
+
 /** The messages a chat was sent for the conflicts. */
 const told = (id: string) =>
   (useChatStore.getState().chats[id]?.turns ?? []).flatMap(({ prompt }) =>

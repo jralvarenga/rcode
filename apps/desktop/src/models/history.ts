@@ -17,6 +17,7 @@ import type {
   ChatTurn,
   Comparison,
   Draft,
+  ImportOrigin,
   Mention,
   NewWorktree,
   Prompt,
@@ -288,6 +289,10 @@ export const chatDataSchema = z.object({
     .object({ chatId: z.string(), title: z.string(), turnId: z.string() })
     .optional()
     .catch(undefined) satisfies z.ZodType<BranchOrigin | undefined>,
+  importedFrom: z
+    .object({ agent: agentSchema, id: z.string(), turnId: z.string() })
+    .optional()
+    .catch(undefined) satisfies z.ZodType<ImportOrigin | undefined>,
   comparison: z
     .object({
       id: z.string(),

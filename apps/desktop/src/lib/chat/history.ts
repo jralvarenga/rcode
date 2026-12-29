@@ -296,7 +296,8 @@ const chatSaver = createSaver(async (chatId) => {
   const before = written.get(chatId)
   if (chat === before) return
   const { queue, context, thread, watches } = chat
-  const { newWorktree, branchedFrom, comparison, taskDeletedAt } = chat
+  const { newWorktree, branchedFrom, importedFrom } = chat
+  const { comparison, taskDeletedAt } = chat
   const { away, askedFrom, movedTo, movedFrom } = chat
   const secrets = chat.requests.filter(({ type }) => type === "secret")
   // Read along with the chat, since both change while this is saved.
@@ -316,6 +317,7 @@ const chatSaver = createSaver(async (chatId) => {
           watches,
           newWorktree,
           branchedFrom,
+          importedFrom,
           comparison,
           away,
           askedFrom,
