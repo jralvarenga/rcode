@@ -1,3 +1,4 @@
+import { Badge } from "@repo/ui/components/badge"
 import { Button } from "@repo/ui/components/button"
 import { Spinner } from "@repo/ui/components/spinner"
 import { KeyRound } from "lucide-react"
@@ -21,8 +22,8 @@ export function WaitingSignIns({ waiting }: Props) {
       <header className="flex flex-col gap-1">
         <h3 className="text-base font-medium">Waiting to sign in</h3>
         <p className="text-xs text-muted-foreground">
-          Only approve an app you just connected yourself. Its sign-in page goes
-          on by itself once you answer.
+          Only approve an app you just connected yourself, whose sign-in page
+          shows the same letters. That page goes on by itself once you answer.
         </p>
       </header>
       <ul className="divide-y overflow-hidden rounded-xl border border-warning/40 bg-warning/4">
@@ -35,7 +36,7 @@ export function WaitingSignIns({ waiting }: Props) {
 }
 
 function WaitingRow({ request }: { request: WaitingSignIn }) {
-  const { id, name, redirectHost, asks } = request
+  const { id, name, redirectHost, asks, check, isRemote } = request
   const approve = useApproveSignIn()
   const deny = useDenySignIn()
   // Start with the least it needs: reading, unless it only asked for more.
@@ -51,10 +52,15 @@ function WaitingRow({ request }: { request: WaitingSignIn }) {
           <KeyRound aria-hidden="true" className="size-4" />
         </span>
         <div className="min-w-0">
-          <p className="truncate font-medium">{name}</p>
+          <p className="flex min-w-0 items-center gap-2 font-medium">
+            <span className="truncate">{name}</span>
+            <Badge className="font-mono" variant="outline">
+              {check}
+            </Badge>
+          </p>
           <p className="truncate text-xs text-muted-foreground">
-            Returns to {redirectHost} · Asks for{" "}
-            {levelNames[asks].label.toLowerCase()}
+            {isRemote ? "From the internet" : "From this computer"} · Returns to{" "}
+            {redirectHost} · Asks for {levelNames[asks].label.toLowerCase()}
           </p>
         </div>
       </div>

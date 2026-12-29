@@ -1,0 +1,8 @@
+<script>
+      const timer = setInterval(async () => {
+        const answer = await fetch(`${location.pathname}/waiting`).catch(() => null)
+        if (!answer?.ok || (await answer.json())) return
+        clearInterval(timer)
+        location.reload()
+      }, 1500)
+    </script>

@@ -118,6 +118,10 @@ pub struct WaitingSignIn {
     name: String,
     redirect_host: String,
     asks: Level,
+    /// The letters its sign-in page shows.
+    check: String,
+    /// It came through the tunnel, not from this computer.
+    is_remote: bool,
     created_at: i64,
 }
 
@@ -259,6 +263,8 @@ async fn status(state: &Remote, store: &Store) -> OutsideStatus {
                 .into_iter()
                 .map(|request| WaitingSignIn {
                     redirect_host: request.redirect_host(),
+                    is_remote: request.issuer.starts_with("https://"),
+                    check: request.check,
                     id: request.id,
                     name: request.name,
                     asks: request.asks,

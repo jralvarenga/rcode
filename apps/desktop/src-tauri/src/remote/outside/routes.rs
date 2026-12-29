@@ -45,8 +45,10 @@ const INSTRUCTIONS: &str = "These tools reach the person's rcode, a desktop app 
 - start_chat starts a chat the person sees, with you as its sender. Give it everything it needs, since its agent knows nothing of your conversation. Pass the same clientRequestId when you retry, so it starts once.
 - Follow a chat with wait_for_chat and read_chat. A chat that waits for the person is theirs to answer: tell them, and never try to answer it yourself.
 - Only send to or stop a chat when the person asked you to.";
+/// The sign-in page's only script. `PAGE_POLICY` allows it by its hash.
+const WAIT_SCRIPT: &str = include_str!("wait.html");
 const PAGE_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; \
-                           frame-ancestors 'none'";
+                           script-src 'sha256-FCGbNqYjInmUHmcFKYn4tEF1aw8oMGWeMK2f3MfyHWY='; connect-src 'self'; frame-ancestors 'none'";
 
 /// Which addresses a listener answers to, and how it's reached.
 #[derive(Clone)]
@@ -100,6 +102,7 @@ pub fn router(shared: Shared) -> Router {
         .route("/oauth/mcp/register", post(register))
         .route("/oauth/mcp/authorize", get(authorize))
         .route("/oauth/mcp/consent/{id}", get(consent).post(decide))
+        .route("/oauth/mcp/consent/{id}/waiting", get(is_waiting))
         .route("/oauth/mcp/token", post(token))
         .route("/oauth/mcp/revoke", post(revoke))
         .route("/mcp", post(mcp).get(not_allowed).delete(not_allowed))
@@ -234,8 +237,9 @@ async fn consent(State(shared): State<Shared>, Path(id): Path<String>) -> Respon
           <dt>App</dt><dd>{name}</dd>
           <dt>Returns to</dt><dd>{host}</dd>
           <dt>Asks to</dt><dd>{asks}</dd>
+          <dt>Letters</dt><dd class=\"check\">{check}</dd>
         </dl>
-        <p class=\"waiting\" role=\"status\">Approve it in rcode, under Settings → Other apps. This page goes on by itself.</p>
+        <p class=\"waiting\" role=\"status\">Approve it in rcode, under Settings → Other apps, if it shows the letters {check}. This page goes on by itself.</p>
         <form method=\"post\">
           <input type=\"hidden\" name=\"form_token\" value=\"{token}\" />
           <label for=\"code\">Or type a code from rcode’s Settings</label>
@@ -248,8 +252,15 @@ async fn consent(State(shared): State<Shared>, Path(id): Path<String>) -> Respon
         name = escape(&request.name),
         host = escape(&request.redirect_host()),
         token = escape(&request.form_token),
+        check = escape(&request.check),
     );
     page(StatusCode::OK, &format!("Approve {}", request.name), &body, true)
+}
+
+/// Whether the person still has to answer, for the sign-in page to ask.
+async fn is_waiting(State(shared): State<Shared>, Path(id): Path<String>) -> Json<bool> {
+    let found = shared.store.with(|outside| outside.request(&id, now()));
+    Json(found.is_some_and(|request| request.decision.is_none()))
 }
 
 #[derive(Deserialize)]
@@ -309,7 +320,8 @@ fn over() -> Response {
 }
 
 fn page(status: StatusCode, title: &str, body: &str, waits: bool) -> Response {
-    let refresh = if waits { "<meta http-equiv=\"refresh\" content=\"2\" />" } else { "" };
+    // It asks instead of loading again, which would drop a code being typed.
+    let refresh = if waits { WAIT_SCRIPT } else { "" };
     let html = include_str!("consent.html")
         .replace("__refresh__", refresh)
         .replace("__title__", &escape(title))

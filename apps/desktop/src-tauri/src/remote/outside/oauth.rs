@@ -37,6 +37,7 @@ const FAILURE_WINDOW_MS: i64 = 60 * 1000;
 const SEEN_EVERY_MS: i64 = 60 * 1000;
 const ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const APPROVAL_CODE_LENGTH: usize = 10;
+const CHECK_LENGTH: usize = 4;
 pub const DEFAULT_PORT: u16 = 3787;
 pub const READ_SCOPE: &str = "rcode:read";
 pub const OPERATE_SCOPE: &str = "rcode:operate";
@@ -138,6 +139,9 @@ pub struct Request {
     pub created_at: i64,
     /// Proves that a form was sent from its own page.
     pub form_token: String,
+    /// Shown on the sign-in page and in rcode, so the person approves the one
+    /// they started and not another app that took its name.
+    pub check: String,
     pub decision: Option<Decision>,
 }
 
@@ -367,6 +371,7 @@ impl Outside {
             asks,
             created_at: now,
             form_token: random(24).map_err(|_| Refusal::Page("rcode couldn’t start the sign-in."))?,
+            check: random_letters(CHECK_LENGTH).map_err(|_| Refusal::Page("rcode couldn’t start the sign-in."))?,
             decision: None,
         };
         self.requests.push(request.clone());
@@ -461,12 +466,7 @@ impl Outside {
     /// A code the person types on the sign-in page, made in Settings.
     pub fn create_approval_code(&mut self, level: Level, now: i64) -> Result<(String, i64), String> {
         self.forget_old(now);
-        let mut bytes = [0_u8; APPROVAL_CODE_LENGTH];
-        getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
-        let text: String = bytes
-            .iter()
-            .map(|byte| char::from(ALPHABET[usize::from(*byte) % ALPHABET.len()]))
-            .collect();
+        let text = random_letters(APPROVAL_CODE_LENGTH)?;
         let code = format!("{}-{}", &text[..5], &text[5..]);
         let expires_at = now + APPROVAL_CODE_MS;
         // Only the latest works, so an old one left on screen does nothing.
@@ -724,6 +724,16 @@ pub fn random(bytes: usize) -> Result<String, String> {
     let mut token = vec![0_u8; bytes];
     getrandom::fill(&mut token).map_err(|error| error.to_string())?;
     Ok(URL_SAFE_NO_PAD.encode(token))
+}
+
+/// Letters and digits that are hard to mix up, for people to read.
+fn random_letters(length: usize) -> Result<String, String> {
+    let mut bytes = vec![0_u8; length];
+    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+    Ok(bytes
+        .iter()
+        .map(|byte| char::from(ALPHABET[usize::from(*byte) % ALPHABET.len()]))
+        .collect())
 }
 
 fn normalize_code(code: &str) -> String {

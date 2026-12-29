@@ -23,6 +23,10 @@ export const outsideStatusSchema = z.object({
       name: z.string(),
       redirectHost: z.string(),
       asks: outsideLevelSchema,
+      /** The letters its sign-in page shows. */
+      check: z.string(),
+      /** It came through T3 Connect's tunnel, not from this computer. */
+      isRemote: z.boolean(),
       createdAt: z.number(),
     })
   ),

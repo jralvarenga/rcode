@@ -338,3 +338,35 @@ async fn the_consent_page_can_t_be_framed_or_forged() {
     // It asked only to read, so a code for more gives no more.
     assert_eq!(tokens["scope"], "rcode:read");
 }
+
+#[tokio::test]
+async fn the_sign_in_page_waits_without_loading_again() {
+    let fixture = serve().await;
+    let client_id = fixture.register().await;
+    let consent = fixture.authorize(&client_id, "rcode:read").await;
+    let id = consent.rsplit('/').next().unwrap();
+    let answer = client().get(format!("{}{consent}", fixture.base)).send().await.unwrap();
+    let policy = answer.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_owned();
+    let page = answer.text().await.unwrap();
+
+    // A page that loads again drops the code being typed.
+    assert!(!page.contains("http-equiv=\"refresh\""));
+    let script = page.split_once("<script>").unwrap().1.split_once("</script>").unwrap().0;
+    let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(script.as_bytes()));
+    assert!(policy.contains(&format!("script-src 'sha256-{hash}'")), "{hash}");
+
+    // The person tells it from another app with the same name by these.
+    let check = fixture.store.with(|outside| outside.request(id, crate::remote::hub::now())).unwrap().check;
+    assert!(page.contains(&check));
+
+    let waits = || async {
+        let asked = client().get(format!("{}{consent}/waiting", fixture.base)).send().await.unwrap();
+        asked.json::<bool>().await.unwrap()
+    };
+    assert!(waits().await);
+    fixture
+        .store
+        .with(|outside| outside.approve(id, Level::Read, crate::remote::hub::now()))
+        .unwrap();
+    assert!(!waits().await);
+}
