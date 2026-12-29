@@ -53,7 +53,7 @@ import {
 import { readTokens, type Written } from "@/lib/chat/mentions"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
-import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
+import { changeLimit, linkIssue, linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
 import { sendToModels } from "@/lib/chat/send-to-models"
 import {
@@ -368,6 +368,7 @@ export function ChatPage({ chatId }: Props) {
     if (!input || !model) return false
     // Sending empties the draft, and the chat to link exists only after it.
     const about = draft?.pullRequest
+    const issue = draft?.issue
 
     // A follow-up that waits doesn't leave the composer.
     if (!isBusy) originRef.current = input.getBoundingClientRect().top
@@ -389,6 +390,7 @@ export function ChatPage({ chatId }: Props) {
       workspace
     )
     if (about) linkPullRequest(chatId, about)
+    if (issue) linkIssue(chatId, issue)
     input.focus({ preventScroll: true })
     if (!docked) {
       void navigate({ to: "/chats/$chatId", params: { chatId } })
@@ -427,11 +429,13 @@ export function ChatPage({ chatId }: Props) {
     const models = comparedModels(chosen)
     if (!models || !canSendSeveral(written, chosen)) return false
     const about = draft?.pullRequest
+    const issue = draft?.issue
     const input = inputRef.current
     if (input) originRef.current = input.getBoundingClientRect().top
     dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
     sendToModels({
       pullRequest: about,
+      issue,
       chatId,
       folder,
       workspace: draft?.workspace,

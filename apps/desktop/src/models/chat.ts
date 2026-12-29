@@ -198,6 +198,8 @@ export type Draft = {
   effort?: string
   /** The pull request it was started about, linked once it's sent. */
   pullRequest?: string
+  /** The issue it was started about, for the same reason. */
+  issue?: string
   /** Set while it goes to several models at once, each in a chat of its own. */
   models?: ModelChoice[]
   updatedAt: number
@@ -263,6 +265,8 @@ export type Chat = {
   branch?: string
   /** The pull requests it's about, the latest linked first. */
   pullRequests?: PullRequestLink[]
+  /** The links of the issues it's about, the latest linked first. */
+  issues?: string[]
   /** What its agent is doing, when it's doing something. */
   activity?: "running" | "waiting" | "watching"
   /** Whether a watch will wake its agent. */
@@ -282,6 +286,7 @@ export type ChatSummary = Pick<
   | "isUnread"
   | "branch"
   | "pullRequests"
+  | "issues"
   | "isWatching"
   | "limit"
 > & {

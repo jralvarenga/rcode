@@ -6,12 +6,17 @@ const OWN_KEYS = [
   "rcode-told-conflicts",
   "rcode-ai-reviews",
   "rcode-seen-pull-requests",
+  "rcode-seen-issues",
   "rcode-disk-warning",
   "rcode-mcp-revision",
   "rcode-prompt-stash",
 ]
 /** What it read there, which is read again anyway. */
-const CACHE_PREFIXES = ["rcode.home.", "rcode-pull-request-list"]
+const CACHE_PREFIXES = [
+  "rcode.home.",
+  "rcode-pull-request-list",
+  "rcode-issue-list:",
+]
 const KEPT_PREFIX = "rcode.kept."
 
 type KeptStorage = Pick<

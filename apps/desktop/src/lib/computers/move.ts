@@ -159,7 +159,7 @@ async function deliver(
     packFiles([...prompts, ...waiting]),
   ])
   const moveId = crypto.randomUUID()
-  const { id, title, isPinned, pullRequests, askedAt } = chat
+  const { id, title, isPinned, pullRequests, issues, askedAt } = chat
   try {
     const there = await askComputer(computer.id, "receiveChat", {
       goesOn,
@@ -171,6 +171,7 @@ async function deliver(
         title,
         isPinned,
         pullRequests,
+        issues,
         askedAt: askedAt?.getTime(),
         turns: chat.turns.map((turn) => turnSchema.parse(turn)),
         queue: waiting,

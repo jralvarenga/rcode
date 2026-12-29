@@ -17,6 +17,8 @@ import { navEntries } from "@/lib/sidebar-nav"
 /** A row's height, and the side of the square it folds into. */
 const SIZE = 32
 const GAP = 2
+/** A narrow sidebar has less room than that for each icon. */
+const FOLDED = `min(${SIZE}px, 100% / ${navEntries.length})`
 /** How much later each row leaves than the one before. */
 const STAGGER_MS = 14
 
@@ -36,9 +38,9 @@ const moveClass =
 function place(index: number, isFolded: boolean): CSSProperties {
   return isFolded
     ? {
-        left: `calc((100% - ${SIZE}px) * ${index / (navEntries.length - 1)})`,
+        left: `calc((100% - ${FOLDED}) * ${index / (navEntries.length - 1)})`,
         top: 0,
-        width: SIZE,
+        width: FOLDED,
       }
     : { left: 0, top: index * (SIZE + GAP), width: "100%" }
 }

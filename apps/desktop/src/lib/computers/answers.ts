@@ -345,6 +345,7 @@ async function receive({
       title: chat.title,
       isPinned: chat.isPinned,
       pullRequests: chat.pullRequests,
+      issues: chat.issues,
       watches: chat.watches,
       movedFrom: chat.movedFrom,
       folder,

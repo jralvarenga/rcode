@@ -8,6 +8,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { isSamePullRequest } from "@/lib/chat/pull-request-links"
 import { keepFile, useChatStore } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
+import { isSameIssue } from "@/lib/issues/links"
 import type { ChatAttachment, Draft } from "@/models/chat"
 import type { LineComment } from "@/models/line-comment"
 
@@ -31,6 +32,21 @@ export function findPullRequestDraft(url: string): string | undefined {
       isWritten(draft) &&
       draft.pullRequest !== undefined &&
       isSamePullRequest(draft.pullRequest, url)
+    )
+  })
+}
+
+/** The chat that was started about an issue and not sent yet. */
+export function findIssueDraft(url: string): string | undefined {
+  const { chats, saved, drafts } = useChatStore.getState()
+  return Object.keys(drafts).find((id) => {
+    const draft = drafts[id]
+    return (
+      !chats[id] &&
+      !saved[id] &&
+      isWritten(draft) &&
+      draft.issue !== undefined &&
+      isSameIssue(draft.issue, url)
     )
   })
 }
@@ -136,6 +152,7 @@ export function takeDraft(chatId: string): ChatAttachment[] {
     mentions: undefined,
     lineComments: undefined,
     pullRequest: undefined,
+    issue: undefined,
     workspace: undefined,
   })
   return files
@@ -165,6 +182,7 @@ export function startNewChat(): void {
           folder,
           workspace: undefined,
           pullRequest: undefined,
+          issue: undefined,
         },
       },
     })

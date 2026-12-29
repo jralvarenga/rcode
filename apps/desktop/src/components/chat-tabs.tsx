@@ -28,6 +28,7 @@ import {
   Bot,
   Box,
   ChevronDown,
+  CircleDot,
   FileText,
   GitPullRequest,
   MessageCircle,
@@ -59,6 +60,7 @@ import {
 } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { MatchHighlight } from "@/components/chat/match-highlight"
+import { IssueStateIcon } from "@/components/issues/issue-state-icon"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
 import { ChatRename } from "@/components/sidebar/chat-rename"
@@ -73,6 +75,8 @@ import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useNewChat } from "@/hooks/chat/use-new-chat"
+import { useIssueAccounts } from "@/hooks/issues/use-issue-accounts"
+import { useKnownIssue } from "@/hooks/issues/use-known-issue"
 import {
   useAccountOf,
   usePullRequestAccounts,
@@ -89,6 +93,7 @@ import {
 import { useChatStore } from "@/lib/chat/store"
 import { findSubagentCall, parseTab, subagentTitle } from "@/lib/chat/subagents"
 import {
+  isIssueTab,
   isPullRequestTab,
   readPageTab,
   reorderTabs,
@@ -98,6 +103,9 @@ import {
 import { popOutChat } from "@/lib/chat-windows/store"
 import { chatWindowsSupported } from "@/lib/chat-windows/windows"
 import { openShareDialog } from "@/lib/guests/dialog"
+import { issueAccountOf } from "@/lib/issues/accounts"
+import { findKnownIssue } from "@/lib/issues/queries"
+import { shortIssueName } from "@/lib/issues/trackers"
 import { accountFor, accountKeyOf } from "@/lib/pull-requests/accounts"
 import { shortName } from "@/lib/pull-requests/hosts"
 import { findListed } from "@/lib/pull-requests/queries"
@@ -992,7 +1000,7 @@ function useTabTitles(
           )
         }
         const { chatId, agentId } = parseTab(id)
-        if (agentId === undefined || isPullRequestTab(id)) return undefined
+        if (agentId === undefined) return undefined
         const chat = open[chatId]
         const part = chat ? findSubagentCall(chat, agentId)?.part : undefined
         return part ? subagentTitle(part) : "Subagent"
@@ -1000,6 +1008,7 @@ function useTabTitles(
     )
   )
 
+  const issueAccounts = useIssueAccounts().accounts
   const { terminals } = useTerminals("none")
 
   const workflowTitles = useWorkflowStore(
@@ -1031,6 +1040,10 @@ function useTabTitles(
       const known =
         read[pullRequests.indexOf(id)]?.data ?? findListed(id, account)
       titles.set(id, known?.title ?? shortName(id))
+    } else if (isIssueTab(id)) {
+      const account = issueAccountOf(issueAccounts, id)
+      const known = findKnownIssue(id, account)
+      titles.set(id, known?.title ?? shortIssueName(id))
     } else {
       titles.set(
         id,
@@ -1052,6 +1065,8 @@ function useTabView(
 ): { title: string; icon: ReactNode; trailing?: ReactNode } {
   const subagent = useSubagentTab(id)
   const pullRequest = usePullRequestTab(id)
+  const isIssue = isIssueTab(id)
+  const issue = useKnownIssue(isIssue ? id : undefined)
   const page = readPageTab(id)
   const { terminals } = useTerminals("none")
 
@@ -1142,6 +1157,16 @@ function useTabView(
         />
       ) : (
         <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0" />
+      ),
+    }
+  }
+  if (isIssue) {
+    return {
+      title: issue?.title ?? shortIssueName(id),
+      icon: issue ? (
+        <IssueStateIcon state={issue.state} />
+      ) : (
+        <CircleDot aria-hidden="true" className="size-3.5 shrink-0" />
       ),
     }
   }

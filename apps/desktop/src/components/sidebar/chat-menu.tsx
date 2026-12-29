@@ -11,6 +11,7 @@ import {
   Archive,
   ArchiveRestore,
   CircleCheck,
+  CircleDot,
   Copy,
   ExternalLink,
   GitPullRequest,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react"
 import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
+import { openLinkIssueDialog } from "@/lib/chat/link-issue-dialog"
 import { isSettled } from "@/lib/chat/list"
 import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
 import { popOutChat } from "@/lib/chat-windows/store"
@@ -96,6 +98,10 @@ export function ChatMenu({
           <ContextMenuItem onSelect={() => openLinkDialog({ id, folder })}>
             <GitPullRequest />
             Link pull request…
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => openLinkIssueDialog(id)}>
+            <CircleDot />
+            Link issue…
           </ContextMenuItem>
           {!archivedAt && (
             <ContextMenuItem onSelect={() => openMoveDialog(chat)}>

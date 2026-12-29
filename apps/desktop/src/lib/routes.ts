@@ -5,6 +5,7 @@ export type RouteInfo = {
     | "/projects"
     | "/docs"
     | "/pull-requests"
+    | "/issues"
     | "/workflows"
     | "/terminals"
   title: string
@@ -36,6 +37,11 @@ export const routes = {
     path: "/pull-requests",
     title: "Pull requests",
     description: "Pull requests opened by you and your agents.",
+  },
+  issues: {
+    path: "/issues",
+    title: "Issues",
+    description: "Yours on GitHub, GitLab, Linear, Jira and ClickUp.",
   },
   workflows: {
     path: "/workflows",

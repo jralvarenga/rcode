@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 import { FileDiff, Files, FileText, Folder, Laptop, X } from "lucide-react"
 import { z } from "zod"
+import { ChatIssues } from "@/components/chat/workspace/chat-issues"
 import { ChatPullRequests } from "@/components/chat/workspace/chat-pull-requests"
 import { GitActions } from "@/components/chat/workspace/git-actions"
 import { MoreDetails } from "@/components/chat/workspace/more-details"
@@ -39,6 +40,10 @@ interface Props {
   changes: ReturnType<typeof useWorkspaceChanges>
   /** Asks for a pull request to link. Missing until the chat is sent. */
   onLinkPullRequest?: () => void
+  /** The links of the issues it's about. */
+  issues: readonly string[]
+  /** Asks for an issue to link. Missing until the chat is sent. */
+  onLinkIssue?: () => void
   onPlans?: () => void
   /** Finds a file to read. Missing while there is no folder. */
   onFiles?: () => void
@@ -59,6 +64,8 @@ export function WorkspaceDetails({
   branchPullRequest,
   changes,
   onLinkPullRequest,
+  issues,
+  onLinkIssue,
   onPlans,
   onFiles,
   onChanges,
@@ -139,6 +146,7 @@ export function WorkspaceDetails({
       )}
       {(worktrees ||
         pullRequests.length > 0 ||
+        issues.length > 0 ||
         changes.data ||
         changes.error ||
         onLinkPullRequest ||
@@ -157,6 +165,13 @@ export function WorkspaceDetails({
             onLink={onLinkPullRequest}
             onOpen={onClose}
             pullRequests={pullRequests}
+            rowClassName={row}
+          />
+          <ChatIssues
+            chatId={chatId}
+            issues={issues}
+            onLink={onLinkIssue}
+            onOpen={onClose}
             rowClassName={row}
           />
           {onPlans && (

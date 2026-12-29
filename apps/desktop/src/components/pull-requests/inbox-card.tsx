@@ -22,17 +22,16 @@ import { cn } from "@repo/ui/lib/utils"
 import {
   ArrowDownWideNarrow,
   ChevronDown,
-  ChevronsUpDown,
-  ChevronUp,
   CircleCheck,
   GitPullRequest,
   ListChecks,
   UserRound,
 } from "lucide-react"
-import type { ReactNode } from "react"
 
+import { IconHead } from "@/components/pull-requests/icon-head"
 import { SectionCount } from "@/components/pull-requests/inbox-index"
 import { InboxRow } from "@/components/pull-requests/inbox-row"
+import { SortHead } from "@/components/pull-requests/sort-head"
 import {
   defaultSort,
   type InboxSection,
@@ -85,6 +84,10 @@ export function InboxCard({
   const shown = isFiltered ? rows.length : asked
   // Its column only takes room from the titles when there is a stack to show.
   const hasStacks = rows.some(({ url }) => stacks.has(url.toLowerCase()))
+  const sortBy = (key: InboxSortKey) => ({
+    isDescending: sort.key === key ? sort.isDescending : undefined,
+    onSort: () => setSectionSort(id, nextSort(sort, key)),
+  })
 
   return (
     <Collapsible
@@ -163,7 +166,7 @@ export function InboxCard({
                 <IconHead className="w-12 pl-3" label="Author">
                   <UserRound />
                 </IconHead>
-                <SortHead id={id} label="Title" sort={sort} sortKey="title" />
+                <SortHead {...sortBy("title")} label="Title" />
                 {hasStacks ? (
                   <TableHead className="hidden w-16 @[720px]:table-cell">
                     <span className="sr-only">Stack</span>
@@ -183,19 +186,15 @@ export function InboxCard({
                 </IconHead>
                 <SortHead
                   className="hidden w-32 @[560px]:table-cell"
-                  id={id}
                   isAtEnd
                   label="Changes"
-                  sort={sort}
-                  sortKey="changes"
+                  {...sortBy("changes")}
                 />
                 <SortHead
                   className="w-24 pr-3"
-                  id={id}
                   isAtEnd
                   label="Updated"
-                  sort={sort}
-                  sortKey="updated"
+                  {...sortBy("updated")}
                 />
               </TableRow>
             </TableHeader>
@@ -228,71 +227,5 @@ export function InboxCard({
         </div>
       </CollapsibleContent>
     </Collapsible>
-  )
-}
-
-interface IconHeadProps {
-  label: string
-  className?: string
-  children: ReactNode
-}
-
-/** A narrow column named by its icon, and in words on hover. */
-function IconHead({ label, className, children }: IconHeadProps) {
-  return (
-    <TableHead className={className} title={label}>
-      <span className="flex justify-center text-muted-foreground [&>svg]:size-4">
-        {children}
-        <span className="sr-only">{label}</span>
-      </span>
-    </TableHead>
-  )
-}
-
-interface SortHeadProps {
-  id: InboxSection["id"]
-  label: string
-  sortKey: InboxSortKey
-  sort: InboxSort
-  isAtEnd?: boolean
-  className?: string
-}
-
-function SortHead({
-  id,
-  label,
-  sortKey,
-  sort,
-  isAtEnd = false,
-  className,
-}: SortHeadProps) {
-  const isSorted = sort.key === sortKey
-  const Icon = !isSorted
-    ? ChevronsUpDown
-    : sort.isDescending
-      ? ChevronDown
-      : ChevronUp
-  return (
-    <TableHead
-      aria-sort={
-        isSorted ? (sort.isDescending ? "descending" : "ascending") : "none"
-      }
-      className={className}
-    >
-      <button
-        className={cn(
-          "-mx-1 flex items-center gap-1 rounded-md px-1 py-0.5 font-normal text-muted-foreground transition-colors duration-100 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none",
-          isAtEnd && "ml-auto flex-row-reverse"
-        )}
-        onClick={() => setSectionSort(id, nextSort(sort, sortKey))}
-        type="button"
-      >
-        {label}
-        <Icon
-          aria-hidden="true"
-          className={cn("size-3", !isSorted && "opacity-60")}
-        />
-      </button>
-    </TableHead>
   )
 }

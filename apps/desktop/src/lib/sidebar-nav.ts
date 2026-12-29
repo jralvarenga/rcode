@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  CircleDot,
   Folders,
   GitPullRequest,
   House,
@@ -42,6 +43,12 @@ export const navEntries: readonly NavEntry[] = [
     icon: GitPullRequest,
     iconClassName: "text-nav-prs",
     // Nor does a pull request.
+    hasPages: true,
+  },
+  {
+    route: routes.issues,
+    icon: CircleDot,
+    iconClassName: "text-nav-issues",
     hasPages: true,
   },
   {

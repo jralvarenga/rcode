@@ -28,9 +28,9 @@ interface Props<Item extends Connectable, Status> {
   renderPanel: (item: Item, status: Status) => ReactNode
   /** What identifies an item's CLI on this computer. */
   describeCli: (item: Item, status: Status | undefined) => string
-  /** The last tile, for a connection without a CLI. */
+  /** The last tiles, for connections without a CLI. */
   extraTile?: ReactNode
-  /** Its `TabsContent`. */
+  /** Their `TabsContent`. */
   extraPanel?: ReactNode
 }
 

@@ -138,7 +138,7 @@ export function useAskAgent(pr: PullRequestPreview): AskAgent {
 
 /** The folder of the project that has the repository, if one does. */
 export function findFolder(
-  pr: PullRequestPreview,
+  pr: Pick<PullRequestPreview, "repository">,
   projects: ListedProject[]
 ): string | undefined {
   const repository = pr.repository.split("/").at(-1)?.toLowerCase()

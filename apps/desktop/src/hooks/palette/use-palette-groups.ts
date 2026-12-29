@@ -3,10 +3,12 @@ import { useMemo } from "react"
 
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useCurrentTab } from "@/hooks/chat/use-chat-tabs"
+import { useIssueInbox } from "@/hooks/issues/use-issue-inbox"
 import { usePaletteActions } from "@/hooks/palette/use-palette-actions"
 import { usePullRequestInbox } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useDebounced } from "@/hooks/use-debounced"
 import { flattenChats } from "@/lib/chat/list"
+import { eachIssue } from "@/lib/issues/inbox"
 import {
   groupItems,
   type PaletteGroup,
@@ -33,6 +35,7 @@ export function usePaletteGroups(
   const savedProjects = useProjectStore((state) => state.projects)
   const currentId = useCurrentTab()
   const inbox = usePullRequestInbox()
+  const issueInbox = useIssueInbox()
   const actions = usePaletteActions(active.projects)
 
   const searchesMessages = tab === "all" || tab === "messages"
@@ -57,6 +60,11 @@ export function usePaletteGroups(
     return every.flatMap((list) => list ?? [])
   }, [inbox.data])
 
+  const issues = useMemo(
+    () => (issueInbox.data ? eachIssue(issueInbox.data) : []),
+    [issueInbox.data]
+  )
+
   return {
     groups: groupItems(tab, query, {
       chats,
@@ -64,6 +72,7 @@ export function usePaletteGroups(
       projects: active.projects,
       savedProjects,
       pullRequests,
+      issues,
       actions,
       currentId,
     }),
@@ -71,7 +80,8 @@ export function usePaletteGroups(
       (searchesMessages &&
         Boolean(query) &&
         (settledQuery !== query || messages.isFetching)) ||
-      (tab === "pullRequests" && inbox.isPending),
+      (tab === "pullRequests" && inbox.isPending) ||
+      (tab === "issues" && issueInbox.isPending),
   }
 }
 

@@ -38,6 +38,7 @@ function sources(more: Partial<PaletteSources> = {}): PaletteSources {
     projects: [],
     savedProjects: [],
     pullRequests: [],
+    issues: [],
     actions: [
       { ...action, id: "new", title: "New chat", isSuggested: true },
       { ...action, id: "usage", title: "Usage", keywords: "tokens cost" },

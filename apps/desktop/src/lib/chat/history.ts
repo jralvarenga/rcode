@@ -27,6 +27,7 @@ import {
   chatDataSchema,
   draftSchema,
   historySchema,
+  issueLinksSchema,
   pullRequestLinksSchema,
   reachedLimitSchema,
   savedChatSchema,
@@ -147,6 +148,10 @@ function readSummary(
       .optional()
       .catch(undefined)
       .parse(chat.pullRequests ? parseRow(chat.pullRequests) : undefined),
+    issues: issueLinksSchema
+      .optional()
+      .catch(undefined)
+      .parse(chat.issues ? parseRow(chat.issues) : undefined),
     isWatching: chat.isWatching,
     folder: folder ?? undefined,
     updatedAt: new Date(updatedAt),
@@ -191,6 +196,7 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
     pullRequests: chat.pullRequests?.length
       ? JSON.stringify(chat.pullRequests)
       : null,
+    issues: chat.issues?.length ? JSON.stringify(chat.issues) : null,
     isWatching: chat.isWatching ?? false,
     worktree: chat.worktree ?? null,
     settledAt: chat.settledAt?.getTime() ?? null,

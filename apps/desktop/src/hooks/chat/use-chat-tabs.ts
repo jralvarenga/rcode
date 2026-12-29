@@ -15,6 +15,7 @@ import {
   DEVICES_TAB,
   DOCS_TAB,
   followTabs,
+  isIssueTab,
   isPullRequestTab,
   keepTab,
   openTab,
@@ -29,6 +30,7 @@ import {
   workflowTab,
 } from "@/lib/chat/tabs"
 import { activeDocument } from "@/lib/chat-windows/windows"
+import { issueLink, issueUrlOf } from "@/lib/issues/links"
 import { hasModifier, isDesktopApp } from "@/lib/platform"
 import {
   pullRequestLink,
@@ -73,6 +75,9 @@ export function useCurrentTab(): string | undefined {
   if (pr) return pullRequestUrl(pr)
   const elsewhere = matchRoute({ to: "/pull-requests/$" })
   if (elsewhere) return pullRequestUrlOf(elsewhere._splat)
+  const issue = matchRoute({ to: "/issues/$" })
+  // The list is an address without a link.
+  if (issue) return issueUrlOf(issue._splat)
   const agent = matchRoute({ to: "/agents/$chatId/$agentId" })
   if (agent) return subagentTab(agent.chatId, agent.agentId)
   const match = matchRoute({ to: "/chats/$chatId" })
@@ -81,8 +86,8 @@ export function useCurrentTab(): string | undefined {
 
 /**
  * Whether a tab's chat still exists, as a draft, a saved chat or New chat's.
- * A subagent's tab lasts as long as its chat, and a pull request's until it's
- * closed.
+ * A subagent's tab lasts as long as its chat, and a pull request's or an
+ * issue's until it's closed.
  */
 function tabExists(tab: string): boolean {
   const page = readPageTab(tab)
@@ -99,6 +104,7 @@ function tabExists(tab: string): boolean {
   // The other pages say themselves when what they show is gone.
   if (page && page.kind !== "plan") return true
   if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
+  if (isIssueTab(tab)) return true
   const { chats, saved, drafts, draftId } = useChatStore.getState()
   const id = page?.chatId ?? parseTab(tab).chatId
   return id === draftId || id in chats || id in saved || id in drafts
@@ -203,6 +209,12 @@ export function useTabActions(): TabActions {
             usage,
             tab: readInnerTab(id),
           }),
+        })
+      }
+      if (isIssueTab(id)) {
+        return navigate({
+          ...issueLink(id),
+          search: ({ settings, usage }) => ({ settings, usage }),
         })
       }
       if (id === useChatStore.getState().draftId) {

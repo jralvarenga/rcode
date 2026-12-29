@@ -4,16 +4,19 @@ import { OnePasswordPanel } from "@/components/settings/accounts/one-password-pa
 import { OnePasswordTile } from "@/components/settings/accounts/one-password-tile"
 import { T3Panel } from "@/components/settings/accounts/t3-panel"
 import { T3Tile } from "@/components/settings/accounts/t3-tile"
+import { TrackerPanel } from "@/components/settings/accounts/tracker-panel"
+import { TrackerTile } from "@/components/settings/accounts/tracker-tile"
 import { ConnectionPage } from "@/components/settings/connection/connection-page"
 import {
   useHostStatuses,
   useRefreshHosts,
 } from "@/hooks/accounts/use-host-status"
 import { accountHosts, codeHosts } from "@/lib/accounts/hosts"
+import { keyedTrackers } from "@/lib/issues/connect"
 
 /**
- * Every code host, 1Password and T3 Code as tiles, and the selected one's
- * accounts below.
+ * Every code host, 1Password, the issue trackers and T3 Code as tiles, and the
+ * selected one's accounts below.
  */
 export function AccountsPage() {
   const statuses = useHostStatuses()
@@ -23,7 +26,7 @@ export function AccountsPage() {
     <ConnectionPage
       label="Accounts"
       noun="accounts"
-      columns={6}
+      columns={5}
       items={accountHosts}
       statuses={statuses}
       isRefreshing={isRefreshing}
@@ -51,8 +54,22 @@ export function AccountsPage() {
       describeCli={({ cli }, status) =>
         [cli, status?.version].filter(Boolean).join(" ")
       }
-      extraTile={<T3Tile />}
-      extraPanel={<T3Panel />}
+      extraTile={
+        <>
+          {keyedTrackers.map((tracker) => (
+            <TrackerTile key={tracker.id} tracker={tracker} />
+          ))}
+          <T3Tile />
+        </>
+      }
+      extraPanel={
+        <>
+          {keyedTrackers.map((tracker) => (
+            <TrackerPanel key={tracker.id} tracker={tracker} />
+          ))}
+          <T3Panel />
+        </>
+      }
     />
   )
 }

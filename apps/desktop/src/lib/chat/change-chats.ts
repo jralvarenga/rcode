@@ -13,6 +13,7 @@ export function changeChats(
       | "isUnread"
       | "branch"
       | "pullRequests"
+      | "issues"
       | "settledAt"
       | "unsettledAt"
       | "snoozedUntil"

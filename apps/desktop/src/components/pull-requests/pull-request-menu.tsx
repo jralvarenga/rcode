@@ -42,6 +42,7 @@ import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { usePullRequestChats } from "@/hooks/pull-requests/use-pull-request-chats"
 import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { useCopy } from "@/hooks/use-copy"
+import { linkPullRequest, unlinkPullRequest } from "@/lib/chat/organize"
 import { openLink } from "@/lib/external"
 import {
   formatNumber,
@@ -67,7 +68,7 @@ interface Props {
 export function PullRequestMenu({ pr }: Props) {
   const { chat, ask, send, state } = useAskAgent(pr)
   const { term, short } = hostWords(pr.host)
-  const { linked } = usePullRequestChats(pr)
+  const { linked, others } = usePullRequestChats(pr)
   const [isLinking, setLinking] = useState(false)
   const [isCopied, copy] = useCopy()
   const [isDialogOpen, setDialogOpen] = useState(false)
@@ -261,7 +262,15 @@ export function PullRequestMenu({ pr }: Props) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <LinkedChatsDialog isOpen={isLinking} onOpenChange={setLinking} pr={pr} />
+      <LinkedChatsDialog
+        isOpen={isLinking}
+        linked={linked}
+        name={formatNumber(pr.host, pr.number)}
+        onLink={(chatId) => linkPullRequest(chatId, pr.url)}
+        onOpenChange={setLinking}
+        onUnlink={(chatId) => unlinkPullRequest(chatId, pr.url)}
+        others={others}
+      />
 
       <AlertDialog
         onOpenChange={(open) => {

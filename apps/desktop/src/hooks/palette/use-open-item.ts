@@ -46,6 +46,8 @@ function tabOf(item: Exclude<PaletteItem, { kind: "actions" }>): string {
       return projectTab(item.project.id)
     case "pullRequests":
       return item.pullRequest.url
+    case "issues":
+      return item.issue.url
     default:
       return item.chat.id
   }

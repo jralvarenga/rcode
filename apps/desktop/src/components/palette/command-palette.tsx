@@ -12,7 +12,7 @@ export function CommandPalette() {
     <CommandDialog
       // The preview hangs beside it, so what it holds draws the surface.
       className="top-[14vh] block max-w-160 overflow-visible bg-transparent ring-0 sm:max-w-160"
-      description="Search your chats, what was said in them, projects, pull requests and commands."
+      description="Search your chats, what was said in them, projects, pull requests, issues and commands."
       onOpenChange={(open) => {
         if (!open) closePalette()
       }}

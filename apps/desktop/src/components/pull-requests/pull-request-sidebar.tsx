@@ -13,6 +13,7 @@ import { useState } from "react"
 import { CheckLogDialog } from "@/components/pull-requests/check-log-dialog"
 import { ChoicePicker } from "@/components/pull-requests/choice-picker"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
+import { StatusGroup } from "@/components/pull-requests/status-group"
 import {
   CheckIcon,
   ReviewerIcon,
@@ -74,7 +75,7 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
 
   return (
     <aside aria-label="Status" className="flex flex-col gap-5 text-sm">
-      <Group
+      <StatusGroup
         action={
           // Origin can't list who can review, only be asked again.
           pr.canManage &&
@@ -144,12 +145,12 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
             ))}
           </ul>
         ) : null}
-      </Group>
+      </StatusGroup>
 
       <Checks pr={pr} />
 
       {pr.merging.autoMerge && !isFinished ? (
-        <Group
+        <StatusGroup
           action={
             <span className="flex items-center gap-1.5 text-working">
               <WorkingRing className="size-4" />
@@ -165,11 +166,11 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
               pr.merging.autoMerge.by?.login
             )}
           </p>
-        </Group>
+        </StatusGroup>
       ) : null}
 
       {hasConflicts(pr) ? (
-        <Group
+        <StatusGroup
           action={<ConflictsBadge mergeable={pr.mergeable} state={pr.state} />}
           index={2}
           title="Merge"
@@ -177,7 +178,7 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
       ) : null}
 
       {pr.supports.labels || pr.labels.length ? (
-        <Group
+        <StatusGroup
           action={
             pr.canManage && pr.supports.labels ? (
               <ChoicePicker
@@ -210,11 +211,11 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
               ))}
             </ul>
           ) : null}
-        </Group>
+        </StatusGroup>
       ) : null}
 
       {pr.supports.assignees || pr.assignees.length ? (
-        <Group
+        <StatusGroup
           action={
             pr.canManage && pr.supports.assignees ? (
               <ChoicePicker
@@ -250,11 +251,11 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
               ))}
             </ul>
           ) : null}
-        </Group>
+        </StatusGroup>
       ) : null}
 
       {issues.length ? (
-        <Group index={4} title="Linear">
+        <StatusGroup index={4} title="Linear">
           <ul className="flex flex-col">
             {issues.map(({ key, url }) => (
               <li key={key}>
@@ -272,7 +273,7 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
               </li>
             ))}
           </ul>
-        </Group>
+        </StatusGroup>
       ) : null}
     </aside>
   )
@@ -334,7 +335,7 @@ function Checks({ pr }: { pr: PullRequestDetail }) {
   const [shown, setShown] = useState<PullRequestCheck>()
   if (!pr.checks.length) {
     return (
-      <Group
+      <StatusGroup
         action={<span className="text-muted-foreground">None</span>}
         index={1}
         title="Checks"
@@ -466,31 +467,6 @@ function Checks({ pr }: { pr: PullRequestDetail }) {
         pr={pr}
       />
     </Collapsible>
-  )
-}
-
-function Group({
-  title,
-  action,
-  index,
-  children,
-}: {
-  title: string
-  action?: React.ReactNode
-  index: number
-  children?: React.ReactNode
-}) {
-  return (
-    <section
-      className="animate-appear motion-reduce:animate-none"
-      style={{ ["--appear-delay" as string]: `${index * 40}ms` }}
-    >
-      <div className="flex h-7 items-center justify-between gap-2">
-        <h3 className="text-muted-foreground">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
   )
 }
 

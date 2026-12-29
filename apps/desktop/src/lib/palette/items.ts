@@ -1,9 +1,11 @@
 import type { LucideIcon } from "lucide-react"
 
+import { formatKey } from "@/lib/issues/trackers"
 import { type Field, scoreFields, searchWords } from "@/lib/palette/match"
 import { workplaceName } from "@/lib/projects/projects"
 import type { ShortcutId } from "@/lib/shortcuts/registry"
 import type { ListedChat } from "@/models/chat"
+import type { IssueSummary } from "@/models/issue"
 import type { MessageMatch } from "@/models/message-search"
 import type { ListedProject, Project } from "@/models/project"
 import type { PullRequestSummary } from "@/models/pull-request"
@@ -14,6 +16,7 @@ export const paletteKinds = [
   "messages",
   "projects",
   "pullRequests",
+  "issues",
   "actions",
 ] as const
 export type PaletteKind = (typeof paletteKinds)[number]
@@ -26,6 +29,7 @@ export const kindNames: Record<PaletteKind, string> = {
   messages: "Messages",
   projects: "Projects",
   pullRequests: "Pull requests",
+  issues: "Issues",
   actions: "Actions",
 }
 
@@ -49,6 +53,7 @@ export type PaletteItem = { id: string } & (
   | { kind: "messages"; chat: ListedChat; match: MessageMatch }
   | { kind: "projects"; project: ListedProject }
   | { kind: "pullRequests"; pullRequest: PullRequestSummary }
+  | { kind: "issues"; issue: IssueSummary }
   | { kind: "actions"; action: PaletteAction }
 )
 
@@ -65,6 +70,7 @@ export type PaletteSources = {
   projects: readonly ListedProject[]
   savedProjects: readonly Project[]
   pullRequests: readonly PullRequestSummary[]
+  issues: readonly IssueSummary[]
   actions: readonly PaletteAction[]
   /** The chat on screen, which needs no way back to it. */
   currentId?: string
@@ -76,6 +82,7 @@ const limits: Record<PaletteKind, number> = {
   messages: 6,
   projects: 4,
   pullRequests: 4,
+  issues: 4,
   actions: 5,
 }
 const RECENTS = 8
@@ -112,11 +119,11 @@ export function groupItems(
   return kinds.flatMap((kind) => {
     const isRecent = kind === "chats" && !words.length
     const limit = tab !== "all" ? TAB_LIMIT : isRecent ? RECENTS : limits[kind]
-    // Projects and pull requests have pages of their own to look through.
+    // Projects, pull requests and issues have pages of their own to look through.
     const isLeftOut =
       tab === "all" &&
       !words.length &&
-      (kind === "projects" || kind === "pullRequests")
+      (kind === "projects" || kind === "pullRequests" || kind === "issues")
     const items = isLeftOut ? [] : listItems(kind, words, tab, sources)
     if (!items.length) return []
     const heading = isRecent ? "Recents" : kindNames[kind]
@@ -182,6 +189,13 @@ function listItems(
         id: `pull-request:${pullRequest.url}`,
         pullRequest,
       }))
+    case "issues":
+      return rank(sources.issues, words, (issue) => [
+        { text: issue.title, weight: 3 },
+        { text: formatKey(issue), weight: 3 },
+        { text: issue.place, weight: 1 },
+        { text: issue.author?.login, weight: 1 },
+      ]).map((issue) => ({ kind, id: `issue:${issue.url}`, issue }))
     case "actions": {
       const isShort = tab === "all" && !words.length
       const actions = isShort

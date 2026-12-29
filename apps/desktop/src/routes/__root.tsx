@@ -11,6 +11,7 @@ import { MoveChatDialog } from "@/components/computers/move-chat-dialog"
 import { ShareDialog } from "@/components/guests/share-dialog"
 import { FolderDialog } from "@/components/host/folder-dialog"
 import { HostNotice } from "@/components/host/host-notice"
+import { LinkIssueDialog } from "@/components/issues/link-issue-dialog"
 import { CommandPalette } from "@/components/palette/command-palette"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
@@ -91,6 +92,7 @@ function WindowLayout() {
       <ProjectDialogs />
       <FolderDialog />
       <LinkPullRequestDialog />
+      <LinkIssueDialog />
       <SnoozeDialog />
       <MoveChatDialog />
       <ChatWindowsHost />

@@ -17,6 +17,7 @@ import { withLineComments } from "@/lib/line-comments/format"
 import { ciTools } from "@/lib/orchestration/ci-tools"
 import { deviceTools } from "@/lib/orchestration/device-tools"
 import { guideTools } from "@/lib/orchestration/guide-tools"
+import { issueTools } from "@/lib/orchestration/issue-tools"
 import { mcpTools } from "@/lib/orchestration/mcp-tools"
 import {
   cancelTask,
@@ -580,6 +581,7 @@ export const agentTools: readonly AgentTool[] = [
   ...secretTools,
   ...mcpTools,
   ...guideTools,
+  ...issueTools,
   ...workflowTools,
   ...deviceTools,
   ...ciTools,
