@@ -284,13 +284,13 @@ const definitions = {
     keys: { mac: ["meta+k"], other: ["ctrl+shift+k"] },
   },
   "pullRequests.next": {
-    name: "Next pull request",
+    name: "Next pull request or issue",
     group: "Pull requests",
     scope: "list",
     keys: ["j"],
   },
   "pullRequests.previous": {
-    name: "Previous pull request",
+    name: "Previous pull request or issue",
     group: "Pull requests",
     scope: "list",
     keys: ["k"],

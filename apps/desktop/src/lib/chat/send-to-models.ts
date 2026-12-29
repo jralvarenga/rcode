@@ -1,6 +1,6 @@
 import { copyFile } from "@/lib/chat/attachments"
 import { comparedWorkspace } from "@/lib/chat/comparison"
-import { linkPullRequest } from "@/lib/chat/organize"
+import { linkIssue, linkPullRequest } from "@/lib/chat/organize"
 import { startChat, toTitle } from "@/lib/chat/store"
 import { keepTab } from "@/lib/chat/tabs"
 import { showError } from "@/lib/errors"
@@ -23,6 +23,8 @@ interface ComparedPrompt {
   models: readonly ModelChoice[]
   /** The pull request it's about, linked to every chat once it's there. */
   pullRequest?: string
+  /** The issue the chats are about, linked to each. */
+  issue?: string
 }
 
 /**
@@ -38,6 +40,7 @@ export function sendToModels({
   prompt,
   models,
   pullRequest,
+  issue,
 }: ComparedPrompt): string[] {
   const ids = models.map((_, index) =>
     index === 0 ? chatId : crypto.randomUUID()
@@ -74,6 +77,7 @@ export function sendToModels({
         },
       })
       if (pullRequest) linkPullRequest(id, pullRequest)
+      if (issue) linkIssue(id, issue)
     } catch {
       showError(`Couldn’t start ${model.name}.`)
     }

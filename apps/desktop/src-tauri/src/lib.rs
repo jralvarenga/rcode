@@ -19,6 +19,7 @@ mod editors;
 mod git_actions;
 mod github_activity;
 mod history;
+mod issues;
 mod mcp;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod menu;

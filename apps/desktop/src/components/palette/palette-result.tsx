@@ -1,6 +1,7 @@
 import { Kbd } from "@repo/ui/components/kbd"
 
 import { AgentIcon } from "@/components/agent-icon"
+import { IssueStateIcon } from "@/components/issues/issue-state-icon"
 import { PaletteRow } from "@/components/palette/palette-row"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatGlyph } from "@/components/sidebar/chat-place"
@@ -9,6 +10,7 @@ import { useChatAgent } from "@/hooks/chat/use-chat-agent"
 import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { agentNames } from "@/lib/chat/options"
 import { readPullRequestUrl, shownLinks } from "@/lib/chat/pull-request-links"
+import { formatKey } from "@/lib/issues/trackers"
 import type { PaletteItem } from "@/lib/palette/items"
 import { workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
@@ -34,6 +36,8 @@ export function PaletteResult({ item, ...props }: Props) {
       return <ProjectResult item={item} {...props} />
     case "pullRequests":
       return <PullRequestResult item={item} {...props} />
+    case "issues":
+      return <IssueResult item={item} {...props} />
     case "actions":
       return <ActionResult item={item} {...props} />
   }
@@ -109,6 +113,22 @@ function PullRequestResult({ item, words, onOpen }: PropsOf<"pullRequests">) {
       onSelect={(event) => onOpen(item, event)}
       place={repository.split("/").at(-1)}
       title={title}
+      words={words}
+    />
+  )
+}
+
+function IssueResult({ item, words, onOpen }: PropsOf<"issues">) {
+  const { issue } = item
+  return (
+    <PaletteRow
+      details={<span className="font-mono">{formatKey(issue)}</span>}
+      end={formatRelativeTime(issue.updatedAt)}
+      icon={<IssueStateIcon state={issue.state} />}
+      id={item.id}
+      onSelect={(event) => onOpen(item, event)}
+      place={issue.place.split("/").at(-1)}
+      title={issue.title}
       words={words}
     />
   )

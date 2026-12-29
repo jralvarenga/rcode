@@ -74,10 +74,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "accounts",
         title: "Accounts",
         description:
-          "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. 1Password and T3 Code are here too, for your keys and to use rcode from its apps.",
+          "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. Linear, Jira and ClickUp are here for their issues, with a key rcode keeps on this computer only. So are 1Password and T3 Code.",
         icon: CircleUser,
         keywords:
-          "github gh gitlab glab bitbucket bkt cursor origin git host t3 connect 1password op vault secret key sign in login out switch",
+          "github gh gitlab glab bitbucket bkt cursor origin git host linear jira atlassian clickup issue issues tracker api key token t3 connect 1password op vault secret key sign in login out switch",
       },
       {
         id: "appearance",

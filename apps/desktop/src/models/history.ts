@@ -60,6 +60,8 @@ export const historySchema = z.object({
       branch: z.string().nullable(),
       /** JSON of its links, since only the window reads them. */
       pullRequests: z.string().nullable(),
+      /** JSON of its issues' links, for the same reason. */
+      issues: z.string().nullable().catch(null),
       isWatching: z.boolean().catch(false),
       worktree: z.string().nullable().catch(null),
       settledAt: z.number().nullable().catch(null),
@@ -346,6 +348,8 @@ export const pullRequestLinksSchema = z.array(
   z.object({ url: z.string(), isHidden: z.boolean().optional() })
 ) satisfies z.ZodType<PullRequestLink[]>
 
+export const issueLinksSchema = z.array(z.string())
+
 export const sideOriginSchema = z.object({
   chatId: z.string(),
   turnId: z.string().optional(),
@@ -388,6 +392,7 @@ export const draftSchema = z.object({
   model: chatModelSchema.optional(),
   effort: z.string().optional(),
   pullRequest: z.string().optional(),
+  issue: z.string().optional(),
   models: z
     .array(z.object({ model: chatModelSchema, effort: z.string().optional() }))
     .optional()

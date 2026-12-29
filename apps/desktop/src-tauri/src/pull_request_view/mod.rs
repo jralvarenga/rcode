@@ -32,7 +32,7 @@ const MAX_DIFF_BYTES: usize = 12 * 1024 * 1024;
 const MAX_ANSWER_BYTES: usize = MAX_DIFF_BYTES + 1;
 
 /// What looks like a secret, kept out of saved context and error messages.
-static SENSITIVE_TEXT: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static SENSITIVE_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)-----BEGIN |\bbearer\s+|\b(?:password|passwd|secret|token|credential|api[ _-]?key|",
         r"authorization|private[ _-]?key)\s*[:=]|\.env\b|\beyJ[\w-]+\.|",
@@ -765,7 +765,7 @@ async fn run_blocking<T: Send + 'static>(
 }
 
 /// One read run at the same time as others.
-type Job<'a, T> = Box<dyn FnOnce() -> T + Send + 'a>;
+pub(crate) type Job<'a, T> = Box<dyn FnOnce() -> T + Send + 'a>;
 
 /// Runs each read at the same time, and answers in their order. One that
 /// panicked reads as `host` not answering.
@@ -780,7 +780,7 @@ fn read_all<'a>(
 }
 
 /// Runs each job at the same time, and answers in their order.
-fn together<'a, T: Send>(jobs: Vec<Job<'a, T>>) -> Vec<Option<T>> {
+pub(crate) fn together<'a, T: Send>(jobs: Vec<Job<'a, T>>) -> Vec<Option<T>> {
     std::thread::scope(|scope| {
         let handles: Vec<_> = jobs.into_iter().map(|job| scope.spawn(job)).collect();
         handles
@@ -812,7 +812,7 @@ fn bounded<I: Sync, T: Send>(
 
 /// A host's CLI, and how its failures read.
 #[derive(Clone, Copy)]
-pub(super) struct Cli {
+pub(crate) struct Cli {
     pub(super) binary: &'static str,
     pub(super) host: Host,
 }
@@ -855,7 +855,7 @@ impl Cli {
     }
 
     /// Reads something, and says why it couldn't.
-    fn read(&self, args: &[String]) -> Result<String, String> {
+    pub(crate) fn read(&self, args: &[String]) -> Result<String, String> {
         let result = self.run(args, None)?;
         if result.success() {
             return Ok(result.text());
@@ -867,13 +867,13 @@ impl Cli {
         ))
     }
 
-    fn read_json(&self, args: &[String]) -> Result<Value, String> {
+    pub(crate) fn read_json(&self, args: &[String]) -> Result<Value, String> {
         let text = self.read(args)?;
         serde_json::from_str(&text).map_err(|_| format!("{} couldn't be read.", self.host.name()))
     }
 
     /// Makes one change, and says in the host's words why it wasn't made.
-    fn write(&self, args: &[String], input: Option<&str>) -> Result<String, String> {
+    pub(crate) fn write(&self, args: &[String], input: Option<&str>) -> Result<String, String> {
         let result = self.run(args, input)?;
         if result.success() {
             return Ok(result.text());
@@ -1032,7 +1032,7 @@ fn count_lines(patch: &str) -> (i64, i64) {
 }
 
 /// Hosts turn line ends into `\r\n` when a text is written on their site.
-fn is_same_text(a: &str, b: &str) -> bool {
+pub(crate) fn is_same_text(a: &str, b: &str) -> bool {
     a.replace("\r\n", "\n").trim_end() == b.replace("\r\n", "\n").trim_end()
 }
 
@@ -1051,7 +1051,7 @@ fn same_commit(a: &str, b: &str) -> bool {
 }
 
 /// Percent-encodes one part of a path or query.
-fn encode(part: &str) -> String {
+pub(crate) fn encode(part: &str) -> String {
     part.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'~' => {
@@ -1062,11 +1062,11 @@ fn encode(part: &str) -> String {
         .collect()
 }
 
-fn text(value: &Value) -> String {
+pub(crate) fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
-fn optional(value: &Value) -> Option<String> {
+pub(crate) fn optional(value: &Value) -> Option<String> {
     value
         .as_str()
         .filter(|text| !text.is_empty())
@@ -1147,7 +1147,7 @@ const SIGNED_IN_FOR: Duration = Duration::from_secs(60);
 /// The instances and logins a host's CLI is signed in to, asked at most once a
 /// minute, since every page asks. Nobody signed in is never kept, so signing in
 /// shows at once.
-fn signed_in(id: accounts::HostId) -> Vec<(String, Option<String>)> {
+pub(crate) fn signed_in(id: accounts::HostId) -> Vec<(String, Option<String>)> {
     type Kept = HashMap<accounts::HostId, (Instant, Vec<(String, Option<String>)>)>;
     static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
     if let Some((at, accounts)) = KEPT.lock().ok().and_then(|kept| kept.get(&id).cloned())

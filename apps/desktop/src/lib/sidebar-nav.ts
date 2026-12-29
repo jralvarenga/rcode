@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  CircleDot,
   Folders,
   GitPullRequest,
   House,
@@ -11,7 +12,7 @@ import {
 import { DOCS_TAB } from "@/lib/chat/tabs"
 import { type RouteInfo, routes } from "@/lib/routes"
 
-interface NavEntry {
+export interface NavEntry {
   route: RouteInfo
   icon: LucideIcon
   iconClassName: string
@@ -21,7 +22,7 @@ interface NavEntry {
   tab?: string
 }
 
-/** The sidebar's fixed pages, in order. */
+/** The pages at the top of the sidebar, in order. */
 export const navEntries: readonly NavEntry[] = [
   { route: routes.home, icon: House, iconClassName: "text-nav-new-chat" },
   {
@@ -38,13 +39,6 @@ export const navEntries: readonly NavEntry[] = [
     tab: DOCS_TAB,
   },
   {
-    route: routes.pullRequests,
-    icon: GitPullRequest,
-    iconClassName: "text-nav-prs",
-    // Nor does a pull request.
-    hasPages: true,
-  },
-  {
     route: routes.workflows,
     icon: Workflow,
     iconClassName: "text-nav-workflows",
@@ -54,6 +48,23 @@ export const navEntries: readonly NavEntry[] = [
     route: routes.terminals,
     icon: SquareTerminal,
     iconClassName: "text-nav-terminals",
+    hasPages: true,
+  },
+]
+
+/** The pages at its foot, between Settings and Usage, as in T3 Code. */
+export const footerEntries: readonly NavEntry[] = [
+  {
+    route: routes.pullRequests,
+    icon: GitPullRequest,
+    iconClassName: "text-nav-prs",
+    // A pull request has no button of its own.
+    hasPages: true,
+  },
+  {
+    route: routes.issues,
+    icon: CircleDot,
+    iconClassName: "text-nav-issues",
     hasPages: true,
   },
 ]

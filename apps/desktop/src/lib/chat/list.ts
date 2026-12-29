@@ -19,7 +19,7 @@ import type { ListedProject, Project } from "@/models/project"
 
 export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
-  const { isPinned, archivedAt, isUnread, branch, pullRequests } = chat
+  const { isPinned, archivedAt, isUnread, branch, pullRequests, issues } = chat
   const { worktree, settledAt, unsettledAt, askedAt, delegation, limit } = chat
   const { snoozedUntil, sideOf } = chat
   const status = turns.at(-1)?.status
@@ -34,6 +34,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     agent: turns.at(-1)?.model.agent,
     branch,
     pullRequests,
+    issues,
     worktree,
     settledAt,
     unsettledAt,

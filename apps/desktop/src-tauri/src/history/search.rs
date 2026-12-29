@@ -720,7 +720,8 @@ mod tests {
         )
         .unwrap();
         db.execute_batch(
-            "DROP TABLE message_search; DROP TABLE messages; PRAGMA user_version = 13;",
+            "DROP TABLE message_search; DROP TABLE messages;
+            ALTER TABLE chats DROP COLUMN issues; PRAGMA user_version = 13;",
         )
         .unwrap();
         super::super::migrate(&mut db).unwrap();

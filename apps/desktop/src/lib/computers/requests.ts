@@ -10,6 +10,7 @@ import {
 } from "@/models/computer"
 import {
   chatModelSchema,
+  issueLinksSchema,
   promptSchema,
   pullRequestLinksSchema,
   requestsSchema,
@@ -33,6 +34,7 @@ const movedChatSchema = z.object({
   title: z.string(),
   isPinned: z.boolean().optional(),
   pullRequests: pullRequestLinksSchema.optional(),
+  issues: issueLinksSchema.optional(),
   /** When the person last wrote in it. */
   askedAt: z.number().optional(),
   turns: z.array(turnSchema),

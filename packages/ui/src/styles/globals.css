@@ -70,6 +70,7 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
   --color-nav-prs: var(--nav-prs);
+  --color-nav-issues: var(--nav-issues);
   --color-nav-docs: var(--nav-docs);
   --color-nav-terminals: var(--nav-terminals);
   --color-nav-workflows: var(--nav-workflows);
@@ -191,6 +192,7 @@
   --nav-projects: oklch(0.55 0.16 250);
   --nav-docs: oklch(0.56 0.14 160);
   --nav-prs: oklch(0.54 0.18 295);
+  --nav-issues: oklch(0.56 0.16 25);
   --nav-terminals: oklch(0.58 0.18 350);
   --nav-workflows: oklch(0.55 0.1 205);
   --terminal-font:
@@ -302,6 +304,7 @@
   --nav-projects: oklch(0.72 0.15 245);
   --nav-docs: oklch(0.74 0.14 162);
   --nav-prs: oklch(0.73 0.16 295);
+  --nav-issues: oklch(0.73 0.15 25);
   --nav-terminals: oklch(0.74 0.15 350);
   --nav-workflows: oklch(0.75 0.11 205);
   --terminal-selection: oklch(0.72 0.15 245 / 28%);

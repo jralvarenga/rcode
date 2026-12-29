@@ -48,6 +48,7 @@ import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { changeDraft } from "@/lib/chat/drafts"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
+import { openLinkIssueDialog } from "@/lib/chat/link-issue-dialog"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { DEVICES_TAB } from "@/lib/chat/tabs"
@@ -108,6 +109,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const chatBranch = useChatStore(({ chats }) => chats[id]?.branch)
   const context = useChatStore(({ chats }) => chats[id]?.context)
   const links = useChatStore(({ chats }) => chats[id]?.pullRequests)
+  const issues = useChatStore(({ chats }) => chats[id]?.issues)
   // A side chat lists the ones of its own chat, to go from one to another.
   const sideParent = useChatStore(({ chats }) => {
     const parentId = chats[id]?.sideOf?.chatId ?? id
@@ -268,6 +270,15 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
           ? () => {
               if (!docked) changeView()
               openLinkDialog({ id, folder })
+            }
+          : undefined
+      }
+      issues={issues ?? []}
+      onLinkIssue={
+        saved
+          ? () => {
+              if (!docked) changeView()
+              openLinkIssueDialog(id)
             }
           : undefined
       }

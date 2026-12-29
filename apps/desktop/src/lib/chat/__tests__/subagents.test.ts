@@ -76,6 +76,8 @@ describe("subagents", () => {
     expect(parseTab(pr)).toEqual({ chatId: pr })
     const mr = "https://gitlab.com/g/sub/app/-/merge_requests/1"
     expect(parseTab(mr)).toEqual({ chatId: mr })
+    const task = "https://app.clickup.com/t/86abc"
+    expect(parseTab(task)).toEqual({ chatId: task })
   })
 
   test("a chat's subagent and plan tabs close with it, and no other chat's", () => {

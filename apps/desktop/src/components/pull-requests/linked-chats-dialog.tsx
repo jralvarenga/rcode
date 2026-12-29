@@ -6,26 +6,34 @@ import { Plus, X } from "lucide-react"
 import { useState } from "react"
 
 import { ChatActivity } from "@/components/sidebar/chat-activity"
-import { usePullRequestChats } from "@/hooks/pull-requests/use-pull-request-chats"
-import { linkPullRequest, unlinkPullRequest } from "@/lib/chat/organize"
 import { workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
-import { formatNumber } from "@/lib/pull-requests/hosts"
 import type { ListedChat } from "@/models/chat"
-import type { PullRequestDetail } from "@/models/pull-request"
 
 /** What the list shows of the other chats. The search finds the rest. */
 const SHOWN = 20
 
 interface Props {
-  pr: PullRequestDetail
+  /** What they're linked to: `#12`. */
+  name: string
+  linked: ListedChat[]
+  others: ListedChat[]
+  onLink: (chatId: string) => void
+  onUnlink: (chatId: string) => void
   isOpen: boolean
   onOpenChange: (isOpen: boolean) => void
 }
 
-/** The chats of a pull request: opens them, and links any other. */
-export function LinkedChatsDialog({ pr, isOpen, onOpenChange }: Props) {
-  const { linked, others } = usePullRequestChats(pr)
+/** The chats of a pull request or an issue: opens them, and links any other. */
+export function LinkedChatsDialog({
+  name,
+  linked,
+  others,
+  onLink,
+  onUnlink,
+  isOpen,
+  onOpenChange,
+}: Props) {
   const projects = useProjectStore((state) => state.projects)
   const [filter, setFilter] = useState("")
   const query = filter.trim().toLowerCase()
@@ -48,9 +56,7 @@ export function LinkedChatsDialog({ pr, isOpen, onOpenChange }: Props) {
         className="gap-2 p-3 motion-reduce:animate-none sm:max-w-md"
         showCloseButton={false}
       >
-        <DialogTitle className="sr-only">
-          Chats linked to {formatNumber(pr.host, pr.number)}
-        </DialogTitle>
+        <DialogTitle className="sr-only">Chats linked to {name}</DialogTitle>
         <Input
           aria-label="Search chats"
           autoFocus
@@ -78,7 +84,7 @@ export function LinkedChatsDialog({ pr, isOpen, onOpenChange }: Props) {
                   <Button
                     aria-label={`Unlink ${chat.title}`}
                     className="mr-1 text-muted-foreground opacity-0 group-focus-within/linked:opacity-100 group-hover/linked:opacity-100"
-                    onClick={() => unlinkPullRequest(chat.id, pr.url)}
+                    onClick={() => onUnlink(chat.id)}
                     size="icon-xs"
                     title="Unlink this chat"
                     variant="ghost"
@@ -96,7 +102,7 @@ export function LinkedChatsDialog({ pr, isOpen, onOpenChange }: Props) {
                   <Button
                     aria-label={`Link ${chat.title}`}
                     className="group/other h-auto w-full justify-start gap-2.5 border-0 px-2 py-1.5 font-normal"
-                    onClick={() => linkPullRequest(chat.id, pr.url)}
+                    onClick={() => onLink(chat.id)}
                     variant="ghost"
                   >
                     <ChatActivity chat={chat} />

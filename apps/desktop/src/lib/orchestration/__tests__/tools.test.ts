@@ -31,6 +31,25 @@ const savedGuide = {
   leftOut: [],
 }
 
+const savedIssue = {
+  tracker: "github",
+  host: "github.com",
+  place: "a/b",
+  key: "7",
+  url: "https://github.com/a/b/issues/7",
+  title: "The list jumps",
+  author: null,
+  state: { category: "open", name: "Open", color: null },
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-02T00:00:00Z",
+  closedAt: null,
+  assignees: [],
+  labels: [],
+  commentCount: 0,
+  priority: null,
+  dueAt: null,
+}
+
 /** Stands in for the Rust side, the only part that isn't ours to run here. */
 const calls: Call[] = []
 const callbacks: ((message: unknown) => void)[] = []
@@ -74,6 +93,50 @@ const stubs = {
         return args.url === "https://github.com/a/b/pull/7"
           ? JSON.stringify(savedGuide)
           : null
+      }
+      if (command === "issue_trackers") {
+        return [{ tracker: "github", host: "github.com", login: "me" }]
+      }
+      if (command === "issue_inbox") {
+        const none = { created: [], involved: [], others: [], closed: [] }
+        return { ...none, login: "me", notice: null, assigned: [savedIssue] }
+      }
+      if (command === "issue_places") return [{ id: "a/b", name: "a/b" }]
+      if (command === "create_issue") return savedIssue.url
+      if (command === "issue_detail") {
+        const all = { edit: true, state: true, comment: true }
+        return {
+          ...savedIssue,
+          body: "It jumps.",
+          format: "markdown",
+          comments: [],
+          olderComments: "c1",
+          reactions: [],
+          events: [],
+          linkedPullRequests: [],
+          states: [
+            savedIssue.state,
+            { category: "closed", name: "Closed", color: null },
+          ],
+          permissions: { ...all, labels: true, assignees: true, react: true },
+          hasOneAssignee: false,
+          hasPriority: false,
+          schedule: { start: false, due: false, estimate: false },
+          startAt: null,
+          estimateMinutes: null,
+          commentsInternally: false,
+        }
+      }
+      if (command === "issue_older_comments") {
+        const said = {
+          id: "1",
+          person: null,
+          body: "Same here.",
+          at: "2026-01-01T00:00:00Z",
+          isInternal: false,
+          reactions: [],
+        }
+        return { comments: [said], olderComments: null }
       }
       if (command === "workspace_branches") {
         return { current: "feat/a", main: "main", names: [] }
@@ -515,6 +578,8 @@ test("every tool is described, and only the ones that read say so", () => {
     "request_secret",
     "list_mcp_servers",
     "read_pull_request_guide",
+    "list_issues",
+    "read_issue",
     "list_workflows",
     "read_workflow_run",
     "device_list",
@@ -551,6 +616,52 @@ test("guide tools need a pull request's link when the chat has none", async () =
   await expect(
     call(parent, "write_pull_request_guides", { urls: ["not a link"] })
   ).rejects.toThrow("isn't a pull request")
+})
+
+test("an issue is found, linked and read without its link after that", async () => {
+  const listed = await call(parent, "list_issues", { query: "jumps" })
+  expect(listed).toMatchObject({ total: 1, issues: [{ key: "#7" }] })
+  await expect(call(parent, "read_issue", {})).rejects.toThrow("no issue")
+  await call(parent, "link_issue", { url: `${savedIssue.url}#issuecomment-1` })
+  expect(getChat(parent)?.issues).toEqual([savedIssue.url])
+  expect(await call(parent, "read_issue", {})).toMatchObject({
+    title: "The list jumps",
+    body: "It jumps.",
+    states: ["Open", "Closed"],
+    olderComments: "c1",
+  })
+  expect(await call(parent, "read_issue", { olderComments: "c1" })).toEqual(
+    expect.objectContaining({
+      olderComments: null,
+      comments: [expect.objectContaining({ body: "Same here." })],
+    })
+  )
+  await call(parent, "unlink_issue", { url: savedIssue.url })
+  expect(getChat(parent)?.issues).toEqual([])
+})
+
+test("issue tools refuse trackers, places and states that aren't there", async () => {
+  const create = (input: Record<string, unknown>) =>
+    call(parent, "create_issue", { title: "New", place: "a/b", ...input })
+  await expect(create({ tracker: "clickup" })).rejects.toThrow(
+    "isn't connected"
+  )
+  await expect(create({ tracker: "github", place: "x" })).rejects.toThrow(
+    "No repository"
+  )
+  await expect(
+    create({ tracker: "github", dueAt: "2026-05-04" })
+  ).rejects.toThrow("can't set a due date on GitHub")
+  await expect(
+    call(parent, "set_issue_state", { url: savedIssue.url, state: "Later" })
+  ).rejects.toThrow("Open, Closed")
+  const sent = calls.map(({ command }) => command)
+  expect(sent).not.toContain("create_issue")
+  expect(sent).not.toContain("issue_edit")
+  expect(await create({ tracker: "github" })).toMatchObject({
+    url: savedIssue.url,
+  })
+  expect(getChat(parent)?.issues).toEqual([savedIssue.url])
 })
 
 test("HTML tools require one source and an active reply", async () => {
@@ -851,6 +962,7 @@ test("the agent of a workflow's step can't start or change workflows", async () 
     ["save_workflow", { title: "More", steps: [approvalStep] }],
     ["create_chats", { chats: [{ prompt: "Go" }] }],
     ["write_pull_request_guides", { urls: ["https://github.com/a/b/pull/7"] }],
+    ["comment_on_issue", { url: savedIssue.url, body: "Hi" }],
     [
       "schedule_task",
       {

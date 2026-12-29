@@ -1,10 +1,12 @@
 import { create } from "zustand"
 
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
+import { readIssueUrl } from "@/lib/issues/links"
 
 /**
  * The open tabs in the topbar, in order, like VS Code's editor tabs. A tab is
- * a chat id, a subagent's `chatId/agentId`, a pull request's link, or a page's
+ * a chat id, a subagent's `chatId/agentId`, a pull request's or an
+ * issue's link, or a page's
  * path (`/docs`, `/projects/<id>`, `/terminals/<id>`, `/workflows/<id>`,
  * `/workflows/runs/<id>`). What the page shows decides which one is current, so
  * tabs and navigation never disagree.
@@ -77,6 +79,11 @@ useTabStore.subscribe(({ ids, preview }, previous) => {
  */
 export function isPullRequestTab(id: string): boolean {
   return id.startsWith("https://") && readPullRequestUrl(id) !== undefined
+}
+
+/** Whether a tab is an issue of any tracker, which is known by its link too. */
+export function isIssueTab(id: string): boolean {
+  return id.startsWith("https://") && readIssueUrl(id) !== undefined
 }
 
 /** The Knowledge page's tab. It shows the map that was open last. */

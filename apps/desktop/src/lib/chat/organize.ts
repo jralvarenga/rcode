@@ -10,6 +10,7 @@ import {
 import { addLink, hideLink } from "@/lib/chat/pull-request-links"
 import { endSession, useChatStore } from "@/lib/chat/store"
 import { fetchBranchAt } from "@/lib/chat/workspaces"
+import { addIssue, removeIssue } from "@/lib/issues/links"
 import { sideChatsOf } from "@/lib/side-chats/context"
 import { closeScope } from "@/lib/terminal/store"
 import { cleanWorktrees } from "@/lib/worktrees/cleanup"
@@ -35,6 +36,20 @@ export function unlinkPullRequest(id: string, url: string): void {
 function findLinks(id: string): PullRequestLink[] | undefined {
   const { chats, saved } = useChatStore.getState()
   return (chats[id] ?? saved[id])?.pullRequests
+}
+
+export function linkIssue(id: string, url: string): void {
+  changeChats([id], { issues: addIssue(findIssues(id), url) })
+}
+
+export function unlinkIssue(id: string, url: string): void {
+  changeChats([id], { issues: removeIssue(findIssues(id), url) })
+}
+
+/** The links of the issues a chat is about. */
+export function findIssues(id: string): string[] | undefined {
+  const { chats, saved } = useChatStore.getState()
+  return (chats[id] ?? saved[id])?.issues
 }
 
 /** Notes that its latest reply was seen. */

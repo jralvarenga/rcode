@@ -14,6 +14,8 @@ import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
+import { Route as IssuesIndexRouteImport } from './routes/issues.index'
+import { Route as IssuesSplatRouteImport } from './routes/issues.$'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as PullRequestsIndexRouteImport } from './routes/pull-requests.index'
@@ -51,6 +53,16 @@ const ChatNewRoute = ChatNewRouteImport.update({
   id: '/new',
   path: '/new',
   getParentRoute: () => ChatRoute,
+} as any)
+const IssuesIndexRoute = IssuesIndexRouteImport.update({
+  id: '/issues/',
+  path: '/issues/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IssuesSplatRoute = IssuesSplatRouteImport.update({
+  id: '/issues/$',
+  path: '/issues/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
   id: '/projects/',
@@ -124,10 +136,12 @@ export interface FileRoutesByFullPath {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
+  '/issues/$': typeof IssuesSplatRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
+  '/issues/': typeof IssuesIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/pull-requests/': typeof PullRequestsIndexRoute
   '/terminals/': typeof TerminalsIndexRoute
@@ -143,10 +157,12 @@ export interface FileRoutesByTo {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/new': typeof ChatNewRoute
+  '/issues/$': typeof IssuesSplatRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
+  '/issues': typeof IssuesIndexRoute
   '/projects': typeof ProjectsIndexRoute
   '/pull-requests': typeof PullRequestsIndexRoute
   '/terminals': typeof TerminalsIndexRoute
@@ -164,10 +180,12 @@ export interface FileRoutesById {
   '/devices': typeof DevicesRoute
   '/docs': typeof DocsRoute
   '/_chat/new': typeof ChatNewRoute
+  '/issues/$': typeof IssuesSplatRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/pull-requests/$': typeof PullRequestsSplatRoute
   '/terminals/$terminalId': typeof TerminalsTerminalIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
+  '/issues/': typeof IssuesIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/pull-requests/': typeof PullRequestsIndexRoute
   '/terminals/': typeof TerminalsIndexRoute
@@ -185,10 +203,12 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/new'
+    | '/issues/$'
     | '/projects/$projectId'
     | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/workflows/$workflowId'
+    | '/issues/'
     | '/projects/'
     | '/pull-requests/'
     | '/terminals/'
@@ -204,10 +224,12 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/new'
+    | '/issues/$'
     | '/projects/$projectId'
     | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/workflows/$workflowId'
+    | '/issues'
     | '/projects'
     | '/pull-requests'
     | '/terminals'
@@ -224,10 +246,12 @@ export interface FileRouteTypes {
     | '/devices'
     | '/docs'
     | '/_chat/new'
+    | '/issues/$'
     | '/projects/$projectId'
     | '/pull-requests/$'
     | '/terminals/$terminalId'
     | '/workflows/$workflowId'
+    | '/issues/'
     | '/projects/'
     | '/pull-requests/'
     | '/terminals/'
@@ -244,10 +268,12 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
   DevicesRoute: typeof DevicesRoute
   DocsRoute: typeof DocsRoute
+  IssuesSplatRoute: typeof IssuesSplatRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   PullRequestsSplatRoute: typeof PullRequestsSplatRoute
   TerminalsTerminalIdRoute: typeof TerminalsTerminalIdRoute
   WorkflowsWorkflowIdRoute: typeof WorkflowsWorkflowIdRoute
+  IssuesIndexRoute: typeof IssuesIndexRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   PullRequestsIndexRoute: typeof PullRequestsIndexRoute
   TerminalsIndexRoute: typeof TerminalsIndexRoute
@@ -294,6 +320,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/new'
       preLoaderRoute: typeof ChatNewRouteImport
       parentRoute: typeof ChatRoute
+    }
+    '/issues/': {
+      id: '/issues/'
+      path: '/issues'
+      fullPath: '/issues/'
+      preLoaderRoute: typeof IssuesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/issues/$': {
+      id: '/issues/$'
+      path: '/issues/$'
+      fullPath: '/issues/$'
+      preLoaderRoute: typeof IssuesSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/projects/': {
       id: '/projects/'
@@ -406,10 +446,12 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
   DevicesRoute: DevicesRoute,
   DocsRoute: DocsRoute,
+  IssuesSplatRoute: IssuesSplatRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   PullRequestsSplatRoute: PullRequestsSplatRoute,
   TerminalsTerminalIdRoute: TerminalsTerminalIdRoute,
   WorkflowsWorkflowIdRoute: WorkflowsWorkflowIdRoute,
+  IssuesIndexRoute: IssuesIndexRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   PullRequestsIndexRoute: PullRequestsIndexRoute,
   TerminalsIndexRoute: TerminalsIndexRoute,

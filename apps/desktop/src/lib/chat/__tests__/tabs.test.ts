@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import {
   followPage,
   insertTab,
+  isIssueTab,
   isPullRequestTab,
   keepTabs,
   neighborOf,
@@ -15,6 +16,14 @@ import {
 } from "@/lib/chat/tabs"
 
 const kept = (...ids: string[]): Tabs => ({ ids, preview: undefined })
+
+test("an issue's tab is known by its link, and isn't a pull request's", () => {
+  const issue = "https://github.com/me/app/issues/12"
+  expect(isIssueTab(issue)).toBe(true)
+  expect(isPullRequestTab(issue)).toBe(false)
+  expect(isIssueTab("https://github.com/me/app/pull/12")).toBe(false)
+  expect(isIssueTab("chat/call")).toBe(false)
+})
 
 test("a new tab goes after the one it came from, or at the end", () => {
   expect(insertTab(["a", "b", "c"], "x", "a")).toEqual(["a", "x", "b", "c"])

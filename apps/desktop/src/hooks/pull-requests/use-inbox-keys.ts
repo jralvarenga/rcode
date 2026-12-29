@@ -3,7 +3,7 @@ import { type RefObject, useEffect } from "react"
 import { matchShortcut } from "@/lib/shortcuts/store"
 
 /**
- * Its shortcuts, `j` and `k` by default, move the focus through the rows, like a mail app, and Enter
+ * Its shortcuts, `j` and `k` by default, move the focus through the rows of pull requests or issues, like a mail app, and Enter
  * opens the one it's on.
  */
 export function useInboxKeys(list: RefObject<HTMLElement | null>): void {
@@ -18,7 +18,7 @@ export function useInboxKeys(list: RefObject<HTMLElement | null>): void {
       if (target?.closest("input, textarea, [role=menu], [role=dialog]")) return
       const rows = [
         ...(list.current?.querySelectorAll<HTMLElement>(
-          "[data-pull-request]"
+          "[data-pull-request], [data-issue]"
         ) ?? []),
       ]
       const at = rows.indexOf(document.activeElement as HTMLElement)

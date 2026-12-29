@@ -12,7 +12,7 @@ pub mod guides;
 pub mod search;
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 15;
+const VERSION: i64 = 16;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -66,6 +66,9 @@ pub struct ChatSummary {
     /// JSON of the chat it's a side chat of, for one opened from another.
     #[serde(default)]
     side_of: Option<String>,
+    /// JSON of the links of the issues it's about.
+    #[serde(default)]
+    issues: Option<String>,
 }
 
 fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
@@ -751,6 +754,9 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         if version < 15 {
             step.execute_batch(guides::CREATE)?;
         }
+        if version < 16 {
+            step.execute_batch("ALTER TABLE chats ADD COLUMN issues TEXT;")?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -772,7 +778,7 @@ fn list(db: &Connection) -> rusqlite::Result<History> {
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
                 worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit,
-                snoozed_until, side_of
+                snoozed_until, side_of, issues
             FROM chats ORDER BY updated_at DESC",
         )?
         .query_map([], read_summary)?
@@ -824,6 +830,7 @@ fn read_summary(row: &Row) -> rusqlite::Result<ChatSummary> {
         limit: row.get(16)?,
         snoozed_until: row.get(17)?,
         side_of: row.get(18)?,
+        issues: row.get(19)?,
     })
 }
 
@@ -833,13 +840,13 @@ fn read_chat(db: &Connection, id: &str) -> rusqlite::Result<Option<SavedChat>> {
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
                 worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit,
-                snoozed_until, side_of, data
+                snoozed_until, side_of, issues, data
             FROM chats WHERE id = ?1",
             [id],
             |row| {
                 Ok(SavedChat {
                     summary: read_summary(row)?,
-                    data: row.get(19)?,
+                    data: row.get(20)?,
                     turns: Vec::new(),
                 })
             },
@@ -863,9 +870,9 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
         "INSERT INTO chats (id, folder, title, updated_at, is_pinned, archived_at, data,
             status, is_unread, branch, pull_requests, is_watching,
             worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit, snoozed_until,
-            side_of)
+            side_of, issues)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-            ?20)
+            ?20, ?21)
         ON CONFLICT (id) DO UPDATE SET
             folder = excluded.folder,
             title = excluded.title,
@@ -885,7 +892,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             delegation = excluded.delegation,
             usage_limit = excluded.usage_limit,
             snoozed_until = excluded.snoozed_until,
-            side_of = excluded.side_of",
+            side_of = excluded.side_of,
+            issues = excluded.issues",
         params![
             summary.id,
             summary.folder,
@@ -906,7 +914,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             summary.delegation,
             summary.limit,
             summary.snoozed_until,
-            summary.side_of
+            summary.side_of,
+            summary.issues
         ],
     )?;
     write_turns(&step, chat)?;
@@ -935,7 +944,8 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
         "UPDATE chats SET title = ?2, is_pinned = ?3, archived_at = ?4, is_unread = ?5, branch = ?6,
             pull_requests = ?7, is_watching = ?8, worktree = ?9, settled_at = ?10,
             unsettled_at = ?11, asked_at = ?12, delegation = ?13, usage_limit = ?14,
-            snoozed_until = ?15, updated_at = ?16, side_of = ?17
+            snoozed_until = ?15, updated_at = ?16, side_of = ?17,
+            issues = ?18
         WHERE id = ?1",
         params![
             chat.id,
@@ -954,7 +964,8 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             chat.limit,
             chat.snoozed_until,
             chat.updated_at,
-            chat.side_of
+            chat.side_of,
+            chat.issues
         ],
     )
     .map(drop)
@@ -1110,6 +1121,7 @@ mod tests {
                 limit: Some(r#"{"resetsAt":9}"#.into()),
                 snoozed_until: Some(7),
                 side_of: Some(r#"{"chatId":"b"}"#.into()),
+                issues: Some(r#"["https://github.com/me/app/issues/3"]"#.into()),
             },
             data: "{}".into(),
             turns: turns
@@ -1268,6 +1280,7 @@ mod tests {
             limit: None,
             snoozed_until: None,
             side_of: None,
+            issues: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
@@ -1291,6 +1304,7 @@ mod tests {
             ALTER TABLE chats DROP COLUMN usage_limit;
             ALTER TABLE chats DROP COLUMN snoozed_until;
             ALTER TABLE chats DROP COLUMN side_of;
+            ALTER TABLE chats DROP COLUMN issues;
             DROP TABLE schedules;
             DROP TABLE workflow_runs;
             DROP TABLE workflows;
@@ -1309,6 +1323,7 @@ mod tests {
             limit: None,
             snoozed_until: None,
             side_of: None,
+            issues: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
