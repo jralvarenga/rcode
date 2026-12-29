@@ -1,7 +1,11 @@
 import { z } from "zod"
 
 import { type Binding, isBinding, type Platform } from "@/lib/shortcuts/keys"
-import type { Shortcut, ShortcutId } from "@/lib/shortcuts/registry"
+import {
+  type Shortcut,
+  type ShortcutId,
+  sharePlace,
+} from "@/lib/shortcuts/registry"
 
 /**
  * The keys people chose, by shortcut id, then by platform, since ⌘ on a Mac
@@ -79,4 +83,27 @@ export function withoutChanges(
         : next,
     overrides
   )
+}
+
+/**
+ * Gives a shortcut its defaults again, taking each back from the other
+ * shortcuts in the same place that have it now, so two never run on the same
+ * keys.
+ */
+export function withDefaultsBack(
+  overrides: ShortcutOverrides,
+  shortcut: Shortcut,
+  all: readonly Shortcut[],
+  platform: Platform
+): ShortcutOverrides {
+  let next = withBindings(overrides, shortcut.id, platform, undefined)
+  for (const other of all) {
+    if (other.id === shortcut.id || !sharePlace(shortcut, other)) continue
+    const keys = resolveBindings(other, next, platform)
+    const left = keys.filter((binding) => !shortcut.defaults.includes(binding))
+    if (left.length < keys.length) {
+      next = withBindings(next, other.id, platform, left)
+    }
+  }
+  return next
 }
