@@ -216,6 +216,8 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - On first run, and whenever updates come in, install the rstack skills into each agent's skill or instruction location on this machine. That includes `~/.claude/skills`, Codex's location, Cursor rules, Gemini and Grok equivalents, and `AGENTS.md` sections where needed.
 - Source: the rstack repo, at a pinned version, with update checks.
+- Settings → Skills adds skills from any Git repository. Each is installed on the computer and reaches every agent there is, and an agent that is set up later.
+- Removing one takes it from the computer, from every agent and from the synced settings (FR-UI-3). Skills that rcode didn't add are listed, and never touched.
 - Install, update and removal are all reversible. rcode keeps a manifest of every file it wrote.
 
 ### FR-RS-2 Preloaded in sessions
@@ -348,6 +350,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Settings offers three choices: don't sync, connect a repository, or create one.
 - It syncs without saying so: no progress, no "synced" messages.
 - Projects sync too, by the Git remote of their folders, and each one can be left out. A project or repository that isn't on a computer is listed there, to fetch when the person wants. A folder without a remote isn't included, and rcode says that it isn't available elsewhere.
+- Skills sync by their repository and commit. One added or updated on another computer is installed only after the person allows it, and one removed there is removed here.
 - A project's script that was written on another computer runs only after the person allows it.
 - Permissions, credentials, MCP servers and paths never sync.
 

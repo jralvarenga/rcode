@@ -150,6 +150,19 @@ impl ProviderId {
     }
 }
 
+impl ProviderId {
+    /// The executables it can be, the CLIs that Grok Build replaced included.
+    pub(crate) fn binaries(self) -> &'static [&'static str] {
+        match self {
+            Self::Openai => &["codex"],
+            Self::Claude => &["claude"],
+            Self::Grok => &["grok", "cursor-agent"],
+            Self::Antigravity => &["agy"],
+            Self::Gemini => &["gemini"],
+        }
+    }
+}
+
 impl Provider {
     fn sign_in_command(&self) -> String {
         [&[self.binary], self.login].concat().join(" ")

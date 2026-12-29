@@ -19,6 +19,7 @@ import { RemotePage } from "@/components/settings/remote/remote-page"
 import { SchedulesPage } from "@/components/settings/schedules/schedules-page"
 import { SectionPlaceholder } from "@/components/settings/section-placeholder"
 import { SettingsNav } from "@/components/settings/settings-nav"
+import { SkillsPage } from "@/components/settings/skills/skills-page"
 import { StoragePage } from "@/components/settings/storage/storage-page"
 import { SyncPage } from "@/components/settings/sync/sync-page"
 import { WorktreesPage } from "@/components/settings/worktrees/worktrees-page"
@@ -72,6 +73,8 @@ export function SettingsDialog() {
             <McpPage />
           ) : sectionId === "schedules" ? (
             <SchedulesPage />
+          ) : sectionId === "skills" ? (
+            <SkillsPage />
           ) : sectionId === "devices" ? (
             <DevicesPage />
           ) : sectionId === "archived" ? (

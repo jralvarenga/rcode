@@ -30,6 +30,7 @@ mod secrets;
 mod server;
 mod settings_sync;
 mod shared_storage;
+mod skills;
 mod storage;
 mod terminals;
 mod usage;

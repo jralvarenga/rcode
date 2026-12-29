@@ -20,6 +20,14 @@ import {
 } from "@/lib/settings/merge"
 import { mergeProjects, readLinks } from "@/lib/settings/projects"
 import { readRemotes } from "@/lib/settings/remotes"
+import { mergeSkills } from "@/lib/settings/skills"
+import {
+  applySyncedSkills,
+  currentSkills,
+  loadSkills,
+  onSkills,
+  toSyncedSkills,
+} from "@/lib/skills/skills"
 import type { Project } from "@/models/project"
 import {
   type SettingsFile,
@@ -27,6 +35,7 @@ import {
   type SyncedSettings,
   settingsFileSchema,
 } from "@/models/settings-sync"
+import type { SyncedSkills } from "@/models/skills"
 import {
   type LinkedProjects,
   type SyncedProject,
@@ -52,6 +61,8 @@ type SettingsSync = {
   linkedProjects: LinkedProjects
   /** The entries someone took out here that it may still have. */
   removedProjects: string[]
+  /** The skills it had. */
+  knownSkills: SyncedSkills
   /** Why the last try failed. */
   error: string | null
 }
@@ -61,6 +72,7 @@ const nothingKnown = {
   knownProjects: [],
   linkedProjects: {},
   removedProjects: [],
+  knownSkills: {},
   error: null,
 }
 
@@ -87,6 +99,8 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let choice = 0
 /** The projects as they were in the last sync. */
 let syncedProjects: readonly Project[] | undefined
+/** The skills as they were in the last sync. */
+let syncedSkills: SyncedSkills | undefined
 
 function read(url: string): Promise<SettingsFile> {
   return callDesktop("read_synced_settings", { url }, settingsFileSchema)
@@ -114,13 +128,24 @@ async function syncOnce(url: string): Promise<void> {
     const file = readSettingsFile(content)
     const projects = await syncProjects(file.projects)
     if (!isCurrent(url)) return
+    // The rest still syncs when they can't.
+    let failure: unknown
+    const skills = await syncSkills(file.skills).catch((error: unknown) => {
+      failure = error
+      return undefined
+    })
+    if (!isCurrent(url)) return
     // Read only now, so what changed while the server answered counts.
     const { known, linkedProjects } = useSettingsSync.getState()
-    const others = projects?.file ? { projects: projects.file } : {}
+    const others = {
+      ...(projects?.file && { projects: projects.file }),
+      ...(skills?.file && { skills: skills.file }),
+    }
     const merged = mergeSettings(readLocalSettings(), known, file, others)
     // First, so applying them doesn't look like a change made here.
     useSettingsSync.setState({
       known: merged.known,
+      ...(skills && { knownSkills: skills.known }),
       ...(projects && {
         knownProjects: projects.known,
         // What was taken out of one here still has to be pushed.
@@ -137,6 +162,8 @@ async function syncOnce(url: string): Promise<void> {
     if (isWritten) {
       useSettingsSync.setState({ known: merged.settings })
       if (projects) keepProjects(projects)
+      if (skills) useSettingsSync.setState({ knownSkills: skills.next })
+      if (failure) throw failure
       return
     }
   }
@@ -227,6 +254,54 @@ function keepProjects({ next, linked, removed }: ProjectSync): void {
   }))
 }
 
+type SkillSync = {
+  /** What to write, or `undefined` when the file has it already. */
+  file: Record<string, unknown> | undefined
+  known: SyncedSkills
+  next: SyncedSkills
+}
+
+/**
+ * Joins the skills with the file's. The ones another computer removed go from
+ * here too, and the ones it added wait until the person allows them. Returns
+ * nothing when they can't sync now: when they can't be read, or with a file
+ * that has something else in their place.
+ */
+async function syncSkills(value: unknown): Promise<SkillSync | undefined> {
+  const isRecord =
+    typeof value === "object" && value !== null && !Array.isArray(value)
+  // Read again, since the engine or another window may have changed them.
+  const here = await loadSkills().catch(() => undefined)
+  if (!here) return undefined
+  const mine = toSyncedSkills(here.skills)
+  syncedSkills = mine
+  if (value !== undefined && !isRecord) return undefined
+  const file = isRecord ? (value as Record<string, unknown>) : {}
+  // A file without any was started over, so nobody removed them.
+  const known = isRecord ? useSettingsSync.getState().knownSkills : {}
+  const merged = mergeSkills(mine, known, file)
+  const { known: seen, next } = merged
+  if (merged.removed.length || Object.keys(merged.wanted).length) {
+    // Before what is known, or one that couldn't be removed would look new.
+    const { skills } = await applySyncedSkills(merged.wanted, merged.removed)
+    syncedSkills = toSyncedSkills(skills)
+    // One the engine refused isn't known, or it would look removed here later.
+    for (const name of Object.keys(merged.wanted)) {
+      if (isSameSetting(syncedSkills[name], merged.wanted[name])) continue
+      const last = known[name]
+      for (const side of [seen, next]) {
+        if (last) side[name] = last
+        else delete side[name]
+      }
+    }
+  }
+  return {
+    file: isSameSetting(merged.file, file) ? undefined : merged.file,
+    known: seen,
+    next,
+  }
+}
+
 /** Takes a project out of the synced settings. Computers that have it keep it. */
 export function removeSyncedProject(id: string): void {
   if (isElsewhere()) return
@@ -286,8 +361,10 @@ function syncChanges(): void {
   const { repository, known } = useSettingsSync.getState()
   if (!repository) return
   const { projects, isLoaded } = useProjectStore.getState()
+  const skills = currentSkills()?.skills
   const isSame =
     (!isLoaded || projects === syncedProjects) &&
+    (!skills || isSameSetting(toSyncedSkills(skills), syncedSkills)) &&
     Object.entries(readLocalSettings()).every(([key, value]) =>
       isSameSetting(known[key as keyof SyncedSettings], value)
     )
@@ -363,6 +440,7 @@ export function startSettingsSync(): void {
 function followSettings(): void {
   onLocalSettings(syncChanges)
   useProjectStore.subscribe(syncChanges)
+  onSkills(syncChanges)
   window.addEventListener("focus", () => {
     if (Date.now() - lastSync > FOCUS_MS) syncQuietly()
   })

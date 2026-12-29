@@ -1,10 +1,14 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
 
+import type { SyncedSkill } from "@/models/skills"
+
 /** Stands in for the Rust side and its repositories. */
 const server = { content: "{}", commit: 0, pushes: 0 }
 /** Runs while a command is on its way, to change something meanwhile. */
 let during: ((command: string) => unknown) | undefined
 const kept = new Map<string, string>()
+/** The skills of this computer, as the Rust side keeps them. */
+let skills: Record<string, SyncedSkill & { status: string }> = {}
 const url = "https://github.com/octocat/settings.git"
 
 const stubs = {
@@ -32,6 +36,25 @@ const stubs = {
         server.commit += 1
         server.pushes += 1
         return true
+      }
+      if (command === "sync_skills") {
+        for (const name of args.removed as string[]) delete skills[name]
+        for (const [name, wanted] of Object.entries(
+          args.wanted as Record<string, SyncedSkill>
+        )) {
+          // The Rust side refuses what can't be a folder's name.
+          if (!name.includes(" ")) {
+            skills[name] = { ...wanted, status: "waiting" }
+          }
+        }
+      }
+      if (command === "list_skills" || command === "sync_skills") {
+        const all = Object.entries(skills).map(([name, skill]) => ({
+          ...skill,
+          name,
+          agents: [],
+        }))
+        return { skills: all, found: [], agents: [] }
       }
       if (command === "create_settings_repository") return url
       if (command === "folder_remote") {
@@ -69,6 +92,7 @@ afterAll(() => {
 
 beforeEach(() => {
   during = undefined
+  skills = {}
   disconnectSettings()
   Object.assign(server, { content: "{}", commit: 0, pushes: 0 })
   useSettingsSync.setState({ lastRepository: null })
@@ -269,4 +293,78 @@ test("a folder only this computer has goes out after a failed push", async () =>
   expect(file().projects).toEqual([
     { ...synced, repositories: [...synced.repositories, api] },
   ])
+})
+
+const design = {
+  description: "Draws",
+  source: "https://github.com/octocat/skills.git",
+  commit: "a".repeat(40),
+}
+
+test("a skill removed here leaves the synced settings", async () => {
+  skills = { design: { ...design, status: "installed" } }
+  await connectSettings(url)
+  expect(file().skills).toEqual({ design })
+  skills = {}
+  await syncSettings()
+  expect(file().skills).toEqual({})
+})
+
+test("a skill removed on another computer is removed here", async () => {
+  skills = { design: { ...design, status: "installed" } }
+  await connectSettings(url)
+  server.content = JSON.stringify({ ...file(), skills: {} })
+  server.commit += 1
+  await syncSettings()
+  expect(skills).toEqual({})
+  expect(file().skills).toEqual({})
+})
+
+test("one added on another computer waits here, and stays synced", async () => {
+  server.content = JSON.stringify({ skills: { design } })
+  await connectSettings(url)
+  expect(skills.design?.status).toBe("waiting")
+  await syncSettings()
+  expect(file().skills).toEqual({ design })
+})
+
+test("a skill that can't be removed here isn't put back there", async () => {
+  skills = { design: { ...design, status: "installed" } }
+  await connectSettings(url)
+  server.content = JSON.stringify({ ...file(), skills: {} })
+  server.commit += 1
+  during = (command) => {
+    if (command === "sync_skills") throw new Error("In use")
+  }
+  await syncSettings().catch(() => undefined)
+  expect(useSettingsSync.getState().error).toBe("In use")
+  during = undefined
+  await syncSettings()
+  expect(skills).toEqual({})
+  expect(file().skills).toEqual({})
+})
+
+test("a skill that can't be removed doesn't hold the settings back", async () => {
+  skills = { design: { ...design, status: "installed" } }
+  usePreferences.setState({ showCat: true })
+  await connectSettings(url)
+  server.content = JSON.stringify({ ...file(), skills: {} })
+  server.commit += 1
+  during = (command) => {
+    if (command === "sync_skills") throw new Error("In use")
+  }
+  usePreferences.setState({ showCat: false })
+  await syncSettings().catch(() => undefined)
+  expect(useSettingsSync.getState().error).toBe("In use")
+  expect(file().showCat).toBe(false)
+  expect(file().skills).toEqual({})
+})
+
+test("a skill this computer refuses stays for the others", async () => {
+  const theirs = { "my skill": design }
+  server.content = JSON.stringify({ skills: theirs })
+  await connectSettings(url)
+  await syncSettings()
+  await syncSettings()
+  expect(file().skills).toEqual(theirs)
 })
