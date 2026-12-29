@@ -23,6 +23,9 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// How many folders down a skill can be, as in `plugins/<name>/skills/<name>`.
 const DEPTH: usize = 6;
 const DESCRIPTION_LENGTH: usize = 1024;
+/// How much of a skill is sent to be read before it's installed.
+const TEXT_LENGTH: usize = 64 * 1024;
+const FILES: usize = 200;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(super) struct Offered {
@@ -31,6 +34,18 @@ pub(super) struct Offered {
     /// Its folder in the repository, or empty for the repository itself.
     #[serde(skip)]
     path: PathBuf,
+}
+
+/// What someone reads to decide whether to trust a skill.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Contents {
+    /// Its `SKILL.md`, as agents read it.
+    pub text: String,
+    /// Whether the text or the files go on after what is here.
+    pub is_cut: bool,
+    /// The other files that come with it, from its folder.
+    pub files: Vec<String>,
 }
 
 pub(super) struct Checkout {
@@ -172,6 +187,67 @@ pub(super) fn read_skill(folder: &Path) -> Option<(String, String)> {
     let description = field(&text, "description").unwrap_or_default();
     let description = description.chars().take(DESCRIPTION_LENGTH).collect();
     Some((name, description))
+}
+
+/// What a skill holds. Its name and description are left out of the text, as
+/// they're shown on their own, unless the front matter says anything else:
+/// that can be a permission.
+pub(super) fn read_contents(folder: &Path) -> Contents {
+    let bytes = fs::read(folder.join("SKILL.md")).unwrap_or_default();
+    let whole = String::from_utf8_lossy(&bytes);
+    let whole = whole.trim_start_matches('\u{feff}');
+    let body = without_plain_front_matter(whole).unwrap_or(whole).trim();
+    let text: String = body.chars().take(TEXT_LENGTH).collect();
+    let mut files = Vec::new();
+    list_files(folder, Path::new(""), &mut files);
+    files.sort();
+    let is_cut = text.len() < body.len() || files.len() > FILES;
+    files.truncate(FILES);
+    Contents {
+        text,
+        is_cut,
+        files,
+    }
+}
+
+fn without_plain_front_matter(text: &str) -> Option<&str> {
+    let mut lines = text.split_inclusive('\n');
+    let mut length = lines.next().filter(|line| line.trim_end() == "---")?.len();
+    for line in lines {
+        length += line.len();
+        if line.trim_end() == "---" {
+            return Some(&text[length..]);
+        }
+        let is_plain = line.trim().is_empty()
+            || line.starts_with([' ', '\t'])
+            || line.starts_with("name:")
+            || line.starts_with("description:");
+        if !is_plain {
+            return None;
+        }
+    }
+    None
+}
+
+/// Stops one past the limit, which says that there are more.
+fn list_files(root: &Path, path: &Path, files: &mut Vec<String>) {
+    for entry in fs::read_dir(root.join(path))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if files.len() > FILES {
+            return;
+        }
+        let path = path.join(entry.file_name());
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            if entry.file_name() != ".git" {
+                list_files(root, &path, files);
+            }
+        } else if path != Path::new("SKILL.md") {
+            files.push(path.to_string_lossy().replace('\\', "/"));
+        }
+    }
 }
 
 /// Reads one text of the front matter, on one line or folded over several.

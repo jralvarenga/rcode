@@ -52,6 +52,12 @@ export const skillSourceSchema = z.object({
     z.object({
       name: z.string(),
       description: z.string(),
+      /** Its `SKILL.md`, to read before it's installed. */
+      text: z.string(),
+      /** Whether the text or the files go on after what is here. */
+      isCut: z.boolean(),
+      /** The other files that come with it. */
+      files: z.array(z.string()),
       isAdded: z.boolean(),
       isTaken: z.boolean(),
     })

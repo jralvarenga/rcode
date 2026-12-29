@@ -7,6 +7,7 @@ import { Search } from "lucide-react"
 import { useState } from "react"
 
 import { AgentMarks } from "@/components/settings/skills/agent-marks"
+import { matchesSkill } from "@/lib/skills/search"
 import type { FoundSkill } from "@/models/skills"
 
 interface Props {
@@ -17,11 +18,7 @@ interface Props {
 export function FoundSkills({ found }: Props) {
   const [query, setQuery] = useState("")
   if (!found.length) return null
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const shown = found.filter(({ name, description }) => {
-    const text = `${name} ${description}`.toLowerCase()
-    return words.every((word) => text.includes(word))
-  })
+  const shown = found.filter((skill) => matchesSkill(skill, query))
 
   return (
     <section className="flex flex-col gap-3">

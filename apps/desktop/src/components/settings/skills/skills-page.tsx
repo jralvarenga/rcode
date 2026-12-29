@@ -86,7 +86,9 @@ export function SkillsPage() {
         )}
       </section>
       <FoundSkills found={found} />
-      {isAdding && <AddSkillsDialog onClose={() => setAdding(false)} />}
+      {isAdding && (
+        <AddSkillsDialog here={data} onClose={() => setAdding(false)} />
+      )}
     </div>
   )
 }

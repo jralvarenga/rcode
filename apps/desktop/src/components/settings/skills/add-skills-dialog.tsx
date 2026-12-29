@@ -1,117 +1,80 @@
-import { Button } from "@repo/ui/components/button"
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@repo/ui/components/dialog"
-import { Spinner } from "@repo/ui/components/spinner"
-import { useState } from "react"
+import { useId, useState } from "react"
 
-import { OfferedSkillRow } from "@/components/settings/skills/offered-skill-row"
-import { RepositoryForm } from "@/components/settings/sync/repository-form"
+import { SkillChooser } from "@/components/settings/skills/skill-chooser"
+import { SourceBar } from "@/components/settings/skills/source-bar"
+import { SourceStart } from "@/components/settings/skills/source-start"
 import { useInstallSkills, useSkillSource } from "@/hooks/skills/use-skills"
 import { describeSource } from "@/lib/skills/describe"
+import { listSources } from "@/lib/skills/search"
+import type { Skills } from "@/models/skills"
 
 interface Props {
+  /** What is on this computer. */
+  here: Skills
   onClose: () => void
 }
 
-/** Finds the skills of a repository, and installs the ones chosen. */
-export function AddSkillsDialog({ onClose }: Props) {
+/** Finds the skills of a repository, to read them and install some. */
+export function AddSkillsDialog({ here, onClose }: Props) {
   const look = useSkillSource()
   const install = useInstallSkills()
-  const [chosen, setChosen] = useState<readonly string[]>([])
-  const offered = look.data?.skills ?? []
-  const free = offered
-    .filter(({ isAdded, isTaken }) => !isAdded && !isTaken)
-    .map(({ name }) => name)
-  const isAll = free.length > 0 && chosen.length === free.length
+  const barId = useId()
+  const [text, setText] = useState("")
+  /** What the bar said when the skills were looked for. */
+  const [asked, setAsked] = useState("")
+  const found = look.data
 
-  function find(text: string): void {
-    setChosen([])
-    look.mutate(text)
-  }
-
-  function add(): void {
-    if (!look.data) return
-    const { source, commit } = look.data
-    install.mutate([{ source, commit, names: [...chosen] }], {
-      onSuccess: onClose,
-    })
+  /** Looks in a repository, which the bar can name in a shorter way. */
+  function find(source: string, name = source): void {
+    setText(name)
+    setAsked(name)
+    look.mutate(source)
   }
 
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
-      <DialogContent className="flex max-h-[min(40rem,calc(100svh-4rem))] flex-col gap-0 p-0 sm:max-w-xl">
-        <header className="flex flex-col gap-1 px-6 pt-6 pb-4">
-          <DialogTitle className="pr-8">Add skills</DialogTitle>
-          <DialogDescription>
-            Every agent gets them. Agents follow what a skill says, so only add
-            ones you trust.
-          </DialogDescription>
-        </header>
-        <div className="px-6 pb-5">
-          <RepositoryForm
-            detail="A GitHub repository, or an https or SSH link to any other."
-            isPending={look.isPending}
-            label="Repository"
-            onSubmit={find}
-            placeholder="owner/name"
-            submitLabel="Find skills"
+      <DialogContent
+        className="flex h-[min(38rem,calc(100svh-4rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 motion-reduce:animate-none sm:max-w-[min(54rem,calc(100vw-4rem))]"
+        initialFocus={`#${CSS.escape(barId)}`}
+      >
+        <DialogTitle className="sr-only">Add skills</DialogTitle>
+        <DialogDescription className="sr-only">
+          Find the skills of a Git repository, read them and choose which ones
+          your agents get.
+        </DialogDescription>
+        <SourceBar
+          id={barId}
+          isFound={Boolean(found) && asked === text.trim()}
+          isPending={look.isPending}
+          onChange={setText}
+          onFind={() => find(text.trim())}
+          value={text}
+        />
+        {found ? (
+          <SkillChooser
+            agents={here.agents}
+            isInstalling={install.isPending}
+            key={look.submittedAt}
+            onInstall={(names) =>
+              install.mutate(
+                [{ source: found.source, commit: found.commit, names }],
+                { onSuccess: onClose }
+              )
+            }
+            skills={found.skills}
           />
-        </div>
-        {look.data && (
-          <>
-            <div className="flex items-center gap-3 border-t px-6 py-2">
-              <p className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-                {describeSource(look.data.source)}
-              </p>
-              {free.length > 1 && (
-                <Button
-                  disabled={install.isPending}
-                  onClick={() => setChosen(isAll ? [] : free)}
-                  size="xs"
-                  variant="ghost"
-                >
-                  {isAll ? "Choose none" : `Choose all ${free.length}`}
-                </Button>
-              )}
-            </div>
-            <div className="min-h-0 flex-1 scroll-fade overflow-y-auto overscroll-contain px-6 pb-2">
-              <ul className="divide-y">
-                {offered.map((skill) => (
-                  <OfferedSkillRow
-                    isChosen={chosen.includes(skill.name)}
-                    isDisabled={install.isPending}
-                    key={skill.name}
-                    onChoose={(isChosen) =>
-                      setChosen((names) =>
-                        isChosen
-                          ? [...names, skill.name]
-                          : names.filter((name) => name !== skill.name)
-                      )
-                    }
-                    skill={skill}
-                  />
-                ))}
-              </ul>
-            </div>
-            <footer className="flex justify-end gap-2 border-t px-6 py-4">
-              <Button onClick={onClose} variant="ghost">
-                Cancel
-              </Button>
-              <Button
-                disabled={!chosen.length || install.isPending}
-                onClick={add}
-              >
-                {install.isPending && <Spinner />}
-                {chosen.length
-                  ? `Install ${chosen.length} ${chosen.length === 1 ? "skill" : "skills"}`
-                  : "Install"}
-              </Button>
-            </footer>
-          </>
+        ) : (
+          <SourceStart
+            onPick={(source) => find(source, describeSource(source))}
+            pending={look.isPending ? asked : undefined}
+            sources={listSources(here.skills)}
+          />
         )}
       </DialogContent>
     </Dialog>

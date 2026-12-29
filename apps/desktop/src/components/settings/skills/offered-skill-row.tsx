@@ -1,54 +1,77 @@
 import { Checkbox } from "@repo/ui/components/checkbox"
 import { cn } from "@repo/ui/lib/utils"
-import { useId } from "react"
+import type { KeyboardEvent } from "react"
 
 import type { OfferedSkill } from "@/models/skills"
 
 interface Props {
   skill: OfferedSkill
   isChosen: boolean
+  /** Whether it's the one being read. */
+  isOpen: boolean
   isDisabled: boolean
-  onChoose: (isChosen: boolean) => void
+  onOpen: () => void
+  onToggle: () => void
 }
 
-/** A skill of a repository, to choose unless there is one with its name. */
+/** A skill of a repository: its name opens it, and its checkbox chooses it. */
 export function OfferedSkillRow({
   skill,
   isChosen,
+  isOpen,
   isDisabled,
-  onChoose,
+  onOpen,
+  onToggle,
 }: Props) {
-  const id = useId()
-  const { name, description, isAdded, isTaken } = skill
+  const { name, isAdded, isTaken } = skill
   const isHere = isAdded || isTaken
+
+  function onKeyDown(event: KeyboardEvent): void {
+    if (event.key !== " ") return
+    event.preventDefault()
+    if (!isHere && !isDisabled) onToggle()
+  }
+
   return (
-    <li>
-      <label
-        className={cn(
-          "flex items-start gap-3 py-3",
-          isHere ? "opacity-70" : "cursor-pointer"
-        )}
-        htmlFor={id}
+    <li
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-3 rounded-lg pl-3 transition-colors duration-100",
+        isOpen ? "bg-accent" : "hover:bg-accent/50"
+      )}
+    >
+      <Checkbox
+        aria-label={`Choose ${name}`}
+        checked={isChosen || isAdded}
+        disabled={isHere || isDisabled}
+        onCheckedChange={onToggle}
+        tabIndex={-1}
+      />
+      <button
+        aria-current={isOpen}
+        aria-keyshortcuts="Space"
+        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg pr-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        data-skill={name}
+        onClick={onOpen}
+        onFocus={onOpen}
+        onKeyDown={onKeyDown}
+        tabIndex={isOpen ? 0 : -1}
+        type="button"
       >
-        <Checkbox
-          checked={isChosen || isAdded}
-          className="mt-0.5"
-          disabled={isHere || isDisabled}
-          id={id}
-          onCheckedChange={(checked) => onChoose(checked === true)}
-        />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="font-medium">{name}</span>
-          <span className="line-clamp-2 text-muted-foreground">
-            {description || "No description"}
-          </span>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            isHere && "text-muted-foreground"
+          )}
+        >
+          {name}
+          {isChosen && <span className="sr-only">, chosen</span>}
         </span>
         {isHere && (
-          <span className="shrink-0 text-muted-foreground">
-            {isAdded ? "Added" : "Already on this computer"}
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {isAdded ? "Added" : "Yours"}
           </span>
         )}
-      </label>
+      </button>
     </li>
   )
 }

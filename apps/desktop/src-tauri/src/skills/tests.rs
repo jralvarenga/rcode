@@ -282,3 +282,30 @@ fn reads_descriptions_however_they_are_written() {
     );
     assert_eq!(read("name: a"), "");
 }
+
+#[test]
+fn a_skill_can_be_read_before_its_installed() {
+    let setup = Setup::new();
+    let offered = setup.store.look(&setup.url()).unwrap().skills;
+    let alpha = &offered[0].contents;
+    assert_eq!(alpha.text, "# alpha");
+    assert_eq!(alpha.files, ["scripts/run.sh"]);
+    assert!(!alpha.is_cut);
+}
+
+#[test]
+fn what_else_the_front_matter_says_is_shown() {
+    let folder = tempfile::tempdir().unwrap();
+    let text = "---\nname: a\ndescription: >-\n  b\nallowed-tools: Bash\n---\n<!-- hidden -->";
+    fs::write(folder.path().join("SKILL.md"), text).unwrap();
+    assert_eq!(super::source::read_contents(folder.path()).text, text);
+}
+
+#[test]
+fn a_long_skill_says_that_it_goes_on() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("SKILL.md"), "é".repeat(70 * 1024)).unwrap();
+    let contents = super::source::read_contents(folder.path());
+    assert!(contents.is_cut);
+    assert_eq!(contents.text.chars().count(), 64 * 1024);
+}

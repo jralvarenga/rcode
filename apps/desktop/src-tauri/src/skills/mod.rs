@@ -19,7 +19,7 @@ use crate::{
 };
 use folders::{Folders, FoundSkill};
 use serde::{Deserialize, Serialize};
-use source::{Checkout, Offered};
+use source::{Checkout, Contents, Offered};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -104,6 +104,8 @@ pub struct SkillSource {
 struct OfferedSkill {
     #[serde(flatten)]
     offered: Offered,
+    #[serde(flatten)]
+    contents: Contents,
     /// Whether rcode added one with this name.
     is_added: bool,
     /// Whether there is one with this name that rcode didn't add.
@@ -280,6 +282,7 @@ impl Store {
             .map(|offered| {
                 let is_added = manifest.contains_key(&offered.name);
                 OfferedSkill {
+                    contents: source::read_contents(&checkout.folder(&offered)),
                     is_added,
                     is_taken: !is_added && self.folders.is_taken(&offered.name),
                     offered,

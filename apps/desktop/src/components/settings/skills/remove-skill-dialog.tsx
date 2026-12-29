@@ -8,10 +8,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@repo/ui/components/alert-dialog"
+import { Laptop, RefreshCw } from "lucide-react"
 
+import { AgentIcon } from "@/components/agent-icon"
+import { RemovedPlace } from "@/components/settings/skills/removed-place"
 import { useRemoveSkill } from "@/hooks/skills/use-skills"
 import { useSettingsSync } from "@/lib/settings/sync"
-import { listAgents } from "@/lib/skills/describe"
+import { describeSource, listAgents } from "@/lib/skills/describe"
 import type { Skill } from "@/models/skills"
 
 interface Props {
@@ -20,30 +23,68 @@ interface Props {
   onOpenChange: (open: boolean) => void
 }
 
-/** Asks before removing a skill, and says everywhere it goes from. */
+/** Asks before a skill goes, and shows every place it goes from. */
 export function RemoveSkillDialog({ skill, open, onOpenChange }: Props) {
-  const { name, agents, status } = skill
+  const { name, agents, status, source } = skill
   const remove = useRemoveSkill(name)
   const isSynced = useSettingsSync((state) => state.repository !== null)
+  const hasFiles = status !== "waiting" && status !== "missing"
+  const isEmpty = !agents.length && !hasFiles && !isSynced
+
   return (
     <AlertDialog onOpenChange={onOpenChange} open={open}>
-      <AlertDialogContent className="motion-reduce:animate-none">
+      <AlertDialogContent className="gap-5 rounded-2xl motion-reduce:animate-none data-[size=default]:sm:max-w-md">
         <AlertDialogHeader>
-          <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">
+            Remove {name}?
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {status === "waiting"
               ? "It was never installed on this computer."
-              : agents.length
-                ? `It’s deleted from this computer, so ${listAgents(agents)} won’t have it any more.`
-                : "It’s deleted from this computer."}
-            {status === "changed" &&
-              " What you changed in its files is lost too."}
-            {isSynced &&
-              " It also leaves your synced settings, and your other computers remove it."}
+              : "You can add it again from "}
+            {status !== "waiting" && (
+              <span className="font-mono text-xs wrap-anywhere text-foreground">
+                {describeSource(source)}
+              </span>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {!isEmpty && (
+          <ul
+            aria-label="Where it goes from"
+            className="divide-y rounded-xl border bg-muted/30"
+          >
+            {agents.map((agent) => (
+              <RemovedPlace
+                detail="Stops using it"
+                icon={<AgentIcon agent={agent} />}
+                key={agent}
+                name={listAgents([agent])}
+              />
+            ))}
+            {hasFiles && (
+              <RemovedPlace
+                detail={
+                  status === "changed"
+                    ? "Your changes to it are lost"
+                    : "Its files are deleted"
+                }
+                icon={<Laptop />}
+                isWarning={status === "changed"}
+                name="This computer"
+              />
+            )}
+            {isSynced && (
+              <RemovedPlace
+                detail="Removed when they sync"
+                icon={<RefreshCw />}
+                name="Your other computers"
+              />
+            )}
+          </ul>
+        )}
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>Keep it</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => {
               onOpenChange(false)
@@ -51,7 +92,7 @@ export function RemoveSkillDialog({ skill, open, onOpenChange }: Props) {
             }}
             variant="destructive"
           >
-            Remove
+            Remove skill
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
