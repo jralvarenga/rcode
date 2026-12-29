@@ -547,7 +547,7 @@ RCODE_BROWSER=<path to a chrome-headless-shell> bun test src/lib/browser   # in 
 cd apps/desktop/src-tauri && cargo test chat_tools_of_rcode -- --ignored --nocapture   # has each signed-in CLI call rcode's tools (uses plan quota)
 ```
 
-- Tauri builds and development also need `uv` on PATH to build the bundled Graphify worker. Build on the target architecture.
+- Tauri builds and development also need `uv` on PATH to build the bundled Graphify worker. Build on the target architecture. `bun run build:graphify` in `apps/desktop` builds only the worker. Bundling fails without it (`check:bundle`), so don't leave `build:graphify` out when a test build replaces `beforeBuildCommand`.
 - `bun dev` needs `cargo` on PATH. Open a new terminal after installing Rust, or `source ~/.cargo/env`.
 - Biome also formats Markdown. `docs/` is excluded on purpose: Biome adds a blank line after the opening `---` of YAML frontmatter, which breaks it.
 - After changing `vite.config.ts` or installing a Vite plugin, restart `bun dev`. Reloading the window doesn't reload Vite's config.
