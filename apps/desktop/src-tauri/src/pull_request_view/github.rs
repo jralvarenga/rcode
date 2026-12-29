@@ -346,7 +346,9 @@ fn head_checks(link: &Link) -> Result<Vec<HeadCheck>, String> {
     Ok(read_checks(contexts)
         .into_iter()
         .map(|check| HeadCheck {
-            failed: check.status == "failed",
+            // The page counts a cancelled one as failed too, and GitHub runs it
+            // again with the failed jobs.
+            failed: matches!(check.status, "failed" | "cancelled"),
             job: check
                 .url
                 .as_deref()

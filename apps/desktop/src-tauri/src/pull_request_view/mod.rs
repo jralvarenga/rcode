@@ -685,6 +685,8 @@ const MAX_LOG_LINES: usize = 2000;
 const LOG_LINES: usize = 200;
 /// Keeps one minified or progress-bar line from filling an agent's context.
 const MAX_LOG_CHARS: usize = 32_000;
+/// The most error lines from before a log's end that are kept.
+const MAX_LOG_ERRORS: usize = 20;
 
 /// The logs of the failed checks of its head, or of the one named, cut to
 /// their failed steps, their error lines and their last `lines` lines. Logs
@@ -731,7 +733,8 @@ fn clean_log(raw: &str) -> String {
 }
 
 /// The part of a cleaned log that says why it failed: its error lines that
-/// come before its end, then its last `lines` lines, at most `MAX_LOG_CHARS`.
+/// come before its end, then its last `lines` lines. Past `MAX_LOG_CHARS` the
+/// end is cut shorter, and the error lines stay.
 fn cut_log(log: &str, lines: usize) -> (String, bool) {
     let all: Vec<&str> = log.trim_end().lines().collect();
     let tail_start = all.len().saturating_sub(lines);
@@ -740,22 +743,16 @@ fn cut_log(log: &str, lines: usize) -> (String, bool) {
         .filter(|line| line.starts_with("##[error]"))
         .copied()
         .collect();
-    let mut kept = Vec::new();
-    if !errors.is_empty() {
-        kept.extend(errors.iter().rev().take(20).rev().copied());
-        kept.push("…");
+    let mut head = errors[errors.len().saturating_sub(MAX_LOG_ERRORS)..].join("\n");
+    if !head.is_empty() {
+        head = head.chars().take(MAX_LOG_CHARS / 4).collect();
+        head.push_str("\n…\n");
     }
-    kept.extend(&all[tail_start..]);
-    let text = kept.join("\n");
-    let mut is_cut = tail_start > 0;
-    let text = if text.chars().count() > MAX_LOG_CHARS {
-        is_cut = true;
-        let skip = text.chars().count() - MAX_LOG_CHARS;
-        text.chars().skip(skip).collect()
-    } else {
-        text
-    };
-    (text, is_cut)
+    let tail = all[tail_start..].join("\n");
+    let room = MAX_LOG_CHARS - head.chars().count();
+    let over = tail.chars().count().saturating_sub(room);
+    let is_cut = tail_start > 0 || over > 0;
+    (head + &tail.chars().skip(over).collect::<String>(), is_cut)
 }
 
 async fn run_blocking<T: Send + 'static>(
@@ -1538,5 +1535,10 @@ mod tests {
         let (long, is_cut) = cut_log(&"x".repeat(MAX_LOG_CHARS + 10), 200);
         assert_eq!(long.chars().count(), MAX_LOG_CHARS);
         assert!(is_cut);
+        // A long end never pushes out the line that says what failed.
+        let log = format!("##[error]boom\nnoise\n{}", "x".repeat(MAX_LOG_CHARS));
+        let (long, _) = cut_log(&log, 1);
+        assert!(long.starts_with("##[error]boom\n…\nx"));
+        assert_eq!(long.chars().count(), MAX_LOG_CHARS);
     }
 }
