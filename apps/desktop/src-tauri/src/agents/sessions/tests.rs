@@ -1803,6 +1803,17 @@ fn text_files_stay_in_the_chat_workspace() {
     assert!(read("image.png").unwrap_err().contains("text file"));
     assert!(read("big.txt").unwrap_err().contains("2 MB"));
     assert!(read("src").is_err());
+
+    // A project that is one folder of its repository gets the repository's
+    // paths from its diff, and still nothing outside the folder.
+    let app = folder.join("apps/web");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("main.ts"), "main\n").unwrap();
+    let folders = [app.clone()];
+    let file = read_text_file(&folders, "workspace/apps/web/main.ts").unwrap();
+    assert_eq!(Path::new(&file.path), Path::new("main.ts"));
+    assert!(read_text_file(&folders, "workspace/src/a.rs").is_err());
+    assert!(read_text_file(&folders, "outside.txt").is_err());
 }
 
 #[test]

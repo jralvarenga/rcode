@@ -620,8 +620,9 @@ fn read_text_file(folders: &[PathBuf], path: &str) -> Result<TextFile, String> {
         .file_name()
         .map_or(path.into(), std::ffi::OsStr::to_string_lossy);
     // A pipe or a device would never end.
-    let found =
-        find(folders, path).ok_or_else(|| format!("{name} isn't in the chat's folders."))?;
+    let found = find(folders, path)
+        .or_else(|| find_from_repository(folders, path))
+        .ok_or_else(|| format!("{name} isn't in the chat's folders."))?;
     let failed = |error: io::Error| format!("{name} couldn't be read. {error}");
     let mut bytes = Vec::new();
     io::Read::take(fs::File::open(&found).map_err(failed)?, MAX_TEXT_FILE + 1)
@@ -647,6 +648,34 @@ fn read_text_file(folders: &[PathBuf], path: &str) -> Result<TextFile, String> {
 
 /// Largest file shown beside a chat.
 const MAX_TEXT_FILE: u64 = 2 * 1024 * 1024;
+
+/// A path from a folder above, as a diff of the repository names files when
+/// the project is one folder of it. Only one inside the chat's folders counts.
+fn find_from_repository(folders: &[PathBuf], path: &str) -> Option<PathBuf> {
+    let relative = Path::new(path);
+    let is_plain = relative.is_relative()
+        && relative
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+    if !is_plain {
+        return None;
+    }
+    folders
+        .iter()
+        .filter_map(|folder| folder.canonicalize().ok())
+        .flat_map(|folder| {
+            folder
+                .ancestors()
+                .skip(1)
+                .map(|above| above.join(relative))
+                .collect::<Vec<_>>()
+        })
+        .find_map(|full| {
+            inside(folders, &full.to_string_lossy())
+                .ok()
+                .filter(|found| found.is_file())
+        })
+}
 
 /// Reads an HTML page or image from the chat's workspace for an inline reply.
 #[cfg_attr(feature = "desktop", tauri::command)]
