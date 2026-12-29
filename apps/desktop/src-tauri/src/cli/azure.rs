@@ -6,9 +6,9 @@
 //! `--detect false`, so `az` never reads a repository from wherever it runs.
 //! Names from links and remotes are checked here before they reach a
 //! command, and commands are never built through a shell. `az` reads a value
-//! that starts with `@` from that file, so no value rcode passes starts with
-//! one: names can't, and free text goes in a JSON file rcode writes itself
-//! (`--in-file`).
+//! that starts with `@` from that file, also after a `=` (`System.Tags=@path`),
+//! so free text only goes in files rcode writes itself, and `run` refuses any
+//! other argument that names one.
 use super::{environment, process};
 use serde_json::Value;
 use std::{
@@ -356,8 +356,26 @@ impl Invoke {
     }
 }
 
+/// How the folders `scratch` makes start.
+const SCRATCH: &str = "rcode-azure-";
+
+/// Whether `az` would read a file of the person's for this argument: it splits
+/// one at its first `=` and opens what follows an `@`. Only rcode's own files
+/// may be read.
+pub(crate) fn reads_a_file(arg: &str) -> bool {
+    let value = arg.split_once('=').map_or(arg, |(_, value)| value);
+    let Some(path) = value.strip_prefix('@').filter(|path| !path.is_empty()) else {
+        return false;
+    };
+    let own = std::env::temp_dir().join(SCRATCH);
+    path.contains("..") || !path.starts_with(&*own.to_string_lossy())
+}
+
 /// Runs `az` from the home folder, never from a repository, and asks for JSON.
 fn run(args: &[String]) -> Result<process::Capture, String> {
+    if args.iter().any(|arg| reads_a_file(arg)) {
+        return Err(format!("rcode won't send that to {NAME}."));
+    }
     let env = environment::get(false);
     let path = env
         .resolve(BINARY)
@@ -433,7 +451,7 @@ pub(crate) fn invoke(organization: &str, request: &Invoke) -> Result<Value, Stri
 /// A folder of rcode's own for a call's files, readable only by the user.
 pub(crate) fn scratch() -> Result<tempfile::TempDir, String> {
     tempfile::Builder::new()
-        .prefix("rcode-azure-")
+        .prefix(SCRATCH)
         .tempdir()
         .map_err(|_| "rcode couldn't make a folder for the Azure CLI.".to_owned())
 }
@@ -686,6 +704,32 @@ mod tests {
             project: project.into(),
             name: name.into(),
         }
+    }
+
+    #[test]
+    fn only_passes_files_of_its_own() {
+        let folder = scratch().unwrap();
+        let own = format!("@{}", folder.path().join("title.txt").display());
+        assert!(!reads_a_file(&own));
+        assert!(!reads_a_file(&format!("--title={own}")));
+        for plain in [
+            "--assigned-to=ana@acme.dev",
+            "System.Tags=a; @b",
+            "--id",
+            "@",
+        ] {
+            assert!(!reads_a_file(plain), "{plain}");
+        }
+        for file in [
+            "@/etc/passwd",
+            "--title=@~/.ssh/id_rsa",
+            "System.Tags=@/etc/passwd",
+            "--description=@-",
+            &format!("{own}/../../../etc/passwd"),
+        ] {
+            assert!(reads_a_file(file), "{file}");
+        }
+        assert!(run(&["System.Tags=@/etc/passwd".into()]).is_err());
     }
 
     #[test]

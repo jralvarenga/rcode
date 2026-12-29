@@ -407,6 +407,12 @@ fn typed(folder: &Path, name: &str, value: &str) -> Result<String, String> {
     Ok(format!("@{}", file.display()))
 }
 
+/// The tags, in a file too: `az` also reads `System.Tags=@path` as one, and
+/// anyone in the project can name a tag `@/some/file`.
+fn tags_field(folder: &Path, tags: &str) -> Result<String, String> {
+    Ok(format!("System.Tags={}", typed(folder, "tags.txt", tags)?))
+}
+
 /// A name `az` takes as an option's value: never a file or another option.
 fn is_plain(value: &str) -> bool {
     !value.trim().is_empty()
@@ -433,8 +439,10 @@ fn change_args(
                     typed(folder, "body.html", body)?
                 )]
             } else {
-                // A field's value starts with its name, so `az` never reads it as a file.
-                vec!["--fields".into(), format!("{REPRO_STEPS}={body}")]
+                vec![
+                    "--fields".into(),
+                    format!("{REPRO_STEPS}={}", typed(folder, "body.html", body)?),
+                ]
             }
         }
         Change::State { name } => {
@@ -453,7 +461,7 @@ fn change_args(
             if *add {
                 all.push(name.to_owned());
             }
-            vec!["--fields".into(), format!("System.Tags={}", all.join("; "))]
+            vec!["--fields".into(), tags_field(folder, &all.join("; "))?]
         }
         Change::Assignee { id, add: true } => {
             if !is_plain(id) {
@@ -711,14 +719,8 @@ impl Source for Azure {
             .filter(|label| !label.contains(';') && !label.trim().is_empty())
             .collect();
         if !wanted.is_empty() {
-            fields.push(format!(
-                "System.Tags={}",
-                wanted
-                    .iter()
-                    .map(|label| label.trim())
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            ));
+            let tags: Vec<&str> = wanted.iter().map(|label| label.trim()).collect();
+            fields.push(tags_field(folder.path(), &tags.join("; "))?);
         }
         if !fields.is_empty() {
             args.push("--fields".into());
@@ -897,7 +899,9 @@ mod tests {
             expected: "<p>Open it.</p>".into(),
         })
         .unwrap();
-        assert_eq!(body, ["--fields", "Microsoft.VSTS.TCM.ReproSteps=Steps"]);
+        let written = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
+        assert!(body[1].starts_with("Microsoft.VSTS.TCM.ReproSteps=@"));
+        assert_eq!(written("body.html"), "Steps");
         assert!(
             args(Change::Body {
                 body: "x".into(),
@@ -918,22 +922,19 @@ mod tests {
             })
             .is_err()
         );
-        assert_eq!(
-            args(Change::Label {
-                id: "ux".into(),
-                add: true
-            })
-            .unwrap(),
-            ["--fields", "System.Tags=perf; web; ux"]
-        );
-        assert_eq!(
-            args(Change::Label {
-                id: "PERF".into(),
-                add: false
-            })
-            .unwrap(),
-            ["--fields", "System.Tags=web"]
-        );
+        let tags = args(Change::Label {
+            id: "ux".into(),
+            add: true,
+        })
+        .unwrap();
+        assert!(tags[1].starts_with("System.Tags=@"));
+        assert_eq!(written("tags.txt"), "perf; web; ux");
+        args(Change::Label {
+            id: "PERF".into(),
+            add: false,
+        })
+        .unwrap();
+        assert_eq!(written("tags.txt"), "web");
         assert!(
             args(Change::Label {
                 id: "a;b".into(),
@@ -965,6 +966,28 @@ mod tests {
             ["--assigned-to="]
         );
         assert!(args(Change::Priority { level: None }).is_err());
+    }
+
+    #[test]
+    fn a_tag_or_text_named_like_a_file_never_reads_it() {
+        let folder = az::scratch().unwrap();
+        let mut item = item();
+        // Someone else in the project named this tag.
+        item["fields"]["System.Tags"] = json!("@/etc/passwd; web");
+        for change in [
+            Change::Label {
+                id: "web".into(),
+                add: false,
+            },
+            Change::Body {
+                body: "@/etc/passwd".into(),
+                expected: "<p>Open it.</p>".into(),
+            },
+        ] {
+            let args = change_args(&item, &[], &change, folder.path()).unwrap();
+            assert!(!args.iter().any(|arg| arg.contains("passwd")), "{args:?}");
+            assert!(!args.iter().any(|arg| az::reads_a_file(arg)), "{args:?}");
+        }
     }
 
     #[test]
