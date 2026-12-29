@@ -38,6 +38,11 @@ its contracts, so that the T3 Code apps can connect. T3 Connect in
 apps/desktop/src-tauri/src/remote/connect adapts the T3 Code link with
 its relay, its tunnel supervision and its cloudflared installer, and
 activity.rs there adapts its agent activity publisher.
+Chats in windows of their own, in apps/desktop/src/lib/chat-windows,
+apps/desktop/src/components/chat-windows and
+apps/desktop/src-tauri/src/chat_windows.rs, adapt the T3 Code thread pop-outs:
+drawing into an empty window, mirroring the styles, making its nodes with the
+page's document, and the router that sends links to the main window.
 Running the chats in a server that outlives the window, and handing work between
 computers, follow how T3 Code does it. Starting that server on its own, in
 apps/desktop/src-tauri/src/server/service.rs, adapts its boot service, and

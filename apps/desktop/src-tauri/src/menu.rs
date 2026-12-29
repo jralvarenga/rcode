@@ -107,7 +107,19 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 }
 
 /// Handles the menu's own items.
-pub fn handle<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+pub fn handle(app: &AppHandle, event: MenuEvent) {
+    // A chat window has no tabs: closing closes it, and the rest is the main
+    // window's, which comes to the front.
+    if let Some(window) = crate::chat_windows::focused(app) {
+        match event.id().as_ref() {
+            CLOSE_TAB | CLOSE_WINDOW => {
+                let _ = window.destroy();
+                return;
+            }
+            NEW_TAB | REOPEN_TAB => crate::background::show(app),
+            _ => {}
+        }
+    }
     match event.id().as_ref() {
         NEW_TAB | REOPEN_TAB | CLOSE_TAB => {
             let _ = app.emit(event.id().as_ref(), ());

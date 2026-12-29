@@ -3,6 +3,8 @@ import { isTauri } from "@tauri-apps/api/core"
 import { useSyncExternalStore } from "react"
 import { z } from "zod"
 
+import { onAnyWindowFocus } from "@/lib/chat-windows/focus"
+import { isAnyWindowFocused } from "@/lib/chat-windows/windows"
 import { callDesktop } from "@/lib/desktop"
 
 const changesSchema = z.object({
@@ -13,19 +15,6 @@ const changesSchema = z.object({
   truncated: z.boolean(),
 })
 
-function subscribeToWindowFocus(onChange: () => void): () => void {
-  window.addEventListener("focus", onChange)
-  window.addEventListener("blur", onChange)
-  return () => {
-    window.removeEventListener("focus", onChange)
-    window.removeEventListener("blur", onChange)
-  }
-}
-
-function windowHasFocus(): boolean {
-  return document.hasFocus()
-}
-
 /** Reads checkout counts while open, adding the patch only for the Changes view. */
 export function useWorkspaceChanges(
   folder: string | undefined,
@@ -34,7 +23,7 @@ export function useWorkspaceChanges(
   view: "details" | "changes" | undefined
 ) {
   const patch = view === "changes"
-  const focused = useSyncExternalStore(subscribeToWindowFocus, windowHasFocus)
+  const focused = useSyncExternalStore(onAnyWindowFocus, isAnyWindowFocused)
   return useQuery({
     enabled: Boolean(view) && Boolean(folder) && isTauri(),
     queryKey: [

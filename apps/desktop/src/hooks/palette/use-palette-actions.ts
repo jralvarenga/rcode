@@ -1,6 +1,7 @@
 import { useSidebar } from "@repo/ui/components/sidebar"
-import { useNavigate } from "@tanstack/react-router"
+import { useNavigate, useParams } from "@tanstack/react-router"
 import {
+  AppWindow,
   ChartNoAxesColumn,
   FolderPlus,
   MessageCirclePlus,
@@ -14,6 +15,9 @@ import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useUsageDialog } from "@/hooks/usage/use-usage-dialog"
 import { useSettings } from "@/hooks/use-settings"
 import { resolveMode } from "@/lib/appearance/apply"
+import { useChatStore } from "@/lib/chat/store"
+import { popOutChat } from "@/lib/chat-windows/store"
+import { chatWindowsSupported } from "@/lib/chat-windows/windows"
 import type { PaletteAction } from "@/lib/palette/items"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import { settingsGroups } from "@/lib/settings/sections"
@@ -31,6 +35,10 @@ export function usePaletteActions(
   const settings = useSettings()
   const usage = useUsageDialog()
   const { toggleSidebar } = useSidebar()
+  const { chatId } = useParams({ strict: false })
+  const canPopOut = useChatStore(
+    ({ chats }) => chatWindowsSupported && Boolean(chatId && chats[chatId])
+  )
 
   return [
     {
@@ -90,6 +98,17 @@ export function usePaletteActions(
       shortcut: "sidebar.toggle",
       run: toggleSidebar,
     },
+    ...(canPopOut && chatId
+      ? [
+          {
+            id: "chat-window",
+            title: "Open chat in new window",
+            icon: AppWindow,
+            keywords: "pop out separate window screen move",
+            run: () => popOutChat(chatId),
+          },
+        ]
+      : []),
     ...projects.flatMap(({ id, name, folders }) => {
       const [folder] = folders
       if (!folder) return []
