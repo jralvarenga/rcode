@@ -70,6 +70,9 @@ type Preferences = {
   /** Whether a chat is told when its pull request gets merge conflicts. */
   resolveConflicts: boolean
   setResolveConflicts: (resolves: boolean) => void
+  /** What the person wants review guides to dwell on, skip or put first. */
+  reviewGuideInstructions: string
+  setReviewGuideInstructions: (instructions: string) => void
   /** Whether the cat sits on the composer. */
   showCat: boolean
   setShowCat: (showCat: boolean) => void
@@ -114,6 +117,7 @@ export const usePreferences = create<Preferences>()(
       keepAwake: true,
       agentsUseDevices: true,
       resolveConflicts: true,
+      reviewGuideInstructions: "",
       showCat: true,
       collapsed: [],
       favoriteModels: [],
@@ -156,6 +160,8 @@ export const usePreferences = create<Preferences>()(
       setKeepAwake: (keepAwake) => set({ keepAwake }),
       setAgentsUseDevices: (agentsUseDevices) => set({ agentsUseDevices }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
+      setReviewGuideInstructions: (reviewGuideInstructions) =>
+        set({ reviewGuideInstructions }),
       setShowCat: (showCat) => set({ showCat }),
     }),
     {

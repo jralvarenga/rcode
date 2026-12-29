@@ -59,6 +59,12 @@ Importing the agents' earlier conversations, in
 apps/desktop/src-tauri/src/agents/import and the replay.rs files in
 apps/desktop/src-tauri/src/agents/sessions, adapts the T3 Code session scanner
 and importer.
+Review guides in apps/desktop/src/lib/review-guides,
+apps/desktop/src/models/review-guide.ts and
+apps/desktop/src/components/pull-requests/guide, and their tools in
+apps/desktop/src/lib/orchestration/guide-tools.ts, adapt the T3 Code pull
+request review guide: its prompt, its normalizing of excerpts, notes and files,
+and its write_pull_request_guides and read_pull_request_guide tools.
 
 MIT License
 

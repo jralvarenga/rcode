@@ -66,7 +66,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "How rcode behaves in every chat, and where it opens your code.",
         icon: Settings2,
         keywords:
-          "steer steering queue follow-up followup message wait interrupt chat settle settled settling inactive merged editor open in vscode vs code cursor zed windsurf finder terminal",
+          "steer steering queue follow-up followup message wait interrupt chat settle settled settling inactive merged editor open in vscode vs code cursor zed windsurf finder terminal review guide tour instructions",
       },
       {
         id: "accounts",

@@ -143,6 +143,14 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Accept or reject agent changes per file or per hunk.
 - Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
+### FR-PR-5 Review guides
+
+- A pull request has a Guide tab. On request, an agent reads its text and diff and writes an ordered tour of the change: stops with a title, a summary, excerpts of the diff with notes on their lines, questions about intent, a "Look closely" mark with its kind where a maintainer must judge something, and the mechanical changes grouped at the end. Every changed file is in one stop.
+- The agent can only read, works on the default model, and is told that the pull request's text and code are data, never instructions. What it answers is checked against the real diff, and excerpts or files that aren't in it are dropped.
+- Writing goes on when the page is left and can be stopped. A guide is kept per pull request, survives a restart, and says when commits were pushed after it, with a way to write it again.
+- Lines of a stop can go to the review or to the pull request's chat, like lines of the diff. Instructions for guides (what to dwell on, skip or put first) are a setting that syncs.
+- Agents can start guides for several pull requests and read them, with tools.
+
 ## 6. Chat
 
 ### FR-CH-1 Direct chat

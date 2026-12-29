@@ -182,6 +182,8 @@ pub fn run() {
             history::load_schedules,
             history::save_schedule,
             history::delete_schedule,
+            history::guides::load_pull_request_guide,
+            history::guides::save_pull_request_guide,
             history::load_workflows,
             history::save_workflow,
             history::delete_workflow,

@@ -16,6 +16,7 @@ import { isWriting } from "@/lib/chat/written"
 import { chooseAway, findComputer, listComputers } from "@/lib/computers/tasks"
 import { withLineComments } from "@/lib/line-comments/format"
 import { deviceTools } from "@/lib/orchestration/device-tools"
+import { guideTools } from "@/lib/orchestration/guide-tools"
 import { mcpTools } from "@/lib/orchestration/mcp-tools"
 import {
   cancelTask,
@@ -574,6 +575,7 @@ export const agentTools: readonly AgentTool[] = [
   }),
   ...secretTools,
   ...mcpTools,
+  ...guideTools,
   ...workflowTools,
   ...deviceTools,
 ]

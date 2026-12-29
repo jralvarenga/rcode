@@ -209,6 +209,8 @@ commands! {
     async result history::load_schedules(app, state);
     async result history::save_schedule(app, state, id, data);
     async result history::delete_schedule(app, state, id);
+    async result history::guides::load_pull_request_guide(app, state, url);
+    async result history::guides::save_pull_request_guide(app, state, url, data);
     async result history::load_workflows(app, state);
     async result history::save_workflow(app, state, id, data);
     async result history::delete_workflow(app, state, id);

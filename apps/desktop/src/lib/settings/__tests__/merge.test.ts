@@ -31,6 +31,7 @@ function settings(changes: Partial<SyncedSettings> = {}): SyncedSettings {
     settleAfterDays: 7,
     settleOnMerge: true,
     resolveConflicts: true,
+    reviewGuideInstructions: "",
     newChatsIn: "checkout",
     worktreesFromRemote: false,
     worktreeBranchPrefix: "rcode/",
