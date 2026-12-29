@@ -59,6 +59,7 @@ tauri-plugin-process = { version = "2", optional = true }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 if-addrs = "0.16"
+sha1 = "0.10"
 sha2 = "0.11"
 tower-http = { version = "0.6", default-features = false, features = ["fs"] }
 qrcode = { version = "0.15", default-features = false }

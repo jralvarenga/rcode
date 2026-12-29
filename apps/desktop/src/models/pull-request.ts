@@ -117,6 +117,9 @@ export const reviewThreadSchema = z.object({
   side: z.enum(["additions", "deletions"]),
   resolved: z.boolean(),
   outdated: z.boolean(),
+  /** Whether this account may answer it, and resolve it or take that back. */
+  canReply: z.boolean().default(false),
+  canResolve: z.boolean().default(false),
   commentCount: z.number().optional(),
   comments: z.array(threadCommentSchema),
 })
@@ -135,6 +138,10 @@ export const pullRequestSupportsSchema = z.object({
   comment: z.boolean(),
   /** Asking cubic for another review, GitHub only. */
   cubic: z.boolean(),
+  /** Whether line comments go with the review, or each before it. */
+  lineComments: z.enum(["together", "apart"]).default("together"),
+  /** Whether one can be about several lines. */
+  lineRanges: z.boolean().default(true),
 })
 
 /** Everything, as GitHub could always do it. */
@@ -148,6 +155,8 @@ const githubSupports = {
   requestChanges: true,
   comment: true,
   cubic: true,
+  lineComments: "together" as const,
+  lineRanges: true,
 }
 
 export const pullRequestDetailSchema = z.object({
@@ -244,6 +253,26 @@ export const pullRequestDetailSchema = z.object({
 })
 
 /**
+ * A line of the diff, by its number in each version of the file. One that is
+ * only in one has the number the next line has in the other.
+ */
+export type LinePosition = {
+  kind: "context" | "added" | "removed"
+  old: number
+  new: number
+}
+
+/** A comment on lines, as the host gets it. */
+export type SentLineComment = {
+  path: string
+  oldPath?: string
+  body: string
+  /** The first line, when there are several. */
+  start?: LinePosition
+  end: LinePosition
+}
+
+/**
  * What rcode can change on the host, one at a time and only when asked. A
  * person is named by `person.id ?? person.login`.
  */
@@ -253,7 +282,17 @@ export type PullRequestChange =
   | { kind: "assignee"; login: string; add: boolean }
   | { kind: "reviewer"; login: string; add: boolean }
   | { kind: "askCubic" }
-  | { kind: "review"; verdict: Verdict; body: string; commit: string }
+  | {
+      kind: "review"
+      verdict: Verdict
+      body: string
+      commit: string
+      /** Only where the host takes them together with the review. */
+      comments: SentLineComment[]
+    }
+  | { kind: "lineComment"; comment: SentLineComment; commit: string }
+  | { kind: "reply"; thread: string; body: string }
+  | { kind: "resolve"; thread: string; on: boolean }
   | { kind: "draft"; on: boolean }
   | { kind: "close"; on: boolean }
   | { kind: "merge"; method: MergeMethod; commit: string; bypass: boolean }

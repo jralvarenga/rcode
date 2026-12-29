@@ -45,6 +45,7 @@ import {
   changeDraft,
   isWritten,
   removeDraftFile,
+  removeLineComment,
   takeDraft,
 } from "@/lib/chat/drafts"
 import { readTokens } from "@/lib/chat/mentions"
@@ -234,12 +235,20 @@ export function ChatPage({ chatId }: Props) {
     const written = readTokens(side ?? text, draft?.mentions)
     if (isAside) {
       const files = draft?.attachments ?? []
-      if (!side && !files.length) {
+      const lineComments = draft?.lineComments
+      if (!side && !files.length && !lineComments?.length) {
         if (showSide(startSideChat(sideParent))) takeDraft(chatId)
       } else if (!model) {
         showError("Connect a provider in Settings to choose a model.")
       } else {
-        const prompt = { ...written, attachments: files, model, effort, access }
+        const prompt = {
+          ...written,
+          lineComments,
+          attachments: files,
+          model,
+          effort,
+          access,
+        }
         if (showSide(askSideChat(sideParent, prompt))) takeDraft(chatId)
       }
       return
@@ -248,7 +257,9 @@ export function ChatPage({ chatId }: Props) {
     if (
       !input ||
       !isWritten(draft) ||
-      (!written.text && !draft.attachments.length)
+      (!written.text &&
+        !draft.attachments.length &&
+        !draft.lineComments?.length)
     )
       return
     if (written.mode === "goal" && !written.text) return
@@ -281,6 +292,7 @@ export function ChatPage({ chatId }: Props) {
       {
         id: crypto.randomUUID(),
         ...written,
+        lineComments: draft.lineComments,
         attachments: takeDraft(chatId),
         model,
         effort,
@@ -324,7 +336,12 @@ export function ChatPage({ chatId }: Props) {
       chatId,
       folder,
       workspace: draft?.workspace,
-      prompt: { ...written, attachments: takeDraft(chatId), access },
+      prompt: {
+        ...written,
+        lineComments: draft?.lineComments,
+        attachments: takeDraft(chatId),
+        access,
+      },
       models: models.map((choice) => ({
         model: choice.model,
         effort: resolveEffort(choice.model, choice.effort),
@@ -474,7 +491,12 @@ export function ChatPage({ chatId }: Props) {
         </div>
       ) : chat ? (
         <TasksProvider tasks={tasks}>
-          <ChatThread chat={chat} onEdit={handleEdit} originRef={originRef} />
+          <ChatThread
+            chat={chat}
+            onEdit={handleEdit}
+            onRewound={() => inputRef.current?.focus({ preventScroll: true })}
+            originRef={originRef}
+          />
         </TasksProvider>
       ) : (
         <div className="min-h-4 flex-[2]" />
@@ -535,6 +557,7 @@ export function ChatPage({ chatId }: Props) {
                 agents={agents}
                 enterFrom={entry?.metrics}
                 attachments={draft?.attachments ?? []}
+                lineComments={draft?.lineComments}
                 docked={docked}
                 effort={effort}
                 inputRef={inputRef}
@@ -573,6 +596,7 @@ export function ChatPage({ chatId }: Props) {
                       }
                 }
                 onRemove={(id) => removeDraftFile(chatId, id)}
+                onRemoveLineComment={(id) => removeLineComment(chatId, id)}
                 onSend={send}
                 onStop={() => stopWork(chatId)}
                 onSuggestionDismiss={() => clearSuggestion(chatId)}

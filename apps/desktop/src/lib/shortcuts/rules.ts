@@ -59,6 +59,11 @@ const MOVING_KEYS = new Set([
   "arrowright",
 ])
 
+/** Whether a key types a character, rather than moving or naming a key. */
+function isCharacter(key: string): boolean {
+  return key.length === 1 || key === "space" || key === "plus"
+}
+
 /**
  * Why keys can't be a shortcut there, or `undefined` when they can: a key
  * that types text where text is typed, the system's own, or the keys every
@@ -76,8 +81,27 @@ export function refusal(
   if (isBare && MOVING_KEYS.has(parsed.key)) {
     return `${keys} moves around the page, so it can’t be a shortcut.`
   }
-  if (isBare && shortcutScopes[shortcut.scope].typesText) {
-    return `${keys} types text there. Hold ${platform === "mac" ? "⌘, ⌃ or ⌥" : "Ctrl or Alt"} with it.`
+  // On a Mac, ⌥ with a key types a character too (⌥E starts an accent).
+  const typesCharacter =
+    isBare ||
+    (platform === "mac" &&
+      parsed.alt &&
+      !parsed.ctrl &&
+      !parsed.meta &&
+      isCharacter(parsed.key))
+  if (typesCharacter && shortcutScopes[shortcut.scope].typesText) {
+    return `${keys} types text there. Hold ${platform === "mac" ? "⌘ or ⌃" : "Ctrl or Alt"} with it.`
+  }
+  // Ctrl with a key is the shell's: ⌃C stops, ⌃D ends the input.
+  if (
+    shortcut.scope === "terminal" &&
+    parsed.ctrl &&
+    !parsed.alt &&
+    !parsed.shift &&
+    !parsed.meta &&
+    isCharacter(parsed.key)
+  ) {
+    return `${keys} belongs to the shell in a terminal.${platform === "mac" ? " Hold ⌘ with it." : " Hold Shift with it too."}`
   }
   if (SYSTEM_KEYS[platform].includes(binding)) {
     return `${keys} belongs to the system.`

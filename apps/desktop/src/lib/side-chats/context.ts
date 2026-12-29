@@ -25,6 +25,16 @@ type Chats = {
   saved: Record<string, ChatSummary>
 }
 
+/**
+ * The chat whose own folder a chat works in when it has no project. A side chat
+ * works in its chat's, since it's about the same files.
+ */
+export function folderChatOf(
+  chat: Pick<ChatSummary, "id" | "folder" | "sideOf">
+): string {
+  return !chat.folder && chat.sideOf ? chat.sideOf.chatId : chat.id
+}
+
 /** The side chats of a chat, opened or not, the latest first. */
 export function sideChatsOf(
   { chats, saved }: Chats,

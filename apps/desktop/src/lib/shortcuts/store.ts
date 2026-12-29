@@ -9,6 +9,7 @@ import {
   resolveBindings,
   type ShortcutOverrides,
   withBindings,
+  withDefaultsBack,
   withoutChanges,
 } from "@/lib/shortcuts/overrides"
 import {
@@ -111,6 +112,18 @@ export function moveBinding(
   const left = bindingsOf(from).filter((one) => one !== binding)
   const overrides = withBindings(loadShortcuts(), from, platform, left)
   saveShortcuts(withBindings(overrides, to, platform, [binding]))
+}
+
+/**
+ * Gives a shortcut its defaults again. Another shortcut in the same place
+ * that has one of them now loses it.
+ */
+export function resetBindings(id: ShortcutId): void {
+  const shortcut = byId.get(id)
+  if (!shortcut) return
+  saveShortcuts(
+    withDefaultsBack(loadShortcuts(), shortcut, shortcuts, platform)
+  )
 }
 
 /** Gives every shortcut its defaults again on this computer. */

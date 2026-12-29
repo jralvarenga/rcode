@@ -4,11 +4,12 @@
 //! reads `@file`. Bodies go in as JSON on stdin (`--input -`).
 use super::link::{Link, OriginLink, is_name};
 use super::{
-    Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED, LISTED_CLOSED, Label,
-    Merging, Method, Person, PullRequestChoices, PullRequestDetail, PullRequestInbox,
-    PullRequestSummary, Reviewer, StackedOn, Supports, Thread, ThreadComment, Verdict, bounded,
-    collect_found, cut_diff, encode, first_list_only, is_commit, is_same_text, optional, pick,
-    read_all, same_commit, signed_in, text, wanted_number,
+    COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED,
+    LISTED_CLOSED, Label, LineComment, LineComments, Merging, Method, Person, PullRequestChoices,
+    PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer, StackedOn, Supports, Thread,
+    ThreadComment, Verdict, bounded, collect_found, cut_diff, encode, first_list_only, is_commit,
+    is_same_text, optional, pick, read_all, reply_text, same_commit, signed_in, text,
+    wanted_number,
 };
 use crate::accounts::HostId;
 use serde_json::{Value, json};
@@ -30,6 +31,8 @@ const SUPPORTS: Supports = Supports {
     request_changes: true,
     comment: true,
     cubic: false,
+    line_comments: LineComments::Together,
+    line_ranges: true,
 };
 
 /// The most namespaces the inbox searches.
@@ -603,6 +606,8 @@ fn read_conversation(comments: &Value, reviews: &Value, head: &str) -> (Vec<Even
                 },
                 resolved: thread["resolvedAt"].is_string(),
                 outdated: !seen_at.is_empty() && !head.is_empty() && seen_at != head,
+                can_reply: true,
+                can_resolve: true,
                 comment_count: 0,
                 comments: Vec::new(),
             });
@@ -862,7 +867,10 @@ pub(super) fn choices(link: &OriginLink) -> Result<PullRequestChoices, String> {
 pub(super) fn edit(link: &OriginLink, change: &Change) -> Result<(), String> {
     let path = pull_request_path(link);
     let pr = match change {
-        Change::Label { .. } | Change::Reviewer { .. } => Value::Null,
+        Change::Label { .. }
+        | Change::Reviewer { .. }
+        | Change::Reply { .. }
+        | Change::Resolve { .. } => Value::Null,
         Change::Assignee { .. } => return Err("Origin pull requests have no assignees.".into()),
         Change::AskCubic => return Err("cubic only reviews pull requests on GitHub.".into()),
         _ => get(path.clone())?,
@@ -885,6 +893,37 @@ pub(super) fn edit(link: &OriginLink, change: &Change) -> Result<(), String> {
         write(&request)?;
     }
     Ok(())
+}
+
+/// A comment on lines, as Origin takes it. A range is on one side only, so one
+/// that starts on the other goes on its last line.
+fn line_comment(comment: &LineComment) -> Result<Value, String> {
+    let end = comment.end;
+    let start = comment
+        .first()
+        .filter(|start| start.is_removed() == end.is_removed())
+        .unwrap_or(end);
+    let is_removed = end.is_removed();
+    Ok(json!({
+        "body": comment.checked()?,
+        "inline": {
+            "path": match &comment.old_path {
+                Some(old_path) if is_removed => old_path,
+                _ => &comment.path,
+            },
+            "side": if is_removed { "left" } else { "right" },
+            "startLine": start.line(),
+            "endLine": end.line(),
+        },
+    }))
+}
+
+fn thread_id(id: &str) -> Result<&str, String> {
+    if is_id(id) {
+        Ok(id)
+    } else {
+        Err("That isn't a conversation.".into())
+    }
 }
 
 /// The calls a change makes, after checking what it was made from still holds.
@@ -930,16 +969,32 @@ fn writes(
         }
         Change::Assignee { .. } => Err("Origin pull requests have no assignees.".into()),
         Change::AskCubic => Err("cubic only reviews pull requests on GitHub.".into()),
+        Change::LineComment { .. } => Err(COMMENTS_GO_TOGETHER.into()),
+        Change::Reply { thread, body } => Ok(vec![Request::send(
+            "POST",
+            format!("{path}/comments"),
+            json!({ "body": reply_text(body)?, "threadId": thread_id(thread)? }),
+        )]),
+        Change::Resolve { thread, on } => {
+            // Threads are the repository's, beside its pull requests.
+            let pulls = path.rsplit_once('/').map_or(path, |(pulls, _)| pulls);
+            Ok(vec![Request::send(
+                "PATCH",
+                format!("{pulls}/threads/{}", encode(thread_id(thread)?)),
+                json!({ "resolved": on }),
+            )])
+        }
         Change::Review {
             verdict,
             body,
             commit,
+            comments,
         } => {
             if !is_commit(commit) {
                 return Err("That isn't a commit.".into());
             }
             let body = body.trim();
-            if *verdict == Verdict::Comment && body.is_empty() {
+            if *verdict == Verdict::Comment && body.is_empty() && comments.is_empty() {
                 return Err("Write something first.".into());
             }
             if !open {
@@ -969,6 +1024,13 @@ fn writes(
             });
             if !body.is_empty() {
                 review["body"] = json!(body);
+            }
+            if !comments.is_empty() {
+                review["comments"] = comments
+                    .iter()
+                    .map(line_comment)
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into();
             }
             Ok(vec![Request::send(
                 "POST",
@@ -1611,5 +1673,49 @@ mod tests {
             pr.merging.status
         );
         println!("diff: {} bytes", diff(&link).unwrap().len());
+    }
+
+    #[test]
+    fn comments_on_lines_and_answers() {
+        let pr = pr();
+        let none = Value::Null;
+        let edit = |change: Value| calls(change, &pr, &none, &none);
+        let sent = edit(json!({
+            "kind": "review", "verdict": "comment", "body": "", "commit": HEAD,
+            "comments": [
+                {
+                    "path": "a.rs", "body": "Why?",
+                    "start": { "kind": "added", "old": 2, "new": 4 },
+                    "end": { "kind": "added", "old": 2, "new": 6 },
+                },
+                {
+                    "path": "a.rs", "oldPath": "b.rs", "body": "Gone",
+                    "start": { "kind": "context", "old": 1, "new": 1 },
+                    "end": { "kind": "removed", "old": 2, "new": 2 },
+                },
+            ],
+        }))
+        .unwrap();
+        let body: Value = serde_json::from_str(&sent[0].2).unwrap();
+        assert_eq!(
+            body["comments"],
+            json!([
+                { "body": "Why?", "inline": { "path": "a.rs", "side": "right", "startLine": 4, "endLine": 6 } },
+                { "body": "Gone", "inline": { "path": "b.rs", "side": "left", "startLine": 2, "endLine": 2 } },
+            ])
+        );
+        assert_eq!(
+            edit(json!({ "kind": "reply", "thread": "thr_1", "body": "Ok" })).unwrap()[0].2,
+            r#"{"body":"Ok","threadId":"thr_1"}"#
+        );
+        assert_eq!(
+            edit(json!({ "kind": "resolve", "thread": "thr_1", "on": false })).unwrap()[0],
+            (
+                "PATCH".into(),
+                "/repos/acme/rocket/pulls/threads/thr_1".into(),
+                r#"{"resolved":false}"#.into()
+            )
+        );
+        assert!(edit(json!({ "kind": "reply", "thread": "-x", "body": "Ok" })).is_err());
     }
 }

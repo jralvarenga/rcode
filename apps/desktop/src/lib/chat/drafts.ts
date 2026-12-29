@@ -9,10 +9,15 @@ import { isSamePullRequest } from "@/lib/chat/pull-request-links"
 import { keepFile, useChatStore } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
 import type { ChatAttachment, Draft } from "@/models/chat"
+import type { LineComment } from "@/models/line-comment"
 
 /** Returns whether a draft holds anything worth keeping. */
 export function isWritten(draft: Draft | undefined): draft is Draft {
-  return Boolean(draft?.text.trim() || draft?.attachments.length)
+  return Boolean(
+    draft?.text.trim() ||
+      draft?.attachments.length ||
+      draft?.lineComments?.length
+  )
 }
 
 /** The chat that was started about a pull request and not sent yet. */
@@ -47,7 +52,9 @@ export function changeDraft(
       folder: usePreferences.getState().folder,
       updatedAt: Date.now(),
     }
-    const isEdit = Boolean(change.attachments) || change.text !== undefined
+    const isEdit =
+      Boolean(change.attachments ?? change.lineComments) ||
+      change.text !== undefined
     const updatedAt = isEdit ? Date.now() : draft.updatedAt
     return {
       drafts: { ...drafts, [chatId]: { ...draft, ...change, updatedAt } },
@@ -107,6 +114,19 @@ export function removeDraftFile(chatId: string, id: string): void {
   discardAttachment(removed)
 }
 
+/** Adds lines someone commented on to what is written in a chat. */
+export function addLineComment(chatId: string, comment: LineComment): void {
+  const { lineComments = [] } = useChatStore.getState().drafts[chatId] ?? {}
+  changeDraft(chatId, { lineComments: [...lineComments, comment] })
+}
+
+export function removeLineComment(chatId: string, id: string): void {
+  const { lineComments = [] } = useChatStore.getState().drafts[chatId] ?? {}
+  changeDraft(chatId, {
+    lineComments: lineComments.filter((comment) => comment.id !== id),
+  })
+}
+
 /** Empties a draft, handing its files to the message that takes them. */
 export function takeDraft(chatId: string): ChatAttachment[] {
   const files = getFiles(chatId)
@@ -114,6 +134,7 @@ export function takeDraft(chatId: string): ChatAttachment[] {
     text: "",
     attachments: [],
     mentions: undefined,
+    lineComments: undefined,
     pullRequest: undefined,
     workspace: undefined,
   })

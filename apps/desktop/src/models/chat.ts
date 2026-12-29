@@ -8,6 +8,7 @@ import type {
 import type { ContextUsage } from "@/models/agents/usage"
 import type { ChangeRecord } from "@/models/change-record"
 import type { AskedFrom, AwayTask, MovedFrom, MovedTo } from "@/models/computer"
+import type { LineComment } from "@/models/line-comment"
 import type { Delegation, Sender } from "@/models/orchestration"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
@@ -81,6 +82,8 @@ export type Prompt = {
   mode?: PromptMode
   /** What was picked, written in the text as `@name` or `/skill`. */
   mentions?: Mention[]
+  /** Lines of diffs and files it's about. */
+  lineComments?: LineComment[]
   /** The watch that sent it, when the person didn't. */
   watch?: WatchOrigin
   /** The agent or scheduled task that sent it, when the person didn't. */
@@ -174,6 +177,7 @@ export type Draft = {
   /** What was picked for it. The ones not in the text anymore don't count. */
   mentions?: Mention[]
   attachments: ChatAttachment[]
+  lineComments?: LineComment[]
   /** Where a new chat will work. A chat that exists keeps its own. */
   folder?: string
   /** Which checkout of the folder. Missing until one is chosen. */

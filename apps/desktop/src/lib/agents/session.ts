@@ -33,6 +33,8 @@ interface OpenOptions {
   provider: AgentId
   /** Where the agent works. Without one it gets a folder of its own. */
   folder: string | undefined
+  /** The chat whose own folder it works in without one, when not its own. */
+  folderOf?: string
   /** The rest of its project's folders, where it may work too. */
   otherFolders: string[]
   settings: SessionSettings
@@ -71,6 +73,7 @@ export async function openSession({
   session = crypto.randomUUID(),
   provider,
   folder,
+  folderOf,
   otherFolders,
   settings,
   resume,
@@ -84,6 +87,7 @@ export async function openSession({
     chatId,
     provider,
     folder: folder ?? null,
+    folderOf: folderOf ?? null,
     otherFolders,
     settings,
     resume: resume ?? null,
@@ -275,6 +279,28 @@ export async function videoFile(
     path,
   }).catch(rethrow)
   return convertFileSrc(z.string().parse(found))
+}
+
+const textFileSchema = z.object({
+  /** Relative to the chat's folder, when it's inside. */
+  path: z.string(),
+  text: z.string(),
+})
+
+/** Reads a text file of the chat's folders. */
+export async function readTextFile(
+  chatId: string,
+  folder: string | undefined,
+  otherFolders: string[],
+  path: string
+): Promise<z.infer<typeof textFileSchema>> {
+  const file = await invoke("text_file", {
+    chatId,
+    folder,
+    otherFolders,
+    path,
+  }).catch(rethrow)
+  return textFileSchema.parse(file)
 }
 
 /** Shows a file of the chat's folders in the system's file manager. */

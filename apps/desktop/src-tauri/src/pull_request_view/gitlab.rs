@@ -5,14 +5,16 @@
 //! a file (`@…`) or a placeholder (`:id`).
 use super::link::{GitlabLink, Link, is_hostname};
 use super::{
-    Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED, LISTED_CLOSED, Label,
-    Merging, Method, Person, PullRequestChoices, PullRequestDetail, PullRequestInbox,
-    PullRequestSummary, Reviewer, StackedOn, Supports, Thread, ThreadComment, Verdict, bounded,
-    collect_found, count_lines, cut_diff, encode, first_list_only, is_commit, is_same_text,
-    optional, pick, read_all, same_commit, signed_in, text, wanted_number,
+    COMMENTS_GO_APART, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED,
+    LISTED_CLOSED, Label, LineComment, LineComments, LineKind, Merging, Method, Person, Position,
+    PullRequestChoices, PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer,
+    StackedOn, Supports, Thread, ThreadComment, Verdict, bounded, collect_found, count_lines,
+    cut_diff, encode, first_list_only, is_commit, is_same_text, optional, pick, read_all,
+    reply_text, same_commit, signed_in, text, wanted_number,
 };
 use crate::accounts::HostId;
 use serde_json::{Value, json};
+use sha1::{Digest, Sha1};
 use std::collections::{HashMap, HashSet};
 
 const CLI: Cli = Cli {
@@ -31,6 +33,8 @@ const SUPPORTS: Supports = Supports {
     request_changes: false,
     comment: true,
     cubic: false,
+    line_comments: LineComments::Apart,
+    line_ranges: true,
 };
 
 /// The most pages of changed files read, 100 files each.
@@ -629,6 +633,8 @@ fn read_discussions(discussions: &Value, head: &str) -> (Vec<Event>, Vec<Thread>
                     && resolvable.iter().all(|note| note["resolved"] == true),
                 // Written on a version of the diff that a push replaced.
                 outdated: !seen_at.is_empty() && !head.is_empty() && seen_at != head,
+                can_reply: true,
+                can_resolve: !resolvable.is_empty(),
                 comment_count: comments.len(),
                 comments,
             });
@@ -871,7 +877,11 @@ pub(super) fn edit(link: &GitlabLink, change: &Change) -> Result<(), String> {
     let mut current = Current::default();
     let needs_mr = !matches!(
         change,
-        Change::Label { .. } | Change::Close { .. } | Change::AskCubic
+        Change::Label { .. }
+            | Change::Close { .. }
+            | Change::AskCubic
+            | Change::Reply { .. }
+            | Change::Resolve { .. }
     ) && !matches!(
         change,
         Change::Review {
@@ -935,10 +945,33 @@ fn writes(base: &str, change: &Change, current: &Current) -> Result<Vec<Request>
             update(json!({ "reviewer_ids": people_after(&mr["reviewers"], &current.user, *add)? }))
         }
         Change::AskCubic => Err("cubic only reviews pull requests on GitHub.".into()),
+        Change::Review { comments, .. } if !comments.is_empty() => Err(COMMENTS_GO_APART.into()),
+        Change::LineComment { comment, commit } => {
+            if !is_commit(commit) {
+                return Err("That isn't a commit.".into());
+            }
+            check_head(mr, commit)?;
+            Ok(vec![Request::send(
+                "POST",
+                format!("{base}/discussions"),
+                json!({ "body": comment.checked()?, "position": position(comment, &mr["diff_refs"])? }),
+            )])
+        }
+        Change::Reply { thread, body } => Ok(vec![Request::send(
+            "POST",
+            format!("{base}/discussions/{}/notes", discussion_id(thread)?),
+            json!({ "body": reply_text(body)? }),
+        )]),
+        Change::Resolve { thread, on } => Ok(vec![Request::send(
+            "PUT",
+            format!("{base}/discussions/{}", discussion_id(thread)?),
+            json!({ "resolved": on }),
+        )]),
         Change::Review {
             verdict,
             body,
             commit,
+            ..
         } => {
             if !is_commit(commit) {
                 return Err("That isn't a commit.".into());
@@ -1019,6 +1052,65 @@ fn writes(base: &str, change: &Change, current: &Current) -> Result<Vec<Request>
             )])
         }
     }
+}
+
+/// A discussion's id, which GitLab makes of hex digits.
+fn discussion_id(id: &str) -> Result<&str, String> {
+    if is_commit(id) {
+        Ok(id)
+    } else {
+        Err("That isn't a conversation.".into())
+    }
+}
+
+/// Where a comment goes, as GitLab names lines: by both versions' numbers when
+/// both have the line, and by the commits the diff is made of.
+fn position(comment: &LineComment, refs: &Value) -> Result<Value, String> {
+    let commits = ["base_sha", "head_sha", "start_sha"].map(|name| text(&refs[name]));
+    if !commits.iter().all(|sha| is_commit(sha)) {
+        return Err("GitLab is still working out the diff. Try again in a moment.".into());
+    }
+    let [base, head, start] = commits;
+    let mut position = json!({
+        "position_type": "text",
+        "base_sha": base,
+        "head_sha": head,
+        "start_sha": start,
+        "old_path": comment.old_path.as_deref().unwrap_or(&comment.path),
+        "new_path": comment.path,
+    });
+    let number = |fields: &mut Value, at: Position| {
+        if at.kind != LineKind::Added {
+            fields["old_line"] = json!(at.old);
+        }
+        if at.kind != LineKind::Removed {
+            fields["new_line"] = json!(at.new);
+        }
+    };
+    number(&mut position, comment.end);
+    if let Some(first) = comment.first() {
+        let hash: String = Sha1::digest(comment.path.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let end_of_range = |at: Position| {
+            let mut fields = json!({
+                "line_code": format!("{hash}_{}_{}", at.old, at.new),
+                "type": match at.kind {
+                    LineKind::Added => json!("new"),
+                    LineKind::Removed => json!("old"),
+                    LineKind::Context => Value::Null,
+                },
+            });
+            number(&mut fields, at);
+            fields
+        };
+        position["line_range"] = json!({
+            "start": end_of_range(first),
+            "end": end_of_range(comment.end),
+        });
+    }
+    Ok(position)
 }
 
 /// Refuses when something was pushed since the person looked.
@@ -1748,6 +1840,102 @@ mod tests {
             inbox.review.len(),
             inbox.mine.len(),
             inbox.closed.len()
+        );
+    }
+
+    #[test]
+    fn comments_on_lines_and_answers() {
+        let mut current = current();
+        let (base, head, start) = (
+            "ba5e001",
+            "a7e272d6f71cfb12807c6419bbd8198a79b19431",
+            "57a7001",
+        );
+        current.mr["diff_refs"] = json!({ "base_sha": base, "head_sha": head, "start_sha": start });
+        let comment = |commit: &str, comment: Value| {
+            calls(
+                json!({ "kind": "lineComment", "commit": commit, "comment": comment }),
+                &current,
+            )
+        };
+        let sent = comment(
+            head,
+            json!({
+                "path": "a.rs", "oldPath": "b.rs", "body": " Why? ",
+                "start": { "kind": "context", "old": 3, "new": 4 },
+                "end": { "kind": "added", "old": 4, "new": 5 },
+            }),
+        )
+        .unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1, "projects/g%2Fapp/merge_requests/3/discussions");
+        // SHA-1 of `a.rs`, then both versions' counters.
+        let hash = "0973b0b779533bb9fb584987e16ebcddbfe706f1";
+        let body: Value = serde_json::from_str(&sent[0].2).unwrap();
+        assert_eq!(body["body"], "Why?");
+        let position = &body["position"];
+        assert_eq!(position["old_path"], "b.rs");
+        assert_eq!(position["new_path"], "a.rs");
+        assert_eq!(position["new_line"], 5);
+        assert!(position["old_line"].is_null());
+        assert_eq!(
+            position["line_range"]["end"]["line_code"],
+            format!("{hash}_4_5")
+        );
+        assert_eq!(position["line_range"]["end"]["type"], "new");
+        assert_eq!(position["line_range"]["start"]["old_line"], 3);
+        assert_eq!(position["line_range"]["start"]["new_line"], 4);
+
+        let one = json!({ "path": "a.rs", "body": "Hm", "end": { "kind": "removed", "old": 2, "new": 2 } });
+        let sent = comment(head, one.clone()).unwrap();
+        let body: Value = serde_json::from_str(&sent[0].2).unwrap();
+        assert_eq!(body["position"]["old_line"], 2);
+        assert!(body["position"]["line_range"].is_null());
+        assert!(
+            comment("0123456789abcdef", one.clone())
+                .unwrap_err()
+                .contains("pushed since")
+        );
+        // A review can't carry them, or a failed call would send some twice.
+        assert!(
+            calls(
+                json!({ "kind": "review", "verdict": "comment", "body": "Hi", "commit": head, "comments": [one] }),
+                &current,
+            )
+            .is_err()
+        );
+
+        let thread = "6a9c1750b37d513a43987b574953fceb50b03ce7";
+        assert_eq!(
+            calls(
+                json!({ "kind": "reply", "thread": thread, "body": " Ok " }),
+                &current
+            )
+            .unwrap()[0],
+            (
+                "POST".into(),
+                format!("projects/g%2Fapp/merge_requests/3/discussions/{thread}/notes"),
+                r#"{"body":"Ok"}"#.into()
+            )
+        );
+        assert_eq!(
+            calls(
+                json!({ "kind": "resolve", "thread": thread, "on": true }),
+                &current
+            )
+            .unwrap()[0],
+            (
+                "PUT".into(),
+                format!("projects/g%2Fapp/merge_requests/3/discussions/{thread}"),
+                r#"{"resolved":true}"#.into()
+            )
+        );
+        assert!(
+            calls(
+                json!({ "kind": "resolve", "thread": "../x", "on": true }),
+                &current
+            )
+            .is_err()
         );
     }
 }

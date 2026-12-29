@@ -1,4 +1,9 @@
-import type { CodeViewDiffItem, FileDiffMetadata } from "@pierre/diffs"
+import type {
+  CodeViewDiffItem,
+  DiffLineAnnotation,
+  FileDiffMetadata,
+  SelectionSide,
+} from "@pierre/diffs"
 import { parsePatchFiles } from "@pierre/diffs"
 import { CodeView, type CodeViewHandle } from "@pierre/diffs/react"
 import { Button } from "@repo/ui/components/button"
@@ -15,18 +20,47 @@ import {
   UnfoldVertical,
   WrapText,
 } from "lucide-react"
-import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
+import { LineCommentCard } from "@/components/line-comments/line-comment-card"
+import { LineCommentEditor } from "@/components/line-comments/line-comment-editor"
 import { LoadFailed } from "@/components/load-failed"
 import { FileTree } from "@/components/pull-requests/file-tree"
 import { ReviewThreadCard } from "@/components/pull-requests/review-thread"
 import { useThemeColors } from "@/hooks/appearance/use-theme-colors"
+import { useLineDraft } from "@/hooks/line-comments/use-line-draft"
+import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { useAccountOf } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { useResolvedTheme } from "@/hooks/use-resolved-theme"
 import { diffThemeCSS } from "@/lib/appearance/diffs"
+import {
+  anchorOf,
+  diffLines,
+  findQuoted,
+  labelLines,
+  quoteLines,
+} from "@/lib/line-comments/lines"
+import { versionOf } from "@/lib/line-comments/version"
 import { buildFileTree, flattenFileTree } from "@/lib/pull-requests/file-tree"
 import { pullRequestDiffOptions } from "@/lib/pull-requests/queries"
 import { threadsByFile } from "@/lib/pull-requests/readiness"
+import {
+  addPending,
+  anchorComment,
+  changeReview,
+  followPush,
+  type PendingComment,
+  readReview,
+  removePending,
+  useReviewDraft,
+} from "@/lib/pull-requests/review-drafts"
 import type {
   ChangedFile,
   PullRequestDetail,
@@ -78,6 +112,13 @@ interface Props {
 
 const none: never[] = []
 
+/** What sits under a line: conversations, and comments not sent yet. */
+type LineNotes = {
+  threads: ReviewThread[]
+  pending: PendingComment[]
+  isWriting: boolean
+}
+
 /**
  * Every changed file, in one virtualized diff from Pierre's `@pierre/diffs`,
  * beside a tree of them. Comments on lines sit under their line.
@@ -95,7 +136,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
   const colors = useThemeColors()
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the colors change
   const unsafeCSS = useMemo(() => diffThemeCSS(), [colors])
-  const viewer = useRef<CodeViewHandle<ReviewThread, undefined>>(null)
+  const viewer = useRef<CodeViewHandle<LineNotes, undefined>>(null)
   const [diffStyle, setDiffStyle] = useState<DiffStyle>(() =>
     readStored(STYLE_KEY, ["split", "unified"], "unified")
   )
@@ -169,27 +210,195 @@ export function PullRequestFiles({ pr, detail }: Props) {
     [threads]
   )
 
-  const items = useMemo<CodeViewDiffItem<ReviewThread>[]>(
+  // Every file, so filtering them doesn't drop the comment being written.
+  const allItems = useMemo(
+    () =>
+      [...parsed].map(
+        ([path, fileDiff]): CodeViewDiffItem<LineNotes> => ({
+          id: path,
+          type: "diff",
+          fileDiff,
+        })
+      ),
+    [parsed]
+  )
+  const writing = useLineDraft(allItems)
+  const { draft, picked, close } = writing
+  const { comments: pending } = useReviewDraft(pr.url)
+  const { addLines } = useAskAgent(pr)
+  const canReview =
+    detail?.supports.comment === true &&
+    (detail.state === "open" || detail.state === "draft")
+
+  // A push moves lines, so the comments that wait are placed again.
+  useEffect(() => {
+    if (!parsed.size) return
+    const { comments } = readReview(pr.url)
+    const placed = followPush(comments, parsed, pr.headSha)
+    if (placed.some((comment, index) => comment !== comments[index])) {
+      changeReview(pr.url, { comments: placed })
+    }
+  }, [parsed, pr.url, pr.headSha])
+
+  const items = useMemo<CodeViewDiffItem<LineNotes>[]>(
     () =>
       order.flatMap((path) => {
         const fileDiff = parsed.get(path)
         if (!fileDiff) return []
+        const lines = diffLines(fileDiff)
+        const notes = new Map<string, DiffLineAnnotation<LineNotes>>()
+        const at = (side: SelectionSide, lineNumber: number): LineNotes => {
+          const key = `${side}:${lineNumber}`
+          const known = notes.get(key)
+          if (known) return known.metadata
+          const metadata = { threads: [], pending: [], isWriting: false }
+          notes.set(key, { side, lineNumber, metadata })
+          return metadata
+        }
+        for (const thread of threads.get(path) ?? []) {
+          at(thread.side, thread.line ?? 0).threads.push(thread)
+        }
+        for (const comment of pending) {
+          if (comment.path !== path) continue
+          const found =
+            comment.commit === pr.headSha &&
+            findQuoted(lines, { ...comment, language: "diff" })
+          const line = found ? lines[found.end] : undefined
+          // One whose lines are gone goes on top of its file.
+          const { side, lineNumber } = line
+            ? anchorOf(line)
+            : { side: "additions" as const, lineNumber: 0 }
+          at(side, lineNumber).pending.push(comment)
+        }
+        const last = draft?.itemId === path && picked && lines[picked.end]
+        if (last) {
+          const { side, lineNumber } = anchorOf(last)
+          at(side, lineNumber).isWriting = true
+        }
+        const annotations = [...notes.values()]
+        const isFolded = collapsed.has(path)
+        const version = versionOf(
+          pr.headSha,
+          isFolded,
+          ...annotations.flatMap(({ side, lineNumber, metadata }) => [
+            side,
+            lineNumber,
+            metadata.isWriting,
+            ...metadata.threads.flatMap(({ id, resolved, comments }) => [
+              id,
+              resolved,
+              comments.length,
+            ]),
+            ...metadata.pending.flatMap(({ id, commit }) => [id, commit]),
+          ])
+        )
         return [
           {
             id: path,
             type: "diff" as const,
             fileDiff,
-            collapsed: collapsed.has(path),
-            annotations: (threads.get(path) ?? []).map((thread) => ({
-              side: thread.side,
-              lineNumber: thread.line ?? 0,
-              metadata: thread,
-            })),
+            collapsed: isFolded,
+            annotations,
+            version,
           },
         ]
       }),
-    [order, parsed, threads, collapsed]
+    [order, parsed, threads, collapsed, pending, draft, picked, pr.headSha]
   )
+
+  function addToReview(body: string): void {
+    const file = draft && parsed.get(draft.path)
+    const anchor =
+      file &&
+      picked &&
+      anchorComment(file, picked, detail?.supports.lineRanges ?? true)
+    if (!anchor) return
+    const id = crypto.randomUUID()
+    addPending(pr.url, { ...anchor, id, body, commit: pr.headSha })
+    close()
+  }
+
+  function addToAgent(text: string): void {
+    if (!draft) return
+    const { itemId: _, ...lines } = draft
+    addLines({ ...lines, text })
+    close()
+  }
+
+  /** Quotes the line a conversation is on, with all that was said there. */
+  function addThread(thread: ReviewThread): void {
+    const file = parsed.get(thread.path)
+    const lines = file ? diffLines(file) : []
+    const index = lines.findIndex((line) => {
+      const { side, lineNumber } = anchorOf(line)
+      const isContext = line.mark === " " && thread.side === "deletions"
+      return isContext
+        ? line.old === thread.line
+        : side === thread.side && lineNumber === thread.line
+    })
+    const on = { start: index, end: index }
+    const said = thread.comments
+      .map(({ person, body }) => `${person?.login ?? "Someone"}: ${body}`)
+      .join("\n\n")
+    addLines({
+      path: thread.path,
+      label: index < 0 ? `line ${thread.line}` : labelLines(lines, on),
+      quote: index < 0 ? "" : quoteLines(lines, on),
+      language: "diff",
+      index: Math.max(index, 0),
+      text: said,
+    })
+  }
+
+  function renderNotes({ threads, pending, isWriting }: LineNotes) {
+    return (
+      <>
+        {threads.map((thread) => (
+          <ReviewThreadCard
+            key={thread.id}
+            onAddToChat={() => addThread(thread)}
+            thread={thread}
+            url={pr.url}
+          />
+        ))}
+        {(pending.length > 0 || isWriting) && (
+          <div className="flex max-w-3xl flex-col gap-2 px-3 py-2">
+            {pending.map(({ id, body, commit }) => (
+              <LineCommentCard
+                isWarning={commit !== pr.headSha}
+                key={id}
+                note={
+                  commit === pr.headSha
+                    ? "Pending. Goes out with your review."
+                    : "Its lines changed since. Remove it and write it again."
+                }
+                onRemove={() => removePending(pr.url, [id])}
+                text={body}
+              />
+            ))}
+            {isWriting && draft && (
+              <LineCommentEditor
+                label={`Comment on ${draft.path} ${draft.label}`}
+                onCancel={close}
+                onSubmit={canReview ? addToReview : addToAgent}
+                other={
+                  canReview
+                    ? {
+                        label: "Add to agent",
+                        allowsEmpty: true,
+                        onAction: addToAgent,
+                      }
+                    : undefined
+                }
+                submitLabel={canReview ? "Add to review" : "Add to agent"}
+                text={writing.text}
+              />
+            )}
+          </div>
+        )}
+      </>
+    )
+  }
 
   const select = useCallback((path: string) => {
     setActivePath(path)
@@ -389,11 +598,13 @@ export function PullRequestFiles({ pr, detail }: Props) {
                 } as React.CSSProperties
               }
             >
-              <CodeView<ReviewThread, undefined>
+              <CodeView<LineNotes, undefined>
                 className="h-full scroll-fade overflow-y-auto overscroll-contain scroll-fade-t-3"
                 items={items}
                 onScroll={onScroll}
+                onSelectedLinesChange={writing.onSelect}
                 options={{
+                  ...writing.options,
                   theme: { light: "pierre-light", dark: "pierre-dark" },
                   themeType: theme,
                   diffStyle,
@@ -407,14 +618,8 @@ export function PullRequestFiles({ pr, detail }: Props) {
                   layout: { paddingTop: 0, paddingBottom: 64, gap: 4 },
                 }}
                 ref={viewer}
-                renderAnnotation={(...[annotation]) =>
-                  annotation.metadata ? (
-                    <ReviewThreadCard
-                      thread={annotation.metadata}
-                      url={pr.url}
-                    />
-                  ) : null
-                }
+                renderAnnotation={(...[{ metadata }]) => renderNotes(metadata)}
+                selectedLines={writing.selected}
               />
             </div>
           )}
