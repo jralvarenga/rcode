@@ -444,12 +444,21 @@ pub async fn clear_browser_sign_ins(window: WebviewWindow, app: AppHandle) -> Re
     .await?
 }
 
+/// Deletes it all. A browser that is slow to end can still write in it for a
+/// moment, which stops a delete halfway, so it's tried for a while.
 fn remove_profile(profile: &Path) -> Result<(), String> {
-    match std::fs::remove_dir_all(profile) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err("The browser’s sign-ins couldn’t be deleted.".into()),
+    const TRIES: u32 = 20;
+    for tries in 1.. {
+        match std::fs::remove_dir_all(profile) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !profile.exists() => {
+                return Ok(());
+            }
+            Err(_) if tries < TRIES => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => break,
+        }
     }
+    Err("Some of the browser’s sign-ins couldn’t be deleted. Try again.".into())
 }
 
 #[cfg(all(test, unix))]
@@ -713,6 +722,23 @@ mod tests {
         remove_profile(&profile).unwrap();
         assert!(!profile.exists());
         remove_profile(&profile).unwrap();
+    }
+
+    #[test]
+    fn deletes_a_profile_something_still_writes_in() {
+        let folder = tempfile::tempdir().unwrap();
+        let profile = folder.path().join("profile");
+        std::fs::create_dir_all(&profile).unwrap();
+        let writes = profile.clone();
+        let browser = std::thread::spawn(move || {
+            for index in 0..300 {
+                let _ = std::fs::write(writes.join(format!("{index}")), b"x");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        });
+        remove_profile(&profile).unwrap();
+        browser.join().unwrap();
+        assert!(!profile.exists());
     }
 
     #[test]
