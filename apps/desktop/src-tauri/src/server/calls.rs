@@ -146,6 +146,8 @@ commands! {
     async result agents::agent_models(id);
     async result agents::agent_servers(id, folder);
     async result agents::agent_usage(id);
+    async result agents::import::importable_sessions(app, id);
+    async result agents::import::read_importable_session(id, session, folder);
     async result usage::token_usage(app, state, window);
     sync plain agents::tasks::agent_tasks(state);
     async result agents::tasks::start_agent_task(id, kind, app);

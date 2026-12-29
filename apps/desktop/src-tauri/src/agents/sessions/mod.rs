@@ -1,13 +1,14 @@
 //! Live conversations with the agent CLIs (FR-AG-2, FR-CH-1).
-mod acp;
+pub(super) mod acp;
 mod adapter;
-mod claude;
-mod codex;
+pub(super) mod claude;
+pub(super) mod codex;
 mod diff;
 pub(super) mod event;
 pub(super) use event::CommandOption;
 mod host;
 mod journal;
+pub(super) mod replay;
 pub(crate) mod risk;
 mod servers;
 mod shell;
@@ -229,7 +230,11 @@ pub async fn open_session(
     });
     let journal = Arc::new(Journal::new(events));
     let kept = Arc::clone(&journal);
-    let sink = Box::new(move |batch| kept.push(batch));
+    let note = super::import::own_sessions(&app, provider, resume.clone());
+    let sink = Box::new(move |batch: Vec<event::Event>| {
+        note(&batch);
+        kept.push(batch);
+    });
     state.stop(&chat_id);
     let input = host::start(launch, settings.restricted(), resume, snapshots, sink);
     state.insert(

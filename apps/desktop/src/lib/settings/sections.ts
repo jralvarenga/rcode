@@ -7,6 +7,7 @@ import {
   Cpu,
   FolderGit2,
   HardDrive,
+  Import,
   Keyboard,
   type LucideIcon,
   Palette,
@@ -34,6 +35,7 @@ export const settingsSectionIds = [
   "schedules",
   "devices",
   "skills",
+  "import",
   "memory",
 ] as const
 
@@ -192,6 +194,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: Sparkles,
         keywords:
           "skill skills rstack skill.md install add remove update repository github agents claude codex",
+      },
+      {
+        id: "import",
+        title: "Import chats",
+        description:
+          "Bring in the chats you had with your agents outside of rcode. Each one goes on where it was, and stays in its own CLI too.",
+        icon: Import,
+        keywords:
+          "import session sessions conversation conversations history resume continue transcript claude code codex cursor grok antigravity gemini t3",
       },
       {
         id: "memory",

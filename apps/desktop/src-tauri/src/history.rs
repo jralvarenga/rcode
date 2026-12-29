@@ -6,7 +6,7 @@ use crate::agents::sessions::{SessionState, attachment_bytes, delete_chat_files}
 use crate::app::{AppHandle, State};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::{fs, path::Path, sync::Mutex, time::Duration};
+use std::{collections::HashMap, fs, path::Path, sync::Mutex, time::Duration};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
 const VERSION: i64 = 13;
@@ -558,6 +558,32 @@ fn with<T>(
         }
     };
     work(db).map_err(|error| error.to_string())
+}
+
+/// The chat that goes on with each conversation of a CLI, by the CLI's own id.
+pub(crate) fn native_sessions(
+    app: &AppHandle,
+    state: &HistoryState,
+) -> Result<HashMap<String, String>, String> {
+    with(app, state, |db| read_native_sessions(db))
+}
+
+fn read_native_sessions(db: &Connection) -> rusqlite::Result<HashMap<String, String>> {
+    let mut query = db.prepare(
+        "SELECT json_extract(data, '$.importedFrom.id'), id FROM chats
+        UNION ALL
+        SELECT json_extract(data, '$.thread.id'), id FROM chats",
+    )?;
+    let rows = query.query_map([], |row| {
+        Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut sessions = HashMap::new();
+    for row in rows {
+        if let (Some(session), chat) = row? {
+            sessions.insert(session, chat);
+        }
+    }
+    Ok(sessions)
 }
 
 fn read_heads(db: &Connection) -> rusqlite::Result<Vec<ChatHead>> {
