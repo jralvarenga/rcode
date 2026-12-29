@@ -9,7 +9,9 @@ export type GitTarget = {
   folder: string
 }
 
-export type GitDialog = GitTarget & { kind: "commit" | "push" | "pullRequest" }
+export type GitDialog = GitTarget & {
+  kind: "commit" | "push" | "pullRequest" | "defaultBranch" | "publish"
+}
 
 type GitDialogState = {
   /** The one open, or `undefined` while none is. */
@@ -19,7 +21,7 @@ type GitDialogState = {
 }
 
 /**
- * The Commit, Push and Create PR dialogs, open from anywhere. They live
+ * The git dialogs, open from anywhere. They live
  * outside the workspace card, which a popover unmounts when it closes.
  */
 export const useGitDialog = create<GitDialogState>()(() => ({

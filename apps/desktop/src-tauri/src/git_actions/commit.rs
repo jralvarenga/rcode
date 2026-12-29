@@ -49,7 +49,7 @@ pub fn commit(
         "--pathspec-from-file={}",
         untracked_list.path().to_string_lossy()
     );
-    let mut args = vec!["commit", "--file=-"];
+    let mut args = vec!["commit", "--file=-", "--cleanup=whitespace"];
     if takes_index {
         // Everything that is staged is chosen, and the rest goes along.
         if !listed.is_empty() {

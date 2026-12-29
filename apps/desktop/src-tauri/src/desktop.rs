@@ -209,6 +209,7 @@ pub fn run() {
             git_actions::pull_request_upstream,
             git_actions::create_branch_here,
             git_actions::branch_commits,
+            git_actions::publish_repository,
             worktrees::list_worktrees,
             worktrees::worktree_status,
             worktrees::worktree_branches,

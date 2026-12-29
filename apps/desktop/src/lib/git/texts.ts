@@ -72,7 +72,7 @@ export async function writeCommitMessage(
     chatId,
     [
       "Write a git commit message. Return exactly one JSON object with subject and body.",
-      "The subject is imperative, at most 72 characters and has no period at the end. The body can be empty, or short bullet points. Say what changed for whoever uses the code, not which files.",
+      "The subject is imperative, at most 72 characters and has no period at the end. The body can be empty, or short bullet points in Markdown, with names from the code in backticks. Say what changed for whoever uses the code, not which files. Leave out trailers, such as Co-Authored-By.",
     ],
     { branch, summary, patch },
     commitSchema

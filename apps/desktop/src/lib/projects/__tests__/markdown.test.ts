@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  dropEscapes,
+  escapeTags,
   markdownStyle,
   mergeEdit,
   splitFrontmatter,
@@ -115,4 +117,33 @@ test("gives links back to Obsidian, but not in inline code", () => {
   expect(mergeEdit("Old.\n", "Old.\n", next)).toBe(
     "See [[Page]] and `\\[\\[code]]`.\n"
   )
+})
+
+test("escapes are dropped from prose and kept in code", () => {
+  expect(dropEscapes("snake\\_case \\[x] a \\* b \\\\ `a\\_b`")).toBe(
+    "snake_case [x] a * b \\ `a\\_b`"
+  )
+  expect(dropEscapes("```\na\\_b\n```\na\\_b")).toBe("```\na\\_b\n```\na_b")
+})
+
+test("angle brackets that aren't HTML are escaped, but not in code", () => {
+  expect(escapeTags("By <me@site.com>, a < b and Array<string>")).toBe(
+    "By \\<me@site.com>, a \\< b and Array\\<string>"
+  )
+  const kept =
+    "<details>\n<!-- note -->a<br/> \\<b `Array<T>`</details>\n```\n<T>\n```"
+  expect(escapeTags(kept)).toBe(kept)
+})
+
+test("a bare address stays bare where Markdown isn't rendered", () => {
+  expect(
+    dropEscapes("Co-Authored-By: Me \\<[me@site.com](mailto:me@site.com)>")
+  ).toBe("Co-Authored-By: Me <me@site.com>")
+  expect(dropEscapes("[docs](https://site.com)")).toBe(
+    "[docs](https://site.com)"
+  )
+})
+
+test("a space at the end of a line isn't written as an entity", () => {
+  expect(mergeEdit("One\n", "One\n", "One *two*&#x20;\n")).toBe("One *two*\n")
 })

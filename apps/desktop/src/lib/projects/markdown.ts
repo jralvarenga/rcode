@@ -60,7 +60,7 @@ export function mergeEdit(
     baseAt = line + 1
     nextAt = nextEnd + 1
   }
-  const text = unescapeLinks(merged.join("\n"))
+  const text = tidyEdit(merged.join("\n"))
   return text.endsWith("\n") || !text ? text : `${text}\n`
 }
 
@@ -149,8 +149,51 @@ function replaceLines(
   return [...lines, ...wrote, ...below]
 }
 
-/** Gives Obsidian back its `[[links]]`, outside of code. */
-function unescapeLinks(text: string): string {
+/**
+ * Gives Obsidian back its `[[links]]`, outside of code, and drops the spaces at
+ * the end of a line, which the editor writes as `&#x20;`.
+ */
+function tidyEdit(text: string): string {
+  return replaceProse(text, (piece) =>
+    piece
+      .replace(/\\\[\\\[([^\]\n]+)\]\]/g, "[[$1]]")
+      .replace(/!\\\[\\\[/g, "![[")
+      .replace(/ *&#x20;$/, "")
+  )
+}
+
+/**
+ * Takes out the backslashes the editor puts before marks, outside of code, so
+ * `snake\_case` reads as it was typed where Markdown isn't rendered. The same
+ * goes for the links it makes of a bare address.
+ */
+export function dropEscapes(text: string): string {
+  return replaceProse(text, (piece) =>
+    piece
+      .replace(/\\([!-/:-@[-`{-~])/g, "$1")
+      .replace(/\[([^\]\n]+)\]\((?:mailto:|https?:\/\/)?\1\)/g, "$1")
+  )
+}
+
+/** The HTML people write in Markdown, which the page can keep. */
+const HTML =
+  /^<(?:!--|\/?(?:a|b|blockquote|br|center|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|ol|p|picture|pre|q|s|samp|source|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|var|video)(?=[\s/>]))/i
+
+/**
+ * Escapes each `<` that doesn't start HTML, outside of code, such as those of
+ * `<me@site.com>` and `Array<string>`. The page takes them for tags and can't
+ * open the text.
+ */
+export function escapeTags(text: string): string {
+  return replaceProse(text, (piece) =>
+    piece.replace(/\\?</g, (mark, at: number) =>
+      mark === "<" && !HTML.test(piece.slice(at)) ? "\\<" : mark
+    )
+  )
+}
+
+/** Changes a text's lines, but not its code. */
+function replaceProse(text: string, change: (piece: string) => string): string {
   let fence = ""
   return text
     .split("\n")
@@ -164,10 +207,7 @@ function unescapeLinks(text: string): string {
         .split(/((?<!`)(`+)(?!`).+?(?<!`)\2(?!`))/)
         .map((piece, index) => {
           if (index % 3 === 2) return ""
-          if (index % 3 === 1) return piece
-          return piece
-            .replace(/\\\[\\\[([^\]\n]+)\]\]/g, "[[$1]]")
-            .replace(/!\\\[\\\[/g, "![[")
+          return index % 3 === 1 ? piece : change(piece)
         })
         .join("")
     })

@@ -124,6 +124,14 @@
   --animate-appear: appear 240ms cubic-bezier(0.22, 1, 0.36, 1)
     var(--appear-delay, 0ms) backwards;
 
+  --animate-publish-flow: publish-flow 500ms linear infinite;
+
+  @keyframes publish-flow {
+    to {
+      stroke-dashoffset: -8;
+    }
+  }
+
   @keyframes appear {
     from {
       opacity: 0;

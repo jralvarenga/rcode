@@ -80,8 +80,14 @@ const lists = [
   { id: "check", icon: ListChecks, label: "Checklist" },
 ] as const
 
+interface ToolbarProps {
+  /** Leaves out what a short text doesn't need. */
+  isCompact?: boolean
+  children: ReactNode
+}
+
 /** The editor's tools, made of rcode's own controls. */
-export function EditorToolbar({ children }: { children: ReactNode }) {
+export function EditorToolbar({ isCompact = false, children }: ToolbarProps) {
   const [editor, block, format, list, isInTable] = useCellValues(
     activeEditor$,
     currentBlockType$,
@@ -110,26 +116,33 @@ export function EditorToolbar({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="no-scrollbar flex min-w-0 items-center gap-0.5 overflow-x-auto scroll-fade-x">
-        <Tool
-          icon={Undo2}
-          keys="⌘Z"
-          label="Undo"
-          onUse={() => editor?.dispatchCommand(UNDO_COMMAND, undefined)}
-        />
-        <Tool
-          icon={Redo2}
-          keys="⇧⌘Z"
-          label="Redo"
-          onUse={() => editor?.dispatchCommand(REDO_COMMAND, undefined)}
-        />
-        <Divider />
+        {!isCompact && (
+          <>
+            <Tool
+              icon={Undo2}
+              keys="⌘Z"
+              label="Undo"
+              onUse={() => editor?.dispatchCommand(UNDO_COMMAND, undefined)}
+            />
+            <Tool
+              icon={Redo2}
+              keys="⇧⌘Z"
+              label="Redo"
+              onUse={() => editor?.dispatchCommand(REDO_COMMAND, undefined)}
+            />
+            <Divider />
+          </>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Style: ${current.label}`}
             disabled={isInTable}
             render={
               <Button
-                className="w-32 shrink-0 justify-between font-normal"
+                className={cn(
+                  "shrink-0 justify-between font-normal",
+                  isCompact ? "w-28 text-muted-foreground" : "w-32"
+                )}
                 size="sm"
                 variant="ghost"
               />
@@ -175,24 +188,28 @@ export function EditorToolbar({ children }: { children: ReactNode }) {
           />
         ))}
         <Divider />
-        <Tool
-          icon={Table}
-          isDisabled={isInTable}
-          label="Table"
-          onUse={() => insertTable({ rows: 3, columns: 3 })}
-        />
+        {!isCompact && (
+          <Tool
+            icon={Table}
+            isDisabled={isInTable}
+            label="Table"
+            onUse={() => insertTable({ rows: 3, columns: 3 })}
+          />
+        )}
         <Tool
           icon={SquareCode}
           isDisabled={isInTable}
           label="Code block"
           onUse={() => insertCode({})}
         />
-        <Tool
-          icon={Minus}
-          isDisabled={isInTable}
-          label="Divider"
-          onUse={() => insertRule()}
-        />
+        {!isCompact && (
+          <Tool
+            icon={Minus}
+            isDisabled={isInTable}
+            label="Divider"
+            onUse={() => insertRule()}
+          />
+        )}
       </div>
       {children}
     </>

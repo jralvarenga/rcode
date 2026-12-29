@@ -1,6 +1,8 @@
 import { useState } from "react"
 
 import { CommitDialog } from "@/components/git/commit-dialog"
+import { DefaultBranchDialog } from "@/components/git/default-branch-dialog"
+import { PublishDialog } from "@/components/git/publish-dialog"
 import { PullRequestDialog } from "@/components/git/pull-request-dialog"
 import { PushDialog } from "@/components/git/push-dialog"
 import { useGitDialog } from "@/lib/git/dialogs"
@@ -19,6 +21,12 @@ export function GitDialogs() {
   }
   if (kind === "push") {
     return <PushDialog key={visit} open={open} target={target} />
+  }
+  if (kind === "defaultBranch") {
+    return <DefaultBranchDialog key={visit} open={open} target={target} />
+  }
+  if (kind === "publish") {
+    return <PublishDialog key={visit} open={open} target={target} />
   }
   return <PullRequestDialog key={visit} open={open} target={target} />
 }
