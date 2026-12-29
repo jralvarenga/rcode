@@ -95,15 +95,20 @@ function readClickup(host: string, parts: string[]): IssueAddress | undefined {
   return { tracker: "clickup", host, place: "", key, url }
 }
 
+/** An issue's normal link, which rcode knows it by. */
+export function shortIssueUrl(url: string): string {
+  return readIssueUrl(url)?.url ?? url
+}
+
 /** Trackers don't tell upper from lower case in names and keys. */
 export function isSameIssue(a: string, b: string): boolean {
-  const normal = (url: string) => (readIssueUrl(url)?.url ?? url).toLowerCase()
+  const normal = (url: string) => shortIssueUrl(url).toLowerCase()
   return normal(a) === normal(b)
 }
 
 /** Where an issue opens in rcode: its link without `https://`. */
 export function issueLink(url: string) {
-  const link = readIssueUrl(url)?.url ?? url
+  const link = shortIssueUrl(url)
   return {
     to: "/issues/$",
     params: { _splat: link.slice(SCHEME.length) },

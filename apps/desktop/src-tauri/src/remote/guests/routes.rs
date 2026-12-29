@@ -26,7 +26,7 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 
 /// What a JSON request of a guest may hold: a name, or one message.
 const LARGEST_JSON: usize = 64 * 1024;
-/// Tries to join a share, from everyone together, a minute.
+/// Tries to join one share with its own link, a minute.
 const MOST_REDEEMS: usize = 30;
 /// Messages and uploads of one share, a minute.
 const MOST_POSTS: usize = 40;
@@ -229,14 +229,18 @@ async fn redeem(State(hub): State<Arc<Hub>>, request: Request) -> Response {
     if !is_own_origin(request.headers()) {
         return refuse(Refusal::Invalid);
     }
-    if !hub.guests.take("redeem", MOST_REDEEMS) {
-        return refuse(Refusal::TooFast);
-    }
     let is_https = text(request.headers(), "x-forwarded-proto") == Some("https");
     let asked: Redeem = match read_json(request).await {
         Ok(asked) => asked,
         Err(refusal) => return refuse(refusal),
     };
+    // A wrong token can't be guessed, and costs nobody else their turn.
+    let Some(invited) = hub.guests.read(|book, _| book.invited(&asked.credential)) else {
+        return refuse(Refusal::Invalid);
+    };
+    if !hub.guests.take(&format!("redeem:{invited}"), MOST_REDEEMS) {
+        return refuse(Refusal::TooFast);
+    }
     let made = hub
         .guests
         .change(|book, now| (book.redeem(&asked.credential, &asked.name, now), Vec::new()));

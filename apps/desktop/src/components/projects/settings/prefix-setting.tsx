@@ -1,3 +1,4 @@
+import { Button } from "@repo/ui/components/button"
 import { Input } from "@repo/ui/components/input"
 import { useId, useState } from "react"
 
@@ -21,7 +22,7 @@ interface Props {
   disabled?: boolean
 }
 
-/** The project's branch prefix. Left empty, it inherits. */
+/** The project's branch prefix. Left empty, its branches have none. */
 export function PrefixSetting({
   projectId,
   value,
@@ -32,22 +33,25 @@ export function PrefixSetting({
   disabled = false,
 }: Props) {
   const id = useId()
-  const [text, setText] = useState(value ?? "")
-  const [savedFor, setSavedFor] = useState({ projectId, value })
+  const [text, setText] = useState(value ?? inherited)
+  const [savedFor, setSavedFor] = useState({ projectId, value, inherited })
   // Another computer or a reset can change it while it's shown.
-  if (savedFor.projectId !== projectId || savedFor.value !== value) {
-    setSavedFor({ projectId, value })
-    setText(value ?? "")
+  if (
+    savedFor.projectId !== projectId ||
+    savedFor.value !== value ||
+    savedFor.inherited !== inherited
+  ) {
+    setSavedFor({ projectId, value, inherited })
+    setText(value ?? inherited)
   }
   const trimmed = text.trim()
-  const isValid = !trimmed || branchPrefixSchema.safeParse(trimmed).success
-  const example = branchName("Fix login", trimmed || inherited)
+  const isValid = branchPrefixSchema.safeParse(trimmed).success
+  const example = branchName("Fix login", trimmed)
 
-  /** Keeps a prefix git takes, or goes back to inheriting when it's empty. */
+  /** Keeps a prefix git takes, or none. What it inherits isn't a choice. */
   function save(): void {
     if (!isValid) return
-    const next = trimmed || undefined
-    if (next !== value) onChange(next)
+    if (trimmed !== (value ?? inherited)) onChange(trimmed)
   }
 
   return (
@@ -65,7 +69,7 @@ export function PrefixSetting({
           onKeyDown={(event) => {
             if (event.key === "Enter") save()
           }}
-          placeholder={inherited}
+          placeholder="No prefix"
           spellCheck={false}
           value={text}
         />
@@ -77,6 +81,19 @@ export function PrefixSetting({
               ? "Set for this project. "
               : `${sourceNames[inheritedSource]}. `}
             <span className="font-mono text-xs wrap-anywhere">{example}</span>
+            {value !== undefined && (
+              <>
+                {" "}
+                <Button
+                  className="h-auto p-0 text-xs"
+                  disabled={disabled}
+                  onClick={() => onChange(undefined)}
+                  variant="link"
+                >
+                  Inherit
+                </Button>
+              </>
+            )}
           </>
         ) : (
           "Git doesn’t accept branches that start like this."

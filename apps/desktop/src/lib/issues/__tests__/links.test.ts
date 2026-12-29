@@ -9,7 +9,7 @@ import {
   removeIssue,
 } from "@/lib/issues/links"
 import { formatKey, shortIssueName } from "@/lib/issues/trackers"
-import type { TrackerId } from "@/models/issue"
+import { issueSummarySchema, type TrackerId } from "@/models/issue"
 
 // The same links as in link.rs, so the page and Rust read them alike.
 const links: [string, TrackerId, string][] = [
@@ -71,4 +71,11 @@ describe("issue links", () => {
     expect(addIssue(both, "https://GitHub.com/Me/App/issues/1")).toHaveLength(2)
     expect(removeIssue(both, one)).toEqual([two])
   })
+})
+
+test("an issue is known by the link its page has", () => {
+  const url = "https://linear.app/acme/issue/ENG-9/ship"
+  const issue = issueSummarySchema.shape.url.parse(url)
+  expect(issue).toBe("https://linear.app/acme/issue/ENG-9")
+  expect(issue).toBe(issueUrlOf(issueLink(url).params._splat) ?? "")
 })

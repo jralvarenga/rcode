@@ -94,6 +94,9 @@ pub fn run() {
                 && let Some(app) = webview.try_state::<app::AppHandle>()
             {
                 terminals::forget_page(&app);
+                // The page that drew the chat windows is gone, without a
+                // close of its own when it reloads or goes to another computer.
+                chat_windows::close_all(webview.app_handle());
             }
         })
         .plugin(tauri_plugin_opener::init())

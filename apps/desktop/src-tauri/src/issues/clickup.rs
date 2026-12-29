@@ -1,6 +1,6 @@
 //! ClickUp, over its API v2 with a personal token. An issue is a task, its
 //! labels are the space's tags, and it's created in a list.
-use super::http::{Auth, Http};
+use super::http::{Auth, Http, refusal};
 use super::store::{Connection, Form};
 use super::{
     CANT_READ_OLDER, Category, Change, Comment, CommentPage, Day, Format, IssueChoices,
@@ -11,9 +11,17 @@ use super::{
 use crate::pull_request_view::Job;
 use reqwest::Method;
 use serde_json::{Value, json};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
+const NAME: &str = "ClickUp";
 const HOST: &str = "app.clickup.com";
+/// ClickUp counts a key's calls by the minute.
+const LIMIT_RESETS_AFTER: Duration = Duration::from_secs(61);
+/// How often one read waits for that before it gives up.
+const MAX_WAITS: usize = 4;
 /// How far back closed tasks go.
 const CLOSED_DAYS: u128 = 60;
 const DAY: u128 = 24 * 60 * 60 * 1000;
@@ -52,7 +60,7 @@ impl Clickup {
     pub(super) fn new(connection: &Connection) -> Result<Self, String> {
         Ok(Self {
             http: Http::new(
-                "ClickUp",
+                NAME,
                 "https://api.clickup.com/api/v2".into(),
                 Auth::Key(connection.token.clone()),
             )?,
@@ -76,7 +84,7 @@ impl Clickup {
 
     fn get_all(&self, paths: &[String]) -> Result<Vec<Value>, String> {
         all_of(
-            "ClickUp",
+            NAME,
             paths
                 .iter()
                 .map(|path| Box::new(move || self.http.get(path)) as Job<_>)
@@ -266,6 +274,7 @@ impl Source for Clickup {
             .collect();
         let spaces = of(self.get_all(&spaces)?, "spaces");
         let mut places = Vec::new();
+        let mut waits = MAX_WAITS;
         // A few spaces at a time, since each is two calls of ClickUp's 100 a
         // minute.
         for some in spaces.chunks(8) {
@@ -279,7 +288,7 @@ impl Source for Clickup {
                     ]
                 })
                 .collect();
-            let answers = self.get_all(&paths)?;
+            let answers = patiently(&mut waits, || self.get_all(&paths), thread::sleep)?;
             for ((_, space), found) in some.iter().zip(answers.chunks(2)) {
                 places.extend(lists_of(space, &found[0], &found[1]));
             }
@@ -298,6 +307,24 @@ impl Source for Clickup {
             Some(&body),
         )?;
         optional(&answer["url"]).ok_or_else(|| "ClickUp didn't say where it is.".into())
+    }
+}
+
+/// Reads again after ClickUp's minute is over when it asked to slow down, as
+/// it does with the calls that a workspace with many spaces takes.
+fn patiently<T>(
+    waits: &mut usize,
+    read: impl Fn() -> Result<T, String>,
+    wait: impl Fn(Duration),
+) -> Result<T, String> {
+    loop {
+        match read() {
+            Err(error) if *waits > 0 && error == refusal(NAME, 429, None) => {
+                *waits -= 1;
+                wait(LIMIT_RESETS_AFTER);
+            }
+            answer => return answer,
+        }
     }
 }
 
@@ -480,6 +507,32 @@ fn detail(task: &Value, comments: &Value, statuses: &Value) -> Option<IssueDetai
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn waits_for_the_limit_and_goes_on_a_few_times_only() {
+        let (reads, slept) = (Cell::new(0), Cell::new(0));
+        let slow = || Err::<u8, _>(refusal(NAME, 429, None));
+        let sleep = |_| slept.set(slept.get() + 1);
+
+        let mut waits = 2;
+        let answer = patiently(
+            &mut waits,
+            || {
+                reads.set(reads.get() + 1);
+                if reads.get() == 1 { slow() } else { Ok(7) }
+            },
+            sleep,
+        );
+        assert_eq!((answer, slept.get(), waits), (Ok(7), 1, 1));
+
+        assert!(patiently(&mut waits, slow, sleep).is_err());
+        assert_eq!((slept.get(), waits), (2, 0));
+
+        let mut waits = 2;
+        assert!(patiently(&mut waits, || Err::<u8, _>("No.".into()), sleep).is_err());
+        assert_eq!((slept.get(), waits), (2, 2));
+    }
 
     fn found() -> Value {
         json!({

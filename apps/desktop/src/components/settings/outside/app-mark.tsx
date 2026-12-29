@@ -11,14 +11,14 @@ export function AppMark({ name }: { name: string }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted font-medium"
+      className="flex size-10 shrink-0 items-center justify-center rounded-xl border bg-background font-medium shadow-xs"
     >
       {!icon ? (
         name.trim().slice(0, 1).toUpperCase()
       ) : "agent" in icon ? (
-        <AgentIcon agent={icon.agent} className="size-5" />
+        <AgentIcon agent={icon.agent} className="size-5.5" />
       ) : (
-        <EditorIcon app={icon.editor} className="size-5" />
+        <EditorIcon app={icon.editor} className="size-5.5" />
       )}
     </span>
   )

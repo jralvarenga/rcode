@@ -38,10 +38,13 @@ export function WorktreesPage() {
   const preferences = usePreferences()
   const { worktreesFolder, newChatsIn, worktreesFromRemote } = preferences
   const [location, setLocation] = useState(worktreesFolder ?? "")
-  const [prefix, setPrefix] = useState(preferences.worktreeBranchPrefix ?? "")
+  const [prefix, setPrefix] = useState(
+    preferences.worktreeBranchPrefix ?? DEFAULT_BRANCH_PREFIX
+  )
+  const isPrefixChosen = preferences.worktreeBranchPrefix !== undefined
   const problem = locationError(location)
   // Checked with a name after it, since a prefix can end in a slash.
-  const example = branchName("Fix login", prefix || DEFAULT_BRANCH_PREFIX)
+  const example = branchName("Fix login", prefix)
   const isPrefixValid = normalizeBranchName(example) === example
 
   /** Keeps a location that works, or goes back to the default without one. */
@@ -111,10 +114,10 @@ export function WorktreesPage() {
                 setPrefix(next)
                 const name = branchName("Fix login", next)
                 if (normalizeBranchName(name) === name) {
-                  preferences.setWorktreeBranchPrefix(next.trim() || undefined)
+                  preferences.setWorktreeBranchPrefix(next.trim())
                 }
               }}
-              placeholder={DEFAULT_BRANCH_PREFIX}
+              placeholder="No prefix"
               spellCheck={false}
               value={prefix}
             />
@@ -122,8 +125,22 @@ export function WorktreesPage() {
           detail={
             !isPrefixValid ? (
               "Git doesn’t accept branches that start like this."
-            ) : prefix.trim() ? (
-              <span className="font-mono text-xs wrap-anywhere">{example}</span>
+            ) : isPrefixChosen ? (
+              <span className="flex flex-wrap items-center gap-x-2">
+                <span className="font-mono text-xs wrap-anywhere">
+                  {example}
+                </span>
+                <Button
+                  className="h-auto p-0 text-xs"
+                  onClick={() => {
+                    setPrefix(DEFAULT_BRANCH_PREFIX)
+                    preferences.setWorktreeBranchPrefix(undefined)
+                  }}
+                  variant="link"
+                >
+                  Let projects choose
+                </Button>
+              </span>
             ) : (
               <>
                 <span className="font-mono text-xs wrap-anywhere">

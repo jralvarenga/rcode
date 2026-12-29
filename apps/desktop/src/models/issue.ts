@@ -1,7 +1,7 @@
 import { z } from "zod"
 
+import { shortIssueUrl } from "@/lib/issues/links"
 import { type VaultRef, vaultRefSchema } from "@/models/mcp"
-
 import { pullRequestStateSchema } from "@/models/pull-request"
 
 /** The trackers rcode reads issues from (FR-IS-1). */
@@ -56,7 +56,8 @@ export const issueSummarySchema = z.object({
   place: z.string(),
   /** `12`, `ENG-12`, or a ClickUp task's id. */
   key: z.string(),
-  url: z.string(),
+  /** Without what follows its key, as Linear's have its title. */
+  url: z.string().transform(shortIssueUrl),
   title: z.string(),
   author: issuePersonSchema.nullable(),
   state: issueStateSchema,
