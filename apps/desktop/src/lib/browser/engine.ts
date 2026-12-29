@@ -474,9 +474,10 @@ export async function stopRecording(id: string): Promise<RecordingFile> {
   )
 }
 
-/** Opens an address in a new tab of a chat, and shows it in its panel. */
-export function openInNewTab(chatId: string, url = "about:blank"): string {
-  const id = addTab(chatId, url)
+/** Opens an empty tab for the person, ready for an address. */
+export function openInNewTab(chatId: string): string {
+  const id = addTab(chatId, "about:blank")
+  changeTab(id, { wantsAddress: true })
   selectTab({ id, chatId })
   return id
 }

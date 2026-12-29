@@ -22,6 +22,8 @@ export type BrowserTab = SavedBrowserTab & {
   pointer?: Point & { clicks: number }
   /** Whether an agent is doing something in it right now. */
   isAgentActing?: boolean
+  /** Whether the person just opened it, to type where it goes. */
+  wantsAddress?: boolean
   recording?: { startedAt: number; by: "agent" | "person" }
 }
 

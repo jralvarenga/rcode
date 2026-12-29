@@ -1,8 +1,6 @@
+import { MIN_CHAT, MIN_PANEL } from "@/lib/chat/panel-width"
 import { useWorkspacePanel } from "@/lib/chat/workspace-panel"
 
-/** The least room a docked panel and the chat beside it keep. */
-const MIN_PANEL = 360
-const MIN_CHAT = 340
 const STEP = 0.04
 
 interface Props {

@@ -56,6 +56,7 @@ import { currentTabOf, useBrowserStore } from "@/lib/browser/store"
 import { changeDraft } from "@/lib/chat/drafts"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { openLinkIssueDialog } from "@/lib/chat/link-issue-dialog"
+import { fitPanel } from "@/lib/chat/panel-width"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import {
@@ -222,7 +223,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const dockPlans = width >= 640
   const dockBrowser = width >= 760
   const browserShare = useWorkspacePanel((state) => state.browserShare)
-  const browserWidth = Math.round(width * browserShare)
+  const browserWidth = fitPanel(browserShare, width)
   const [isResizing, setResizing] = useState(false)
   const planWidth = Math.min(480, Math.round(width * 0.45))
   const planPanel = () => (
@@ -399,7 +400,9 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   }
   const toggleDevices = () => {
     if (view === "devices") changeView()
-    else if (usePreferences.getState().devicesIn === "tab") moveDevices()
+    // A chat's own window has no tabs, so it always shows them beside the chat.
+    else if (!own && usePreferences.getState().devicesIn === "tab")
+      moveDevices()
     else changeView("devices")
   }
 
@@ -594,7 +597,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
               </motion.aside>
               <PanelResizer
                 onResizing={setResizing}
-                share={browserShare}
+                share={browserWidth / width}
                 width={width}
               />
             </motion.div>

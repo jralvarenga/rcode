@@ -1,6 +1,6 @@
 import { Button } from "@repo/ui/components/button"
 import { Input } from "@repo/ui/components/input"
-import { type FormEvent, useRef } from "react"
+import { type FormEvent, useEffect, useRef } from "react"
 import { z } from "zod"
 import { saveAttachment } from "@/lib/agents/session"
 import { getPage, touch } from "@/lib/browser/engine"
@@ -20,8 +20,21 @@ interface Props {
 export function PagePrompt({ tab, dialog, chooser }: Props) {
   const { id, chatId, url } = tab
   const answer = useRef<HTMLInputElement>(null)
+  const confirm = useRef<HTMLButtonElement>(null)
   const files = useRef<HTMLInputElement>(null)
+  const root = useRef<HTMLDivElement>(null)
   const site = shortAddress(url).split("/")[0] || "This page"
+
+  // Someone typing elsewhere, like in the composer, would answer it by accident.
+  useEffect(() => {
+    if (!dialog) return
+    const { activeElement } = document
+    const isFree =
+      !activeElement ||
+      activeElement === document.body ||
+      root.current?.parentElement?.contains(activeElement)
+    if (isFree) (answer.current ?? confirm.current)?.focus()
+  }, [dialog])
 
   function reply(accept: boolean): void {
     touch(id)
@@ -46,7 +59,10 @@ export function PagePrompt({ tab, dialog, chooser }: Props) {
   }
 
   return (
-    <div className="absolute inset-0 z-20 flex items-start justify-center bg-background/40 p-4">
+    <div
+      className="absolute inset-0 z-20 flex items-start justify-center bg-background/40 p-4"
+      ref={root}
+    >
       {dialog ? (
         <form
           aria-label={`${site} says`}
@@ -69,7 +85,6 @@ export function PagePrompt({ tab, dialog, chooser }: Props) {
           {dialog.type === "prompt" && (
             <Input
               aria-label="Answer"
-              autoFocus
               defaultValue={dialog.defaultValue}
               ref={answer}
             />
@@ -85,11 +100,7 @@ export function PagePrompt({ tab, dialog, chooser }: Props) {
                 {dialog.type === "beforeunload" ? "Stay" : "Cancel"}
               </Button>
             )}
-            <Button
-              autoFocus={dialog.type !== "prompt"}
-              size="sm"
-              type="submit"
-            >
+            <Button ref={confirm} size="sm" type="submit">
               {dialog.type === "beforeunload" ? "Leave" : "OK"}
             </Button>
           </div>
