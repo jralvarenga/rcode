@@ -1,4 +1,4 @@
-import { Channel, isTauri } from "@tauri-apps/api/core"
+import { isTauri } from "@tauri-apps/api/core"
 import { FitAddon } from "@xterm/addon-fit"
 import { type ISearchOptions, SearchAddon } from "@xterm/addon-search"
 import { Unicode11Addon } from "@xterm/addon-unicode11"
@@ -13,6 +13,7 @@ import "@/lib/terminal/surface.css"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
 import { openLink } from "@/lib/external"
+import { Channel } from "@/lib/host/channel"
 import { isMac } from "@/lib/platform"
 import { commandAgent } from "@/lib/terminal/describe"
 import { findGroup } from "@/lib/terminal/groups"
@@ -115,6 +116,8 @@ class Surface {
     this.drawFast()
     this.fit.fit()
     this.start()
+    // Hiding it gave its size up, which another device may have now.
+    this.sendSize()
 
     let frame = 0
     const observer = new ResizeObserver(() => {
@@ -134,6 +137,7 @@ class Surface {
       this.webgl?.dispose()
       this.webgl = undefined
       this.element.remove()
+      this.giveUpSize()
     }
   }
 
@@ -274,6 +278,17 @@ class Surface {
         )
         .catch(() => undefined)
     }, RESIZE_MS)
+  }
+
+  /** While it's hidden, a device that shows it too decides how big it is. */
+  private giveUpSize(): void {
+    clearTimeout(this.resize)
+    this.started
+      ?.then(() => {
+        if (this.isGone || this.element.isConnected) return undefined
+        return callDesktop("hide_terminal", { id: this.id }, z.null())
+      })
+      .catch(() => undefined)
   }
 
   private follow(uri: string): void {

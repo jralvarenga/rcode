@@ -39,7 +39,7 @@ export async function setUpWorktree(
   const project = findProject(useProjectStore.getState().projects, folder)
   const failed: string[] = []
   for (const script of project?.scripts ?? []) {
-    if (!project || !script.runsInWorktrees) continue
+    if (!project || !script.runsInWorktrees || script.isPending) continue
     const result = await runScript({
       projectId: project.id,
       scriptId: script.id,

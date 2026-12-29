@@ -3,7 +3,6 @@ import { Kbd } from "@repo/ui/components/kbd"
 import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
 import { useQuery } from "@tanstack/react-query"
 import { getVersion } from "@tauri-apps/api/app"
-import { isTauri } from "@tauri-apps/api/core"
 import { useId } from "react"
 
 import { DefaultEditor } from "@/components/settings/general/default-editor"
@@ -11,7 +10,7 @@ import { KeepAwake } from "@/components/settings/general/keep-awake"
 import { MergeConflicts } from "@/components/settings/general/merge-conflicts"
 import { Settling } from "@/components/settings/general/settling"
 import { usePreferences } from "@/lib/chat/preferences"
-import { isMacTauri, modifierKey } from "@/lib/platform"
+import { isDesktopApp, isMacTauri, modifierKey } from "@/lib/platform"
 
 const options = [
   {
@@ -35,17 +34,18 @@ export function GeneralPage() {
   const setFollowUps = usePreferences((state) => state.setFollowUps)
   const suggestions = usePreferences((state) => state.suggestions)
   const setSuggestions = usePreferences((state) => state.setSuggestions)
-  const isDesktop = isTauri()
+  const showCat = usePreferences((state) => state.showCat)
+  const setShowCat = usePreferences((state) => state.setShowCat)
   const version = useQuery({
     queryKey: ["app-version"],
     queryFn: getVersion,
-    enabled: isDesktop,
+    enabled: isDesktopApp,
     staleTime: Number.POSITIVE_INFINITY,
   })
 
   return (
     <div className="flex max-w-xl flex-col gap-8">
-      {isDesktop && (
+      {isDesktopApp && (
         <dl className="flex items-center justify-between gap-4">
           <dt className="font-medium">App version</dt>
           <dd className="font-mono text-muted-foreground">
@@ -119,6 +119,33 @@ export function GeneralPage() {
               Shows it in the empty composer. Press <Kbd>Tab</Kbd> to use it, or{" "}
               <Kbd>Esc</Kbd> to dismiss it. Guessing uses a little of the
               agent's plan, and applies to chats from their next message.
+            </span>
+          </label>
+        </div>
+      </section>
+      <section className="flex flex-col gap-4">
+        <header className="flex flex-col gap-1">
+          <h3 className="text-base font-medium">Mascot</h3>
+          <p className="text-muted-foreground">
+            Sits on the composer and shows what the agent is doing.
+          </p>
+        </header>
+        <div className="flex gap-3 py-1">
+          <Checkbox
+            aria-describedby={`${id}-cat-description`}
+            checked={showCat}
+            className="mt-1"
+            id={`${id}-cat`}
+            onCheckedChange={(checked) => setShowCat(checked === true)}
+          />
+          <label className="flex-1" htmlFor={`${id}-cat`}>
+            <span className="block font-medium">Show the mascot</span>
+            <span
+              className="block text-muted-foreground"
+              id={`${id}-cat-description`}
+            >
+              Animates while the agent thinks, edits, runs commands and waits
+              for an answer.
             </span>
           </label>
         </div>

@@ -12,11 +12,13 @@ import {
   GitPullRequest,
   House,
   SquareTerminal,
+  Workflow,
 } from "lucide-react"
 
 import { ChatsSection } from "@/components/sidebar/chats-section"
 import { AppUpdateButton } from "@/components/sidebar/footer/app-update-button"
 import { DiskWarning } from "@/components/sidebar/footer/disk-warning"
+import { OpenComputer } from "@/components/sidebar/footer/open-computer"
 import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
@@ -24,6 +26,7 @@ import { NavItem } from "@/components/sidebar/nav-item"
 import { ProjectsSection } from "@/components/sidebar/projects-section"
 import { RunningTerminals } from "@/components/sidebar/running-terminals"
 import { SettledSection } from "@/components/sidebar/settled-section"
+import { WaitingRuns } from "@/components/sidebar/waiting-runs"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatStore } from "@/lib/chat/store"
@@ -45,6 +48,13 @@ const primaryNav = [
     iconClassName: "text-nav-prs",
     // A pull request has no row of its own.
     hasPages: true,
+  },
+  {
+    route: routes.workflows,
+    icon: Workflow,
+    iconClassName: "text-nav-workflows",
+    hasPages: true,
+    trailing: <WaitingRuns />,
   },
   {
     route: routes.terminals,
@@ -107,6 +117,7 @@ export function AppSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter>
+        <OpenComputer />
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1">
             <SettingsButton />

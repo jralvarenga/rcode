@@ -316,7 +316,7 @@ export function toMessage(
   ]
   if (!finding.isFinal) {
     lines.push(
-      `(${link ? `Read all of it at ${link}. ` : ""}This watch keeps going until the pull request is merged or closed.)`
+      `(${link ? `Read all of it at ${link}. ` : ""}This watch keeps going until it's merged or closed.)`
     )
   }
   return lines.join("\n")

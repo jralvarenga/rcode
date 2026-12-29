@@ -1,7 +1,6 @@
-import { invoke } from "@tauri-apps/api/core"
-
 import { appendHtml } from "@/lib/chat/events"
 import { useChatStore } from "@/lib/chat/store"
+import { invoke } from "@/lib/host/host"
 import { embedImages } from "@/lib/pages/images"
 import { otherFolders } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"

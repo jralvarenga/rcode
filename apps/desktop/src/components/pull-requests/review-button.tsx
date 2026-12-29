@@ -15,6 +15,7 @@ import { useState } from "react"
 import { AgentReviewButton } from "@/components/pull-requests/agent-review-button"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
 import { useAgentReviewChat } from "@/hooks/pull-requests/use-agent-review"
+import { pullRequestTerm } from "@/lib/pull-requests/hosts"
 import { changePullRequest } from "@/lib/pull-requests/queries"
 import {
   dropReview,
@@ -34,10 +35,18 @@ const verdicts: { id: Verdict; label: string; submit: string }[] = [
   },
 ]
 
-/** Opens a form that sends a review to GitHub, or hands it to an agent. */
+/**
+ * Opens a form that sends a review to the host, or hands it to an agent. Only
+ * the verdicts the host has are offered.
+ */
 export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
   const [isOpen, setOpen] = useState(false)
-  const [draft, setDraft] = useState(() => readReview(pr.url))
+  const [kept, setDraft] = useState(() => readReview(pr.url))
+  const available = verdicts.filter(({ id }) => pr.supports[id])
+  const isMineOnly = pr.isMine && pr.supports.comment
+  const draft = available.some(({ id }) => id === kept.verdict)
+    ? kept
+    : { ...kept, verdict: available[0]?.id ?? kept.verdict }
   const sending = useMutation({
     mutationFn: ({ body, verdict }: ReviewDraft) =>
       changePullRequest(pr.url, {
@@ -57,7 +66,8 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
   const canSend =
     !sending.isPending &&
     (pr.state === "open" || pr.state === "draft") &&
-    (!pr.isMine || draft.verdict === "comment") &&
+    available.some(({ id }) => id === draft.verdict) &&
+    (!isMineOnly || draft.verdict === "comment") &&
     (draft.verdict === "approve" || Boolean(draft.body.trim()))
 
   function change(next: Partial<ReviewDraft>): void {
@@ -116,49 +126,57 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
             />
           </div>
 
-          <RadioGroup
-            aria-label="Verdict"
-            className="gap-1"
-            disabled={sending.isPending}
-            onValueChange={(verdict) => change({ verdict: verdict as Verdict })}
-            value={draft.verdict}
-          >
-            {verdicts.map(({ id, label }) => {
-              const isOff = pr.isMine && id !== "comment"
-              return (
-                // biome-ignore lint/a11y/noLabelWithoutControl: the radio is inside
-                <label
-                  className={cn(
-                    "flex h-8 items-center gap-2.5 text-muted-foreground transition-colors duration-150 has-data-checked:text-foreground",
-                    isOff
-                      ? "opacity-50"
-                      : "cursor-pointer hover:text-foreground"
-                  )}
-                  key={id}
-                >
-                  <RadioGroupItem disabled={isOff} value={id} />
-                  {label}
-                </label>
-              )
-            })}
-          </RadioGroup>
-          {pr.isMine ? (
+          {available.length ? (
+            <RadioGroup
+              aria-label="Verdict"
+              className="gap-1"
+              disabled={sending.isPending}
+              onValueChange={(verdict) =>
+                change({ verdict: verdict as Verdict })
+              }
+              value={draft.verdict}
+            >
+              {available.map(({ id, label }) => {
+                const isOff = isMineOnly && id !== "comment"
+                return (
+                  // biome-ignore lint/a11y/noLabelWithoutControl: the radio is inside
+                  <label
+                    className={cn(
+                      "flex h-8 items-center gap-2.5 text-muted-foreground transition-colors duration-150 has-data-checked:text-foreground",
+                      isOff
+                        ? "opacity-50"
+                        : "cursor-pointer hover:text-foreground"
+                    )}
+                    key={id}
+                  >
+                    <RadioGroupItem disabled={isOff} value={id} />
+                    {label}
+                  </label>
+                )
+              })}
+            </RadioGroup>
+          ) : null}
+          {isMineOnly && available.length > 1 ? (
             <p className="-mt-2 text-muted-foreground">
-              It’s your pull request, so GitHub only lets you comment.
+              {pr.host === "github"
+                ? "It’s your pull request, so GitHub only lets you comment."
+                : `It’s your ${pullRequestTerm(pr.host)}, so you can only comment.`}
             </p>
           ) : null}
 
           <div className="flex flex-col gap-2">
             <AgentReviewButton notes={draft.body} pr={pr} />
-            <Button
-              className="w-full"
-              disabled={!canSend}
-              title="Submit (⌘↵)"
-              type="submit"
-            >
-              {sending.isPending ? <Spinner /> : null}
-              {verdicts.find(({ id }) => id === draft.verdict)?.submit}
-            </Button>
+            {available.length ? (
+              <Button
+                className="w-full"
+                disabled={!canSend}
+                title="Submit (⌘↵)"
+                type="submit"
+              >
+                {sending.isPending ? <Spinner /> : null}
+                {verdicts.find(({ id }) => id === draft.verdict)?.submit}
+              </Button>
+            ) : null}
           </div>
         </form>
       </PopoverContent>

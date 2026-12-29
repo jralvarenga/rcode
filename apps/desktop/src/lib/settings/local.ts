@@ -1,0 +1,43 @@
+import { usePreferences } from "@/lib/chat/preferences"
+import { isSameSetting, parseSettings } from "@/lib/settings/merge"
+import { loadTheme, onThemeChange, saveTheme } from "@/lib/theme"
+import type { SyncedSettings } from "@/models/settings-sync"
+
+/** Reads the settings of this computer that sync. */
+export function readLocalSettings(): Partial<SyncedSettings> {
+  const preferences = usePreferences.getState()
+  return parseSettings({
+    ...preferences,
+    editor: preferences.editor ?? null,
+    newChatDefault: preferences.newChatDefault ?? null,
+    theme: loadTheme(),
+  })
+}
+
+/** Changes the settings of this computer that are different. */
+export function applyLocalSettings(next: Partial<SyncedSettings>): void {
+  const current = readLocalSettings()
+  const changed = Object.fromEntries(
+    Object.entries(next)
+      .filter(
+        ([key, value]) =>
+          !isSameSetting(current[key as keyof SyncedSettings], value)
+      )
+      // Preferences leave out what wasn't chosen, except for the settle days.
+      .map(([key, value]) => [
+        key,
+        value === null && key !== "settleAfterDays" ? undefined : value,
+      ])
+  )
+  const { theme, ...preferences } = changed
+  if (next.theme && theme) saveTheme(next.theme)
+  if (Object.keys(preferences).length) usePreferences.setState(preferences)
+}
+
+/** Calls `onChange` after any preference changes, until it's stopped. */
+export function onLocalSettings(onChange: () => void): () => void {
+  const stops = [usePreferences.subscribe(onChange), onThemeChange(onChange)]
+  return () => {
+    for (const stop of stops) stop()
+  }
+}

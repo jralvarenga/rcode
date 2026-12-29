@@ -1,5 +1,6 @@
 //! Runs a host's own sign-in and install commands and reports their progress.
 use super::{Auth, HostId, status};
+use crate::app::{AppHandle, State};
 use crate::cli::{
     environment::{self, Environment},
     process::Capture,
@@ -16,7 +17,6 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
 
 const EVENT: &str = "account-task";
 
@@ -59,13 +59,13 @@ struct Entry {
 #[derive(Default)]
 pub struct TaskState(Mutex<HashMap<HostId, Entry>>);
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn account_tasks(state: State<'_, TaskState>) -> Vec<AccountTask> {
     let entries = state.0.lock().unwrap();
     entries.values().map(|entry| entry.task.clone()).collect()
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn cancel_account_task(id: HostId, state: State<'_, TaskState>) {
     if let Some(entry) = state.0.lock().unwrap().get(&id)
         && entry.task.status == Status::Running
@@ -74,7 +74,7 @@ pub fn cancel_account_task(id: HostId, state: State<'_, TaskState>) {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn start_account_task(
     id: HostId,
     kind: Kind,
@@ -120,7 +120,9 @@ fn start(id: HostId, kind: Kind, app: AppHandle) -> Result<AccountTask, String> 
         let _ = app.emit(EVENT, &task);
     }
     let running = task.clone();
-    tauri::async_runtime::spawn_blocking(move || execute(&app, running, command, &env, &cancel));
+    crate::app::async_runtime::spawn_blocking(move || {
+        execute(&app, running, command, &env, &cancel)
+    });
     Ok(task)
 }
 

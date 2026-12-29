@@ -4,11 +4,11 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
 import { readHub } from "@/lib/devices/commands"
+import { isDesktopApp } from "@/lib/platform"
 
 export const hubOptions = queryOptions({
   queryKey: ["device-hub"],
@@ -18,7 +18,7 @@ export const hubOptions = queryOptions({
 
 /** Whether live devices are set up on this computer. */
 export function useDeviceHub() {
-  return useQuery({ ...hubOptions, enabled: isTauri() })
+  return useQuery({ ...hubOptions, enabled: isDesktopApp })
 }
 
 /** Downloads what live devices need. Every place that offers it shares it. */

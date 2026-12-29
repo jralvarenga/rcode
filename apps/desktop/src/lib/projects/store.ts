@@ -8,9 +8,14 @@ import type { Project } from "@/models/project"
 type ProjectStore = {
   /** In the order they were added. */
   projects: Project[]
+  /** Whether the saved ones are here, so a missing one is really gone. */
+  isLoaded: boolean
 }
 
-export const useProjectStore = create<ProjectStore>()(() => ({ projects: [] }))
+export const useProjectStore = create<ProjectStore>()(() => ({
+  projects: [],
+  isLoaded: false,
+}))
 
 /** Adds a project or changes one, once it's saved on this computer. */
 export async function saveProject(project: Project): Promise<void> {

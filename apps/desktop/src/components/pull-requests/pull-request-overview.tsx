@@ -18,6 +18,7 @@ import {
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { usePullRequestStack } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { openLink } from "@/lib/external"
+import { formatNumber, openOnHost } from "@/lib/pull-requests/hosts"
 import { formatRelativeTime } from "@/lib/utils"
 import type {
   PullRequestDetail,
@@ -231,11 +232,13 @@ function Header({ pr }: { pr: PullRequestPreview }) {
         <Button
           className="group/link h-auto gap-1.5 p-0 text-base font-normal text-muted-foreground hover:text-foreground"
           onClick={() => openLink(pr.url)}
-          title="Open on GitHub"
+          title={openOnHost(pr.host)}
           variant="link"
         >
           {pr.repository.split("/").at(-1)}
-          <span className="font-mono text-sm">#{pr.number}</span>
+          <span className="font-mono text-sm">
+            {formatNumber(pr.host, pr.number)}
+          </span>
           <ArrowUpRight
             aria-hidden="true"
             className="size-3.5 opacity-60 transition-opacity duration-100 group-hover/link:opacity-100"
@@ -286,14 +289,21 @@ function Header({ pr }: { pr: PullRequestPreview }) {
           <span className="font-mono text-xs">{pr.baseRef}</span>
         </span>
         <span className="ml-auto flex items-center gap-3 text-muted-foreground">
-          <span>
-            {pr.changedFiles} {pr.changedFiles === 1 ? "file" : "files"}{" "}
-            <span className="font-mono text-xs tabular-nums">
-              <span className="text-success">+{pr.additions}</span>
-              <span> / </span>
-              <span className="text-destructive">−{pr.deletions}</span>
+          {pr.changedFiles !== null ? (
+            <span>
+              {pr.changedFiles} {pr.changedFiles === 1 ? "file" : "files"}
+              {pr.additions !== null && pr.deletions !== null ? (
+                <>
+                  {" "}
+                  <span className="font-mono text-xs tabular-nums">
+                    <span className="text-success">+{pr.additions}</span>
+                    <span> / </span>
+                    <span className="text-destructive">−{pr.deletions}</span>
+                  </span>
+                </>
+              ) : null}
             </span>
-          </span>
+          ) : null}
           <span>
             {ended
               ? `${pr.state === "merged" ? "Merged" : "Closed"} ${formatRelativeTime(ended, now)} ago`

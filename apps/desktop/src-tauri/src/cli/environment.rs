@@ -160,6 +160,15 @@ impl Environment {
         self.home.join(path.strip_prefix("~").unwrap_or(path))
     }
 
+    /// A variable of the login shell.
+    pub fn var(&self, name: &str) -> Option<String> {
+        Some(self.vars.get(OsStr::new(name))?.to_str()?.to_owned())
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
     pub fn resolve(&self, name: &str) -> Option<PathBuf> {
         self.resolve_all(name).next()
     }

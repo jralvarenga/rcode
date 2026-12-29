@@ -9,7 +9,7 @@ mod bitbucket;
 mod github;
 mod gitlab;
 mod origin;
-mod remote;
+pub(crate) mod remote;
 
 use crate::agents::sessions::risk::Guard;
 use crate::cli::{environment, process};
@@ -182,16 +182,16 @@ pub enum Snapshot {
 
 /// How the target stands now. `folder` is where a command runs and where the
 /// repository and its host are found.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn watch_snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String> {
-    tauri::async_runtime::spawn_blocking(move || snapshot(target, folder))
+    crate::app::async_runtime::spawn_blocking(move || snapshot(target, folder))
         .await
         .map_err(|_| "rcode couldn't read it.".to_owned())?
 }
 
 /// Why a command the agent wants repeated needs the person's approval first,
 /// by the same rules as Full access.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn watch_command_risk(command: String, folders: Vec<String>) -> Option<String> {
     Guard::new(&folders)
         .command(&command, None)

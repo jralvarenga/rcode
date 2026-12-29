@@ -24,6 +24,8 @@ import type { RemotePairing } from "@/models/remote"
 
 interface Props {
   pairing: RemotePairing
+  /** Whether it opens rcode itself, instead of T3 Code's app. */
+  isForBrowser: boolean
   isOpen: boolean
   isRenewing: boolean
   onRenew: () => void
@@ -47,6 +49,7 @@ const kinds = {
 /** Shows the QR code first, with manual connection details below it. */
 export function PairingCode({
   pairing,
+  isForBrowser,
   isOpen,
   isRenewing,
   onRenew,
@@ -89,11 +92,13 @@ export function PairingCode({
         <div className="min-h-0 scroll-fade overflow-y-auto overscroll-contain">
           <DialogHeader className="items-center gap-2 px-11 pt-5 pb-3 text-center">
             <DialogTitle className="text-xl tracking-tight">
-              Pair with T3 Code
+              {isForBrowser ? "Open in a browser" : "Pair with T3 Code"}
             </DialogTitle>
             <DialogDescription>
               {link
-                ? "Scan with your phone’s camera to open T3 Code."
+                ? isForBrowser
+                  ? "Scan it, or open its link in any browser, to use rcode there. That browser can do everything this window can."
+                  : "Scan with your phone’s camera to open T3 Code. The device can run agents and use terminals on this computer."
                 : "Connect this computer to a network to pair a device."}
             </DialogDescription>
           </DialogHeader>
@@ -191,7 +196,9 @@ export function PairingCode({
                 </summary>
                 <div className="flex flex-col items-start gap-3 px-3 pt-2 pb-1">
                   <p className="text-xs text-muted-foreground">
-                    Add an environment in T3 Code using this address and code.
+                    {isForBrowser
+                      ? "Open this address in the browser and type this code."
+                      : "Add an environment in T3 Code using this address and code."}
                   </p>
                   <dl className="grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-l pl-3 text-xs">
                     <dt className="text-muted-foreground">Address</dt>

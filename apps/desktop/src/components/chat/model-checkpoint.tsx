@@ -11,7 +11,8 @@ interface Props {
   model: ChatModel
   /** Whether the agent is working, so the chat can't change under it. */
   isBusy: boolean
-  onRestore: () => void
+  /** Left out where the chat can't change. */
+  onRestore: (() => void) | undefined
 }
 
 /**
@@ -55,17 +56,19 @@ export function ModelCheckpoint({ model, isBusy, onRestore }: Props) {
           ) : (
             <>
               Switched to {model.name}
-              <Button
-                autoFocus={isAsking === false}
-                aria-label={`Restore the chat to before ${model.name}`}
-                disabled={isBusy}
-                key="restore"
-                onClick={() => setIsAsking(true)}
-                size="xs"
-                variant="outline"
-              >
-                Restore
-              </Button>
+              {onRestore && (
+                <Button
+                  autoFocus={isAsking === false}
+                  aria-label={`Restore the chat to before ${model.name}`}
+                  disabled={isBusy}
+                  key="restore"
+                  onClick={() => setIsAsking(true)}
+                  size="xs"
+                  variant="outline"
+                >
+                  Restore
+                </Button>
+              )}
             </>
           )}
         </MarkerContent>

@@ -16,10 +16,20 @@ export class RpcFailure extends Error {
  * show the message.
  */
 export function refusal(message: string): RpcFailure {
+  return refuseFor("orchestration:operate", message)
+}
+
+/** The same, naming what the device wasn't given when it paired. */
+export function refuseFor(permission: string, message: string): RpcFailure {
   return new RpcFailure({
     _tag: "EnvironmentAuthorizationError",
     message,
-    requiredScope: "orchestration:operate",
+    // Older apps can't read a refusal with a scope that is newer than them.
+    requiredScope:
+      permission === "source-control:write"
+        ? "orchestration:operate"
+        : permission,
+    requiredPermission: permission,
   })
 }
 
@@ -27,7 +37,15 @@ export function refusal(message: string): RpcFailure {
  * Something an app follows. `pull` returns what is new since it was last
  * called, so an app that reads slowly gets the latest instead of a backlog.
  */
-export type RemoteStream = { pull: () => unknown[]; close?: () => void }
+export type RemoteStream = {
+  pull: () => unknown[]
+  /** `isCanceled` when the app asked to stop, not when it's just gone. */
+  close?: (isCanceled: boolean) => void
+  /** Gets a way to say that something is new, for what can't wait its turn. */
+  start?: (touch: () => void) => void
+  /** Whether nothing more will come once `pull` returns nothing. */
+  isDone?: () => boolean
+}
 
 export type RpcHandlers = {
   /** Answers one call. */
@@ -40,6 +58,8 @@ export type Peer = {
   receive: (text: string) => void
   /** Sends what is new in every stream. */
   touch: () => void
+  /** Closes every stream, once the app is gone. */
+  close: () => void
 }
 
 type Open = RemoteStream & {
@@ -66,8 +86,16 @@ export function createPeer(
     })
   }
 
-  const end = (requestId: RequestId): void => {
-    streams.get(requestId)?.close?.()
+  const succeed = (requestId: RequestId, value: unknown): void =>
+    send({
+      _tag: "Exit",
+      requestId,
+      // JSON leaves out an undefined value, which apps then can't read.
+      exit: { _tag: "Success", value: value ?? null },
+    })
+
+  const end = (requestId: RequestId, isCanceled = false): void => {
+    streams.get(requestId)?.close?.(isCanceled)
     streams.delete(requestId)
   }
 
@@ -76,7 +104,12 @@ export function createPeer(
     if (!stream || stream.isWaiting) return
     try {
       const values = stream.pull()
-      if (!values.length) return
+      if (!values.length) {
+        if (!stream.isDone?.()) return
+        end(requestId)
+        succeed(requestId, null)
+        return
+      }
       stream.isWaiting = true
       send({ _tag: "Chunk", requestId, values })
     } catch (error) {
@@ -90,6 +123,7 @@ export function createPeer(
       const stream = open(method, payload)
       if (stream) {
         streams.set(requestId, { ...stream, isWaiting: false })
+        stream.start?.(() => pump(requestId))
         pump(requestId)
         return
       }
@@ -98,13 +132,7 @@ export function createPeer(
       return
     }
     call(method, payload).then(
-      // JSON leaves out an undefined value, which apps then can't read.
-      (value) =>
-        send({
-          _tag: "Exit",
-          requestId,
-          exit: { _tag: "Success", value: value ?? null },
-        }),
+      (value) => succeed(requestId, value),
       (error: unknown) => fail(requestId, error)
     )
   }
@@ -119,7 +147,7 @@ export function createPeer(
           if (stream) stream.isWaiting = false
           pump(message.requestId)
         } else if (message._tag === "Interrupt") {
-          end(message.requestId)
+          end(message.requestId, true)
         } else if (message._tag === "Ping") {
           send({ _tag: "Pong" })
         }
@@ -127,6 +155,9 @@ export function createPeer(
     },
     touch: () => {
       for (const requestId of [...streams.keys()]) pump(requestId)
+    },
+    close: () => {
+      for (const requestId of [...streams.keys()]) end(requestId)
     },
   }
 }

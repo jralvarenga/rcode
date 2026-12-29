@@ -1,8 +1,8 @@
-import { Channel } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
 import { queueInput } from "@/lib/devices/input"
+import { Channel } from "@/lib/host/channel"
 import type { DeviceInput, Platform } from "@/models/device"
 
 /** What the first byte of a message says it is. See stream.rs. */

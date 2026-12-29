@@ -20,7 +20,8 @@ interface Props {
   folder: string | undefined
   /** Whether the agent is working, so files can't change under it. */
   isBusy: boolean
-  onUndo: (turnId: string) => Promise<void>
+  /** Left out when the files are on another computer. */
+  onUndo: ((turnId: string) => Promise<void>) | undefined
 }
 
 /**
@@ -33,7 +34,7 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
   const [isAsking, setIsAsking] = useState<boolean>()
   if (isBusy && isAsking !== undefined) setIsAsking(undefined)
   const undo = useMutation({
-    mutationFn: () => onUndo(turn.id),
+    mutationFn: async () => onUndo?.(turn.id),
     onSettled: () => setIsAsking(false),
     meta: { errorTitle: "Couldn’t undo the changes" },
   })
@@ -45,19 +46,22 @@ export function ReplyChanges({ turn, folder, isBusy, onUndo }: Props) {
   const [only] = files.length === 1 ? files : []
   const shown = showsAll ? files : files.slice(0, MAX_FILES)
   const hidden = files.length - shown.length
-  const undoButton = !isUndone && !isAsking && edits.every(isWhole) && (
-    <Button
-      autoFocus={isAsking === false}
-      className="mr-1.5 text-muted-foreground hover:text-foreground"
-      disabled={isBusy}
-      onClick={() => setIsAsking(true)}
-      size="xs"
-      variant="ghost"
-    >
-      <Undo2 aria-hidden="true" />
-      Undo
-    </Button>
-  )
+  const undoButton = onUndo &&
+    !isUndone &&
+    !isAsking &&
+    edits.every(isWhole) && (
+      <Button
+        autoFocus={isAsking === false}
+        className="mr-1.5 text-muted-foreground hover:text-foreground"
+        disabled={isBusy}
+        onClick={() => setIsAsking(true)}
+        size="xs"
+        variant="ghost"
+      >
+        <Undo2 aria-hidden="true" />
+        Undo
+      </Button>
+    )
   const notice = isAsking ? (
     <div className="flex flex-wrap items-center gap-1.5 border-t bg-muted/30 py-1.5 pr-1.5 pl-3">
       <span className="mr-auto" role="status">

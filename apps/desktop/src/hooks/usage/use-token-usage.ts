@@ -3,8 +3,9 @@ import {
   type UseQueryResult,
   useQuery,
 } from "@tanstack/react-query"
-import { invoke, isTauri } from "@tauri-apps/api/core"
+import { isTauri } from "@tauri-apps/api/core"
 
+import { invoke } from "@/lib/host/host"
 import { usageWindow } from "@/lib/usage/aggregate"
 import type { Period } from "@/lib/usage/preferences"
 import { type UsageReport, usageReportSchema } from "@/models/usage/report"

@@ -12,7 +12,6 @@ import {
 } from "@repo/ui/components/dropdown-menu"
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { invoke, isTauri } from "@tauri-apps/api/core"
 import { openUrl } from "@tauri-apps/plugin-opener"
 import {
   ArrowLeft,
@@ -42,6 +41,8 @@ import { useDeviceHub } from "@/hooks/devices/use-device-hub"
 import { controlDevice, deviceKey, listDevices } from "@/lib/devices/commands"
 import { useDeviceSelection } from "@/lib/devices/selection"
 import { showError } from "@/lib/errors"
+import { invoke } from "@/lib/host/host"
+import { isDesktopApp } from "@/lib/platform"
 import type { DeviceButton, Platform } from "@/models/device"
 
 const platforms = {
@@ -108,7 +109,7 @@ function useDevices(platform: Platform) {
   return useQuery({
     queryKey: ["devices", platform],
     queryFn: () => listDevices(platform),
-    enabled: isTauri(),
+    enabled: isDesktopApp,
     retry: false,
     refetchInterval: 4000,
   })
@@ -132,7 +133,7 @@ export function DevicesView({
   const hub = useDeviceHub()
   const isLive = hub.data?.isInstalled === true
   const queryClient = useQueryClient()
-  const desktop = isTauri()
+  const desktop = isDesktopApp
   const ios = useDevices("ios")
   const androidDevices = useDevices("android")
   const inventories = [

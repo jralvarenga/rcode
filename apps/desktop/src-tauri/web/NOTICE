@@ -1,0 +1,4 @@
+rcode's own page, which `rcode serve` gives to paired browsers. The licenses of
+what it's made of are in THIRD_PARTY_NOTICES and in the packages it names.
+
+`bun run build:web` puts the page here.

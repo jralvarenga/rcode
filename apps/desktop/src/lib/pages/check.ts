@@ -5,6 +5,8 @@ import { fitHeight, type PageMessage, readMessage } from "@/lib/pages/messages"
 const WIDTH = 648
 const NARROW_WIDTH = 360
 const LOAD_TIMEOUT = 10_000
+/** Until a window shows it, which fits it to its content. */
+const UNSEEN_HEIGHT = 400
 
 export type CheckedPage = {
   height: number
@@ -24,6 +26,7 @@ const delay = (ms: number) =>
  * with what its agent needs to fix it. T3 Code does it in a headless browser.
  */
 export async function checkPage(html: string): Promise<CheckedPage> {
+  if (typeof document === "undefined") return readPage(html)
   const frame = document.createElement("iframe")
   frame.setAttribute("sandbox", "allow-scripts")
   frame.referrerPolicy = "no-referrer"
@@ -104,6 +107,22 @@ export async function checkPage(html: string): Promise<CheckedPage> {
     clearTimeout(timer)
     window.removeEventListener("message", onMessage)
     frame.remove()
+  }
+}
+
+/** What can be said of a page while no window is open to load it. */
+function readPage(html: string): CheckedPage {
+  const text = html
+    .replace(/<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  return {
+    height: UNSEEN_HEIGHT,
+    text,
+    notes: [
+      "No window of rcode is open, so its scripts and layout weren't checked.",
+    ],
   }
 }
 

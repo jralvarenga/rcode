@@ -29,6 +29,18 @@
 }
 
 @theme inline {
+  --color-cat-ink: var(--cat-ink);
+  --color-cat-shade: var(--cat-shade);
+  --color-cat-outline: var(--cat-outline);
+  --color-cat-fur: var(--cat-fur);
+  --color-cat-tan: var(--cat-tan);
+  --color-cat-pink: var(--cat-pink);
+  --color-cat-cream: var(--cat-cream);
+  --color-cat-iris: var(--cat-iris);
+  --color-cat-steel: var(--cat-steel);
+  --color-cat-sage: var(--cat-sage);
+  --color-cat-stone: var(--cat-stone);
+  --color-cat-coral: var(--cat-coral);
   --color-graph-1: var(--graph-1);
   --color-graph-2: var(--graph-2);
   --color-graph-3: var(--graph-3);
@@ -60,6 +72,7 @@
   --color-nav-prs: var(--nav-prs);
   --color-nav-docs: var(--nav-docs);
   --color-nav-terminals: var(--nav-terminals);
+  --color-nav-workflows: var(--nav-workflows);
   --color-nav-projects: var(--nav-projects);
   --color-nav-new-chat: var(--nav-new-chat);
   --color-usage: var(--usage);
@@ -171,6 +184,7 @@
   --nav-docs: oklch(0.56 0.14 160);
   --nav-prs: oklch(0.54 0.18 295);
   --nav-terminals: oklch(0.58 0.18 350);
+  --nav-workflows: oklch(0.55 0.1 205);
   --terminal-font:
     ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono",
     "Symbols Nerd Font Mono", monospace;
@@ -212,6 +226,22 @@
   --graph-8: oklch(0.62 0.1 130);
   --graph-9: oklch(0.62 0.1 25);
   --graph-10: oklch(0.62 0.1 275);
+  /*
+   * The cat's own colors, the same in both themes so it stays the drawing
+   * that was approved. Its outline carries it on light and dark backgrounds.
+   */
+  --cat-ink: oklch(0.2812 0.0163 50.77);
+  --cat-shade: oklch(0.3412 0.0214 46.16);
+  --cat-outline: oklch(0.4527 0.0278 52.22);
+  --cat-fur: oklch(0.5738 0.0327 56.99);
+  --cat-tan: oklch(0.7475 0.0422 75.65);
+  --cat-pink: oklch(0.6559 0.0762 43.59);
+  --cat-cream: oklch(0.9328 0.0323 87.29);
+  --cat-iris: oklch(0.6843 0.0797 99.83);
+  --cat-steel: oklch(0.6526 0.0292 237.84);
+  --cat-sage: oklch(0.6751 0.0356 161.79);
+  --cat-stone: oklch(0.7631 0.0216 81.77);
+  --cat-coral: oklch(0.6913 0.0882 35.49);
 }
 
 .dark {
@@ -265,6 +295,7 @@
   --nav-docs: oklch(0.74 0.14 162);
   --nav-prs: oklch(0.73 0.16 295);
   --nav-terminals: oklch(0.74 0.15 350);
+  --nav-workflows: oklch(0.75 0.11 205);
   --terminal-selection: oklch(0.72 0.15 245 / 28%);
   --terminal-match: oklch(0.36 0.06 85);
   --terminal-match-active: oklch(0.52 0.11 80);

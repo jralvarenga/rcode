@@ -5,8 +5,11 @@ import {
   filterSections,
   inboxRepositories,
   inboxSections,
+  mergeInboxes,
   nextSort,
+  readScope,
   repositoryOwners,
+  scopeId,
   sortRows,
   stackPlaces,
 } from "@/lib/pull-requests/inbox"
@@ -21,6 +24,7 @@ function pr(
 ): PullRequestSummary {
   const repository = changes.repository ?? "me/app"
   return {
+    host: "github",
     number,
     title: `Pull ${number}`,
     url: `https://github.com/${repository}/pull/${number}`,
@@ -49,6 +53,7 @@ function pr(
 function inbox(changes: Partial<PullRequestInbox>): PullRequestInbox {
   return {
     login: "me",
+    notice: null,
     review: [],
     mine: [],
     assigned: [],
@@ -201,4 +206,81 @@ test("a base with two possible parents does not guess which one to use", () => {
   )
 
   expect(places.size).toBe(0)
+})
+
+test("several accounts' lists merge by date, and a failed host adds nothing", () => {
+  const github = inbox({ review: [pr(1, { updatedAt: new Date(10) })] })
+  const gitlab = inbox({
+    review: [
+      pr(2, {
+        host: "gitlab",
+        url: "https://gitlab.com/me/app/-/merge_requests/2",
+        updatedAt: new Date(20),
+      }),
+    ],
+  })
+  const merged = mergeInboxes([github, undefined, gitlab])
+  expect(numbers(merged.review)).toEqual([2, 1])
+  expect(merged.isClosedPartial).toBe(false)
+  expect(mergeInboxes([undefined]).review).toEqual([])
+})
+
+test("one host's closed list being cut marks the merged one as partial", () => {
+  const closed = Array.from({ length: 50 }, (_, index) =>
+    pr(index + 1, { state: "closed" })
+  )
+  const merged = mergeInboxes([inbox({ closed }), inbox({})])
+  const [section] = inboxSections(merged).filter(({ id }) => id === "closed")
+  expect(section?.isPartial).toBe(true)
+})
+
+test("the same repository name on two hosts stays apart", () => {
+  const onGitlab = pr(3, {
+    host: "gitlab",
+    url: "https://gitlab.com/me/app/-/merge_requests/3",
+    headRef: "feat",
+  })
+  const onGithub = pr(4, { baseRef: "feat" })
+  const sections = inboxSections(inbox({ review: [onGitlab, onGithub] }))
+  expect(inboxRepositories(sections)).toEqual(["gitlab:me/app", "me/app"])
+  expect(repositoryOwners(inboxRepositories(sections))).toEqual([
+    "gitlab:me",
+    "me",
+  ])
+  const onlyGitlab = filterSections(sections, {
+    text: "",
+    scope: "gitlab:me/app",
+  })
+  expect(onlyGitlab.flatMap(({ rows }) => numbers(rows))).toEqual([3])
+  const onlyGithub = filterSections(sections, { text: "", scope: "me" })
+  expect(onlyGithub.flatMap(({ rows }) => numbers(rows))).toEqual([4])
+  // A GitHub branch can't stack on a GitLab one of the same name.
+  expect(stackPlaces(sections).size).toBe(0)
+  expect(readScope("gitlab:me/app")).toEqual({ host: "gitlab", name: "me/app" })
+  expect(scopeId("github", "me/app")).toBe("me/app")
+})
+
+test("a filter finds a merge request by its GitLab number", () => {
+  const sections = inboxSections(
+    inbox({
+      review: [
+        pr(5, {
+          host: "gitlab",
+          url: "https://gitlab.com/me/app/-/merge_requests/5",
+        }),
+      ],
+    })
+  )
+  const found = filterSections(sections, { text: "!5" })
+  expect(found.flatMap(({ rows }) => numbers(rows))).toEqual([5])
+})
+
+test("rows without counts sort as no changes", () => {
+  const rows = [
+    pr(1, { additions: null, deletions: null }),
+    pr(2, { additions: 3 }),
+  ]
+  expect(
+    numbers(sortRows(rows, { key: "changes", isDescending: true }))
+  ).toEqual([2, 1])
 })

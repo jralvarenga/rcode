@@ -1,16 +1,35 @@
+import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
+import type { HostId } from "@/models/accounts/connection"
 import type { ReplyPart } from "@/models/chat"
 
-/** The pull request the agent opened in a reply, from what `gh` printed. */
+/** The command of each host's CLI that opens one. */
+const creates: Record<HostId, RegExp> = {
+  github: /\bgh\s+pr\s+create\b/,
+  gitlab: /\bglab\s+mr\s+(?:create|new)\b/,
+  bitbucket: /\bbkt\s+pr\s+create\b/,
+  origin: /\borigin\s+pr\s+(?:create|new)\b/,
+}
+
+/**
+ * The pull request the agent opened in a reply, from what `gh pr create`,
+ * `glab mr create`, `bkt pr create` or `origin pr create` printed. Only a link
+ * of the host whose command ran counts, so one it only mentions doesn't.
+ */
 export function findOpenedPullRequest(
   parts: readonly ReplyPart[]
 ): string | undefined {
   for (const part of parts.toReversed()) {
     if (part.type !== "tool" || part.tool.kind !== "command") continue
-    if (!/\bgh\s+pr\s+create\b/.test(part.tool.subject)) continue
-    const links = part.tool.output?.match(
-      /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g
+    const { subject, output } = part.tool
+    const hosts = Object.entries(creates).flatMap(([host, command]) =>
+      command.test(subject) ? [host] : []
     )
-    if (links) return links.at(-1)
+    if (!hosts.length || !output) continue
+    const opened = (output.match(/https:\/\/[^\s"'<>()[\]`]+/g) ?? [])
+      .map((link) => readPullRequestUrl(link))
+      .filter((address) => address && hosts.includes(address.host))
+      .at(-1)
+    if (opened) return opened.url
   }
   return undefined
 }

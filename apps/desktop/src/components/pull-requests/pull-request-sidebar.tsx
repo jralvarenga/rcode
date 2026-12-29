@@ -30,10 +30,19 @@ import type { Person, PullRequestDetail } from "@/models/pull-request"
 
 const CUBIC = "cubic-dev-ai"
 
-/** Other bots have no common way to be asked. */
-function canAskAgain({ person, state }: Reviewer): boolean {
+/** Other bots have no common way to be asked, and cubic only on GitHub. */
+function canAskAgain(
+  { person, state }: Reviewer,
+  { supports }: PullRequestDetail
+): boolean {
   if (["requested", "queued", "running"].includes(state)) return false
-  return !person.isBot || person.login === CUBIC
+  if (person.login === CUBIC) return supports.cubic
+  return !person.isBot && supports.reviewers
+}
+
+/** What a change names a person by. */
+function personKey(person: Person): string {
+  return person.id ?? person.login
 }
 
 interface Props {
@@ -43,8 +52,8 @@ interface Props {
 
 /**
  * Where it stands, as plain titled rows: who reviews it, its checks, labels,
- * assignees and Linear issues. A plus changes them on GitHub, for accounts
- * that may.
+ * assignees and Linear issues. A plus changes them on the host, for accounts
+ * that may. What the host doesn't have isn't shown.
  */
 export function PullRequestSidebar({ pr, onAsk }: Props) {
   const reviewers = listReviewers(pr)
@@ -55,17 +64,22 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
     <aside aria-label="Status" className="flex flex-col gap-5 text-sm">
       <Group
         action={
-          pr.canManage && !isFinished ? (
+          // Origin can't list who can review, only be asked again.
+          pr.canManage &&
+          pr.supports.reviewers &&
+          pr.host !== "origin" &&
+          !isFinished ? (
             <ChoicePicker
               choices={({ people }) =>
                 people
                   .filter(({ login }) => login !== pr.author?.login)
                   .map((person) => ({
-                    id: person.login,
+                    id: personKey(person),
+                    label: person.login,
                     icon: <PersonAvatar person={person} />,
                     isOn: reviewers.some(
                       (reviewer) =>
-                        reviewer.person.login === person.login &&
+                        personKey(reviewer.person) === personKey(person) &&
                         reviewer.state === "requested"
                     ),
                   }))
@@ -88,7 +102,7 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
                   <span className="min-w-0 flex-1 truncate">
                     {reviewer.person.login}
                   </span>
-                  {pr.canManage && !isFinished && canAskAgain(reviewer) ? (
+                  {pr.canManage && !isFinished && canAskAgain(reviewer, pr) ? (
                     <ReviewAgain person={reviewer.person} url={pr.url} />
                   ) : null}
                   <Trailing>
@@ -130,74 +144,82 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
         />
       ) : null}
 
-      <Group
-        action={
-          pr.canManage ? (
-            <ChoicePicker
-              choices={({ labels }) =>
-                labels.map((label) => ({
-                  id: label.name,
-                  icon: <LabelDot color={label.color} />,
-                  isOn: pr.labels.some(({ name }) => name === label.name),
-                }))
-              }
-              label="Add a label"
-              toChange={(name, add) => ({ kind: "label", name, add })}
-              url={pr.url}
-            />
-          ) : null
-        }
-        index={2}
-        title="Labels"
-      >
-        {pr.labels.length ? (
-          <ul className="flex flex-wrap gap-1.5 pt-1.5">
-            {pr.labels.map((label) => (
-              <li
-                className="flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs"
-                key={label.name}
-              >
-                <LabelDot color={label.color} />
-                {label.name}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Group>
+      {pr.supports.labels || pr.labels.length ? (
+        <Group
+          action={
+            pr.canManage && pr.supports.labels ? (
+              <ChoicePicker
+                choices={({ labels }) =>
+                  labels.map((label) => ({
+                    id: label.name,
+                    icon: <LabelDot color={label.color} />,
+                    isOn: pr.labels.some(({ name }) => name === label.name),
+                  }))
+                }
+                label="Add a label"
+                toChange={(name, add) => ({ kind: "label", name, add })}
+                url={pr.url}
+              />
+            ) : null
+          }
+          index={2}
+          title="Labels"
+        >
+          {pr.labels.length ? (
+            <ul className="flex flex-wrap gap-1.5 pt-1.5">
+              {pr.labels.map((label) => (
+                <li
+                  className="flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs"
+                  key={label.name}
+                >
+                  <LabelDot color={label.color} />
+                  {label.name}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Group>
+      ) : null}
 
-      <Group
-        action={
-          pr.canManage ? (
-            <ChoicePicker
-              choices={({ people }) =>
-                people.map((person) => ({
-                  id: person.login,
-                  icon: <PersonAvatar person={person} />,
-                  isOn: pr.assignees.some(
-                    ({ login }) => login === person.login
-                  ),
-                }))
-              }
-              label="Assign someone"
-              toChange={(login, add) => ({ kind: "assignee", login, add })}
-              url={pr.url}
-            />
-          ) : null
-        }
-        index={3}
-        title="Assignees"
-      >
-        {pr.assignees.length ? (
-          <ul className="flex flex-col">
-            {pr.assignees.map((person) => (
-              <li className="flex h-8 items-center gap-2.5" key={person.login}>
-                <PersonAvatar person={person} />
-                <span className="min-w-0 truncate">{person.login}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Group>
+      {pr.supports.assignees || pr.assignees.length ? (
+        <Group
+          action={
+            pr.canManage && pr.supports.assignees ? (
+              <ChoicePicker
+                choices={({ people }) =>
+                  people.map((person) => ({
+                    id: personKey(person),
+                    label: person.login,
+                    icon: <PersonAvatar person={person} />,
+                    isOn: pr.assignees.some(
+                      (assignee) => personKey(assignee) === personKey(person)
+                    ),
+                  }))
+                }
+                label="Assign someone"
+                toChange={(login, add) => ({ kind: "assignee", login, add })}
+                url={pr.url}
+              />
+            ) : null
+          }
+          index={3}
+          title="Assignees"
+        >
+          {pr.assignees.length ? (
+            <ul className="flex flex-col">
+              {pr.assignees.map((person) => (
+                <li
+                  className="flex h-8 items-center gap-2.5"
+                  key={person.login}
+                >
+                  <PersonAvatar person={person} />
+                  <span className="min-w-0 truncate">{person.login}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Group>
+      ) : null}
 
       {issues.length ? (
         <Group index={4} title="Linear">
@@ -357,18 +379,18 @@ function Group({
   )
 }
 
-/** The label's own color, as GitHub keeps it. */
+/** The label's own color, as its host keeps it, with or without `#`. */
 function LabelDot({ color }: { color: string }) {
   return (
     <span
       aria-hidden="true"
       className="size-2 shrink-0 rounded-full"
-      style={{ backgroundColor: `#${color}` }}
+      style={{ backgroundColor: `#${color.replace(/^#/, "")}` }}
     />
   )
 }
 
-/** Asks for another review: a person on GitHub, and cubic with a mention. */
+/** Asks for another review: a person, and cubic with a mention on GitHub. */
 function ReviewAgain({ url, person }: { url: string; person: Person }) {
   const ask = useMutation({
     mutationFn: () =>
@@ -376,7 +398,7 @@ function ReviewAgain({ url, person }: { url: string; person: Person }) {
         url,
         person.login === CUBIC
           ? { kind: "askCubic" }
-          : { kind: "reviewer", login: person.login, add: true }
+          : { kind: "reviewer", login: personKey(person), add: true }
       ),
     meta: { errorTitle: "Couldn’t ask for another review" },
   })

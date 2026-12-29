@@ -10,6 +10,7 @@ import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import { unlinkPullRequest } from "@/lib/chat/organize"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
+import { formatNumber } from "@/lib/pull-requests/hosts"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 
 interface Props {
@@ -61,7 +62,8 @@ export function ChatPullRequests({
                 />
               )}
               <span className="truncate">
-                #{address.number} {found?.title ?? address.repository}
+                {formatNumber(address.host, address.number)}{" "}
+                {found?.title ?? address.repository}
               </span>
               {found && (
                 <span className="ml-auto flex shrink-0 empty:hidden">
@@ -74,7 +76,7 @@ export function ChatPullRequests({
             </Link>
             {onLink && (
               <Button
-                aria-label={`Unlink #${address.number}`}
+                aria-label={`Unlink ${formatNumber(address.host, address.number)}`}
                 className="mr-1 text-muted-foreground opacity-0 group-focus-within/linked:opacity-100 group-hover/linked:opacity-100"
                 onClick={() => unlinkPullRequest(chatId, url)}
                 size="icon-xs"

@@ -3,6 +3,7 @@ import { Skeleton } from "@repo/ui/components/skeleton"
 import { cn } from "@repo/ui/lib/utils"
 
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
+import { formatNumber, hostOf } from "@/lib/pull-requests/hosts"
 import type { StackPlace } from "@/lib/pull-requests/inbox"
 import { formatRelativeTime } from "@/lib/utils"
 import type {
@@ -56,7 +57,9 @@ export function PullRequestStack({ pr, detail, stack, onOpen }: Props) {
         const entry = isCurrent ? pr : member
         const title = (
           <span className="min-w-0 flex-1 truncate" title={entry.title}>
-            <span className="text-muted-foreground">#{entry.number}</span>{" "}
+            <span className="text-muted-foreground">
+              {formatNumber(hostOf(entry.url), entry.number)}
+            </span>{" "}
             {entry.title}
           </span>
         )

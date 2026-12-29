@@ -19,6 +19,7 @@ import { describeLimit } from "@/lib/chat/limits"
 import { relativePath } from "@/lib/chat/workspaces"
 import { findProject, workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { formatNumber, hostOf } from "@/lib/pull-requests/hosts"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
 
@@ -73,7 +74,8 @@ export function ChatCard({ chat }: Props) {
                       state={found.state}
                     />
                     <span className="min-w-0 wrap-anywhere">
-                      #{found.number} {found.title}{" "}
+                      {formatNumber(hostOf(found.url), found.number)}{" "}
+                      {found.title}{" "}
                       <ConflictsBadge
                         mergeable={found.mergeable}
                         state={found.state}

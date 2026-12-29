@@ -3,13 +3,13 @@
 //! The webview owns what a chat looks like, so messages are stored as the JSON
 //! it sends. Only what lists and finds chats has columns of its own.
 use crate::agents::sessions::{SessionState, attachment_bytes, delete_chat_files};
+use crate::app::{AppHandle, State};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::Path, sync::Mutex, time::Duration};
-use tauri::{AppHandle, Manager, State};
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 10;
+const VERSION: i64 = 11;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -113,7 +113,7 @@ pub struct ChangedTurn {
 }
 
 /// Lists every project, every chat without its messages, and what was written but not sent.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn load_history(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -141,7 +141,7 @@ pub struct ChatHead {
 }
 
 /// Reads the first and last message of every chat, for devices that list them.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chat_heads(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -149,7 +149,7 @@ pub async fn chat_heads(
     with(&app, &state, |db| read_heads(db))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn load_chat(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -167,9 +167,9 @@ pub struct ChatStorage {
 }
 
 /// Measures the saved payloads, excluding SQLite overhead shared by all chats.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chat_storage(app: AppHandle, chat_id: String) -> Result<ChatStorage, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         let attachment_bytes = attachment_bytes(&app, &chat_id)?;
         let state = app.state::<HistoryState>();
         let (history_bytes, draft_bytes) = with(&app, &state, |db| storage_bytes(db, &chat_id))?;
@@ -194,7 +194,7 @@ fn storage_bytes(db: &Connection, chat_id: &str) -> rusqlite::Result<(i64, i64)>
     )
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_chat(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -225,7 +225,7 @@ pub async fn save_chat(
 }
 
 /// Renames, pins, archives, restores or marks a chat as read without reading its messages.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn update_chat(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -251,7 +251,7 @@ pub async fn update_chat(
 
 /// Deletes a chat for good, with its files. Without a project, that includes
 /// what its agent made in the chat's own folder. A project is never touched.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_chat(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -266,7 +266,7 @@ pub async fn delete_chat(
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_draft(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -275,7 +275,7 @@ pub async fn save_draft(
     with(&app, &state, |db| write_draft(db, &draft))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_draft(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -287,7 +287,7 @@ pub async fn delete_draft(
     })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_project(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -328,6 +328,12 @@ fn read_workspace_script(
     struct Script {
         id: String,
         command: String,
+        /// It came with the synced settings, and nobody allowed it here yet.
+        #[serde(default, rename = "isPending")]
+        is_pending: bool,
+        /// The ids it had before it was synced, which workflows can still use.
+        #[serde(default, rename = "formerIds")]
+        former_ids: Vec<String>,
     }
 
     let data = db
@@ -344,17 +350,27 @@ fn read_workspace_script(
         if !project.folders.iter().any(|saved| saved == folder) {
             return Err("This folder doesn't belong to the project.".into());
         }
-        project
+        let script = project
             .scripts
-            .into_iter()
+            .iter()
             .find(|script| script.id == script_id)
-            .map(|script| script.command)
-            .ok_or_else(|| "This script isn't saved in the project.".into())
+            .or_else(|| {
+                let had = |script: &&Script| script.former_ids.iter().any(|id| id == script_id);
+                project.scripts.iter().find(had)
+            })
+            .ok_or("This script isn't saved in the project.")?;
+        if script.is_pending {
+            return Err(
+                "This script came from another computer. Allow it on the project's page first."
+                    .into(),
+            );
+        }
+        Ok(script.command.clone())
     })())
 }
 
 /// Lists what agents scheduled, the oldest first (FR-OR-7).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn load_schedules(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -362,7 +378,7 @@ pub async fn load_schedules(
     with(&app, &state, |db| list_schedules(db))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_schedule(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -372,7 +388,7 @@ pub async fn save_schedule(
     with(&app, &state, |db| write_schedule(db, &id, &data))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_schedule(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -384,8 +400,74 @@ pub async fn delete_schedule(
     })
 }
 
+/// Every workflow and every run of one that is kept, the oldest first.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SavedWorkflows {
+    workflows: Vec<String>,
+    runs: Vec<String>,
+}
+
+/// Lists the workflows and how far each run got (FR-OR-8).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn load_workflows(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+) -> Result<SavedWorkflows, String> {
+    with(&app, &state, |db| list_workflows(db))
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn save_workflow(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+    data: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| write_workflow(db, &id, &data))
+}
+
+/// Deletes a workflow along with its runs.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn delete_workflow(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        db.execute("DELETE FROM workflows WHERE id = ?1", [&id])
+            .map(drop)
+    })
+}
+
+/// Saves how far a run got. It's on disk once this returns.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn save_workflow_run(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+    workflow_id: String,
+    key: String,
+    data: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        write_workflow_run(db, &id, &workflow_id, &key, &data)
+    })
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn delete_workflow_run(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| {
+        db.execute("DELETE FROM workflow_runs WHERE id = ?1", [&id])
+            .map(drop)
+    })
+}
+
 /// Forgets a project. Its folders and chats stay as they are.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_project(
     app: AppHandle,
     state: State<'_, HistoryState>,
@@ -607,6 +689,19 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         }
         if version < 10 {
             step.execute_batch("ALTER TABLE chats ADD COLUMN usage_limit TEXT;")?;
+        }
+        if version < 11 {
+            // What starts a run names it, so nothing starts the same one twice.
+            step.execute_batch(
+                "CREATE TABLE workflows (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                CREATE TABLE workflow_runs (
+                    id TEXT PRIMARY KEY,
+                    workflow_id TEXT NOT NULL REFERENCES workflows (id) ON DELETE CASCADE,
+                    key TEXT NOT NULL,
+                    data TEXT NOT NULL,
+                    UNIQUE (workflow_id, key)
+                );",
+            )?;
         }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
@@ -834,6 +929,43 @@ fn write_schedule(db: &Connection, id: &str, data: &str) -> rusqlite::Result<()>
     .map(drop)
 }
 
+fn list_workflows(db: &Connection) -> rusqlite::Result<SavedWorkflows> {
+    let read = |query: &str| -> rusqlite::Result<Vec<String>> {
+        db.prepare(query)?
+            .query_map([], |row| row.get(0))?
+            .collect()
+    };
+    Ok(SavedWorkflows {
+        workflows: read("SELECT data FROM workflows ORDER BY rowid")?,
+        runs: read("SELECT data FROM workflow_runs ORDER BY rowid")?,
+    })
+}
+
+fn write_workflow(db: &Connection, id: &str, data: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO workflows (id, data) VALUES (?1, ?2)
+        ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+        params![id, data],
+    )
+    .map(drop)
+}
+
+/// Fails for another run with the same key, and for a workflow that is gone.
+fn write_workflow_run(
+    db: &Connection,
+    id: &str,
+    workflow_id: &str,
+    key: &str,
+    data: &str,
+) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO workflow_runs (id, workflow_id, key, data) VALUES (?1, ?2, ?3, ?4)
+        ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+        params![id, workflow_id, key, data],
+    )
+    .map(drop)
+}
+
 fn write_draft(db: &Connection, draft: &Draft) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO drafts (chat_id, data) VALUES (?1, ?2)
@@ -860,16 +992,19 @@ mod tests {
             &db,
             &SavedProject {
                 id: "project".into(),
-                data: r#"{"folders":["/work/app","/work/docs"],"scripts":[{"id":"build","command":"bun run build"}]}"#.into(),
+                data: r#"{"folders":["/work/app","/work/docs"],"scripts":[{"id":"build","command":"bun run build","formerIds":["old"]},{"id":"new","command":"bun run new","isPending":true}]}"#.into(),
             },
         )
         .unwrap();
 
-        let lookup = |project, folder, script| {
-            read_workspace_script(&db, project, folder, script).unwrap()
-        };
+        let lookup =
+            |project, folder, script| read_workspace_script(&db, project, folder, script).unwrap();
         assert_eq!(
             lookup("project", "/work/docs", "build").unwrap(),
+            "bun run build"
+        );
+        assert_eq!(
+            lookup("project", "/work/app", "old").unwrap(),
             "bun run build"
         );
         assert_eq!(
@@ -879,6 +1014,10 @@ mod tests {
         assert_eq!(
             lookup("project", "/work/app", "missing").unwrap_err(),
             "This script isn't saved in the project."
+        );
+        assert_eq!(
+            lookup("project", "/work/app", "new").unwrap_err(),
+            "This script came from another computer. Allow it on the project's page first."
         );
         assert_eq!(
             lookup("project", "/work/other", "build").unwrap_err(),
@@ -1082,6 +1221,8 @@ mod tests {
             ALTER TABLE chats DROP COLUMN delegation;
             ALTER TABLE chats DROP COLUMN usage_limit;
             DROP TABLE schedules;
+            DROP TABLE workflow_runs;
+            DROP TABLE workflows;
             PRAGMA user_version = 5;",
         )
         .unwrap();
@@ -1145,6 +1286,32 @@ mod tests {
             write_schedule(&db, id, data).unwrap();
         }
         assert_eq!(list_schedules(&db).unwrap(), ["three", "two"]);
+    }
+
+    #[test]
+    fn keeps_how_far_each_run_of_a_workflow_got() {
+        let db = memory();
+        write_workflow(&db, "w", "flow").unwrap();
+        write_workflow_run(&db, "a", "w", "monday", "step 1").unwrap();
+        write_workflow_run(&db, "b", "w", "tuesday", "step 1").unwrap();
+        write_workflow_run(&db, "a", "w", "monday", "step 2").unwrap();
+        // Changing a workflow must not take its runs along.
+        write_workflow(&db, "w", "changed").unwrap();
+        let saved = list_workflows(&db).unwrap();
+        assert_eq!(saved.workflows, ["changed"]);
+        assert_eq!(saved.runs, ["step 2", "step 1"]);
+    }
+
+    #[test]
+    fn starts_no_run_twice_and_none_without_its_workflow() {
+        let db = memory();
+        write_workflow(&db, "w", "flow").unwrap();
+        write_workflow_run(&db, "a", "w", "monday", "one").unwrap();
+        assert!(write_workflow_run(&db, "b", "w", "monday", "two").is_err());
+        assert!(write_workflow_run(&db, "c", "gone", "monday", "three").is_err());
+        db.execute("DELETE FROM workflows WHERE id = 'w'", [])
+            .unwrap();
+        assert_eq!(list_workflows(&db).unwrap().runs, Vec::<String>::new());
     }
 
     #[test]

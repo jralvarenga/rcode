@@ -7,6 +7,7 @@ import type {
 } from "@/models/agents/session"
 import type { ContextUsage } from "@/models/agents/usage"
 import type { ChangeRecord } from "@/models/change-record"
+import type { AskedFrom, AwayTask, MovedFrom, MovedTo } from "@/models/computer"
 import type { Delegation, Sender } from "@/models/orchestration"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
@@ -298,6 +299,13 @@ export type BranchOrigin = {
 
 export type Conversation = ChatSummary & {
   branchedFrom?: BranchOrigin
+  /** Set when its agent works on another computer, and this only follows it. */
+  away?: AwayTask
+  /** Set on the computer that does the work of such a task. */
+  askedFrom?: AskedFrom
+  /** The computer it goes on on. Writing in it here goes on here. */
+  movedTo?: MovedTo
+  movedFrom?: MovedFrom
   turns: ChatTurn[]
   /** Follow-ups written while the agent works, in order. */
   queue: Prompt[]
@@ -311,4 +319,6 @@ export type Conversation = ChatSummary & {
   thread?: AgentThread
   /** What its agent asked rcode to wait for, over or not. */
   watches?: Watch[]
+  /** When a task it waited for was deleted, which its agent isn’t told. */
+  taskDeletedAt?: number
 }

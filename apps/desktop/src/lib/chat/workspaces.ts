@@ -1,8 +1,9 @@
-import { invoke, isTauri } from "@tauri-apps/api/core"
-import { open } from "@tauri-apps/plugin-dialog"
+import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { askFolders } from "@/lib/host/ask-folder"
+import { invoke } from "@/lib/host/host"
 
 const branchesSchema = z
   .object({
@@ -41,11 +42,11 @@ export function relativePath(path: string, folder: string | undefined): string {
   )
 }
 
-/** Asks for a folder with the system's own dialog. */
+/** Asks for a folder of the chats' computer. */
 export async function pickFolder(): Promise<string | undefined> {
   if (!isTauri()) return undefined
-  const folder = await open({ directory: true, title: "Open folder" })
-  return folder ?? undefined
+  const [folder] = await askFolders("Open folder")
+  return folder
 }
 
 /** Lists a folder's branches, or `null` when git doesn't track it. */

@@ -17,7 +17,11 @@ import { ChatThread } from "@/components/chat/chat-thread"
 import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
+import { TrayItem } from "@/components/chat/tray/tray-item"
 import { UsageControl } from "@/components/chat/usage-control"
+import { AwayNotice } from "@/components/computers/away-notice"
+import { MovedNotice } from "@/components/computers/moved-notice"
+import { ComposerCat } from "@/components/mascot/composer-cat"
 import { TasksProvider } from "@/contexts/chat/tasks-context"
 import {
   newChatModelChoice,
@@ -379,96 +383,119 @@ export function ChatPage({ chatId }: Props) {
         ref={dockRef}
       >
         <ChatGreeting hidden={docked} />
-        {chat && <ChatTray chat={chat} tasks={tasks} />}
-        {chat?.limit && (
-          <LimitNotice
-            limit={chat.limit}
-            onResume={resumeAfterLimit}
-            onResumeAtReset={(resumes) => changeLimit(chatId, { resumes })}
-            onSnooze={() => void snooze(chatId)}
-          />
-        )}
-        {status === "interrupted" && (
-          <div className="pb-2">
-            <Button
-              className="rounded-full"
-              disabled={!model}
-              onClick={resume}
-              size="sm"
-              type="button"
-              variant="outline"
+        {chat?.movedTo ? (
+          <MovedNotice chatId={chatId} computer={chat.movedTo} />
+        ) : (
+          <>
+            {status === "interrupted" && (
+              <div className="pb-2">
+                <Button
+                  className="rounded-full"
+                  disabled={!model}
+                  onClick={resume}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <Play aria-hidden="true" />
+                  Resume work
+                </Button>
+              </div>
+            )}
+            {/* The cat sits on whatever is on top of the composer. */}
+            <div className="relative">
+              <ComposerCat
+                chatId={chatId}
+                isWriting={Boolean(text.trim())}
+                key={chatId}
+              />
+              {chat && <ChatTray chat={chat} tasks={tasks} />}
+              {chat?.away && (
+                <TrayItem key="away">
+                  <AwayNotice away={chat.away} chatId={chatId} />
+                </TrayItem>
+              )}
+              {chat?.limit && (
+                <LimitNotice
+                  limit={chat.limit}
+                  onResume={resumeAfterLimit}
+                  onResumeAtReset={(resumes) =>
+                    changeLimit(chatId, { resumes })
+                  }
+                  onSnooze={() => void snooze(chatId)}
+                />
+              )}
+              <PromptComposer
+                agents={agents}
+                enterFrom={entry?.metrics}
+                attachments={draft?.attachments ?? []}
+                docked={docked}
+                effort={effort}
+                inputRef={inputRef}
+                isBusy={isBusy}
+                isDragging={isDragging}
+                model={model}
+                folder={worktree ?? folder}
+                commands={commands}
+                mentions={draft?.mentions}
+                chats={Object.values(saved).filter(
+                  (item) => item.id !== chatId && !item.archivedAt
+                )}
+                onArchive={chat ? () => void archive([chatId]) : undefined}
+                onNewChat={() => openNewChat(folder)}
+                onAdd={addFiles}
+                onEffortChange={(effort) =>
+                  changeDraft(chatId, { model, effort })
+                }
+                onModelChange={(next) =>
+                  changeDraft(chatId, {
+                    model: next,
+                    effort: next.id === model?.id ? effort : undefined,
+                  })
+                }
+                onRemove={(id) => removeDraftFile(chatId, id)}
+                onSend={send}
+                onStop={() => stopWork(chatId)}
+                onSuggestionDismiss={() => clearSuggestion(chatId)}
+                suggestion={suggestion}
+                onTextChange={(text, mentions) => {
+                  setWriting(true)
+                  changeDraft(chatId, { text, mentions })
+                }}
+                text={text}
+              />
+            </div>
+            <div
+              className="flex items-center justify-between gap-2 pt-1.5 max-sm:flex-wrap max-sm:justify-end"
+              ref={setupRef}
             >
-              <Play aria-hidden="true" />
-              Resume work
-            </Button>
-          </div>
+              <ChatContext
+                folder={folder}
+                hidden={docked}
+                onFolderChange={changeFolder}
+                onWorkspaceChange={choose}
+                workspace={workspace}
+                triggerClassName={triggerClass}
+              />
+              <div className="flex shrink-0 items-center gap-0.5">
+                <AccessPicker
+                  agent={model?.agent}
+                  className={triggerClass}
+                  onChange={changeAccess}
+                  value={access}
+                />
+                <UsageControl
+                  context={
+                    chat?.turns.at(-1)?.model.agent === model?.agent
+                      ? chat?.context
+                      : undefined
+                  }
+                  model={model}
+                />
+              </div>
+            </div>
+          </>
         )}
-        <PromptComposer
-          agents={agents}
-          enterFrom={entry?.metrics}
-          attachments={draft?.attachments ?? []}
-          docked={docked}
-          effort={effort}
-          inputRef={inputRef}
-          isBusy={isBusy}
-          isDragging={isDragging}
-          model={model}
-          folder={worktree ?? folder}
-          commands={commands}
-          mentions={draft?.mentions}
-          chats={Object.values(saved).filter(
-            (item) => item.id !== chatId && !item.archivedAt
-          )}
-          onArchive={chat ? () => void archive([chatId]) : undefined}
-          onNewChat={() => openNewChat(folder)}
-          onAdd={addFiles}
-          onEffortChange={(effort) => changeDraft(chatId, { model, effort })}
-          onModelChange={(next) =>
-            changeDraft(chatId, {
-              model: next,
-              effort: next.id === model?.id ? effort : undefined,
-            })
-          }
-          onRemove={(id) => removeDraftFile(chatId, id)}
-          onSend={send}
-          onStop={() => stopWork(chatId)}
-          onSuggestionDismiss={() => clearSuggestion(chatId)}
-          suggestion={suggestion}
-          onTextChange={(text, mentions) => {
-            setWriting(true)
-            changeDraft(chatId, { text, mentions })
-          }}
-          text={text}
-        />
-        <div
-          className="flex items-center justify-between gap-2 pt-1.5"
-          ref={setupRef}
-        >
-          <ChatContext
-            folder={folder}
-            hidden={docked}
-            onFolderChange={changeFolder}
-            onWorkspaceChange={choose}
-            workspace={workspace}
-            triggerClassName={triggerClass}
-          />
-          <div className="flex shrink-0 items-center gap-0.5">
-            <AccessPicker
-              agent={model?.agent}
-              className={triggerClass}
-              onChange={changeAccess}
-              value={access}
-            />
-            <UsageControl
-              context={
-                chat?.turns.at(-1)?.model.agent === model?.agent
-                  ? chat?.context
-                  : undefined
-              }
-              model={model}
-            />
-          </div>
-        </div>
       </div>
       {!docked && <div className="min-h-4 flex-[3]" />}
     </div>

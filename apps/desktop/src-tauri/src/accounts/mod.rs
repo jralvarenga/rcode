@@ -133,19 +133,28 @@ fn run(env: &Environment, path: &Path, args: &[&str]) -> Option<Capture> {
     .filter(|output| output.status.is_some())
 }
 
-#[tauri::command]
+/// The instances (`gitlab.com`, …) and logins the host's CLI is signed in to
+/// right now, leaving out sign-ins that failed.
+pub(crate) fn signed_in(id: HostId) -> Vec<(String, Option<String>)> {
+    status::signed_in(id, &environment::get(false))
+        .into_iter()
+        .map(|account| (account.hostname, account.login))
+        .collect()
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn account_status(id: HostId, refresh_env: bool) -> Result<HostStatus, String> {
     blocking(move || Ok(status::read(id, &environment::get(refresh_env)))).await
 }
 
 /// Makes another signed-in account the one the CLI uses.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn switch_account(id: HostId, key: String) -> Result<HostStatus, String> {
     blocking(move || change(id, &key, Change::Switch, &environment::get(false))).await
 }
 
 /// Signs the CLI out of an account on this computer.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sign_out_account(id: HostId, key: String) -> Result<HostStatus, String> {
     blocking(move || change(id, &key, Change::SignOut, &environment::get(false))).await
 }
@@ -153,7 +162,7 @@ pub async fn sign_out_account(id: HostId, key: String) -> Result<HostStatus, Str
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "Something went wrong. Try again.".to_owned())?
 }

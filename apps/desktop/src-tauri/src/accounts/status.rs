@@ -33,14 +33,7 @@ pub(super) fn read(id: HostId, env: &Environment) -> HostStatus {
         let version = scope.spawn(|| {
             run(env, &path, &["--version"]).and_then(|output| parse_version(&output.combined()))
         });
-        let found = match id {
-            HostId::Github => read_github(env, &path),
-            HostId::Origin => run(env, &path, &["auth", "status"])
-                .and_then(|output| parse_origin(&output.combined())),
-            HostId::Gitlab => read_gitlab(env, &path),
-            HostId::Bitbucket => run(env, &path, &["auth", "status", "--json"])
-                .and_then(|output| parse_bitbucket(&output.text())),
-        };
+        let found = read_accounts(id, env, &path);
         (version.join().ok().flatten(), found)
     });
     status.version = version;
@@ -61,6 +54,32 @@ pub(super) fn read(id: HostId, env: &Environment) -> HostStatus {
         }
     }
     status
+}
+
+/// Who is signed in to the CLI at `path`, or `None` when it didn't say.
+fn read_accounts(id: HostId, env: &Environment, path: &Path) -> Option<Vec<Account>> {
+    match id {
+        HostId::Github => read_github(env, path),
+        HostId::Origin => {
+            run(env, path, &["auth", "status"]).and_then(|output| parse_origin(&output.combined()))
+        }
+        HostId::Gitlab => read_gitlab(env, path),
+        HostId::Bitbucket => run(env, path, &["auth", "status", "--json"])
+            .and_then(|output| parse_bitbucket(&output.text())),
+    }
+}
+
+/// The accounts whose sign-in works, without the version and the rest of the
+/// status: what rcode may send that CLI's requests to.
+pub(super) fn signed_in(id: HostId, env: &Environment) -> Vec<Account> {
+    let Some(path) = env.resolve(id.definition().binary) else {
+        return Vec::new();
+    };
+    read_accounts(id, env, &path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|account| account.error.is_none())
+        .collect()
 }
 
 /// The first word that looks like a version, such as `2.103.2`.
@@ -183,7 +202,7 @@ fn parse_bitbucket(json: &str) -> Option<Vec<Account>> {
         .map(|host| {
             let key = host["key"].as_str()?;
             let url = host["base_url"].as_str().unwrap_or_default();
-            let hostname = tauri::Url::parse(url)
+            let hostname = reqwest::Url::parse(url)
                 .ok()
                 .and_then(|url| url.host_str().map(str::to_owned))
                 .unwrap_or_else(|| key.to_owned());

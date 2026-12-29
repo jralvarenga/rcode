@@ -81,6 +81,7 @@ afterAll(() => {
   }
 })
 const {
+  closeLeftAgents,
   continueChat,
   editQueued,
   endSession,
@@ -92,11 +93,14 @@ const {
   sendPrompt,
   steer,
   stop,
+  showNewBranch,
   undoTurn,
   useChatStore,
   newAgentNote,
   videoNote,
 } = await import("@/lib/chat/store")
+// Nothing was running before.
+await closeLeftAgents()
 const { branchOff } = await import("@/lib/chat/branch-off")
 const { countWork } = await import("@/lib/background/work")
 const { finalAnswer } = await import("@/lib/chat/delegates")
@@ -105,6 +109,7 @@ const { usePreferences } = await import("@/lib/chat/preferences")
 const { changeLimit, markChatRead, putAwayChats, settleChats, snoozeChat } =
   await import("@/lib/chat/organize")
 const { checkLimits } = await import("@/lib/chat/limit-resets")
+const { noteMcpChange } = await import("@/lib/mcp/revision")
 const { useProjectStore } = await import("@/lib/projects/store")
 
 const claude = {
@@ -146,7 +151,7 @@ async function report(...events: SessionEvent[]): Promise<void> {
     ?.args.events as { id: number }
   const index = received.get(channel) ?? 0
   received.set(channel, index + 1)
-  callbacks[channel.id]?.({ message: events, index })
+  callbacks[channel.id]?.({ message: { seq: index + 1, events }, index })
   await settle()
 }
 
@@ -281,6 +286,21 @@ test("steering to another agent stops the first and hands over its work", async 
   expect(text).toContain("stopped this before it was finished")
   expect(text).toEndWith("take over")
   expect(getChat()?.queue[0]?.id).toBe("later")
+})
+
+test("a change of the MCP servers starts the agent again in its conversation", async () => {
+  sendPrompt(chat, undefined, prompt("one"))
+  await settle()
+  await report({ type: "ready", nativeId: "native" }, end("completed"))
+  noteMcpChange()
+  sendPrompt(chat, undefined, prompt("two"))
+  await settle()
+  const opened = calls.filter(({ command }) => command === "open_session")
+  expect(opened.map(({ args }) => [args.resume, args.servers])).toEqual([
+    [null, true],
+    ["native", true],
+  ])
+  expect(sent()).toEqual(["one", "two"])
 })
 
 test("steering the same agent keeps its session", async () => {
@@ -641,6 +661,20 @@ test("a chat goes over several branches and keeps their pull requests", async ()
   await settle()
   expect(sent().at(-1)).not.toContain("now on the branch")
   found = []
+  current = "main"
+})
+
+test("a branch made for a chat shows at once, and its agent is told", async () => {
+  sendPrompt(chat, "/w", prompt("one"))
+  await settle()
+  await report(end("completed"))
+  await settle()
+  current = "feat/new"
+  showNewBranch(chat, current)
+  expect(getChat()?.branch).toBe("feat/new")
+  sendPrompt(chat, "/w", prompt("two"))
+  await settle()
+  expect(sent().at(-1)).toContain('now on the branch "feat/new"')
   current = "main"
 })
 

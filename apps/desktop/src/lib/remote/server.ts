@@ -2,12 +2,14 @@ import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { useChatStore } from "@/lib/chat/store"
+import { answerComputer } from "@/lib/computers/answers"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
-import { showError } from "@/lib/errors"
+import { errorMessage, showError } from "@/lib/errors"
 import { useProjectStore } from "@/lib/projects/store"
 import { refreshProviders } from "@/lib/remote/config"
 import { createHandlers } from "@/lib/remote/methods"
 import { createPeer, type Peer } from "@/lib/remote/rpc"
+import { startTerminalNews } from "@/lib/remote/terminals"
 import { readHeads, setHost } from "@/lib/remote/world"
 import {
   type RemoteEvent,
@@ -83,11 +85,18 @@ function createOutbox(connection: number): {
   }
 }
 
-function connect(id: number, canOperate: boolean): void {
+function connect(
+  id: number,
+  {
+    canOperate,
+    canUseTerminals,
+  }: { canOperate: boolean; canUseTerminals: boolean }
+): void {
   const { send, close } = createOutbox(id)
   const peer: Peer = createPeer(
     createHandlers({
       canOperate,
+      canUseTerminals,
       touch: () => {
         peer.touch()
         // What it chose for a chat shows in the other apps too.
@@ -96,7 +105,13 @@ function connect(id: number, canOperate: boolean): void {
     }),
     send
   )
-  connections.set(id, { peer, close })
+  connections.set(id, {
+    peer,
+    close: () => {
+      close()
+      peer.close()
+    },
+  })
   void readHeads().then(touchSoon)
   if (Date.now() - refreshedAt > REFRESH_PROVIDERS_AFTER_MS) {
     refreshedAt = Date.now()
@@ -105,13 +120,31 @@ function connect(id: number, canOperate: boolean): void {
 }
 
 function handle(event: RemoteEvent): void {
-  if (event.type === "opened") connect(event.id, event.canOperate)
+  if (event.type === "opened") connect(event.id, event)
   else if (event.type === "message") {
     connections.get(event.id)?.peer.receive(event.text)
+  } else if (event.type === "asked") {
+    void reply(event.id, event.method, event.payload)
   } else if (event.type === "closed") {
     connections.get(event.id)?.close()
     connections.delete(event.id)
   }
+}
+
+/** Does what another computer asks, and tells it how that went (FR-RM-3). */
+async function reply(
+  id: number,
+  method: string,
+  payload: unknown
+): Promise<void> {
+  const said = await answerComputer(method, payload).then(
+    (answer) => ({ answer, error: null }),
+    (error: unknown) => ({ answer: null, error: errorMessage(error) })
+  )
+  await callDesktop("remote_answer", { id, ...said }, z.null()).catch(
+    // That computer is told when it takes too long.
+    () => undefined
+  )
 }
 
 /** Lets T3 Code's apps on other devices use rcode, when it's turned on. */
@@ -128,6 +161,7 @@ export async function startRemote(): Promise<void> {
   useProjectStore.subscribe(touchSoon)
   try {
     await ready
+    await startTerminalNews()
     setHost(await callDesktop("remote_ready", {}, remoteHostSchema))
     const waiting = early
     early = undefined

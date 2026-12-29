@@ -56,7 +56,7 @@ export function TopbarNav() {
       <TopbarAction
         label="Back"
         shortcut="⌘["
-        className="hover:bg-sidebar-accent/60"
+        className="hover:bg-sidebar-accent/60 max-sm:hidden"
         disabled={!canGoBack}
         onClick={back}
       >
@@ -65,7 +65,7 @@ export function TopbarNav() {
       <TopbarAction
         label="Forward"
         shortcut="⌘]"
-        className="hover:bg-sidebar-accent/60"
+        className="hover:bg-sidebar-accent/60 max-sm:hidden"
         disabled={!canGoForward}
         onClick={forward}
       >

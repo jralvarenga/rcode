@@ -75,7 +75,7 @@ fn run_with_stdout_limit(command: Command, limit: usize) -> Result<process::Capt
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|e| e.to_string())?
 }

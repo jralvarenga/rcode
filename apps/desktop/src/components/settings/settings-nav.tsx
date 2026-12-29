@@ -19,10 +19,10 @@ export function SettingsNav() {
   return (
     <nav
       aria-label="Settings"
-      className="flex w-52 shrink-0 flex-col border-r bg-muted/40"
+      className="flex w-52 shrink-0 flex-col border-r bg-muted/40 max-sm:w-full max-sm:border-r-0 max-sm:border-b max-sm:pr-12"
     >
-      <div className="flex min-h-0 flex-1 scroll-fade flex-col gap-4 overflow-y-auto p-3 scheme-light dark:scheme-dark">
-        <InputGroup className="h-8 shrink-0 bg-background">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 scheme-light max-sm:flex-row max-sm:gap-0.5 max-sm:overflow-x-auto max-sm:scroll-fade-x max-sm:p-2 sm:scroll-fade dark:scheme-dark">
+        <InputGroup className="h-8 shrink-0 bg-background max-sm:hidden">
           <InputGroupAddon>
             <Search aria-hidden="true" />
           </InputGroupAddon>
@@ -42,9 +42,12 @@ export function SettingsNav() {
           />
         </InputGroup>
         {groups.map((group) => (
-          <div key={group.label ?? "app"} className="flex flex-col gap-0.5">
+          <div
+            key={group.label ?? "app"}
+            className="flex flex-col gap-0.5 max-sm:flex-row"
+          >
             {group.label ? (
-              <h3 className="px-2 pb-1 text-sm text-muted-foreground">
+              <h3 className="px-2 pb-1 text-sm text-muted-foreground max-sm:hidden">
                 {group.label}
               </h3>
             ) : null}
@@ -57,7 +60,7 @@ export function SettingsNav() {
                   aria-current={isCurrent ? "page" : undefined}
                   onClick={() => open(id)}
                   className={cn(
-                    "flex h-8 items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors duration-100 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none [&_svg]:size-4 [&_svg]:shrink-0",
+                    "flex h-8 items-center gap-2 rounded-lg px-2 text-left text-sm whitespace-nowrap transition-colors duration-100 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none [&_svg]:size-4 [&_svg]:shrink-0",
                     isCurrent
                       ? "bg-sidebar-accent font-medium text-foreground"
                       : "text-foreground/80 hover:bg-sidebar-accent/60 [&_svg]:text-muted-foreground"

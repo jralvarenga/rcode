@@ -5,6 +5,9 @@ import { z } from "zod"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { WorkspaceFrame } from "@/components/chat/workspace-frame"
+import { MoveChatDialog } from "@/components/computers/move-chat-dialog"
+import { FolderDialog } from "@/components/host/folder-dialog"
+import { HostNotice } from "@/components/host/host-notice"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
 import { WindowError } from "@/components/route-error"
@@ -14,16 +17,13 @@ import { TopbarNav } from "@/components/topbar-nav"
 import { UsageDialog } from "@/components/usage/usage-dialog"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
-import { useAutoSettle } from "@/hooks/chat/use-auto-settle"
 import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
-import { useConflictMessages } from "@/hooks/chat/use-conflict-messages"
-import { useLimitResets } from "@/hooks/chat/use-limit-resets"
+import { useHostNotice } from "@/hooks/host/use-host-notice"
 import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
 import { useSidebarResize } from "@/hooks/use-sidebar-resize"
-import { useWorktreeCleanup } from "@/hooks/worktrees/use-worktree-cleanup"
 import { settingsSectionIds } from "@/lib/settings/sections"
 
 export const Route = createRootRoute({
@@ -40,15 +40,16 @@ export const Route = createRootRoute({
   errorComponent: WindowError,
 })
 
-/** The window: sidebar, topbar, the current page and its dialogs. */
+/** The window, or why it can't show the chats. */
 function RootLayout() {
+  return useHostNotice() ? <HostNotice /> : <WindowLayout />
+}
+
+/** Sidebar, topbar, the current page and its dialogs. */
+function WindowLayout() {
   useAgentTaskEvents()
   useAccountTaskEvents()
   useChatTabs()
-  useAutoSettle()
-  useWorktreeCleanup()
-  useConflictMessages()
-  useLimitResets()
   useChatErrorToasts()
   usePreloadInbox()
   useBlockFileDrops()
@@ -74,7 +75,9 @@ function RootLayout() {
       <SettingsDialog />
       <UsageDialog />
       <ProjectDialogs />
+      <FolderDialog />
       <LinkPullRequestDialog />
+      <MoveChatDialog />
     </SidebarProvider>
   )
 }

@@ -146,7 +146,7 @@ fn locate(editor: &Editor) -> Option<PathBuf> {
 /// The installed editors, the preferred ones first.
 #[tauri::command]
 pub async fn workspace_editors() -> Result<Vec<InstalledEditor>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+    crate::app::async_runtime::spawn_blocking(|| {
         EDITORS
             .iter()
             .filter(|editor| locate(editor).is_some())
@@ -164,7 +164,7 @@ pub async fn open_workspace(
     folder: String,
     target: String,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || open(&app, &folder, &target))
+    crate::app::async_runtime::spawn_blocking(move || open(&app, &folder, &target))
         .await
         .map_err(|_| "The folder couldn't be opened.".to_owned())?
 }
@@ -239,7 +239,10 @@ mod tests {
         );
         let zed = install(own.path(), "Zed Preview.app/Contents/MacOS/cli");
         let fork = install(own.path(), "Trae.app/Contents/Resources/app/bin/code");
-        install(own.path(), "Antigravity.app/Contents/Resources/app/bin/code");
+        install(
+            own.path(),
+            "Antigravity.app/Contents/Resources/app/bin/code",
+        );
 
         assert_eq!(find_in_apps(&folders, editor("cursor")), Some(cursor));
         assert_eq!(find_in_apps(&folders, editor("zed")), Some(zed));

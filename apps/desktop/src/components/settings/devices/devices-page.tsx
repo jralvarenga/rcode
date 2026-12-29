@@ -1,12 +1,12 @@
 import { Checkbox } from "@repo/ui/components/checkbox"
 import { Skeleton } from "@repo/ui/components/skeleton"
-import { isTauri } from "@tauri-apps/api/core"
 import { useId } from "react"
 
 import { LiveSetup } from "@/components/devices/live-setup"
 import { LoadFailed } from "@/components/load-failed"
 import { useDeviceHub } from "@/hooks/devices/use-device-hub"
 import { usePreferences } from "@/lib/chat/preferences"
+import { isDesktopApp } from "@/lib/platform"
 
 /** Live simulators and emulators, and whether agents can use them. */
 export function DevicesPage() {
@@ -15,7 +15,7 @@ export function DevicesPage() {
   const usesDevices = usePreferences((state) => state.agentsUseDevices)
   const setUsesDevices = usePreferences((state) => state.setAgentsUseDevices)
 
-  if (!isTauri()) {
+  if (!isDesktopApp) {
     return (
       <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
         Devices only work in the desktop app.

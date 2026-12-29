@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { invoke } from "@tauri-apps/api/core"
 import type { PointerEvent } from "react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
@@ -7,6 +6,7 @@ import { LiveScreen } from "@/components/devices/live-screen"
 import { useDeviceHub } from "@/hooks/devices/use-device-hub"
 import { canDecode } from "@/lib/devices/stream"
 import { showError } from "@/lib/errors"
+import { invoke } from "@/lib/host/host"
 import type { Platform } from "@/models/device"
 
 type Point = { x: number; y: number }

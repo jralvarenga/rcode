@@ -8,16 +8,20 @@ mod names;
 #[cfg(unix)]
 mod processes;
 mod session;
+mod tail;
 mod takeover;
 
-use session::{Launch, Terminal, Viewer};
+use crate::app::{AppHandle, State};
+#[cfg(unix)]
+pub use processes::end_leftovers;
+use serde::Serialize;
+use session::{Grid, Launch, Tail, Terminal, Viewer};
 use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tauri::{AppHandle, Manager, State};
 
 /// How long what runs in a closed terminal has to end by itself.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -28,11 +32,16 @@ const STOP_PATIENCE: Duration = Duration::from_secs(4);
 const QUIT_PATIENCE: Duration = Duration::from_millis(400);
 
 #[derive(Default)]
-pub struct Terminals(Mutex<HashMap<String, Arc<Terminal>>>);
+pub struct Terminals {
+    open: Mutex<HashMap<String, Arc<Terminal>>>,
+    /// What each paired device follows. It keeps the terminal, so its last
+    /// output can still be read once it ended.
+    followed: Mutex<HashMap<String, Arc<Terminal>>>,
+}
 
 impl Terminals {
     fn get(&self, id: &str) -> Result<Arc<Terminal>, String> {
-        self.0
+        self.open
             .lock()
             .unwrap()
             .get(id)
@@ -40,24 +49,30 @@ impl Terminals {
             .ok_or_else(|| "This terminal is closed.".into())
     }
 
+    fn following(&self, viewer: &str) -> Option<Arc<Terminal>> {
+        self.followed.lock().unwrap().get(viewer).cloned()
+    }
+
     fn all(&self) -> Vec<Arc<Terminal>> {
-        let mut all: Vec<_> = self.0.lock().unwrap().values().cloned().collect();
+        let mut all: Vec<_> = self.open.lock().unwrap().values().cloned().collect();
         all.sort_by(|a, b| (a.opened_at, &a.id).cmp(&(b.opened_at, &b.id)));
         all
     }
 }
 
+pub use session::home;
+
 /// Runs work that can wait on the system away from the window's thread.
 async fn away<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|error| error.to_string())?
 }
 
 /// Starts a terminal, or shows one that is open already, with what it wrote.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn open_terminal(
     app: AppHandle,
     id: String,
@@ -72,7 +87,7 @@ pub async fn open_terminal(
         let state = app.state::<Terminals>();
         if let Ok(terminal) = state.get(&id) {
             terminal.attach(on_event);
-            return terminal.resize(cols, rows);
+            return terminal.resize(Some(Grid { cols, rows }));
         }
         let launch = Launch {
             id: id.clone(),
@@ -82,38 +97,220 @@ pub async fn open_terminal(
             cols,
             rows,
         };
-        // Held while it starts, so one that ends at once is still taken out.
-        let mut open = state.0.lock().unwrap();
-        let handle = app.clone();
-        let terminal = Terminal::open(launch, on_event, move |id| {
-            handle.state::<Terminals>().0.lock().unwrap().remove(id);
-        })?;
-        open.insert(id, terminal);
+        start(&app, launch, Some(on_event)).map(|_| ())
+    })
+    .await
+}
+
+#[derive(Clone, Serialize)]
+struct News<'a> {
+    id: &'a str,
+}
+
+/// Starts a shell, and says whether it did: it can be open by now.
+fn start(app: &AppHandle, launch: Launch, viewer: Option<Viewer>) -> Result<bool, String> {
+    let state = app.state::<Terminals>();
+    // Held while it starts, so one that ends at once is still taken out.
+    let mut open = state.open.lock().unwrap();
+    if let Some(terminal) = open.get(&launch.id) {
+        if let Some(viewer) = viewer {
+            let (cols, rows) = (launch.cols, launch.rows);
+            terminal.attach(viewer);
+            terminal.resize(Some(Grid { cols, rows }))?;
+        }
+        return Ok(false);
+    }
+    let id = launch.id.clone();
+    let (telling, ending) = (app.clone(), app.clone());
+    let terminal = Terminal::open(
+        launch,
+        viewer,
+        move |id| {
+            let _ = telling.emit("terminal-news", News { id });
+        },
+        move |id| {
+            let state = ending.state::<Terminals>();
+            state.open.lock().unwrap().remove(id);
+            let _ = ending.emit("terminal-ended", News { id });
+        },
+    )?;
+    open.insert(id, terminal);
+    Ok(true)
+}
+
+/// Starts a terminal that no page shows yet, for a paired device.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn start_terminal(
+    app: AppHandle,
+    id: String,
+    scope: String,
+    folder: String,
+    cols: u16,
+    rows: u16,
+) -> Result<bool, String> {
+    away(move || {
+        let launch = Launch {
+            id,
+            scope,
+            folder: Some(folder.into()),
+            command: None,
+            cols,
+            rows,
+        };
+        start(&app, launch, None)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Followed {
+    pid: u32,
+    folder: String,
+    opened_at: u64,
+}
+
+/// Lets a device follow a terminal. With a size, it shows it, and the shell is
+/// made to fit there too.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn follow_terminal(
+    app: AppHandle,
+    id: String,
+    viewer: String,
+    cols: Option<u16>,
+    rows: Option<u16>,
+) -> Result<Followed, String> {
+    away(move || {
+        let state = app.state::<Terminals>();
+        let terminal = state.get(&id)?;
+        let grid = cols.zip(rows).map(|(cols, rows)| Grid { cols, rows });
+        terminal.follow(&viewer, grid)?;
+        let followed = Followed {
+            pid: terminal.pid,
+            folder: terminal
+                .folder
+                .clone()
+                .or_else(session::home)
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            opened_at: terminal.opened_at,
+        };
+        state.followed.lock().unwrap().insert(viewer, terminal);
+        Ok(followed)
+    })
+    .await
+}
+
+/// What a followed terminal wrote after `after`, at most `most` bytes of it.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn tail_terminal(
+    app: AppHandle,
+    viewer: String,
+    after: Option<u64>,
+    most: usize,
+) -> Result<Tail, String> {
+    away(move || {
+        let terminal = app
+            .state::<Terminals>()
+            .following(&viewer)
+            .ok_or("This terminal is closed.")?;
+        Ok(terminal.tail(after, most))
+    })
+    .await
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn resize_followed(
+    app: AppHandle,
+    viewer: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    away(move || match app.state::<Terminals>().following(&viewer) {
+        Some(terminal) => terminal.resize_follower(&viewer, Grid { cols, rows }),
+        None => Ok(()),
+    })
+    .await
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn unfollow_terminal(app: AppHandle, viewer: String) -> Result<(), String> {
+    away(move || {
+        let state = app.state::<Terminals>();
+        let terminal = state.followed.lock().unwrap().remove(&viewer);
+        terminal.map_or(Ok(()), |terminal| terminal.unfollow(&viewer))
+    })
+    .await
+}
+
+/// Forgets what a terminal wrote, everywhere it's shown.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn clear_terminal(app: AppHandle, id: String) -> Result<(), String> {
+    away(move || {
+        app.state::<Terminals>().get(&id)?.clear();
         Ok(())
     })
     .await
 }
 
+/// The page no longer shows a terminal, so its size doesn't count.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn hide_terminal(app: AppHandle, id: String) -> Result<(), String> {
+    away(move || match app.state::<Terminals>().get(&id) {
+        Ok(terminal) => terminal.resize(None),
+        Err(_) => Ok(()),
+    })
+    .await
+}
+
+/// The page is gone or loads again, and nobody will read for it.
+pub fn forget_page(app: &AppHandle) {
+    let state = app.state::<Terminals>();
+    state.followed.lock().unwrap().clear();
+    for terminal in state.all() {
+        terminal.detach();
+    }
+}
+
 /// Types in a terminal. The page sends one piece at a time, in order.
-#[tauri::command]
+/// `answers_for` is the device whose terminal wrote this by itself.
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn write_terminal(
     state: State<'_, Terminals>,
     id: String,
     data: String,
+    is_binary: Option<bool>,
+    answers_for: Option<String>,
 ) -> Result<(), String> {
     let terminal = state.get(&id)?;
-    away(move || terminal.write(data.as_bytes())).await
+    // The terminal of a device answered by itself, and another one does too.
+    if answers_for.is_some_and(|viewer| !terminal.answers(&viewer)) {
+        return Ok(());
+    }
+    away(move || {
+        if is_binary.unwrap_or_default() {
+            // Each letter stands for a byte, as mouse reports are sent.
+            let bytes: Vec<u8> = data
+                .chars()
+                .filter_map(|letter| u8::try_from(letter).ok())
+                .collect();
+            return terminal.write(&bytes);
+        }
+        terminal.write(data.as_bytes())
+    })
+    .await
 }
 
 /// Says that the page drew this much output, so more can come.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn read_terminal(state: State<'_, Terminals>, id: String, bytes: usize) {
     if let Ok(terminal) = state.get(&id) {
         terminal.read(bytes);
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn resize_terminal(
     state: State<'_, Terminals>,
     id: String,
@@ -121,14 +318,14 @@ pub fn resize_terminal(
     rows: u16,
 ) -> Result<(), String> {
     match state.get(&id) {
-        Ok(terminal) => terminal.resize(cols, rows),
+        Ok(terminal) => terminal.resize(Some(Grid { cols, rows })),
         // It ended while the window was being resized.
         Err(_) => Ok(()),
     }
 }
 
 /// Closes a terminal and ends what runs in it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn close_terminal(state: State<'_, Terminals>, id: String) -> Result<(), String> {
     let Ok(terminal) = state.get(&id) else {
         return Ok(());
@@ -198,14 +395,14 @@ fn scan(open: &[Arc<Terminal>]) -> Result<(Vec<list::Listed>, Vec<list::Process>
 }
 
 /// Every terminal open on this computer, what runs in it and what it serves.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_terminals(state: State<'_, Terminals>) -> Result<Vec<list::Listed>, String> {
     let open = state.all();
     away(move || scan(&open).map(|(listed, _)| listed)).await
 }
 
 /// What to run in rcode to go on with what is in a terminal outside it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn plan_takeover(
     state: State<'_, Terminals>,
     id: String,
@@ -231,7 +428,7 @@ pub async fn plan_takeover(
 /// Ends what runs in any terminal on this computer, or one of its servers that
 /// runs beside it. `running` is the process the person saw, so something newer
 /// is never ended in its place.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn stop_terminal(
     state: State<'_, Terminals>,
     id: String,
@@ -259,7 +456,7 @@ pub async fn stop_terminal(
 
 /// Ends a terminal outside rcode and everything in it, like closing its
 /// window. rcode's own go through `close_terminal`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn kill_terminal(state: State<'_, Terminals>, id: String) -> Result<(), String> {
     let open = state.all();
     away(move || {
@@ -320,18 +517,19 @@ fn end_all(_: &[u32]) -> Result<(), String> {
 }
 
 /// An app's own icon, as a data URL. None when it has none that can be read.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn app_icon(path: String) -> Result<Option<String>, String> {
     away(move || Ok(icon::read(&PathBuf::from(path)))).await
 }
 
 /// Brings the app a terminal outside rcode is open in to the front.
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn show_terminal_app(pid: u32) -> Result<(), String> {
     away(move || show_app(pid)).await
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "desktop", target_os = "macos"))]
 fn show_app(pid: u32) -> Result<(), String> {
     let parents: HashMap<u32, u32> = processes::read_processes()?
         .into_iter()
@@ -363,7 +561,7 @@ fn show_app(pid: u32) -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(feature = "desktop", not(target_os = "macos")))]
 fn show_app(_: u32) -> Result<(), String> {
     Err("Showing another app only works on macOS.".into())
 }
@@ -440,7 +638,11 @@ mod tests {
         // This test is what started it, so it has no app with windows.
         assert_eq!(found.open_as, Some(takeover::OpenAs::Rerun));
         let plan = takeover::plan(&found, &processes).unwrap();
-        assert!(plan.command.starts_with("/bin/sh -c 'sleep 61"), "{}", plan.command);
+        assert!(
+            plan.command.starts_with("/bin/sh -c 'sleep 61"),
+            "{}",
+            plan.command
+        );
         assert_eq!(plan.folder.as_deref(), Some("/"));
         // Nothing is stopped for a folder that is gone.
         let gone = list::Listed {
@@ -463,8 +665,13 @@ mod tests {
         assert!(!processes::is_open(found.pid, PATIENCE));
         waits.join().unwrap();
         for process in found.processes {
+            // A killed process is there until the system has collected it.
+            let started = Instant::now();
             // SAFETY: signal 0 only checks that the process exists.
-            assert_ne!(unsafe { libc::kill(process.pid as i32, 0) }, 0);
+            while unsafe { libc::kill(process.pid as i32, 0) } == 0 {
+                assert!(started.elapsed() < PATIENCE, "{} is alive", process.pid);
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 
@@ -496,7 +703,11 @@ mod tests {
             .iter()
             .find(|one| matches!(one.multiplexer, Some(("screen", Some(_)))))
             .unwrap();
-        println!("inside: {:?} {:?}", inside.app, takeover::plan(inside, &all));
+        println!(
+            "inside: {:?} {:?}",
+            inside.app,
+            takeover::plan(inside, &all)
+        );
         let joined = listed
             .iter()
             .any(|one| one.tty.as_deref() == Some(&*_second.name) && one.running.is_some());
@@ -533,8 +744,7 @@ mod tests {
                 "    {:?} hosts rcode: {} plan: {:?}",
                 one.conversation,
                 one.hosts_app,
-                one.open_as
-                    .map(|_| takeover::plan(&one, &processes))
+                one.open_as.map(|_| takeover::plan(&one, &processes))
             );
         }
     }

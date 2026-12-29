@@ -15,13 +15,26 @@ apps/desktop/src-tauri/src/background.rs, follows the T3 Code desktop lifecycle
 and keep-awake service. The tools that let agents control rcode in
 apps/desktop/src/lib/orchestration follow the T3 Code orchestrator's MCP tools,
 and schedule.ts there adapts its schedule rules.
+Workflows in apps/desktop/src/lib/workflows follow the T3 Code workflow engine:
+its saved steps, its pauses and the rests between new tries.
+MCP servers in apps/desktop/src-tauri/src/mcp, apps/desktop/src/lib/mcp and
+apps/desktop/src/components/settings/mcp follow the T3 Code MCP settings, its
+reading of the agents' own config files, its gateway, its OAuth client and its
+server icons.
 Live devices in apps/desktop/src-tauri/src/devices and
 apps/desktop/src/lib/devices, and the device tools in
 apps/desktop/src/lib/orchestration/device-tools.ts, follow the T3 Code device
 stream client and device tools.
 Remote access in apps/desktop/src-tauri/src/remote and
 apps/desktop/src/lib/remote implements the T3 Code server protocol, following
-its contracts, so that the T3 Code apps can connect.
+its contracts, so that the T3 Code apps can connect. T3 Connect in
+apps/desktop/src-tauri/src/remote/connect adapts the T3 Code link with
+its relay, its tunnel supervision and its cloudflared installer.
+Running the chats in a server that outlives the window, and handing work between
+computers, follow how T3 Code does it. Starting that server on its own, in
+apps/desktop/src-tauri/src/server/service.rs, adapts its boot service, and
+signing in from a browser, in apps/desktop/src-tauri/src/server/web.rs, follows
+its web access.
 
 MIT License
 

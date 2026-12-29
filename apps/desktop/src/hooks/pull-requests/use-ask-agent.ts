@@ -17,6 +17,7 @@ import {
 } from "@/lib/pull-requests/agent-reviews"
 import { addPrompt } from "@/lib/pull-requests/chats"
 import { conflictsPrompt } from "@/lib/pull-requests/conflicts"
+import { hostCommands, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import type { ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
 import type { PullRequestPreview } from "@/models/pull-request"
@@ -125,19 +126,24 @@ export function reviewPrompt(pr: PullRequestPreview, notes: string): string {
 
 /** Asks for a walk through the changes. */
 function explainPrompt(pr: PullRequestPreview): string {
-  return `Explain this pull request to me: ${pr.url}\n\n${read(pr)} Say what it does and why, then walk me through the diff in the order that makes it easiest to follow, and point out the parts to read closely. Don't change or push anything.`
+  return `Explain this ${term(pr)} to me: ${pr.url}\n\n${read(pr)} Say what it does and why, then walk me through the diff in the order that makes it easiest to follow, and point out the parts to read closely. Don't change or push anything.`
 }
 
-const read = (pr: PullRequestPreview) =>
-  `Read it with \`gh pr view ${pr.number} --repo ${pr.repository}\` and \`gh pr diff ${pr.number} --repo ${pr.repository}\`.`
+/** `pull request`, or `merge request` on GitLab. */
+const term = (pr: PullRequestPreview) => pullRequestTerm(pr.host)
+
+const read = (pr: PullRequestPreview) => {
+  const { view, diff } = hostCommands(pr)
+  return `Read it with \`${view}\` and \`${diff}\`.`
+}
 
 const prompts: Record<AgentAsk, (pr: PullRequestPreview) => string> = {
   review: (pr) =>
     `${reviewRequest(pr.url)}\n${read(pr)} Tell me what could break, what's wrong or missing, and what you'd change before it merges. Don't push anything.`,
-  question: (pr) => `About this pull request: ${pr.url}\n\n`,
+  question: (pr) => `About this ${term(pr)}: ${pr.url}\n\n`,
   fixChecks: (pr) =>
-    `The checks on this pull request are failing: ${pr.url}\n\nFind out why with \`gh pr checks ${pr.number} --repo ${pr.repository}\` and the failing runs' logs, then fix them on the \`${pr.headRef}\` branch.`,
+    `The checks on this ${term(pr)} are failing: ${pr.url}\n\nFind out why with \`${hostCommands(pr).checks}\` and the failing runs' logs, then fix them on the \`${pr.headRef}\` branch.`,
   fixConflicts: conflictsPrompt,
   fixComments: (pr) =>
-    `This pull request has review comments that aren't resolved: ${pr.url}\n\n${read(pr)} Read the open review threads with \`gh api graphql\` (\`reviewThreads\`), check whether each one is right, and fix those that are on the \`${pr.headRef}\` branch. Tell me which ones you left and why. Don't push anything until I say so.`,
+    `This ${term(pr)} has review comments that aren't resolved: ${pr.url}\n\n${read(pr)} Read the open review threads with ${hostCommands(pr).comments}, check whether each one is right, and fix those that are on the \`${pr.headRef}\` branch. Tell me which ones you left and why. Don't push anything until I say so.`,
 }

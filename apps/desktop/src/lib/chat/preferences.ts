@@ -1,6 +1,7 @@
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
+import { createJSONStorage, persist } from "zustand/middleware"
 
+import { sharedStorage } from "@/lib/host/shared-storage"
 import type { Access, ChatModel } from "@/models/chat"
 
 const MAX_FOLDERS = 20
@@ -69,6 +70,9 @@ type Preferences = {
   /** Whether a chat is told when its pull request gets merge conflicts. */
   resolveConflicts: boolean
   setResolveConflicts: (resolves: boolean) => void
+  /** Whether the cat sits on the composer. */
+  showCat: boolean
+  setShowCat: (showCat: boolean) => void
   /** The projects and sections closed in the sidebar. */
   collapsed: string[]
   setCollapsed: (id: string, isCollapsed: boolean) => void
@@ -110,6 +114,7 @@ export const usePreferences = create<Preferences>()(
       keepAwake: true,
       agentsUseDevices: true,
       resolveConflicts: true,
+      showCat: true,
       collapsed: [],
       favoriteModels: [],
       toggleFavoriteModel: (model) =>
@@ -151,9 +156,11 @@ export const usePreferences = create<Preferences>()(
       setKeepAwake: (keepAwake) => set({ keepAwake }),
       setAgentsUseDevices: (agentsUseDevices) => set({ agentsUseDevices }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
+      setShowCat: (showCat) => set({ showCat }),
     }),
     {
       name: "rcode-preferences",
+      storage: createJSONStorage(() => sharedStorage),
       version: 4,
       migrate: migratePreferences,
     }

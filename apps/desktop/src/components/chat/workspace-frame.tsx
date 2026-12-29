@@ -34,6 +34,7 @@ import { AppTopbar } from "@/components/app-topbar"
 import { PlanDocument } from "@/components/chat/plan-document"
 import { WorkspaceDetails } from "@/components/chat/workspace/workspace-details"
 import { DevicesView } from "@/components/devices/devices-view"
+import { GitDialogs } from "@/components/git/git-dialogs"
 import { LoadFailed } from "@/components/load-failed"
 import { TerminalButton } from "@/components/terminal/terminal-button"
 import { TerminalDrawer } from "@/components/terminal/terminal-drawer"
@@ -249,6 +250,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       }
       onWorkspaceChange={saved ? undefined : draft.choose}
       pullRequests={pullRequests}
+      branchPullRequest={branchPullRequest}
       workspace={workspace}
     />
   )
@@ -503,6 +505,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         </AnimatePresence>
       </div>
       <TerminalDrawer {...terminal} />
+      <GitDialogs />
       <Sheet
         open={view === "devices" && !dockDevices}
         onOpenChange={(open) => {

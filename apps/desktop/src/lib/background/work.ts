@@ -9,7 +9,7 @@ export type AgentWork = { working: number; waiting: number }
 
 /** Something to tell a person who closed the window. */
 export type Notice = { chatId: string; title: string; body: string }
-type PendingNotice = Notice & { requestId: string }
+export type PendingNotice = Notice & { requestId: string }
 
 type Activity = "working" | "waiting" | undefined
 
@@ -23,8 +23,12 @@ const known = new WeakMap<Conversation, { activity: Activity }>()
 function activityOf(chat: Conversation): Activity {
   const read = known.get(chat)
   if (read) return read.activity
+  // It goes on without this computer, and can still need an answer.
+  const isHere = !chat.away
   const isBusy =
-    chat.turns.at(-1)?.status === "running" || runningSubagents(chat).length > 0
+    isHere &&
+    (chat.turns.at(-1)?.status === "running" ||
+      runningSubagents(chat).length > 0)
   const activity = chat.requests.length
     ? "waiting"
     : isBusy
@@ -37,6 +41,11 @@ function activityOf(chat: Conversation): Activity {
 /** The chats whose agent is at work, or waits for an answer. */
 export function listBusy(chats: Chats): Conversation[] {
   return Object.values(chats).filter(activityOf)
+}
+
+/** Whether an agent on another computer is at work for a chat here. */
+export function isWorkingAway(chat: Conversation): boolean {
+  return Boolean(chat.away) && chat.turns.at(-1)?.status === "running"
 }
 
 export function countWork(chats: Chats): AgentWork {
@@ -100,5 +109,9 @@ function findEnd(
 
 /** Whether agents still work on tasks this chat handed out. */
 function hasTasks({ id }: Conversation, chats: Chats): boolean {
-  return listBusy(chats).some(({ delegation }) => delegation?.parentId === id)
+  return Object.values(chats).some(
+    (chat) =>
+      chat.delegation?.parentId === id &&
+      (activityOf(chat) || isWorkingAway(chat))
+  )
 }

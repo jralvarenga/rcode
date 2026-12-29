@@ -1137,22 +1137,55 @@ fn files_with_one_name_saved_together_all_stay() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn sessions_end_when_replaced_and_when_the_page_goes() {
-    let state = SessionState::default();
-    // Each session keeps a sender of its own, as the real ones do.
-    let session = || {
-        let (sender, receiver) = mpsc::channel();
-        (sender.clone(), sender, receiver)
+/// A session whose agent only notes what it's told.
+fn quiet_session(id: &str) -> (Session, mpsc::Receiver<Input>) {
+    let (input, inputs) = mpsc::channel();
+    let session = Session {
+        id: id.into(),
+        input,
+        journal: Arc::new(Journal::new(Channel::new(|_| Ok(())))),
+        last_turn: None,
     };
-    let (_own, first, first_inputs) = session();
-    let (_other, second, second_inputs) = session();
+    (session, inputs)
+}
+
+#[test]
+fn a_session_ends_when_it_is_replaced_or_closed() {
+    let state = SessionState::default();
+    let (first, first_inputs) = quiet_session("one");
+    let (second, second_inputs) = quiet_session("two");
     state.insert("chat".into(), first);
     state.insert("chat".into(), second);
     assert!(matches!(first_inputs.try_recv(), Ok(Input::Stop)));
     assert!(second_inputs.try_recv().is_err());
-    state.stop_all();
+    state.stop("chat");
     assert!(matches!(second_inputs.try_recv(), Ok(Input::Stop)));
+}
+
+#[test]
+fn a_page_takes_over_only_the_session_it_knows() {
+    let state = SessionState::default();
+    let (session, _inputs) = quiet_session("one");
+    let journal = Arc::clone(&session.journal);
+    state.insert("chat".into(), session);
+    let nothing = || Channel::new(|_| Ok(()));
+    let turn = Turn {
+        id: "turn".into(),
+        ..Turn::default()
+    };
+    state.send("chat", Input::Turn(turn)).unwrap();
+    state.send("chat", Input::Interrupt).unwrap();
+    let attached = state.attach("chat", "one", 0, nothing()).unwrap();
+    assert_eq!(attached.last_turn.as_deref(), Some("turn"));
+    assert!(state.attach("chat", "another", 0, nothing()).is_none());
+    assert!(state.attach("elsewhere", "one", 0, nothing()).is_none());
+
+    journal.push(Vec::new());
+    // What another session's page saved says nothing about this one.
+    state.saved("chat", "another", 1);
+    assert!(state.attach("chat", "one", 0, nothing()).is_some());
+    state.saved("chat", "one", 1);
+    assert!(state.attach("chat", "one", 0, nothing()).is_none());
 }
 
 /// Sends two short messages to a CLI installed here. It uses a little of the
@@ -1176,6 +1209,7 @@ fn live(provider: ProviderId, model: Option<&str>) {
                 settings,
                 resume,
                 false,
+                None,
                 None,
                 &env,
             )
@@ -1273,6 +1307,7 @@ fn live_risk(provider: ProviderId, model: Option<&str>) {
                 resume,
                 false,
                 None,
+                None,
                 &env,
             )
         }),
@@ -1361,6 +1396,7 @@ fn live_steer(provider: ProviderId, model: Option<&str>) {
                 settings,
                 resume,
                 false,
+                None,
                 None,
                 &env,
             )
@@ -1464,6 +1500,7 @@ fn live_undo(provider: ProviderId, model: Option<&str>, uses_shell: bool) {
                 settings,
                 resume,
                 false,
+                None,
                 None,
                 &env,
             )
@@ -1948,6 +1985,7 @@ fn chat_tools_of_rcode() {
                     resume,
                     false,
                     Some(&tools),
+                    None,
                     &env,
                 )
             }),
@@ -2280,4 +2318,68 @@ fn acp_reports_commands_before_the_first_message() {
             }],
         }]
     );
+}
+
+/// Starts Claude with a server of Settings and reads which it connected to. It
+/// sends no prompt.
+#[test]
+#[ignore = "starts the Claude CLI"]
+fn live_servers_of_settings_in_claude() {
+    use std::io::{BufRead, BufReader, Write};
+    let env = environment::get(true);
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().canonicalize().unwrap();
+    let off = r#"{"mcpServers": {"mine": {"command": "cat"}}}"#;
+    std::fs::write(folder.join(".mcp.json"), off).unwrap();
+    let (tools, _calls) = super::super::tools::tests::sample("chat-1");
+    let servers = crate::mcp::tests::sample(&tools, "mine");
+    let (mut command, adapter) = prepare(
+        ProviderId::Claude,
+        std::slice::from_ref(&folder),
+        &folder,
+        &Settings::default(),
+        None,
+        false,
+        None,
+        Some(&servers),
+        &env,
+    )
+    .unwrap();
+    command.stdin(std::process::Stdio::piped());
+    command.stdout(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut ask = |request: Value| {
+        let message = json!({"type": "control_request", "request_id": "1", "request": request});
+        writeln!(input, "{message}").unwrap();
+        lines
+            .by_ref()
+            .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+            .find(|message| message["type"] == "control_response")
+            .unwrap()
+    };
+    ask(json!({"subtype": "initialize"}));
+    // It deletes the file of its servers, which the CLI has read by now.
+    drop(adapter);
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let found = loop {
+        let answer = ask(json!({"subtype": "mcp_status"}));
+        let servers = answer["response"]["response"]["mcpServers"].clone();
+        let find = |name: &str| {
+            let mut all = servers.as_array().into_iter().flatten();
+            all.find(|server| server["name"] == name).cloned()
+        };
+        let far = find("far").expect("the server of Settings is there");
+        if far["status"] != "pending" || std::time::Instant::now() > deadline {
+            break (far, find("mine"));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    println!("{:?}", found.1.as_ref().map(|mine| &mine["status"]));
+    assert_eq!(found.0["status"], "connected");
+    assert!(found.0["tools"].to_string().contains("list_chats"));
+    assert!(found.1.is_none_or(|mine| mine["status"] == "disabled"));
 }
