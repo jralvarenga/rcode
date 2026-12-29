@@ -374,6 +374,9 @@ export function relocateChat(chatId: string, folder: string | undefined): void {
   }
   endSession(chatId)
   forgetAgent(chatId)
+  // Its copies of files only fit the worktree it leaves, and nothing would
+  // delete them there once the chat is somewhere else.
+  dropCheckpoints(chat)
   update(chatId, (chat) => ({
     ...chat,
     folder,

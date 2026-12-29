@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { isBeforeMove, moveNote, movesAfter } from "@/lib/chat/moves"
+import { isBeforeMove, moveNote, movesAfter, placeAt } from "@/lib/chat/moves"
 import type { ChatTurn } from "@/models/chat"
 
 const turn = (startedAt: number) => ({ startedAt }) as ChatTurn
@@ -40,4 +40,23 @@ test("a move shows under the last message before it", () => {
   expect(movesAfter(chat, 1)).toEqual([])
   expect(movesAfter(chat, 2)).toEqual([{ at: 40 }])
   expect(movesAfter(chat, 3)).toEqual([])
+})
+
+test("a message belongs to the place the chat was in back then", () => {
+  const chat = {
+    folder: "/work/web",
+    projectMoves: [
+      { at: 10, from: "/work/app", fromWorktree: "/wt/app/fix" },
+      { at: 20 },
+    ],
+  }
+  expect(placeAt(chat, turn(5))).toEqual({
+    folder: "/work/app",
+    worktree: "/wt/app/fix",
+  })
+  expect(placeAt(chat, turn(15))).toEqual({
+    folder: undefined,
+    worktree: undefined,
+  })
+  expect(placeAt(chat, turn(25)).folder).toBe("/work/web")
 })

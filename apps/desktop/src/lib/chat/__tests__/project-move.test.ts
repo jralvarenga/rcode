@@ -202,3 +202,11 @@ test("only watches that read the chat's folder end with a move", () => {
   expect(readsFolder(watch({ kind: "file", path: "/w/out.log" }))).toBe(false)
   expect(readsFolder(watch({ kind: "timer" }))).toBe(false)
 })
+
+test("a move drops the copies of files kept in the repository it leaves", async () => {
+  await answerOne()
+  await moveToProject(chat, "/api")
+  expect(called("delete_checkpoints")).toEqual([
+    { chatId: chat, folder: "/w", turnIds: null },
+  ])
+})
