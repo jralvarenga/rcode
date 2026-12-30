@@ -13,7 +13,7 @@ async function openPopoutLink(
 ): Promise<Link | null> {
   const address = computer
     ? await callDesktop("open_computer", { id: computer }, z.string())
-    : await callDesktop("host_connection", {}, z.string().nullable())
+    : await callDesktop("server_address", {}, z.string().nullable())
   if (!address) return null
   const url = new URL(address)
   url.searchParams.set("preview", "true")

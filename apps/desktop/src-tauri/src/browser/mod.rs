@@ -5,6 +5,8 @@
 //! how to act in them, the way it owns the chats: see `src/lib/browser`.
 mod connection;
 mod frames;
+#[cfg(feature = "desktop")]
+pub mod import;
 mod install;
 #[cfg(feature = "desktop")]
 pub mod popout;
@@ -253,6 +255,13 @@ pub async fn browser_close_tab(state: State<'_, BrowserState>, id: String) -> Re
     Ok(())
 }
 
+/// Nothing in rcode needs these, and paired devices reach `browser_call` too.
+const READS_COOKIES: [&str; 3] = [
+    "Storage.getCookies",
+    "Network.getCookies",
+    "Network.getAllCookies",
+];
+
 /// Sends a command of the DevTools protocol, to a tab when there is a session.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn browser_call(
@@ -261,6 +270,9 @@ pub async fn browser_call(
     method: String,
     params: Value,
 ) -> Result<Value, String> {
+    if READS_COOKIES.contains(&method.as_str()) {
+        return Err("rcode doesn’t hand out the browser’s cookies.".into());
+    }
     let browser = state.get()?;
     if let (Some(session), "Page.captureScreenshot") = (&session, method.as_str()) {
         return browser.frames.capture(session, params).await;

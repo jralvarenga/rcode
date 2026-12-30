@@ -32,7 +32,10 @@ export function RunStep({ run, step, state }: Props) {
   )
   const tone = toneOf(run, step, state)
   const isAsked = tone === "asking" && step.kind === "approval"
-  const message = isAsked && step.message && fillIn(step.message, run).trim()
+  const message =
+    isAsked &&
+    step.message &&
+    (run.script ? step.message : fillIn(step.message, run)).trim()
   const words = describeStep(run, state)
   // How long the person or a wait took says nothing.
   const isTimed = step.kind === "agent" || step.kind === "script"
@@ -71,7 +74,11 @@ export function RunStep({ run, step, state }: Props) {
           )}
         </>
       }
-      isCurrent={!isEnded(run) && currentStep(run)?.step === step}
+      isCurrent={
+        !isEnded(run) &&
+        (currentStep(run)?.step === step ||
+          (Boolean(run.script) && (tone === "working" || tone === "asking")))
+      }
       mark={<StepMark step={step} tone={tone} />}
       title={step.title}
       tone={tone}
@@ -80,6 +87,11 @@ export function RunStep({ run, step, state }: Props) {
         <div className="pb-1">
           <Markdown isStreaming={false} text={message} />
         </div>
+      )}
+      {step.kind === "script" && step.expectedCommand && (
+        <pre className="font-mono text-xs wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+          {step.expectedCommand}
+        </pre>
       )}
       {output && (
         <StepResult isOpen={status === "failed"} output={output} step={step} />

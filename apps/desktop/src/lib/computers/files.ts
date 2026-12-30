@@ -46,8 +46,9 @@ export async function unpackFiles(
 ): Promise<Prompt> {
   const attachments = await Promise.all(
     prompt.attachments.map(async (attachment): Promise<ChatAttachment> => {
-      const { name, size, type, kind } = attachment
-      const copy = { id: crypto.randomUUID(), chatId, name, size, type, kind }
+      const { name, size, type, kind, capture } = attachment
+      const id = crypto.randomUUID()
+      const copy = { id, chatId, name, size, type, kind, capture }
       const sent = files.find(({ id }) => id === attachment.id)
       if (!sent) return copy
       const bytes = Uint8Array.from(atob(sent.data), (one) => one.charCodeAt(0))

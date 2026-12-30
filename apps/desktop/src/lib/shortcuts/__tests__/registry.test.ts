@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test"
 
-import { bindingOf, isBinding, type Platform } from "@/lib/shortcuts/keys"
+import {
+  bindingOf,
+  isBinding,
+  type Platform,
+  toAccelerator,
+} from "@/lib/shortcuts/keys"
 import {
   resolveBindings,
   withBindings,
@@ -13,7 +18,7 @@ import {
   type Shortcut,
   sharePlace,
 } from "@/lib/shortcuts/registry"
-import { findConflict, refusal } from "@/lib/shortcuts/rules"
+import { findConflict, placeRefusal, refusal } from "@/lib/shortcuts/rules"
 
 const platforms: Platform[] = ["mac", "other"]
 
@@ -250,4 +255,100 @@ test("resetting a shortcut takes its keys back from the one they moved to", () =
     })
   )
   expect(clashes).toEqual([])
+})
+
+test("Window capture shares the keyboard rules and reserves chords across scopes", () => {
+  const shortcuts = listShortcuts("mac")
+  const capture = shortcuts.find(({ id }) => id === "capture.window")
+  const terminal = shortcuts.find(({ id }) => id === "terminal.find")
+  if (!capture || !terminal) throw new Error("Missing shortcut")
+  expect(capture.defaults).toEqual(["pair-shift"])
+  expect(refusal("pair-option", capture, "mac")).toBeUndefined()
+  expect(refusal("pair-option", terminal, "mac")).toBeDefined()
+  expect(refusal("meta+tab", capture, "mac")).toBeDefined()
+  expect(sharePlace(capture, terminal)).toBe(true)
+  expect(listShortcuts("other").some(({ id }) => id === "capture.window")).toBe(
+    false
+  )
+})
+
+function captureShortcut() {
+  const capture = listShortcuts("mac").find(({ id }) => id === "capture.window")
+  if (!capture) throw new Error("Missing shortcut")
+  return capture
+}
+
+test("a global chord is refused where the key isn't at its US place", () => {
+  const capture = captureShortcut()
+  expect(placeRefusal("meta+shift+a", "KeyA", capture)).toBeUndefined()
+  expect(placeRefusal("meta+shift+1", "Digit1", capture)).toBeUndefined()
+  expect(placeRefusal("meta+shift+/", "Slash", capture)).toBeUndefined()
+  // AZERTY types A where US has Q, Dvorak types / where US has [.
+  expect(placeRefusal("meta+shift+a", "KeyQ", capture)).toBeDefined()
+  expect(placeRefusal("meta+shift+/", "BracketLeft", capture)).toBeDefined()
+  // Named keys and both sides of a modifier have no layout.
+  expect(placeRefusal("meta+shift+enter", "NumpadEnter", capture)).toBe(
+    undefined
+  )
+  expect(placeRefusal("pair-shift", "ShiftRight", capture)).toBeUndefined()
+  const terminal = listShortcuts("mac").find(({ id }) => id === "terminal.find")
+  if (!terminal) throw new Error("Missing shortcut")
+  expect(placeRefusal("meta+f", "KeyU", terminal)).toBeUndefined()
+})
+
+/** The key names `tauri-plugin-global-shortcut` 2.4 (global-hotkey 0.8) reads. */
+const PLUGIN_KEYS = new Set([
+  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+  ..."`\\[],=-.';/",
+  ...Array.from({ length: 24 }, (_, index) => `F${index + 1}`),
+  "BACKSPACE",
+  "ENTER",
+  "SPACE",
+  "TAB",
+  "DELETE",
+  "END",
+  "HOME",
+  "PAGEDOWN",
+  "PAGEUP",
+  "ESCAPE",
+  "UP",
+  "DOWN",
+  "LEFT",
+  "RIGHT",
+])
+
+test("every key a global shortcut takes is one the plugin reads", () => {
+  const capture = captureShortcut()
+  const printable = Array.from({ length: 94 }, (_, index) =>
+    String.fromCharCode(33 + index).toLowerCase()
+  )
+  const named = [
+    "tab",
+    "enter",
+    "escape",
+    "space",
+    "backspace",
+    "delete",
+    "arrowup",
+    "arrowdown",
+    "arrowleft",
+    "arrowright",
+    "pageup",
+    "pagedown",
+    "home",
+    "end",
+    "plus",
+    ...Array.from({ length: 12 }, (_, index) => `f${index + 1}`),
+  ]
+  const taken = [...new Set([...printable, ...named])].filter(
+    (key) => isBinding(`meta+${key}`) && !refusal(`meta+${key}`, capture, "mac")
+  )
+  expect(taken.length).toBeGreaterThan(50)
+  for (const key of taken) {
+    const accelerator = toAccelerator(`meta+${key}`)
+    const name = accelerator?.slice("Cmd+".length).toUpperCase()
+    expect(name !== undefined && PLUGIN_KEYS.has(name)).toBe(true)
+  }
+  expect(refusal("meta+plus", capture, "mac")).toBeDefined()
+  expect(refusal("meta+!", capture, "mac")).toBeDefined()
 })

@@ -9,6 +9,7 @@ import { useState } from "react"
 import { AccountsPage } from "@/components/settings/accounts/accounts-page"
 import { AppearancePage } from "@/components/settings/appearance/appearance-page"
 import { ArchivedPage } from "@/components/settings/archived/archived-page"
+import { BrowserPage } from "@/components/settings/browser/browser-page"
 import { DevicesPage } from "@/components/settings/devices/devices-page"
 import { GeneralPage } from "@/components/settings/general/general-page"
 import { KeyboardPage } from "@/components/settings/keyboard/keyboard-page"
@@ -24,8 +25,11 @@ import { SettingsNav } from "@/components/settings/settings-nav"
 import { SkillsPage } from "@/components/settings/skills/skills-page"
 import { StoragePage } from "@/components/settings/storage/storage-page"
 import { SyncPage } from "@/components/settings/sync/sync-page"
+import { WindowCapturePage } from "@/components/settings/window-capture/window-capture-page"
 import { WorktreesPage } from "@/components/settings/worktrees/worktrees-page"
 import { useSettings } from "@/hooks/use-settings"
+import { useHost } from "@/lib/host/host"
+import { isMacTauri } from "@/lib/platform"
 import {
   type SettingsSectionId,
   settingsSection,
@@ -37,7 +41,12 @@ import {
  * the sections in a row above it.
  */
 export function SettingsDialog() {
-  const { section: openSection, close } = useSettings()
+  const { section: requested, close } = useSettings()
+  const computer = useHost((state) => state.computer)
+  const openSection =
+    requested === "windowCapture" && (!isMacTauri || computer)
+      ? "general"
+      : requested
   const [sectionId, setSectionId] = useState<SettingsSectionId>("general")
   // Keeps the last section on screen while the dialog animates out.
   if (openSection && openSection !== sectionId) setSectionId(openSection)
@@ -77,6 +86,8 @@ export function SettingsDialog() {
             <SchedulesPage />
           ) : sectionId === "skills" ? (
             <SkillsPage />
+          ) : sectionId === "browser" ? (
+            <BrowserPage />
           ) : sectionId === "import" ? (
             <SessionImportPage />
           ) : sectionId === "devices" ? (
@@ -95,6 +106,8 @@ export function SettingsDialog() {
             <SyncPage />
           ) : sectionId === "appearance" ? (
             <AppearancePage />
+          ) : sectionId === "windowCapture" ? (
+            <WindowCapturePage />
           ) : sectionId === "keyboard" ? (
             <KeyboardPage />
           ) : (

@@ -181,6 +181,7 @@ async fn terminals_are_only_for_who_asked_and_may_operate() {
     let permissions = full["permissions"].as_array().unwrap();
     assert!(permissions.contains(&json!("filesystem:read")));
     assert!(permissions.contains(&json!("source-control:write")));
+    assert!(permissions.contains(&json!("filesystem:write")));
     assert!(permissions.contains(&json!("terminal:read")));
     let reader = session("orchestration%3Aread+terminal%3Aoperate").await;
     assert_eq!(
@@ -724,4 +725,61 @@ async fn a_computer_cannot_pass_for_a_webhook() {
     let (asked, ()) = tokio::join!(ask, answer);
     assert_eq!(asked.unwrap().status(), 200);
     assert!(fixture.asked_hooks().is_empty());
+}
+
+/// A connection of a device, as the socket opens one.
+fn open_connection(hub: &Hub) -> u64 {
+    let powers = hub::Powers {
+        can_operate: false,
+        can_use_terminals: false,
+    };
+    hub.open("phone", powers, || true).unwrap().0
+}
+
+#[tokio::test]
+async fn serves_an_image_only_while_its_connection_is_open() {
+    let fixture = serve().await;
+    let folder = tempfile::tempdir().unwrap();
+    let image = folder.path().join("shot.png");
+    std::fs::write(&image, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+    let page = folder.path().join("page.png");
+    std::fs::write(&page, b"<svg onload=alert(1)>").unwrap();
+    let connection = open_connection(&fixture.hub);
+    let (token, _) = fixture.hub.assets.mint(connection, image, now()).unwrap();
+    let address = fixture.url(&format!("/api/assets/{token}/shot.png"));
+
+    let served = reqwest::get(&address).await.unwrap();
+    assert_eq!(served.status(), StatusCode::OK);
+    let headers = served.headers();
+    assert_eq!(headers["content-type"], "image/png");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert!(
+        headers["cache-control"]
+            .to_str()
+            .unwrap()
+            .contains("no-store")
+    );
+    assert!(
+        headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("sandbox")
+    );
+    assert!(served.bytes().await.unwrap().starts_with(b"\x89PNG"));
+
+    // Nothing that only looks like an image, and no address made up.
+    let (posing, _) = fixture.hub.assets.mint(connection, page, now()).unwrap();
+    for path in [
+        format!("/api/assets/{posing}/page.png"),
+        "/api/assets/guessed/shot.png".to_owned(),
+        format!("/api/assets/{}/shot.png", &token[..20]),
+    ] {
+        let refused = reqwest::get(fixture.url(&path)).await.unwrap();
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // Once the device is gone, its addresses are too.
+    fixture.hub.disconnect(connection, Closed::ByDevice);
+    let gone = reqwest::get(&address).await.unwrap();
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND);
 }

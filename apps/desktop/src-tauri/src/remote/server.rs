@@ -37,6 +37,7 @@ const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
 pub const READ: &str = "orchestration:read";
 pub const OPERATE: &str = "orchestration:operate";
 const READ_FILES: &str = "filesystem:read";
+const WRITE_FILES: &str = "filesystem:write";
 const CHANGE_GIT: &str = "source-control:write";
 const READ_TERMINALS: &str = "terminal:read";
 const USE_TERMINALS: &str = "terminal:operate";
@@ -46,14 +47,23 @@ pub const COMPUTER_SCOPE: &str = "rcode:computer";
 const LARGEST_ASK: usize = 128 * 1024 * 1024;
 
 pub fn router(hub: Arc<Hub>) -> Router {
+    routes(hub, false)
+}
+
+pub fn ssh_router(hub: Arc<Hub>) -> Router {
+    routes(hub, true)
+}
+
+fn routes(hub: Arc<Hub>, ssh: bool) -> Router {
     Router::new()
         .route("/.well-known/t3/environment", get(environment))
         .route("/pair", get(pair_page))
-        .route("/oauth/token", post(pair))
+        .route("/oauth/token", post(move |State(hub): State<Arc<Hub>>, Form(request)| async move { pair(hub, request, ssh) }))
         .route("/api/auth/session", get(session))
         .route("/api/auth/websocket-ticket", post(ticket))
         .route("/api/auth/websocket-ticket/{use}", post(ticket_for))
         .route("/ws", get(socket))
+        .route("/api/assets/{token}/{name}", get(super::assets::serve))
         .layer(DefaultBodyLimit::max(LARGEST_FORM))
         .route(
             "/rcode/ask",
@@ -183,11 +193,19 @@ pub fn token_answer(token: &str, kind: &str, seconds: i64, scopes: &[&str]) -> R
     .into_response()
 }
 
-async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) -> Response {
+fn pair(hub: Arc<Hub>, request: TokenRequest, ssh: bool) -> Response {
     let Some((code, introduction)) = request.read() else {
         return invalid_request("invalid_scope");
     };
-    match hub.pair(&code, introduction) {
+    let paired = if ssh {
+        if !introduction.is_computer || !introduction.can_operate {
+            return invalid_request("invalid_scope");
+        }
+        hub.pair_ssh(&code, introduction)
+    } else {
+        hub.pair(&code, introduction)
+    };
+    match paired {
         Ok((token, device)) => token_answer(
             &token,
             "Bearer",
@@ -232,6 +250,7 @@ pub fn permissions(powers: Powers, is_computer: bool) -> Vec<&'static str> {
     let mut permissions = scopes(powers, is_computer);
     permissions.push(READ_FILES);
     if powers.can_operate {
+        permissions.push(WRITE_FILES);
         permissions.push(CHANGE_GIT);
     }
     if powers.can_use_terminals {

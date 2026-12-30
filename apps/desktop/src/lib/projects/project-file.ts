@@ -231,7 +231,7 @@ export function startProjectFiles(): () => void {
 
 /**
  * The symbol a folder's `rcode.json` chose for its project, or `null`. An
- * image it names comes with the icons the folder has (`project_icons`).
+ * image it names is found with the favicon (`project_favicon`).
  */
 export async function readFileIcon(
   folder: string

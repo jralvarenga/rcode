@@ -16,6 +16,7 @@ fn manage(handle: &tauri::AppHandle) -> tauri::Result<()> {
             .emit(event, payload)
             .map_err(|error| error.to_string())
     });
+    computers::capacity::track(&app);
     handle.manage(app);
     Ok(())
 }
@@ -82,7 +83,7 @@ pub fn run() {
     let builder = builder.menu(menu::build).on_menu_event(menu::handle);
     // An update starts rcode again.
     let mut restarts = false;
-    builder
+    let builder = builder
         .on_menu_event(background::handle_menu)
         .on_window_event(|window, event| {
             background::handle_window(window, event);
@@ -101,7 +102,12 @@ pub fn run() {
                 // close of its own when it reloads or goes to another computer.
                 chat_windows::close_all(webview.app_handle());
             }
-        })
+        });
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(window_capture::StateData::default());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -122,6 +128,20 @@ pub fn run() {
         .manage(devices::stream::Streams::default())
         .invoke_handler(tauri::generate_handler![
             greet,
+            #[cfg(target_os = "macos")]
+            window_capture::configure_window_capture,
+            #[cfg(target_os = "macos")]
+            window_capture::window_capture_permissions,
+            #[cfg(target_os = "macos")]
+            window_capture::window_capture_request,
+            #[cfg(target_os = "macos")]
+            window_capture::window_capture_open_settings,
+            #[cfg(target_os = "macos")]
+            window_capture::list_capture_windows,
+            #[cfg(target_os = "macos")]
+            window_capture::capture_window,
+            #[cfg(target_os = "macos")]
+            window_capture::play_window_capture_sound,
             can_update_app,
             set_menu_keys,
             chat_windows::allow_chat_window,
@@ -192,6 +212,11 @@ pub fn run() {
             browser::save_browser_picture,
             browser::browser_upload_files,
             browser::browser_chat_files,
+            browser::import::browser_import_sources,
+            browser::import::browser_import_sites,
+            browser::import::browser_import_icons,
+            browser::import::import_browser_cookies,
+            browser::import::clear_browser_sign_ins,
             browser::popout::open_popout,
             browser::popout::close_popout,
             browser::popout::leave_popout,
@@ -219,6 +244,8 @@ pub fn run() {
             history::delete_draft,
             history::save_project,
             history::delete_project,
+            history::save_chat_group,
+            history::delete_chat_group,
             history::load_schedules,
             history::save_schedule,
             history::delete_schedule,
@@ -231,7 +258,7 @@ pub fn run() {
             history::delete_workflow_run,
             descriptions::project_description,
             descriptions::save_project_description,
-            projects::project_icons,
+            projects::project_favicon,
             project_file::read_project_file,
             project_file::create_project_file,
             pull_requests::pull_requests,
@@ -298,6 +325,7 @@ pub fn run() {
             devices::device_frame,
             devices::save_device_screenshot,
             devices::android_input,
+            devices::physical::android_wireless,
             devices::hub::device_hub_status,
             devices::hub::install_device_hub,
             devices::stream::open_device_stream,
@@ -321,6 +349,11 @@ pub fn run() {
             checkouts::actions::checkout_pull_request_context,
             checkouts::actions::checkout_open_pull_request,
             checkouts::review::review_diffs,
+            checkouts::files::workspace_entries,
+            checkouts::files::search_workspace,
+            checkouts::files::read_workspace_file,
+            checkouts::files::write_workspace_file,
+            remote::assets::remote_asset,
             checkouts::review::review_commits,
             checkouts::review::review_file,
             terminals::open_terminal,
@@ -392,9 +425,13 @@ pub fn run() {
             projects::projects_folder,
             computers::list_computers,
             computers::pair_computer,
+            computers::pair_ssh_computer,
+            computers::ssh_aliases,
+            computers::capacity::computer_capacity,
             computers::forget_computer,
             computers::ask_computer,
             server::local::host_connection,
+            server::local::server_address,
             server::local::server_status,
             server::local::set_server,
             server::local::open_computer,
@@ -411,6 +448,9 @@ pub fn run() {
                 // First, because this reads the processes with a command of its own.
                 terminals::shutdown(&app::of(app));
                 browser::shutdown(&app::of(app));
+                app::async_runtime::block_on(async {
+                    app::of(app).state::<computers::Ssh>().shutdown().await;
+                });
                 agents::shutdown();
                 // The person sees it closed while T3 is told.
                 for window in tauri::Manager::webview_windows(app).values() {

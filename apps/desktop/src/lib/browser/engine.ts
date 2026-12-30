@@ -424,6 +424,11 @@ export function closeBrowserTab(id: string): void {
       recordingFileSchema
     ).catch(() => close(encoder.target))
   }
+  endWhenIdle()
+}
+
+/** Ends the browser a while after its last tab, in case another opens. */
+function endWhenIdle(): void {
   if (useBrowserStore.getState().tabs.length > 0) return
   clearTimeout(idle)
   idle = setTimeout(() => {
@@ -431,6 +436,27 @@ export function closeBrowserTab(id: string): void {
       void call("Browser.close").catch(() => undefined)
     }
   }, IDLE_MS)
+}
+
+/**
+ * Runs `task` while the browser runs, starting it if it must, and lets it end
+ * afterwards when no tab needs it. For what goes into the browser itself,
+ * like imported sign-ins. With `staysOpen` it waits for a tab instead, and
+ * ends after that one closes.
+ */
+export async function withBrowser<T>(
+  task: () => Promise<T>,
+  staysOpen: (result: T) => boolean = () => false
+): Promise<T> {
+  await connect()
+  let isNeeded = false
+  try {
+    const result = await task()
+    isNeeded = staysOpen(result)
+    return result
+  } finally {
+    if (!isNeeded) endWhenIdle()
+  }
 }
 
 /** Closes every tab of a chat that is gone. */

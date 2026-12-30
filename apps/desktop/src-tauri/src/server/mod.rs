@@ -114,6 +114,7 @@ async fn serve(paths: Paths, is_remote: bool, _lock: &Lock) -> Result<(), String
     let app = app::builder(paths)
         .manage(Server::new(Arc::clone(&seat), token.clone()))
         .build(move |event, payload| events.emit(event, &payload));
+    crate::computers::capacity::track(&app);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|error| format!("rcode can't listen on this computer: {error}"))?;
@@ -177,6 +178,7 @@ async fn wait_for_stop(app: &AppHandle) {
 /// Has the page save, then ends the agents along with what they run.
 async fn end(app: &AppHandle) {
     app.state::<Server>().seat.close(SAVE_PATIENCE).await;
+    app.state::<crate::computers::Ssh>().shutdown().await;
     app.state::<SessionState>().end_all();
     let deadline = Instant::now() + END_PATIENCE;
     while sessions::is_ending() && Instant::now() < deadline {

@@ -1,6 +1,7 @@
 import { isOver, taskStatus } from "@/lib/chat/delegates"
-import { openChat, startHistory } from "@/lib/chat/history"
+import { flushHistory, openChat, startHistory } from "@/lib/chat/history"
 import { isMainBranch } from "@/lib/chat/opened-pull-request"
+import { linkIssue, linkPullRequest } from "@/lib/chat/organize"
 import {
   answer as answerRequest,
   receiveChat,
@@ -13,6 +14,7 @@ import { stopWatches } from "@/lib/chat/watches/runner"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import {
   applyWork,
+  fetchCapacity,
   fetchRepository,
   packWork,
   receiveWork,
@@ -33,8 +35,8 @@ import { allowedAccount } from "@/lib/secrets/one-password"
 import { branchName } from "@/lib/worktrees/branch-name"
 import { removeWorktree } from "@/lib/worktrees/commands"
 import { makeWorktree } from "@/lib/worktrees/prepare"
-import { workFolder } from "@/lib/worktrees/workspace"
-import type { Conversation, Prompt } from "@/models/chat"
+import { draftWorkspace, workFolder } from "@/lib/worktrees/workspace"
+import type { Conversation, Prompt, Workspace } from "@/models/chat"
 import type { Work } from "@/models/computer"
 import { turnSchema } from "@/models/history"
 
@@ -55,6 +57,25 @@ const calledOff = new Set<string>()
 const methods: { [M in Method]: (input: Payload<M>) => Promise<Answer<M>> } = {
   describe,
   prepare,
+  projectCapacity: async ({ place, target }) => {
+    const folder = await findPlace(place)
+    await chooseListedModel(
+      target.provider,
+      target.model,
+      target.effort,
+      folder
+    )
+    return fetchCapacity()
+  },
+  startProjectChat: (input) =>
+    once(`project:${input.chatId}`, () => startProjectChat(input)).finally(() =>
+      arriving.delete(`project:${input.chatId}`)
+    ),
+  findProjectChat: async ({ chatId, promptId }) => {
+    // It can still be on its way in.
+    await arriving.get(`project:${chatId}`)?.catch(() => undefined)
+    return { isStarted: await hasPrompt(chatId, promptId) }
+  },
   startTask: async (input) => {
     const { chatId } = input
     // From then on, the chat itself says that it came.
@@ -194,6 +215,50 @@ async function prepare({
   if (place) await findPlace(place)
   if (!target) return {}
   return chooseListedModel(target.provider, target.model, target.effort)
+}
+
+async function hasPrompt(chatId: string, promptId: string): Promise<boolean> {
+  await openChat(chatId)
+  const chat = useChatStore.getState().chats[chatId]
+  return Boolean(chat?.turns.some(({ id }) => id === promptId))
+}
+
+/** Starts an ordinary project chat exactly once for the caller’s draft id. */
+async function startProjectChat({
+  chatId,
+  place,
+  prompt,
+  files,
+  pullRequest,
+  issue,
+  isAutomatic,
+}: Payload<"startProjectChat">): Promise<Answer<"startProjectChat">> {
+  if (await hasPrompt(chatId, prompt.id)) {
+    await flushHistory()
+    return { chatId }
+  }
+  const { chats, saved } = useChatStore.getState()
+  if (chats[chatId] || saved[chatId]) {
+    throw new Error("This chat id is already in use on that computer.")
+  }
+  const folder = await findPlace(place)
+  const choice = await chooseListedModel(
+    prompt.model.agent,
+    prompt.model.cliId,
+    prompt.effort,
+    folder
+  )
+  const received = await unpackFiles({ ...prompt, ...choice }, chatId, files)
+  // Nobody chose this computer, so nobody knows what is checked out here: it
+  // starts from the default branch's latest commit instead.
+  const workspace: Workspace = isAutomatic
+    ? { kind: "new", isLocal: false }
+    : draftWorkspace(folder, undefined, settingsFor(folder).newChatsIn)
+  startChat({ chatId, folder, workspace, prompt: received })
+  if (pullRequest) linkPullRequest(chatId, pullRequest)
+  if (issue) linkIssue(chatId, issue)
+  await flushHistory()
+  return { chatId }
 }
 
 /** Reads the chat of a task that was handed to this computer. */

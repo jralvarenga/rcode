@@ -131,7 +131,8 @@ pub fn of(app: &tauri::AppHandle) -> AppHandle {
 /// Everything the commands share, whoever runs them.
 pub fn builder(paths: Paths) -> Builder {
     use crate::{
-        accounts, agents, browser, context_maps, history, mcp, projects, remote, terminals, usage,
+        accounts, agents, browser, computers, context_maps, history, mcp, projects, remote,
+        terminals, usage,
     };
     Builder::new(paths)
         .manage(browser::BrowserState::default())
@@ -146,4 +147,5 @@ pub fn builder(paths: Paths) -> Builder {
         .manage(usage::UsageState::default())
         .manage(terminals::Terminals::default())
         .manage(remote::Remote::default())
+        .manage(computers::Ssh::default())
 }

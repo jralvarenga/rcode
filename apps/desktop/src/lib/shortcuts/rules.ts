@@ -1,8 +1,11 @@
 import {
   type Binding,
   formatBinding,
+  globalPlaceOf,
+  isModifierPair,
   type Platform,
   parseBinding,
+  toAccelerator,
 } from "@/lib/shortcuts/keys"
 import {
   type Shortcut,
@@ -74,10 +77,28 @@ export function refusal(
   shortcut: Shortcut,
   platform: Platform
 ): string | undefined {
+  if (isModifierPair(binding)) {
+    return shortcut.scope === "global" && platform === "mac"
+      ? undefined
+      : "Both sides of a modifier only work for Window capture."
+  }
   const parsed = parseBinding(binding)
   if (!parsed) return "Those keys can’t be read."
   const keys = formatBinding(binding, platform)
   const isBare = !parsed.ctrl && !parsed.alt && !parsed.meta
+  if (
+    shortcut.scope === "global" &&
+    (!globalPlaceOf(parsed.key) || !toAccelerator(binding))
+  ) {
+    return "Choose a letter, number or named key for this global shortcut."
+  }
+  if (
+    shortcut.scope === "global" &&
+    !parsed.meta &&
+    !(parsed.ctrl && (parsed.shift || parsed.alt))
+  ) {
+    return "Hold Command, or hold Control with Shift or Option."
+  }
   if (isBare && MOVING_KEYS.has(parsed.key)) {
     return `${keys} moves around the page, so it can’t be a shortcut.`
   }
@@ -137,4 +158,22 @@ export function findConflict(
       sharePlace(shortcut, other) &&
       bindings(other).includes(binding)
   )
+}
+
+/**
+ * Why keys pressed at `code` can't be a global shortcut, or `undefined`
+ * when they can. A global shortcut fires at the place a US keyboard has its
+ * character, so on another layout it would be other keys than the ones shown.
+ */
+export function placeRefusal(
+  binding: Binding,
+  code: string,
+  shortcut: Shortcut
+): string | undefined {
+  if (shortcut.scope !== "global" || isModifierPair(binding)) return undefined
+  const key = parseBinding(binding)?.key
+  if (key?.length !== 1) return undefined
+  return globalPlaceOf(key) === code
+    ? undefined
+    : "This keyboard has that key somewhere else than global shortcuts expect. Choose another key."
 }

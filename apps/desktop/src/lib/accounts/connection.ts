@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { rememberReviewServers } from "@/lib/accounts/self-hosted"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import {
   type AccountId,
@@ -19,7 +20,11 @@ export function fetchHostStatus(
   id: AccountId,
   refreshEnv = false
 ): Promise<HostStatus> {
-  return callDesktop("account_status", { id, refreshEnv }, hostStatusSchema)
+  return callDesktop(
+    "account_status",
+    { id, refreshEnv },
+    hostStatusSchema
+  ).then(rememberReviewServers)
 }
 
 /** Makes a signed-in account the one the host's CLI uses. */
@@ -32,7 +37,9 @@ export function signOutAccount(
   id: AccountId,
   key: string
 ): Promise<HostStatus> {
-  return callDesktop("sign_out_account", { id, key }, hostStatusSchema)
+  return callDesktop("sign_out_account", { id, key }, hostStatusSchema).then(
+    rememberReviewServers
+  )
 }
 
 /** Lists the latest install or sign-in of each host. */

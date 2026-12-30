@@ -51,6 +51,7 @@ pub fn router(app: AppHandle) -> Router {
         .route("/rcode/status", get(status))
         .route("/rcode/stop", post(stop))
         .route("/rcode/pair", post(pair))
+        .route("/rcode/ssh", post(ssh))
         .route("/rcode/connect", get(connect_status).post(turn_on_connect))
         .route("/rcode/connect/off", post(turn_off_connect))
         .with_state(app)
@@ -136,6 +137,26 @@ async fn pair(
     };
     match made.await {
         Ok(pairing) => Json(pairing).into_response(),
+        Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SshQuery {
+    #[serde(default)]
+    pair: bool,
+}
+
+async fn ssh(
+    State(app): State<AppHandle>,
+    Query(query): Query<SshQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !has_token(&app, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match remote::ssh_access(&app, query.pair).await {
+        Ok(answer) => Json(answer).into_response(),
         Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
     }
 }

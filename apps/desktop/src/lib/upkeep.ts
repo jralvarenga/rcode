@@ -1,5 +1,6 @@
 import { QueriesObserver } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
+import { z } from "zod"
 
 import {
   accountChangeKey,
@@ -12,6 +13,9 @@ import { startLimitResets } from "@/lib/chat/limit-resets"
 import { usePreferences } from "@/lib/chat/preferences"
 import { startSnoozeWakes } from "@/lib/chat/snooze-wakes"
 import { useChatStore } from "@/lib/chat/store"
+import { fetchComputers } from "@/lib/computers/commands"
+import { onDesktopEvent } from "@/lib/desktop"
+import { showError } from "@/lib/errors"
 import { startSecretSweep } from "@/lib/orchestration/secrets"
 import { startProjectFiles } from "@/lib/projects/project-file"
 import { useProjectStore } from "@/lib/projects/store"
@@ -105,6 +109,19 @@ function followAccounts(look: () => void): void {
 export function startUpkeep(): void {
   if (isStarted || !isTauri()) return
   isStarted = true
+  const ssh = onDesktopEvent(
+    "ssh-computer-error",
+    z.object({ host: z.string(), problem: z.string() }),
+    ({ host, problem }) => {
+      if ("__TAURI_INTERNALS__" in globalThis) {
+        showError(problem, `SSH connection to ${host} failed`, {
+          id: `ssh:${host}`,
+        })
+      }
+    }
+  )
+  // The engine reconnects paired tunnels without a window.
+  void ssh.ready.then(() => fetchComputers()).catch(() => undefined)
   const running = new Map<Job, { on: string; stop: () => void }>()
   const look = () => {
     if (!useChatStore.getState().isListed) return

@@ -580,6 +580,8 @@ test("every tool is described, and only the ones that read say so", () => {
     "read_pull_request_guide",
     "list_issues",
     "read_issue",
+    "workflow_script_api",
+    "check_workflow_script",
     "list_workflows",
     "read_workflow_run",
     "device_list",
@@ -1257,4 +1259,47 @@ test("stopping a task closes its secret card", async () => {
   await call(parent, "task_cancel", { taskId })
   expect(getChat(taskId)?.requests).toEqual([])
   expect(getChat(parent)?.queue).toEqual([])
+})
+
+test("agents can read, check, save and run a TypeScript workflow at their own access", async () => {
+  const source =
+    'export default defineWorkflow(async (wf) => { return await wf.agent("check", { prompt: "Test", access: "full" }) })'
+  expect(
+    (await call(parent, "workflow_script_api", {})).declarations
+  ).toContain("WorkflowAPI")
+  const checked = await call(parent, "check_workflow_script", { source })
+  expect(checked.valid).toBe(true)
+  await expect(
+    call(parent, "check_workflow_script", {
+      source: source.replace('"full"', "12"),
+    })
+  ).rejects.toThrow("Line 1")
+  await expect(
+    call(parent, "save_workflow", {
+      title: "Script",
+      source,
+      steps: [approvalStep],
+    })
+  ).rejects.toThrow("either source or steps")
+  const saved = await call(startParent("full"), "save_workflow", {
+    title: "Script",
+    source,
+  })
+  expect(saved).toMatchObject({ source, access: "full" })
+  const run = await call(parent, "run_workflow", {
+    workflowId: saved.workflowId,
+  })
+  // Compiling and starting the interpreter can take a while.
+  const read = () => call(parent, "read_workflow_run", { runId: run.runId })
+  for (let tries = 0; (await read()).status === "running" && tries < 150; ) {
+    tries += 1
+    await settle()
+  }
+  expect(await read()).toMatchObject({
+    status: "paused",
+    steps: [],
+  })
+  expect(useWorkflowStore.getState().runs[0]?.script?.error).toContain(
+    "can't give"
+  )
 })

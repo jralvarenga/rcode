@@ -5,6 +5,7 @@ import { useState } from "react"
 
 import { LoadFailed } from "@/components/load-failed"
 import { AddComputer } from "@/components/settings/remote/add-computer"
+import { LoadBalancing } from "@/components/settings/remote/load-balancing"
 import { PairedComputer } from "@/components/settings/remote/paired-computer"
 import { useComputers } from "@/hooks/computers/use-computers"
 
@@ -47,6 +48,9 @@ export function Computers() {
           </div>
           <p className="text-muted-foreground">No other computers yet.</p>
         </div>
+      )}
+      {Boolean(computers?.length) && (
+        <LoadBalancing computers={computers ?? []} />
       )}
       <AddComputer isOpen={isAdding} onClose={() => setAdding(false)} />
     </section>

@@ -1,7 +1,11 @@
+// The monogram follows T3 Code's (MIT). See THIRD_PARTY_NOTICES.
 import { cn } from "@repo/ui/lib/utils"
+import { useState } from "react"
 
+import { useProjectIcon } from "@/hooks/projects/use-project-icon"
 import { getBrandPath, getSymbol } from "@/lib/projects/icons"
-import type { ProjectColor, ProjectIcon } from "@/models/project"
+import { pickColor, toMonogram } from "@/lib/projects/monogram"
+import type { Project, ProjectColor } from "@/models/project"
 
 export const projectColorClass: Record<ProjectColor, string> = {
   gray: "text-project-gray",
@@ -16,31 +20,62 @@ export const projectColorClass: Record<ProjectColor, string> = {
 }
 
 interface Props {
-  icon: ProjectIcon
+  /** One without folders here shows the image that was saved with it. */
+  project: Pick<Project, "name" | "folders"> & Partial<Pick<Project, "icon">>
   className?: string
 }
 
-/** A project's icon in its color, or the image it took from its files. */
-export function ProjectGlyph({ icon, className }: Props) {
-  if (icon.kind === "image") {
+/** The icon in a project's folders, or two letters of its name. */
+export function ProjectGlyph({ project, className }: Props) {
+  const { icon, isLoading } = useProjectIcon(project)
+  const [failed, setFailed] = useState<string>()
+  const glyphClass = cn("size-4 shrink-0", className)
+
+  // Empty while it's looked for, so the letters don't show for a moment.
+  if (isLoading) return <span aria-hidden="true" className={glyphClass} />
+  if (icon?.kind === "symbol") {
+    return (
+      <IconMark
+        className={cn(glyphClass, projectColorClass[icon.color])}
+        name={icon.name}
+      />
+    )
+  }
+  if (icon && icon.url !== failed) {
     return (
       <img
         alt=""
-        className={cn("size-4 shrink-0 rounded-sm object-contain", className)}
+        className={cn("rounded-sm object-contain", glyphClass)}
         draggable={false}
+        onError={() => setFailed(icon.url)}
         src={icon.url}
       />
     )
   }
+  const letters = toMonogram(project.name)
   return (
-    <IconMark
+    <svg
+      aria-hidden="true"
       className={cn(
-        "size-4 shrink-0",
-        projectColorClass[icon.color],
-        className
+        "rounded-[25%] bg-current/14 select-none",
+        glyphClass,
+        projectColorClass[pickColor(project.name)]
       )}
-      name={icon.name}
-    />
+      viewBox="0 0 16 16"
+    >
+      <text
+        className="fill-current font-mono font-bold"
+        fontSize="8.25"
+        lengthAdjust="spacingAndGlyphs"
+        textAnchor="middle"
+        textLength={Array.from(letters).length === 1 ? 6 : 12}
+        textRendering="geometricPrecision"
+        x="8"
+        y="10.8"
+      >
+        {letters}
+      </text>
+    </svg>
   )
 }
 
@@ -50,7 +85,7 @@ interface MarkProps {
 }
 
 /** An icon of the list in the current text color. */
-export function IconMark({ name, className }: MarkProps) {
+function IconMark({ name, className }: MarkProps) {
   const brand = getBrandPath(name)
   if (brand) {
     return (

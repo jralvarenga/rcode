@@ -1,5 +1,6 @@
 import { ListSection } from "@/components/workflows/list-section"
 import { RunItem } from "@/components/workflows/run-item"
+import { ScriptEditor } from "@/components/workflows/script-editor"
 import { StepDetails } from "@/components/workflows/step-details"
 import { ViewHeader } from "@/components/workflows/view-header"
 import { WebhooksSection } from "@/components/workflows/webhooks-section"
@@ -37,11 +38,15 @@ export function WorkflowView({ workflow }: Props) {
         >
           <WorkflowActions workflow={workflow} />
         </ViewHeader>
-        <ol>
-          {steps.map((step) => (
-            <StepDetails key={step.id} step={step} steps={steps} />
-          ))}
-        </ol>
+        {workflow.script ? (
+          <ScriptEditor key={id} workflow={workflow} />
+        ) : (
+          <ol>
+            {steps.map((step) => (
+              <StepDetails key={step.id} step={step} steps={steps} />
+            ))}
+          </ol>
+        )}
         <WebhooksSection workflow={workflow} />
         <ListSection title="Runs">
           {runs.map((run) => (

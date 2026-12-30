@@ -11,12 +11,14 @@ import {
   toRuntimeMode,
   toSelection,
 } from "@/lib/remote/names"
+import { hasActionablePlan } from "@/lib/remote/plans"
 import type {
   Access,
   ChatModel,
   ChatSummary,
   Conversation,
 } from "@/models/chat"
+import type { ChatGroup } from "@/models/chat-group"
 import type { Project } from "@/models/project"
 import type { ChatHead } from "@/models/remote"
 import type { SecretRequest } from "@/models/secret"
@@ -40,6 +42,10 @@ export type RemoteContext = {
   choices: ReadonlyMap<string, Partial<Choice>>
   /** What new chats start with. */
   fallback: Choice
+  /** The sidebar's groups, by id. */
+  groups?: ReadonlyMap<string, ChatGroup>
+  /** The chats whose next message is a plan. */
+  planning: ReadonlySet<string>
 }
 
 export type Row = Record<string, unknown> & { id: string }
@@ -111,7 +117,7 @@ export function toThread(
     providerInstanceId: toDriver(model.agent),
     modelSelection: toSelection(model, effort),
     runtimeMode: toRuntimeMode(access),
-    interactionMode: "default",
+    interactionMode: context.planning.has(id) ? "plan" : "default",
     branch: chat.branch?.trim() || null,
     worktreePath: worktree ?? elsewhere,
     activeProviderThreadId: null,
@@ -132,8 +138,24 @@ export function toThread(
     snoozedUntil: chat.snoozedUntil ? iso(chat.snoozedUntil) : null,
     snoozedAt: null,
     pinnedAt: chat.isPinned ? iso(updatedAt) : null,
+    group: toGroup(chat.groupId, context),
     lastVisitedAt: iso(visitedAt(chat, context)),
     deletedAt: null,
+  }
+}
+
+/** A chat's group as T3 Code's apps read it, with its color as an icon's. */
+function toGroup(
+  groupId: string | undefined,
+  { groups }: RemoteContext
+): Row | null {
+  const group = groupId ? groups?.get(groupId) : undefined
+  if (!group) return null
+  const { id, name, color } = group
+  return {
+    id,
+    name,
+    ...(color ? { icon: { kind: "lucide", name: "layers", color } } : {}),
   }
 }
 
@@ -160,7 +182,8 @@ export function toThreadRow(
       ? openState(chat)
       : savedState(chat, context.heads.get(chat.id))),
     latestUserMessageAt: chat.askedAt ? iso(chat.askedAt) : null,
-    hasActionableProposedPlan: false,
+    // Only a chat that was read says, which is the one a device has open.
+    hasActionableProposedPlan: "turns" in chat && hasActionablePlan(chat.turns),
   }
 }
 

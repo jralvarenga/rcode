@@ -29,6 +29,15 @@ desktop = [
   "dep:objc2",
   "dep:objc2-app-kit",
   "dep:objc2-foundation",
+  "dep:objc2-core-foundation",
+  "dep:objc2-core-graphics",
+  "dep:objc2-application-services",
+  "dep:objc2-screen-capture-kit",
+  "dep:block2",
+  "dep:tauri-plugin-global-shortcut",
+  "dep:aes",
+  "dep:cbc",
+  "dep:security-framework",
 ]
 
 [build-dependencies]
@@ -45,6 +54,9 @@ serde_json = "1"
 tempfile = "3"
 toml = "1"
 libc = "0.2"
+glob = "0.3"
+shlex = "2"
+sysinfo = { version = "=0.37.2", default-features = false, features = ["system"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = { version = "0.10", features = ["serde"] }
 regex = "1"
@@ -69,13 +81,27 @@ ed25519-dalek = { version = "3.0.0", features = ["pem"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
 ruzstd = "0.8"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-# Unpacks the built-in browser.
+# Azure DevOps keeps descriptions as HTML.
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+# Unpacks the built-in browser, and the files of an Azure DevOps diff.
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+# Decrypt the cookies the person imports from Chromium browsers, which only the app does.
+aes = { version = "0.8", optional = true }
+cbc = { version = "0.1", optional = true, features = ["alloc"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", optional = true }
 objc2-foundation = { version = "0.3", optional = true }
+# Reads a Chromium browser's cookie key from the login keychain, as rcode.
+security-framework = { version = "3", optional = true }
+
+objc2-core-foundation = { version = "0.3", optional = true }
+objc2-core-graphics = { version = "0.3", optional = true, default-features = false, features = ["std", "CGEventSource", "CGEventTypes", "CGGeometry", "CGImage", "CGWindow"] }
+objc2-application-services = { version = "0.3", optional = true, default-features = false, features = ["std", "HIServices", "AXError", "AXUIElement", "AXValue", "libc"] }
+objc2-screen-capture-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "SCShareableContent", "SCScreenshotManager", "SCStream", "block2", "libc", "objc2-core-foundation", "objc2-core-graphics"] }
+block2 = { version = "0.6", optional = true }
+tauri-plugin-global-shortcut = { version = "2", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

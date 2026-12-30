@@ -2,6 +2,7 @@
 //! T3 Code's own server protocol. Chats live in the page, so this holds only
 //! the network: pairing, sessions and sockets. The page answers what comes
 //! through them.
+pub mod assets;
 mod auth;
 pub mod connect;
 pub mod guests;
@@ -34,6 +35,7 @@ pub struct Remote {
     /// Agents outside rcode, on a switch and a port of their own.
     outside: outside::OutsideState,
     server: Mutex<Option<Running>>,
+    ssh_server: tokio::sync::OnceCell<Running>,
     /// Starting and stopping one at a time.
     switch: tokio::sync::Mutex<()>,
 }
@@ -144,6 +146,44 @@ fn routes(app: &AppHandle, hub: &Arc<Hub>) -> axum::Router {
     router
         .merge(device_router(app.clone()).layer(guard))
         .merge(web_router(app, hub).layer(nearby))
+}
+
+/// Opens the paired-computer routes on loopback without enabling LAN access.
+pub async fn ssh_access(app: &AppHandle, pair: bool) -> Result<serde_json::Value, String> {
+    let state = app.state::<Remote>();
+    let hub = hub(app, &state).await?;
+    let running = state
+        .ssh_server
+        .get_or_try_init(|| async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .await
+                .map_err(|error| error.to_string())?;
+            let port = listener
+                .local_addr()
+                .map_err(|error| error.to_string())?
+                .port();
+            let guard = axum::middleware::from_fn(server::guard);
+            let routes = server::ssh_router(hub.clone())
+                .merge(device_router(app.clone()).layer(guard))
+                .into_make_service_with_connect_info::<SocketAddr>();
+            let task = crate::app::async_runtime::spawn(async move {
+                if let Err(error) = axum::serve(listener, routes).await {
+                    eprintln!("rcode stopped listening for SSH computers: {error}");
+                }
+            });
+            Ok::<_, String>(Running { port, task })
+        })
+        .await?;
+    let code = if pair {
+        Some(hub.access(|access| access.create_ssh_code(now()))?)
+    } else {
+        None
+    };
+    Ok(serde_json::json!({
+        "port": running.port,
+        "code": code,
+        "environmentId": hub.descriptor()["environmentId"]
+    }))
 }
 
 /// Starts listening, on the usual port when it's free.

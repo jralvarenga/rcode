@@ -7,12 +7,14 @@ import {
   CloudSync,
   Cpu,
   FolderGit2,
+  Globe,
   HardDrive,
   Import,
   Keyboard,
   type LucideIcon,
   Palette,
   Plug,
+  ScanLine,
   Settings2,
   Smartphone,
   Sparkles,
@@ -25,6 +27,7 @@ export const settingsSectionIds = [
   "accounts",
   "appearance",
   "keyboard",
+  "windowCapture",
   "sync",
   "worktrees",
   "archived",
@@ -36,6 +39,7 @@ export const settingsSectionIds = [
   "mcp",
   "schedules",
   "devices",
+  "browser",
   "skills",
   "import",
   "memory",
@@ -77,7 +81,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. Linear, Jira and ClickUp are here for their issues, with a key you type or keep in 1Password. So are 1Password and T3 Code.",
         icon: CircleUser,
         keywords:
-          "github gh gitlab glab bitbucket bkt cursor origin git host linear jira atlassian clickup issue issues tracker api key token t3 connect 1password op vault secret key sign in login out switch",
+          "github gh gitlab glab bitbucket bkt forgejo codeberg gitea gt data center cursor origin azure devops az git host linear jira atlassian clickup issue issues tracker api key token t3 connect 1password op vault secret key sign in login out switch",
       },
       {
         id: "appearance",
@@ -95,6 +99,14 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: Keyboard,
         keywords:
           "shortcuts shortcut keys keyboard bindings keybindings hotkeys record reset menu",
+      },
+      {
+        id: "windowCapture",
+        title: "Window capture",
+        description: "Attach a picture of a window to your chat draft.",
+        icon: ScanLine,
+        keywords:
+          "capture screenshot snapshot screen recording accessibility shift shortcut picture",
       },
       {
         id: "sync",
@@ -198,6 +210,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "device simulator emulator ios iphone android live stream touch tap agents control expo hub",
       },
       {
+        id: "browser",
+        title: "Browser",
+        description:
+          "The sign-ins of the built-in browser you and your agents share. Import them from a browser on this computer, or clear them.",
+        icon: Globe,
+        keywords:
+          "browser built-in preview cookies cookie import sign in signed in login session chrome safari firefox edge brave arc vivaldi opera zen helium chromium clear sign out logout",
+      },
+      {
         id: "skills",
         title: "Skills",
         description:
@@ -236,14 +257,16 @@ export function settingsSection(id: SettingsSectionId): SettingsSection {
 }
 
 /** Keeps the groups and sections whose title or keywords have every word. */
-export function searchSettings(query: string): SettingsGroup[] {
+export function searchSettings(
+  query: string,
+  showWindowCapture = true
+): SettingsGroup[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return [...settingsGroups]
-
   return settingsGroups
     .map((group) => ({
       ...group,
-      sections: group.sections.filter(({ title, keywords }) => {
+      sections: group.sections.filter(({ id, title, keywords }) => {
+        if (id === "windowCapture" && !showWindowCapture) return false
         const text = `${title} ${keywords}`.toLowerCase()
         return words.every((word) => text.includes(word))
       }),

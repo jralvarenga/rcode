@@ -20,6 +20,7 @@ import type {
   ImportOrigin,
   Mention,
   NewWorktree,
+  ProjectMove,
   Prompt,
   PullRequestLink,
   ReachedLimit,
@@ -30,8 +31,10 @@ import type {
 import {
   askedFromSchema,
   awayTaskSchema,
+  computerRefSchema,
   movedFromSchema,
   movedToSchema,
+  projectPlaceSchema,
 } from "@/models/computer"
 import { lineCommentSchema } from "@/models/line-comment"
 import {
@@ -74,10 +77,13 @@ export const historySchema = z.object({
       snoozedUntil: z.number().nullable().catch(null),
       /** JSON of the chat it's a side chat of. */
       sideOf: z.string().nullable().catch(null),
+      /** The sidebar group it's in. */
+      groupId: z.string().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
   drafts: z.array(z.object({ chatId: z.string(), data: z.string() })),
+  groups: z.array(z.object({ id: z.string(), data: z.string() })).catch([]),
 })
 
 export const savedChatSchema = historySchema.shape.chats.element
@@ -116,6 +122,12 @@ export const chatModelSchema = z.object({
   defaultEffort: z.string().nullable(),
 }) satisfies z.ZodType<ChatModel>
 
+export const windowCaptureSourceSchema = z.object({
+  app: z.string(),
+  title: z.string(),
+  text: z.string().nullish(),
+})
+
 export const attachmentSchema = z.object({
   id: z.string(),
   chatId: z.string(),
@@ -124,6 +136,7 @@ export const attachmentSchema = z.object({
   type: z.string(),
   kind: z.enum(["image", "text", "pdf", "file"]),
   saved: z.string().optional(),
+  capture: windowCaptureSourceSchema.optional(),
 }) satisfies z.ZodType<ChatAttachment>
 
 export const mentionsSchema = z
@@ -285,6 +298,13 @@ export const liveSchema = z.object({
 
 export type LiveChat = z.infer<typeof liveSchema>
 
+const projectMoveSchema = z.object({
+  at: z.number(),
+  from: z.string().optional(),
+  fromWorktree: z.string().optional(),
+  to: z.string().optional(),
+}) satisfies z.ZodType<ProjectMove>
+
 /** Everything about a chat besides its messages and what the list shows. */
 export const chatDataSchema = z.object({
   queue: z.array(promptSchema),
@@ -331,6 +351,10 @@ export const chatDataSchema = z.object({
   askedFrom: askedFromSchema.optional().catch(undefined),
   movedTo: movedToSchema.optional().catch(undefined),
   movedFrom: movedFromSchema.optional().catch(undefined),
+  projectMoves: z
+    .array(projectMoveSchema)
+    .optional()
+    .catch(undefined) satisfies z.ZodType<ProjectMove[] | undefined>,
   taskDeletedAt: z.number().optional().catch(undefined),
   // One that can't be read is dropped, not the whole chat.
   watches: z
@@ -389,6 +413,17 @@ export const draftSchema = z.object({
   attachments: z.array(attachmentSchema),
   folder: z.string().optional(),
   workspace: workspaceSchema.optional().catch(undefined),
+  computerId: z.string().optional(),
+  remoteStart: z
+    .object({
+      computer: computerRefSchema,
+      place: projectPlaceSchema,
+      prompt: promptSchema,
+      pullRequest: z.string().optional(),
+      issue: z.string().optional(),
+      isAutomatic: z.boolean().optional(),
+    })
+    .optional(),
   model: chatModelSchema.optional(),
   effort: z.string().optional(),
   pullRequest: z.string().optional(),

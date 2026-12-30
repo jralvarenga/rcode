@@ -9,8 +9,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    sync::Arc,
     path::PathBuf,
+    sync::Arc,
     sync::{
         Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -125,6 +125,8 @@ pub struct Hub {
     pub(super) outside: std::sync::OnceLock<Arc<super::outside::Store>>,
     /// Guest links of chats (FR-RM-5).
     pub guests: Guests,
+    /// Addresses of the images devices were given.
+    pub assets: super::assets::Assets,
     /// Tells the page, and says whether it got there.
     notify: Box<dyn Fn(Notice) -> bool + Send + Sync>,
 }
@@ -153,6 +155,7 @@ impl Hub {
         Self {
             access: Mutex::new(access),
             guests,
+            assets: super::assets::Assets::default(),
             path,
             label,
             connections: Mutex::default(),
@@ -220,14 +223,25 @@ impl Hub {
                 "threadSnooze": true,
                 "threadStop": true,
                 "threadVisitedTracking": true,
+                "threadGroups": true,
+                "threadWorkspaceMoves": true,
                 "vcsBranchStatus": true,
                 "cloudMintKeyManifests": true,
+                "base64FileTransfer": true,
             },
         })
     }
 
     pub fn pair(&self, code: &str, device: Introduction) -> Result<(String, Device), PairError> {
         self.change(|access| access.pair(code, device, now()))
+    }
+
+    pub fn pair_ssh(
+        &self,
+        code: &str,
+        device: Introduction,
+    ) -> Result<(String, Device), PairError> {
+        self.change(|access| access.pair_on(code, device, now(), true))
     }
 
     pub fn device(&self, token: &str) -> Option<Device> {
@@ -373,7 +387,13 @@ impl Hub {
         }
     }
 
+    /// Whether a connection is still open.
+    pub fn is_connected(&self, id: u64) -> bool {
+        lock(&self.connections).contains_key(&id)
+    }
+
     pub fn disconnect(&self, id: u64, by: Closed) {
+        self.assets.forget(id);
         // Dropping the sender ends the socket's own loop.
         if lock(&self.connections).remove(&id).is_some() {
             (self.notify)(Notice::Closed { id });

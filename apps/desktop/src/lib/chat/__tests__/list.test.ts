@@ -288,6 +288,21 @@ test("chats at work are grouped by project, and the rest stay on their own", () 
     ["loose", undefined],
     ["app-done", undefined],
   ])
+  // One in a chat group shows there, so it isn't under its project too.
+  const both = groupChats(
+    [
+      chat("in", 9, "/w/app", { ...running, groupId: "g" }),
+      chat("out", 8, "/w/app", running),
+    ],
+    [],
+    []
+  )
+  const { groupOf } = groupAtWork(
+    flattenChats(both),
+    both.projects,
+    ({ groupId }) => groupId === "g"
+  )
+  expect([...groupOf.keys()]).toEqual(["out"])
   expect(list([chat("a", 1, "/w/app"), chat("b", 2, "/w/app")])).toEqual([
     ["b", undefined],
     ["a", undefined],

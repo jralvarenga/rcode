@@ -48,7 +48,7 @@ export const useHost = create<HostState>()(() => ({
 }))
 
 /** Commands of the app itself, whoever runs the chats. */
-const OWN_COMMANDS = new Set([
+export const OWN_COMMANDS: ReadonlySet<string> = new Set([
   "can_update_app",
   "list_devices",
   "start_device",
@@ -56,6 +56,7 @@ const OWN_COMMANDS = new Set([
   "device_frame",
   "save_device_screenshot",
   "android_input",
+  "android_wireless",
   "device_hub_status",
   "install_device_hub",
   "open_device_stream",
@@ -64,10 +65,16 @@ const OWN_COMMANDS = new Set([
   "read_device_stream",
   "device_elements",
   "control_device",
+  "browser_import_sources",
+  "browser_import_sites",
+  "browser_import_icons",
+  "import_browser_cookies",
+  "clear_browser_sign_ins",
   "open_popout",
   "close_popout",
   "leave_popout",
   "host_connection",
+  "server_address",
   "server_status",
   "set_server",
   "open_computer",
@@ -76,6 +83,13 @@ const OWN_COMMANDS = new Set([
   "show_chat_window",
   "close_chat_window",
   "show_main_window",
+  "configure_window_capture",
+  "window_capture_permissions",
+  "window_capture_request",
+  "window_capture_open_settings",
+  "list_capture_windows",
+  "capture_window",
+  "play_window_capture_sound",
 ])
 /** Commands that open something of the chats' computer on this screen. */
 const SCREEN_COMMANDS = new Set([

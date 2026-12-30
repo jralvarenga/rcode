@@ -16,7 +16,8 @@ pub(super) struct Link {
 impl Link {
     pub(super) fn parse(url: &str) -> Result<Self, String> {
         parse(url).ok_or_else(|| {
-            "That isn't a link to an issue of GitHub, GitLab, Linear, Jira or ClickUp.".into()
+            "That isn't a link to an issue of GitHub, GitLab, Linear, Jira, ClickUp or Azure DevOps."
+                .into()
         })
     }
 
@@ -32,6 +33,10 @@ fn parse(url: &str) -> Option<Link> {
     let mut segments = path.split('/').filter(|part| !part.is_empty());
     let host = segments.next()?.to_ascii_lowercase();
     let segments: Vec<&str> = segments.collect();
+    // Azure's projects can have spaces, so its links are read on their own.
+    if crate::cli::azure::is_azure_hostname(&host) {
+        return azure(&host, &segments);
+    }
     if !is_hostname(&host) || !segments.iter().all(|part| is_name(part)) {
         return None;
     }
@@ -91,6 +96,46 @@ fn parse(url: &str) -> Option<Link> {
     }
 }
 
+/// `dev.azure.com/{org}/{project}/_workitems/edit/{id}`, or the older
+/// `{org}.visualstudio.com/{project}/_workitems/edit/{id}`, as T3 Code reads
+/// them. The place is the organization and the project, decoded.
+fn azure(host: &str, segments: &[&str]) -> Option<Link> {
+    use crate::cli::azure as az;
+    let (organization, rest) = match segments {
+        [organization, rest @ ..] if host == "dev.azure.com" => ((*organization).to_owned(), rest),
+        _ => {
+            let organization = host.strip_suffix(".visualstudio.com")?;
+            // The organization can be named again, or as its collection.
+            let rest = match segments {
+                [first, rest @ ..]
+                    if matches!(rest, [_, "_workitems", ..])
+                        && (first.eq_ignore_ascii_case(organization)
+                            || first.eq_ignore_ascii_case("DefaultCollection")) =>
+                {
+                    rest
+                }
+                _ => segments,
+            };
+            (organization.to_owned(), rest)
+        }
+    };
+    let [project, "_workitems", "edit", key, ..] = rest else {
+        return None;
+    };
+    let project = az::decode(project)?;
+    let ok = az::is_organization(&organization)
+        && az::is_name(&project)
+        && !project.starts_with('_')
+        && is_number(key)
+        && key.len() <= 10;
+    ok.then(|| Link {
+        tracker: Tracker::Azure,
+        host: "dev.azure.com".into(),
+        place: format!("{organization}/{project}"),
+        key: (*key).to_owned(),
+    })
+}
+
 /// A repository's path, as it goes into a search or an address.
 pub(super) fn is_path(path: &str) -> bool {
     path.contains('/') && path.split('/').all(is_name)
@@ -100,9 +145,14 @@ pub(super) fn is_path(path: &str) -> bool {
 pub(super) fn is_pull_request(url: &str) -> bool {
     url.starts_with("https://")
         && !url.contains(char::is_whitespace)
-        && ["/pull/", "/merge_requests/", "/pull-requests/"]
-            .iter()
-            .any(|part| url.contains(part))
+        && [
+            "/pull/",
+            "/merge_requests/",
+            "/pull-requests/",
+            "/pullrequest/",
+        ]
+        .iter()
+        .any(|part| url.contains(part))
 }
 
 fn is_name(part: &str) -> bool {
@@ -229,8 +279,48 @@ mod tests {
             "https://app.clickup.com/t/a b",
             "https://gitlab.com/a/-/issues/1",
             "https://acme.atlassian.net/browse/OPS-4%22",
+            "https://dev.azure.com/acme/My%20Platform/_workitems/edit/0",
+            "https://dev.azure.com/acme/%40etc/_workitems/edit/3",
+            "https://dev.azure.com/ac.me/web/_workitems/edit/3",
+            "https://dev.azure.com/acme/web/_workitems/3",
+            "https://dev.azure.com/acme/a%2Fb/_workitems/edit/3",
+            "https://evil.com/acme/web/_workitems/edit/3",
         ] {
             assert_eq!(read(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn reads_azure_work_items() {
+        for (url, place) in [
+            (
+                "https://dev.azure.com/acme/My%20Platform/_workitems/edit/77",
+                "acme/My Platform",
+            ),
+            (
+                "https://acme.visualstudio.com/My%20Platform/_workitems/edit/77/",
+                "acme/My Platform",
+            ),
+            (
+                "https://acme.visualstudio.com/DefaultCollection/web/_workitems/edit/77",
+                "acme/web",
+            ),
+            (
+                "https://dev.azure.com/acme/R%26D/_workitems/edit/77?fullScreen=true",
+                "acme/R&D",
+            ),
+        ] {
+            let link = Link::parse(url).unwrap();
+            assert_eq!(
+                (
+                    link.tracker,
+                    link.host.as_str(),
+                    link.place.as_str(),
+                    link.key.as_str()
+                ),
+                (Tracker::Azure, "dev.azure.com", place, "77"),
+                "{url}"
+            );
         }
     }
 }

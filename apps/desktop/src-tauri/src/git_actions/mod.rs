@@ -2,8 +2,8 @@
 //! pushing its branch and opening a pull request on its host (FR-PR-2).
 mod branch;
 mod commit;
-mod hosts;
-mod publish;
+pub(crate) mod hosts;
+pub(crate) mod publish;
 mod push;
 mod status;
 #[cfg(all(test, unix))]

@@ -1,4 +1,4 @@
-import { isMac } from "@/lib/platform"
+import { isMac, isMacTauri } from "@/lib/platform"
 import {
   type Binding,
   bindingOf,
@@ -24,11 +24,14 @@ const KEY = "rcode-shortcuts"
 export const platform: Platform = isMac ? "mac" : "other"
 
 /** The shortcuts there are on this computer. */
-export const shortcuts: readonly Shortcut[] = listShortcuts(platform)
+export const shortcuts: readonly Shortcut[] = listShortcuts(platform).filter(
+  ({ scope }) => scope !== "global" || isMacTauri
+)
 
 const byId = new Map(shortcuts.map((shortcut) => [shortcut.id, shortcut]))
 
 const listeners = new Set<() => void>()
+const recordingListeners = new Set<() => void>()
 let cached: { raw: string | null; overrides: ShortcutOverrides } | undefined
 let isRecording = false
 
@@ -145,7 +148,7 @@ export function matchesShortcut(
   event: Parameters<typeof bindingOf>[0],
   id: ShortcutId
 ): boolean {
-  if (isRecording) return false
+  if (isRecording || byId.get(id)?.scope === "global") return false
   const binding = bindingOf(event)
   return binding !== undefined && bindingsOf(id).includes(binding)
 }
@@ -167,4 +170,14 @@ export function shortcutLabel(id: ShortcutId): string | undefined {
 /** Says whether keys are being recorded, so no shortcut runs meanwhile. */
 export function setRecording(recording: boolean): void {
   isRecording = recording
+  for (const listener of recordingListeners) listener()
+}
+
+export function isRecordingKeys(): boolean {
+  return isRecording
+}
+
+export function onRecordingChange(listener: () => void): () => void {
+  recordingListeners.add(listener)
+  return () => recordingListeners.delete(listener)
 }

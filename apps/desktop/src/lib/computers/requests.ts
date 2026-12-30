@@ -3,8 +3,10 @@ import { agentIdSchema } from "@/models/agents/connection"
 import { sessionAnswerSchema } from "@/models/agents/session"
 import {
   askedFromSchema,
+  computerCapacitySchema,
   computerDetailsSchema,
   movedFromSchema,
+  projectPlaceSchema,
   sentFileSchema,
   workSchema,
 } from "@/models/computer"
@@ -18,16 +20,15 @@ import {
 } from "@/models/history"
 import { watchSchema } from "@/models/watch"
 
-/** A project of the asking computer, to find the same one on this one. */
-const placeSchema = z.object({
-  repository: z.string(),
-  /** Tells apart two projects in one repository. */
-  folderName: z.string(),
-})
-
-export type Place = z.infer<typeof placeSchema>
+export type { ProjectPlace as Place } from "@/models/computer"
 
 const chatId = z.string().min(1).max(100)
+
+const targetSchema = z.object({
+  provider: agentIdSchema,
+  model: z.string().optional(),
+  effort: z.string().optional(),
+})
 
 const movedChatSchema = z.object({
   id: chatId,
@@ -55,19 +56,35 @@ export const requests = {
   /** Whether it can take some work, before anything is sent or stopped. */
   prepare: {
     payload: z.object({
-      place: placeSchema.optional(),
-      target: z
-        .object({
-          provider: agentIdSchema,
-          model: z.string().optional(),
-          effort: z.string().optional(),
-        })
-        .optional(),
+      place: projectPlaceSchema.optional(),
+      target: targetSchema.optional(),
     }),
     answer: z.object({
       model: chatModelSchema.optional(),
       effort: z.string().optional(),
     }),
+  },
+  projectCapacity: {
+    payload: z.object({ place: projectPlaceSchema, target: targetSchema }),
+    answer: computerCapacitySchema,
+  },
+  startProjectChat: {
+    payload: z.object({
+      chatId,
+      place: projectPlaceSchema,
+      prompt: promptSchema,
+      files: z.array(sentFileSchema),
+      pullRequest: z.string().optional(),
+      issue: z.string().optional(),
+      /** Sent by load balancing, so it gets a worktree of its own. */
+      isAutomatic: z.boolean().optional(),
+    }),
+    answer: z.object({ chatId }),
+  },
+  /** Whether a chat sent here started, before its draft goes back. */
+  findProjectChat: {
+    payload: z.object({ chatId, promptId: z.string() }),
+    answer: z.object({ isStarted: z.boolean() }),
   },
   startTask: {
     payload: z.object({
@@ -75,7 +92,7 @@ export const requests = {
       title: z.string(),
       prompt: promptSchema,
       askedFrom: askedFromSchema,
-      place: placeSchema.optional(),
+      place: projectPlaceSchema.optional(),
       work: workSchema.optional(),
     }),
     answer: z.object({}),
@@ -155,7 +172,7 @@ export const requests = {
     payload: z.object({
       chat: movedChatSchema,
       files: z.array(sentFileSchema),
-      place: placeSchema.optional(),
+      place: projectPlaceSchema.optional(),
       work: workSchema.optional(),
       /** Whether its agent was at work, and goes on there. */
       goesOn: z.boolean(),

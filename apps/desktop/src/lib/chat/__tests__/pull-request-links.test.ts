@@ -149,3 +149,33 @@ describe("links", () => {
     expect(isAbout({ ...chat, pullRequests: [{ url }] }, pr)).toBe(true)
   })
 })
+
+describe("Azure DevOps pull request links", () => {
+  const normal =
+    "https://dev.azure.com/acme/My%20Platform/_git/web/pullrequest/7"
+
+  test.each([
+    `${normal}?_a=files`,
+    "https://acme.visualstudio.com/My%20Platform/_git/web/pullrequest/7",
+    "https://acme.visualstudio.com/DefaultCollection/My%20Platform/_git/web/pullrequest/7",
+  ])("reads %s into one link", (link) => {
+    expect(readPullRequestUrl(link)).toEqual({
+      host: "azure",
+      hostname: "dev.azure.com",
+      repository: "acme/My Platform/web",
+      number: 7,
+      url: normal,
+    })
+  })
+
+  test.each([
+    "https://dev.azure.com/acme/p/_git/web/pullrequest/0",
+    "https://dev.azure.com/acme/My Platform/_git/web/pullrequest/7",
+    "https://dev.azure.com/acme/%40etc/_git/web/pullrequest/7",
+    "https://dev.azure.com/acme/p/_git/a%2Fb/pullrequest/7",
+    "https://dev.azure.com.evil.com/acme/p/_git/web/pullrequest/7",
+    "http://dev.azure.com/acme/p/_git/web/pullrequest/7",
+  ])("refuses %s", (link) => {
+    expect(readPullRequestUrl(link)).toBeUndefined()
+  })
+})

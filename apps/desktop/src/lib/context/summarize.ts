@@ -3,6 +3,7 @@ import { create } from "zustand"
 import { askOnce } from "@/lib/agents/ask-once"
 import { joinEdits, listEdits } from "@/lib/chat/changes"
 import { openChat } from "@/lib/chat/history"
+import { placeAt } from "@/lib/chat/moves"
 import { useChatStore } from "@/lib/chat/store"
 import { isWriting } from "@/lib/chat/written"
 import { createSummaryQueue } from "@/lib/context/summary-queue"
@@ -117,7 +118,7 @@ async function summarize(
   const chat = useChatStore.getState().chats[chatId]
   const turn = chat?.turns.find(({ id }) => id === turnId)
   if (!chat || !turn || !needsSummary(turn) || signal?.aborted) return
-  const areas = await areasFor(chat)
+  const areas = await areasFor(placeAt(chat, turn))
   if (signal?.aborted) return
   const record = parseChangeRecord(
     await askOnce(summaryPrompt(chat, turn, areas), {
@@ -149,7 +150,7 @@ async function summarize(
 }
 
 /** Includes already saved areas and recent answers still awaiting a graph build. */
-async function areasFor(chat: Conversation): Promise<string[]> {
+async function areasFor(chat: Pick<Conversation, "folder">): Promise<string[]> {
   const maps = await callDesktop(
     "context_index",
     {},
@@ -192,7 +193,7 @@ function summaryPrompt(
     .join("\n")
     .slice(-6000)
   let diffBudget = 6000
-  const changes = joinEdits(listEdits(turn), workFolder(chat))
+  const changes = joinEdits(listEdits(turn), workFolder(placeAt(chat, turn)))
     .slice(0, 100)
     .map((edit) => {
       const lines = edit.lines

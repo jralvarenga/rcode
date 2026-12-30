@@ -7,6 +7,7 @@ import {
   FolderPlus,
   MessageCirclePlus,
   PanelLeft,
+  ScanLine,
   Settings2,
   SunMoon,
   Users,
@@ -21,11 +22,18 @@ import { useChatStore } from "@/lib/chat/store"
 import { popOutChat } from "@/lib/chat-windows/store"
 import { chatWindowsSupported } from "@/lib/chat-windows/windows"
 import { openShareDialog } from "@/lib/guests/dialog"
+import { useHost } from "@/lib/host/host"
 import type { PaletteAction } from "@/lib/palette/items"
+import { usePalette } from "@/lib/palette/store"
+import { isMacTauri } from "@/lib/platform"
 import { openProjectDialog } from "@/lib/projects/dialog"
-import { settingsGroups } from "@/lib/settings/sections"
+import { searchSettings } from "@/lib/settings/sections"
 import { footerEntries, navEntries } from "@/lib/sidebar-nav"
 import { saveTheme } from "@/lib/theme"
+import {
+  chooseCaptureWindow,
+  useCanCapture,
+} from "@/lib/window-capture/capture"
 import type { ListedProject } from "@/models/project"
 
 /** Everything the palette can do, the most used first. */
@@ -43,6 +51,8 @@ export function usePaletteActions(
     ({ chats }) => chatWindowsSupported && Boolean(chatId && chats[chatId])
   )
   const shared = useSharedChat()
+  const canCapture = useCanCapture()
+  const computer = useHost((state) => state.computer)
 
   return [
     {
@@ -142,7 +152,19 @@ export function usePaletteActions(
         run: () => openNewChat(folder),
       }
     }),
-    ...settingsGroups.flatMap(({ sections }) =>
+    ...(canCapture
+      ? [
+          {
+            id: "capture-window",
+            title: "Capture a window",
+            icon: ScanLine,
+            keywords: "snapshot screenshot picture attach",
+            // From a chat window, the picture goes to that chat.
+            run: () => void chooseCaptureWindow(usePalette.getState().fromChat),
+          },
+        ]
+      : []),
+    ...searchSettings("", isMacTauri && !computer).flatMap(({ sections }) =>
       sections.map(({ id, title, icon, keywords }) => ({
         id: `settings:${id}`,
         title,

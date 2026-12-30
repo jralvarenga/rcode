@@ -40,6 +40,8 @@ mod storage;
 mod terminals;
 mod usage;
 mod watches;
+#[cfg(all(feature = "desktop", target_os = "macos"))]
+mod window_capture;
 mod workspace_changes;
 mod workspace_files;
 mod workspaces;

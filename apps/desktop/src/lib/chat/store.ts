@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { create } from "zustand"
-
+import { connectedReviewServers } from "@/lib/accounts/self-hosted"
 import {
   answerRequest,
   attachSession,
@@ -24,6 +24,7 @@ import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import { isLimited } from "@/lib/chat/limits"
 import { keptMentions } from "@/lib/chat/mentions"
+import { isBeforeMove, moveNote } from "@/lib/chat/moves"
 import {
   findOpenedPullRequest,
   isMainBranch,
@@ -275,7 +276,10 @@ async function noteWork(chatId: string): Promise<void> {
     refreshPullRequests()
     return
   }
-  const opened = findOpenedPullRequest(chat.turns.at(-1)?.parts ?? [])
+  const opened = findOpenedPullRequest(
+    chat.turns.at(-1)?.parts ?? [],
+    connectedReviewServers()
+  )
   if (opened) {
     update(chatId, (chat) => ({
       ...chat,
@@ -318,8 +322,11 @@ export function showNewBranch(chatId: string, branch: string): void {
 }
 
 /** Links the pull request of a branch, so a chat can have one of each. */
-async function keepPullRequest(chatId: string, branch: string): Promise<void> {
-  const folder = getChat(chatId)?.folder
+async function keepPullRequest(
+  chatId: string,
+  branch: string,
+  folder = getChat(chatId)?.folder
+): Promise<void> {
   const found = await queryClient
     .fetchQuery(pullRequestOptions(folder, branch))
     .catch(() => null)
@@ -357,6 +364,45 @@ export function moveChat(chatId: string, worktree: string | undefined): void {
   endSession(chatId)
   forgetAgent(chatId)
   update(chatId, (chat) => ({ ...chat, worktree }))
+}
+
+/**
+ * Moves a chat to another project's folder, or to none, in its main checkout.
+ * No CLI can take its conversation to another folder, so another session takes
+ * over with the next message, told what was said. The branch and worktree were
+ * the old project's, and stay there with their files.
+ */
+export function relocateChat(chatId: string, folder: string | undefined): void {
+  const chat = getChat(chatId)
+  if (!chat || chat.folder === folder) return
+  if (isRunning(chat)) {
+    throw new Error("The agent is working. Stop it first.")
+  }
+  endSession(chatId)
+  forgetAgent(chatId)
+  // Its copies of files only fit the worktree it leaves, and nothing would
+  // delete them there once the chat is somewhere else.
+  dropCheckpoints(chat)
+  // Its branch stays behind, and with it the only way to its pull request.
+  if (chat.branch && !isMainBranch(chat.branch, null)) {
+    void keepPullRequest(chatId, chat.branch, chat.folder)
+  }
+  update(chatId, (chat) => ({
+    ...chat,
+    folder,
+    worktree: undefined,
+    newWorktree: undefined,
+    branch: undefined,
+    projectMoves: [
+      ...(chat.projectMoves ?? []),
+      {
+        at: Date.now(),
+        from: chat.folder,
+        fromWorktree: chat.worktree,
+        to: folder,
+      },
+    ],
+  }))
 }
 
 /** Keeps which conversation to go on with after a restart. */
@@ -1062,6 +1108,8 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     )
   if (!informed && isHandedTask(chat)) notes.push(delegateNote)
   if (!informed && chat.sideOf) notes.push(sideNote)
+  const moved = !informed ? moveNote(chat) : undefined
+  if (moved) notes.push(moved)
   if (!informed && chat.movedFrom) {
     const { folder } = chat.movedFrom
     notes.push(
@@ -1141,14 +1189,14 @@ export const videoNote =
 
 /** Tells a new agent how to wait for something without polling. */
 export const watchNote = `[To wait for something, don't poll or sleep: end your reply with a fenced code block in the language rcode-watch holding one JSON object, and I wake you with a message when it changes. Kinds:
-- {"kind":"pullRequest","pr":17}: its checks finish, a review, a new or edited comment (inline ones too, from people or review bots), merged or closed. It keeps going until it's merged or closed. Works on GitHub, GitLab merge requests, Bitbucket Cloud and Origin; use the number or the link.
+- {"kind":"pullRequest","pr":17}: its checks finish, a review, a new or edited comment (inline ones too, from people or review bots), merged or closed. It keeps going until it's merged or closed. Works on GitHub, GitLab merge requests, Bitbucket Cloud and Data Center, Origin, Azure DevOps, Forgejo and Gitea; use the number or the link.
 - {"kind":"checks","ref":"main"}: the CI checks of a branch, tag or commit finish.
 - {"kind":"command","command":"…","until":"success","every":30}: a read-only command until it passes ("success"), fails ("failure") or its output changes ("change"); every is in seconds.
 - {"kind":"file","path":"/absolute/path.log","text":"ready"}: the text appears in the file, or without text, any change.
 - {"kind":"process","pid":1234}: the process exits.
 - {"kind":"url","url":"http://localhost:3000","status":200}: it answers, with any 2xx or 3xx without status.
 - {"kind":"timer","after":20}: minutes from now.
-I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket" or "origin") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
+I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket", "origin", "azure", "forgejo" or "bitbucketDataCenter") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
 
 /** Tells an agent that another one waits for what it answers. */
 export const delegateNote =
@@ -1346,6 +1394,11 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   const chat = getChat(chatId)
   const turn = chat?.turns.find(({ id }) => id === turnId)
   if (!chat || !turn || turn.isUndone || isRunning(chat) || chat.away) return
+  if (isBeforeMove(chat, turn)) {
+    throw new Error(
+      "This reply worked in the project the chat left, so it can’t be undone here."
+    )
+  }
   const { projects } = useProjectStore.getState()
   const others = otherFolders(projects, chat.folder)
   await undoChanges(

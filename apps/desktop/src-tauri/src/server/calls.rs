@@ -219,6 +219,8 @@ commands! {
     async result history::delete_draft(app, state, chat_id);
     async result history::save_project(app, state, project);
     async result history::delete_project(app, state, id);
+    async result history::save_chat_group(app, state, group);
+    async result history::delete_chat_group(app, state, id);
     async result history::load_schedules(app, state);
     async result history::save_schedule(app, state, id, data);
     async result history::delete_schedule(app, state, id);
@@ -231,7 +233,7 @@ commands! {
     async result history::delete_workflow_run(app, state, id);
     async result descriptions::project_description(folders, path);
     async result descriptions::save_project_description(folders, path, text, expected);
-    async result projects::project_icons(folder);
+    async result projects::project_favicon(folders);
     async result project_file::read_project_file(folder);
     async result project_file::create_project_file(folder, text);
     async result pull_requests::pull_requests(folder, wanted);
@@ -264,7 +266,7 @@ commands! {
     sync plain projects::cancel_clone(state, id);
     async result workspace_changes::workspace_changes(folder, pull_request_base, patch);
     async plain workspace_changes::workspace_machine();
-    async result workspace_changes::run_workspace_script(app, project_id, project_folder, folder, script_id);
+    async result workspace_changes::run_workspace_script(app, project_id, project_folder, folder, script_id, expected_command);
     async result workspace_files::workspace_files(folder);
     async result workspaces::workspace_branches(folder);
     async result workspaces::workspace_branch_at(folder, at);
@@ -305,6 +307,11 @@ commands! {
     async result checkouts::actions::checkout_pull_request_context(folder, base);
     async result checkouts::actions::checkout_open_pull_request(folder, title, body, base, head);
     async result checkouts::review::review_diffs(folder, request);
+    async result checkouts::files::workspace_entries(folder, directory);
+    async result checkouts::files::search_workspace(folder, request);
+    async result checkouts::files::read_workspace_file(folder, request);
+    async result checkouts::files::write_workspace_file(folder, request);
+    async result remote::assets::remote_asset(app, state, connection, source);
     async result checkouts::review::review_commits(folder, base);
     async result checkouts::review::review_file(folder, request);
     async result terminals::open_terminal(app, id, scope, folder, command, cols, rows, on_event);
@@ -376,6 +383,9 @@ commands! {
     sync plain projects::projects_folder(app);
     async result computers::list_computers(app);
     async result computers::pair_computer(app, link);
+    async result computers::pair_ssh_computer(app, host);
+    async result computers::ssh_aliases(app);
+    async result computers::capacity::computer_capacity(app);
     async result computers::forget_computer(app, id);
     async result computers::ask_computer(app, id, method, payload);
     sync plain remote::remote_answer(state, id, answer, error);
@@ -462,7 +472,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 35] = [
+        const NEED_THE_WINDOW: [&str; 49] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -473,6 +483,11 @@ mod tests {
             "agents::sessions::show_file",
             "agents::sessions::video_file",
             "background::set_background_work",
+            "browser::import::browser_import_sources",
+            "browser::import::browser_import_sites",
+            "browser::import::browser_import_icons",
+            "browser::import::import_browser_cookies",
+            "browser::import::clear_browser_sign_ins",
             "browser::popout::open_popout",
             "browser::popout::close_popout",
             "browser::popout::leave_popout",
@@ -485,6 +500,7 @@ mod tests {
             "devices::device_frame",
             "devices::save_device_screenshot",
             "devices::android_input",
+            "devices::physical::android_wireless",
             "devices::hub::device_hub_status",
             "devices::hub::install_device_hub",
             "devices::stream::open_device_stream",
@@ -495,13 +511,27 @@ mod tests {
             "devices::control::control_device",
             "terminals::show_terminal_app",
             "server::local::host_connection",
+            "server::local::server_address",
             "server::local::server_status",
             "server::local::set_server",
             "server::local::open_computer",
+            "window_capture::configure_window_capture",
+            "window_capture::window_capture_permissions",
+            "window_capture::window_capture_request",
+            "window_capture::window_capture_open_settings",
+            "window_capture::list_capture_windows",
+            "window_capture::capture_window",
+            "window_capture::play_window_capture_sound",
         ];
         let desktop = include_str!("../desktop.rs");
         let list = desktop.split("generate_handler![").nth(1).unwrap();
-        let list = list.split(']').next().unwrap();
+        let list = list.split("])").next().unwrap();
+        // Leaves out attributes, like a command only macOS has.
+        let list = list
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with("#["))
+            .collect::<String>();
         for command in list.split(',').map(str::trim).filter(|one| !one.is_empty()) {
             let is_known = COMMANDS.contains(&format!("::{command}").as_str());
             assert_ne!(

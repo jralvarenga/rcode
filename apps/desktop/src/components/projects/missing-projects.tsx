@@ -22,7 +22,10 @@ export function MissingProjects({ entries }: Props) {
         {entries.map((entry) => (
           <li className="flex h-16 items-center gap-4 px-3" key={entry.id}>
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted/60">
-              <ProjectGlyph className="size-5 opacity-50" icon={entry.icon} />
+              <ProjectGlyph
+                className="size-5 opacity-50"
+                project={{ ...entry, folders: [] }}
+              />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate font-medium text-muted-foreground">
