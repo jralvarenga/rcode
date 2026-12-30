@@ -246,7 +246,8 @@ Each project has a persistent orchestrator session that knows the project's memo
 - A task runs in a chat of its own, in the same folder or in a worktree. When it ends, its answer goes back to the agent that asked, which never has to poll.
 - An agent can't give more access than it has, a task can't hand out other tasks, and a provider or model that isn't available is an error.
 - The server only listens on this computer, and each session has its own token, which is never saved.
-- Agents can open an iOS simulator or Android emulator, read its screen, take screenshots, tap, swipe, type, press buttons and open apps and links, while I watch it live beside the chat. They never reach a real phone, only one working agent has a device at a time, I can take it back at any moment, and a setting turns it off.
+- Agents can open an iOS simulator or Android emulator, read its screen, take screenshots, tap, swipe, type, press buttons and open apps and links, while I watch it live beside the chat. Only one working agent has a device at a time, I can take it back at any moment, and a setting turns it off.
+- Physical Android phones and tablets, over USB or paired over Wi-Fi with a code, show and take input like emulators. Agents reach one only after I allow it for that phone on this computer, only for a message I sent, know it only by a random id, and never shut it down, wipe it, uninstall from it or open its settings. With Full access, a shell command that could reach a phone with adb still asks first.
 - With the same tools an agent also opens pages in the built-in browser, reads them, clicks, types and records a video. It only reaches the pages of its own chat, and never at a guest's request.
 
 ### FR-OR-7 Scheduled tasks

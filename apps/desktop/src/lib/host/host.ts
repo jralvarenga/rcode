@@ -56,6 +56,7 @@ const OWN_COMMANDS = new Set([
   "device_frame",
   "save_device_screenshot",
   "android_input",
+  "android_wireless",
   "device_hub_status",
   "install_device_hub",
   "open_device_stream",

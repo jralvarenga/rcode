@@ -111,6 +111,21 @@ fn own_name(name: &str) -> Option<&str> {
     (tool.len() < rest.len()).then_some(tool)
 }
 
+/// Screen content can go back to an agent without becoming a saved tool result.
+/// CLIs also write it as `device_snapshot (rcode MCP Server)`.
+pub fn reads_device_screen(name: &str) -> bool {
+    let name = name.trim();
+    let name = match name.split_once(" (") {
+        Some((tool, server)) if server.starts_with(SERVER) => tool,
+        Some(_) => return false,
+        None => name,
+    };
+    matches!(
+        own_name(name).unwrap_or(name),
+        "device_snapshot" | "device_screenshot"
+    )
+}
+
 struct Call {
     chat: String,
     tool: String,

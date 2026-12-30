@@ -1,4 +1,4 @@
-//! Expo Device Hub, the helper that streams simulators and emulators and takes
+//! Expo Device Hub, the helper that streams simulators and Android devices and takes
 //! touches and keys, as T3 Code uses it.
 //!
 //! It's installed from npm when the person sets it up, always the version and
@@ -71,8 +71,9 @@ pub struct Running {
 pub struct Target {
     hub: Arc<Running>,
     pub platform: Platform,
-    /// A simulator's identifier, or an emulator's serial.
+    /// A simulator's identifier, or an Android device's serial.
     pub id: String,
+    physical: bool,
 }
 
 #[derive(Serialize)]
@@ -265,6 +266,7 @@ fn start(folder: &Path) -> Result<Running, String> {
 
 /// A running device, starting the hub when it isn't there.
 pub async fn target(app: &AppHandle, platform: Platform, id: String) -> Result<Target, String> {
+    let physical = matches!(platform, Platform::Android) && super::physical::serial(&id).is_some();
     let id = blocking(move || match platform {
         Platform::Ios => valid_simulator(&id).map(|()| id),
         Platform::Android => android_target_serial(&environment::get(false), &id),
@@ -281,7 +283,12 @@ pub async fn target(app: &AppHandle, platform: Platform, id: String) -> Result<T
             hub
         }
     };
-    Ok(Target { hub, platform, id })
+    Ok(Target {
+        hub,
+        platform,
+        id,
+        physical,
+    })
 }
 
 impl Target {
@@ -292,10 +299,13 @@ impl Target {
             Platform::Ios => "serve-sim/helper",
             Platform::Android => "serve-emu",
         };
-        let join = if path.contains('?') { '&' } else { '?' };
+        let mut url = reqwest::Url::parse(&format!(
+            "{scheme}://127.0.0.1:{port}/vendor/{helper}/{path}"
+        ))
+        .expect("local device helper URL");
         // The simulators' socket only takes the device here, not in the path.
-        let id = &self.id;
-        format!("{scheme}://127.0.0.1:{port}/vendor/{helper}/{path}{join}device={id}")
+        url.query_pairs_mut().append_pair("device", &self.id);
+        url.into()
     }
 
     pub async fn get(&self, path: &str) -> Result<reqwest::Response, String> {
@@ -307,6 +317,9 @@ impl Target {
             .map_err(|_| "The device helper didn’t answer.".to_owned())?;
         if response.status().is_success() {
             return Ok(response);
+        }
+        if self.physical {
+            return Err("The Android device helper could not complete the request.".into());
         }
         Err(refusal(response).await)
     }
@@ -335,6 +348,9 @@ impl Target {
             .map_err(|_| "The device helper didn’t answer.".to_owned())?;
         if response.status().is_success() {
             return Ok(());
+        }
+        if self.physical {
+            return Err("The Android device helper could not complete the request.".into());
         }
         Err(refusal(response).await)
     }
@@ -388,7 +404,12 @@ pub mod tests {
     impl TestHub {
         pub fn device(&self, platform: Platform, id: String) -> Target {
             let hub = Arc::clone(&self.0);
-            Target { hub, platform, id }
+            Target {
+                hub,
+                platform,
+                id,
+                physical: false,
+            }
         }
     }
 

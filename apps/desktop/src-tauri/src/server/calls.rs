@@ -449,7 +449,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 45] = [
+        const NEED_THE_WINDOW: [&str; 46] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -482,6 +482,7 @@ mod tests {
             "devices::device_frame",
             "devices::save_device_screenshot",
             "devices::android_input",
+            "devices::physical::android_wireless",
             "devices::hub::device_hub_status",
             "devices::hub::install_device_hub",
             "devices::stream::open_device_stream",
