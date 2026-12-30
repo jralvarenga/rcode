@@ -15,6 +15,7 @@ import { FolderDialog } from "@/components/host/folder-dialog"
 import { HostNotice } from "@/components/host/host-notice"
 import { LinkIssueDialog } from "@/components/issues/link-issue-dialog"
 import { CommandPalette } from "@/components/palette/command-palette"
+import { PictureViewer } from "@/components/pictures/picture-viewer"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
 import { StackActionsDialog } from "@/components/pull-requests/stack-actions-dialog"
@@ -102,6 +103,7 @@ function WindowLayout() {
       <UsageDialog />
       <ProjectDialogs />
       <FolderDialog />
+      <PictureViewer />
       <LinkPullRequestDialog />
       <StackActionsDialog />
       <LinkIssueDialog />

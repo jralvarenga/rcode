@@ -452,7 +452,7 @@ pub(crate) fn attachment_bytes(app: &AppHandle, chat_id: &str) -> Result<u64, St
     Ok(bytes)
 }
 
-fn percent_decode(value: &str) -> Option<String> {
+pub(crate) fn percent_decode(value: &str) -> Option<String> {
     let mut bytes = Vec::new();
     let mut rest = value.bytes();
     while let Some(byte) = rest.next() {

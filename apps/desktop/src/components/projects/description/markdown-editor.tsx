@@ -3,8 +3,10 @@ import { cn } from "@repo/ui/lib/utils"
 import { FileCode } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
 
+import type { EditorPictures } from "@/components/pictures/editor-pictures"
 import { MarkdownPage } from "@/components/projects/description/markdown-page"
 import { showError } from "@/lib/errors"
+import { takePictures, withPictures } from "@/lib/pictures/pending"
 import { dropEscapes, splitFrontmatter } from "@/lib/projects/markdown"
 
 interface Props {
@@ -20,6 +22,8 @@ interface Props {
   layout?: "page" | "inline" | "pane"
   /** Leaves out the escapes, for text that is also read as it's written. */
   isPlain?: boolean
+  /** Lets the text have pictures, on hosts that show them. */
+  pictures?: EditorPictures
   placeholder?: string
 }
 
@@ -33,6 +37,7 @@ export function MarkdownEditor({
   onTableInput,
   layout = "page",
   isPlain = false,
+  pictures,
   placeholder = "What is this project? Write here, or paste Markdown.",
 }: Props) {
   const [markdown, setMarkdown] = useState(value)
@@ -134,6 +139,20 @@ export function MarkdownEditor({
               isPane && "px-5 py-3"
             )}
             onChange={(event) => change(event.currentTarget.value)}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files)
+              if (!pictures?.canAdd || !files.length) return
+              event.preventDefault()
+              const added = withPictures("", takePictures(files))
+              const { selectionStart, selectionEnd, value } =
+                event.currentTarget
+              if (!added) return
+              change(
+                value.slice(0, selectionStart) +
+                  added +
+                  value.slice(selectionEnd)
+              )
+            }}
             spellCheck={false}
             value={markdown}
           />
@@ -152,6 +171,7 @@ export function MarkdownEditor({
               )
               setMode("source")
             }}
+            pictures={pictures}
             placeholder={placeholder}
             popups={popups}
             value={body}

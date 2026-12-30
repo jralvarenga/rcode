@@ -125,6 +125,18 @@ pub async fn pull_request_upstream(folder: String) -> Result<Option<String>, Str
     blocking(move || hosts::upstream(&folder)).await
 }
 
+/// The address of the repository a checkout pushes to, on its host.
+pub(crate) fn repository_page(folder: &str) -> Result<String, String> {
+    let status = status::read_status(folder)?.ok_or("This folder isn't in a Git repository.")?;
+    let remote = status
+        .remote
+        .as_deref()
+        .ok_or("This repository has no remote.")?;
+    let url = read(&status.root, &["remote", "get-url", "--push", remote])?;
+    let hosts::Place { hostname, path, .. } = hosts::locate(url.trim())?;
+    Ok(format!("https://{hostname}/{path}"))
+}
+
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Commit {
