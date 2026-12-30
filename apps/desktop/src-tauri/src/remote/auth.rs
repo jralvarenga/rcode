@@ -140,6 +140,7 @@ pub struct Access {
     pub saved: Saved,
     /// The one code that works now. A new one replaces it.
     code: Option<(String, i64, CodeFor)>,
+    ssh_code: Option<(String, i64, CodeFor)>,
     tickets: HashMap<String, Ticket>,
     failures: VecDeque<i64>,
 }
@@ -155,6 +156,7 @@ impl Access {
         Self {
             saved,
             code: None,
+            ssh_code: None,
             tickets: HashMap::new(),
             failures: VecDeque::new(),
         }
@@ -162,6 +164,15 @@ impl Access {
 
     /// Makes a code that pairs one device, and says until when it works.
     pub fn create_code(&mut self, now: i64, kind: CodeFor) -> Result<(String, i64), String> {
+        self.make_code(now, kind, false)
+    }
+
+    pub fn create_ssh_code(&mut self, now: i64) -> Result<String, String> {
+        self.make_code(now, CodeFor::Computer, true)
+            .map(|(code, _)| code)
+    }
+
+    fn make_code(&mut self, now: i64, kind: CodeFor, ssh: bool) -> Result<(String, i64), String> {
         let mut bytes = [0_u8; CODE_LENGTH];
         getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
         // 256 is a multiple of the alphabet's 32 letters, so each is as likely.
@@ -170,8 +181,16 @@ impl Access {
             .map(|byte| char::from(ALPHABET[usize::from(*byte) % ALPHABET.len()]))
             .collect();
         let expires_at = now + CODE_MS;
-        self.code = Some((hash(&code), expires_at, kind));
+        *self.code_slot(ssh) = Some((hash(&code), expires_at, kind));
         Ok((code, expires_at))
+    }
+
+    fn code_slot(&mut self, ssh: bool) -> &mut Option<(String, i64, CodeFor)> {
+        if ssh {
+            &mut self.ssh_code
+        } else {
+            &mut self.code
+        }
     }
 
     pub fn drop_code(&mut self) {
@@ -185,6 +204,16 @@ impl Access {
         device: Introduction,
         now: i64,
     ) -> Result<(String, Device), PairError> {
+        self.pair_on(code, device, now, false)
+    }
+
+    pub fn pair_on(
+        &mut self,
+        code: &str,
+        device: Introduction,
+        now: i64,
+        ssh: bool,
+    ) -> Result<(String, Device), PairError> {
         while self
             .failures
             .front()
@@ -197,7 +226,7 @@ impl Access {
         }
         let given = hash(&code.trim().to_ascii_uppercase());
         let kind = self
-            .code
+            .code_slot(ssh)
             .as_ref()
             .filter(|(code, expires_at, _)| *code == given && now < *expires_at)
             .map(|(_, _, kind)| *kind)
@@ -209,7 +238,7 @@ impl Access {
         };
         let token = random_token(32).map_err(PairError::Failed)?;
         let id = random_token(12).map_err(PairError::Failed)?;
-        self.code = None;
+        *self.code_slot(ssh) = None;
         let device = Device {
             id,
             label: device
@@ -350,6 +379,34 @@ mod tests {
         // A phone that uses it gets what a phone asks for.
         let (code, _) = access.create_code(4, CodeFor::Computer).unwrap();
         assert!(!access.pair(&code, phone(), 5).unwrap().1.is_computer);
+    }
+
+    #[test]
+    fn the_ssh_code_is_single_use_and_cannot_pair_on_the_lan() {
+        let computer = || Introduction {
+            is_computer: true,
+            ..phone()
+        };
+        let mut access = access();
+        let (lan, _) = access.create_code(0, CodeFor::Computer).unwrap();
+        let ssh = access.create_ssh_code(0).unwrap();
+        assert_eq!(access.pair(&ssh, computer(), 1), Err(PairError::Invalid));
+        assert_eq!(
+            access.pair_on(&lan, computer(), 1, true),
+            Err(PairError::Invalid)
+        );
+        assert!(
+            access
+                .pair_on(&ssh, computer(), 1, true)
+                .unwrap()
+                .1
+                .is_computer
+        );
+        assert_eq!(
+            access.pair_on(&ssh, computer(), 2, true),
+            Err(PairError::Invalid)
+        );
+        assert!(access.pair(&lan, computer(), 2).unwrap().1.is_computer);
     }
 
     #[test]

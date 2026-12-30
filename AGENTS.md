@@ -412,6 +412,9 @@ One chat can be shared with a teammate in their browser (FR-RM-5), from the chat
 
 ### Other computers
 
+- **SSH** (FR-RM-3) runs OpenSSH with verified host keys and a supervised loopback forward in [computers/ssh.rs](apps/desktop/src-tauri/src/computers/ssh.rs). The authenticated `rcode ssh-server` command uses the server's private record to open a separate loopback listener, with one-time pairing codes that only work there. Auto-install uses published GitHub assets and their SHA-256 digests. The server keeps running when a client disconnects.
+- **Load balancing** (FR-RM-3) compares ready computers with the same repository and selected model. [balance.ts](apps/desktop/src/lib/computers/balance.ts) uses free CPU and memory, local weights, and uptime measured by each host. The composer preflights the target and saves the dispatch before the first remote send. A retry keeps the same destination, chat id and prompt.
+
 rcode on one computer pairs with rcode on another (FR-RM-3), over the same server and codes as [remote access](#remote-access). [computers.rs](apps/desktop/src-tauri/src/computers.rs) keeps them in `computers.json` with their tokens, which never reach the page. [lib/computers](apps/desktop/src/lib/computers) has the rest.
 
 - **Asking:** `askComputer` sends one of the methods of [requests.ts](apps/desktop/src/lib/computers/requests.ts), whose schemas both ends check, and [answers.ts](apps/desktop/src/lib/computers/answers.ts) answers it there. A method can come twice, so each does its work once.

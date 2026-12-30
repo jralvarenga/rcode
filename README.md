@@ -71,6 +71,24 @@ ssh -L 3783:localhost:3783 you@your-server
 
 Paired devices connect over plain HTTP, so use Tailscale or a network you trust. T3 Connect goes over HTTPS, through T3 and a Cloudflare tunnel.
 
+## Adding computers over SSH
+
+In Settings → Remote access → Add computer → SSH, enter a host or alias from your SSH config. Verify the host key in your terminal first and use an SSH key or agent. rcode finds or starts a server on that computer and pairs through a loopback forward. Leaving the app ends the forward. The remote server keeps running.
+
+If there is no published build for the host, use an installed rcode on its SSH login shell’s `PATH` and run `rcode serve`. To build the server on the host, install Bun, uv, stable Rust and a C toolchain. On Linux, install the OpenSSL development headers and pkg-config. Run the following commands from the source checkout.
+
+```bash
+bun install --frozen-lockfile
+bun run --cwd apps/desktop build:graphify
+bun run --cwd apps/desktop build:engine
+bun run --cwd apps/desktop build:web
+cargo build --no-default-features --manifest-path apps/desktop/src-tauri/Cargo.toml
+export PATH="$PWD/apps/desktop/src-tauri/target/debug:$PATH"
+rcode serve
+```
+
+Add that directory to the SSH login shell’s `PATH` before pairing. With Load balancing enabled in Remote access, the new chat composer chooses among computers with the same repository and model. Use its computer picker to choose where to run a draft.
+
 ## Adding components
 
 Run from the repo root:

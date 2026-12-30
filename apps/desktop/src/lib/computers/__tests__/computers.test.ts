@@ -453,6 +453,22 @@ test("a task from another computer works in a worktree, and starts once", async 
   )
 })
 
+test("a project chat sent to another computer starts once across retries", async () => {
+  const request = {
+    chatId: "balanced",
+    place: { repository: "github.com/me/app", folderName: "app" },
+    prompt: { ...prompt("Do the work here"), sentBy: undefined },
+    files: [],
+  }
+  const start = () => answerComputer("startProjectChat", request)
+  const accepted = { chatId: "balanced" }
+  expect(await Promise.all([start(), start()])).toEqual([accepted, accepted])
+  expect(await start()).toEqual(accepted)
+  expect(getChat("balanced")?.folder).toBe("/work/app")
+  expect(getChat("balanced")?.askedFrom).toBeUndefined()
+  expect(getChat("balanced")?.turns).toHaveLength(1)
+})
+
 test("news of a task comes once there is some", async () => {
   await startTask("news")
   await settle()

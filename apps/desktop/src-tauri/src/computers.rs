@@ -1,6 +1,11 @@
 //! Other computers with rcode that this one paired with (FR-RM-3). Each is
 //! reached over its remote access, with a token it gave this computer. The
 //! token stays here, and the page only knows the computer's id.
+pub mod capacity;
+mod ssh;
+
+pub use ssh::Ssh;
+
 use crate::{
     app::AppHandle,
     private_file,
@@ -29,10 +34,12 @@ struct Computer {
     /// The one it gives itself, whatever its address.
     id: String,
     name: String,
-    /// `http://address:port`.
+    /// `http://address:port` for a direct pairing. The SSH forward is ephemeral.
     address: String,
     token: String,
     added_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ssh_host: Option<String>,
 }
 
 /// What the page knows of one.
@@ -43,6 +50,8 @@ pub struct KnownComputer {
     name: String,
     address: String,
     added_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ssh_host: Option<String>,
 }
 
 impl From<Computer> for KnownComputer {
@@ -52,6 +61,7 @@ impl From<Computer> for KnownComputer {
             name,
             address,
             added_at,
+            ssh_host,
             ..
         } = computer;
         Self {
@@ -59,6 +69,7 @@ impl From<Computer> for KnownComputer {
             name,
             address,
             added_at,
+            ssh_host,
         }
     }
 }
@@ -101,7 +112,13 @@ fn client(patience: Duration) -> Result<Client, String> {
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_computers(app: AppHandle) -> Result<Vec<KnownComputer>, String> {
-    Ok(read(&app)?.into_iter().map(KnownComputer::from).collect())
+    let ssh = app.state::<Ssh>();
+    let _turn = ssh.adding.lock().await;
+    let computers = read(&app)?;
+    for computer in &computers {
+        restore_ssh(&app, computer);
+    }
+    Ok(computers.into_iter().map(KnownComputer::from).collect())
 }
 
 /// Splits a pairing link into the other computer's address and its code.
@@ -125,19 +142,42 @@ fn read_link(link: &str) -> Result<(String, String), String> {
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pair_computer(app: AppHandle, link: String) -> Result<KnownComputer, String> {
     let (address, code) = read_link(&link)?;
-    let client = client(PATIENCE)?;
-    let there: Value = client
+    let computer = pair(&app, address, code, None).await?;
+    let ssh = app.state::<Ssh>();
+    let _turn = ssh.adding.lock().await;
+    save(&app, &computer).await?;
+    Ok(computer.into())
+}
+
+async fn identity(client: &Client, address: &str) -> Result<(String, String), String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Descriptor {
+        environment_id: String,
+        label: String,
+    }
+    let there: Descriptor = client
         .get(format!("{address}/.well-known/t3/environment"))
         .send()
         .await
-        .map_err(|_| "That computer doesn’t answer. Check that both are on the same network.")?
+        .map_err(|_| "That computer doesn’t answer. Check its connection.")?
+        .error_for_status()
+        .map_err(|_| "That computer didn’t answer like rcode does.")?
         .json()
         .await
         .map_err(|_| "That computer didn’t answer like rcode does.")?;
-    let (Some(id), Some(name)) = (there["environmentId"].as_str(), there["label"].as_str()) else {
-        return Err("That computer didn’t answer like rcode does.".into());
-    };
-    if id == crate::remote::environment_id(&app).await? {
+    Ok((there.environment_id, there.label))
+}
+
+async fn pair(
+    app: &AppHandle,
+    address: String,
+    code: String,
+    ssh_host: Option<String>,
+) -> Result<Computer, String> {
+    let client = client(PATIENCE)?;
+    let (id, name) = identity(&client, &address).await?;
+    if id == crate::remote::environment_id(app).await? {
         return Err("That link is from this computer.".into());
     }
     let scope = [READ, OPERATE, COMPUTER_SCOPE].join(" ");
@@ -177,23 +217,115 @@ pub async fn pair_computer(app: AppHandle, link: String) -> Result<KnownComputer
             "That code is for T3 Code’s apps. Make one for a computer, in rcode there.".into(),
         );
     }
-    let computer = Computer {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        address,
+    Ok(Computer {
+        id,
+        name,
+        address: if ssh_host.is_some() {
+            String::new()
+        } else {
+            address
+        },
         token: token.to_owned(),
         added_at: crate::remote::now(),
-    };
-    change(&app, |computers| {
-        computers.retain(|known| known.id != computer.id);
+        ssh_host,
+    })
+}
+
+async fn save(app: &AppHandle, computer: &Computer) -> Result<(), String> {
+    let mut replaced = Vec::new();
+    change(app, |computers| {
+        computers.retain(|known| {
+            let same = known.id == computer.id
+                || computer
+                    .ssh_host
+                    .as_ref()
+                    .is_some_and(|host| known.ssh_host.as_ref() == Some(host));
+            if same && let Some(host) = &known.ssh_host {
+                replaced.push(host.clone());
+            }
+            !same
+        });
         computers.push(computer.clone());
     })?;
+    for host in replaced {
+        app.state::<Ssh>().remove(&host).await;
+    }
+    Ok(())
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn ssh_aliases(app: AppHandle) -> Result<Vec<String>, String> {
+    ssh::aliases(&app.path().home)
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn pair_ssh_computer(app: AppHandle, host: String) -> Result<KnownComputer, String> {
+    let host = ssh::host(&host)?;
+    let state = app.state::<Ssh>();
+    let _turn = state.adding.lock().await;
+    let ssh = ssh::executable().await?;
+    let (tunnel, code) =
+        ssh::connect(ssh, host.clone(), true, None, None, state.quitting.clone()).await?;
+    let code = code.ok_or("rcode didn’t offer an SSH pairing code. Update it and try again.")?;
+    let computer = pair(&app, tunnel.address(), code, Some(host.clone())).await?;
+    save(&app, &computer).await?;
+    state.adopt(&app, host, computer.id.clone(), tunnel);
     Ok(computer.into())
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn forget_computer(app: AppHandle, id: String) -> Result<(), String> {
-    change(&app, |computers| computers.retain(|known| known.id != id))
+    let state = app.state::<Ssh>();
+    let _turn = state.adding.lock().await;
+    let mut removed = None;
+    change(&app, |computers| {
+        computers.retain(|known| {
+            if known.id == id {
+                removed = known.ssh_host.clone();
+                false
+            } else {
+                true
+            }
+        });
+    })?;
+    if let Some(host) = removed {
+        state.remove(&host).await;
+    }
+    Ok(())
+}
+
+fn restore_ssh(app: &AppHandle, computer: &Computer) -> Option<std::sync::Arc<ssh::Entry>> {
+    let host = ssh::host(computer.ssh_host.as_deref()?).ok()?;
+    Some(app.state::<Ssh>().paired(app, &host, &computer.id))
+}
+
+fn still_paired(app: &AppHandle, id: &str, host: &str) -> bool {
+    // The native window and its local server can briefly share the registry.
+    // A read error cannot undo a pairing.
+    match read(app) {
+        Ok(computers) => computers
+            .iter()
+            .any(|computer| computer.id == id && computer.ssh_host.as_deref() == Some(host)),
+        Err(_) => true,
+    }
+}
+
+async fn connection(app: &AppHandle, id: &str) -> Result<(Computer, String), String> {
+    let (computer, entry) = {
+        let ssh = app.state::<Ssh>();
+        let _turn = ssh.adding.lock().await;
+        let computer = find(app, id)?;
+        let entry = restore_ssh(app, &computer);
+        (computer, entry)
+    };
+    let address = if let Some(entry) = entry {
+        entry.address().await?
+    } else if computer.ssh_host.is_some() {
+        return Err("The saved SSH host is invalid.".into());
+    } else {
+        computer.address.clone()
+    };
+    Ok((computer, address))
 }
 
 /// Asks another computer's rcode something, which its page answers.
@@ -204,13 +336,14 @@ pub async fn ask_computer(
     method: String,
     payload: Value,
 ) -> Result<Value, String> {
-    let Computer {
-        name,
-        address,
-        token,
-        ..
-    } = find(&app, &id)?;
-    let client = client(ASK_PATIENCE)?;
+    let (computer, address) = connection(&app, &id).await?;
+    let Computer { name, token, .. } = computer;
+    let quick = method == "projectCapacity";
+    let client = client(if quick {
+        Duration::from_secs(4)
+    } else {
+        ASK_PATIENCE
+    })?;
     let question = json!({"method": method, "payload": payload});
     let started = Instant::now();
     let answer = loop {
@@ -224,7 +357,10 @@ pub async fn ask_computer(
                 format!("{name} doesn’t answer. Check that it’s on and rcode runs there.")
             })?;
         // Nobody has its chats for a moment when a window opens or closes there.
-        if answer.status() != StatusCode::SERVICE_UNAVAILABLE || started.elapsed() > HANDOVER {
+        if quick
+            || answer.status() != StatusCode::SERVICE_UNAVAILABLE
+            || started.elapsed() > HANDOVER
+        {
             break answer;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -258,12 +394,8 @@ pub async fn ask_computer(
 /// The address of a computer's server, and a ticket that opens it once.
 #[cfg(feature = "desktop")]
 pub async fn open(app: &AppHandle, id: &str) -> Result<(String, String), String> {
-    let Computer {
-        name,
-        address,
-        token,
-        ..
-    } = find(app, id)?;
+    let (computer, address) = connection(app, id).await?;
+    let Computer { name, token, .. } = computer;
     let away = format!("{name} doesn’t answer. Check that it’s on and rcode runs there.");
     let client = client(PATIENCE)?;
     let answer = client

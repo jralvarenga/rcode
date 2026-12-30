@@ -377,6 +377,9 @@ Each project has a persistent orchestrator session that knows the project's memo
 - An agent can hand a task to an agent on another computer. It works there on the commits its parent has, pushed or not, and its commits come back here as a branch.
 - A chat can go on on another computer with its messages, files and work, uncommitted changes included. If anything fails on the way, it goes on where it was.
 - I can open another computer's chats in this window when rcode runs there as a server.
+- I can add a macOS or Linux computer by its SSH host or alias, with suggestions from my SSH config. rcode uses my key or SSH agent and checks the host key. It starts or reuses a server, pairs it over a loopback forward and reconnects automatically. If it installs rcode, it uses a checksummed published release and installs in my home folder. Closing rcode or removing the computer ends the forward.
+- Load balancing is off by default and is set on this computer. When several connected computers have a project's repository, I can balance new chats by free CPU and memory and give each computer a preference. A computer that's often offline is picked only when another suitable one isn't available. The composer shows the destination and lets me override it.
+- Local changes or an explicit checkout choice keep a draft here unless I choose another computer. If the chosen computer is unavailable before a send, rcode tells me it will send here. After remote delivery starts, retrying can only use that destination.
 - Both computers need the same repository. No credentials, scripts or projects travel, a task never gets more access than the chat that handed it out, and a chat that moves keeps the access it had.
 
 ### FR-RM-4 In a browser

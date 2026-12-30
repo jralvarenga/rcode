@@ -9,6 +9,8 @@ import {
 import { callDesktop } from "@/lib/desktop"
 import {
   type Computer,
+  type ComputerCapacity,
+  computerCapacitySchema,
   computerSchema,
   type Work,
   workSchema,
@@ -94,4 +96,19 @@ export async function applyWork(
   changes: string
 ): Promise<void> {
   await callDesktop("apply_work", { folder, changes }, z.null())
+}
+
+/** Suggests concrete host aliases from the login user's OpenSSH config. */
+export function fetchSshAliases(): Promise<string[]> {
+  return callDesktop("ssh_aliases", {}, z.array(z.string()))
+}
+
+/** Opens a managed SSH connection and pairs its rcode. */
+export function pairSshComputer(host: string): Promise<Computer> {
+  return callDesktop("pair_ssh_computer", { host }, computerSchema)
+}
+
+/** Samples resources on the machine that currently hosts the chats. */
+export function fetchCapacity(): Promise<ComputerCapacity> {
+  return callDesktop("computer_capacity", {}, computerCapacitySchema)
 }

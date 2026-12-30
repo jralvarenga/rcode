@@ -7,7 +7,14 @@ import type {
 } from "@/models/agents/session"
 import type { ContextUsage } from "@/models/agents/usage"
 import type { ChangeRecord } from "@/models/change-record"
-import type { AskedFrom, AwayTask, MovedFrom, MovedTo } from "@/models/computer"
+import type {
+  AskedFrom,
+  AwayTask,
+  ComputerRef,
+  MovedFrom,
+  MovedTo,
+  ProjectPlace,
+} from "@/models/computer"
 import type { LineComment } from "@/models/line-comment"
 import type { Delegation, Sender } from "@/models/orchestration"
 import type { SecretRequest } from "@/models/secret"
@@ -193,6 +200,16 @@ export type Draft = {
   folder?: string
   /** Which checkout of the folder. Missing until one is chosen. */
   workspace?: Workspace
+  /** A computer chosen explicitly for this draft. */
+  computerId?: string
+  /** Kept before sending, so retries can only send the same prompt there. */
+  remoteStart?: {
+    computer: ComputerRef
+    place: ProjectPlace
+    prompt: Prompt
+    pullRequest?: string
+    issue?: string
+  }
   /** Missing until one is chosen. */
   model?: ChatModel
   effort?: string

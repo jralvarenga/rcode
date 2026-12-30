@@ -24,6 +24,7 @@ Commands:
   pair               Pair a device with T3 Code's app
   pair --computer    Pair another computer that has rcode
   pair --browser     Use rcode itself from a browser
+  ssh-server         Open loopback access for an SSH-managed computer
   connect            Turn on T3 Connect, and sign in when it's needed
   connect status     Say how T3 Connect is doing
   connect off        Turn it off, and take this computer out of T3
@@ -51,6 +52,7 @@ enum Command {
     Status,
     Stop,
     Pair(PairKind),
+    SshServer(bool),
     Connect,
     ConnectStatus,
     ConnectOff,
@@ -103,6 +105,7 @@ pub fn run(arguments: impl Iterator<Item = String>) -> Option<ExitCode> {
                 | "status"
                 | "stop"
                 | "pair"
+                | "ssh-server"
                 | "connect"
                 | "mcp"
                 | "service"
@@ -153,6 +156,7 @@ fn parse(arguments: &[String]) -> Result<(Command, Flags), String> {
         ["status"] => Command::Status,
         ["stop"] => Command::Stop,
         ["pair"] => Command::Pair(flags.pairs),
+        ["ssh-server"] => Command::SshServer(flags.pairs == PairKind::Computer),
         ["connect"] | ["connect", "on"] => Command::Connect,
         ["connect", "status"] => Command::ConnectStatus,
         ["connect", "off"] => Command::ConnectOff,
@@ -214,6 +218,12 @@ fn perform(command: &Command, flags: Flags) -> Result<(), String> {
             let record = running(flags.data)?;
             let path = format!("/rcode/pair?kind={}", kind.name());
             print_pairing(&record.ask(Method::POST, &path)?, *kind)?;
+        }
+        Command::SshServer(pair) => {
+            let data = data(flags.data)?;
+            let record = place::Record::read(&data).ok_or("Run `rcode serve` first.")?;
+            let response = record.ask(Method::POST, &format!("/rcode/ssh?pair={pair}"))?;
+            println!("RCODE_SSH {response}");
         }
         Command::Connect => connect(&running(flags.data)?)?,
         Command::ConnectStatus => {

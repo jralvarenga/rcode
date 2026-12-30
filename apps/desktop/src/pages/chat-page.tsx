@@ -1,4 +1,5 @@
 import { Button } from "@repo/ui/components/button"
+import { toast } from "@repo/ui/components/toast"
 import { cn } from "@repo/ui/lib/utils"
 import { useNavigate } from "@tanstack/react-router"
 import { Play } from "lucide-react"
@@ -24,6 +25,7 @@ import { ChatTray } from "@/components/chat/tray/chat-tray"
 import { TrayItem } from "@/components/chat/tray/tray-item"
 import { UsageControl } from "@/components/chat/usage-control"
 import { AwayNotice } from "@/components/computers/away-notice"
+import { ChatComputer } from "@/components/computers/chat-computer"
 import { MovedNotice } from "@/components/computers/moved-notice"
 import { ComposerCat } from "@/components/mascot/composer-cat"
 import { TasksProvider } from "@/contexts/chat/tasks-context"
@@ -37,6 +39,10 @@ import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
+import {
+  checkProjectComputer,
+  useChatComputer,
+} from "@/hooks/computers/use-chat-computer"
 import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
 import { comparedModels } from "@/lib/chat/comparison"
@@ -70,14 +76,21 @@ import {
   offeredSuggestion,
   useSuggestions,
 } from "@/lib/chat/suggestions"
+import { HERE } from "@/lib/computers/balance"
+import {
+  dispatchProjectChat,
+  packProjectPrompt,
+} from "@/lib/computers/start-chat"
 import { showError } from "@/lib/errors"
+import { fetchGitStatus } from "@/lib/git/commands"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
 import { pastedSecrets, sendPastedSecrets } from "@/lib/secrets/pasted"
 import { readSideQuestion } from "@/lib/side-chats/context"
 import { askSideChat, startSideChat } from "@/lib/side-chats/store"
 import { stashOrRestore } from "@/lib/stash/stash"
 import { placeOf } from "@/lib/worktrees/workspace"
-import type { Access, ChatModel } from "@/models/chat"
+import type { Access, ChatModel, Prompt } from "@/models/chat"
+import type { SentFile } from "@/models/computer"
 
 const NO_GOAL = "This provider hasn’t advertised a native Goal command."
 const triggerClass =
@@ -131,6 +144,32 @@ export function ChatPage({ chatId }: Props) {
   /** The models New chat sends to at once, while several are being chosen. */
   const several = chat ? undefined : draft?.models
 
+  const target = model && { provider: model.agent, model: model.cliId, effort }
+  const routing = useChatComputer({
+    folder,
+    target,
+    isNew: !chat && !several && !draft?.remoteStart,
+    keepHere: Boolean(
+      draft?.workspace ||
+        draft?.lineComments?.length ||
+        draft?.attachments.length ||
+        pastedSecrets(chatId).length
+    ),
+    selection: draft?.computerId,
+  })
+  const [isRouting, setRouting] = useState(false)
+  const sendingRemote = useRef(false)
+  const waitingForComputer = useRef<{ chatId: string; alternate: boolean }>(
+    undefined
+  )
+  const currentChat = useRef<string | undefined>(chatId)
+  useEffect(() => {
+    currentChat.current = chatId
+    return () => {
+      currentChat.current = undefined
+    }
+  }, [chatId])
+
   const tasks = useChatTasks(chatId)
   const { snooze, archive } = useChatActions()
   const openNewChat = useOpenNewChat()
@@ -176,7 +215,16 @@ export function ChatPage({ chatId }: Props) {
   // time it's sent there is nothing left to wait for.
   useEffect(() => {
     // In a worktree that isn't made yet, there is nowhere to start it.
-    if (!hasDraft || !model || isNewWorktree || several) return
+    if (
+      !hasDraft ||
+      !model ||
+      isNewWorktree ||
+      several ||
+      routing.automatic ||
+      routing.computer ||
+      draft?.remoteStart
+    )
+      return
     const place = { folder, worktree, branch }
     warmUp(chatId, place, { model, effort, access })
   }, [
@@ -187,6 +235,9 @@ export function ChatPage({ chatId }: Props) {
     branch,
     isNewWorktree,
     several,
+    routing.automatic,
+    routing.computer,
+    draft?.remoteStart,
     model,
     effort,
     access,
@@ -203,6 +254,7 @@ export function ChatPage({ chatId }: Props) {
   }
 
   function addFiles(files: File[], hasFolder = false): void {
+    if (useChatStore.getState().drafts[chatId]?.remoteStart) return
     setWriting(true)
     addDraftFiles(chatId, files, hasFolder)
   }
@@ -243,7 +295,16 @@ export function ChatPage({ chatId }: Props) {
     return id !== undefined
   }
 
+  useEffect(() => {
+    const pending = waitingForComputer.current
+    if (!pending || (pending.chatId === chatId && routing.checking)) return
+    waitingForComputer.current = undefined
+    setRouting(false)
+    if (pending.chatId === chatId) sendRef.current(pending.alternate)
+  }, [chatId, routing.checking])
+
   function send(isAlternate = false): void {
+    if (sendingRemote.current || draft?.remoteStart) return
     // `/btw` is rcode's own: it never reaches this chat's agent.
     const side = chat ? readSideQuestion(text) : undefined
     // In an empty side chat, it's already where the question goes.
@@ -294,8 +355,129 @@ export function ChatPage({ chatId }: Props) {
       return
     }
 
-    if (hasSecrets) keepSecrets(isAlternate)
-    else sendWritten(written, isAlternate)
+    if (hasSecrets) {
+      if (routing.computer)
+        sayLocal(routing.computer.name, "Pasted keys stay on this computer.")
+      keepSecrets(isAlternate)
+    } else if (routing.checking) {
+      waitingForComputer.current = { chatId, alternate: isAlternate }
+      setRouting(true)
+    } else if (routing.computer && routing.place && folder && target) {
+      void sendThere(written, isAlternate)
+    } else {
+      if (draft?.computerId && draft.computerId !== HERE) {
+        sayLocal(
+          "The selected computer",
+          "It isn’t available for this project."
+        )
+      }
+      sendWritten(written, isAlternate)
+    }
+  }
+
+  /** Reports a preflight fallback before any prompt is sent. */
+  function sayLocal(name: string, reason: string): void {
+    toast.warning("Starting on this computer", {
+      id: `chat-routing:${chatId}`,
+      description: `${name} wasn’t used. ${reason}`,
+    })
+  }
+
+  async function sendThere(
+    written: Written,
+    isAlternate: boolean
+  ): Promise<void> {
+    const { computer, place, automatic } = routing
+    if (
+      !computer ||
+      !place ||
+      !folder ||
+      !target ||
+      !model ||
+      sendingRemote.current
+    )
+      return
+    const startingDraft = useChatStore.getState().drafts[chatId]
+    const prompt: Prompt = {
+      id: crypto.randomUUID(),
+      ...written,
+      lineComments: draft?.lineComments,
+      attachments: draft?.attachments ?? [],
+      model,
+      effort,
+      access,
+    }
+    sendingRemote.current = true
+    setRouting(true)
+    try {
+      let files: SentFile[]
+      try {
+        await checkProjectComputer(computer.id, place, target)
+        files = await packProjectPrompt(prompt)
+        if (automatic) {
+          const git = await fetchGitStatus(folder)
+          if (!git || git.files.length || git.operation) {
+            throw new Error("The local checkout has work to keep here.")
+          }
+        }
+      } catch (problem) {
+        if (startingDraft === useChatStore.getState().drafts[chatId]) {
+          sayLocal(
+            computer.name,
+            problem instanceof Error ? problem.message : "It isn’t available."
+          )
+          sendWritten(written, isAlternate)
+        }
+        return
+      }
+      if (startingDraft !== useChatStore.getState().drafts[chatId]) return
+      const pending = {
+        computer: { id: computer.id, name: computer.name },
+        place,
+        prompt,
+        pullRequest: draft?.pullRequest,
+        issue: draft?.issue,
+      }
+      preferences.rememberModel(model, effort)
+      changeDraft(chatId, { remoteStart: pending })
+      await finishRemote(pending, files)
+    } finally {
+      sendingRemote.current = false
+      setRouting(false)
+    }
+  }
+
+  async function retryRemote(): Promise<void> {
+    if (!draft?.remoteStart || sendingRemote.current) return
+    sendingRemote.current = true
+    setRouting(true)
+    try {
+      await finishRemote(draft.remoteStart)
+    } finally {
+      sendingRemote.current = false
+      setRouting(false)
+    }
+  }
+
+  async function finishRemote(
+    pending: NonNullable<typeof draft>["remoteStart"],
+    files?: SentFile[]
+  ): Promise<void> {
+    if (!pending) return
+    try {
+      await dispatchProjectChat(chatId, folder, pending, files)
+      if (currentChat.current === chatId) {
+        void navigate({ to: "/chats/$chatId", params: { chatId } })
+      }
+    } catch (problem) {
+      showError(
+        problem,
+        `Couldn’t confirm the chat on ${pending.computer.name}`,
+        {
+          id: `chat-routing:${chatId}`,
+        }
+      )
+    }
   }
 
   /**
@@ -615,6 +797,18 @@ export function ChatPage({ chatId }: Props) {
         <ChatGreeting hidden={docked} />
         {chat?.movedTo ? (
           <MovedNotice chatId={chatId} computer={chat.movedTo} />
+        ) : draft?.remoteStart ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm">
+            <span role="status">Send to {draft.remoteStart.computer.name}</span>
+            <Button
+              disabled={isRouting}
+              onClick={() => void retryRemote()}
+              size="sm"
+              variant="outline"
+            >
+              {isRouting ? "Sending…" : "Retry"}
+            </Button>
+          </div>
         ) : (
           <>
             {status === "interrupted" && (
@@ -715,7 +909,7 @@ export function ChatPage({ chatId }: Props) {
                   setWriting(true)
                   changeDraft(chatId, { text, mentions })
                 }}
-                isLocked={isLocked}
+                isLocked={isLocked || isRouting}
                 secretsDraft={chatId}
                 text={text}
               />
@@ -733,6 +927,19 @@ export function ChatPage({ chatId }: Props) {
                 triggerClassName={triggerClass}
               />
               <div className="flex shrink-0 items-center gap-0.5">
+                {routing.show && (
+                  <ChatComputer
+                    checking={routing.checking}
+                    className={triggerClass}
+                    computer={routing.computer}
+                    computers={routing.available}
+                    disabled={isRouting}
+                    onChange={(computerId) =>
+                      changeDraft(chatId, { computerId })
+                    }
+                    selected={draft?.computerId}
+                  />
+                )}
                 <StashMenu
                   chatId={chatId}
                   className={triggerClass}

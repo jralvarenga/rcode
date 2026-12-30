@@ -363,6 +363,9 @@ commands! {
     sync plain projects::projects_folder(app);
     async result computers::list_computers(app);
     async result computers::pair_computer(app, link);
+    async result computers::pair_ssh_computer(app, host);
+    async result computers::ssh_aliases(app);
+    async result computers::capacity::computer_capacity(app);
     async result computers::forget_computer(app, id);
     async result computers::ask_computer(app, id, method, payload);
     sync plain remote::remote_answer(state, id, answer, error);

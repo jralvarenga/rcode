@@ -9,8 +9,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    sync::Arc,
     path::PathBuf,
+    sync::Arc,
     sync::{
         Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -228,6 +228,14 @@ impl Hub {
 
     pub fn pair(&self, code: &str, device: Introduction) -> Result<(String, Device), PairError> {
         self.change(|access| access.pair(code, device, now()))
+    }
+
+    pub fn pair_ssh(
+        &self,
+        code: &str,
+        device: Introduction,
+    ) -> Result<(String, Device), PairError> {
+        self.change(|access| access.pair_on(code, device, now(), true))
     }
 
     pub fn device(&self, token: &str) -> Option<Device> {

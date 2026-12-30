@@ -11,10 +11,16 @@ import {
   InputGroupInput,
 } from "@repo/ui/components/input-group"
 import { Spinner } from "@repo/ui/components/spinner"
-import { Link } from "lucide-react"
+import { Tabs, TabsList, TabsTrigger } from "@repo/ui/components/tabs"
+import { useQuery } from "@tanstack/react-query"
+import { Link, Terminal } from "lucide-react"
 import { useState } from "react"
 
-import { usePairComputer } from "@/hooks/computers/use-computers"
+import {
+  usePairComputer,
+  usePairSshComputer,
+} from "@/hooks/computers/use-computers"
+import { fetchSshAliases } from "@/lib/computers/commands"
 
 interface Props {
   isOpen: boolean
@@ -24,17 +30,30 @@ interface Props {
 /** Pairs with another computer by the link its rcode shows. */
 export function AddComputer({ isOpen, onClose }: Props) {
   const [link, setLink] = useState("")
+  const [host, setHost] = useState("")
+  const [method, setMethod] = useState("link")
   const pair = usePairComputer()
+  const ssh = usePairSshComputer()
+  const usesSsh = method === "ssh"
+  const pending = pair.isPending || ssh.isPending
+  const aliases = useQuery({
+    queryKey: ["ssh-aliases"],
+    queryFn: fetchSshAliases,
+    enabled: isOpen && usesSsh,
+    meta: { errorTitle: "Couldn’t read SSH aliases" },
+    retry: false,
+  })
 
   function close(): void {
     setLink("")
+    setHost("")
     onClose()
   }
 
   return (
     <Dialog
       onOpenChange={(open) => {
-        if (!open) close()
+        if (!open && !pending) close()
       }}
       open={isOpen}
     >
@@ -43,40 +62,86 @@ export function AddComputer({ isOpen, onClose }: Props) {
           className="flex min-w-0 flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            pair.mutate(link, { onSuccess: close })
+            if (pending) return
+            if (usesSsh) ssh.mutate(host, { onSuccess: close })
+            else pair.mutate(link, { onSuccess: close })
           }}
         >
           <div className="flex flex-col gap-1.5">
             <DialogTitle>Add a computer</DialogTitle>
             <DialogDescription>
-              In rcode there, open Settings → Remote access and choose “Pair a
-              computer”. On a server, run{" "}
-              <code className="font-mono whitespace-nowrap text-foreground">
-                rcode pair --computer
-              </code>
-              . Then paste its link here.
+              {usesSsh
+                ? "Use an SSH host or alias. rcode connects with your key or SSH agent."
+                : "Open Settings → Remote access → Pair a computer there, then paste its link. On a server, run rcode pair --computer."}
             </DialogDescription>
           </div>
-          <InputGroup>
-            <InputGroupAddon>
-              <Link aria-hidden="true" />
-            </InputGroupAddon>
-            <InputGroupInput
-              aria-label="Pairing link"
-              autoComplete="off"
-              autoFocus
-              onChange={(event) => setLink(event.target.value)}
-              placeholder="http://100.64.0.2:3783/pair#token=…"
-              spellCheck={false}
-              value={link}
-            />
-          </InputGroup>
+          <Tabs
+            onValueChange={(value) => {
+              if (value) setMethod(value)
+            }}
+            value={method}
+          >
+            <TabsList aria-label="Connection method">
+              <TabsTrigger disabled={pending} value="link">
+                Pairing link
+              </TabsTrigger>
+              <TabsTrigger disabled={pending} value="ssh">
+                SSH
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {usesSsh ? (
+            <InputGroup>
+              <InputGroupAddon>
+                <Terminal aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label="SSH host or alias"
+                autoComplete="off"
+                disabled={pending}
+                list="rcode-ssh-aliases"
+                onChange={(event) => setHost(event.target.value)}
+                placeholder="user@example.com"
+                spellCheck={false}
+                value={host}
+              />
+              <datalist id="rcode-ssh-aliases">
+                {aliases.data?.map((alias) => (
+                  <option key={alias} value={alias} />
+                ))}
+              </datalist>
+            </InputGroup>
+          ) : (
+            <InputGroup>
+              <InputGroupAddon>
+                <Link aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label="Pairing link"
+                autoComplete="off"
+                autoFocus
+                disabled={pending}
+                onChange={(event) => setLink(event.target.value)}
+                placeholder="http://100.64.0.2:3783/pair#token=…"
+                spellCheck={false}
+                value={link}
+              />
+            </InputGroup>
+          )}
           <div className="flex justify-end gap-2">
-            <Button onClick={close} type="button" variant="ghost">
+            <Button
+              disabled={pending}
+              onClick={close}
+              type="button"
+              variant="ghost"
+            >
               Cancel
             </Button>
-            <Button disabled={!link.trim() || pair.isPending} type="submit">
-              {pair.isPending && <Spinner />}
+            <Button
+              disabled={pending || !(usesSsh ? host : link).trim()}
+              type="submit"
+            >
+              {pending && <Spinner />}
               Add
             </Button>
           </div>
