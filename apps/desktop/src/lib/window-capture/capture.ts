@@ -28,7 +28,32 @@ const SHORTCUT_ERROR = "window-capture-shortcut"
 const IN_RCODE = "Switch to the window you want to capture"
 
 export type CapturePermission = "screen" | "accessibility"
-export type CapturePermissions = { screen: boolean; accessibility: boolean }
+export type CapturePermissions = {
+  /** Whether this macOS can capture a window at all (Sonoma or later). */
+  supported: boolean
+  screen: boolean
+  accessibility: boolean
+}
+
+/** Whether this Mac can capture, once rcode has asked. */
+export const useCaptureSupport = create<{ supported?: boolean }>(() => ({}))
+
+/**
+ * Reads the permissions, and whether this macOS can capture at all. Neither
+ * asks macOS for anything.
+ */
+export async function readCapturePermissions(): Promise<CapturePermissions> {
+  const permissions = await invoke<CapturePermissions>(
+    "window_capture_permissions"
+  )
+  useCaptureSupport.setState({ supported: permissions.supported })
+  return permissions
+}
+
+async function isSupported(): Promise<boolean> {
+  const { supported } = useCaptureSupport.getState()
+  return supported ?? (await readCapturePermissions()).supported
+}
 
 const choiceSchema = z.object({
   id: z.number(),
@@ -59,7 +84,8 @@ export function captureAvailable(): boolean {
 export function useCanCapture(): boolean {
   const computer = useHost((state) => state.computer)
   const enabled = useCapturePreferences((state) => state.enabled)
-  return isMacTauri && !computer && enabled
+  const supported = useCaptureSupport((state) => state.supported)
+  return isMacTauri && !computer && enabled && supported === true
 }
 
 /** Reads the main page's chat even while another app has focus. */
@@ -87,6 +113,7 @@ function destination(routeChatId?: string, explicit?: string): Destination {
 
 export async function chooseCaptureWindow(chatId?: string): Promise<void> {
   if (!captureAvailable() || !useCapturePreferences.getState().enabled) return
+  if (!useCaptureSupport.getState().supported) return
   const { router } = await import("@/router")
   const current = destination(mainCaptureChat(router), chatId)
   useCapturePicker.setState({ destination: current })
@@ -221,7 +248,10 @@ export function startWindowCapture(
         await listener
         const { enabled: preferred, includeText } =
           useCapturePreferences.getState()
-        const enabled = !stopped && captureAvailable() && preferred
+        // On a macOS that can't capture, it stays off, so Rust never
+        // refuses it at every launch.
+        const enabled =
+          !stopped && captureAvailable() && preferred && (await isSupported())
         const [key] = bindingsOf("capture.window")
         const shortcut = findShortcut("capture.window")
         const binding =

@@ -171,6 +171,25 @@ test("it comes back in another chat, after the first one is gone", async () => {
   expect(useStash.getState().entries).toEqual([])
 })
 
+test("a captured window keeps its app, title and text through the stash", async () => {
+  const capture = { app: "Safari", title: "Docs", text: "Sign in" }
+  addDraftFiles(
+    "chat-capture",
+    [new File(["png"], "shot.png", { type: "image/png" })],
+    false,
+    capture
+  )
+  await settle()
+  await stashDraft("chat-capture")
+  await settle()
+  const [entry] = useStash.getState().entries
+  expect(entry?.attachments[0]?.capture).toEqual(capture)
+
+  expect(await restoreStash("chat-restored", entry?.id ?? "")).toBe(true)
+  await settle()
+  expect(draftOf("chat-restored")?.attachments[0]?.capture).toEqual(capture)
+})
+
 test("pasted keys are never stashed", async () => {
   changeDraft("chat-d", { text: "deploy with" })
   addPastedSecrets("chat-d", [{ name: "GITHUB_TOKEN", value: KEY }])

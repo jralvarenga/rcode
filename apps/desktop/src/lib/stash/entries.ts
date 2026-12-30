@@ -46,7 +46,7 @@ export function writeStash(entries: readonly StashEntry[]): string {
     entries: entries.map((entry) => ({
       ...entry,
       attachments: entry.attachments.map(
-        ({ id, chatId, name, size, type, kind, saved }) => ({
+        ({ id, chatId, name, size, type, kind, saved, capture }) => ({
           id,
           chatId,
           name,
@@ -54,6 +54,7 @@ export function writeStash(entries: readonly StashEntry[]): string {
           type,
           kind,
           saved,
+          capture,
         })
       ),
     })),

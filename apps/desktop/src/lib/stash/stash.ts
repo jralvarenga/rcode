@@ -87,7 +87,11 @@ async function copyAll(
     files.map(async (attachment) => {
       const file = await readFile(attachment)
       const saved = await saveAttachment(owner, file)
-      return { ...createAttachment(owner, file), saved }
+      return {
+        ...createAttachment(owner, file),
+        saved,
+        capture: attachment.capture,
+      }
     })
   )
   const made = copied.flatMap((result) =>

@@ -1,6 +1,7 @@
 import {
   type Binding,
   formatBinding,
+  globalPlaceOf,
   isModifierPair,
   type Platform,
   parseBinding,
@@ -87,7 +88,7 @@ export function refusal(
   const isBare = !parsed.ctrl && !parsed.alt && !parsed.meta
   if (
     shortcut.scope === "global" &&
-    (!toAccelerator(binding) || binding.endsWith("+plus"))
+    (!globalPlaceOf(parsed.key) || !toAccelerator(binding))
   ) {
     return "Choose a letter, number or named key for this global shortcut."
   }
@@ -157,4 +158,22 @@ export function findConflict(
       sharePlace(shortcut, other) &&
       bindings(other).includes(binding)
   )
+}
+
+/**
+ * Why keys pressed at `code` can't be a global shortcut, or `undefined`
+ * when they can. A global shortcut fires at the place a US keyboard has its
+ * character, so on another layout it would be other keys than the ones shown.
+ */
+export function placeRefusal(
+  binding: Binding,
+  code: string,
+  shortcut: Shortcut
+): string | undefined {
+  if (shortcut.scope !== "global" || isModifierPair(binding)) return undefined
+  const key = parseBinding(binding)?.key
+  if (key?.length !== 1) return undefined
+  return globalPlaceOf(key) === code
+    ? undefined
+    : "This keyboard has that key somewhere else than global shortcuts expect. Choose another key."
 }

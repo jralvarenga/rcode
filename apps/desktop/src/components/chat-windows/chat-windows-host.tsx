@@ -21,7 +21,7 @@ import {
   showMainWindow,
 } from "@/lib/chat-windows/store"
 import { type ChatWindow, useChatWindows } from "@/lib/chat-windows/windows"
-import { openPalette } from "@/lib/palette/store"
+import { openPaletteFrom } from "@/lib/palette/store"
 import { matchesShortcut } from "@/lib/shortcuts/store"
 import { ChatPage } from "@/pages/chat-page"
 import type { router as appRouter } from "@/router"
@@ -48,18 +48,18 @@ function windowRouter(router: AppRouter): AppRouter {
  * The app-wide keys a chat window has no place for: they bring the main window
  * forward and act there. Closing and new tabs come from the menu bar.
  */
-function useMainWindowKeys(view: Window): void {
+function useMainWindowKeys(view: Window, chatId: string): void {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
       if (event.defaultPrevented || event.repeat) return
       if (!matchesShortcut(event, "palette.open")) return
       event.preventDefault()
       showMainWindow()
-      openPalette()
+      openPaletteFrom(chatId)
     }
     view.addEventListener("keydown", onKeyDown)
     return () => view.removeEventListener("keydown", onKeyDown)
-  }, [view])
+  }, [view, chatId])
 }
 
 function ChatWindowView({ entry }: { entry: ChatWindow }) {
@@ -71,7 +71,7 @@ function ChatWindowView({ entry }: { entry: ChatWindow }) {
 
   useBlockPageMenu(entry.window)
   useBlockFileDrops(entry.window)
-  useMainWindowKeys(entry.window)
+  useMainWindowKeys(entry.window, entry.chatId)
 
   // A chat that was deleted has nothing left to show.
   useEffect(() => {

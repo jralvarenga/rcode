@@ -7,8 +7,11 @@ interface Options {
   /** Whether keys are being recorded now. */
   isRecording: boolean
   allowModifierPair?: boolean
-  /** Gets the keys pressed, once a key other than a modifier is. */
-  onKeys: (binding: Binding) => void
+  /**
+   * Gets the keys pressed, once a key other than a modifier is, and the
+   * place of that key on the keyboard (`event.code`).
+   */
+  onKeys: (binding: Binding, code: string) => void
   /** Escape on its own stops without keys. */
   onCancel: () => void
 }
@@ -50,13 +53,16 @@ export function useKeyRecorder({
             Alt: "option",
             Meta: "command",
           }
-          latest.current.onKeys(`pair-${pair[modifier as keyof typeof pair]}`)
+          latest.current.onKeys(
+            `pair-${pair[modifier as keyof typeof pair]}`,
+            event.code
+          )
         }
         return
       }
       const binding = bindingOf(event)
       if (binding === "escape") latest.current.onCancel()
-      else if (binding !== undefined) latest.current.onKeys(binding)
+      else if (binding !== undefined) latest.current.onKeys(binding, event.code)
     }
     const onKeyUp = (event: KeyboardEvent) => held.delete(event.code)
     const onBlur = () => held.clear()

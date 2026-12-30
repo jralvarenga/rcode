@@ -379,7 +379,7 @@ The project sidebar ([app-sidebar.tsx](apps/desktop/src/components/app-sidebar.t
 - **Connection states:** Connected (or the number of accounts), Signed out, Not installed, Not confirmed, busy (Signing in, Installing, Updating) and Check account. Labels stay short enough for a tile. A failed command leaves the tile as it was: its toast and the panel's **See why** say what happened.
 - **Footer:** the CLI's version or path in monospace, Docs, and Check again.
 
-- **Window capture** has its own Settings page on macOS. Switches enable capture, include app text, play a sound, flash the attachment and animate its arrival. Permission rows appear for the enabled options and link to the matching System Settings pane. Keyboard shows the global binding and records chords or both sides of one modifier. “Capture a window” in the palette and composer's plus menu opens a searchable dialog. The image tile shows the app and window title, and its preview can show the app text. Flash and attachment motion follow reduced motion.
+- **Window capture** has its own Settings page on macOS. Switches enable capture, include app text, play a sound, flash the attachment and animate its arrival. Permission rows appear for the enabled options and link to the matching System Settings pane. Before macOS 14 the switch is off and disabled, with one line that says why. Keyboard shows the global binding and records chords or both sides of one modifier. “Capture a window” in the palette and composer's plus menu opens a searchable dialog. The image tile shows the app and window title, and its preview can show the app text. Flash and attachment motion follow reduced motion.
 
 ## Window chrome
 

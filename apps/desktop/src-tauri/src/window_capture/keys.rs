@@ -12,6 +12,18 @@ pub(super) fn pair_mask(binding: &str) -> Option<u64> {
     }
 }
 
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn IsSecureEventInputEnabled() -> u8;
+}
+
+/// Whether an app asked macOS to hide keys from everyone else, as a password
+/// field does.
+pub(super) fn is_secure_input() -> bool {
+    // It takes nothing and only reads a flag of the window server.
+    unsafe { IsSecureEventInputEnabled() != 0 }
+}
+
 pub(super) fn keyboard() -> (u64, u32) {
     let session = CGEventSourceStateID::CombinedSessionState;
     (

@@ -12,6 +12,7 @@ import {
   type CapturePermission,
   type CapturePermissions,
   openCaptureSettings,
+  readCapturePermissions,
 } from "@/lib/window-capture/capture"
 import { useCapturePreferences } from "@/lib/window-capture/preferences"
 
@@ -54,11 +55,14 @@ export function WindowCapturePage() {
   const settings = useSettings()
   useShortcutOverrides()
   const label = shortcutLabel("capture.window")
+  const isUnsupported = permissions?.supported === false
+  // The rest only matters once it can be on.
+  const isOn = enabled && !isUnsupported
 
   useEffect(() => {
     let mounted = true
     const check = () => {
-      void invoke<CapturePermissions>("window_capture_permissions")
+      void readCapturePermissions()
         .then((value) => {
           if (mounted) setPermissions(value)
         })
@@ -84,11 +88,16 @@ export function WindowCapturePage() {
     <div className="max-w-xl divide-y">
       <SettingRow
         title="Enable Window capture"
-        detail="macOS needs Screen Recording to take a picture of a window."
+        detail={
+          isUnsupported
+            ? "Window capture needs macOS 14 Sonoma or later."
+            : "macOS needs Screen Recording to take a picture of a window."
+        }
         control={
           <Switch
             aria-label="Enable Window capture"
-            checked={enabled}
+            checked={enabled && !isUnsupported}
+            disabled={isUnsupported}
             onCheckedChange={(checked) => {
               useCapturePreferences.setState({ enabled: checked })
               if (checked && !permissions?.screen) request("screen")
@@ -96,7 +105,7 @@ export function WindowCapturePage() {
           />
         }
       />
-      {enabled && (
+      {isOn && (
         <PermissionRow permission="screen" granted={permissions?.screen} />
       )}
       <SettingRow
@@ -106,7 +115,7 @@ export function WindowCapturePage() {
           <Switch
             aria-label="Include app text"
             checked={includeText}
-            disabled={!enabled}
+            disabled={!isOn}
             onCheckedChange={(checked) => {
               useCapturePreferences.setState({ includeText: checked })
               if (checked && !permissions?.accessibility)
@@ -115,7 +124,7 @@ export function WindowCapturePage() {
           />
         }
       />
-      {enabled && includeText && (
+      {isOn && includeText && (
         <PermissionRow
           permission="accessibility"
           granted={permissions?.accessibility}
@@ -164,7 +173,7 @@ export function WindowCapturePage() {
             <Switch
               aria-label={title}
               checked={checked}
-              disabled={!enabled}
+              disabled={!isOn}
               onCheckedChange={(value) =>
                 useCapturePreferences.setState({ [key]: value })
               }

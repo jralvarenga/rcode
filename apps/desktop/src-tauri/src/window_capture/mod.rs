@@ -68,12 +68,15 @@ fn enabled(state: &StateData) -> Result<(), &'static str> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Permissions {
+    /// Whether this macOS can capture a window at all (Sonoma or later).
+    supported: bool,
     screen: bool,
     accessibility: bool,
 }
 
 fn permissions() -> Permissions {
     Permissions {
+        supported: objc2::available!(macos = 14.0),
         screen: CGPreflightScreenCaptureAccess(),
         accessibility: text::trusted(),
     }
@@ -210,6 +213,14 @@ pub(super) async fn configure_window_capture(
             .spawn(move || {
                 let mut pair = keys::Pair::default();
                 while app.state::<StateData>().generation.load(Ordering::Relaxed) == generation {
+                    // A password is being typed somewhere, and macOS may not
+                    // count its keys: never take a picture then, and wait for
+                    // a full release once it ends.
+                    if keys::is_secure_input() {
+                        pair = keys::Pair::default();
+                        thread::sleep(Duration::from_millis(40));
+                        continue;
+                    }
                     let (flags, key_downs) = keys::keyboard();
                     if pair.update(mask, flags, key_downs) {
                         trigger(&app, generation);

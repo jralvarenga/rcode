@@ -24,6 +24,7 @@ import { chatWindowsSupported } from "@/lib/chat-windows/windows"
 import { openShareDialog } from "@/lib/guests/dialog"
 import { useHost } from "@/lib/host/host"
 import type { PaletteAction } from "@/lib/palette/items"
+import { usePalette } from "@/lib/palette/store"
 import { isMacTauri } from "@/lib/platform"
 import { openProjectDialog } from "@/lib/projects/dialog"
 import { searchSettings } from "@/lib/settings/sections"
@@ -158,7 +159,8 @@ export function usePaletteActions(
             title: "Capture a window",
             icon: ScanLine,
             keywords: "snapshot screenshot picture attach",
-            run: () => void chooseCaptureWindow(),
+            // From a chat window, the picture goes to that chat.
+            run: () => void chooseCaptureWindow(usePalette.getState().fromChat),
           },
         ]
       : []),

@@ -234,3 +234,48 @@ export function toAccelerator(binding: Binding): string | undefined {
   ].filter(Boolean)
   return [...modifiers, key].join("+")
 }
+
+/** Where a US keyboard has each character a global shortcut can use. */
+const US_PLACES: Record<string, string> = {
+  "`": "Backquote",
+  "\\": "Backslash",
+  "[": "BracketLeft",
+  "]": "BracketRight",
+  ",": "Comma",
+  "=": "Equal",
+  "-": "Minus",
+  ".": "Period",
+  "'": "Quote",
+  ";": "Semicolon",
+  "/": "Slash",
+}
+
+/** Named keys a global shortcut can use, by the place they are. */
+const NAMED_PLACES: Record<string, string> = {
+  tab: "Tab",
+  enter: "Enter",
+  escape: "Escape",
+  space: "Space",
+  backspace: "Backspace",
+  delete: "Delete",
+  arrowup: "ArrowUp",
+  arrowdown: "ArrowDown",
+  arrowleft: "ArrowLeft",
+  arrowright: "ArrowRight",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+  home: "Home",
+  end: "End",
+}
+
+/**
+ * The place (`event.code`) of a key a global shortcut can use, or
+ * `undefined` for one it can't. macOS registers a global shortcut by the
+ * place a US keyboard has the key, not by the character it types.
+ */
+export function globalPlaceOf(key: string): string | undefined {
+  if (/^[a-z]$/.test(key)) return `Key${key.toUpperCase()}`
+  if (/^\d$/.test(key)) return `Digit${key}`
+  if (/^f([1-9]|1[0-2])$/.test(key)) return key.toUpperCase()
+  return US_PLACES[key] ?? NAMED_PLACES[key]
+}

@@ -22,7 +22,7 @@ import {
   shortcutGroups,
   shortcutScopes,
 } from "@/lib/shortcuts/registry"
-import { findConflict, refusal } from "@/lib/shortcuts/rules"
+import { findConflict, placeRefusal, refusal } from "@/lib/shortcuts/rules"
 import {
   moveBinding,
   platform,
@@ -67,8 +67,10 @@ export function KeyboardPage() {
     isChanged(shortcut.id, overrides, platform)
   )
 
-  function record(shortcut: Shortcut, binding: Binding): void {
-    const reason = refusal(binding, shortcut, platform)
+  function record(shortcut: Shortcut, binding: Binding, code: string): void {
+    const reason =
+      refusal(binding, shortcut, platform) ??
+      placeRefusal(binding, code, shortcut)
     if (reason) {
       showError(reason, "Choose other keys", { id: "shortcut-refused" })
       return
@@ -83,8 +85,8 @@ export function KeyboardPage() {
   useKeyRecorder({
     isRecording: current !== undefined,
     allowModifierPair: current?.scope === "global",
-    onKeys: (binding) => {
-      if (current) record(current, binding)
+    onKeys: (binding, code) => {
+      if (current) record(current, binding, code)
     },
     onCancel: () => setRecordingId(undefined),
   })
