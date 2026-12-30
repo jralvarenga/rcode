@@ -1,6 +1,7 @@
 /**
- * Draws the app icon and the favicon: `bun mascot/build-icon.ts` from
- * `apps/desktop`, and the cat of the sign-in page for other apps. Run it again when the cat or the theme's colors change.
+ * Draws the app icon, the favicons, the landing page's too, and the cat of the
+ * sign-in page for other apps: `bun mascot/build-icon.ts` from `apps/desktop`.
+ * Run it again when the cat or the theme's colors change.
  *
  * It's the cat from the chest up, on the dark theme's background. macOS wants
  * its icons with an empty margin around the tile, so `icon.icns` has one, and
@@ -18,7 +19,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { catFrames } from "../src/lib/mascot/frames"
+import { catFrames } from "@repo/ui/lib/mascot/frames"
 import { app, render as renderIn, token } from "./draw"
 
 const icons = join(app, "src-tauri/icons")
@@ -82,6 +83,7 @@ const render = (name: string, svg: string, sizes?: number[]) =>
 try {
   const filled = draw(`${TILE.at} ${TILE.at} ${TILE.size} ${TILE.size}`)
   writeFileSync(join(app, "public/icon.svg"), filled)
+  writeFileSync(join(app, "../landing/public/icon.svg"), filled)
 
   // The page is served by Rust, which has no way to read the theme. Her paws
   // end at 52, so she sits on what is under her.

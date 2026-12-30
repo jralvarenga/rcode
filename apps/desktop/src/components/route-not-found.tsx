@@ -1,7 +1,6 @@
 import { buttonVariants } from "@repo/ui/components/button"
+import { CatMascot } from "@repo/ui/components/cat-mascot"
 import { Link } from "@tanstack/react-router"
-
-import { CatMascot } from "@/components/mascot/cat-mascot"
 
 /** Shown for a path no page answers to. */
 export function RouteNotFound() {

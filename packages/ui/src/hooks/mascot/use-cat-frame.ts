@@ -1,7 +1,5 @@
-import { useReducedMotion } from "motion/react"
+import { type CatAnimation, catFrames } from "@repo/ui/lib/mascot/frames"
 import { useEffect, useState, useSyncExternalStore } from "react"
-
-import { type CatAnimation, catFrames } from "@/lib/mascot/frames"
 
 function subscribe(onChange: () => void): () => void {
   document.addEventListener("visibilitychange", onChange)
@@ -17,19 +15,36 @@ function useIsHidden(): boolean {
   )
 }
 
+const REDUCED = "(prefers-reduced-motion: reduce)"
+
+function subscribeReduced(onChange: () => void): () => void {
+  const query = matchMedia(REDUCED)
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+
+/** Whether the person asked their system for less movement. */
+export function useIsReduced(): boolean {
+  return useSyncExternalStore(
+    subscribeReduced,
+    () => matchMedia(REDUCED).matches,
+    () => false
+  )
+}
+
 /**
  * Which frame of an animation shows now. A new animation starts from its
- * first frame. It holds still while nobody can see it, and
+ * first frame. It holds still while paused and while nobody can see it, and
  * stays on the first frame for people who'd rather not see movement: every
  * animation's first frame is a pose that says what it is.
  */
-export function useCatFrame(animation: CatAnimation): number {
-  const isReduced = Boolean(useReducedMotion())
+export function useCatFrame(animation: CatAnimation, isPaused = false): number {
+  const isReduced = useIsReduced()
   const isHidden = useIsHidden()
   const [shown, setShown] = useState({ animation, index: 0 })
   const frames = catFrames(animation)
   const index = shown.animation === animation ? shown.index : 0
-  const isStill = isReduced || isHidden || frames.length < 2
+  const isStill = isPaused || isReduced || isHidden || frames.length < 2
 
   useEffect(() => {
     if (isStill) return

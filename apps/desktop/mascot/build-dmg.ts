@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { CAT_FLOOR, CAT_UNITS, catFrames } from "../src/lib/mascot/frames"
+import { CAT_FLOOR, CAT_UNITS, catFrames } from "@repo/ui/lib/mascot/frames"
 import config from "../src-tauri/tauri.macos.conf.json"
 import { app, render, token } from "./draw"
 

@@ -1,6 +1,5 @@
+import { type CatAnimation, catCycleMs } from "@repo/ui/lib/mascot/frames"
 import { useCallback, useEffect, useRef, useState } from "react"
-
-import { type CatAnimation, catCycleMs } from "@/lib/mascot/frames"
 
 type Moment = { animation: CatAnimation; cycles: number; id: number }
 

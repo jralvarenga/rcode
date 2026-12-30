@@ -1,0 +1,75 @@
+/* The page around the frame goes on scrolling where the app has nothing to. */
+html,
+body {
+  overscroll-behavior: auto;
+}
+.overscroll-contain {
+  overscroll-behavior: auto;
+}
+
+/*
+ * The sky behind the window, as macOS's glass would show it. It's painted here
+ * and solid, because a menu only blurs what is under it over a solid page: over
+ * a see-through one, the sharp text shows through its blur.
+ */
+:root[data-tauri] {
+  --demo-sky: oklch(0.89 0.055 62);
+}
+.dark[data-tauri] {
+  --demo-sky: oklch(0.35 0.055 290);
+}
+:root[data-tauri] body {
+  background: linear-gradient(
+      color-mix(in oklab, var(--demo-sky) 25%, transparent),
+      transparent 10rem
+    )
+    var(--background);
+}
+
+/* The window buttons macOS draws, where `tauri.macos.conf.json` puts them. */
+:root[data-tauri]::before {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  z-index: 40;
+  width: 52px;
+  height: 12px;
+  pointer-events: none;
+  content: "";
+  background:
+    radial-gradient(
+      circle at 6px 6px,
+      oklch(0.7 0.19 25) 5.5px,
+      transparent 6px
+    ),
+    radial-gradient(
+      circle at 26px 6px,
+      oklch(0.82 0.16 82) 5.5px,
+      transparent 6px
+    ),
+    radial-gradient(
+      circle at 46px 6px,
+      oklch(0.75 0.19 145) 5.5px,
+      transparent 6px
+    );
+}
+
+/* The app's window is never narrower than 800px. On a phone, what fits stays. */
+@media (width < 48rem) {
+  :root[data-tauri]::before {
+    content: none;
+  }
+  nav[aria-label="App navigation"] {
+    padding-left: 1rem;
+  }
+  :is(
+    [aria-label="Back"],
+    [aria-label="Forward"],
+    [aria-label="Search"],
+    [aria-label="Show browser"],
+    [aria-label="Show devices"],
+    [aria-label="Dictation unavailable"]
+  ) {
+    display: none;
+  }
+}

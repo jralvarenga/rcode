@@ -1,4 +1,4 @@
-import data from "@/lib/mascot/frames.json"
+import data from "./frames.json"
 
 /**
  * Everything the cat can do, one animation each. `mascot/build-frames.ts`

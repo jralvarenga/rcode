@@ -1,0 +1,68 @@
+---
+import permissionDarkFilm from "@/assets/app/permission-dark.mp4"
+import permissionDark from "@/assets/app/permission-dark.png"
+import permissionLightFilm from "@/assets/app/permission-light.mp4"
+import permissionLight from "@/assets/app/permission-light.png"
+import tasksDarkFilm from "@/assets/app/tasks-dark.mp4"
+import tasksDark from "@/assets/app/tasks-dark.png"
+import tasksLightFilm from "@/assets/app/tasks-light.mp4"
+import tasksLight from "@/assets/app/tasks-light.png"
+import worktreesDarkFilm from "@/assets/app/worktrees-dark.mp4"
+import worktreesDark from "@/assets/app/worktrees-dark.png"
+import worktreesLightFilm from "@/assets/app/worktrees-light.mp4"
+import worktreesLight from "@/assets/app/worktrees-light.png"
+import Feature from "@/components/feature.astro"
+---
+
+<section
+  class="mx-auto flex max-w-6xl flex-col gap-24 px-5 pt-32 sm:px-8 lg:gap-32"
+  id="features"
+>
+  <h2 class="sr-only">Features</h2>
+  <Feature
+    film={{ light: tasksLightFilm, dark: tasksDarkFilm }}
+    still={{
+      light: tasksLight,
+      dark: tasksDark,
+      alt: "A chat where Claude handed “Profile the checkout API” to Codex and “Find the slow queries” to Grok Build. Both are working.",
+    }}
+    title="Agents that hand each other work"
+  >
+    <p>
+      Ask Claude to split a job, and it gives a piece to Codex and a piece to Grok.
+      They work on their own, then report back to the chat that asked.
+    </p>
+  </Feature>
+
+  <Feature
+    cat={{ animation: "git-commit", className: "left-8" }}
+    film={{ light: worktreesLightFilm, dark: worktreesDarkFilm }}
+    still={{
+      light: worktreesLight,
+      dark: worktreesDark,
+      alt: "The worktrees of a project, each with its branch, its pull request and the chats that work in it.",
+    }}
+    title="Five agents, one repo, no collisions"
+  >
+    <p>
+      Give a chat its own git worktree and branch, and nobody edits the same
+      checkout. Its pull request, checks and reviews open in the next tab.
+    </p>
+  </Feature>
+
+  <Feature
+    film={{ light: permissionLightFilm, dark: permissionDarkFilm }}
+    still={{
+      light: permissionLight,
+      dark: permissionDark,
+      alt: "Grok Build asks to run a command that drops a database table. rcode says it can delete data, with Deny and Allow buttons and the cat watching.",
+    }}
+    title="Full access, with a paw on the brake"
+  >
+    <p>
+      Let an agent run without asking, and rcode still stops it before it does
+      something you can’t take back. It shows you the exact command and says why.
+    </p>
+    <p>It catches mistakes. It isn’t a sandbox.</p>
+  </Feature>
+</section>

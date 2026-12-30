@@ -1,0 +1,59 @@
+---
+import { Image } from "astro:assets"
+import type { CatAnimation } from "@repo/ui/lib/mascot/frames"
+import { cn } from "@repo/ui/lib/utils"
+
+import { Film } from "@/components/film"
+import { PettedCat } from "@/components/petted-cat"
+
+interface Props {
+  title: string
+  /** The app itself, recorded in both themes. */
+  film: { light: string; dark: string }
+  /** What the film shows, and stands in for it until it plays. */
+  still: { light: ImageMetadata; dark: ImageMetadata; alt: string }
+  /** What the cat on top of the film does, when she isn't in it. */
+  cat?: { animation: CatAnimation; className: string }
+}
+
+const { title, film, still, cat } = Astro.props
+const { light, dark, alt } = still
+const sizes = "(width < 64rem) 100vw, 36rem"
+const widths = [680, 1040, light.width]
+---
+
+<article
+  class={cn(
+    "grid items-center lg:grid-cols-[5fr_7fr] lg:gap-16",
+    cat ? "gap-28" : "gap-8"
+  )}
+>
+  <div class="flex flex-col gap-4">
+    <h3 class="font-pixel text-3xl leading-tight text-balance">{title}</h3>
+    <div
+      class="flex flex-col gap-4 text-lg leading-relaxed text-pretty text-muted-foreground"
+    >
+      <slot />
+    </div>
+  </div>
+  <div class="relative min-w-0">
+  {cat && <PettedCat {...cat} client:visible size={128} />}
+  <div class="overflow-hidden rounded-2xl shadow-lg ring-1 ring-foreground/10">
+    <Image
+      alt={alt}
+      class="h-auto w-full dark:hidden"
+      sizes={sizes}
+      src={light}
+      widths={widths}
+    />
+    <Image
+      alt={alt}
+      class="hidden h-auto w-full dark:block"
+      sizes={sizes}
+      src={dark}
+      widths={widths}
+    />
+  </div>
+  <Film {...film} client:visible />
+  </div>
+</article>

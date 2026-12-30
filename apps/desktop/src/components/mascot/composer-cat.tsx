@@ -1,9 +1,8 @@
+import { CatMascot } from "@repo/ui/components/cat-mascot"
+import { CAT_FLOOR, CAT_UNITS } from "@repo/ui/lib/mascot/frames"
 import { cn } from "@repo/ui/lib/utils"
-
-import { CatMascot } from "@/components/mascot/cat-mascot"
 import { useComposerCat } from "@/hooks/mascot/use-composer-cat"
 import { usePreferences } from "@/lib/chat/preferences"
-import { CAT_FLOOR, CAT_UNITS } from "@/lib/mascot/frames"
 
 /** Her size on the composer: one pixel of the screen per half pixel of art. */
 const SIZE = CAT_UNITS

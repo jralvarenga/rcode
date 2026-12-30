@@ -1,0 +1,29 @@
+---
+import { PettedCat } from "@/components/petted-cat"
+import { featureGroups } from "@/lib/features"
+---
+
+<section
+  class="mx-auto flex max-w-6xl flex-col gap-32 px-5 pt-32 sm:px-8"
+  id="more"
+>
+  <h2 class="-mb-10 font-pixel text-4xl leading-tight text-balance sm:text-5xl">
+    Also under this roof
+  </h2>
+  {
+    featureGroups.map(({ title, cat, features }) => (
+      <div class="relative grid gap-8 border-t pt-8 lg:grid-cols-[1fr_3fr]">
+        <PettedCat animation={cat} className="right-0" client:visible size={128} />
+        <h3 class="font-pixel text-2xl leading-tight">{title}</h3>
+        <dl class="grid gap-x-12 gap-y-8 sm:grid-cols-2">
+          {features.map(({ name, text }) => (
+            <div class="flex flex-col gap-1">
+              <dt class="text-lg font-medium">{name}</dt>
+              <dd class="text-pretty text-muted-foreground">{text}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    ))
+  }
+</section>
