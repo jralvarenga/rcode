@@ -74,6 +74,7 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
     return null
   },
   remote_close: () => null,
+  save_chat_group: () => null,
   list_worktrees: () => [worktree],
   save_secrets: ({ secrets }) =>
     Object.fromEntries(
@@ -1667,6 +1668,69 @@ test("a webhook and a paired computer can't pass for each other", async () => {
     answer: null,
     error: "Webhooks only deliver.",
   })
+})
+
+test("puts a chat in a group by its id, and only from the group the app saw", async () => {
+  const { useGroupStore } = await import("@/lib/chat/groups")
+  useGroupStore.setState({ groups: [] })
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  await report(done)
+  const app = nextApp()
+  const group = { id: "launch", name: "Launch", icon: { color: "teal" } }
+  expect(
+    await send(app, "thread.group.set", {
+      threadId: chat,
+      group,
+      expectedGroup: null,
+    })
+  ).toMatchObject({ _tag: "Success" })
+  expect(useGroupStore.getState().groups).toMatchObject([
+    { id: "launch", name: "Launch", color: "teal" },
+  ])
+  expect(getChat()?.groupId).toBe("launch")
+
+  const shell = app.follow("orchestration.subscribeShell")
+  const [first] = await shell()
+  expect(JSON.stringify(first)).toContain('"group":{"id":"launch"')
+
+  // Another device changed it meanwhile.
+  expect(
+    await send(app, "thread.group.set", {
+      threadId: chat,
+      group: null,
+      expectedGroup: { id: "other", name: "Other" },
+    })
+  ).toMatchObject({ _tag: "Failure" })
+  expect(getChat()?.groupId).toBe("launch")
+  expect(
+    await send(app, "thread.group.set", { threadId: chat, group: null })
+  ).toMatchObject({ _tag: "Success" })
+  expect(getChat()?.groupId).toBeUndefined()
+  // Taking its chats out never deletes a group.
+  expect(useGroupStore.getState().groups).toHaveLength(1)
+})
+
+test("moves a chat out of its project only from where the app saw it", async () => {
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  const app = nextApp()
+  const move = (expectedProjectId: string) =>
+    send(app, "thread.workspace.move", {
+      threadId: chat,
+      projectId: "rcode:chats",
+      worktreePath: null,
+      expectedProjectId,
+      expectedWorktreePath: null,
+    })
+  // Not while its agent works.
+  expect(await move("project-1")).toMatchObject({ _tag: "Failure" })
+  await report(done)
+  expect(await move("rcode:chats")).toMatchObject({ _tag: "Failure" })
+  expect(getChat()?.folder).toBe(FOLDER)
+  expect(await move("project-1")).toMatchObject({ _tag: "Success" })
+  expect(getChat()?.folder).toBeUndefined()
+  expect(getChat()?.projectMoves).toHaveLength(1)
 })
 
 const draftOf = () => useChatStore.getState().drafts[chat]

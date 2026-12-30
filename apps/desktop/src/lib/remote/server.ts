@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
-
+import { useGroupStore } from "@/lib/chat/groups"
 import { useChatStore } from "@/lib/chat/store"
 import { answerComputer } from "@/lib/computers/answers"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
@@ -176,6 +176,7 @@ export async function startRemote(): Promise<void> {
   )
   useChatStore.subscribe(touchSoon)
   useProjectStore.subscribe(touchSoon)
+  useGroupStore.subscribe(touchSoon)
   useOnePassword.subscribe(touchSoon)
   try {
     await ready

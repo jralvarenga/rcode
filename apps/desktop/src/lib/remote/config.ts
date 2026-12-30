@@ -101,9 +101,11 @@ function toProvider({
   }
 }
 
-/** The 1Password accounts that are on, as T3 Code's secret providers. */
+/** The settings apps read: groups, and the 1Password accounts that are on as T3 Code’s secret providers. */
 function readSettings(): Record<string, unknown> {
   return {
+    // Chats can be in the sidebar's groups, which apps show with theirs.
+    threadGroupsEnabled: true,
     secretProviders: Object.fromEntries(
       onePasswordAccounts().map(({ id, label }) => [
         toProviderId(id),

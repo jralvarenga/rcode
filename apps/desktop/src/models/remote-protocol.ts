@@ -106,6 +106,15 @@ export type LaunchInput = z.infer<typeof launchSchema>
 
 const base = { commandId: id, threadId: id }
 
+/** A sidebar group as T3 Code's apps send it, joined by its id. */
+export const remoteGroupSchema = z.object({
+  id: z.string().regex(/^[\w-]{1,64}$/),
+  name: z.string().trim().min(1).max(80),
+  icon: z.object({ color: z.string().optional() }).loose().optional(),
+})
+
+export type RemoteGroup = z.infer<typeof remoteGroupSchema>
+
 /** The commands rcode follows. Any other is refused by name. */
 export const commandSchema = z.discriminatedUnion("type", [
   z.object({
@@ -162,6 +171,20 @@ export const commandSchema = z.discriminatedUnion("type", [
     visitedAt: z.string(),
   }),
   z.object({ ...base, type: z.literal("thread.mark-unread") }),
+  z.object({
+    ...base,
+    type: z.literal("thread.group.set"),
+    group: remoteGroupSchema.nullable(),
+    expectedGroup: remoteGroupSchema.nullable().optional(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("thread.workspace.move"),
+    projectId: id,
+    worktreePath: z.string().nullable(),
+    expectedProjectId: id,
+    expectedWorktreePath: z.string().nullable(),
+  }),
   z.object({
     ...base,
     type: z.literal("thread.metadata.update"),

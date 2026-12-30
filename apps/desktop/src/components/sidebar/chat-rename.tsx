@@ -4,6 +4,8 @@ import { type KeyboardEvent, useEffect, useRef } from "react"
 
 interface Props {
   title: string
+  /** What the field is called. */
+  label?: string
   /** Fits it to the row or tab it replaces. */
   className?: string
   /** Gets nothing when it was cancelled. */
@@ -11,7 +13,12 @@ interface Props {
 }
 
 /** Renames a chat in its own row or tab. Enter or leaving saves, Escape cancels. */
-export function ChatRename({ title, className, onDone }: Props) {
+export function ChatRename({
+  title,
+  label = "Chat name",
+  className,
+  onDone,
+}: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const isDone = useRef(false)
 
@@ -39,7 +46,7 @@ export function ChatRename({ title, className, onDone }: Props) {
 
   return (
     <Input
-      aria-label="Chat name"
+      aria-label={label}
       className={cn("rounded-lg px-2 text-sm md:text-sm", className)}
       defaultValue={title}
       maxLength={80}

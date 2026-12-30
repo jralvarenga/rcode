@@ -1,4 +1,12 @@
 import { changeChats } from "@/lib/chat/change-chats"
+import { canJoinGroup } from "@/lib/chat/grouping"
+import {
+  addToGroup,
+  createGroup,
+  editGroup,
+  findGroup,
+  removeFromGroup,
+} from "@/lib/chat/groups"
 import { openChat } from "@/lib/chat/history"
 import { resolveEffort } from "@/lib/chat/options"
 import {
@@ -13,6 +21,7 @@ import {
   unsettleChat,
   wakeChats,
 } from "@/lib/chat/organize"
+import { moveToProject } from "@/lib/chat/project-move"
 import {
   answer,
   endSession,
@@ -41,17 +50,21 @@ import {
   chatChoice,
   type RemoteRequest,
   remoteRequests,
+  toThread,
 } from "@/lib/remote/threads"
 import { claimUploads } from "@/lib/remote/uploads"
 import { allChats, getChoice, getContext, setChoice } from "@/lib/remote/world"
 import { fetchWorktrees } from "@/lib/worktrees/commands"
 import type { SessionAnswer } from "@/models/agents/session"
 import type { ChatModel, Conversation, Prompt, Workspace } from "@/models/chat"
+import type { ChatGroup } from "@/models/chat-group"
+import { type ProjectColor, projectColors } from "@/models/project"
 import type {
   CommandOf,
   LaunchInput,
   ModelSelection,
   RemoteCommand,
+  RemoteGroup,
 } from "@/models/remote-protocol"
 
 /** The names T3 Code's apps make up for branches, which rcode names itself. */
@@ -101,6 +114,10 @@ export async function runCommand(command: RemoteCommand): Promise<void> {
       return
     case "thread.metadata.update":
       return updateChat(command)
+    case "thread.group.set":
+      return setGroup(command)
+    case "thread.workspace.move":
+      return moveWorkspace(command)
     case "thread.interaction-mode.set":
       requireChat(threadId)
       return setPlanning(threadId, toPlanning(command.interactionMode))
@@ -131,7 +148,12 @@ export async function runCommand(command: RemoteCommand): Promise<void> {
 function organize(
   command: Exclude<
     Extract<RemoteCommand, { type: `thread.${string}` }>,
-    { type: "thread.metadata.update" }
+    {
+      type:
+        | "thread.metadata.update"
+        | "thread.group.set"
+        | "thread.workspace.move"
+    }
   >
 ): void {
   const { threadId } = command
@@ -197,6 +219,85 @@ async function updateChat({
   )
   if (!found) throw new Error("This worktree doesn’t exist anymore.")
   moveChat(threadId, found.isCurrent ? undefined : found.folder)
+}
+
+/**
+ * Puts a chat in a group, or takes it out with `null`, as T3 Code's
+ * `thread.group.set` does: a group is joined by its id, made when rcode has
+ * none with it, and renamed when its name is another. It's refused when the
+ * chat isn't in `expectedGroup` anymore.
+ */
+async function setGroup({
+  threadId,
+  group,
+  expectedGroup,
+}: CommandOf<"thread.group.set">): Promise<void> {
+  requireChat(threadId)
+  const { chats, saved } = useChatStore.getState()
+  const chat = chats[threadId] ?? saved[threadId]
+  const current = findGroup(chat?.groupId)
+  if (expectedGroup !== undefined && !isSameGroup(current, expectedGroup)) {
+    throw new Error("The thread group changed.")
+  }
+  if (!group) return removeFromGroup([threadId])
+  if (!chat || chat.archivedAt || !canJoinGroup(chat)) {
+    throw new Error("This chat can’t be in a group.")
+  }
+  const color = groupColor(group)
+  const found = findGroup(group.id)
+  if (!found) {
+    await createGroup({ ...group, color, chatIds: [threadId] })
+    return
+  }
+  await editGroup(found.id, { name: group.name, color: color ?? null })
+  addToGroup([threadId], found.id)
+}
+
+function isSameGroup(
+  group: ChatGroup | undefined,
+  expected: RemoteGroup | null
+): boolean {
+  return group?.id === expected?.id && group?.name === expected?.name
+}
+
+/** A color of the group's icon that rcode has, the only part it keeps. */
+function groupColor({ icon }: RemoteGroup): ProjectColor | undefined {
+  return projectColors.find((color) => color === icon?.color)
+}
+
+/**
+ * Moves a chat to another project or to none, after T3 Code's
+ * `thread.workspace.move`. Within its project it's a move to another of its
+ * worktrees. It's refused when the chat isn't where the device saw it.
+ */
+async function moveWorkspace({
+  commandId,
+  threadId,
+  projectId,
+  worktreePath,
+  expectedProjectId,
+  expectedWorktreePath,
+}: CommandOf<"thread.workspace.move">): Promise<void> {
+  const chat = await readChat(threadId)
+  const now = toThread(chat, getContext())
+  if (
+    now.projectId !== expectedProjectId ||
+    (now.worktreePath ?? null) !== expectedWorktreePath
+  ) {
+    throw new Error("The chat moved meanwhile.")
+  }
+  if (projectId === now.projectId) {
+    return updateChat({
+      type: "thread.metadata.update",
+      commandId,
+      threadId,
+      worktreePath: worktreePath ?? chat.folder ?? null,
+    })
+  }
+  if (worktreePath !== null) {
+    throw new Error("rcode moves a chat to another project’s main checkout.")
+  }
+  await moveToProject(threadId, projectFolder(projectId))
 }
 
 function requireChat(chatId: string): void {
