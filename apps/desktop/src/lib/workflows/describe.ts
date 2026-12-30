@@ -9,10 +9,12 @@ export function describeRun(run: WorkflowRun): string {
   const at = currentStep(run)
   if (run.status === "queued") return "Waits for another run"
   if (run.status === "cancelled") return "Cancelled"
-  if (run.status === "stopped") return "Rejected"
-  if (run.status === "completed" || !at) return "Finished"
-  const { step, state } = at
+  if (run.status === "stopped")
+    return run.script?.stopped ? "Stopped" : "Rejected"
   if (run.status === "paused") return "Paused"
+  if (run.status === "completed") return "Finished"
+  if (!at) return "Running script"
+  const { step, state } = at
   if (needsPerson(run)) return "Needs your approval"
   if (state.wakeAt) {
     const what = state.status === "failed" ? "Tries again" : "Waits until"
@@ -129,18 +131,16 @@ const RUN_NOTICE = "workflow:"
 export function runNotices(runs: readonly WorkflowRun[]): PendingNotice[] {
   return runs.filter(needsPerson).flatMap((run) => {
     const at = currentStep(run)
-    if (!at) return []
-    const { step, state } = at
     return [
       {
         // The desktop side only hands this back when it's clicked.
         chatId: `${RUN_NOTICE}${run.id}`,
-        requestId: `${step.id}:${state.attempts}:${run.status}`,
+        requestId: `${at?.step.id ?? "script"}:${at?.state.attempts ?? 0}:${run.status}`,
         title: run.title,
         body:
           run.status === "paused"
             ? "The workflow paused and needs you."
-            : `Needs your approval: ${step.title}`,
+            : `Needs your approval: ${at?.step.title ?? run.title}`,
       },
     ]
   })

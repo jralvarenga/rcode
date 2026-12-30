@@ -1,5 +1,5 @@
 import { cn } from "@repo/ui/lib/utils"
-import { Hourglass, SquareTerminal, UserRound } from "lucide-react"
+import { Code, Hourglass, SquareTerminal, UserRound } from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import type { WorkflowStep } from "@/models/workflow"
@@ -11,6 +11,7 @@ interface Props {
 
 const icons = {
   script: SquareTerminal,
+  checkpoint: Code,
   approval: UserRound,
   wait: Hourglass,
 }
