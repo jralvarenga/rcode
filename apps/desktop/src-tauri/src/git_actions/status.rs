@@ -57,6 +57,8 @@ pub struct GitStatus {
     /// Commits that branch doesn't have, or, before it exists, commits that
     /// no branch of the remote has.
     pub ahead: u32,
+    /// Whether `ahead` and `behind` were read from that branch, not guessed.
+    pub tracking_known: bool,
     /// Commits that branch has and this checkout doesn't.
     pub behind: u32,
 }
@@ -103,12 +105,15 @@ pub fn read_status(folder: &str) -> Result<Option<GitStatus>, String> {
     let is_published = tracking
         .as_deref()
         .is_some_and(|reference| exists(&root, reference));
+    let mut tracking_known = false;
     let (ahead, behind) = match (&parsed.head, &remote, &tracking) {
         (None, _, _) => (0, 0),
         (Some(_), Some(_), Some(tracking)) if is_published => {
             let range = format!("{tracking}...HEAD");
             let counts = try_read(&root, &["rev-list", "--left-right", "--count", &range]);
-            counts.as_deref().map(parse_counts).unwrap_or((0, 0))
+            let parsed = counts.as_deref().and_then(parse_counts);
+            tracking_known = parsed.is_some();
+            parsed.unwrap_or((0, 0))
         }
         (Some(_), Some(remote), _) => {
             let others = format!("--remotes={remote}");
@@ -134,6 +139,7 @@ pub fn read_status(folder: &str) -> Result<Option<GitStatus>, String> {
         host,
         is_published,
         ahead,
+        tracking_known,
         behind,
     }))
 }
@@ -165,13 +171,11 @@ fn exists(root: &str, reference: &str) -> bool {
 }
 
 /// `git rev-list --left-right --count` prints the left side's count first.
-fn parse_counts(text: &str) -> (u32, u32) {
-    let mut counts = text
-        .split_whitespace()
-        .map(|count| count.parse().unwrap_or(0));
-    let behind = counts.next().unwrap_or(0);
-    let ahead = counts.next().unwrap_or(0);
-    (ahead, behind)
+fn parse_counts(text: &str) -> Option<(u32, u32)> {
+    let mut counts = text.split_whitespace();
+    let behind = counts.next()?.parse().ok()?;
+    let ahead = counts.next()?.parse().ok()?;
+    Some((ahead, behind))
 }
 
 fn operation(root: &str) -> Option<Operation> {

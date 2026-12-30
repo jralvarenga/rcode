@@ -41,6 +41,8 @@ export const gitStatusSchema = z.object({
   isPublished: z.boolean(),
   /** Commits that branch doesn't have, or, before it exists, that no branch of the remote has. */
   ahead: z.number(),
+  /** Whether `ahead` and `behind` were read from that branch, not guessed. */
+  trackingKnown: z.boolean().optional(),
   /** Commits that branch has and this checkout doesn't. */
   behind: z.number(),
 })

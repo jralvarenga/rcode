@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { useComputers } from "@/hooks/computers/use-computers"
 import {
   balancedComputer,
+  checkoutLeftHere,
   HERE,
   useLoadBalancing,
 } from "@/lib/computers/balance"
@@ -73,9 +74,11 @@ export function useChatComputer({
     retry: false,
   })
   const place = checked.data
+  const picksItself = settings.enabled && !keepHere && !selection
   const git = useQuery({
     queryKey: ["chat-routing", "checkout", folder],
-    enabled: canCheck && settings.enabled && !keepHere && !selection,
+    enabled:
+      canCheck && (picksItself || Boolean(selection && selection !== HERE)),
     queryFn: () => fetchGitStatus(folder ?? ""),
     staleTime: SAMPLE_EVERY,
     refetchInterval: SAMPLE_EVERY,
@@ -98,7 +101,7 @@ export function useChatComputer({
   })
   const local = useQuery({
     queryKey: ["chat-routing", "local"],
-    enabled: canCheck && settings.enabled && !keepHere && !selection,
+    enabled: canCheck && picksItself,
     queryFn: fetchCapacity,
     refetchInterval: SAMPLE_EVERY,
     staleTime: SAMPLE_EVERY,
@@ -120,8 +123,10 @@ export function useChatComputer({
     ({ id }) =>
       candidates.some((candidate) => candidate.id === id) || selection === id
   )
-  const automatic = enabled && settings.enabled && !keepHere && !selection
-  const clean = git.data && !git.data.files.length && !git.data.operation
+  const automatic = enabled && picksItself
+  // Only a checkout that holds nothing of its own is sent away by itself.
+  const leftHere = checkoutLeftHere(git.isError ? undefined : git.data)
+  const clean = git.isSuccess && !leftHere
   const scored =
     local.data && clean && candidates.length
       ? [
@@ -154,6 +159,9 @@ export function useChatComputer({
     place,
     checking,
     automatic,
+    /** Said before sending to a computer the person picked. */
+    leftHere:
+      selection && selection !== HERE && !git.isPending ? leftHere : undefined,
     show: enabled && Boolean(known.length),
   }
 }

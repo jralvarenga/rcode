@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 
-import { balancedComputer } from "@/lib/computers/balance"
+import { balancedComputer, checkoutLeftHere } from "@/lib/computers/balance"
 import type { ComputerCapacity } from "@/models/computer"
+import type { GitStatus } from "@/models/git"
 
 const now = 1_000_000
 
@@ -54,4 +55,54 @@ test("excludes stale, overloaded and manual-only machines", () => {
       now
     )
   ).toBeUndefined()
+})
+
+function checkout(change: Partial<GitStatus> = {}): GitStatus {
+  return {
+    root: "/work/app",
+    branch: "main",
+    defaultBranch: "main",
+    head: "abc",
+    files: [],
+    operation: null,
+    remote: "origin",
+    hasRemote: true,
+    host: "github",
+    isPublished: true,
+    ahead: 0,
+    trackingKnown: true,
+    behind: 2,
+    ...change,
+  }
+}
+
+test("sends away only a clean default branch with every commit pushed", () => {
+  expect(checkoutLeftHere(checkout())).toBeUndefined()
+  expect(checkoutLeftHere(checkout({ branch: "feature" }))).toBe(
+    "The other computer won’t have the branch feature. It starts from its own main."
+  )
+  expect(checkoutLeftHere(checkout({ ahead: 1 }))).toContain(
+    "1 unpushed commit."
+  )
+  expect(checkoutLeftHere(checkout({ trackingKnown: false }))).toContain(
+    "commits that may not be on the remote"
+  )
+  expect(checkoutLeftHere(checkout({ isPublished: false }))).toBeDefined()
+  expect(
+    checkoutLeftHere(
+      checkout({
+        operation: "rebase",
+        files: [{ path: "a", previousPath: null, status: "modified" }],
+      })
+    )
+  ).toBe(
+    "The other computer won’t have a rebase in progress and 1 uncommitted file. It starts from its own main."
+  )
+})
+
+test("keeps a checkout it can't read here", () => {
+  expect(checkoutLeftHere(undefined)).toBeDefined()
+  expect(checkoutLeftHere(checkout({ branch: null }))).toBeDefined()
+  expect(checkoutLeftHere(checkout({ defaultBranch: null }))).toBeDefined()
+  expect(checkoutLeftHere(checkout({ trackingKnown: undefined }))).toBeDefined()
 })

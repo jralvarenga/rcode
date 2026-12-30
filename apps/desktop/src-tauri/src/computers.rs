@@ -99,13 +99,16 @@ fn find(app: &AppHandle, id: &str) -> Result<Computer, String> {
         .ok_or_else(|| "That computer isn’t paired anymore.".into())
 }
 
-fn client(patience: Duration) -> Result<Client, String> {
+fn client_builder(patience: Duration) -> reqwest::ClientBuilder {
     Client::builder()
-        // They are on the same network, never behind a proxy.
         .no_proxy()
         .connect_timeout(PATIENCE)
         .timeout(patience)
         .redirect(reqwest::redirect::Policy::none())
+}
+
+fn client(patience: Duration) -> Result<Client, String> {
+    client_builder(patience)
         .build()
         .map_err(|error| error.to_string())
 }
@@ -113,7 +116,7 @@ fn client(patience: Duration) -> Result<Client, String> {
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_computers(app: AppHandle) -> Result<Vec<KnownComputer>, String> {
     let ssh = app.state::<Ssh>();
-    let _turn = ssh.adding.lock().await;
+    let _turn = ssh.registry();
     let computers = read(&app)?;
     for computer in &computers {
         restore_ssh(&app, computer);
@@ -144,8 +147,8 @@ pub async fn pair_computer(app: AppHandle, link: String) -> Result<KnownComputer
     let (address, code) = read_link(&link)?;
     let computer = pair(&app, address, code, None).await?;
     let ssh = app.state::<Ssh>();
-    let _turn = ssh.adding.lock().await;
-    save(&app, &computer).await?;
+    let _turn = ssh.registry();
+    save(&app, &computer)?;
     Ok(computer.into())
 }
 
@@ -231,7 +234,7 @@ async fn pair(
     })
 }
 
-async fn save(app: &AppHandle, computer: &Computer) -> Result<(), String> {
+fn save(app: &AppHandle, computer: &Computer) -> Result<(), String> {
     let mut replaced = Vec::new();
     change(app, |computers| {
         computers.retain(|known| {
@@ -248,7 +251,7 @@ async fn save(app: &AppHandle, computer: &Computer) -> Result<(), String> {
         computers.push(computer.clone());
     })?;
     for host in replaced {
-        app.state::<Ssh>().remove(&host).await;
+        app.state::<Ssh>().remove(&host);
     }
     Ok(())
 }
@@ -258,25 +261,37 @@ pub async fn ssh_aliases(app: AppHandle) -> Result<Vec<String>, String> {
     ssh::aliases(&app.path().home)
 }
 
+/// Connects, installs and pairs outside the registry's lock, so other
+/// computers go on answering meanwhile. One host is added once at a time.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pair_ssh_computer(app: AppHandle, host: String) -> Result<KnownComputer, String> {
     let host = ssh::host(&host)?;
     let state = app.state::<Ssh>();
-    let _turn = state.adding.lock().await;
+    let adding = state.begin(&host)?;
+    let relay = ssh::Relay::bind().await?;
     let ssh = ssh::executable().await?;
     let (tunnel, code) =
-        ssh::connect(ssh, host.clone(), true, None, None, state.quitting.clone()).await?;
+        ssh::connect(ssh, host.clone(), true, None, relay, adding.cancelled()).await?;
     let code = code.ok_or("rcode didn’t offer an SSH pairing code. Update it and try again.")?;
-    let computer = pair(&app, tunnel.address(), code, Some(host.clone())).await?;
-    save(&app, &computer).await?;
+    let computer = tokio::select! {
+        paired = pair(&app, tunnel.address(), code, Some(host.clone())) => paired?,
+        () = adding.until_cancelled() => return Err(CANCELLED.into()),
+    };
+    let _turn = state.registry();
+    if adding.is_cancelled() {
+        return Err(CANCELLED.into());
+    }
+    save(&app, &computer)?;
     state.adopt(&app, host, computer.id.clone(), tunnel);
     Ok(computer.into())
 }
 
+const CANCELLED: &str = "Adding the SSH computer was stopped.";
+
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn forget_computer(app: AppHandle, id: String) -> Result<(), String> {
     let state = app.state::<Ssh>();
-    let _turn = state.adding.lock().await;
+    let _turn = state.registry();
     let mut removed = None;
     change(&app, |computers| {
         computers.retain(|known| {
@@ -289,7 +304,8 @@ pub async fn forget_computer(app: AppHandle, id: String) -> Result<(), String> {
         });
     })?;
     if let Some(host) = removed {
-        state.remove(&host).await;
+        state.cancel_add(&host);
+        state.remove(&host);
     }
     Ok(())
 }
@@ -313,7 +329,7 @@ fn still_paired(app: &AppHandle, id: &str, host: &str) -> bool {
 async fn connection(app: &AppHandle, id: &str) -> Result<(Computer, String), String> {
     let (computer, entry) = {
         let ssh = app.state::<Ssh>();
-        let _turn = ssh.adding.lock().await;
+        let _turn = ssh.registry();
         let computer = find(app, id)?;
         let entry = restore_ssh(app, &computer);
         (computer, entry)

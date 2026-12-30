@@ -1,16 +1,17 @@
 //! Owns the system SSH processes used by paired computers (FR-RM-3).
 mod command;
+mod relay;
 
 use super::{client, identity, still_paired};
 use crate::app::{AppHandle, async_runtime};
+use relay::Socket;
 use serde::Deserialize;
 use std::{
     collections::HashMap,
     ffi::OsString,
-    net::{Ipv4Addr, TcpListener},
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -18,12 +19,15 @@ use std::{
 use tokio::sync::{Notify, watch};
 
 pub(super) use command::{aliases, host};
+pub(super) use relay::Relay;
 
 #[derive(Default)]
 pub struct Ssh {
     entries: Mutex<HashMap<String, Arc<Entry>>>,
     pub(super) quitting: Arc<AtomicBool>,
-    pub(super) adding: tokio::sync::Mutex<()>,
+    /// Held only while `computers.json` and the forwards change together.
+    registry: Mutex<()>,
+    pending: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 #[derive(Clone)]
@@ -76,7 +80,64 @@ impl Entry {
     }
 }
 
+/// A host being added. Dropping it lets the host be added again.
+pub(super) struct Adding<'a> {
+    ssh: &'a Ssh,
+    host: String,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Adding<'_> {
+    pub fn cancelled(&self) -> Arc<AtomicBool> {
+        self.cancelled.clone()
+    }
+
+    /// Forgetting the host or quitting stops the add.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed) || self.ssh.quitting.load(Ordering::Relaxed)
+    }
+
+    pub async fn until_cancelled(&self) {
+        while !self.is_cancelled() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+
+impl Drop for Adding<'_> {
+    fn drop(&mut self) {
+        self.ssh.pending.lock().unwrap().remove(&self.host);
+    }
+}
+
 impl Ssh {
+    pub(super) fn registry(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.registry.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn begin(&self, host: &str) -> Result<Adding<'_>, String> {
+        let mut pending = self.pending.lock().unwrap();
+        if self.quitting.load(Ordering::Relaxed) {
+            return Err("rcode is closing.".into());
+        }
+        if pending.contains_key(host) {
+            return Err("This SSH host is already being added.".into());
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        pending.insert(host.to_owned(), cancelled.clone());
+        Ok(Adding {
+            ssh: self,
+            host: host.to_owned(),
+            cancelled,
+        })
+    }
+
+    pub(super) fn cancel_add(&self, host: &str) {
+        if let Some(cancel) = self.pending.lock().unwrap().get(host) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Synchronizes starts and removes so just one forward owns an alias.
     pub(super) fn paired(&self, app: &AppHandle, host: &str, id: &str) -> Arc<Entry> {
         let mut entries = self.entries.lock().unwrap();
@@ -99,7 +160,7 @@ impl Ssh {
 
     pub(super) fn adopt(&self, app: &AppHandle, host: String, id: String, tunnel: Tunnel) {
         let entry = Arc::new(Entry::new());
-        entry.status.send_replace(Status::Ready(tunnel.port));
+        entry.status.send_replace(Status::Ready(tunnel.relay.port));
         self.entries
             .lock()
             .unwrap()
@@ -107,19 +168,22 @@ impl Ssh {
         spawn(app, host, id, entry, Some(tunnel));
     }
 
-    pub(super) async fn remove(&self, host: &str) {
-        let entry = self.entries.lock().unwrap().remove(host);
-        if let Some(entry) = entry {
+    pub(super) fn remove(&self, host: &str) {
+        if let Some(entry) = self.entries.lock().unwrap().remove(host) {
             entry.stop();
-            entry.finished.notified().await;
         }
     }
 
     /// Ends the forwards before either the desktop app or server exits.
     pub async fn shutdown(&self) {
         self.quitting.store(true, Ordering::Relaxed);
-        let _turn = self.adding.lock().await;
-        let entries = std::mem::take(&mut *self.entries.lock().unwrap());
+        let entries = {
+            let _turn = self.registry();
+            for cancel in self.pending.lock().unwrap().values() {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            std::mem::take(&mut *self.entries.lock().unwrap())
+        };
         for entry in entries.values() {
             entry.stop();
         }
@@ -143,12 +207,19 @@ fn spawn(app: &AppHandle, host: String, id: String, entry: Arc<Entry>, tunnel: O
 
 pub(super) struct Tunnel {
     forward: command::Forward,
-    port: u16,
+    relay: Arc<Relay>,
+    _socket: Socket,
+}
+
+impl Drop for Tunnel {
+    fn drop(&mut self) {
+        self.relay.route(None);
+    }
 }
 
 impl Tunnel {
     pub(super) fn address(&self) -> String {
-        address(self.port)
+        address(self.relay.port)
     }
 
     async fn watch(
@@ -213,7 +284,7 @@ pub(super) async fn connect(
     host: String,
     pair: bool,
     expected: Option<&str>,
-    preferred_port: Option<u16>,
+    relay: Arc<Relay>,
     stopped: Arc<AtomicBool>,
 ) -> Result<(Tunnel, Option<String>), String> {
     let remote_command = command::Ssh::new(ssh.clone(), host.clone());
@@ -226,29 +297,31 @@ pub(super) async fn connect(
             "The SSH alias now points to a different rcode. Remove it and add it again.".into(),
         );
     }
-    let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, preferred_port.unwrap_or(0)))
-        .map_err(|_| "Couldn’t reserve a loopback port for SSH.")?;
-    let port = socket
-        .local_addr()
-        .map_err(|error| error.to_string())?
-        .port();
-    drop(socket);
+    let socket = Socket::new()?;
     if stopped.load(Ordering::Relaxed) {
         return Err("The SSH connection was removed.".into());
     }
-    let mut forward = command::Ssh::new(ssh, host).forward(port, remote.port)?;
-    let client = client(Duration::from_millis(600))?;
+    let mut forward = command::Ssh::new(ssh, host).forward(&socket.path, remote.port)?;
+    let client = socket.client(Duration::from_millis(600))?;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(12) && !stopped.load(Ordering::Relaxed) {
         if forward.live.has_ended() {
             return Err(forward.problem().await);
         }
-        if identity(&client, &address(port))
+        if identity(&client, "http://localhost")
             .await
             .is_ok_and(|(id, _)| id == remote.environment_id)
             && !forward.live.has_ended()
         {
-            return Ok((Tunnel { forward, port }, remote.code));
+            relay.route(Some(&socket.path));
+            return Ok((
+                Tunnel {
+                    forward,
+                    relay,
+                    _socket: socket,
+                },
+                remote.code,
+            ));
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
@@ -262,30 +335,39 @@ async fn keep(
     entry: Arc<Entry>,
     mut tunnel: Option<Tunnel>,
 ) {
-    let mut port = tunnel.as_ref().map(|tunnel| tunnel.port);
+    let mut relay = tunnel.as_ref().map(|tunnel| tunnel.relay.clone());
     let mut delay = Duration::from_secs(1);
     let mut last_problem = None;
     while !entry.stopped.load(Ordering::Relaxed) && still_paired(&app, &id, &host) {
         let result = match tunnel.take() {
             Some(tunnel) => Ok(tunnel),
-            None => match executable().await {
-                Ok(ssh) => connect(
-                    ssh,
-                    host.clone(),
-                    false,
-                    Some(&id),
-                    port,
-                    entry.stopped.clone(),
-                )
+            None => {
+                async {
+                    let relay = match &mut relay {
+                        Some(relay) => relay.clone(),
+                        slot => {
+                            let bound = Relay::bind().await?;
+                            *slot = Some(bound.clone());
+                            bound
+                        }
+                    };
+                    connect(
+                        executable().await?,
+                        host.clone(),
+                        false,
+                        Some(&id),
+                        relay,
+                        entry.stopped.clone(),
+                    )
+                    .await
+                    .map(|(tunnel, _)| tunnel)
+                }
                 .await
-                .map(|(tunnel, _)| tunnel),
-                Err(problem) => Err(problem),
-            },
+            }
         };
         let problem = match result {
             Ok(mut tunnel) => {
-                port = Some(tunnel.port);
-                entry.status.send_replace(Status::Ready(tunnel.port));
+                entry.status.send_replace(Status::Ready(tunnel.relay.port));
                 last_problem = None;
                 delay = Duration::from_secs(1);
                 match tunnel.watch(&app, &host, &id, &entry).await {
@@ -320,7 +402,7 @@ mod tests {
     use axum::{Json, Router, routing::get};
     use std::{fs, os::unix::fs::PermissionsExt};
     use tokio::{
-        net::TcpListener,
+        net::UnixListener,
         time::{sleep, timeout},
     };
 
@@ -333,11 +415,11 @@ mod tests {
             r#"#!/bin/sh
 set -eu
 case " $* " in
-  *' -N '*)
+  *' -L '*)
     while [ "$1" != -L ]; do shift; done
     shift
     printf '%s\n%s\n' "$1" "$$" > "${0%/*}/forward"
-    exec sleep 60
+    exec sh -c 'cat >/dev/null'
     ;;
   *)
     printf '%s\n' 'RCODE_SSH {"port":12345,"code":"FAKECODE","environmentId":"test-host"}'
@@ -347,7 +429,8 @@ esac
         )
         .unwrap();
         fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
-        let mut prior_port = None;
+        let relay = Relay::bind().await.unwrap();
+        let port = relay.port;
         for _ in 0..2 {
             let record = folder.path().join("forward");
             let observation = record.clone();
@@ -366,12 +449,8 @@ esac
                 .await
                 .unwrap();
                 let parts: Vec<_> = mapping.split(':').collect();
-                assert_eq!(parts[0], "127.0.0.1");
-                assert_eq!(&parts[2..], ["127.0.0.1", "12345"]);
-                let socket =
-                    TcpListener::bind((Ipv4Addr::LOCALHOST, parts[1].parse::<u16>().unwrap()))
-                        .await
-                        .unwrap();
+                assert_eq!(&parts[1..], ["127.0.0.1", "12345"]);
+                let socket = UnixListener::bind(parts[0]).unwrap();
                 let app = Router::new().route(
                     "/.well-known/t3/environment",
                     get(|| async {
@@ -385,25 +464,107 @@ esac
             let (tunnel, code) = connect(
                 (fake.clone(), None),
                 "fixture".into(),
-                prior_port.is_none(),
+                true,
                 Some("test-host"),
-                prior_port,
+                relay.clone(),
                 Default::default(),
             )
             .await
             .unwrap();
             let (pid, server) = serve.await.unwrap();
             assert_eq!(code.as_deref(), Some("FAKECODE"));
-            if let Some(prior) = prior_port {
-                assert_eq!(tunnel.port, prior);
-            }
-            prior_port = Some(tunnel.port);
+            assert_eq!(tunnel.relay.port, port);
+            assert!(
+                identity(&client(Duration::from_secs(2)).unwrap(), &tunnel.address())
+                    .await
+                    .is_ok()
+            );
             drop(tunnel);
             // SAFETY: signal 0 queries the fake subprocess that just ran.
             assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
             server.abort();
             let _ = server.await;
             fs::remove_file(record).unwrap();
+        }
+    }
+
+    #[test]
+    fn adds_a_host_once_at_a_time_and_stops_when_forgotten() {
+        let ssh = Ssh::default();
+        let adding = ssh.begin("lab").unwrap();
+        assert!(ssh.begin("lab").is_err());
+        let other = ssh.begin("other").unwrap();
+        ssh.cancel_add("lab");
+        assert!(adding.is_cancelled() && !other.is_cancelled());
+        drop(adding);
+        assert!(!ssh.begin("lab").unwrap().is_cancelled());
+        ssh.quitting.store(true, Ordering::Relaxed);
+        assert!(other.is_cancelled() && ssh.begin("new").is_err());
+    }
+
+    /// Runs as a child process of `forward_ends_when_rcode_is_killed`.
+    #[test]
+    #[ignore = "run by forward_ends_when_rcode_is_killed"]
+    fn forward_child() {
+        let Some(folder) = std::env::var_os("RCODE_FORWARD_CHILD") else {
+            return;
+        };
+        let fake = PathBuf::from(folder).join("ssh");
+        let _forward = command::Ssh::new((fake, None), "fixture".into())
+            .forward(&PathBuf::from("/nonexistent/forward"), 1)
+            .unwrap();
+        std::thread::sleep(Duration::from_secs(60));
+    }
+
+    #[test]
+    fn forward_ends_when_rcode_is_killed() {
+        let folder = tempfile::tempdir().unwrap();
+        let fake = folder.path().join("ssh");
+        // Like OpenSSH running `cat >/dev/null` there, it ends at the end of input.
+        fs::write(
+            &fake,
+            "#!/bin/sh\nprintf '%s\\n' \"$$\" > \"${0%/*}/pid\"\nexec cat >/dev/null\n",
+        )
+        .unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "computers::ssh::tests::forward_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("RCODE_FORWARD_CHILD", folder.path())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let record = folder.path().join("pid");
+        let started = Instant::now();
+        let pid = loop {
+            if let Some(pid) = fs::read_to_string(&record)
+                .ok()
+                .and_then(|text| text.trim().parse::<i32>().ok())
+            {
+                break pid;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the forward never started"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        // SAFETY: signal 0 only asks whether the fake forward is there.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let killed = Instant::now();
+        // SAFETY: as above.
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            assert!(
+                killed.elapsed() < Duration::from_secs(5),
+                "the forward outlived rcode"
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 }

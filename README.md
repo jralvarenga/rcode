@@ -73,7 +73,7 @@ Paired devices connect over plain HTTP, so use Tailscale or a network you trust.
 
 ## Adding computers over SSH
 
-In Settings → Remote access → Add computer → SSH, enter a host or alias from your SSH config. Verify the host key in your terminal first and use an SSH key or agent. rcode finds or starts a server on that computer and pairs through a loopback forward. Leaving the app ends the forward. The remote server keeps running.
+In Settings → Remote access → Add computer → SSH, enter a host or alias from your SSH config. Verify the host key in your terminal first and use an SSH key or agent. rcode finds or starts a server on that computer, or installs the published release of its own version, and pairs through a forward. Leaving the app ends the forward. The remote server keeps running. SSH computers work from macOS and Linux.
 
 If there is no published build for the host, use an installed rcode on its SSH login shell’s `PATH` and run `rcode serve`. To build the server on the host, install Bun, uv, stable Rust and a C toolchain. On Linux, install the OpenSSL development headers and pkg-config. Run the following commands from the source checkout.
 

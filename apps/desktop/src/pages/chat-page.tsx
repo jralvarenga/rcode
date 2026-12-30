@@ -76,7 +76,7 @@ import {
   offeredSuggestion,
   useSuggestions,
 } from "@/lib/chat/suggestions"
-import { HERE } from "@/lib/computers/balance"
+import { checkoutLeftHere, HERE } from "@/lib/computers/balance"
 import {
   dispatchProjectChat,
   packProjectPrompt,
@@ -415,10 +415,8 @@ export function ChatPage({ chatId }: Props) {
         await checkProjectComputer(computer.id, place, target)
         files = await packProjectPrompt(prompt)
         if (automatic) {
-          const git = await fetchGitStatus(folder)
-          if (!git || git.files.length || git.operation) {
-            throw new Error("The local checkout has work to keep here.")
-          }
+          const left = checkoutLeftHere(await fetchGitStatus(folder))
+          if (left) throw new Error(left)
         }
       } catch (problem) {
         if (startingDraft === useChatStore.getState().drafts[chatId]) {
@@ -914,6 +912,14 @@ export function ChatPage({ chatId }: Props) {
                 text={text}
               />
             </div>
+            {routing.computer &&
+              !routing.automatic &&
+              (routing.leftHere || draft?.workspace) && (
+                <p className="pt-2 text-xs text-muted-foreground" role="status">
+                  {routing.leftHere ??
+                    `${routing.computer.name} won’t use the checkout picked here. It starts from its own.`}
+                </p>
+              )}
             <div
               className="flex items-center justify-between gap-2 pt-1.5 max-sm:flex-wrap max-sm:justify-end"
               ref={setupRef}
