@@ -8,8 +8,8 @@ import {
   catFrames,
   catLift,
   decodeRects,
-} from "@/lib/mascot/frames"
-import data from "@/lib/mascot/frames.json"
+} from "@repo/ui/lib/mascot/frames"
+import data from "@repo/ui/lib/mascot/frames.json"
 
 const animations = Object.keys(data.animations) as CatAnimation[]
 

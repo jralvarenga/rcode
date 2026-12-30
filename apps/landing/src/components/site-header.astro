@@ -1,0 +1,65 @@
+---
+import { Star } from "lucide-react"
+
+import { REPOSITORY } from "@/lib/links"
+
+const links = [
+  { href: "#features", label: "Features" },
+  { href: "#more", label: "Everything else" },
+  { href: "#install", label: "Install" },
+]
+const linkClass =
+  "rounded-md text-sm text-foreground/70 transition-colors hover:text-foreground"
+---
+
+<header
+  class="group fixed inset-x-0 top-0 z-30 text-foreground transition-colors duration-300"
+  id="site-header"
+>
+  {/* Fades out downward, so what scrolls under it never meets an edge. */}
+  <div
+    aria-hidden="true"
+    class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-background/75 mask-b-from-30% opacity-0 backdrop-blur-lg transition-[opacity,background-color] duration-300 group-data-scrolled:opacity-100"
+  >
+  </div>
+  <div
+    class="relative mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8"
+  >
+    <a class="rounded-md font-pixel text-xl" href="/">rcode</a>
+    <nav aria-label="Page" class="flex items-center gap-7">
+      {
+        links.map(({ href, label }) => (
+          <a class:list={[linkClass, "max-sm:hidden"]} href={href}>
+            {label}
+          </a>
+        ))
+      }
+      <a
+        class:list={[linkClass, "flex items-center gap-2"]}
+        href={REPOSITORY}
+      >
+        <Star aria-hidden="true" className="size-3.5 fill-star text-star" />
+        <span>
+          <span class="font-medium text-foreground">Star</span> on GitHub
+        </span>
+      </a>
+    </nav>
+  </div>
+</header>
+
+<script>
+  // It takes the colors of the night while that is what's under it.
+  const header = document.querySelector<HTMLElement>("#site-header")
+  const nightfall = document.querySelector("#nightfall")
+
+  function follow(): void {
+    if (!header || !nightfall) return
+    const { top, height } = nightfall.getBoundingClientRect()
+    header.toggleAttribute("data-scrolled", window.scrollY > 24)
+    header.classList.toggle("dark", top + height * 0.6 < header.offsetHeight)
+  }
+
+  follow()
+  window.addEventListener("scroll", follow, { passive: true })
+  window.addEventListener("resize", follow)
+</script>

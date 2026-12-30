@@ -1,10 +1,11 @@
 # rcode
 
-A Bun + Turborepo monorepo with a Tauri desktop app and a shared shadcn/ui package.
+A Bun + Turborepo monorepo with a Tauri desktop app, an Astro landing page and a shared shadcn/ui package.
 
 ## Layout
 
 - `apps/desktop`: Tauri 2 + React + Vite desktop app (Rust in `src-tauri`)
+- `apps/landing`: Astro landing page, using the same components and theme
 - `packages/ui`: shared shadcn/ui components, Tailwind v4 theme and `globals.css`
 - `packages/typescript-config`: shared TypeScript configs
 
@@ -16,7 +17,7 @@ Run from the repo root:
 
 ```bash
 bun install
-bun dev            # opens the desktop app (tauri dev)
+bun dev            # opens the desktop app (tauri dev) and serves the landing page on :4321
 bun run build      # builds every workspace
 bun run lint          # biome lint in every workspace
 bun run check-types

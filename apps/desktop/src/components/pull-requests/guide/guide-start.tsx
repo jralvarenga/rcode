@@ -1,9 +1,8 @@
 import { Button } from "@repo/ui/components/button"
+import { CatMascot } from "@repo/ui/components/cat-mascot"
 import { Spinner } from "@repo/ui/components/spinner"
 import { Map as MapIcon, Square } from "lucide-react"
-
 import { ErrorDetails } from "@/components/error-details"
-import { CatMascot } from "@/components/mascot/cat-mascot"
 import { usePreferences } from "@/lib/chat/preferences"
 import type { GuideRun } from "@/lib/review-guides/store"
 

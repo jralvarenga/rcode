@@ -1,0 +1,61 @@
+---
+import { buttonVariants } from "@repo/ui/components/button"
+import { cn } from "@repo/ui/lib/utils"
+import { ArrowUpRight } from "lucide-react"
+
+import { AppFrame } from "@/components/app-frame"
+import { PettedCat } from "@/components/petted-cat"
+import Rooftops from "@/components/rooftops.astro"
+import { REPOSITORY } from "@/lib/links"
+---
+
+<section>
+  <div class="relative pb-[27rem]">
+    <Rooftops />
+    <div
+      class="relative mx-auto flex max-w-6xl flex-col items-start gap-6 px-5 pt-30 sm:px-8 sm:pt-36"
+    >
+      <h1
+        class="max-w-3xl font-pixel text-5xl leading-[1.05] text-balance sm:text-6xl lg:text-7xl"
+      >
+        Every coding agent, under one roof.
+      </h1>
+      <p class="max-w-xl text-lg leading-relaxed text-pretty">
+        Run Claude Code, Codex and Grok Build side by side in one desktop app, on
+        the plans you already pay for. A cat keeps an eye on them.
+      </p>
+      <div class="flex flex-wrap items-center gap-3">
+        <a
+          class={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}
+          href="#install"
+        >
+          Install rcode
+        </a>
+        <a
+          class={cn(
+            buttonVariants({ size: "lg", variant: "ghost" }),
+            "h-11 px-5 text-base hover:bg-foreground/10 dark:hover:bg-foreground/10"
+          )}
+          href={REPOSITORY}
+        >
+          View on GitHub
+          <ArrowUpRight />
+        </a>
+      </div>
+    </div>
+  </div>
+  <div class="relative z-10 mx-auto -mt-60 max-w-[84.75rem] px-3 sm:px-8">
+    <div class="relative">
+      <PettedCat
+        animation="idle"
+        className="right-6 sm:right-20"
+        client:load
+        size={128}
+      />
+      <AppFrame client:only="react" />
+    </div>
+    <p class="pt-5 text-center text-pretty text-muted-foreground">
+      That’s the real app, with a made-up tuna shop in it. Click anything.
+    </p>
+  </div>
+</section>

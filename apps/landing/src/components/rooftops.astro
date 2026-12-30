@@ -1,0 +1,128 @@
+---
+import { cn } from "@repo/ui/lib/utils"
+
+import { ditherCell, drawDisc, drawSkyline, drawStars } from "@/lib/skyline"
+
+interface Props {
+  seed?: number
+  /** How far down the sky the sun or the moon is, in pixels of the art. */
+  sun?: number
+  /** Whether the sky goes on from the nightfall above it. */
+  isContinued?: boolean
+}
+
+const { seed = 7, sun = 88, isContinued = false } = Astro.props
+
+/** One pixel of the art on screen, the same as the cat's at 128px. */
+const PIXEL = 4
+const WIDTH = 960
+const HEIGHT = 96
+const SKY = 280
+
+const far = drawSkyline({
+  seed: seed + 1,
+  width: WIDTH,
+  base: HEIGHT,
+  heights: [56, 78],
+  widths: [8, 16],
+})
+const near = drawSkyline({
+  seed: seed + 4,
+  width: WIDTH,
+  base: HEIGHT,
+  heights: [38, 62],
+  widths: [12, 22],
+})
+// In the page's own color, so the page starts under its roofs.
+const page = drawSkyline({
+  seed: seed + 9,
+  width: WIDTH,
+  base: HEIGHT,
+  heights: [6, 24],
+  widths: [14, 26],
+})
+
+const levels = [2, 4, 6, 8, 10, 12, 14]
+/**
+ * Where the sky turns from one color to the next, and how fast, in pixels of
+ * the art. It holds one color behind the text.
+ */
+const turns = [
+  ...(isContinued ? [] : [{ at: 24, step: 8, to: "fill-sky-mid" }]),
+  { at: 172, step: 4, to: "fill-sky-low" },
+  { at: 204, step: 4, to: "fill-sky-horizon" },
+]
+const id = `sky-${seed}`
+---
+
+<div
+  aria-hidden="true"
+  class={cn(
+    "pointer-events-none absolute inset-0",
+    // Its first stars come out over the nightfall.
+    isContinued ? "overflow-x-clip bg-sky-mid" : "overflow-hidden bg-sky-high"
+  )}
+>
+  <svg
+    class="absolute bottom-0 left-1/2 -translate-x-1/2"
+    height={SKY * PIXEL}
+    shape-rendering="crispEdges"
+    viewBox={`0 0 ${WIDTH} ${SKY}`}
+    width={WIDTH * PIXEL}
+  >
+    <defs>
+      {
+        turns.map(({ to }, turn) =>
+          levels.map((level) => (
+            <pattern
+              height="4"
+              id={`${id}-${turn}-${level}`}
+              patternUnits="userSpaceOnUse"
+              width="4"
+            >
+              <path class={to} d={ditherCell(level)} />
+            </pattern>
+          ))
+        )
+      }
+    </defs>
+    {
+      turns.map(({ at, step, to }, turn) => (
+        <>
+          {levels.map((level, index) => (
+            <rect
+              fill={`url(#${id}-${turn}-${level})`}
+              height={step}
+              width={WIDTH}
+              y={at + index * step}
+            />
+          ))}
+          <rect
+            class={to}
+            height={SKY - at - levels.length * step}
+            width={WIDTH}
+            y={at + levels.length * step}
+          />
+        </>
+      ))
+    }
+    <path
+      class="hidden fill-sky-light/70 dark:block"
+      d={drawStars(seed, WIDTH, 170, isContinued ? 98 : 80, [WIDTH / 2 - 142, WIDTH / 2 + 62])}
+    />
+    <path
+      class="fill-sky-light"
+      d={drawDisc(13)}
+      transform={`translate(${WIDTH / 2 + 92} ${sun})`}
+    />
+    <g transform={`translate(0 ${SKY - HEIGHT})`}>
+      <path class="fill-city-far" d={far.walls + far.roofs} />
+      <path class="fill-city-lamp/50" d={far.lamps} />
+      <path class="fill-city-wall" d={near.walls} />
+      <path class="fill-city-roof" d={near.roofs} />
+      <path class="fill-city-window" d={near.windows} />
+      <path class="fill-city-lamp" d={near.lamps} />
+      <path class="fill-background" d={page.walls + page.roofs} />
+    </g>
+  </svg>
+</div>

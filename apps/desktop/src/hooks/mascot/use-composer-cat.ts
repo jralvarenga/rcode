@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-
-import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import {
   useCatMoment,
   useFidgets,
   usePets,
   useSteady,
-} from "@/hooks/mascot/use-cat-moments"
+} from "@repo/ui/hooks/mascot/use-cat-moments"
+import type { CatAnimation } from "@repo/ui/lib/mascot/frames"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { isOver } from "@/lib/chat/delegates"
 import { useChatStore } from "@/lib/chat/store"
-import type { CatAnimation } from "@/lib/mascot/frames"
 import { chatMood, endingMood } from "@/lib/mascot/mood"
 
 /** The shortest a pose for the agent's work shows. */

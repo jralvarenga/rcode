@@ -1,7 +1,4 @@
-import { cn } from "@repo/ui/lib/utils"
-import type { SVGProps } from "react"
-
-import { useCatFrame } from "@/hooks/mascot/use-cat-frame"
+import { useCatFrame } from "@repo/ui/hooks/mascot/use-cat-frame"
 import {
   CAT_UNITS,
   type CatAnimation,
@@ -9,7 +6,9 @@ import {
   catFrames,
   catLift,
   catName,
-} from "@/lib/mascot/frames"
+} from "@repo/ui/lib/mascot/frames"
+import { cn } from "@repo/ui/lib/utils"
+import type { SVGProps } from "react"
 
 /** The fill of each of her colors, from the theme. */
 const fills: Record<CatColor, string> = {
@@ -29,6 +28,10 @@ const fills: Record<CatColor, string> = {
 
 interface SpriteProps {
   animation: CatAnimation
+  /** Holds her on the frame she's on. */
+  isPaused?: boolean
+  /** Which frame she holds while paused, in place of the one she's on. */
+  restFrame?: number
 }
 
 /**
@@ -36,8 +39,9 @@ interface SpriteProps {
  * standing on `CAT_FLOOR` whatever her pose. Put it in a drawing of its own
  * to place her in a scene.
  */
-export function CatSprite({ animation }: SpriteProps) {
-  const index = useCatFrame(animation)
+export function CatSprite({ animation, isPaused, restFrame }: SpriteProps) {
+  const playing = useCatFrame(animation, isPaused)
+  const index = isPaused ? (restFrame ?? playing) : playing
   const frame = catFrames(animation)[index]
   const lift = catLift(animation)
   return (
@@ -58,6 +62,8 @@ type Props = SpriteProps &
 /** rcode's cat, doing one of her animations. */
 export function CatMascot({
   animation,
+  isPaused,
+  restFrame,
   size = CAT_UNITS,
   className,
   ...props
@@ -73,7 +79,11 @@ export function CatMascot({
       width={size}
       {...props}
     >
-      <CatSprite animation={animation} />
+      <CatSprite
+        animation={animation}
+        isPaused={isPaused}
+        restFrame={restFrame}
+      />
     </svg>
   )
 }

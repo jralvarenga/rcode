@@ -273,3 +273,11 @@ TypeScript workflow compiler
 
 Microsoft TypeScript 5.9.3 is distributed under Apache License 2.0.
 https://github.com/microsoft/TypeScript/blob/v5.9.3/LICENSE.txt
+
+------------------------------------------------------------------------------
+
+Geist Pixel
+
+The landing page's display font, apps/landing/src/assets/fonts/GeistPixel-Square.woff2.
+Copyright (c) 2023 Vercel, in collaboration with basement.studio. Licensed under
+the SIL Open Font License 1.1, in apps/landing/src/assets/fonts/OFL.txt.
