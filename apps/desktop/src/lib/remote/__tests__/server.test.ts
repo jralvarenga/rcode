@@ -116,7 +116,9 @@ const { queryClient } = await import("@/lib/query-client")
 const { agentModelsKey } = await import("@/hooks/agents/use-agent-models")
 const { agentStatusOptions } = await import("@/hooks/agents/use-agent-status")
 const { agentProviders } = await import("@/lib/agents/providers")
-const { sendPrompt, useChatStore } = await import("@/lib/chat/store")
+const { closeLeftAgents, sendPrompt, useChatStore } = await import(
+  "@/lib/chat/store"
+)
 const { usePreferences } = await import("@/lib/chat/preferences")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { startRemote } = await import("@/lib/remote/server")
@@ -272,6 +274,8 @@ beforeAll(async () => {
   }
   queryClient.setQueryData(agentModelsKey("claude"), [opus])
   useChatStore.setState({ isListed: true })
+  // No agent starts before the ones left running are known.
+  await closeLeftAgents()
   await startRemote()
 })
 
