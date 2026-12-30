@@ -121,7 +121,7 @@ export function AccountRow({
             title={title}
             isDisabled={isDisabled}
             onSignIn={canSignIn && !account.error ? onSignIn : null}
-            onSignOut={() => setIsConfirming(true)}
+            onSignOut={host.canSignOut ? () => setIsConfirming(true) : null}
           />
         </div>
       )}

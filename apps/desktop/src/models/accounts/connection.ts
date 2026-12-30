@@ -7,6 +7,7 @@ export const hostIdSchema = z.enum([
   "bitbucket",
   "forgejo",
   "bitbucketDataCenter",
+  "azure",
 ])
 
 /** What Settings → Accounts connects through a CLI: the hosts and 1Password. */

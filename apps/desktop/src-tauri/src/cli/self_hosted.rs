@@ -271,21 +271,31 @@ pub(crate) fn name_part(part: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"._~-".contains(&byte))
 }
 
-pub(crate) fn base_url(text: &str) -> Option<String> {
-    // DNS names have no case, so the host is compared in lower case; the path
-    // keeps the case the CLI gave, since a server's paths can have one.
+/// The hosts that belong to another provider, which are never a server of the
+/// person's own, so their links don't ask `gt` and `bkt` for anything.
+pub(crate) fn is_public_host(host: &str) -> bool {
+    matches!(
+        host,
+        "github.com" | "bitbucket.org" | "gitlab.com" | "cursor.com" | "origin.cursor.com"
+    ) || super::azure::is_azure_hostname(host)
+}
+
+/// DNS names have no case, so the host is compared in lower case. The path
+/// keeps the case it was given, since a server's paths can have one.
+pub(crate) fn with_lowercase_host(text: &str) -> Option<String> {
     let rest = text.strip_prefix("https://")?;
     let end = rest.find('/').unwrap_or(rest.len());
-    let text = format!(
+    Some(format!(
         "https://{}{}",
         rest[..end].to_ascii_lowercase(),
         &rest[end..]
-    );
+    ))
+}
+
+pub(crate) fn base_url(text: &str) -> Option<String> {
+    let text = with_lowercase_host(text)?;
     let (authority, path) = split_url(&text)?;
-    if matches!(
-        authority,
-        "github.com" | "bitbucket.org" | "gitlab.com" | "cursor.com" | "origin.cursor.com"
-    ) {
+    if is_public_host(authority) {
         return None;
     }
     let base = format!("https://{authority}");
@@ -314,6 +324,19 @@ pub(crate) fn selected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_host_has_no_case_and_other_providers_are_never_a_server() {
+        assert_eq!(
+            with_lowercase_host("https://Code.Example:8443/Team/App/pulls/4").as_deref(),
+            Some("https://code.example:8443/Team/App/pulls/4")
+        );
+        assert_eq!(with_lowercase_host("http://code.example/a"), None);
+        for host in ["github.com", "dev.azure.com", "acme.visualstudio.com"] {
+            assert!(is_public_host(host), "{host}");
+        }
+        assert!(!is_public_host("code.example"));
+    }
     use serde_json::json;
 
     #[test]

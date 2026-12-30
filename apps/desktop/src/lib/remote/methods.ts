@@ -1,6 +1,8 @@
 import { errorMessage } from "@/lib/errors"
+import { createAssetUrl } from "@/lib/remote/assets"
 import { launchChat, readChat, runCommand } from "@/lib/remote/commands"
 import { configStream, readConfig, refreshProviders } from "@/lib/remote/config"
+import { createFileHandlers } from "@/lib/remote/file-methods"
 import { createGitHandlers } from "@/lib/remote/git-methods"
 import { iso } from "@/lib/remote/names"
 import { parsePayload } from "@/lib/remote/payload"
@@ -58,6 +60,8 @@ function once(commandId: string, run: () => Promise<unknown>) {
 }
 
 type Session = {
+  /** The connection, which image addresses are made for. */
+  connection: number
   canOperate: boolean
   canUseTerminals: boolean
   /** Sends what is new, before a command's answer says it was done. */
@@ -66,6 +70,7 @@ type Session = {
 
 /** The part of T3 Code's protocol rcode answers, for one connection. */
 export function createHandlers({
+  connection,
   canOperate,
   canUseTerminals,
   touch,
@@ -73,6 +78,10 @@ export function createHandlers({
   const numbered = new Set<NumberedStream>()
   const git = createGitHandlers(canOperate)
   const terminals = createTerminalHandlers(canUseTerminals)
+  const files = createFileHandlers({
+    canWrite: canOperate,
+    canReadIgnored: canUseTerminals,
+  })
 
   const follow = (stream: NumberedStream): RemoteStream => {
     numbered.add(stream)
@@ -129,6 +138,11 @@ export function createHandlers({
           return readProjection(readInput(payload).threadId)
         case "orchestration.getTurnItem":
           return { item: await readItem(payload) }
+        case "assets.createUrl":
+          return createAssetUrl(payload, {
+            connection,
+            canReadIgnored: canUseTerminals,
+          })
         case "assets.persistChatAttachments":
           requireOperate()
           return takeUploads(payload)
@@ -149,7 +163,9 @@ export function createHandlers({
           return { sequence: told() }
         default: {
           const answer =
-            git.call(method, payload) ?? terminals.call(method, payload)
+            git.call(method, payload) ??
+            files.call(method, payload) ??
+            terminals.call(method, payload)
           if (!answer) throw refusal("rcode doesn’t have this yet.")
           return answer
         }

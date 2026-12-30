@@ -93,12 +93,9 @@ fn configured<'a>(url: &str, accounts: &'a [Server]) -> Option<(&'a Server, Stri
 }
 
 pub(crate) fn read_link(url: &str) -> Option<Pull> {
-    let path = url.split(['?', '#']).next()?;
-    let (authority, _) = split_url(path)?;
-    if matches!(
-        authority,
-        "github.com" | "bitbucket.org" | "cursor.com" | "origin.cursor.com" | "gitlab.com"
-    ) {
+    let path = cli::with_lowercase_host(url.split(['?', '#']).next()?)?;
+    let (authority, _) = split_url(&path)?;
+    if cli::is_public_host(authority) {
         return None;
     }
     let kind = if path.contains("/pulls/") {
@@ -108,7 +105,7 @@ pub(crate) fn read_link(url: &str) -> Option<Pull> {
     } else {
         return None;
     };
-    parse_link(path, &servers(kind))
+    parse_link(&path, &servers(kind))
 }
 
 fn parse_link(url: &str, accounts: &[Server]) -> Option<Pull> {
@@ -145,10 +142,7 @@ fn parse_link(url: &str, accounts: &[Server]) -> Option<Pull> {
 }
 
 pub(crate) fn remote(host: &str, path: &str) -> Option<Repo> {
-    if matches!(
-        host,
-        "github.com" | "gitlab.com" | "bitbucket.org" | "origin.cursor.com" | "cursor.com"
-    ) {
+    if cli::is_public_host(host) {
         return None;
     }
     let url = format!("https://{host}/{path}");
@@ -1213,15 +1207,50 @@ fn approvals(reviewers: &[Reviewer]) -> i64 {
         .count() as i64
 }
 
-/// Whether a check is one a branch rule names. Gitea's contexts can be glob
-/// patterns, of which `*` is the one in use.
+/// Whether a check is one a branch rule names. Gitea's contexts are globs:
+/// `*` (across `/` too), `?`, `[…]`, `{a,b}` and a backslash before a literal
+/// one. One that can't be read only names the check it spells.
 fn names_check(pattern: &str, name: &str) -> bool {
-    match pattern.split_once('*') {
-        None => pattern == name,
-        Some((start, end)) => {
-            name.len() >= start.len() + end.len() && name.starts_with(start) && name.ends_with(end)
+    if pattern == name {
+        return true;
+    }
+    let literal = |char: char| regex::escape(&char.to_string());
+    let mut expression = String::from("^(?:");
+    let mut open = 0;
+    let mut chars = pattern.chars();
+    while let Some(char) = chars.next() {
+        match char {
+            '*' => expression.push_str(".*"),
+            '?' => expression.push('.'),
+            '{' => {
+                open += 1;
+                expression.push_str("(?:");
+            }
+            '}' if open > 0 => {
+                open -= 1;
+                expression.push(')');
+            }
+            ',' if open > 0 => expression.push('|'),
+            '[' => {
+                expression.push('[');
+                for (at, char) in chars.by_ref().enumerate() {
+                    match char {
+                        ']' => {
+                            expression.push(']');
+                            break;
+                        }
+                        '!' if at == 0 => expression.push('^'),
+                        '-' => expression.push('-'),
+                        char => expression.push_str(&literal(char)),
+                    }
+                }
+            }
+            '\\' => expression.push_str(&literal(chars.next().unwrap_or('\\'))),
+            char => expression.push_str(&literal(char)),
         }
     }
+    expression.push_str(")$");
+    regex::Regex::new(&expression).is_ok_and(|glob| glob.is_match(name))
 }
 
 /// Forgejo's and Gitea's branch, which any reader may ask for, says the rules
@@ -1252,13 +1281,23 @@ fn forge_merge(
     } else {
         0
     };
+    // Without a list, the rule waits for every check there is. With none at
+    // all, some versions merge and others wait, so the server decides.
+    let mut waits_for_any = false;
     if protected && branch["enable_status_check"] == true {
-        for pattern in branch["status_check_contexts"]
+        let patterns: Vec<_> = branch["status_check_contexts"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
-        {
+            .collect();
+        if patterns.is_empty() {
+            waits_for_any = checks.is_empty();
+            for check in checks.iter_mut() {
+                check.is_required = true;
+            }
+        }
+        for pattern in patterns {
             let mut found = false;
             for check in checks.iter_mut() {
                 if names_check(pattern, &check.name) {
@@ -1267,7 +1306,7 @@ fn forge_merge(
                 }
             }
             // A check the rule waits for that hasn't reported yet.
-            if !found && !pattern.contains('*') {
+            if !found {
                 checks.push(Check {
                     name: pattern.into(),
                     status: "queued",
@@ -1292,6 +1331,8 @@ fn forge_merge(
         || approvals(reviewers) < required_approvals
     {
         "blocked"
+    } else if waits_for_any {
+        "unverified"
     } else if checks.iter().any(|check| check.status == "failed") {
         "unstable"
     } else {
@@ -1754,8 +1795,8 @@ fn read_detail(
         base_ref: summary.base_ref,
         head_ref: summary.head_ref,
         head_sha: summary.head_sha,
-        additions,
-        deletions,
+        additions: Some(additions),
+        deletions: Some(deletions),
         changed_files: files.len() as i64,
         files,
         review_decision: review_decision(&reviewers),
@@ -1959,7 +2000,9 @@ fn forge_draft(
         without_wip(&summary.title).to_owned()
     };
     api.write("PATCH", &path, json!({"title": title}))?;
-    let (_, updated) = read(api, link)?;
+    let (_, updated) = read(api, link).map_err(|error| {
+        format!("The title is now \"{title}\", but rcode couldn't check the draft after. {error}")
+    })?;
     if (updated.state == "draft") == on {
         return Ok(());
     }
@@ -2090,9 +2133,8 @@ fn edit_dc(
             } else {
                 "NEEDS_WORK"
             };
-            if !body.trim().is_empty() {
-                api.write("POST", &comments_path, json!({"text": body}))?;
-            }
+            // The verdict goes first: sending it again changes nothing, while
+            // a comment sent again would be there twice.
             api.write(
                 "PUT",
                 &format!(
@@ -2100,7 +2142,12 @@ fn edit_dc(
                     crate::git_actions::hosts::encode(&slug)
                 ),
                 json!({"status": status, "lastReviewedCommit": commit}),
-            )
+            )?;
+            if body.trim().is_empty() {
+                return Ok(());
+            }
+            api.write("POST", &comments_path, json!({"text": body}))
+                .map_err(|error| format!("Your review was sent without its comment. {error}"))
         }
         Change::LineComment { comment, commit } => {
             needs_head(summary, commit)?;
@@ -2406,9 +2453,50 @@ mod tests {
             &[],
         );
         assert_eq!((facts.status, facts.required_approvals), ("blocked", 1));
-        assert_eq!(checks.len(), 1);
-        assert!(checks[0].is_required && checks[0].status == "queued");
-        assert!(names_check("lint-*", "lint-rust") && !names_check("lint-*", "build"));
+        // A pattern nothing matched yet holds it back too.
+        assert_eq!(checks.len(), 2);
+        assert!(
+            checks
+                .iter()
+                .all(|check| check.is_required && check.status == "queued")
+        );
+        for (pattern, name) in [
+            ("lint-*", "lint-rust"),
+            ("ci/*/build", "ci/linux/x64/build"),
+            ("{test,lint}-?", "lint-1"),
+            ("a.b [push]", "a.b [push]"),
+            ("ci-[!a-c]", "ci-d"),
+        ] {
+            assert!(names_check(pattern, name), "{pattern} names {name}");
+        }
+        for (pattern, name) in [
+            ("lint-*", "build"),
+            ("a.b", "axb"),
+            ("{test,lint}", "tes"),
+            ("ci-[!a-c]", "ci-b"),
+            ("[", "x"),
+        ] {
+            assert!(!names_check(pattern, name), "{pattern} isn't {name}");
+        }
+        // A rule without a list waits for every check.
+        let every = json!({"protected": true, "enable_status_check": true,
+            "status_check_contexts": [], "user_can_merge": true});
+        let status = |checks: &mut Vec<Check>| {
+            forge_merge(
+                &json!({"mergeable": true}),
+                &json!({}),
+                Some(&every),
+                checks,
+                &[],
+            )
+            .status
+        };
+        assert_eq!(status(&mut Vec::new()), "unverified");
+        assert_eq!(status(&mut checks), "blocked");
+        for check in &mut checks {
+            check.status = "passed";
+        }
+        assert_eq!(status(&mut checks), "clean");
         let facts = forge_merge(
             &json!({"mergeable": true}),
             &json!({}),

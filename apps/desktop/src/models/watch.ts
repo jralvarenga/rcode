@@ -15,6 +15,7 @@ export const watchHostSchema = z.enum([
   "forgejo",
   "bitbucketDataCenter",
   "origin",
+  "azure",
 ])
 export type WatchHost = z.infer<typeof watchHostSchema>
 

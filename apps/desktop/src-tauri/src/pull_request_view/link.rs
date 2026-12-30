@@ -1,6 +1,7 @@
 //! Pull request links of every host, read strictly: links come from agents'
 //! replies, so anything unusual is refused rather than guessed at.
 use super::{Host, github};
+use crate::cli::azure::{self, Repo};
 
 /// `https://<hostname>/<group>[/<sub>…]/<name>/-/merge_requests/<n>`.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +28,15 @@ pub(crate) struct OriginLink {
     pub(crate) number: u32,
 }
 
+/// `https://dev.azure.com/<org>/<project>/_git/<name>/pullrequest/<n>`, or
+/// the same on `<org>.visualstudio.com`, read as dev.azure.com's. Names are
+/// kept decoded, and encoded again in `url`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AzureLink {
+    pub(crate) repo: Repo,
+    pub(crate) number: u32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Link {
     Github(github::Link),
@@ -34,6 +44,7 @@ pub(crate) enum Link {
     Bitbucket(BitbucketLink),
     Origin(OriginLink),
     SelfHosted(super::self_hosted::Pull),
+    Azure(AzureLink),
 }
 
 /// The most groups a GitLab project path is read with.
@@ -91,6 +102,16 @@ impl Link {
                     _ => None,
                 }
             }
+            hostname if azure::is_azure_hostname(hostname) => {
+                let (repo, rest) = Repo::read(hostname, &parts)?;
+                match rest {
+                    ["pullrequest", number, ..] => Some(Self::Azure(AzureLink {
+                        repo,
+                        number: parse_number(number)?,
+                    })),
+                    _ => None,
+                }
+            }
             hostname => {
                 let at = parts.iter().position(|part| *part == "-")?;
                 let (project, rest) = parts.split_at(at);
@@ -119,6 +140,7 @@ impl Link {
             Self::Bitbucket(_) => Host::Bitbucket,
             Self::Origin(_) => Host::Origin,
             Self::SelfHosted(link) => link.repo.host(),
+            Self::Azure(_) => Host::Azure,
         }
     }
 
@@ -131,6 +153,7 @@ impl Link {
             Self::Bitbucket(link) => link.url(),
             Self::Origin(link) => link.url(),
             Self::SelfHosted(link) => link.url(),
+            Self::Azure(link) => link.url(),
         }
     }
 }
@@ -150,6 +173,12 @@ impl BitbucketLink {
             "https://bitbucket.org/{}/{}/pull-requests/{}",
             self.workspace, self.name, self.number
         )
+    }
+}
+
+impl AzureLink {
+    pub(crate) fn url(&self) -> String {
+        format!("{}/pullrequest/{}", self.repo.web_url(), self.number)
     }
 }
 
@@ -226,6 +255,26 @@ mod tests {
             url("https://origin.cursor.com/acme/rocket/pull/17").as_deref(),
             Some("https://cursor.com/codebase/acme/rocket/pull/17")
         );
+        assert_eq!(
+            url("https://dev.azure.com/acme/Web%20Apps/_git/front%20end/pullrequest/12?_a=files")
+                .as_deref(),
+            Some("https://dev.azure.com/acme/Web%20Apps/_git/front%20end/pullrequest/12")
+        );
+        assert_eq!(
+            url("https://acme.visualstudio.com/DefaultCollection/Core/_git/api/pullrequest/7")
+                .as_deref(),
+            Some("https://dev.azure.com/acme/Core/_git/api/pullrequest/7")
+        );
+        assert_eq!(
+            url("https://dev.azure.com/acme/_git/api/pullrequest/3").as_deref(),
+            Some("https://dev.azure.com/acme/api/_git/api/pullrequest/3")
+        );
+        let Some(Link::Azure(link)) =
+            Link::read("https://dev.azure.com/acme/R%26D/_git/app/pullrequest/5")
+        else {
+            panic!("not read");
+        };
+        assert_eq!((link.repo.project.as_str(), link.number), ("R&D", 5));
         let Some(Link::Gitlab(link)) = Link::read("https://gitlab.com/a/b/c/-/merge_requests/4")
         else {
             panic!("not read");
@@ -263,6 +312,18 @@ mod tests {
             "https://origin.cursor.com/acme/rocket/pulls/1",
             "https://evil.cursor.com/acme/rocket/pull/1",
             "https://github.com/me/app/issues/1",
+            "https://dev.azure.com/acme/Core/_git/api/pullrequests/1",
+            "https://dev.azure.com/acme/Core/_git/api/pullrequest/0",
+            "https://dev.azure.com/acme/Core/api/pullrequest/1",
+            "https://dev.azure.com/acme/Core/_git/%40file/pullrequest/1",
+            "https://dev.azure.com/acme/Core/_git/a%2Fb/pullrequest/1",
+            "https://dev.azure.com/acme/Core/_git/a%0Ab/pullrequest/1",
+            "https://dev.azure.com/ac.me/Core/_git/api/pullrequest/1",
+            "https://user@dev.azure.com/acme/Core/_git/api/pullrequest/1",
+            "https://dev.azure.com:444/acme/Core/_git/api/pullrequest/1",
+            "http://dev.azure.com/acme/Core/_git/api/pullrequest/1",
+            "https://dev.azure.com/acme/Core/_git/api/pullrequest/1 --org x",
+            "https://evil.com/acme/Core/_git/api/pullrequest/1",
             "",
         ] {
             assert!(Link::read(bad).is_none(), "{bad}");

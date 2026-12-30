@@ -121,7 +121,7 @@ export function scopeId(host: HostId, name: string): string {
 export function readScope(scope: string): { host: HostId; name: string } {
   const [, host, name] =
     scope.match(
-      /^(gitlab|bitbucket|origin|forgejo|bitbucketDataCenter):(.+)$/
+      /^(gitlab|bitbucket|origin|azure|forgejo|bitbucketDataCenter):(.+)$/
     ) ?? []
   return host && name
     ? { host: host as HostId, name }

@@ -34,6 +34,17 @@ pub(super) fn read(id: HostId, env: &Environment) -> HostStatus {
     };
     status.installed = true;
     status.path = Some(path.to_string_lossy().into_owned());
+    // `az` alone can't read Azure DevOps: its extension is what the install
+    // adds then.
+    if id == HostId::Azure && !has_azure_extension(env, &path) {
+        status.installed = false;
+        status.install_command = AZURE_EXTENSION_INSTALL.into();
+        status.message = Some(
+            "The Azure CLI is installed, but not its azure-devops extension. Install adds it."
+                .into(),
+        );
+        return status;
+    }
 
     let (version, found) = thread::scope(|scope| {
         let version = scope.spawn(|| {
@@ -99,6 +110,7 @@ fn read_accounts(id: HostId, env: &Environment, path: &Path) -> Option<Vec<Accou
             }));
             Some(accounts)
         }
+        HostId::Azure => read_azure(env, path),
         HostId::Onepassword => read_onepassword(env, path),
     }
 }
@@ -117,6 +129,48 @@ fn fj_accounts(env: &Environment) -> Vec<Account> {
             ..Account::default()
         })
         .collect()
+}
+
+/// What adds Azure DevOps to an `az` that is already installed.
+pub(super) const AZURE_EXTENSION_INSTALL: &str = "az extension add --name azure-devops";
+
+/// Whether `az` has the azure-devops extension.
+pub(super) fn has_azure_extension(env: &Environment, path: &Path) -> bool {
+    run(
+        env,
+        path,
+        &[
+            "extension",
+            "show",
+            "--name",
+            "azure-devops",
+            "--output",
+            "json",
+        ],
+    )
+    .is_some_and(|output| output.success())
+}
+
+/// `az` keeps one sign-in, to all of Azure.
+fn read_azure(env: &Environment, path: &Path) -> Option<Vec<Account>> {
+    let output = run(env, path, &["account", "show", "--output", "json"])?;
+    parse_azure(&output.text(), &output.combined())
+}
+
+fn parse_azure(json: &str, text: &str) -> Option<Vec<Account>> {
+    let lower = text.to_lowercase();
+    if lower.contains("az login") || lower.contains("no subscription found") {
+        return Some(Vec::new());
+    }
+    let value: Value = serde_json::from_str(json).ok()?;
+    let login = crate::cli::azure::account_name(&value)?;
+    Some(vec![Account {
+        key: "azure".into(),
+        login: Some(login),
+        hostname: "dev.azure.com".into(),
+        active: true,
+        ..Account::default()
+    }])
 }
 
 /// The accounts whose sign-in works, without the version and the rest of the
@@ -400,6 +454,18 @@ mod tests {
             []
         );
         assert!(parse_bitbucket("error").is_none());
+    }
+
+    #[test]
+    fn azure_signed_in_and_out() {
+        let json = r#"{"environmentName":"AzureCloud","id":"x","name":"N/A(tenant level account)","user":{"name":"me@acme.com","type":"user"}}"#;
+        let accounts = parse_azure(json, json).unwrap();
+        assert_eq!(accounts[0].login.as_deref(), Some("me@acme.com"));
+        assert_eq!(accounts[0].hostname, "dev.azure.com");
+        let out = "ERROR: Please run 'az login' to setup account.";
+        assert_eq!(parse_azure("", out).unwrap(), []);
+        assert!(parse_azure("", "ERROR: something else").is_none());
+        assert!(parse_azure(r#"{"user":null}"#, "").is_none());
     }
 
     #[test]

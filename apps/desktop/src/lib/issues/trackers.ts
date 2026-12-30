@@ -4,8 +4,8 @@ import type { TrackerId } from "@/models/issue"
 /** What each tracker calls things, in one place so every text says the right ones. */
 type TrackerWords = {
   name: string
-  /** `task` on ClickUp, `issue` elsewhere. */
-  term: "issue" | "task"
+  /** `task` on ClickUp, `work item` on Azure DevOps, `issue` elsewhere. */
+  term: "issue" | "task" | "work item"
   /** Where an issue lives: a repository, a team, a list. */
   place: string
   /** What goes before its keys, when they are only a number. */
@@ -50,6 +50,13 @@ const words: Record<TrackerId, TrackerWords> = {
     mark: "",
     takes: ["priority", "start", "due", "estimate"],
   },
+  azure: {
+    name: "Azure DevOps",
+    term: "work item",
+    place: "project",
+    mark: "#",
+    takes: ["priority"],
+  },
 }
 
 export function trackerWords(tracker: TrackerId): TrackerWords {
@@ -75,7 +82,7 @@ export function shortIssueName(url: string): string {
   return [name, formatKey(address)].filter(Boolean).join(" ")
 }
 
-/** 1 is urgent and 4 is low, as Linear, Jira and ClickUp are all read. */
+/** 1 is urgent and 4 is low, as Linear, Jira, ClickUp and Azure DevOps are read. */
 export const priorities = [
   { level: 1, name: "Urgent" },
   { level: 2, name: "High" },

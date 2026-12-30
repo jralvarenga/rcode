@@ -1,8 +1,9 @@
 //! The Pull requests page: the account's pull requests, one pull request's
 //! conversation, checks and files, and its diff, on GitHub, GitLab, Bitbucket
-//! Cloud and Origin. Every call goes through the host's own CLI (FR-PR-2),
+//! Cloud, Origin and Azure DevOps. Every call goes through the host's own CLI (FR-PR-2),
 //! which keeps its credentials to itself. Only `pull_request_edit` writes, and
 //! only what the person just asked for.
+mod azure;
 mod bitbucket;
 mod github;
 mod gitlab;
@@ -53,6 +54,7 @@ pub enum Host {
     Origin,
     Forgejo,
     BitbucketDataCenter,
+    Azure,
 }
 
 impl Host {
@@ -65,6 +67,7 @@ impl Host {
             Self::Origin => "Origin",
             Self::Forgejo => "Forgejo / Gitea",
             Self::BitbucketDataCenter => "Bitbucket Data Center",
+            Self::Azure => "Azure DevOps",
         }
     }
 }
@@ -333,8 +336,9 @@ pub struct PullRequestDetail {
     pub(super) updated_at: String,
     pub(super) merged_at: Option<String>,
     pub(super) closed_at: Option<String>,
-    pub(super) additions: i64,
-    pub(super) deletions: i64,
+    /// `None` when the host doesn't count lines.
+    pub(super) additions: Option<i64>,
+    pub(super) deletions: Option<i64>,
     pub(super) changed_files: i64,
     pub(super) base_ref: String,
     pub(super) head_ref: String,
@@ -603,6 +607,7 @@ pub async fn pull_request_inbox(
             })
             .await
         }
+        Host::Azure => run_blocking(host, move || azure::inbox(&hostname)).await,
     }
 }
 
@@ -627,6 +632,7 @@ fn dispatch_preview(link: &Link) -> Result<PullRequestSummary, String> {
         Link::Bitbucket(link) => bitbucket::preview(link),
         Link::Origin(link) => origin::preview(link),
         Link::SelfHosted(link) => self_hosted::preview(link),
+        Link::Azure(link) => azure::preview(link),
     }
 }
 
@@ -648,6 +654,7 @@ fn dispatch_detail(link: &Link) -> Result<PullRequestDetail, String> {
         Link::Bitbucket(link) => bitbucket::detail(link),
         Link::Origin(link) => origin::detail(link),
         Link::SelfHosted(link) => self_hosted::detail(link),
+        Link::Azure(link) => azure::detail(link),
     }
 }
 
@@ -661,6 +668,7 @@ pub async fn pull_request_diff(url: String) -> Result<String, String> {
         Link::Bitbucket(link) => bitbucket::diff(link),
         Link::Origin(link) => origin::diff(link),
         Link::SelfHosted(link) => self_hosted::diff(link),
+        Link::Azure(link) => azure::diff(link),
     })
     .await
 }
@@ -674,6 +682,7 @@ pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, Str
         Link::Bitbucket(link) => bitbucket::choices(link),
         Link::Origin(link) => origin::choices(link),
         Link::SelfHosted(_) => Err("This host has no choices for that action.".into()),
+        Link::Azure(link) => azure::choices(link),
     })
     .await
 }
@@ -686,6 +695,7 @@ pub async fn pull_request_edit(url: String, change: Edit) -> Result<(), String> 
         Edit::Extra(extra) => {
             return run_blocking(link.host(), move || match &link {
                 Link::Github(link) => github::edit_extra(link, &extra),
+                Link::Azure(link) => azure::edit_extra(link, &extra),
                 link => Err(format!(
                     "rcode can't do that on {} yet.",
                     link.host().name()
@@ -700,6 +710,7 @@ pub async fn pull_request_edit(url: String, change: Edit) -> Result<(), String> 
         Link::Bitbucket(link) => bitbucket::edit(link, &change),
         Link::Origin(link) => origin::edit(link, &change),
         Link::SelfHosted(link) => self_hosted::edit(link, &change),
+        Link::Azure(link) => azure::edit(link, &change),
     })
     .await
 }
@@ -1219,6 +1230,7 @@ pub(crate) enum Repository {
     Bitbucket { workspace: String, name: String },
     Origin { org: String, name: String },
     SelfHosted(self_hosted::Repo),
+    Azure(crate::cli::azure::Repo),
 }
 
 impl Repository {
@@ -1227,6 +1239,10 @@ impl Repository {
     pub(crate) fn from_remote(hostname: &str, path: &str) -> Option<Self> {
         if let Some(repo) = self_hosted::remote(hostname, path) {
             return Some(Self::SelfHosted(repo));
+        }
+        // Azure's names can have spaces, and its paths are read on their own.
+        if crate::cli::azure::is_azure_hostname(hostname) {
+            return crate::cli::azure::Repo::from_remote(hostname, path).map(Self::Azure);
         }
         let parts: Vec<&str> = path.split('/').collect();
         if !link::is_hostname(hostname) || !parts.iter().all(|part| link::is_name(part)) {
@@ -1295,6 +1311,7 @@ pub(crate) fn find_links(links: &[(String, Link)]) -> Vec<Result<Option<Found>, 
         Link::Bitbucket(link) => bitbucket::find(link, wanted),
         Link::Origin(link) => origin::find(link, wanted),
         Link::SelfHosted(link) => self_hosted::find(link, wanted),
+        Link::Azure(link) => azure::find(link, wanted),
     })
     .into_iter()
     .map(|answer| answer.unwrap_or_else(|| Err("The host didn't answer.".to_owned())))
@@ -1308,6 +1325,7 @@ pub(crate) fn find_in(repository: &Repository, wanted: &[String]) -> Result<Vec<
         Repository::Bitbucket { workspace, name } => bitbucket::find_in(workspace, name, wanted),
         Repository::Origin { org, name } => origin::find_in(org, name, wanted),
         Repository::SelfHosted(repo) => self_hosted::find_in(repo, wanted),
+        Repository::Azure(repo) => azure::find_in(repo, wanted),
     }
 }
 

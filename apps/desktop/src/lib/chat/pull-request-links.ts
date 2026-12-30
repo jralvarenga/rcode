@@ -1,3 +1,9 @@
+import {
+  azureFullName,
+  azureRepoUrl,
+  isAzureHostname,
+  readAzureRepo,
+} from "@/lib/pull-requests/azure"
 import type { HostId } from "@/models/accounts/connection"
 import type { ChatSummary, PullRequestLink } from "@/models/chat"
 
@@ -5,7 +11,10 @@ export interface PullRequestAddress {
   host: HostId
   /** Where it lives: `github.com`, `bitbucket.org`, a GitLab instance's. */
   hostname: string
-  /** `owner/name`, or `group/subgroup/name` on GitLab. */
+  /**
+   * `owner/name`, `group/subgroup/name` on GitLab, or `org/Project/name` on
+   * Azure DevOps, whose names are decoded and can have spaces.
+   */
   repository: string
   /** The HTTPS base, including its path on a connected self-hosted server. */
   server?: string
@@ -21,7 +30,8 @@ const numberPattern = /^[1-9]\d{0,9}$/
 
 /**
  * Reads a link to a pull request of GitHub, GitLab (gitlab.com or a
- * self-managed instance), Bitbucket Cloud or Origin, on any of its tabs. Only
+ * self-managed instance), Bitbucket Cloud, Origin or Azure DevOps, on any of
+ * its tabs. Only
  * https, without a password, a port or `..`; the link may leave out `https://`.
  */
 export function readPullRequestUrl(
@@ -37,6 +47,7 @@ export function readPullRequestUrl(
   const hostname = authority?.toLowerCase()
   if (!hostname || !hostnamePattern.test(hostname)) return undefined
   const segments = path.split("/").filter(Boolean)
+  if (isAzureHostname(hostname)) return readAzurePath(hostname, segments)
   const isName = (segment: string) =>
     namePattern.test(segment) && !/^\.+$/.test(segment)
   if (!segments.every(isName)) return undefined
@@ -100,6 +111,30 @@ function readPath(
     repository,
     number: found.number,
     url: `https://${hostname}/${repository}/-/merge_requests/${found.number}`,
+  }
+}
+
+/** `dev.azure.com/{org}/{project}/_git/{name}/pullrequest/{n}`, in any of its forms. */
+function readAzurePath(
+  hostname: string,
+  segments: string[]
+): PullRequestAddress | undefined {
+  const found = readAzureRepo(hostname, segments)
+  const [mark, number] = found?.rest ?? []
+  if (
+    !found ||
+    mark !== "pullrequest" ||
+    !number ||
+    !numberPattern.test(number)
+  ) {
+    return undefined
+  }
+  return {
+    host: "azure",
+    hostname: "dev.azure.com",
+    repository: azureFullName(found.repo),
+    number: Number(number),
+    url: `${azureRepoUrl(found.repo)}/pullrequest/${number}`,
   }
 }
 
@@ -229,7 +264,8 @@ export function readSelfHostedPullRequest(
       "bitbucket.org",
       "cursor.com",
       "origin.cursor.com",
-    ].includes(hostname)
+    ].includes(hostname) ||
+    isAzureHostname(hostname)
   ) {
     return undefined
   }

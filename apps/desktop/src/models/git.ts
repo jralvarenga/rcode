@@ -28,6 +28,7 @@ export const gitHostSchema = z.enum([
   "origin",
   "forgejo",
   "bitbucketDataCenter",
+  "azure",
 ])
 
 /** How a checkout stands, from `git_status`. */

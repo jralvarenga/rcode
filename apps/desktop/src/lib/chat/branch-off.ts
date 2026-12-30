@@ -32,6 +32,7 @@ export async function branchOff(
     )
   )
   const { title, folder, worktree, branch, newWorktree } = chat
+  const { groupId, projectMoves } = chat
   const branched: Conversation = {
     id,
     title: title.startsWith(PREFIX) ? title : PREFIX + title,
@@ -39,6 +40,9 @@ export async function branchOff(
     worktree,
     branch,
     newWorktree,
+    // Its copies of replies from before a move can't be undone either.
+    projectMoves,
+    groupId,
     updatedAt: now,
     // Its branch's pull request can be merged already, which would settle it.
     unsettledAt: now,

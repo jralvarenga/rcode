@@ -149,6 +149,7 @@ export const hostNames: Record<WatchHost, string> = {
   forgejo: hostName("forgejo"),
   bitbucketDataCenter: hostName("bitbucketDataCenter"),
   origin: hostName("origin"),
+  azure: hostName("azure"),
 }
 
 /** The row's title: what it watches, in a few words. */

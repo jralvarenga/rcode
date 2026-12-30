@@ -34,8 +34,8 @@ export function ChatGlyph({ chat: { folder } }: Props) {
       />
     )
   }
-  const { icon } = findProject(projects, folder) ?? folderProject(folder)
-  return <ProjectGlyph className="size-3.5" icon={icon} />
+  const project = findProject(projects, folder) ?? folderProject(folder)
+  return <ProjectGlyph className="size-3.5" project={project} />
 }
 
 /** A chat's second line: its project or branch, then its pull request and agent. */

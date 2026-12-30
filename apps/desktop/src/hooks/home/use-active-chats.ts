@@ -7,7 +7,7 @@ import type { ListedProject } from "@/models/project"
 export type ActiveChat = {
   chat: ListedChat
   /** The project it works in, when it has one. */
-  project?: Pick<ListedProject, "name" | "icon">
+  project?: Pick<ListedProject, "name" | "folders">
 }
 
 /**
@@ -22,8 +22,8 @@ export function useActiveChats(): {
 
   return useMemo(() => {
     const all: ActiveChat[] = [
-      ...active.projects.flatMap(({ name, icon, recentChats }) =>
-        recentChats.map((chat) => ({ chat, project: { name, icon } }))
+      ...active.projects.flatMap(({ name, folders, recentChats }) =>
+        recentChats.map((chat) => ({ chat, project: { name, folders } }))
       ),
       ...active.chats.map((chat) => ({ chat })),
     ].sort((a, b) => b.chat.updatedAt.getTime() - a.chat.updatedAt.getTime())

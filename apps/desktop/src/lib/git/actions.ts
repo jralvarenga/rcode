@@ -118,7 +118,7 @@ export function planGitActions({
         ? off("This repository has no remote.")
         : host === null
           ? off(
-              "rcode opens pull requests on GitHub, GitLab, Bitbucket and Origin."
+              "rcode opens pull requests on GitHub, GitLab, Bitbucket, Origin and Azure DevOps."
             )
           : isOnDefault && !needsBranch
             ? off(

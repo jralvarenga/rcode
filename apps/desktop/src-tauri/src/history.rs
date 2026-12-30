@@ -12,7 +12,7 @@ pub mod guides;
 pub mod search;
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 16;
+const VERSION: i64 = 17;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
@@ -69,6 +69,9 @@ pub struct ChatSummary {
     /// JSON of the links of the issues it's about.
     #[serde(default)]
     issues: Option<String>,
+    /// The sidebar group it's in, while it's in one.
+    #[serde(default)]
+    group_id: Option<String>,
 }
 
 fn required<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
@@ -89,11 +92,19 @@ pub struct SavedProject {
     data: String,
 }
 
+/// A named group of chats in the sidebar, as the window describes it.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedGroup {
+    id: String,
+    data: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct History {
     projects: Vec<SavedProject>,
     chats: Vec<ChatSummary>,
     drafts: Vec<Draft>,
+    groups: Vec<SavedGroup>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -493,6 +504,26 @@ pub async fn delete_project(
     Ok(())
 }
 
+/// Adds a sidebar group of chats or changes one.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn save_chat_group(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    group: SavedGroup,
+) -> Result<(), String> {
+    with(&app, &state, |db| write_group(db, &group))
+}
+
+/// Deletes a sidebar group. Its chats stay, out of any group.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn delete_chat_group(
+    app: AppHandle,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), String> {
+    with(&app, &state, |db| erase_group(db, &id))
+}
+
 pub fn ensure_open(app: &AppHandle) -> Result<(), String> {
     with(app, &app.state::<HistoryState>(), |_| Ok(()))
 }
@@ -757,6 +788,12 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
         if version < 16 {
             step.execute_batch("ALTER TABLE chats ADD COLUMN issues TEXT;")?;
         }
+        if version < 17 {
+            step.execute_batch(
+                "ALTER TABLE chats ADD COLUMN group_id TEXT;
+                CREATE TABLE chat_groups (id TEXT PRIMARY KEY, data TEXT NOT NULL);",
+            )?;
+        }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
         }
@@ -778,7 +815,7 @@ fn list(db: &Connection) -> rusqlite::Result<History> {
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
                 worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit,
-                snoozed_until, side_of, issues
+                snoozed_until, side_of, issues, group_id
             FROM chats ORDER BY updated_at DESC",
         )?
         .query_map([], read_summary)?
@@ -801,10 +838,20 @@ fn list(db: &Connection) -> rusqlite::Result<History> {
             })
         })?
         .collect::<Result<_, _>>()?;
+    let groups = db
+        .prepare("SELECT id, data FROM chat_groups ORDER BY rowid")?
+        .query_map([], |row| {
+            Ok(SavedGroup {
+                id: row.get(0)?,
+                data: row.get(1)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
     Ok(History {
         projects,
         chats,
         drafts,
+        groups,
     })
 }
 
@@ -831,6 +878,7 @@ fn read_summary(row: &Row) -> rusqlite::Result<ChatSummary> {
         snoozed_until: row.get(17)?,
         side_of: row.get(18)?,
         issues: row.get(19)?,
+        group_id: row.get(20)?,
     })
 }
 
@@ -840,13 +888,13 @@ fn read_chat(db: &Connection, id: &str) -> rusqlite::Result<Option<SavedChat>> {
             "SELECT id, folder, title, updated_at, is_pinned, archived_at,
                 status, is_unread, branch, pull_requests, is_watching,
                 worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit,
-                snoozed_until, side_of, issues, data
+                snoozed_until, side_of, issues, group_id, data
             FROM chats WHERE id = ?1",
             [id],
             |row| {
                 Ok(SavedChat {
                     summary: read_summary(row)?,
-                    data: row.get(20)?,
+                    data: row.get(21)?,
                     turns: Vec::new(),
                 })
             },
@@ -870,9 +918,9 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
         "INSERT INTO chats (id, folder, title, updated_at, is_pinned, archived_at, data,
             status, is_unread, branch, pull_requests, is_watching,
             worktree, settled_at, unsettled_at, asked_at, delegation, usage_limit, snoozed_until,
-            side_of, issues)
+            side_of, issues, group_id)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-            ?20, ?21)
+            ?20, ?21, ?22)
         ON CONFLICT (id) DO UPDATE SET
             folder = excluded.folder,
             title = excluded.title,
@@ -893,7 +941,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             usage_limit = excluded.usage_limit,
             snoozed_until = excluded.snoozed_until,
             side_of = excluded.side_of,
-            issues = excluded.issues",
+            issues = excluded.issues,
+            group_id = excluded.group_id",
         params![
             summary.id,
             summary.folder,
@@ -915,7 +964,8 @@ fn write_chat(db: &mut Connection, chat: &ChatChange) -> rusqlite::Result<()> {
             summary.limit,
             summary.snoozed_until,
             summary.side_of,
-            summary.issues
+            summary.issues,
+            summary.group_id
         ],
     )?;
     write_turns(&step, chat)?;
@@ -945,7 +995,7 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             pull_requests = ?7, is_watching = ?8, worktree = ?9, settled_at = ?10,
             unsettled_at = ?11, asked_at = ?12, delegation = ?13, usage_limit = ?14,
             snoozed_until = ?15, updated_at = ?16, side_of = ?17,
-            issues = ?18
+            issues = ?18, group_id = ?19
         WHERE id = ?1",
         params![
             chat.id,
@@ -965,7 +1015,8 @@ fn update_summary(db: &Connection, chat: &ChatSummary) -> rusqlite::Result<()> {
             chat.snoozed_until,
             chat.updated_at,
             chat.side_of,
-            chat.issues
+            chat.issues,
+            chat.group_id
         ],
     )
     .map(drop)
@@ -986,6 +1037,23 @@ fn write_project(db: &Connection, project: &SavedProject) -> rusqlite::Result<()
         params![project.id, project.data],
     )
     .map(drop)
+}
+
+fn write_group(db: &Connection, group: &SavedGroup) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO chat_groups (id, data) VALUES (?1, ?2)
+        ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+        params![group.id, group.data],
+    )
+    .map(drop)
+}
+
+/// Takes the group off its chats in the same step, so none points at nothing.
+fn erase_group(db: &mut Connection, id: &str) -> rusqlite::Result<()> {
+    let step = db.transaction()?;
+    step.execute("UPDATE chats SET group_id = NULL WHERE group_id = ?1", [id])?;
+    step.execute("DELETE FROM chat_groups WHERE id = ?1", [id])?;
+    step.commit()
 }
 
 fn list_schedules(db: &Connection) -> rusqlite::Result<Vec<String>> {
@@ -1122,6 +1190,7 @@ mod tests {
                 snoozed_until: Some(7),
                 side_of: Some(r#"{"chatId":"b"}"#.into()),
                 issues: Some(r#"["https://github.com/me/app/issues/3"]"#.into()),
+                group_id: Some("group".into()),
             },
             data: "{}".into(),
             turns: turns
@@ -1281,6 +1350,7 @@ mod tests {
             snoozed_until: None,
             side_of: None,
             issues: None,
+            group_id: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
@@ -1305,6 +1375,8 @@ mod tests {
             ALTER TABLE chats DROP COLUMN snoozed_until;
             ALTER TABLE chats DROP COLUMN side_of;
             ALTER TABLE chats DROP COLUMN issues;
+            ALTER TABLE chats DROP COLUMN group_id;
+            DROP TABLE chat_groups;
             DROP TABLE schedules;
             DROP TABLE workflow_runs;
             DROP TABLE workflows;
@@ -1324,9 +1396,74 @@ mod tests {
             snoozed_until: None,
             side_of: None,
             issues: None,
+            group_id: None,
             ..change(&[], 0).summary
         };
         assert_eq!(list(&db).unwrap().chats, [expected]);
+    }
+
+    #[test]
+    fn keeps_the_chats_of_version_16_out_of_any_group() {
+        let mut db = memory();
+        write_chat(&mut db, &change(&[(0, "one")], 1)).unwrap();
+        db.execute_batch(
+            "ALTER TABLE chats DROP COLUMN group_id;
+            DROP TABLE chat_groups;
+            PRAGMA user_version = 16;",
+        )
+        .unwrap();
+        migrate(&mut db).unwrap();
+        let history = list(&db).unwrap();
+        let expected = ChatSummary {
+            group_id: None,
+            ..change(&[], 0).summary
+        };
+        assert_eq!(
+            history.chats,
+            [ChatSummary {
+                updated_at: 1,
+                ..expected
+            }]
+        );
+        assert!(history.groups.is_empty());
+        assert_eq!(turns(&db), ["one"]);
+    }
+
+    #[test]
+    fn deletes_a_group_without_its_chats() {
+        let mut db = memory();
+        write_chat(&mut db, &change(&[(0, "one")], 1)).unwrap();
+        let group = |id: &str, data: &str| SavedGroup {
+            id: id.into(),
+            data: data.into(),
+        };
+        write_group(&db, &group("group", "{}")).unwrap();
+        write_group(&db, &group("other", "{}")).unwrap();
+        write_group(&db, &group("group", r#"{"name":"Renamed"}"#)).unwrap();
+        assert_eq!(
+            list(&db).unwrap().groups,
+            [
+                group("group", r#"{"name":"Renamed"}"#),
+                group("other", "{}")
+            ]
+        );
+
+        erase_group(&mut db, "group").unwrap();
+        let history = list(&db).unwrap();
+        assert_eq!(history.groups, [group("other", "{}")]);
+        assert_eq!(history.chats[0].group_id, None);
+        assert_eq!(turns(&db), ["one"]);
+
+        // A chat that wasn't opened joins one without its messages.
+        let summary = ChatSummary {
+            group_id: Some("other".into()),
+            ..change(&[], 1).summary
+        };
+        update_summary(&db, &summary).unwrap();
+        assert_eq!(
+            list(&db).unwrap().chats[0].group_id.as_deref(),
+            Some("other")
+        );
     }
 
     #[test]

@@ -25,7 +25,7 @@ import { useGitStatus } from "@/hooks/git/use-git-status"
 import { usePublish } from "@/hooks/git/use-publish"
 import { useSingleRun } from "@/hooks/git/use-single-run"
 import { useSettings } from "@/hooks/use-settings"
-import { codeHosts } from "@/lib/accounts/hosts"
+import { publishHosts } from "@/lib/accounts/hosts"
 import { describeUncommitted } from "@/lib/git/actions"
 import { closeGitDialog, type GitTarget } from "@/lib/git/dialogs"
 import { repositoryName } from "@/lib/git/repository-name"
@@ -53,7 +53,7 @@ export function PublishDialog({ target, open }: Props) {
   const publish = usePublish(target)
   const runOnce = useSingleRun()
   const projects = useProjectStore((state) => state.projects)
-  const { icon } =
+  const project =
     findProject(projects, target.folder) ?? folderProject(target.folder)
   const { data: status } = useGitStatus(target.checkout, true)
   const queries = useHostStatuses()
@@ -71,7 +71,7 @@ export function PublishDialog({ target, open }: Props) {
         return [id, usable.find(({ active }) => active) ?? usable[0]]
       })
   )
-  const ready = codeHosts.filter(({ id }) => accounts.get(id))
+  const ready = publishHosts.filter(({ id }) => accounts.get(id))
   const host = ready.find(({ id }) => id === picked) ?? ready[0]
   const isSelfHosted =
     host?.id === "forgejo" || host?.id === "bitbucketDataCenter"
@@ -139,8 +139,8 @@ export function PublishDialog({ target, open }: Props) {
         >
           <PublishRoute
             host={host?.id}
-            icon={icon}
             isMoving={isPending}
+            project={project}
             visibility={visibility}
           />
           <div className="flex flex-col items-center gap-1 px-5 text-center">

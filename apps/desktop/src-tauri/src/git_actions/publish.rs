@@ -122,6 +122,9 @@ pub fn push_all(
 
 /// The repository to make, when its name can be one.
 pub fn check_place(host: Host, hostname: &str, repository: &str) -> Result<Place, String> {
+    if host == Host::Azure {
+        return Err("rcode doesn't create Azure DevOps repositories yet. Create it in its project on dev.azure.com, then add it as a remote.".into());
+    }
     let path = repository.trim();
     let parts: Vec<&str> = path.split('/').collect();
     let has_shape = match host {
@@ -273,6 +276,7 @@ pub fn make(
                 ssh: None,
             })
         }
+        Host::Azure => Err("rcode doesn't create Azure DevOps repositories yet.".into()),
     }
 }
 
