@@ -1,0 +1,27 @@
+---
+import { drawPhone, PHONE_PARTS } from "@/lib/phone"
+
+interface Props {
+  /** In pixels of the art, each four on screen. */
+  width: number
+  height: number
+  class?: string
+}
+
+/** One pixel of the art on screen, the same as the rooftops'. */
+const PIXEL = 4
+
+const { width, height, class: className } = Astro.props
+const phone = drawPhone({ width, height })
+---
+
+<svg
+  aria-hidden="true"
+  class={className}
+  height={height * PIXEL}
+  shape-rendering="crispEdges"
+  viewBox={`0 0 ${width} ${height}`}
+  width={width * PIXEL}
+>
+  {PHONE_PARTS.map(({ part, fill }) => <path class={fill} d={phone[part]} />)}
+</svg>

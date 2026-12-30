@@ -107,8 +107,8 @@ export const featureGroups: readonly FeatureGroup[] = [
         text: "Your settings follow you through a Git repository you own.",
       },
       {
-        name: "Your phone",
-        text: "Pair T3 Code’s mobile app and answer your agents from your phone.",
+        name: "Run as a server",
+        text: "Chats, watches and schedules go on after you quit rcode, and your devices still reach it.",
       },
       {
         name: "Other computers",
