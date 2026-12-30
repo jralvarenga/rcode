@@ -4,12 +4,16 @@ import { Code2, Folder, Terminal } from "lucide-react"
 import antigravity from "@/assets/agents/antigravity.svg"
 import cursor from "@/assets/editors/cursor.svg"
 import devin from "@/assets/editors/devin.svg"
+import fileExplorer from "@/assets/editors/file-explorer.svg"
+import finder from "@/assets/editors/finder.svg"
 import kiro from "@/assets/editors/kiro.svg"
 import trae from "@/assets/editors/trae.svg"
 import vsCode from "@/assets/editors/vscode.svg"
+import vsCodeInsiders from "@/assets/editors/vscode-insiders.svg"
 import vsCodium from "@/assets/editors/vscodium.svg"
 import windsurf from "@/assets/editors/windsurf.svg"
 import zed from "@/assets/editors/zed.svg"
+import { isDesktopApp, isMacTauri, isWindows } from "@/lib/platform"
 
 /** The marks with a single color, drawn in the text's. */
 const masks: Record<string, string> = { cursor, windsurf, zed }
@@ -20,8 +24,11 @@ const images: Record<string, string> = {
   kiro,
   trae,
   vsCode,
-  vsCodeInsiders: vsCode,
+  vsCodeInsiders,
   vsCodium,
+  // Linux has many file managers, so it keeps the folder below.
+  ...(isMacTauri && { files: finder }),
+  ...(isDesktopApp && isWindows && { files: fileExplorer }),
 }
 
 const symbols: Record<string, typeof Code2> = {
