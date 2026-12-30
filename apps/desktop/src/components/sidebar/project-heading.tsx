@@ -21,7 +21,7 @@ interface Props {
 /** The project over its chats at work, which opens its page. */
 export function ProjectHeading({ project, count }: Props) {
   const { linkClick, keep } = useTabActions()
-  const { id, name, icon } = project
+  const { id, name } = project
   return (
     <SidebarRow>
       <ContextMenu>
@@ -38,7 +38,7 @@ export function ProjectHeading({ project, count }: Props) {
               />
             }
           >
-            <ProjectGlyph icon={icon} />
+            <ProjectGlyph project={project} />
             <span className="min-w-0 truncate">{name}</span>
             <span className="font-mono text-xs font-normal text-sidebar-foreground/65 tabular-nums">
               <span className="sr-only">Chats at work: </span>

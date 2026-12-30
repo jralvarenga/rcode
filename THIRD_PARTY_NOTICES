@@ -85,6 +85,10 @@ apps/desktop/src/lib/browser and apps/desktop/src/components/browser follows the
 T3 Code preview: its agent tools, its pinned browser, its recorder, its device
 sizes and pointing at an element. The floating preview in
 apps/desktop/src/components/preview follows the T3 Code mini player.
+The two letters of a project without a favicon, in
+apps/desktop/src/lib/projects/monogram.ts and
+apps/desktop/src/components/projects/project-glyph.tsx, follow the T3 Code
+project monogram.
 Azure DevOps, in apps/desktop/src-tauri/src/cli/azure.rs, the azure.rs files of
 apps/desktop/src-tauri/src/pull_request_view, watches and issues, its entry in
 apps/desktop/src-tauri/src/accounts, and

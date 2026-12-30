@@ -33,7 +33,7 @@ import {
 import { descriptionOptions } from "@/lib/projects/description"
 import { otherFolders } from "@/lib/projects/projects"
 import { saveProject } from "@/lib/projects/store"
-import { formatRelativeTime } from "@/lib/utils"
+import { formatSince } from "@/lib/utils"
 import type { ChatModel } from "@/models/chat"
 import type { ListedProject, Project } from "@/models/project"
 
@@ -194,7 +194,7 @@ export function DescriptionSection({ project }: Props) {
           }
           note={
             data.modifiedAt
-              ? `Edited ${sinceText(new Date(data.modifiedAt))}`
+              ? `Edited ${formatSince(new Date(data.modifiedAt))}`
               : undefined
           }
           path={data.path}
@@ -231,10 +231,4 @@ export function DescriptionSection({ project }: Props) {
       )}
     </section>
   )
-}
-
-function sinceText(date: Date): string {
-  const time = formatRelativeTime(date)
-  if (time === "now") return "just now"
-  return /^\d+[a-z]$/.test(time) ? `${time} ago` : `on ${time}`
 }

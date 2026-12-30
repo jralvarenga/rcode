@@ -167,7 +167,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - A project can change the settings of this computer that make sense for one project: the model and effort and access its new chats start with, where they start (main checkout or a new worktree), the branch prefix, starting worktrees from the remote, settling, merge conflicts and follow-ups. Each is used wherever that setting is read for a chat of the project, also by agents' tools and without a window.
 - Each setting comes from the project when it sets one, then this computer when the person chose one, then the project's `rcode.json`, then rcode's default. The project page says where each value comes from, and each can go back to inheriting.
 - `rcode.json` at the root of the project's first folder is shared through the repository, with a published JSON schema: an icon, where new chats start, the branch prefix and scripts. Keys rcode doesn't know are ignored, and a broken file never breaks the project and is told once. It can't raise access, add MCP servers or name paths outside the folder. Its scripts never run until the person imports them, reading the command, and one whose command changed has to be imported again.
-- A project's settings sync with its entry in settings sync, except access, and an entry from an older rcode never drops them. A button writes a first `rcode.json` from the project's scripts and icon, and never replaces one.
+- A project's settings sync with its entry in settings sync, except access, and an entry from an older rcode never drops them. A button writes a first `rcode.json` from the project's scripts and the symbol it had, and never replaces one.
 
 ### FR-IS-1 Issues
 

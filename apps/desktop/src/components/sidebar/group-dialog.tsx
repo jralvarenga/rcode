@@ -211,7 +211,7 @@ function GroupForm({ request: { groupId, chatIds } }: Props) {
               key={chat.id}
             >
               {project ? (
-                <ProjectGlyph icon={project.icon} />
+                <ProjectGlyph project={project} />
               ) : (
                 <MessagesSquare
                   aria-hidden="true"
