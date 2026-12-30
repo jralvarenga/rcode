@@ -17,7 +17,7 @@ export interface Skyline {
 }
 
 /** The same numbers for the same seed, so every build draws one city. */
-function randomFrom(seed: number): () => number {
+export function randomFrom(seed: number): () => number {
   let state = seed
   return () => {
     state = (state * 1_664_525 + 1_013_904_223) % 4_294_967_296
@@ -28,6 +28,24 @@ function randomFrom(seed: number): () => number {
 /** A rectangle of pixels, as a path. */
 export const rect = (x: number, y: number, w: number, h: number) =>
   `M${x} ${y}h${w}v${h}h-${w}z`
+
+/** A rectangle with its corners cut by `radius` steps of one pixel. */
+export function rounded(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number
+): string {
+  let d = rect(x + radius, y, width - radius * 2, height)
+  for (let step = 0; step < radius; step += 1) {
+    const inset = radius - step
+    d +=
+      rect(x + step, y + inset, 1, height - inset * 2) +
+      rect(x + width - step - 1, y + inset, 1, height - inset * 2)
+  }
+  return d
+}
 
 /** Rows of a pitched roof. Each is two pixels in from the one under it. */
 function gable(x: number, top: number, width: number): string {
