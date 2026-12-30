@@ -22,6 +22,7 @@ pub enum HostId {
     Origin,
     Gitlab,
     Bitbucket,
+    Azure,
     /// Not a code host: where keys can be read from.
     Onepassword,
 }
@@ -33,7 +34,7 @@ struct Host {
     login: &'static [&'static str],
 }
 
-static HOSTS: [Host; 5] = [
+static HOSTS: [Host; 6] = [
     Host {
         id: HostId::Github,
         binary: "gh",
@@ -66,6 +67,15 @@ static HOSTS: [Host; 5] = [
             "cloud",
             "--web",
         ],
+    },
+    // `az` needs its azure-devops extension too, which the install adds. It
+    // signs in to Azure as a whole, and DevOps people often have no Azure
+    // subscription.
+    Host {
+        id: HostId::Azure,
+        binary: crate::cli::azure::BINARY,
+        install: "brew install azure-cli && az extension add --name azure-devops",
+        login: &["login", "--allow-no-subscriptions"],
     },
     // Its accounts come from the 1Password app, which has no command to
     // connect it.
@@ -195,8 +205,9 @@ fn change_args(id: HostId, key: &str, change: Change) -> Option<Vec<&str>> {
         (HostId::Origin, Change::SignOut) => vec!["auth", "logout"],
         (HostId::Gitlab, Change::SignOut) => vec!["auth", "logout", "--hostname", key],
         (HostId::Bitbucket, Change::SignOut) => vec!["auth", "logout", "--host", key],
-        // `op` would forget the account in the person's terminal too.
-        (HostId::Onepassword, _) | (_, Change::Switch) => return None,
+        // `op` would forget the account in the person's terminal too, and
+        // `az logout` signs out of all of Azure, as T3 Code leaves it.
+        (HostId::Onepassword | HostId::Azure, _) | (_, Change::Switch) => return None,
     })
 }
 
@@ -251,6 +262,8 @@ mod tests {
             assert!(change_args(id, "key", Change::Switch).is_none());
             assert!(change_args(id, "key", Change::SignOut).is_some());
         }
+        // Signing out of `az` would sign out of all of Azure.
+        assert!(change_args(HostId::Azure, "azure", Change::SignOut).is_none());
     }
 
     /// A fake `glab` that remembers being signed out.

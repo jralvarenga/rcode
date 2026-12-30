@@ -1186,14 +1186,14 @@ export const videoNote =
 
 /** Tells a new agent how to wait for something without polling. */
 export const watchNote = `[To wait for something, don't poll or sleep: end your reply with a fenced code block in the language rcode-watch holding one JSON object, and I wake you with a message when it changes. Kinds:
-- {"kind":"pullRequest","pr":17}: its checks finish, a review, a new or edited comment (inline ones too, from people or review bots), merged or closed. It keeps going until it's merged or closed. Works on GitHub, GitLab merge requests, Bitbucket Cloud and Origin; use the number or the link.
+- {"kind":"pullRequest","pr":17}: its checks finish, a review, a new or edited comment (inline ones too, from people or review bots), merged or closed. It keeps going until it's merged or closed. Works on GitHub, GitLab merge requests, Bitbucket Cloud, Origin and Azure DevOps; use the number or the link.
 - {"kind":"checks","ref":"main"}: the CI checks of a branch, tag or commit finish.
 - {"kind":"command","command":"…","until":"success","every":30}: a read-only command until it passes ("success"), fails ("failure") or its output changes ("change"); every is in seconds.
 - {"kind":"file","path":"/absolute/path.log","text":"ready"}: the text appears in the file, or without text, any change.
 - {"kind":"process","pid":1234}: the process exits.
 - {"kind":"url","url":"http://localhost:3000","status":200}: it answers, with any 2xx or 3xx without status.
 - {"kind":"timer","after":20}: minutes from now.
-I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket" or "origin") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
+I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket", "origin" or "azure") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
 
 /** Tells an agent that another one waits for what it answers. */
 export const delegateNote =

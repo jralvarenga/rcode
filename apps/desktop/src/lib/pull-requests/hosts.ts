@@ -43,6 +43,13 @@ const words: Record<HostId, HostWords> = {
     short: "PR",
     mark: "#",
   },
+  azure: {
+    name: "Azure DevOps",
+    cli: "az",
+    term: "pull request",
+    short: "PR",
+    mark: "!",
+  },
 }
 
 /**
@@ -133,6 +140,18 @@ export function hostCommands(pr: {
       diff: `bkt pr diff ${n} ${repo}`,
       checks: `bkt pr checks ${n} ${repo}`,
       comments: `\`bkt pr comments ${n} --state unresolved ${repo}\``,
+    }
+  }
+  if (host === "azure") {
+    // Its numbers are the organization's, so `--id` alone finds one.
+    const organization = `--organization https://dev.azure.com/${repository.split("/")[0]}`
+    const id = `--id ${n} ${organization} --detect false`
+    return {
+      view: `az repos pr show ${id}`,
+      // Azure keeps no patch: the branch against the one it merges into.
+      diff: `git fetch origin && git diff origin/$(az repos pr show ${id} --query targetRefName -o tsv | sed 's#^refs/heads/##')...origin/${quote(pr.headRef)}`,
+      checks: `az repos pr policy list ${id}`,
+      comments: `\`az devops invoke --area git --resource pullRequestThreads ${organization} --route-parameters project=<project> repositoryId=<repository> pullRequestId=${n}\` (the ids are in \`az repos pr show\`)`,
     }
   }
   if (host === "origin") {

@@ -174,6 +174,30 @@ fn new_folder(parent: &str, name: &str) -> Result<String, String> {
     Ok(folder.to_string_lossy().into_owned())
 }
 
+/// Azure DevOps' clone links name the organization as a user
+/// (`https://acme@dev.azure.com/acme/…`). That one is no secret, so it's left
+/// out and the link is cloned as git's sign-in finds it. Any other user, or
+/// one with a password, still goes to `check_url`, which refuses it.
+fn without_azure_user(url: &str) -> String {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return url.to_owned();
+    };
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    match authority.split_once('@') {
+        Some((user, host))
+            if crate::cli::azure::is_azure_hostname(&host.to_lowercase())
+                && crate::cli::azure::is_organization(user)
+                && path
+                    .split('/')
+                    .next()
+                    .is_some_and(|first| first.eq_ignore_ascii_case(user)) =>
+        {
+            format!("https://{host}/{path}")
+        }
+        _ => url.to_owned(),
+    }
+}
+
 /// Only takes addresses that reach a server, never ones that run a command or
 /// carry a password, which git would save in the folder.
 pub(crate) fn check_url(url: &str) -> Result<(), String> {
@@ -227,6 +251,7 @@ fn clone(
     cancel: &AtomicBool,
     mut on_line: impl FnMut(String),
 ) -> Result<String, String> {
+    let url = &without_azure_user(url);
     check_url(url)?;
     let env = environment::get(false);
     let git = env.resolve("git").ok_or("Git isn't installed.")?;
@@ -460,6 +485,24 @@ mod tests {
         ] {
             assert!(check_url(url).is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn clones_azure_links_without_their_organization_as_user() {
+        assert_eq!(
+            without_azure_user("https://acme@dev.azure.com/acme/My%20Platform/_git/web"),
+            "https://dev.azure.com/acme/My%20Platform/_git/web"
+        );
+        // Anyone else's name, or a password, still reaches check_url.
+        for url in [
+            "https://rigo@dev.azure.com/acme/p/_git/web",
+            "https://acme:pat@dev.azure.com/acme/p/_git/web",
+            "https://acme@github.com/acme/web",
+        ] {
+            assert_eq!(without_azure_user(url), url);
+            assert!(check_url(url).is_err(), "{url}");
+        }
+        assert!(check_url("git@ssh.dev.azure.com:v3/acme/My%20Platform/web").is_ok());
     }
 
     #[test]

@@ -1,3 +1,10 @@
+import {
+  decodeName,
+  encodeName,
+  isAzureHostname,
+  isAzureName,
+  isOrganization,
+} from "@/lib/pull-requests/azure"
 import type { TrackerId } from "@/models/issue"
 
 export interface IssueAddress {
@@ -21,7 +28,8 @@ const taskPattern = /^[a-z\d]{3,24}$/i
 
 /**
  * Reads a link to an issue of GitHub, GitLab (gitlab.com or a self-managed
- * instance), Linear, Jira Cloud or ClickUp, the same ones `link.rs` accepts.
+ * instance), Linear, Jira Cloud, ClickUp or Azure DevOps, the same ones
+ * `link.rs` accepts.
  * Only https, without a password, a port or `..`; the link may leave out
  * `https://`.
  */
@@ -34,6 +42,8 @@ export function readIssueUrl(text: string): IssueAddress | undefined {
   const host = authority?.toLowerCase()
   if (!host || !hostnamePattern.test(host)) return undefined
   const segments = path.split("/").filter(Boolean)
+  // Azure's projects can have spaces, so its links are read on their own.
+  if (isAzureHostname(host)) return readAzure(host, segments)
   const isName = (part: string) => namePattern.test(part) && !/^\.+$/.test(part)
   if (!segments.every(isName)) return undefined
   return readPath(host, segments)
@@ -93,6 +103,41 @@ function readClickup(host: string, parts: string[]): IssueAddress | undefined {
   if (!taskPattern.test(key)) return undefined
   const url = `${SCHEME}${host}/t/${key}`
   return { tracker: "clickup", host, place: "", key, url }
+}
+
+/**
+ * `dev.azure.com/{org}/{project}/_workitems/edit/{id}`, or the older
+ * `{org}.visualstudio.com/{project}/_workitems/edit/{id}`, normalized to
+ * dev.azure.com. The place is the organization and the project, decoded.
+ */
+function readAzure(host: string, parts: string[]): IssueAddress | undefined {
+  let organization: string
+  let rest: string[]
+  if (host === "dev.azure.com") {
+    organization = parts[0] ?? ""
+    rest = parts.slice(1)
+  } else {
+    const name = host.match(/^([^.]+)\.visualstudio\.com$/)?.[1]
+    if (!name) return undefined
+    organization = name
+    const first = parts[0]?.toLowerCase()
+    const isCollection =
+      parts[2] === "_workitems" &&
+      (first === name || first === "defaultcollection")
+    rest = isCollection ? parts.slice(1) : parts
+  }
+  const [rawProject = "", workItems, edit, key = ""] = rest
+  if (workItems !== "_workitems" || edit !== "edit") return undefined
+  const project = decodeName(rawProject)
+  const isValid =
+    project !== undefined &&
+    isOrganization(organization) &&
+    isAzureName(project) &&
+    /^[1-9]\d{0,9}$/.test(key)
+  if (!isValid) return undefined
+  const url = `${SCHEME}dev.azure.com/${organization}/${encodeName(project)}/_workitems/edit/${key}`
+  const place = `${organization}/${project}`
+  return { tracker: "azure", host: "dev.azure.com", place, key, url }
 }
 
 /** An issue's normal link, which rcode knows it by. */

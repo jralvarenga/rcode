@@ -59,3 +59,17 @@ test("agents read with the host's own CLI", () => {
     hostCommands(pr("https://cursor.com/codebase/acme/app/pull/7")).diff
   ).toBe("origin pr diff 7 --repo acme/app")
 })
+
+test("Azure DevOps commands name the organization and never detect it", () => {
+  const { view, checks, diff } = hostCommands({
+    url: "https://dev.azure.com/acme/My%20Platform/_git/web/pullrequest/7",
+    number: 7,
+    headRef: "a;$(id)",
+  })
+  expect(view).toBe(
+    "az repos pr show --id 7 --organization https://dev.azure.com/acme --detect false"
+  )
+  expect(checks).toStartWith("az repos pr policy list --id 7")
+  expect(diff).toContain("origin/'a;$(id)'")
+  expect(hostName("azure")).toBe("Azure DevOps")
+})

@@ -1,6 +1,12 @@
 import { z } from "zod"
 
-export const hostIdSchema = z.enum(["github", "origin", "gitlab", "bitbucket"])
+export const hostIdSchema = z.enum([
+  "github",
+  "origin",
+  "gitlab",
+  "bitbucket",
+  "azure",
+])
 
 /** What Settings → Accounts connects through a CLI: the hosts and 1Password. */
 export const accountIdSchema = z.enum([...hostIdSchema.options, "onepassword"])

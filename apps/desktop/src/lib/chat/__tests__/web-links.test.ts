@@ -8,6 +8,11 @@ test.each<[string, HostId, string]>([
   ["https://bitbucket.org/acme/app/pull-requests/14", "bitbucket", "PR #14"],
   ["https://gitlab.com/group/team/app/-/merge_requests/3", "gitlab", "MR !3"],
   ["https://cursor.com/codebase/acme/app/pull/9", "origin", "PR #9"],
+  [
+    "https://dev.azure.com/acme/My%20Platform/_git/web/pullrequest/7",
+    "azure",
+    "PR !7",
+  ],
 ])("labels a bare forge review link %s", (url, host, label) => {
   expect(describeWebLink(url, url)).toMatchObject({ host, label })
 })
@@ -16,6 +21,11 @@ test.each<[string, HostId, string]>([
   ["https://www.github.com/acme/app.git", "github", "acme/app"],
   ["https://origin.cursor.com/acme/app.git", "origin", "acme/app"],
   ["https://cursor.com/codebase/acme/app", "origin", "acme/app"],
+  [
+    "https://dev.azure.com/acme/My%20Platform/_git/web",
+    "azure",
+    "acme/My Platform/web",
+  ],
 ])("labels a bare repository link %s", (url, host, label) => {
   expect(describeWebLink(url, "source")).toMatchObject({ host, label })
 })

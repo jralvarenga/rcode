@@ -85,6 +85,12 @@ apps/desktop/src/lib/browser and apps/desktop/src/components/browser follows the
 T3 Code preview: its agent tools, its pinned browser, its recorder, its device
 sizes and pointing at an element. The floating preview in
 apps/desktop/src/components/preview follows the T3 Code mini player.
+Azure DevOps, in apps/desktop/src-tauri/src/cli/azure.rs, the azure.rs files of
+apps/desktop/src-tauri/src/pull_request_view, watches and issues, its entry in
+apps/desktop/src-tauri/src/accounts, and
+apps/desktop/src/lib/pull-requests/azure.ts, follows the T3 Code
+source-control-azure-devops package: reading its links, names and remotes,
+calling az, mapping votes, policies and pull requests, and reading work items.
 Importing cookies from other browsers, in
 apps/desktop/src-tauri/src/browser/import, apps/desktop/src/lib/browser/import.ts
 and apps/desktop/src/components/settings/browser, adapts the T3 Code browser
@@ -146,6 +152,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+------------------------------------------------------------------------------
+
+selfh.st icons
+
+apps/desktop/src/assets/hosts/azure-devops.svg is the Azure DevOps mark from
+https://github.com/selfhst/icons (svg/azure-devops.svg), as T3 Code uses it,
+licensed under the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/). A title was added to it. The
+mark is a trademark of Microsoft and is only used to identify Azure DevOps.
 
 ------------------------------------------------------------------------------
 

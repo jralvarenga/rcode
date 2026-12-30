@@ -41,3 +41,14 @@ test("an address that isn't another host's pull request shows nothing", () => {
     undefined
   )
 })
+
+test("an Azure DevOps address keeps its spaces, even when the router decoded them", () => {
+  const url = "https://dev.azure.com/acme/My%20Platform/_git/web/pullrequest/7"
+  const link = pullRequestLink(url)
+  expect(link.to).toBe("/pull-requests/$")
+  if (link.to !== "/pull-requests/$") return
+  expect(pullRequestUrlOf(link.params._splat)).toBe(url)
+  expect(
+    pullRequestUrlOf("dev.azure.com/acme/My Platform/_git/web/pullrequest/7")
+  ).toBe(url)
+})

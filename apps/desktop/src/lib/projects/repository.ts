@@ -1,3 +1,9 @@
+import {
+  azureRepoUrl,
+  isAzureHostname,
+  readAzureRepo,
+} from "@/lib/pull-requests/azure"
+
 type Repository = {
   /** What git clones. */
   url: string
@@ -37,6 +43,12 @@ export function parseRepository(text: string): Repository | undefined {
     return named(link, url.pathname.split("/").at(-1))
   if (url.protocol !== "https:") return undefined
 
+  // Azure DevOps' clone link is its repository's page, from any of its pages.
+  if (isAzureHostname(url.hostname)) {
+    const segments = url.pathname.split("/").filter(Boolean)
+    const found = readAzureRepo(url.hostname, segments)
+    return found ? named(azureRepoUrl(found.repo), found.repo.name) : undefined
+  }
   const match = page.exec(url.pathname)
   if (pageHosts.has(url.hostname)) {
     if (!match) return undefined

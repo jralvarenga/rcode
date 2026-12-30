@@ -13,7 +13,7 @@ interface Props {
 
 /** A tracker's mark, in the current text color when it has a single one. */
 export function TrackerIcon({ tracker, className }: Props) {
-  if (tracker === "github" || tracker === "gitlab") {
+  if (tracker === "github" || tracker === "gitlab" || tracker === "azure") {
     return <HostIcon className={className} host={tracker} />
   }
   if (tracker === "linear") {

@@ -124,8 +124,8 @@ export function PullRequestsPage() {
           <Message>Pull requests are available in the desktop app.</Message>
         ) : !inbox.isPending && !inbox.accounts.length ? (
           <Message>
-            Connect GitHub, GitLab, Bitbucket or Origin in Settings → Accounts
-            to see pull requests.
+            Connect GitHub, GitLab, Bitbucket, Origin or Azure DevOps in
+            Settings → Accounts to see pull requests.
           </Message>
         ) : inbox.hasFailed && !inbox.data ? (
           <LoadFailed
@@ -140,7 +140,8 @@ export function PullRequestsPage() {
         ) : isEmpty ? (
           <Message>
             No pull requests wait for you. Connect more of GitHub, GitLab,
-            Bitbucket and Origin in Settings → Accounts to see theirs here.
+            Bitbucket, Origin and Azure DevOps in Settings → Accounts to see
+            theirs here.
           </Message>
         ) : isNothing ? (
           <Message>
