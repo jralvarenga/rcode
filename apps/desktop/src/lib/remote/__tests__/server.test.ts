@@ -2028,6 +2028,7 @@ test("gives an image's address only for files a chat can show", async () => {
       folder: FOLDER,
       otherFolders: [],
       path: `${FOLDER}/docs/shot.png`,
+      readsIgnored: false,
     },
   })
   await app.ask("assets.createUrl", {

@@ -183,6 +183,7 @@ pub enum AssetSource {
         folder: Option<String>,
         other_folders: Vec<String>,
         path: String,
+        reads_ignored: bool,
     },
     /// A file of a checkout rcode lists.
     Workspace {
@@ -212,13 +213,41 @@ fn find_source(app: &AppHandle, source: AssetSource) -> Result<PathBuf, String> 
             folder,
             other_folders,
             path,
-        } => crate::agents::sessions::reply_image(app, &chat_id, folder, &other_folders, &path),
+            reads_ignored,
+        } => {
+            let (real, folders) = crate::agents::sessions::reply_image(
+                app,
+                &chat_id,
+                folder,
+                &other_folders,
+                &path,
+            )?;
+            check_reply_image(&real, &folders, reads_ignored)?;
+            Ok(real)
+        }
         AssetSource::Workspace {
             folder,
             path,
             reads_ignored,
         } => workspace_image(&folder, &path, reads_ignored),
     }
+}
+
+/// Holds an image a reply names to the rules of the file browser in each of
+/// the chat's folders it's in: nothing of git's own, and nothing git ignores
+/// unless the device may see that.
+fn check_reply_image(real: &Path, folders: &[PathBuf], reads_ignored: bool) -> Result<(), String> {
+    let named = real.to_str().ok_or("This file's name can't be read.")?;
+    for folder in folders {
+        let is_inside = folder
+            .canonicalize()
+            .is_ok_and(|folder| real.starts_with(folder));
+        if is_inside {
+            let folder = folder.to_str().ok_or("This folder's name can't be read.")?;
+            workspace_image(folder, named, reads_ignored)?;
+        }
+    }
+    Ok(())
 }
 
 fn workspace_image(folder: &str, path: &str, reads_ignored: bool) -> Result<PathBuf, String> {
@@ -402,5 +431,34 @@ mod tests {
         assert!(workspace_image(&text, "out.png", false).is_err());
         let absolute = outside.path().join("secret.png");
         assert!(workspace_image(&text, &absolute.to_string_lossy(), false).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reply_shows_no_more_than_the_file_browser() {
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().canonicalize().unwrap();
+        let made = std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&folder)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::fs::create_dir(folder.join("secrets")).unwrap();
+        std::fs::write(folder.join(".gitignore"), "secrets/\n").unwrap();
+        for name in ["shot.png", "secrets/codes.png", ".git/kept.png"] {
+            std::fs::write(folder.join(name), PNG).unwrap();
+        }
+        let folders = [folder.clone()];
+        let check = |name: &str, reads_ignored| {
+            check_reply_image(&folder.join(name), &folders, reads_ignored).is_ok()
+        };
+        assert!(check("shot.png", false));
+        assert!(!check("secrets/codes.png", false));
+        assert!(check("secrets/codes.png", true));
+        assert!(!check(".git/kept.png", true));
+        // One of rcode's own copies comes without folders.
+        assert!(check_reply_image(&folder.join("shot.png"), &[], false).is_ok());
     }
 }

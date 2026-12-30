@@ -40,6 +40,7 @@ export type AssetSource =
       folder: string | null
       otherFolders: string[]
       path: string
+      readsIgnored: boolean
     }
   | { kind: "workspace"; folder: string; path: string; readsIgnored: boolean }
 
@@ -125,6 +126,7 @@ export async function findSource(
         folder: workFolder(chat) ?? null,
         otherFolders: otherFolders(projects, chat.folder),
         path: found.path,
+        readsIgnored: canReadIgnored,
       }
     }
     case "draft-workspace-file": {

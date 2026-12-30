@@ -52,6 +52,15 @@ test("a message that isn't a plan does the plans before it", () => {
   expect(hasActionablePlan(turns.slice(0, 2))).toBe(false)
 })
 
+test("a watch or another agent that wakes the chat leaves the plan waiting", () => {
+  const woken = turn("t2", undefined)
+  const told = turn("t3", undefined)
+  Object.assign(woken.prompt ?? {}, { watch: { kind: "timer" } })
+  Object.assign(told.prompt ?? {}, { sentBy: { chatId: "c2" } })
+  const turns = [turn("t1", "plan", ["a"]), woken, told]
+  expect(hasActionablePlan(turns)).toBe(true)
+})
+
 test("a plan being written is a draft, and asking again keeps the last", () => {
   const writing = [turn("t1", "plan", ["a"], "running")]
   expect(planStatuses(writing).get(remotePlanId("t1", "a"))).toBe("draft")

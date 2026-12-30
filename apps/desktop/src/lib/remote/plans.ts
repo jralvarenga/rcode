@@ -11,7 +11,8 @@ export function remotePlanId(turnId: string, partId: string): string {
 
 /**
  * How each plan of a chat stands: written while it streams, then waiting to be
- * done until a message that isn't a plan follows it, or another plan does.
+ * done until the person sends a message that isn't a plan, or another plan
+ * follows it.
  */
 export function planStatuses(
   turns: readonly ChatTurn[]
@@ -19,8 +20,11 @@ export function planStatuses(
   const statuses = new Map<string, PlanStatus>()
   let waiting: string[] = []
   for (const turn of turns) {
-    // A message that isn't for planning acts on the plans before it.
-    if (turn.prompt && turn.prompt.mode !== "plan") {
+    // A message of the person's that isn't for planning acts on the plans
+    // before it. What a watch or another agent says leaves them waiting.
+    const { prompt } = turn
+    const isAsked = prompt && !prompt.watch && !prompt.sentBy
+    if (isAsked && prompt.mode !== "plan") {
       for (const id of waiting) statuses.set(id, "completed")
       waiting = []
     }
