@@ -21,7 +21,12 @@ export function RepositoryAddress({
 }: Props) {
   return (
     <div className="flex h-11 min-w-0 items-center gap-1 rounded-xl border bg-muted/40 px-3.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30">
-      <span className="shrink-0 text-muted-foreground">{hostname}</span>
+      <span
+        className="max-w-[50%] shrink-0 truncate text-muted-foreground"
+        title={hostname}
+      >
+        {hostname}
+      </span>
       <Slash />
       <input
         aria-label="Owner"

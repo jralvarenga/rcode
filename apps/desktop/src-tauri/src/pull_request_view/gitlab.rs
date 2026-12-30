@@ -518,8 +518,8 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
             })
         })
         .collect();
-    let additions = files.iter().map(|file| file.additions).sum();
-    let deletions = files.iter().map(|file| file.deletions).sum();
+    let additions = Some(files.iter().map(|file| file.additions).sum());
+    let deletions = Some(files.iter().map(|file| file.deletions).sum());
     let changed_files = mr["changes_count"]
         .as_str()
         .and_then(|count| count.parse().ok())
@@ -1337,7 +1337,10 @@ mod tests {
             ("main", "df-upstream-proxy-from-pnpm-config")
         );
         // Counted from the patches, and the file count from GitLab.
-        assert_eq!((pr.additions, pr.deletions, pr.changed_files), (3, 1, 18));
+        assert_eq!(
+            (pr.additions, pr.deletions, pr.changed_files),
+            (Some(3), Some(1), 18)
+        );
         let files: Vec<_> = pr
             .files
             .iter()
@@ -1795,8 +1798,8 @@ mod tests {
                 pr.mergeable,
                 pr.merging.status,
                 pr.review_decision,
-                pr.additions,
-                pr.deletions,
+                pr.additions.unwrap_or(0),
+                pr.deletions.unwrap_or(0),
                 pr.changed_files,
                 pr.commits.len(),
                 pr.checks.len(),
@@ -1814,7 +1817,7 @@ mod tests {
             let (added, removed) = count_lines(&raw);
             assert!(
                 raw.is_empty()
-                    || (added, removed) == (pr.additions, pr.deletions)
+                    || (Some(added), Some(removed)) == (pr.additions, pr.deletions)
                     || pr.files.iter().any(|f| f.additions + f.deletions == 0),
                 "line counts differ from raw_diffs"
             );

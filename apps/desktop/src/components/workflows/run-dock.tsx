@@ -20,7 +20,7 @@ export function RunDock({ run }: Props) {
   const { goTo } = useTabActions()
   const askingId = useRunAsking(run)
   const at = currentStep(run)
-  if (!askingId && (!at || !needsPerson(run))) return null
+  if (!askingId && !needsPerson(run)) return null
 
   // Each step has a dock of its own, so nothing said about one reaches another.
   const key = at && `${at.step.id}:${at.state.attempts}`
@@ -43,7 +43,7 @@ export function RunDock({ run }: Props) {
         ) : at && run.status !== "paused" && at.step.kind === "approval" ? (
           <RunApproval key={key} run={run} step={at.step} />
         ) : (
-          at && <RunPaused at={at} key={key} run={run} />
+          <RunPaused at={at} key={key} run={run} />
         )}
       </div>
     </div>

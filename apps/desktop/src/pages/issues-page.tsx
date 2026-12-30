@@ -129,7 +129,8 @@ export function IssuesPage() {
           <IssuesSkeleton isIndexShown={isIndexShown} />
         ) : !hasAccounts ? (
           <Message>
-            Connect GitHub, GitLab, Linear, Jira or ClickUp to see your issues.
+            Connect GitHub, GitLab, Linear, Jira, ClickUp or Azure DevOps to see
+            your issues.
             {connect}
           </Message>
         ) : isEmpty ? (

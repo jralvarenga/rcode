@@ -59,7 +59,12 @@ import {
 import { readTokens, type Written } from "@/lib/chat/mentions"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
-import { changeLimit, linkIssue, linkPullRequest } from "@/lib/chat/organize"
+import {
+  changeLimit,
+  linkIssue,
+  linkPullRequest,
+  unsettleChat,
+} from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
 import { sendToModels } from "@/lib/chat/send-to-models"
 import {
@@ -78,10 +83,11 @@ import {
 } from "@/lib/chat/suggestions"
 import { checkoutLeftHere, HERE } from "@/lib/computers/balance"
 import {
+  bringDraftBack,
   dispatchProjectChat,
   packProjectPrompt,
 } from "@/lib/computers/start-chat"
-import { showError } from "@/lib/errors"
+import { errorMessage, showError } from "@/lib/errors"
 import { fetchGitStatus } from "@/lib/git/commands"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
 import { pastedSecrets, sendPastedSecrets } from "@/lib/secrets/pasted"
@@ -220,7 +226,7 @@ export function ChatPage({ chatId }: Props) {
       !model ||
       isNewWorktree ||
       several ||
-      routing.automatic ||
+      routing.checking ||
       routing.computer ||
       draft?.remoteStart
     )
@@ -235,7 +241,7 @@ export function ChatPage({ chatId }: Props) {
     branch,
     isNewWorktree,
     several,
-    routing.automatic,
+    routing.checking,
     routing.computer,
     draft?.remoteStart,
     model,
@@ -435,6 +441,7 @@ export function ChatPage({ chatId }: Props) {
         prompt,
         pullRequest: draft?.pullRequest,
         issue: draft?.issue,
+        isAutomatic: automatic || undefined,
       }
       preferences.rememberModel(model, effort)
       changeDraft(chatId, { remoteStart: pending })
@@ -451,6 +458,26 @@ export function ChatPage({ chatId }: Props) {
     setRouting(true)
     try {
       await finishRemote(draft.remoteStart)
+    } finally {
+      sendingRemote.current = false
+      setRouting(false)
+    }
+  }
+
+  /** Writes the draft here again, unless its chat did start there. */
+  async function bringBack(): Promise<void> {
+    const pending = draft?.remoteStart
+    if (!pending || sendingRemote.current) return
+    sendingRemote.current = true
+    setRouting(true)
+    try {
+      if (!(await bringDraftBack(chatId, pending))) await finishRemote(pending)
+    } catch (problem) {
+      showError(
+        `${errorMessage(problem)} The chat may have started there. If that computer is gone, forget it in Settings → Remote access and try again.`,
+        `Couldn’t ask ${pending.computer.name}`,
+        { id: `chat-routing:${chatId}` }
+      )
     } finally {
       sendingRemote.current = false
       setRouting(false)
@@ -746,6 +773,12 @@ export function ChatPage({ chatId }: Props) {
     }
   }, [entry])
 
+  /** Its button goes away with it, so the composer takes the focus. */
+  function unsettle(): void {
+    unsettleChat(chatId)
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
   /** Keeps the choice for new chats too. */
   function changeAccess(next: Access): void {
     setAccess(next)
@@ -779,6 +812,7 @@ export function ChatPage({ chatId }: Props) {
             chat={chat}
             onEdit={handleEdit}
             onRewound={() => inputRef.current?.focus({ preventScroll: true })}
+            onUnsettle={unsettle}
             originRef={originRef}
           />
         </TasksProvider>
@@ -798,14 +832,24 @@ export function ChatPage({ chatId }: Props) {
         ) : draft?.remoteStart ? (
           <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm">
             <span role="status">Send to {draft.remoteStart.computer.name}</span>
-            <Button
-              disabled={isRouting}
-              onClick={() => void retryRemote()}
-              size="sm"
-              variant="outline"
-            >
-              {isRouting ? "Sending…" : "Retry"}
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                disabled={isRouting}
+                onClick={() => void bringBack()}
+                size="sm"
+                variant="ghost"
+              >
+                Bring back here
+              </Button>
+              <Button
+                disabled={isRouting}
+                onClick={() => void retryRemote()}
+                size="sm"
+                variant="outline"
+              >
+                {isRouting ? "Sending…" : "Retry"}
+              </Button>
+            </div>
           </div>
         ) : (
           <>

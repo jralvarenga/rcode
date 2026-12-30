@@ -36,7 +36,7 @@ import { branchName } from "@/lib/worktrees/branch-name"
 import { removeWorktree } from "@/lib/worktrees/commands"
 import { makeWorktree } from "@/lib/worktrees/prepare"
 import { draftWorkspace, workFolder } from "@/lib/worktrees/workspace"
-import type { Conversation, Prompt } from "@/models/chat"
+import type { Conversation, Prompt, Workspace } from "@/models/chat"
 import type { Work } from "@/models/computer"
 import { turnSchema } from "@/models/history"
 
@@ -71,6 +71,11 @@ const methods: { [M in Method]: (input: Payload<M>) => Promise<Answer<M>> } = {
     once(`project:${input.chatId}`, () => startProjectChat(input)).finally(() =>
       arriving.delete(`project:${input.chatId}`)
     ),
+  findProjectChat: async ({ chatId, promptId }) => {
+    // It can still be on its way in.
+    await arriving.get(`project:${chatId}`)?.catch(() => undefined)
+    return { isStarted: await hasPrompt(chatId, promptId) }
+  },
   startTask: async (input) => {
     const { chatId } = input
     // From then on, the chat itself says that it came.
@@ -212,6 +217,12 @@ async function prepare({
   return chooseListedModel(target.provider, target.model, target.effort)
 }
 
+async function hasPrompt(chatId: string, promptId: string): Promise<boolean> {
+  await openChat(chatId)
+  const chat = useChatStore.getState().chats[chatId]
+  return Boolean(chat?.turns.some(({ id }) => id === promptId))
+}
+
 /** Starts an ordinary project chat exactly once for the caller’s draft id. */
 async function startProjectChat({
   chatId,
@@ -220,14 +231,14 @@ async function startProjectChat({
   files,
   pullRequest,
   issue,
+  isAutomatic,
 }: Payload<"startProjectChat">): Promise<Answer<"startProjectChat">> {
-  await openChat(chatId)
-  const known = useChatStore.getState().chats[chatId]
-  if (known?.turns.some((turn) => turn.id === prompt.id)) {
+  if (await hasPrompt(chatId, prompt.id)) {
     await flushHistory()
     return { chatId }
   }
-  if (known || useChatStore.getState().saved[chatId]) {
+  const { chats, saved } = useChatStore.getState()
+  if (chats[chatId] || saved[chatId]) {
     throw new Error("This chat id is already in use on that computer.")
   }
   const folder = await findPlace(place)
@@ -238,11 +249,11 @@ async function startProjectChat({
     folder
   )
   const received = await unpackFiles({ ...prompt, ...choice }, chatId, files)
-  const workspace = draftWorkspace(
-    folder,
-    undefined,
-    settingsFor(folder).newChatsIn
-  )
+  // Nobody chose this computer, so nobody knows what is checked out here: it
+  // starts from the default branch's latest commit instead.
+  const workspace: Workspace = isAutomatic
+    ? { kind: "new", isLocal: false }
+    : draftWorkspace(folder, undefined, settingsFor(folder).newChatsIn)
   startChat({ chatId, folder, workspace, prompt: received })
   if (pullRequest) linkPullRequest(chatId, pullRequest)
   if (issue) linkIssue(chatId, issue)

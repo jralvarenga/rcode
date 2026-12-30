@@ -37,6 +37,7 @@ const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
 pub const READ: &str = "orchestration:read";
 pub const OPERATE: &str = "orchestration:operate";
 const READ_FILES: &str = "filesystem:read";
+const WRITE_FILES: &str = "filesystem:write";
 const CHANGE_GIT: &str = "source-control:write";
 const READ_TERMINALS: &str = "terminal:read";
 const USE_TERMINALS: &str = "terminal:operate";
@@ -62,6 +63,7 @@ fn routes(hub: Arc<Hub>, ssh: bool) -> Router {
         .route("/api/auth/websocket-ticket", post(ticket))
         .route("/api/auth/websocket-ticket/{use}", post(ticket_for))
         .route("/ws", get(socket))
+        .route("/api/assets/{token}/{name}", get(super::assets::serve))
         .layer(DefaultBodyLimit::max(LARGEST_FORM))
         .route(
             "/rcode/ask",
@@ -248,6 +250,7 @@ pub fn permissions(powers: Powers, is_computer: bool) -> Vec<&'static str> {
     let mut permissions = scopes(powers, is_computer);
     permissions.push(READ_FILES);
     if powers.can_operate {
+        permissions.push(WRITE_FILES);
         permissions.push(CHANGE_GIT);
     }
     if powers.can_use_terminals {

@@ -80,12 +80,23 @@ pub async fn control_device(
     action: Action,
 ) -> Result<(), String> {
     match action {
+        action @ Action::Press {
+            button: Button::Lock,
+        } if matches!(platform, Platform::Android) && super::physical::serial(&id).is_some() => {
+            super::blocking(move || super::physical::key_or_text(&id, action)).await
+        }
         Action::Launch { app: name, restart } => {
             valid_app(&name)?;
+            if super::physical::serial(&id).is_some() {
+                super::physical::app_on_phone(&name)?;
+            }
             super::blocking(move || super::launch_app(platform, &id, &name, restart)).await
         }
         Action::Open { url } => {
             valid_link(&url)?;
+            if super::physical::serial(&id).is_some() {
+                super::physical::link_on_phone(&url)?;
+            }
             super::blocking(move || super::open_link(platform, &id, &url)).await
         }
         Action::Type { ref text, .. } if text.len() > MAX_TYPED => {

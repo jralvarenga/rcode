@@ -1,3 +1,4 @@
+import { sameServer } from "@/lib/accounts/self-hosted"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import type { HostId, HostStatus } from "@/models/accounts/connection"
 
@@ -24,7 +25,11 @@ export function pullRequestAccounts(
     if (!status || status.id === "onepassword") continue
     for (const account of status.accounts) {
       if (!account.active || account.error) continue
-      const hostname = account.hostname.toLowerCase()
+      // A self-hosted server's address keeps its path's case, which can matter.
+      const hostname =
+        status.id === "forgejo" || status.id === "bitbucketDataCenter"
+          ? account.hostname
+          : account.hostname.toLowerCase()
       const place = `${status.id}:${hostname}`
       // bkt can keep several under aliases; its CLI reads with one of them.
       if (found.has(place)) continue
@@ -41,16 +46,23 @@ export function pullRequestAccounts(
 
 /**
  * The account that reads a pull request of a host. GitLab's is the one of its
- * instance; the other hosts have a single place.
+ * instance, a self-hosted server's the one of its address (the host name
+ * without case, the path with it); the other hosts have a single place.
  */
 export function accountFor(
   accounts: readonly PullRequestAccount[],
-  { host, hostname }: { host: HostId; hostname: string }
+  {
+    host,
+    hostname,
+    server,
+  }: { host: HostId; hostname: string; server?: string }
 ): PullRequestAccount | undefined {
   return accounts.find(
     (account) =>
       account.host === host &&
-      (host !== "gitlab" || account.hostname === hostname.toLowerCase())
+      (server
+        ? sameServer(account.hostname, server)
+        : host !== "gitlab" || account.hostname === hostname.toLowerCase())
   )
 }
 

@@ -12,6 +12,7 @@ type SavedChat = {
   updatedAt: number
   data: string
   turns: string[]
+  groupId?: string | null
 }
 type SentChat = Omit<SavedChat, "turns"> & {
   turns: { position: number; data: string }[]
@@ -23,6 +24,7 @@ const chats = new Map<string, SavedChat>()
 const drafts = new Map<string, string>()
 const saves: SentChat[] = []
 const projects = new Map<string, string>()
+const groups = new Map<string, string>()
 const opened: Record<string, unknown>[] = []
 const sent: string[] = []
 const closed: string[] = []
@@ -63,7 +65,19 @@ function run(command: string, args: Record<string, unknown>): unknown {
         projects: [...projects].map(([id, data]) => ({ id, data })),
         chats: [...chats.values()],
         drafts: [...drafts].map(([chatId, data]) => ({ chatId, data })),
+        groups: [...groups].map(([id, data]) => ({ id, data })),
       }
+    case "save_chat_group": {
+      const { id, data } = args.group as { id: string; data: string }
+      groups.set(id, data)
+      return null
+    }
+    case "delete_chat_group":
+      groups.delete(args.id as string)
+      for (const [id, chat] of chats) {
+        if (chat.groupId === args.id) chats.set(id, { ...chat, groupId: null })
+      }
+      return null
     case "save_project": {
       const { id, data } = args.project as { id: string; data: string }
       projects.set(id, data)
@@ -217,6 +231,8 @@ async function openPage() {
     ...(await import("@/lib/chat/organize")),
     ...(await import("@/lib/projects/store")),
     ...(await import("@/lib/chat/preferences")),
+    ...(await import("@/lib/chat/groups")),
+    ...(await import("@/lib/chat/project-move")),
   }
   await app.startHistory()
   return app
@@ -691,4 +707,53 @@ test("a worktree, a settled chat and a draft's checkout outlive a restart", asyn
     const row = chats.get("a") as unknown as Record<string, unknown>
     return row.settledAt === null && row.unsettledAt !== null
   })
+})
+
+test("a chat's group and its move to another project outlive a restart", async () => {
+  let app = await launch()
+  await app.saveProject({
+    id: "api",
+    name: "API",
+    icon: { kind: "symbol", name: "rocket", color: "blue" },
+    folders: ["/work/api"],
+    createdAt: 1,
+  })
+  app.sendPrompt("a", "/work/app", prompt("Fix it"))
+  await wait()
+  await report(end)
+  const groupId = await app.createGroup({
+    name: "Launch",
+    color: "teal",
+    chatIds: ["a"],
+  })
+  await app.moveToProject("a", "/work/api")
+  await until(() => {
+    const row = chats.get("a") as unknown as Record<string, unknown>
+    return row.groupId === groupId && row.folder === "/work/api"
+  })
+
+  app = await launch()
+  expect(app.useGroupStore.getState().groups).toMatchObject([
+    { id: groupId, name: "Launch", color: "teal" },
+  ])
+  expect(app.useChatStore.getState().saved.a).toMatchObject({
+    groupId,
+    folder: "/work/api",
+  })
+  await app.openChat("a")
+  expect(getChat(app)?.projectMoves).toEqual([
+    { at: expect.any(Number), from: "/work/app", to: "/work/api" },
+  ])
+
+  // Its chat stays when the group goes.
+  await app.deleteGroup(groupId)
+  await until(() => {
+    const row = chats.get("a") as unknown as Record<string, unknown>
+    return row.groupId === null
+  })
+  app = await launch()
+  expect(app.useGroupStore.getState().groups).toEqual([])
+  expect(app.useChatStore.getState().saved.a?.groupId).toBeUndefined()
+  groups.clear()
+  projects.clear()
 })

@@ -11,7 +11,8 @@ import {
 
 import { IntegrationIcon } from "@/components/chat/integration-icon"
 import { DiffView } from "@/components/chat/reply/diff-view"
-import { toolStyles, toolSubject } from "@/lib/chat/activity"
+import { ToolIcon } from "@/components/chat/tool-icon"
+import { toolSubject } from "@/lib/chat/activity"
 import type { Integration } from "@/lib/chat/integrations"
 import { agentNames } from "@/lib/chat/options"
 import type {
@@ -73,7 +74,6 @@ export function PermissionCard({
   onAnswer,
 }: Props) {
   const { kind, subject, reason, diffs, canAlwaysAllow } = request
-  const { icon: Icon } = toolStyles[kind]
 
   return (
     <Item
@@ -83,7 +83,11 @@ export function PermissionCard({
       variant="outline"
     >
       <ItemMedia className="self-start" variant="icon">
-        {integration ? <IntegrationIcon integration={integration} /> : <Icon />}
+        {integration ? (
+          <IntegrationIcon integration={integration} />
+        ) : (
+          <ToolIcon kind={kind} subject={subject} />
+        )}
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>

@@ -79,7 +79,7 @@ function checkout(change: Partial<GitStatus> = {}): GitStatus {
 test("sends away only a clean default branch with every commit pushed", () => {
   expect(checkoutLeftHere(checkout())).toBeUndefined()
   expect(checkoutLeftHere(checkout({ branch: "feature" }))).toBe(
-    "The other computer won’t have the branch feature. It starts from its own main."
+    "The other computer won’t have the branch feature. It works on its own copy of the project."
   )
   expect(checkoutLeftHere(checkout({ ahead: 1 }))).toContain(
     "1 unpushed commit."
@@ -96,7 +96,7 @@ test("sends away only a clean default branch with every commit pushed", () => {
       })
     )
   ).toBe(
-    "The other computer won’t have a rebase in progress and 1 uncommitted file. It starts from its own main."
+    "The other computer won’t have a rebase in progress and 1 uncommitted file. It works on its own copy of the project."
   )
 })
 

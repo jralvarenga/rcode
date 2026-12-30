@@ -54,7 +54,7 @@ export type FileScript = z.infer<typeof fileScriptSchema>
 
 const fileIconSchema = z.union([
   insidePathSchema.describe(
-    "An image in the folder (SVG, PNG or ICO, up to 512 KB), used when the project is added."
+    "An image in the folder (SVG, PNG, ICO, WebP, JPEG or GIF, up to 512 KB)."
   ),
   z
     .object({
@@ -65,7 +65,7 @@ const fileIconSchema = z.union([
         .describe("An icon id from rcode's list."),
       color: z.enum(projectColors).optional(),
     })
-    .describe("One of rcode's icons, used when the project is added."),
+    .describe("One of rcode's icons."),
 ])
 
 /**

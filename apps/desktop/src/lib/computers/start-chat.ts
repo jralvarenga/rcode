@@ -1,11 +1,14 @@
-import { takeDraft } from "@/lib/chat/drafts"
+import { changeDraft, takeDraft } from "@/lib/chat/drafts"
 import { flushHistory } from "@/lib/chat/history"
 import { endSession, receiveChat, toTitle } from "@/lib/chat/store"
 import { keepTab } from "@/lib/chat/tabs"
-import { askComputer } from "@/lib/computers/commands"
+import { HERE } from "@/lib/computers/balance"
+import { askComputer, fetchComputers } from "@/lib/computers/commands"
 import { packFiles } from "@/lib/computers/files"
 import type { Draft, Prompt } from "@/models/chat"
 import type { SentFile } from "@/models/computer"
+
+type RemoteStart = NonNullable<Draft["remoteStart"]>
 
 /** Checks that every attachment can travel before assigning the dispatch. */
 export async function packProjectPrompt(prompt: Prompt): Promise<SentFile[]> {
@@ -22,13 +25,7 @@ export async function packProjectPrompt(prompt: Prompt): Promise<SentFile[]> {
 export async function dispatchProjectChat(
   chatId: string,
   folder: string | undefined,
-  {
-    computer,
-    place,
-    prompt,
-    pullRequest,
-    issue,
-  }: NonNullable<Draft["remoteStart"]>,
+  { computer, place, prompt, pullRequest, issue, isAutomatic }: RemoteStart,
   prepared?: SentFile[]
 ): Promise<void> {
   await flushHistory()
@@ -41,6 +38,7 @@ export async function dispatchProjectChat(
     files,
     pullRequest,
     issue,
+    isAutomatic,
   })
   keepTab(chatId)
   receiveChat(
@@ -61,4 +59,26 @@ export async function dispatchProjectChat(
   await flushHistory()
   takeDraft(chatId)
   await flushHistory()
+}
+
+/**
+ * Gives a draft back to this computer, when it's sure that its chat didn't
+ * start on the other one. Returns whether it did. A computer that was
+ * forgotten can't be asked anymore, so it never holds a draft.
+ */
+export async function bringDraftBack(
+  chatId: string,
+  { computer, prompt }: RemoteStart
+): Promise<boolean> {
+  const computers = await fetchComputers()
+  if (computers.some(({ id }) => id === computer.id)) {
+    const { isStarted } = await askComputer(computer.id, "findProjectChat", {
+      chatId,
+      promptId: prompt.id,
+    })
+    if (isStarted) return false
+  }
+  changeDraft(chatId, { remoteStart: undefined, computerId: HERE })
+  await flushHistory()
+  return true
 }

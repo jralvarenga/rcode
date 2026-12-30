@@ -34,6 +34,9 @@ const REFRESH_MS = 5 * 60_000
 const KEEP_MS = 60 * 60_000
 /** Hosts work out whether it can merge only once someone asks. */
 const MERGE_CHECK_MS = 4000
+/** After this many reads it may never be known, so it asks less often. */
+const QUICK_MERGE_CHECKS = 20
+const SLOW_MERGE_CHECK_MS = 30_000
 /** How long checks that run again take to show as queued. */
 const RERUN_SHOWS_MS = 5000
 
@@ -80,10 +83,14 @@ export function pullRequestDetailOptions(url: string, account?: string) {
     queryFn: () =>
       callDesktop("pull_request_detail", { url }, pullRequestDetailSchema),
     staleTime: FRESH_FOR_MS,
-    refetchInterval: ({ state: { data } }) =>
-      data?.state === "open" && data.merging.status === "unknown"
+    refetchInterval: ({ state: { data, dataUpdateCount } }) => {
+      if (data?.state !== "open" || data.merging.status !== "unknown") {
+        return REFRESH_MS
+      }
+      return dataUpdateCount < QUICK_MERGE_CHECKS
         ? MERGE_CHECK_MS
-        : REFRESH_MS,
+        : SLOW_MERGE_CHECK_MS
+    },
     gcTime: KEEP_MS,
     retry: 1,
   })

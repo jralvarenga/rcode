@@ -76,8 +76,15 @@ export const requests = {
       files: z.array(sentFileSchema),
       pullRequest: z.string().optional(),
       issue: z.string().optional(),
+      /** Sent by load balancing, so it gets a worktree of its own. */
+      isAutomatic: z.boolean().optional(),
     }),
     answer: z.object({ chatId }),
+  },
+  /** Whether a chat sent here started, before its draft goes back. */
+  findProjectChat: {
+    payload: z.object({ chatId, promptId: z.string() }),
+    answer: z.object({ isStarted: z.boolean() }),
   },
   startTask: {
     payload: z.object({

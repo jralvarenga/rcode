@@ -64,6 +64,7 @@ export function WatchChip({ code, isIncomplete, turnId }: Props) {
           <WatchGlyph
             kind={isBad && !spec ? "invalid" : (spec?.kind ?? "invalid")}
             status={status}
+            url={spec?.kind === "url" ? spec.url : undefined}
           />
         )}
         <span

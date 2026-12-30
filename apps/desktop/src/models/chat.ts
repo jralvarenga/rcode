@@ -179,7 +179,10 @@ export type NewWorktree = {
   base?: string
   /** Its own branch. Without one, it's named after the chat. */
   branch?: string
-  /** Starts from the branch as it is here, even when the remote is ahead. */
+  /**
+   * Starts from the branch as it is here, or from the remote's latest commit
+   * when false. Without one, Settings decide.
+   */
   isLocal?: boolean
 }
 
@@ -209,6 +212,8 @@ export type Draft = {
     prompt: Prompt
     pullRequest?: string
     issue?: string
+    /** Whether load balancing chose the computer, not the person. */
+    isAutomatic?: boolean
   }
   /** Missing until one is chosen. */
   model?: ChatModel
@@ -325,6 +330,8 @@ export type ChatSummary = Pick<
   delegation?: Delegation
   /** The chat it's a side chat of (`/btw`). Lists leave it to that chat. */
   sideOf?: SideOrigin
+  /** The sidebar group it's in, while it's in one. */
+  groupId?: string
 }
 
 /** The chat a side chat is about, which it knows up to `turnId`. */
@@ -343,6 +350,7 @@ export type ListedChat = Chat &
     | "snoozedUntil"
     | "delegation"
     | "sideOf"
+    | "groupId"
   >
 
 /** Which chats a list shows. */
@@ -356,6 +364,20 @@ export type AgentThread = {
   /** Whether its edits were taken back, which it hasn't been told. */
   hasUndone?: boolean
   watchInstructions?: boolean
+}
+
+/**
+ * A move of a chat to another project, or to none. Its messages from before
+ * `at` worked in `from`, whose files stayed there.
+ */
+export type ProjectMove = {
+  at: number
+  /** The project folder it left. Missing for a chat that had none. */
+  from?: string
+  /** The worktree of that folder it worked in, if any. */
+  fromWorktree?: string
+  /** Missing for a move to no project. */
+  to?: string
 }
 
 /** The chat another one was branched off from. */
@@ -387,6 +409,8 @@ export type Conversation = ChatSummary & {
   /** The computer it goes on on. Writing in it here goes on here. */
   movedTo?: MovedTo
   movedFrom?: MovedFrom
+  /** Its moves to other projects, the first first. */
+  projectMoves?: ProjectMove[]
   turns: ChatTurn[]
   /** Follow-ups written while the agent works, in order. */
   queue: Prompt[]

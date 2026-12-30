@@ -41,7 +41,8 @@ export const routes = {
   issues: {
     path: "/issues",
     title: "Issues",
-    description: "Yours on GitHub, GitLab, Linear, Jira and ClickUp.",
+    description:
+      "Yours on GitHub, GitLab, Linear, Jira, ClickUp and Azure DevOps.",
   },
   workflows: {
     path: "/workflows",

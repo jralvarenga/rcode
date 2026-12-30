@@ -12,6 +12,7 @@ interface Props {
   installCommand: string
   /** What signing in involves. */
   signInHint: ReactNode
+  signInAction?: ReactNode
   isBusy: boolean
   /** The step that is running or failed, and what to show under it. */
   taskKind: StepKind | "update" | undefined
@@ -26,6 +27,7 @@ export function ConnectSteps({
   isInstalled,
   installCommand,
   signInHint,
+  signInAction,
   isBusy,
   taskKind,
   task,
@@ -64,15 +66,17 @@ export function ConnectSteps({
         title={`Sign in to ${name}`}
         description={taskKind === "signIn" ? null : signInHint}
         action={
-          isInstalled && !isBusy ? (
-            <Button
-              size="sm"
-              aria-label={`Sign in to ${name}`}
-              onClick={() => onStart("signIn")}
-            >
-              Sign in
-            </Button>
-          ) : null
+          isInstalled && !isBusy
+            ? (signInAction ?? (
+                <Button
+                  size="sm"
+                  aria-label={`Sign in to ${name}`}
+                  onClick={() => onStart("signIn")}
+                >
+                  Sign in
+                </Button>
+              ))
+            : null
         }
       >
         {taskKind === "signIn" ? task : null}

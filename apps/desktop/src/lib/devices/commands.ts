@@ -48,3 +48,11 @@ export const controlDevice = (
   id: string,
   action: DeviceAction
 ) => callDesktop("control_device", { platform, id, action }, z.null())
+
+export type WirelessAction = { address: string; port: number } & (
+  | { kind: "pair"; code: string }
+  | { kind: "connect" | "disconnect" }
+)
+
+export const androidWireless = (action: WirelessAction) =>
+  callDesktop("android_wireless", { action }, z.null())

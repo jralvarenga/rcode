@@ -2,6 +2,7 @@
 //! T3 Code's own server protocol. Chats live in the page, so this holds only
 //! the network: pairing, sessions and sockets. The page answers what comes
 //! through them.
+pub mod assets;
 mod auth;
 pub mod connect;
 pub mod guests;

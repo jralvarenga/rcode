@@ -4,12 +4,15 @@ import { AnimatePresence } from "motion/react"
 import { type ReactNode, useState } from "react"
 
 import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { ChatGroupRow } from "@/components/sidebar/chat-group"
 import { ChatRow } from "@/components/sidebar/chat-row"
 import { UnreadDot } from "@/components/sidebar/chat-status"
 import { ProjectHeading } from "@/components/sidebar/project-heading"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
+import { arrangeChats, type ChatEntry, entryChats } from "@/lib/chat/grouping"
 import { findBusy } from "@/lib/chat/list"
 import type { ListedChat } from "@/models/chat"
+import type { ChatGroup } from "@/models/chat-group"
 import type { ListedProject } from "@/models/project"
 
 /** How many more chats each click shows. */
@@ -25,25 +28,53 @@ interface Props {
   groupOf?: ReadonlyMap<string, ListedProject>
   /** A `SidebarRow` with a key, shown when there are no chats. */
   empty?: ReactNode
+  /** The groups to show their chats in, when the list has them. */
+  groups?: readonly ChatGroup[]
 }
 
 /**
  * The first chats of a list, and a button that shows more of them. Inside a
  * collapsible panel, closing it brings the list back to its first chats.
  */
-export function ChatRows({ chats, limit, isCompact, groupOf, empty }: Props) {
+export function ChatRows({
+  chats,
+  limit,
+  isCompact,
+  groupOf,
+  empty,
+  groups,
+}: Props) {
   const [shown, setShown] = useState(limit)
-  const hidden = chats.slice(shown)
+  const entries: ChatEntry[] = groups?.length
+    ? arrangeChats(chats, groups)
+    : chats.map((chat) => ({ kind: "chat", chat }))
+  const visible = firstEntries(entries, shown)
+  const listed = entryChats(visible)
+  const hidden = entryChats(entries.slice(visible.length))
   const busy = findBusy(hidden)
+  const below = (chat: ListedChat) => listed.slice(listed.indexOf(chat) + 1)
 
   return (
     <AnimatePresence initial={false}>
       {chats.length === 0 && empty}
-      {chats.slice(0, shown).flatMap((chat, index) => {
+      {visible.flatMap((entry, index) => {
+        if (entry.kind === "group") {
+          return (
+            <ChatGroupRow
+              below={below}
+              chats={entry.chats}
+              group={entry.group}
+              key={`group:${entry.group.id}`}
+            />
+          )
+        }
+        const { chat } = entry
         const project = groupOf?.get(chat.id)
-        const previous = chats[index - 1]
+        const previous = visible[index - 1]
         const isFirst =
-          project && (!previous || groupOf?.get(previous.id) !== project)
+          project &&
+          (previous?.kind !== "chat" ||
+            groupOf?.get(previous.chat.id) !== project)
         // Side by side in one list, so a chat slides in and out of its group.
         return [
           isFirst && (
@@ -57,7 +88,7 @@ export function ChatRows({ chats, limit, isCompact, groupOf, empty }: Props) {
           ),
           <ChatRow
             key={chat.id}
-            below={chats.slice(index + 1, shown)}
+            below={below(chat)}
             chat={chat}
             isCompact={isCompact}
             isGrouped={Boolean(project)}
@@ -82,4 +113,22 @@ export function ChatRows({ chats, limit, isCompact, groupOf, empty }: Props) {
       )}
     </AnimatePresence>
   )
+}
+
+/**
+ * The entries that show `count` chats, a group always whole, so a long group
+ * never splits around "Show more".
+ */
+function firstEntries(
+  entries: readonly ChatEntry[],
+  count: number
+): ChatEntry[] {
+  const first: ChatEntry[] = []
+  let chats = 0
+  for (const entry of entries) {
+    if (chats >= count) break
+    first.push(entry)
+    chats += entry.kind === "chat" ? 1 : entry.chats.length
+  }
+  return first
 }

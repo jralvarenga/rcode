@@ -49,7 +49,9 @@ export function WorkflowActions({ workflow }: Props) {
       <Button
         disabled={start.isPending}
         onClick={() =>
-          usesInput(workflow) ? setAsking(true) : start.mutate(undefined)
+          workflow.script || usesInput(workflow)
+            ? setAsking(true)
+            : start.mutate(undefined)
         }
         size="sm"
       >

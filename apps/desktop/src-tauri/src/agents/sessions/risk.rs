@@ -34,6 +34,7 @@ const SYSTEM: Reason = "This changes how this computer works.";
 const PERSONAL: Reason = "This changes personal files or settings.";
 const SECRETS: Reason = "This opens passwords, keys or other private data.";
 const CONTROLS_APPS: Reason = "This controls other apps on this computer.";
+const PHONE: Reason = "This can reach a physical Android device, which holds personal data.";
 const ACTS_FOR_YOU: Reason = "This deletes, sends or resets something through a connected tool.";
 
 const MAX_DEPTH: usize = 6;
@@ -248,10 +249,31 @@ const PRIVATE: &[&str] = &[
     "Library/Mail",
     "Library/Cookies",
     "Library/Safari",
+    // Every browser cookies can be imported from (see browser/import).
     "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/Vivaldi",
+    "Library/Application Support/com.operasoftware.Opera",
+    "Library/Application Support/net.imput.helium",
     "Library/Application Support/Firefox",
+    "Library/Application Support/zen",
     "Library/Application Support/BraveSoftware",
     "Library/Application Support/Arc",
+    "Library/Containers/com.apple.Safari",
+    "Library/WebKit",
+    ".config/google-chrome",
+    ".config/chromium",
+    ".config/microsoft-edge",
+    ".config/BraveSoftware",
+    ".config/vivaldi",
+    ".config/opera",
+    ".config/net.imput.helium",
+    ".config/zen",
+    ".mozilla",
+    ".zen",
+    "snap/firefox",
+    ".var/app/app.zen_browser.zen",
     "Library/Application Support/AddressBook",
     "Library/Application Support/1Password",
     "Library/Group Containers",
@@ -570,6 +592,7 @@ impl Guard {
             }
 
             "git" => return git(args),
+            "adb" => return adb(args),
             "gh" if action == "pr" && has(&["merge"]) => return Some(CHANGES_MAIN),
             "docker" | "podman" | "docker-compose" => {
                 let clears = (has(&["volume", "system"]) && has(&["rm", "prune", "remove"]))
@@ -615,6 +638,8 @@ impl Guard {
             "defaults" if matches!(action, "write" | "delete" | "import") => return Some(PERSONAL),
             "kill" if has(&["-1"]) => return Some(SYSTEM),
             "security" if !matches!(action, "" | "help" | "find-identity") => return Some(SECRETS),
+            // Reads a Linux keyring, where browsers keep their cookie keys.
+            "secret-tool" if action != "" => return Some(SECRETS),
             "osascript" => return Some(CONTROLS_APPS),
             "curl" | "http" | "https" | "xh"
                 if args.iter().any(|arg| {
@@ -971,6 +996,47 @@ fn git(args: &[String]) -> Option<Reason> {
     }
 }
 
+/// Whether an `adb` command could act on a real phone. Only one aimed at an
+/// emulator by name, or one that touches no device, goes on without asking.
+fn adb(args: &[String]) -> Option<Reason> {
+    let is_emulator = |serial: &str| {
+        serial
+            .strip_prefix("emulator-")
+            .is_some_and(|port| !port.is_empty() && is_number(port))
+    };
+    let mut emulator = false;
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            // `-e` means any device over TCP/IP, a phone paired over Wi-Fi
+            // included, and adb goes by `-s` when both are given.
+            "-e" => {}
+            // Another serial, a transport or a variable can be a phone.
+            "-s" => emulator = words.next().is_some_and(|serial| is_emulator(serial)),
+            "-d" | "-t" | "--one-device" => return Some(PHONE),
+            "-H" | "-P" | "-L" => {
+                words.next();
+            }
+            // adb also takes the serial in the same word.
+            _ if word.starts_with("-s") => emulator = is_emulator(&word[2..]),
+            _ if word.starts_with("-t") || word.starts_with("--one-device=") => {
+                return Some(PHONE);
+            }
+            _ if word.starts_with('-') => {}
+            command => {
+                return match command {
+                    "devices" | "version" | "help" | "start-server" => None,
+                    "pair" | "connect" => Some(PHONE),
+                    _ if emulator => None,
+                    _ => Some(PHONE),
+                };
+            }
+        }
+    }
+    // `adb` alone only prints its help.
+    None
+}
+
 /// Whether a project's task or a database tool throws away what a database has.
 fn resets_database(program: &str, args: &[String]) -> bool {
     let words: Vec<_> = args
@@ -1195,6 +1261,15 @@ mod tests {
     #[test]
     fn everyday_work_never_asks() {
         for command in [
+            "adb devices -l",
+            "adb version",
+            "adb start-server",
+            "adb",
+            "adb -s emulator-5554 -e install app.apk",
+            "adb -e -s emulator-5554 logcat -d",
+            "adb -s emulator-5554 logcat -d",
+            "adb -semulator-5554 logcat -d",
+            "ANDROID_SERIAL=R5CT adb -s emulator-5554 shell input tap 1 1",
             "ls -la && git status",
             "bun install && bun run build",
             "bun test src/db",
@@ -1356,7 +1431,45 @@ mod tests {
                 SECRETS,
             ),
             ("security find-generic-password -w -s a", SECRETS),
+            ("secret-tool lookup application chrome", SECRETS),
+            (
+                "sqlite3 ~/.config/google-chrome/Default/Cookies 'select * from cookies'",
+                SECRETS,
+            ),
+            ("cat ~/.mozilla/firefox/a.default/cookies.sqlite", SECRETS),
+            (
+                "cp ~/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies .",
+                SECRETS,
+            ),
+            (
+                "sqlite3 \"$HOME/Library/Application Support/Microsoft Edge/Default/Network/Cookies\" .dump",
+                SECRETS,
+            ),
             ("osascript -e 'tell app \"Mail\" to quit'", CONTROLS_APPS),
+            ("adb shell input tap 1 1", PHONE),
+            ("adb -d install app.apk", PHONE),
+            ("adb -e install app.apk", PHONE),
+            ("adb -e shell", PHONE),
+            ("adb -s R5CT123 -e shell", PHONE),
+            ("adb -t 3 shell", PHONE),
+            ("adb -s R5CT123 shell", PHONE),
+            ("adb -sR5CT123 shell", PHONE),
+            ("adb -e -sR5CT123 shell", PHONE),
+            ("adb -s 192.168.1.4:5555 shell", PHONE),
+            ("adb -s \"$SERIAL\" shell", PHONE),
+            ("adb -s emulator-$PORT shell", PHONE),
+            ("ANDROID_SERIAL=R5CT adb shell", PHONE),
+            ("adb pair 192.168.1.4:37000 123456", PHONE),
+            ("adb -e connect 192.168.1.4:5555", PHONE),
+            ("adb kill-server", PHONE),
+            ("/opt/android/platform-tools/adb logcat", PHONE),
+            ("env ANDROID_SERIAL=R5CT adb shell", PHONE),
+            ("nice adb install a.apk", PHONE),
+            ("sh -c 'adb shell rm -rf /sdcard/a'", PHONE),
+            ("bash -lc \"cd a && adb reboot\"", PHONE),
+            ("timeout 5 adb shell", PHONE),
+            ("echo a | xargs bash -c 'adb shell'", PHONE),
+            ("sudo adb shell", ADMINISTRATOR),
             ("$(echo rm) -rf a", UNREADABLE),
             ("echo 'a", UNREADABLE),
         ] {

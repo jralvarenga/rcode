@@ -101,8 +101,7 @@ function count(amount: number, one: string, many: string) {
 
 /**
  * What another computer won't have of this checkout, or nothing when it is
- * clean on its default branch, with every commit on its remote. A chat sent
- * elsewhere starts from the other computer's own checkout.
+ * clean on its default branch, with every commit on its remote.
  */
 export function checkoutLeftHere(
   git: GitStatus | null | undefined
@@ -124,5 +123,5 @@ export function checkoutLeftHere(
     left.length === 1
       ? left[0]
       : `${left.slice(0, -1).join(", ")} and ${left.at(-1)}`
-  return `The other computer won’t have ${listed}. It starts from its own ${git.defaultBranch}.`
+  return `The other computer won’t have ${listed}. It works on its own copy of the project.`
 }

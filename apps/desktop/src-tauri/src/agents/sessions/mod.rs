@@ -732,6 +732,41 @@ pub async fn page_file(
     .map(Response::new)
 }
 
+/// An image a reply names, as `page_file` finds it: among the chat's folders
+/// and the pictures of its browser, never outside them. With it come the
+/// folders of the chat, none for a picture rcode saved itself.
+pub(crate) fn reply_image(
+    app: &AppHandle,
+    chat_id: &str,
+    folder: Option<String>,
+    other_folders: &[String],
+    path: &str,
+) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    let mut folders = work_folders(app, folder, other_folders, chat_id)?;
+    let saved = chat_path(app, "attachments", chat_id)?;
+    folders.push(saved.clone());
+    let found = find_media(&folders, path, &IMAGE)?;
+    let real = inside(&folders, &found.to_string_lossy())?;
+    folders.pop();
+    if saved.canonicalize().is_ok_and(|saved| real.starts_with(saved)) {
+        folders.clear();
+    }
+    Ok((real, folders))
+}
+
+/// The chat's copy of one of its files.
+pub(crate) fn attachment_file(
+    app: &AppHandle,
+    chat_id: &str,
+    saved: &str,
+) -> Result<PathBuf, String> {
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    attachment_in(&data, chat_id, saved)
+}
+
 fn read_page_file(folders: &[PathBuf], path: &str, media: &Media) -> Result<Vec<u8>, String> {
     let found = find_media(folders, path, media)?;
     let found = inside(folders, &found.to_string_lossy())?;

@@ -40,6 +40,11 @@ export function takeUploads(payload: unknown): Record<string, unknown> {
   return { attachments: added.map(toAttachment) }
 }
 
+/** An image a device sent that waits for its message, to show it meanwhile. */
+export function findUpload(id: string): ChatAttachment | undefined {
+  return waiting.get(id)?.attachment
+}
+
 /** Hands over the images of a message that is being sent. */
 export function claimUploads(
   threadId: string,

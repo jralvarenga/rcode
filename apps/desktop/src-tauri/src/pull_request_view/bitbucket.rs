@@ -575,8 +575,8 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         updated_at: summary.updated_at,
         merged_at: summary.merged_at,
         closed_at: summary.closed_at,
-        additions: files.iter().map(|file| file.additions).sum(),
-        deletions: files.iter().map(|file| file.deletions).sum(),
+        additions: Some(files.iter().map(|file| file.additions).sum()),
+        deletions: Some(files.iter().map(|file| file.deletions).sum()),
         changed_files: files.len() as i64,
         base_ref: summary.base_ref,
         head_ref: summary.head_ref,
@@ -1327,7 +1327,10 @@ mod tests {
             ("master", "issue/renovate-master-pre-commit-2.n")
         );
         assert_eq!(pr.head_sha, "5425c4ac4d5e");
-        assert_eq!((pr.additions, pr.deletions, pr.changed_files), (4, 1, 3));
+        assert_eq!(
+            (pr.additions, pr.deletions, pr.changed_files),
+            (Some(4), Some(1), 3)
+        );
         let files: Vec<_> = pr
             .files
             .iter()
@@ -1785,8 +1788,8 @@ mod tests {
             pr.merging.status,
             pr.mergeable,
             pr.review_decision,
-            pr.additions,
-            pr.deletions,
+            pr.additions.unwrap_or(0),
+            pr.deletions.unwrap_or(0),
             pr.files
                 .iter()
                 .map(|f| (&f.path, f.additions, f.deletions))

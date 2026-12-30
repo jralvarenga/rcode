@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@repo/ui/components/dropdown-menu"
 import { cn } from "@repo/ui/lib/utils"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { openUrl } from "@tauri-apps/plugin-opener"
 import {
   ArrowLeft,
@@ -30,10 +30,13 @@ import {
   Power,
   RefreshCw,
   Smartphone,
+  Sun,
+  Wifi,
 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 
 import { AgentUsing } from "@/components/devices/agent-using"
+import { AndroidWirelessDialog } from "@/components/devices/android-wireless-dialog"
 import { DeviceFrame } from "@/components/devices/device-frame"
 import { DeviceScreen } from "@/components/devices/device-screen"
 import { LiveSetup } from "@/components/devices/live-setup"
@@ -42,12 +45,18 @@ import { FromChat } from "@/components/preview/from-chat"
 import { TopbarDrag } from "@/components/preview/topbar-drag"
 import { TopbarAction } from "@/components/topbar-action"
 import { useDeviceHub } from "@/hooks/devices/use-device-hub"
+import { useDevices } from "@/hooks/devices/use-devices"
 import { controlDevice, deviceKey, listDevices } from "@/lib/devices/commands"
+import {
+  connectionHelp,
+  deviceHoldKey,
+  samePhone,
+} from "@/lib/devices/physical-access"
 import { useDeviceSelection } from "@/lib/devices/selection"
 import { showError } from "@/lib/errors"
 import { invoke } from "@/lib/host/host"
 import { isDesktopApp } from "@/lib/platform"
-import type { DeviceButton, Platform } from "@/models/device"
+import type { DeviceButton, ListedDevice, Platform } from "@/models/device"
 
 const platforms = {
   ios: {
@@ -60,7 +69,8 @@ const platforms = {
     label: "Android",
     tool: "Emulator",
     help: "https://developer.android.com/studio/run/managing-avds",
-    setup: "Create a virtual device in Android Studio.",
+    setup:
+      "Connect an Android device with USB debugging or create an emulator in Android Studio.",
   },
 }
 
@@ -107,16 +117,18 @@ const statusText = {
   running: "Running",
   starting: "Starting",
   stopped: "Powered off",
+  unauthorized: "USB debugging approval needed",
+  offline: "Offline",
 }
 
-function useDevices(platform: Platform) {
-  return useQuery({
-    queryKey: ["devices", platform],
-    queryFn: () => listDevices(platform),
-    enabled: isDesktopApp,
-    retry: false,
-    refetchInterval: 4000,
-  })
+function label(device: ListedDevice) {
+  return [
+    device.runtime ?? platforms[device.platform].label,
+    device.physical ? "Physical" : undefined,
+    statusText[device.status],
+  ]
+    .filter(Boolean)
+    .join(" · ")
 }
 
 export function DevicesView({
@@ -148,6 +160,7 @@ export function DevicesView({
   const hub = useDeviceHub()
   const isLive = hub.data?.isInstalled === true
   const [isPicking, setPicking] = useState(false)
+  const [wirelessOpen, setWirelessOpen] = useState(false)
   const queryClient = useQueryClient()
   const desktop = isDesktopApp
   const ios = useDevices("ios")
@@ -159,12 +172,24 @@ export function DevicesView({
   const list = inventories.flatMap(({ platform, devices }) =>
     (devices.data ?? []).map((device) => ({ ...device, platform }))
   )
+  // A phone keeps its place when it moves between USB and Wi-Fi.
+  const phone = selection?.startsWith("android:physical:")
+    ? selection.slice("android:".length)
+    : undefined
+  const samePhones = phone
+    ? list.filter((device) => device.physical && samePhone(device.id, phone))
+    : []
   const selected =
     list.find((device) => deviceKey(device) === selection) ??
-    list.find(({ status }) => status === "running") ??
-    list[0]
+    samePhones.find(({ status }) => status === "running") ??
+    samePhones[0] ??
+    (phone
+      ? undefined
+      : (list.find(({ status }) => status === "running") ?? list[0]))
   const platform = selected?.platform ?? "ios"
   const android = platform === "android"
+  const physical = selected?.physical === true
+  const disconnected = !selected && phone !== undefined
 
   const action = useMutation({
     mutationFn: async ({
@@ -230,12 +255,17 @@ export function DevicesView({
     },
   })
 
-  function press(button: DeviceButton) {
+  function press(button: DeviceButton | "wake") {
     if (!selected) return
     const { id } = selected
-    const sent = isLive
-      ? controlDevice(platform, id, { kind: "press", button })
-      : invoke("android_input", { id, input: { kind: button } })
+    const sent =
+      button === "wake"
+        ? invoke("android_input", { id, input: { kind: "wake" } })
+        : physical
+          ? invoke("android_input", { id, input: { kind: "press", button } })
+          : isLive
+            ? controlDevice(platform, id, { kind: "press", button })
+            : invoke("android_input", { id, input: { kind: button } })
     void sent.catch((error) =>
       showError(error, "Couldn’t send the device command")
     )
@@ -248,7 +278,8 @@ export function DevicesView({
   }
 
   const buttons = controls.filter(
-    ({ on, needsLive }) => on.includes(platform) && (isLive || !needsLive)
+    ({ on, needsLive }) =>
+      on.includes(platform) && (physical || isLive || !needsLive)
   )
 
   const openSimulator = running && !android && (
@@ -290,7 +321,7 @@ export function DevicesView({
         className="w-64 max-w-[calc(100vw-2rem)]"
       >
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Virtual devices</DropdownMenuLabel>
+          <DropdownMenuLabel>Devices</DropdownMenuLabel>
           {list.length ? (
             <DropdownMenuRadioGroup
               value={selected && deviceKey(selected)}
@@ -304,7 +335,7 @@ export function DevicesView({
                   <span className="min-w-0">
                     <span className="block truncate">{device.name}</span>
                     <span className="block text-xs text-muted-foreground">
-                      {`${device.runtime ?? platforms[device.platform].label} · ${statusText[device.status]}`}
+                      {label(device)}
                     </span>
                   </span>
                 </DropdownMenuRadioItem>
@@ -316,13 +347,16 @@ export function DevicesView({
                 ? "Available in the desktop app"
                 : ios.isPending || androidDevices.isPending
                   ? "Finding devices…"
-                  : "No virtual devices found"}
+                  : "No devices found"}
             </DropdownMenuLabel>
           )}
         </DropdownMenuGroup>
         {desktop && (
           <>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => setWirelessOpen(true)}>
+              <Wifi /> Android wireless debugging
+            </DropdownMenuItem>
             <DropdownMenuItem
               disabled={refresh.isPending}
               onClick={() => refresh.mutate()}
@@ -369,6 +403,7 @@ export function DevicesView({
               starting && "text-working"
             )}
           />
+          {physical && "Physical · "}
           {starting ? "Starting" : statusText[selected.status]}
         </span>
       )}
@@ -380,6 +415,12 @@ export function DevicesView({
       aria-label="Devices"
       className="flex size-full min-h-0 flex-col overflow-hidden bg-background"
     >
+      {desktop && (
+        <AndroidWirelessDialog
+          open={wirelessOpen}
+          onOpenChange={setWirelessOpen}
+        />
+      )}
       <div
         className={cn(
           "grid min-h-0 flex-1",
@@ -389,11 +430,11 @@ export function DevicesView({
         {!compact && (
           <aside
             className="flex min-h-0 flex-col overflow-auto border-r bg-background p-3"
-            aria-label="Virtual devices"
+            aria-label="Devices"
           >
             <div className="mb-1.5 flex items-center justify-between gap-2 pl-2">
               <h2 className="text-xs font-semibold text-muted-foreground">
-                Virtual devices
+                Devices
               </h2>
               <TopbarAction
                 label="Refresh devices"
@@ -442,7 +483,7 @@ export function DevicesView({
                             {device.name}
                           </span>
                           <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                            {`${device.runtime ?? platforms[device.platform].label} · ${statusText[device.status]}`}
+                            {label(device)}
                           </span>
                         </span>
                       </button>
@@ -531,64 +572,91 @@ export function DevicesView({
                     <PanelRight /> Show beside the chat
                   </Button>
                 )}
+                {desktop && (
+                  <TopbarAction
+                    label="Android wireless debugging"
+                    onClick={() => setWirelessOpen(true)}
+                  >
+                    <Wifi />
+                  </TopbarAction>
+                )}
                 {openSimulator}
               </div>
             )}
           </div>
           <div className="relative flex min-h-0 flex-1 scroll-fade flex-col items-center gap-4 overflow-auto bg-muted/30 [background-image:radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:18px_18px] p-4">
             <div className="[container-type:size] grid min-h-80 w-full min-w-0 flex-1 place-items-center">
-              <div className="w-full max-w-[min(19rem,46.8cqh)]">
-                <DeviceFrame android={android} showCamera={!running}>
-                  {running && selected ? (
-                    <DeviceScreen
-                      key={`${platform}:${selected.id}`}
-                      id={selected.id}
-                      name={selected.name}
-                      platform={platform}
-                    />
-                  ) : (
-                    <div className="relative flex size-full flex-col items-center justify-center gap-3 px-3 pb-8 text-center">
-                      <span className="grid size-10 place-items-center rounded-xl border bg-muted text-muted-foreground">
-                        {starting ? (
-                          <LoaderCircle className="size-4 motion-safe:animate-spin" />
-                        ) : (
-                          <Smartphone className="size-4" />
-                        )}
-                      </span>
-                      <div className="max-w-full">
-                        <p className="truncate text-sm font-semibold">
-                          {selected?.name ?? "Virtual device"}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {starting
-                            ? "Waiting for the device…"
-                            : selected
-                              ? "Ready to launch"
-                              : "No device selected"}
-                        </p>
-                      </div>
-                      {selected && (
-                        <Button
-                          size="sm"
-                          className="absolute inset-x-4 bottom-[8%] rounded-full shadow-sm"
-                          disabled={starting || action.isPending}
-                          onClick={() => run("start_device")}
-                        >
+              {physical && running && selected ? (
+                <div className="size-full max-h-[90cqh] min-h-0 overflow-hidden rounded-xl border bg-card shadow-sm">
+                  <DeviceScreen
+                    key={selected.id}
+                    id={selected.id}
+                    name={selected.name}
+                    platform="android"
+                  />
+                </div>
+              ) : (
+                <div className="w-full max-w-[min(19rem,46.8cqh)]">
+                  <DeviceFrame android={android} showCamera={!running}>
+                    {running && selected ? (
+                      <DeviceScreen
+                        key={`${platform}:${selected.id}`}
+                        id={selected.id}
+                        name={selected.name}
+                        platform={platform}
+                      />
+                    ) : (
+                      <div className="relative flex size-full flex-col items-center justify-center gap-3 px-3 pb-8 text-center">
+                        <span className="grid size-10 place-items-center rounded-xl border bg-muted text-muted-foreground">
                           {starting ? (
-                            <LoaderCircle className="motion-safe:animate-spin" />
+                            <LoaderCircle className="size-4 motion-safe:animate-spin" />
                           ) : (
-                            <Play />
+                            <Smartphone className="size-4" />
                           )}
-                          {starting ? "Starting…" : "Start device"}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </DeviceFrame>
-              </div>
+                        </span>
+                        <div className="max-w-full">
+                          <p className="truncate text-sm font-semibold">
+                            {selected?.name ??
+                              (disconnected
+                                ? "Device disconnected"
+                                : "Device preview")}
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {starting
+                              ? "Waiting for the device…"
+                              : selected?.status === "unauthorized" ||
+                                  selected?.status === "offline"
+                                ? connectionHelp(selected.status)
+                                : selected
+                                  ? "Ready to launch"
+                                  : disconnected
+                                    ? "Reconnect the Android device to resume."
+                                    : "No device selected"}
+                          </p>
+                        </div>
+                        {selected && !physical && (
+                          <Button
+                            size="sm"
+                            className="absolute inset-x-4 bottom-[8%] rounded-full shadow-sm"
+                            disabled={starting || action.isPending}
+                            onClick={() => run("start_device")}
+                          >
+                            {starting ? (
+                              <LoaderCircle className="motion-safe:animate-spin" />
+                            ) : (
+                              <Play />
+                            )}
+                            {starting ? "Starting…" : "Start device"}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </DeviceFrame>
+                </div>
+              )}
             </div>
             {selected && (
-              <AgentUsing chatId={chatId} device={deviceKey(selected)} />
+              <AgentUsing chatId={chatId} device={deviceHoldKey(selected)} />
             )}
             {running && hub.data && !isLive && (
               <div className="flex w-full max-w-sm shrink-0 items-center gap-3 rounded-xl border bg-card py-2 pr-2 pl-3 shadow-sm">
@@ -606,6 +674,15 @@ export function DevicesView({
               className="flex shrink-0 items-center gap-0.5 rounded-xl border bg-card p-0.5 shadow-sm"
             >
               {compact && openSimulator}
+              {physical && (
+                <TopbarAction
+                  label="Wake screen"
+                  disabled={!running}
+                  onClick={() => press("wake")}
+                >
+                  <Sun />
+                </TopbarAction>
+              )}
               {buttons.map(({ button, label, icon: Icon }) => (
                 <TopbarAction
                   key={button}
@@ -642,13 +719,15 @@ export function DevicesView({
                   <PictureInPicture2 />
                 </TopbarAction>
               )}
-              <TopbarAction
-                label="Shut down device"
-                disabled={!running || action.isPending}
-                onClick={() => run("stop_device")}
-              >
-                <Power />
-              </TopbarAction>
+              {selected && !physical && (
+                <TopbarAction
+                  label="Shut down device"
+                  disabled={!running || action.isPending}
+                  onClick={() => run("stop_device")}
+                >
+                  <Power />
+                </TopbarAction>
+              )}
             </fieldset>
           </div>
         </div>

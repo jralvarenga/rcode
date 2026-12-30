@@ -7,6 +7,7 @@ import {
   CloudSync,
   Cpu,
   FolderGit2,
+  Globe,
   HardDrive,
   Import,
   Keyboard,
@@ -36,6 +37,7 @@ export const settingsSectionIds = [
   "mcp",
   "schedules",
   "devices",
+  "browser",
   "skills",
   "import",
   "memory",
@@ -77,7 +79,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. Linear, Jira and ClickUp are here for their issues, with a key you type or keep in 1Password. So are 1Password and T3 Code.",
         icon: CircleUser,
         keywords:
-          "github gh gitlab glab bitbucket bkt cursor origin git host linear jira atlassian clickup issue issues tracker api key token t3 connect 1password op vault secret key sign in login out switch",
+          "github gh gitlab glab bitbucket bkt forgejo codeberg gitea gt data center cursor origin azure devops az git host linear jira atlassian clickup issue issues tracker api key token t3 connect 1password op vault secret key sign in login out switch",
       },
       {
         id: "appearance",
@@ -196,6 +198,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: TabletSmartphone,
         keywords:
           "device simulator emulator ios iphone android live stream touch tap agents control expo hub",
+      },
+      {
+        id: "browser",
+        title: "Browser",
+        description:
+          "The sign-ins of the built-in browser you and your agents share. Import them from a browser on this computer, or clear them.",
+        icon: Globe,
+        keywords:
+          "browser built-in preview cookies cookie import sign in signed in login session chrome safari firefox edge brave arc vivaldi opera zen helium chromium clear sign out logout",
       },
       {
         id: "skills",

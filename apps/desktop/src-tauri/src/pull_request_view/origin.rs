@@ -524,10 +524,10 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         closed_at: summary.closed_at,
         additions: summary
             .additions
-            .unwrap_or_else(|| files.iter().map(|file| file.additions).sum()),
+            .or_else(|| Some(files.iter().map(|file| file.additions).sum())),
         deletions: summary
             .deletions
-            .unwrap_or_else(|| files.iter().map(|file| file.deletions).sum()),
+            .or_else(|| Some(files.iter().map(|file| file.deletions).sum())),
         changed_files: summary.changed_files.unwrap_or(files.len() as i64),
         base_ref: summary.base_ref,
         head_ref: summary.head_ref,
@@ -1281,7 +1281,10 @@ mod tests {
             ("jane", Some("user_c3"))
         );
         assert!(pr.is_mine);
-        assert_eq!((pr.additions, pr.deletions, pr.changed_files), (128, 46, 5));
+        assert_eq!(
+            (pr.additions, pr.deletions, pr.changed_files),
+            (Some(128), Some(46), 5)
+        );
         assert_eq!(pr.files[1].change, "deleted");
         assert_eq!(pr.commits[0].headline, "Add launch telemetry");
         let checks: Vec<_> = pr

@@ -8,6 +8,14 @@
     "core:window:allow-start-dragging",
     "core:window:allow-set-theme",
     "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+        }
+      ]
+    },
     "dialog:allow-open",
     "updater:allow-check",
     "updater:allow-download",
