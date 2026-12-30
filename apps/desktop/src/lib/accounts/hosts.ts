@@ -18,6 +18,8 @@ export type CodeHost = {
   signInHint: string
   /** Whether its CLI keeps several accounts and switches between them. */
   hasManyAccounts: boolean
+  /** This CLI prompts in the person’s terminal. */
+  terminalSignIn?: string
   /** Whether rcode signs its CLI out. `az logout` would sign out of all of Azure. */
   canSignOut: boolean
 }
@@ -83,6 +85,30 @@ export const codeHosts: readonly CodeHost[] = [
       "Opens your browser to sign in to Azure. git uses its own sign-in, such as Git Credential Manager, to push and pull.",
     hasManyAccounts: false,
     canSignOut: false,
+  },
+  {
+    id: "forgejo",
+    name: "Forgejo / Gitea",
+    cli: "gt",
+    hostname: "codeberg.org",
+    docsUrl: "https://gitea.com/gitea/cli",
+    note: "Connect Codeberg, Forgejo or Gitea through the Gitea CLI.",
+    signInHint: "Use your server’s full HTTPS address, including any subpath.",
+    terminalSignIn: "gt auth login --host https://YOUR-SERVER",
+    hasManyAccounts: false,
+    canSignOut: true,
+  },
+  {
+    id: "bitbucketDataCenter",
+    name: "Bitbucket Data Center",
+    cli: "bkt",
+    hostname: "",
+    docsUrl: "https://github.com/avivsinai/bitbucket-cli",
+    note: "Connect each server with a Data Center context in bkt.",
+    signInHint: "Sign in and create a context for the server in your terminal.",
+    terminalSignIn: "bkt auth login https://YOUR-SERVER --kind dc --web-token",
+    hasManyAccounts: false,
+    canSignOut: true,
   },
 ]
 

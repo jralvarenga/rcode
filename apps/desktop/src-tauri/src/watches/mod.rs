@@ -11,6 +11,7 @@ mod github;
 mod gitlab;
 mod origin;
 pub(crate) mod remote;
+mod self_hosted;
 
 use crate::agents::sessions::risk::Guard;
 use crate::cli::{environment, process};
@@ -219,6 +220,9 @@ fn snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String>
                 Host::Gitlab => gitlab::merge_request(pr, &repository, folder),
                 Host::Bitbucket => bitbucket::pull_request(pr, &repository),
                 Host::Origin => origin::change(pr, folder),
+                Host::Forgejo | Host::BitbucketDataCenter => {
+                    self_hosted::pull_request(pr, &repository)
+                }
                 Host::Azure => azure::pull_request(pr, &repository),
             }
         }
@@ -238,6 +242,9 @@ fn snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String>
                 Host::Gitlab => gitlab::checks(&reference, folder),
                 Host::Bitbucket => bitbucket::checks(&reference, &repository),
                 Host::Origin => origin::checks(&reference, folder),
+                Host::Forgejo | Host::BitbucketDataCenter => {
+                    self_hosted::checks(&reference, &repository)
+                }
                 Host::Azure => azure::checks(&reference, &repository),
             }
         }

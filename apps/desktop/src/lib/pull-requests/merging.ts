@@ -6,7 +6,12 @@ export interface MergeCondition {
   label: string
 }
 
-export type MergeReadiness = "ready" | "waiting" | "blocked"
+/**
+ * `unverified`: the host can't tell rcode whether its rules let it merge, as
+ * on a self-hosted server the account can't read branch protection of, so
+ * the server decides when the merge is sent.
+ */
+export type MergeReadiness = "ready" | "waiting" | "blocked" | "unverified"
 
 export const mergeMethods: Record<MergeMethod, string> = {
   merge: "Merge",
@@ -53,6 +58,12 @@ export function mergeConditions(pr: PullRequestDetail): MergeCondition[] {
   ) {
     found.push({ tone: "blocked", label: "A rule of the branch blocks it" })
   }
+  if (pr.merging.status === "unverified") {
+    found.push({
+      tone: "none",
+      label: "The server checks its own rules when you merge",
+    })
+  }
   return found
 }
 
@@ -64,8 +75,11 @@ export function mergeReadiness(pr: PullRequestDetail): MergeReadiness {
   ) {
     return "ready"
   }
-  return mergeConditions(pr).some(({ tone }) => tone === "blocked")
-    ? "blocked"
+  if (mergeConditions(pr).some(({ tone }) => tone === "blocked")) {
+    return "blocked"
+  }
+  return pr.state === "open" && status === "unverified"
+    ? "unverified"
     : "waiting"
 }
 

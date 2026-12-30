@@ -26,6 +26,8 @@ export const gitHostSchema = z.enum([
   "gitlab",
   "bitbucket",
   "origin",
+  "forgejo",
+  "bitbucketDataCenter",
   "azure",
 ])
 

@@ -5,6 +5,8 @@ export const hostIdSchema = z.enum([
   "origin",
   "gitlab",
   "bitbucket",
+  "forgejo",
+  "bitbucketDataCenter",
   "azure",
 ])
 
@@ -21,6 +23,8 @@ export const hostAccountSchema = z.object({
   /** The account the CLI uses. */
   active: z.boolean(),
   error: z.string().nullable(),
+  /** The bkt context of a Bitbucket Data Center server. */
+  context: z.string().optional(),
 })
 
 export const hostStatusSchema = z.object({

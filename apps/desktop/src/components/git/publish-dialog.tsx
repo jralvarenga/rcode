@@ -5,6 +5,13 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@repo/ui/components/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@repo/ui/components/select"
 import { Spinner } from "@repo/ui/components/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group"
 import { Globe, Lock } from "lucide-react"
@@ -51,6 +58,7 @@ export function PublishDialog({ target, open }: Props) {
   const { data: status } = useGitStatus(target.checkout, true)
   const queries = useHostStatuses()
   const [picked, setPicked] = useState<HostId>()
+  const [pickedServer, setPickedServer] = useState<string>()
   const [writtenName, setName] = useState<string>()
   const [writtenOwner, setOwner] = useState<string>()
   const [wanted, setWanted] = useState<Visibility>("private")
@@ -65,9 +73,25 @@ export function PublishDialog({ target, open }: Props) {
   )
   const ready = publishHosts.filter(({ id }) => accounts.get(id))
   const host = ready.find(({ id }) => id === picked) ?? ready[0]
-  const account = host && accounts.get(host.id)
+  const isSelfHosted =
+    host?.id === "forgejo" || host?.id === "bitbucketDataCenter"
+  const servers = isSelfHosted
+    ? (queries
+        .find(({ data }) => data?.id === host.id)
+        ?.data?.accounts.filter(({ active, error }) => active && !error) ?? [])
+    : []
+  const account =
+    servers.find(({ key }) => key === pickedServer) ??
+    (host && accounts.get(host.id))
+  const serverItems = servers.map(({ key, hostname }) => ({
+    value: key,
+    label: hostname,
+  }))
   const name = writtenName ?? (status ? repositoryName(status.root) : "")
-  const owner = writtenOwner ?? account?.login ?? ""
+  const owner =
+    writtenOwner ??
+    (host?.id === "bitbucketDataCenter" ? "" : account?.login) ??
+    ""
   const repository = `${owner.trim()}/${name.trim()}`
   // Origin has no public repositories.
   const isPrivateOnly = host?.id === "origin"
@@ -141,19 +165,49 @@ export function PublishDialog({ target, open }: Props) {
               }}
               onPick={(next) => {
                 setPicked(next)
+                setPickedServer(undefined)
                 setOwner(undefined)
               }}
               selected={host?.id}
             />
             {host && account && (
               <>
+                {serverItems.length > 1 ? (
+                  <Select
+                    items={serverItems}
+                    value={account.key}
+                    onValueChange={(key) => {
+                      if (key) {
+                        setPickedServer(key)
+                        setOwner(undefined)
+                      }
+                    }}
+                  >
+                    <SelectTrigger aria-label="Server" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      {serverItems.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
                 <RepositoryAddress
-                  hostname={account.hostname}
+                  hostname={account.hostname.replace(/^https:\/\//, "")}
                   name={name}
                   onNameChange={setName}
                   onOwnerChange={setOwner}
                   owner={owner}
-                  ownerPlaceholder={host.id === "gitlab" ? "group" : "owner"}
+                  ownerPlaceholder={
+                    host.id === "gitlab"
+                      ? "group"
+                      : host.id === "bitbucketDataCenter"
+                        ? "project key"
+                        : "owner"
+                  }
                 />
                 <ToggleGroup
                   aria-label="Who can see it"

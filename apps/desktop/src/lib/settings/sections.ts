@@ -79,7 +79,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. Linear, Jira and ClickUp are here for their issues, with a key you type or keep in 1Password. So are 1Password and T3 Code.",
         icon: CircleUser,
         keywords:
-          "github gh gitlab glab bitbucket bkt cursor origin azure devops az git host linear jira atlassian clickup issue issues tracker api key token t3 connect 1password op vault secret key sign in login out switch",
+          "github gh gitlab glab bitbucket bkt forgejo codeberg gitea gt data center cursor origin azure devops az git host linear jira atlassian clickup issue issues tracker api key token t3 connect 1password op vault secret key sign in login out switch",
       },
       {
         id: "appearance",

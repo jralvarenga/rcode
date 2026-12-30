@@ -13,6 +13,8 @@ pub enum Host {
     Gitlab,
     Bitbucket,
     Origin,
+    Forgejo,
+    BitbucketDataCenter,
     Azure,
 }
 
@@ -33,6 +35,7 @@ pub fn is_pull_request(pr: &str) -> bool {
         && pr.len() < 500
         && [
             "/pull/",
+            "/pulls/",
             "/merge_requests/",
             "/pull-requests/",
             "/pullrequest/",
@@ -46,6 +49,25 @@ pub fn is_pull_request(pr: &str) -> bool {
 /// The host is what the agent named, then what the link says, then the
 /// folder's remote, and GitHub when nothing says.
 pub fn locate(host: Option<Host>, pr: Option<&str>, folder: Option<&Path>) -> Repository {
+    use crate::pull_request_view::self_hosted;
+    if let Some(repo) = pr
+        .filter(|pr| pr.starts_with("https://"))
+        .and_then(self_hosted::read_link)
+        .map(|link| link.repo)
+        .or_else(|| {
+            if pr.is_some_and(|pr| pr.starts_with("https://")) {
+                return None;
+            }
+            let (hostname, path) = parse_remote(&read_remote(folder?)?)?;
+            self_hosted::remote(&hostname, &path)
+        })
+    {
+        return Repository {
+            host: host.unwrap_or_else(|| repo.host().into()),
+            hostname: Some(repo.base.clone()),
+            path: Some(repo.name()),
+        };
+    }
     let link = pr
         .filter(|pr| pr.starts_with("https://"))
         .and_then(parse_link);
@@ -154,6 +176,21 @@ fn git(folder: &Path, args: &[&str]) -> Option<String> {
         |_, _, _| false,
     )?;
     result.success().then(|| result.text())
+}
+
+impl From<crate::pull_request_view::Host> for Host {
+    fn from(host: crate::pull_request_view::Host) -> Self {
+        use crate::pull_request_view::Host as View;
+        match host {
+            View::Github => Self::Github,
+            View::Gitlab => Self::Gitlab,
+            View::Bitbucket => Self::Bitbucket,
+            View::Origin => Self::Origin,
+            View::Azure => Self::Azure,
+            View::Forgejo => Self::Forgejo,
+            View::BitbucketDataCenter => Self::BitbucketDataCenter,
+        }
+    }
 }
 
 #[cfg(test)]

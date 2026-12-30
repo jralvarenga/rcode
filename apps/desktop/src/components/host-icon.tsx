@@ -2,12 +2,21 @@ import { cn } from "@repo/ui/lib/utils"
 
 import azure from "@/assets/hosts/azure-devops.svg"
 import bitbucket from "@/assets/hosts/bitbucket.svg"
+import forgejo from "@/assets/hosts/forgejo.svg"
 import github from "@/assets/hosts/github.svg"
 import gitlab from "@/assets/hosts/gitlab.svg"
 import origin from "@/assets/hosts/origin.svg"
 import type { HostId } from "@/models/accounts/connection"
 
-const icons = { azure, bitbucket, github, gitlab, origin }
+const icons = {
+  azure,
+  bitbucket,
+  bitbucketDataCenter: bitbucket,
+  forgejo,
+  github,
+  gitlab,
+  origin,
+}
 
 interface Props {
   host: HostId

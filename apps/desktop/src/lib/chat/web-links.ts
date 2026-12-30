@@ -1,6 +1,8 @@
 import { parse } from "tldts-icann"
 
 import { codeHosts } from "@/lib/accounts/hosts"
+import { isConnectedServer } from "@/lib/accounts/self-hosted"
+import { readSelfHostedPullRequest } from "@/lib/chat/pull-request-links"
 import { isCitation, siteName } from "@/lib/chat/sources"
 import type { HostId } from "@/models/accounts/connection"
 
@@ -12,7 +14,7 @@ type WebLink = {
   favicon?: string
 }
 
-const forgePaths = {
+const forgePaths: Partial<Record<HostId, RegExp>> = {
   github: /^\/([^/]+\/[^/]+?)(?:\.git)?(?:\/pull\/(\d+)(?:\/.*)?)?$/,
   bitbucket:
     /^\/([^/]+\/[^/]+?)(?:\.git)?(?:\/pull-requests\/(\d+)(?:\/.*)?)?$/,
@@ -21,7 +23,7 @@ const forgePaths = {
   origin:
     /^\/(?:codebase\/)?([^/]+\/[^/]+?)(?:\.git)?(?:\/pulls?\/(\d+)(?:\/.*)?)?$/,
   azure: /^\/([^/]+\/[^/]+\/_git\/[^/]+?)(?:\/pullrequest\/(\d+)(?:\/.*)?)?$/,
-} satisfies Record<HostId, RegExp>
+} satisfies Partial<Record<HostId, RegExp>>
 
 /** `acme/My Platform/web`, from `acme/My%20Platform/_git/web`. */
 function azureName(path: string): string {
@@ -37,6 +39,20 @@ function azureName(path: string): string {
 export function describeWebLink(href: string, text = ""): WebLink | undefined {
   const site = siteName(href)
   if (!site) return undefined
+  const address = readSelfHostedPullRequest(href)
+  // Only a server signed in to here: any site can have a /pulls/ path. An
+  // agent's own words for the link stay, as with the other hosts.
+  if (address && isConnectedServer(address.server)) {
+    const replacesText =
+      /^(?:https?:\/\/|www\.)/i.test(text) ||
+      isCitation(text, href) ||
+      /^(?:#|!)\d+$/.test(text)
+    return {
+      site,
+      host: address.host,
+      label: replacesText ? `PR #${address.number}` : undefined,
+    }
+  }
   const url = new URL(href)
   const path = url.pathname.replace(/\/+$/, "")
   const displayUrl = `${site}${path}`
@@ -49,7 +65,7 @@ export function describeWebLink(href: string, text = ""): WebLink | undefined {
             hostname === forge || hostname.endsWith(`.${forge}`)
         )?.id
   const [, repo, review, gitlabRepo] =
-    (host && forgePaths[host].exec(path)) || []
+    (host && forgePaths[host]?.exec(path)) || []
   const shortReview = review && /^(?:#|!)\d+$/.test(text)
   const bareUrl = /^(?:https?:\/\/|www\.)/i.test(text)
   const fallback = bareUrl ? displayUrl : site

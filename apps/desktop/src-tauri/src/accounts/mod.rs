@@ -22,6 +22,8 @@ pub enum HostId {
     Origin,
     Gitlab,
     Bitbucket,
+    Forgejo,
+    BitbucketDataCenter,
     Azure,
     /// Not a code host: where keys can be read from.
     Onepassword,
@@ -34,7 +36,7 @@ struct Host {
     login: &'static [&'static str],
 }
 
-static HOSTS: [Host; 6] = [
+static HOSTS: [Host; 8] = [
     Host {
         id: HostId::Github,
         binary: "gh",
@@ -68,6 +70,18 @@ static HOSTS: [Host; 6] = [
             "--web",
         ],
     },
+    Host {
+        id: HostId::Forgejo,
+        binary: "gt",
+        install: "brew install gitea-cli",
+        login: &[],
+    },
+    Host {
+        id: HostId::BitbucketDataCenter,
+        binary: "bkt",
+        install: "brew install bitbucket-cli",
+        login: &[],
+    },
     // `az` needs its azure-devops extension too, which the install adds. It
     // signs in to Azure as a whole, and DevOps people often have no Azure
     // subscription.
@@ -88,6 +102,22 @@ static HOSTS: [Host; 6] = [
 ];
 
 impl HostId {
+    fn self_hosted(self) -> Option<crate::cli::self_hosted::Kind> {
+        use crate::cli::self_hosted::Kind;
+        match self {
+            Self::Forgejo => Some(Kind::Forge),
+            Self::BitbucketDataCenter => Some(Kind::DataCenter),
+            _ => None,
+        }
+    }
+
+    fn executable(self, env: &Environment) -> Option<std::path::PathBuf> {
+        match self.self_hosted() {
+            Some(kind) => crate::cli::self_hosted::executable(kind, env),
+            None => env.resolve(self.definition().binary),
+        }
+    }
+
     fn definition(self) -> &'static Host {
         HOSTS.iter().find(|host| host.id == self).unwrap()
     }
@@ -121,6 +151,9 @@ struct Account {
     active: bool,
     /// Why the account can't be used right now.
     error: Option<String>,
+    /// The bkt context that reaches a Bitbucket Data Center server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -204,7 +237,13 @@ fn change_args(id: HostId, key: &str, change: Change) -> Option<Vec<&str>> {
         }
         (HostId::Origin, Change::SignOut) => vec!["auth", "logout"],
         (HostId::Gitlab, Change::SignOut) => vec!["auth", "logout", "--hostname", key],
-        (HostId::Bitbucket, Change::SignOut) => vec!["auth", "logout", "--host", key],
+        (HostId::Bitbucket | HostId::BitbucketDataCenter, Change::SignOut) => {
+            vec!["auth", "logout", "--host", key]
+        }
+        (HostId::Forgejo, Change::SignOut) => {
+            let (base, login) = key.split_once('|')?;
+            vec!["auth", "logout", "--host", base, login, "--yes"]
+        }
         // `op` would forget the account in the person's terminal too, and
         // `az logout` signs out of all of Azure, as T3 Code leaves it.
         (HostId::Onepassword | HostId::Azure, _) | (_, Change::Switch) => return None,
@@ -213,9 +252,6 @@ fn change_args(id: HostId, key: &str, change: Change) -> Option<Vec<&str>> {
 
 fn change(id: HostId, key: &str, change: Change, env: &Environment) -> Result<HostStatus, String> {
     let host = id.definition();
-    let path = env
-        .resolve(host.binary)
-        .ok_or_else(|| format!("{} isn't installed anymore. Refresh the list.", host.binary))?;
     // Only a name the CLI itself just listed is ever passed back to it.
     let current = status::read(id, env);
     let account = current
@@ -223,11 +259,29 @@ fn change(id: HostId, key: &str, change: Change, env: &Environment) -> Result<Ho
         .iter()
         .find(|account| account.key == key && !key.starts_with('-'))
         .ok_or("That account isn't signed in anymore. Refresh the list.")?;
-    let args = change_args(id, &account.key, change)
-        .ok_or_else(|| format!("{} can't switch accounts.", host.binary))?;
+    let fj = (id == HostId::Forgejo)
+        .then(|| account.key.strip_prefix("fj|"))
+        .flatten();
+    let (path, args) = if let Some(hostname) = fj {
+        if change != Change::SignOut {
+            return Err("fj can't switch accounts here.".into());
+        }
+        (env.resolve("fj"), vec!["auth", "logout", hostname])
+    } else {
+        let args = change_args(id, &account.key, change)
+            .ok_or_else(|| format!("{} can't switch accounts.", host.binary))?;
+        (id.executable(env), args)
+    };
+    let path = path.ok_or("The CLI isn't installed anymore. Refresh the list.")?;
     let output = run(env, &path, &args)
         .ok_or_else(|| format!("{} didn't finish in time. Try again.", host.binary))?;
     if !output.success() {
+        if id.self_hosted().is_some() {
+            return Err(format!(
+                "{} couldn't sign out. Check its account in your terminal.",
+                host.binary
+            ));
+        }
         let error = String::from_utf8_lossy(&output.stderr);
         return Err(error
             .lines()

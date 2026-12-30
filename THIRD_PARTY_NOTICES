@@ -95,6 +95,12 @@ apps/desktop/src-tauri/src/accounts, and
 apps/desktop/src/lib/pull-requests/azure.ts, follows the T3 Code
 source-control-azure-devops package: reading its links, names and remotes,
 calling az, mapping votes, policies and pull requests, and reading work items.
+Forgejo, Gitea and Bitbucket Data Center, in
+apps/desktop/src-tauri/src/cli/self_hosted.rs and
+apps/desktop/src-tauri/src/pull_request_view/self_hosted.rs, follow the T3 Code
+source-control-forgejo and source-control-bitbucket-data-center packages:
+finding the servers of gt and bkt, calling their API, marking drafts, and
+mapping reviews, checks and pull requests.
 Importing cookies from other browsers, in
 apps/desktop/src-tauri/src/browser/import, apps/desktop/src/lib/browser/import.ts
 and apps/desktop/src/components/settings/browser, adapts the T3 Code browser
@@ -166,6 +172,17 @@ https://github.com/selfhst/icons (svg/azure-devops.svg), as T3 Code uses it,
 licensed under the Creative Commons Attribution 4.0 International License
 (https://creativecommons.org/licenses/by/4.0/). A title was added to it. The
 mark is a trademark of Microsoft and is only used to identify Azure DevOps.
+
+------------------------------------------------------------------------------
+
+Forgejo logo
+
+apps/desktop/src/assets/hosts/forgejo.svg is redrawn in a simpler form from the
+Forgejo logo by Caesar Schinas
+(https://codeberg.org/forgejo/governance/src/branch/main/branding), licensed
+under the Creative Commons Attribution-ShareAlike 4.0 International License
+(https://creativecommons.org/licenses/by-sa/4.0/). The file is under the same
+license. It's only used to identify Forgejo and Gitea servers.
 
 ------------------------------------------------------------------------------
 
