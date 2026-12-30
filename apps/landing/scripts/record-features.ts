@@ -7,9 +7,10 @@ import { chromium, type Locator, type Page } from "playwright-core"
 
 /**
  * Records the films of the features from the demo, one per theme, with a still
- * of each. It needs Chrome, ffmpeg, and the landing page running.
+ * of each, and the stills that have no film. It needs Chrome, ffmpeg, and the
+ * landing page running.
  *
- *   bun run record [film…]
+ *   bun run record [film or still…]
  *
  * `CHROME` points to another Chromium, and `DEMO` to another address.
  */
@@ -100,6 +101,45 @@ const films: Record<string, Film> = {
   },
 }
 
+interface Still {
+  /** The window's size, in CSS pixels. */
+  window: { width: number; height: number }
+  /** Goes to what the still shows, and says where it is. */
+  prepare: (page: Page) => Promise<Locator>
+  /** What to leave out on the right, such as the window's rounded corner. */
+  trimRight?: number
+}
+
+const stills: Record<string, Still> = {
+  remote: {
+    window: { width: 1040, height: 600 },
+    prepare: async (page) => {
+      await page
+        .getByRole("button", { name: /^Settings/ })
+        .first()
+        .click()
+      const dialog = page.getByRole("dialog")
+      await dialog.getByText("Remote access", { exact: true }).first().click()
+      const devices = dialog.locator("h3", { hasText: "Paired devices" })
+      await devices.waitFor()
+      // Shows the paired devices and T3 Connect, under the close button.
+      await devices.evaluate((heading) => {
+        let pane = heading.parentElement
+        while (pane && pane.scrollHeight <= pane.clientHeight) {
+          pane = pane.parentElement
+        }
+        if (!pane) return
+        const { top } = heading.getBoundingClientRect()
+        pane.scrollTop += top - pane.getBoundingClientRect().top - 20
+        pane.dataset.still = ""
+      })
+      await page.mouse.move(0, 0)
+      return dialog.locator("[data-still]")
+    },
+    trimRight: 22,
+  },
+}
+
 const run = promisify(execFile)
 
 /** Runs in the page: holds the agents until `play`, and draws a pointer. */
@@ -141,20 +181,46 @@ function setTheStage(): void {
   })
 }
 
-async function record(name: string, theme: "light" | "dark"): Promise<void> {
-  const film = films[name]
-  if (!film) throw new Error(`There is no film called ${name}.`)
-  const frames = await mkdtemp(join(tmpdir(), "rcode-film-"))
-  const browser = await chromium.launch({
+/** Opens the browser the way every recording needs it. */
+function launch(window: { width: number; height: number }) {
+  return chromium.launch({
     ...(process.env.CHROME
       ? { executablePath: process.env.CHROME }
       : { channel: "chrome" }),
     args: [
       // A scale the page is told about would leave the frames at half size.
       `--force-device-scale-factor=${SCALE}`,
-      `--window-size=${WINDOW.width},${WINDOW.height}`,
+      `--window-size=${window.width},${window.height}`,
     ],
   })
+}
+
+/** Takes a still of the demo that has no film. */
+async function takeStill(name: string, theme: "light" | "dark"): Promise<void> {
+  const still = stills[name]
+  if (!still) throw new Error(`There is no still called ${name}.`)
+  const browser = await launch(still.window)
+  try {
+    const page = await browser.newPage({ viewport: null, colorScheme: theme })
+    await page.goto(DEMO)
+    await page.waitForTimeout(1500)
+    const shown = await still.prepare(page)
+    await page.waitForTimeout(800)
+    const box = await shown.boundingBox()
+    if (!box) throw new Error("What the still shows isn't on screen.")
+    const clip = { ...box, width: box.width - (still.trimRight ?? 0) }
+    await page.screenshot({ clip, path: join(ASSETS, `${name}-${theme}.png`) })
+    console.log(`${name}, ${theme}: still`)
+  } finally {
+    await browser.close()
+  }
+}
+
+async function record(name: string, theme: "light" | "dark"): Promise<void> {
+  const film = films[name]
+  if (!film) throw new Error(`There is no film called ${name}.`)
+  const frames = await mkdtemp(join(tmpdir(), "rcode-film-"))
+  const browser = await launch(WINDOW)
   try {
     const page = await browser.newPage({ viewport: null, colorScheme: theme })
     await page.addInitScript(setTheStage)
@@ -254,7 +320,11 @@ async function record(name: string, theme: "light" | "dark"): Promise<void> {
 }
 
 const asked = process.argv.slice(2)
-const names = asked.length > 0 ? asked : Object.keys(films)
+const names =
+  asked.length > 0 ? asked : [...Object.keys(films), ...Object.keys(stills)]
 await Promise.all(
-  names.flatMap((name) => [record(name, "light"), record(name, "dark")])
+  names.flatMap((name) => {
+    const take = name in stills ? takeStill : record
+    return [take(name, "light"), take(name, "dark")]
+  })
 )

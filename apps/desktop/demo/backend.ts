@@ -51,6 +51,7 @@ import {
   TUNA_SHOP,
   worktrees,
 } from "./data/projects"
+import { connectStatus, remoteStatus } from "./data/remote"
 import { previewOf, searchMessages } from "./data/search"
 import { limits, usageReport } from "./data/usage"
 import { runs, workflows } from "./data/workflows"
@@ -539,14 +540,7 @@ const commands: Record<string, Command> = {
     startsAtLogin: false,
     canStartAtLogin: true,
   }),
-  connect_status: () => ({
-    isOn: false,
-    account: null,
-    phase: { kind: "off" },
-    apps: [],
-    phoneNotifications: false,
-    hookBase: null,
-  }),
+  connect_status: () => connectStatus,
   set_phone_activity: nothing,
   importable_sessions: () => ({ state: "ready", sessions: [], missing: 0 }),
   browser_import_sources: none,
@@ -561,15 +555,7 @@ const commands: Record<string, Command> = {
   found_mcp_servers: none,
   mcp_server_icon: nothing,
   mcp_site_icon: nothing,
-  remote_status: () => ({
-    isEnabled: false,
-    isRunning: false,
-    name: "Your Mac",
-    port: 3783,
-    hasMoved: false,
-    addresses: [],
-    devices: [],
-  }),
+  remote_status: () => remoteStatus,
   remote_ready: () => ({ environment: {}, auth: {}, home: HOME }),
   remote_close: nothing,
   load_schedules: none,
