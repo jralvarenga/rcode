@@ -1,13 +1,15 @@
 //! The Pull requests page: the account's pull requests, one pull request's
 //! conversation, checks and files, and its diff, on GitHub, GitLab, Bitbucket
-//! Cloud and Origin. Every call goes through the host's own CLI (FR-PR-2),
+//! Cloud, Origin and Azure DevOps. Every call goes through the host's own CLI (FR-PR-2),
 //! which keeps its credentials to itself. Only `pull_request_edit` writes, and
 //! only what the person just asked for.
+mod azure;
 mod bitbucket;
 mod github;
 mod gitlab;
 mod link;
 mod origin;
+pub(crate) mod self_hosted;
 mod stack_rebase;
 
 use crate::accounts;
@@ -50,6 +52,9 @@ pub enum Host {
     Gitlab,
     Bitbucket,
     Origin,
+    Forgejo,
+    BitbucketDataCenter,
+    Azure,
 }
 
 impl Host {
@@ -60,6 +65,9 @@ impl Host {
             Self::Gitlab => "GitLab",
             Self::Bitbucket => "Bitbucket",
             Self::Origin => "Origin",
+            Self::Forgejo => "Forgejo / Gitea",
+            Self::BitbucketDataCenter => "Bitbucket Data Center",
+            Self::Azure => "Azure DevOps",
         }
     }
 }
@@ -148,7 +156,9 @@ pub struct Check {
 #[serde(rename_all = "camelCase")]
 pub struct Merging {
     /// GitHub's `mergeStateStatus`, lowercased, which every host maps into:
-    /// `clean`, `unstable`, `blocked`, `behind`, `dirty`, `draft`, `unknown`.
+    /// `clean`, `unstable`, `blocked`, `behind`, `dirty`, `draft`, `unknown`,
+    /// and `unverified` where rcode can't read the rules and the host decides
+    /// when it's asked to merge.
     pub(super) status: String,
     /// The ways the host, the repository and the branch's rules allow.
     pub(super) methods: Vec<Method>,
@@ -326,8 +336,9 @@ pub struct PullRequestDetail {
     pub(super) updated_at: String,
     pub(super) merged_at: Option<String>,
     pub(super) closed_at: Option<String>,
-    pub(super) additions: i64,
-    pub(super) deletions: i64,
+    /// `None` when the host doesn't count lines.
+    pub(super) additions: Option<i64>,
+    pub(super) deletions: Option<i64>,
     pub(super) changed_files: i64,
     pub(super) base_ref: String,
     pub(super) head_ref: String,
@@ -584,6 +595,19 @@ pub async fn pull_request_inbox(
         Host::Gitlab => run_blocking(host, move || gitlab::inbox(&hostname)).await,
         Host::Bitbucket => run_blocking(host, move || bitbucket::inbox(&hostname)).await,
         Host::Origin => run_blocking(host, origin::inbox).await,
+        Host::Forgejo | Host::BitbucketDataCenter => {
+            run_blocking(host, move || {
+                use crate::cli::self_hosted::Kind;
+                let kind = if host == Host::Forgejo {
+                    Kind::Forge
+                } else {
+                    Kind::DataCenter
+                };
+                self_hosted::inbox(kind, &hostname)
+            })
+            .await
+        }
+        Host::Azure => run_blocking(host, move || azure::inbox(&hostname)).await,
     }
 }
 
@@ -594,7 +618,7 @@ pub async fn pull_request_preview(
     app: AppHandle,
     url: String,
 ) -> Result<PullRequestSummary, String> {
-    let link = Link::parse(&url)?;
+    let link = parse_link(&url).await?;
     match link {
         Link::Github(_) => github::read_preview(Some(app), url).await,
         link => run_blocking(link.host(), move || dispatch_preview(&link)).await,
@@ -607,6 +631,8 @@ fn dispatch_preview(link: &Link) -> Result<PullRequestSummary, String> {
         Link::Gitlab(link) => gitlab::preview(link),
         Link::Bitbucket(link) => bitbucket::preview(link),
         Link::Origin(link) => origin::preview(link),
+        Link::SelfHosted(link) => self_hosted::preview(link),
+        Link::Azure(link) => azure::preview(link),
     }
 }
 
@@ -614,7 +640,7 @@ fn dispatch_preview(link: &Link) -> Result<PullRequestSummary, String> {
 /// slow parts are requests of their own, at the same time as the rest.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_detail(app: AppHandle, url: String) -> Result<PullRequestDetail, String> {
-    let link = Link::parse(&url)?;
+    let link = parse_link(&url).await?;
     match link {
         Link::Github(_) => github::read_detail(Some(app), url).await,
         link => run_blocking(link.host(), move || dispatch_detail(&link)).await,
@@ -627,42 +653,49 @@ fn dispatch_detail(link: &Link) -> Result<PullRequestDetail, String> {
         Link::Gitlab(link) => gitlab::detail(link),
         Link::Bitbucket(link) => bitbucket::detail(link),
         Link::Origin(link) => origin::detail(link),
+        Link::SelfHosted(link) => self_hosted::detail(link),
+        Link::Azure(link) => azure::detail(link),
     }
 }
 
 /// The pull request's whole diff, as one unified patch.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_diff(url: String) -> Result<String, String> {
-    let link = Link::parse(&url)?;
+    let link = parse_link(&url).await?;
     run_blocking(link.host(), move || match &link {
         Link::Github(link) => github::diff(link),
         Link::Gitlab(link) => gitlab::diff(link),
         Link::Bitbucket(link) => bitbucket::diff(link),
         Link::Origin(link) => origin::diff(link),
+        Link::SelfHosted(link) => self_hosted::diff(link),
+        Link::Azure(link) => azure::diff(link),
     })
     .await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_choices(url: String) -> Result<PullRequestChoices, String> {
-    let link = Link::parse(&url)?;
+    let link = parse_link(&url).await?;
     run_blocking(link.host(), move || match &link {
         Link::Github(link) => github::choices(link),
         Link::Gitlab(link) => gitlab::choices(link),
         Link::Bitbucket(link) => bitbucket::choices(link),
         Link::Origin(link) => origin::choices(link),
+        Link::SelfHosted(_) => Err("This host has no choices for that action.".into()),
+        Link::Azure(link) => azure::choices(link),
     })
     .await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_edit(url: String, change: Edit) -> Result<(), String> {
-    let link = Link::parse(&url)?;
+    let link = parse_link(&url).await?;
     let change = match change {
         Edit::Change(change) => change,
         Edit::Extra(extra) => {
             return run_blocking(link.host(), move || match &link {
                 Link::Github(link) => github::edit_extra(link, &extra),
+                Link::Azure(link) => azure::edit_extra(link, &extra),
                 link => Err(format!(
                     "rcode can't do that on {} yet.",
                     link.host().name()
@@ -676,6 +709,8 @@ pub async fn pull_request_edit(url: String, change: Edit) -> Result<(), String> 
         Link::Gitlab(link) => gitlab::edit(link, &change),
         Link::Bitbucket(link) => bitbucket::edit(link, &change),
         Link::Origin(link) => origin::edit(link, &change),
+        Link::SelfHosted(link) => self_hosted::edit(link, &change),
+        Link::Azure(link) => azure::edit(link, &change),
     })
     .await
 }
@@ -772,7 +807,7 @@ pub async fn pull_request_check_logs(
     check: Option<String>,
     lines: Option<usize>,
 ) -> Result<Vec<CheckLog>, String> {
-    let link = Link::parse(&url)?;
+    let link = parse_link(&url).await?;
     let lines = lines.unwrap_or(LOG_LINES).clamp(1, MAX_LOG_LINES);
     run_blocking(link.host(), move || match &link {
         Link::Github(link) => github::check_logs(link, check.as_deref(), lines),
@@ -828,6 +863,15 @@ fn cut_log(log: &str, lines: usize) -> (String, bool) {
     let over = tail.chars().count().saturating_sub(room);
     let is_cut = tail_start > 0 || over > 0;
     (head + &tail.chars().skip(over).collect::<String>(), is_cut)
+}
+
+/// Reads a link off the async threads: a self-hosted one can ask gt or bkt
+/// which servers they know.
+async fn parse_link(url: &str) -> Result<Link, String> {
+    let url = url.to_owned();
+    crate::app::async_runtime::spawn_blocking(move || Link::parse(&url))
+        .await
+        .map_err(|_| "rcode couldn't read that link.".to_owned())?
 }
 
 async fn run_blocking<T: Send + 'static>(
@@ -1185,12 +1229,21 @@ pub(crate) enum Repository {
     Gitlab { hostname: String, project: String },
     Bitbucket { workspace: String, name: String },
     Origin { org: String, name: String },
+    SelfHosted(self_hosted::Repo),
+    Azure(crate::cli::azure::Repo),
 }
 
 impl Repository {
     /// The repository a remote's host and path name, when they're on GitLab,
     /// Bitbucket Cloud or Origin. Anything else is read as GitHub's.
     pub(crate) fn from_remote(hostname: &str, path: &str) -> Option<Self> {
+        if let Some(repo) = self_hosted::remote(hostname, path) {
+            return Some(Self::SelfHosted(repo));
+        }
+        // Azure's names can have spaces, and its paths are read on their own.
+        if crate::cli::azure::is_azure_hostname(hostname) {
+            return crate::cli::azure::Repo::from_remote(hostname, path).map(Self::Azure);
+        }
         let parts: Vec<&str> = path.split('/').collect();
         if !link::is_hostname(hostname) || !parts.iter().all(|part| link::is_name(part)) {
             return None;
@@ -1257,6 +1310,8 @@ pub(crate) fn find_links(links: &[(String, Link)]) -> Vec<Result<Option<Found>, 
         Link::Gitlab(link) => gitlab::find(link, wanted),
         Link::Bitbucket(link) => bitbucket::find(link, wanted),
         Link::Origin(link) => origin::find(link, wanted),
+        Link::SelfHosted(link) => self_hosted::find(link, wanted),
+        Link::Azure(link) => azure::find(link, wanted),
     })
     .into_iter()
     .map(|answer| answer.unwrap_or_else(|| Err("The host didn't answer.".to_owned())))
@@ -1269,6 +1324,8 @@ pub(crate) fn find_in(repository: &Repository, wanted: &[String]) -> Result<Vec<
         Repository::Gitlab { hostname, project } => gitlab::find_in(hostname, project, wanted),
         Repository::Bitbucket { workspace, name } => bitbucket::find_in(workspace, name, wanted),
         Repository::Origin { org, name } => origin::find_in(org, name, wanted),
+        Repository::SelfHosted(repo) => self_hosted::find_in(repo, wanted),
+        Repository::Azure(repo) => azure::find_in(repo, wanted),
     }
 }
 

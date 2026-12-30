@@ -4,6 +4,7 @@ import { type CSSProperties, useEffect, useRef } from "react"
 import { z } from "zod"
 
 import { AppSidebar } from "@/components/app-sidebar"
+import { MoveProjectDialog } from "@/components/chat/move-project-dialog"
 import { SnoozeDialog } from "@/components/chat/snooze-dialog"
 import { WindowCapturePicker } from "@/components/chat/window-capture-picker"
 import { WorkspaceFrame } from "@/components/chat/workspace-frame"
@@ -19,6 +20,7 @@ import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-requ
 import { StackActionsDialog } from "@/components/pull-requests/stack-actions-dialog"
 import { WindowError } from "@/components/route-error"
 import { SettingsDialog } from "@/components/settings/settings-dialog"
+import { GroupDialog } from "@/components/sidebar/group-dialog"
 import { ResizeHandle } from "@/components/sidebar/resize-handle"
 import { TopbarNav } from "@/components/topbar-nav"
 import { UsageDialog } from "@/components/usage/usage-dialog"
@@ -105,6 +107,8 @@ function WindowLayout() {
       <LinkIssueDialog />
       <SnoozeDialog />
       <MoveChatDialog />
+      <MoveProjectDialog />
+      <GroupDialog />
       <ChatWindowsHost />
       <ShareDialog />
     </SidebarProvider>

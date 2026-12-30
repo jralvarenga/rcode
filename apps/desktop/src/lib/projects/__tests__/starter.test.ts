@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 
+import { suggestIcon } from "@/lib/projects/icons"
 import { parseProjectFile } from "@/lib/projects/project-file"
 import { starterProjectFile } from "@/lib/projects/starter"
 
@@ -23,5 +24,10 @@ test("an image icon isn't written, since its file isn't known", () => {
   const text = starterProjectFile({
     icon: { kind: "image", url: "data:image/png;base64,AA==" },
   })
+  expect(JSON.parse(text)).toEqual({ $schema: expect.any(String) })
+})
+
+test("the icon rcode suggests isn't written, since nobody picked it", () => {
+  const text = starterProjectFile({ icon: suggestIcon("shop") })
   expect(JSON.parse(text)).toEqual({ $schema: expect.any(String) })
 })

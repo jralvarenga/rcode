@@ -87,12 +87,12 @@ function ChatResult({ item, words, onOpen }: PropsOf<"chats" | "messages">) {
 }
 
 function ProjectResult({ item, words, onOpen }: PropsOf<"projects">) {
-  const { name, icon, recentChats, settledChats, snoozedChats } = item.project
+  const { name, recentChats, settledChats, snoozedChats } = item.project
   const count = recentChats.length + settledChats.length + snoozedChats.length
   return (
     <PaletteRow
       end={count === 1 ? "1 chat" : `${count} chats`}
-      icon={<ProjectGlyph className="size-4" icon={icon} />}
+      icon={<ProjectGlyph className="size-4" project={item.project} />}
       id={item.id}
       onSelect={(event) => onOpen(item, event)}
       title={name}

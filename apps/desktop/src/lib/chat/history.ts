@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 import { isWritten } from "@/lib/chat/drafts"
 import { endTurn, settleSubagents } from "@/lib/chat/events"
+import { loadGroups } from "@/lib/chat/groups"
 import { findMissingBranches } from "@/lib/chat/organize"
 import {
   closeLeftAgents,
@@ -96,6 +97,7 @@ async function list(): Promise<void> {
     const others = projects.filter(({ id }) => !added.has(id))
     return { projects: [...others, ...state.projects], isLoaded: true }
   })
+  loadGroups(history.groups)
   useChatStore.setState((state) => ({
     saved,
     // What was written while this loaded is newer.
@@ -103,11 +105,22 @@ async function list(): Promise<void> {
   }))
   await goOn(history.chats)
   useChatStore.setState({ isListed: true, historyError: undefined })
-  void findMissingBranches()
+  void findMissingBranches(hasMoved)
   // Their watches go on where they left off.
   for (const chat of history.chats) {
     if (chat.isWatching && chat.archivedAt === null) void openChat(chat.id)
   }
+}
+
+/** Whether a chat moved to another project, which only its own data says. */
+async function hasMoved(chatId: string): Promise<boolean> {
+  try {
+    await openChat(chatId)
+  } catch {
+    // Not known, so nothing is guessed about it.
+    return true
+  }
+  return Boolean(useChatStore.getState().chats[chatId]?.projectMoves?.length)
 }
 
 /** Takes over the chats the page before this one was in the middle of. */
@@ -174,6 +187,7 @@ function readSummary(
       .optional()
       .catch(undefined)
       .parse(chat.limit ? parseRow(chat.limit) : undefined),
+    groupId: chat.groupId ?? undefined,
   }
 }
 
@@ -206,6 +220,7 @@ function writeSummary(chat: ChatSummary): Record<string, unknown> {
     delegation: chat.delegation ? JSON.stringify(chat.delegation) : null,
     sideOf: chat.sideOf ? JSON.stringify(chat.sideOf) : null,
     limit: chat.limit ? JSON.stringify(chat.limit) : null,
+    groupId: chat.groupId ?? null,
   }
 }
 
@@ -304,7 +319,7 @@ const chatSaver = createSaver(async (chatId) => {
   const { queue, context, thread, watches } = chat
   const { newWorktree, branchedFrom, importedFrom } = chat
   const { comparison, taskDeletedAt } = chat
-  const { away, askedFrom, movedTo, movedFrom } = chat
+  const { away, askedFrom, movedTo, movedFrom, projectMoves } = chat
   const secrets = chat.requests.filter(({ type }) => type === "secret")
   // Read along with the chat, since both change while this is saved.
   const live = describeLive(chatId)
@@ -329,6 +344,7 @@ const chatSaver = createSaver(async (chatId) => {
           askedFrom,
           movedTo,
           movedFrom,
+          projectMoves,
           live,
           secrets: secrets.length ? secrets : undefined,
           taskDeletedAt,
@@ -504,7 +520,7 @@ function stringify(value: unknown): string {
   return JSON.stringify(value, (key, item: unknown) =>
     key === "attachments" && Array.isArray(item)
       ? item.map(
-          ({ id, chatId, name, size, type, kind, saved }: ChatAttachment) => ({
+          ({
             id,
             chatId,
             name,
@@ -512,6 +528,16 @@ function stringify(value: unknown): string {
             type,
             kind,
             saved,
+            capture,
+          }: ChatAttachment) => ({
+            id,
+            chatId,
+            name,
+            size,
+            type,
+            kind,
+            saved,
+            capture,
           })
         )
       : item

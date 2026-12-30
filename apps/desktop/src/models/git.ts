@@ -21,7 +21,15 @@ export const changedFileSchema = z.object({
 })
 
 /** Where the code is hosted, from the remote the branch pushes to. */
-export const gitHostSchema = z.enum(["github", "gitlab", "bitbucket", "origin"])
+export const gitHostSchema = z.enum([
+  "github",
+  "gitlab",
+  "bitbucket",
+  "origin",
+  "forgejo",
+  "bitbucketDataCenter",
+  "azure",
+])
 
 /** How a checkout stands, from `git_status`. */
 export const gitStatusSchema = z.object({
@@ -41,6 +49,8 @@ export const gitStatusSchema = z.object({
   isPublished: z.boolean(),
   /** Commits that branch doesn't have, or, before it exists, that no branch of the remote has. */
   ahead: z.number(),
+  /** Whether `ahead` and `behind` were read from that branch, not guessed. */
+  trackingKnown: z.boolean().optional(),
   /** Commits that branch has and this checkout doesn't. */
   behind: z.number(),
 })

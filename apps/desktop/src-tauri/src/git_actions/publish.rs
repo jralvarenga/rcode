@@ -122,6 +122,9 @@ pub fn push_all(
 
 /// The repository to make, when its name can be one.
 pub fn check_place(host: Host, hostname: &str, repository: &str) -> Result<Place, String> {
+    if host == Host::Azure {
+        return Err("rcode doesn't create Azure DevOps repositories yet. Create it in its project on dev.azure.com, then add it as a remote.".into());
+    }
     let path = repository.trim();
     let parts: Vec<&str> = path.split('/').collect();
     let has_shape = match host {
@@ -234,6 +237,21 @@ pub fn make(
                 &clone("ssh"),
             )
         }
+        Host::Forgejo | Host::BitbucketDataCenter => {
+            use crate::cli::self_hosted::Kind;
+            let kind = if place.host == Host::Forgejo {
+                Kind::Forge
+            } else {
+                Kind::DataCenter
+            };
+            crate::pull_request_view::self_hosted::publish(
+                kind,
+                &place.hostname,
+                owner,
+                name,
+                is_private,
+            )
+        }
         Host::Origin => {
             let send = |method: &str, endpoint: &str, body: Value| {
                 let args = ["api", "--method", method, endpoint, "--input", "-"];
@@ -258,6 +276,7 @@ pub fn make(
                 ssh: None,
             })
         }
+        Host::Azure => Err("rcode doesn't create Azure DevOps repositories yet.".into()),
     }
 }
 

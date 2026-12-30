@@ -18,6 +18,15 @@ import {
   holderOf,
   releaseDevice,
 } from "@/lib/devices/holders"
+import {
+  agentIdOf,
+  connectionHelp,
+  deviceHoldKey,
+  physicalAllowed,
+  physicalConsent,
+  samePhone,
+  scrub,
+} from "@/lib/devices/physical-access"
 import { takePicture } from "@/lib/devices/picture"
 import { useDeviceSelection } from "@/lib/devices/selection"
 import { isElsewhere } from "@/lib/host/host"
@@ -25,6 +34,7 @@ import {
   type AgentTool,
   type Caller,
   PictureAnswer,
+  refuseUnasked,
   tool,
 } from "@/lib/orchestration/tool"
 import {
@@ -42,7 +52,7 @@ const part = z.number().min(0).max(1)
 const deviceId = z
   .string()
   .min(1)
-  .max(200)
+  .max(256)
   .optional()
   .describe("From device_list. The one you opened last when left out.")
 
@@ -52,7 +62,9 @@ const seen = new Map<string, readonly DeviceElement[]>()
 /** The ones an agent turned on, and its chat, which may turn them off again. */
 const booted = new Map<string, string>()
 const seenKey = (chatId: string, device: ListedDevice) =>
-  `${chatId} ${deviceKey(device)}`
+  `${chatId} ${deviceHoldKey(device)}`
+/** How much of a text goes to a phone at once, so taking it back stops the rest. */
+const PHONE_CHUNK = 100
 
 async function listAll(): Promise<{
   devices: ListedDevice[]
@@ -65,12 +77,29 @@ async function listAll(): Promise<{
         const devices = await listDevices(platform)
         return devices.map((device) => ({ ...device, platform }))
       } catch (error) {
-        problems.push(`${platform}: ${String(error)}`)
+        problems.push(`${platform}: ${errorText(error)}`)
         return []
       }
     })
   )
-  return { devices: lists.flat(), problems }
+  const devices = lists.flat()
+  return {
+    devices,
+    problems: problems.map((problem) => scrub(problem, devices)),
+  }
+}
+
+const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : String(error)
+
+/** What a phone's commands say goes to the agent without its serial or address. */
+async function onDevice<T>(device: ListedDevice, work: Promise<T>): Promise<T> {
+  try {
+    return await work
+  } catch (error) {
+    if (!device.physical) throw error
+    throw new Error(scrub(errorText(error), [device]))
+  }
 }
 
 function checkAllowed(): void {
@@ -87,18 +116,68 @@ function checkAllowed(): void {
   )
 }
 
-/** The device a call is about, which its chat opened and still has. */
-function openedDevice(
-  wanted: string | undefined,
-  { chat, askedId }: Caller
-): ListedDevice {
+function canUsePhysical(caller: Caller): boolean {
+  // A scheduled, guest or agent turn cannot inherit an earlier request.
+  return Boolean(
+    caller.askedId &&
+      caller.askedId === caller.turnId &&
+      !caller.chat.turns.at(-1)?.prompt?.guest
+  )
+}
+
+function checkPhysical(device: ListedDevice, caller: Caller) {
+  if (!device.physical) return
+  if (!physicalAllowed(device.id)) throw new Error(physicalConsent)
+  refuseUnasked(caller)
+  if (!canUsePhysical(caller)) {
+    throw new Error(
+      "Only a message from the person in this chat can ask to use a physical device."
+    )
+  }
+}
+
+function checkConnected(device: ListedDevice) {
+  if (device.status === "offline" || device.status === "unauthorized") {
+    throw new Error(connectionHelp(device.status))
+  }
+}
+
+/** Checks again that the chat may still use the device it opened. */
+function stillOpen(device: ListedDevice, caller: Caller): void {
   checkAllowed()
-  const device = opened.get(chat.id)
-  if (!device || (wanted && wanted !== device.id)) {
+  checkPhysical(device, caller)
+  checkHold(deviceHoldKey(device), caller.chat.id, caller.askedId)
+}
+
+/**
+ * The device a call is about, which its chat opened and still has. A phone
+ * is found again each time, since it can move between USB and Wi-Fi.
+ */
+async function openedDevice(
+  wanted: string | undefined,
+  caller: Caller
+): Promise<ListedDevice> {
+  checkAllowed()
+  const device = opened.get(caller.chat.id)
+  if (!device || (wanted && wanted !== agentIdOf(device))) {
     throw new Error("Call device_open for this device first.")
   }
-  checkHold(deviceKey(device), chat.id, askedId)
-  return device
+  stillOpen(device, caller)
+  if (!device.physical) return device
+  const now = await onDevice(device, listDevices("android"))
+  const same = now
+    .filter((one) => one.physical && samePhone(one.id, device.id))
+    .map((one) => ({ ...one, platform: "android" as const }))
+  const current = same.find(({ status }) => status === "running") ?? same[0]
+  if (!current) {
+    throw new Error(
+      "The physical device was disconnected. Ask the person to reconnect it."
+    )
+  }
+  checkConnected(current)
+  stillOpen(current, caller)
+  opened.set(caller.chat.id, current)
+  return current
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -121,15 +200,19 @@ function choose(
   last: ListedDevice | undefined
 ): ListedDevice {
   if (wanted) {
-    const device = devices.find(({ id }) => id === wanted)
+    const device = devices.find((device) => agentIdOf(device) === wanted)
     if (device) return device
     throw new Error("There is no device with that id. See device_list.")
   }
   const fitting = devices.filter(
     (device) => !platform || device.platform === platform
   )
-  const isLast = ({ id }: ListedDevice) => id === last?.id
-  const isFree = (device: ListedDevice) => !holderOf(deviceKey(device))
+  const isLast = (device: ListedDevice) =>
+    last !== undefined &&
+    (device.physical
+      ? samePhone(device.id, last.id)
+      : device.id === last.id && device.platform === last.platform)
+  const isFree = (device: ListedDevice) => !holderOf(deviceHoldKey(device))
   const device =
     fitting.find(isLast) ??
     fitting.find((one) => one.status === "running" && isFree(one)) ??
@@ -137,31 +220,47 @@ function choose(
     fitting[0]
   if (device) return device
   throw new Error(
-    "There is no virtual device to open. The person can add one in Xcode or Android Studio."
+    "There is no available device. See device_list for setup and access requirements."
   )
 }
 
-/** Tools that let an agent see and use a simulator or emulator (FR-OR-6). */
+/** Tools for simulators, emulators and approved physical devices (FR-OR-6). */
 export const deviceTools: readonly AgentTool[] = [
   tool({
     name: "device_list",
     description:
-      "Lists the iOS simulators and Android emulators on this computer, which ones run, and which are in use by another agent. Never real phones.",
+      "Lists the iOS simulators, Android emulators and physical Android devices on this computer, their connection status and whether agents can use them.",
     isReadOnly: true,
     schema: z.object({}),
-    run: async (_input, { chat }) => {
+    run: async (_input, caller) => {
       checkAllowed()
       const { devices, problems } = await listAll()
       return {
         devices: devices.map((device) => {
-          const holder = holderOf(deviceKey(device))
+          const allowed =
+            !device.physical ||
+            (physicalAllowed(device.id) && canUsePhysical(caller))
+          const holder = allowed ? holderOf(deviceHoldKey(device)) : undefined
+          const connection =
+            device.status === "offline" || device.status === "unauthorized"
+              ? connectionHelp(device.status)
+              : undefined
           return {
-            deviceId: device.id,
+            deviceId: allowed ? agentIdOf(device) : undefined,
+            physical: device.physical,
+            access:
+              device.physical && !allowed
+                ? physicalAllowed(device.id)
+                  ? "Only a message from the person in this chat can ask to use a physical device."
+                  : physicalConsent
+                : undefined,
+            connection,
             platform: device.platform,
             name: device.name,
             runtime: device.runtime,
             status: device.status,
-            usedBy: holder && (holder === chat.id ? "you" : "another chat"),
+            usedBy:
+              holder && (holder === caller.chat.id ? "you" : "another chat"),
           }
         }),
         problems: problems.length ? problems : undefined,
@@ -171,14 +270,15 @@ export const deviceTools: readonly AgentTool[] = [
   tool({
     name: "device_open",
     description:
-      "Opens a simulator or emulator, booting it when it's off, and shows it to the person live beside this chat. Call it before any other device tool. Without a deviceId it takes one that runs already, when there is one.",
+      "Opens a device beside this chat. It can boot a virtual device or open a connected physical Android device that the person has allowed. Call it before any other device tool. Without a deviceId it takes one that runs already, when there is one.",
     schema: z.object({
-      deviceId: z.string().min(1).max(200).optional(),
+      deviceId: z.string().min(1).max(256).optional(),
       platform: platformSchema
         .optional()
         .describe("Which kind to open when you leave deviceId out."),
     }),
-    run: async (input, { chat, askedId }) => {
+    run: async (input, caller) => {
+      const { chat, askedId } = caller
       checkAllowed()
       if (!(await readHub()).isInstalled) {
         throw new Error(
@@ -187,15 +287,25 @@ export const deviceTools: readonly AgentTool[] = [
       }
       const { devices } = await listAll()
       const device = choose(
-        devices,
+        input.deviceId
+          ? devices
+          : devices.filter(
+              (device) =>
+                !device.physical ||
+                (device.status === "running" &&
+                  physicalAllowed(device.id) &&
+                  canUsePhysical(caller))
+            ),
         input.deviceId,
         input.platform,
         opened.get(chat.id)
       )
-      const key = deviceKey(device)
+      checkPhysical(device, caller)
+      checkConnected(device)
+      const key = deviceHoldKey(device)
       holdDevice(key, chat.id, askedId)
       opened.set(chat.id, device)
-      useDeviceSelection.getState().selectFor(chat.id, key)
+      useDeviceSelection.getState().selectFor(chat.id, deviceKey(device))
       useWorkspacePanel.getState().showDevice(chat.id)
       let isRunning = device.status === "running"
       if (!isRunning) {
@@ -206,7 +316,7 @@ export const deviceTools: readonly AgentTool[] = [
         isRunning = await waitUntilRunning(device)
       }
       return {
-        deviceId: device.id,
+        deviceId: agentIdOf(device),
         platform: device.platform,
         name: device.name,
         runtime: device.runtime,
@@ -224,8 +334,12 @@ export const deviceTools: readonly AgentTool[] = [
     isReadOnly: true,
     schema: z.object({ deviceId }),
     run: async (input, caller) => {
-      const device = openedDevice(input.deviceId, caller)
-      const { elements, isCut } = await readElements(device.platform, device.id)
+      const device = await openedDevice(input.deviceId, caller)
+      const { elements, isCut } = await onDevice(
+        device,
+        readElements(device.platform, device.id)
+      )
+      stillOpen(device, caller)
       seen.set(seenKey(caller.chat.id, device), elements)
       return {
         elements: elements.map((element, index) =>
@@ -244,11 +358,15 @@ export const deviceTools: readonly AgentTool[] = [
     isReadOnly: true,
     schema: z.object({ deviceId }),
     run: async (input, caller) => {
-      const device = openedDevice(input.deviceId, caller)
-      const image = await takePicture(device.platform, device.id)
+      const device = await openedDevice(input.deviceId, caller)
+      const image = await onDevice(
+        device,
+        takePicture(device.platform, device.id)
+      )
+      stillOpen(device, caller)
       return new PictureAnswer(
         {
-          deviceId: device.id,
+          deviceId: agentIdOf(device),
           places: "x and y go from 0 to 1, from the top left.",
         },
         image
@@ -277,7 +395,7 @@ export const deviceTools: readonly AgentTool[] = [
         .describe("For a long press, about 800."),
     }),
     run: async ({ ref, x, y, holdMs, ...input }, caller) => {
-      const device = openedDevice(input.deviceId, caller)
+      const device = await openedDevice(input.deviceId, caller)
       const place = ref
         ? await findPlace(ref, caller.chat.id, device)
         : x !== undefined && y !== undefined
@@ -285,12 +403,15 @@ export const deviceTools: readonly AgentTool[] = [
           : undefined
       if (!place) throw new Error("Say where to tap: a ref, or both x and y.")
       // Reading the screen takes a while, and the person can take it back.
-      openedDevice(input.deviceId, caller)
-      await controlDevice(device.platform, device.id, {
-        kind: "tap",
-        ...place,
-        holdMs,
-      })
+      stillOpen(device, caller)
+      await onDevice(
+        device,
+        controlDevice(device.platform, device.id, {
+          kind: "tap",
+          ...place,
+          holdMs,
+        })
+      )
       return { tapped: ref ?? place }
     },
   }),
@@ -307,11 +428,12 @@ export const deviceTools: readonly AgentTool[] = [
       durationMs: z.number().int().min(50).max(5000).default(300),
     }),
     run: async ({ deviceId, ...swipe }, caller) => {
-      const device = openedDevice(deviceId, caller)
-      await controlDevice(device.platform, device.id, {
-        kind: "swipe",
-        ...swipe,
-      })
+      const device = await openedDevice(deviceId, caller)
+      // One swipe runs to its end, five seconds at most.
+      await onDevice(
+        device,
+        controlDevice(device.platform, device.id, { kind: "swipe", ...swipe })
+      )
       return { swiped: true }
     },
   }),
@@ -328,12 +450,25 @@ export const deviceTools: readonly AgentTool[] = [
         .describe("Presses Enter once it's typed."),
     }),
     run: async ({ deviceId, text, submit }, caller) => {
-      const device = openedDevice(deviceId, caller)
-      await controlDevice(device.platform, device.id, {
-        kind: "type",
-        text,
-        submit,
-      })
+      const device = await openedDevice(deviceId, caller)
+      // A phone gets it a piece at a time, so taking it back stops the rest.
+      const characters = [...text]
+      const size = device.physical
+        ? PHONE_CHUNK
+        : Math.max(characters.length, 1)
+      for (let start = 0; start === 0 || start < characters.length; ) {
+        if (start > 0) stillOpen(device, caller)
+        const end = start + size
+        await onDevice(
+          device,
+          controlDevice(device.platform, device.id, {
+            kind: "type",
+            text: characters.slice(start, end).join(""),
+            submit: submit && end >= characters.length,
+          })
+        )
+        start = end
+      }
       return { typed: [...text].length, submitted: submit }
     },
   }),
@@ -343,11 +478,11 @@ export const deviceTools: readonly AgentTool[] = [
       "Presses a button or key. iOS has no back button: swipe from the left edge or tap the app's own.",
     schema: z.object({ deviceId, button: z.enum(deviceButtons) }),
     run: async ({ deviceId, button }, caller) => {
-      const device = openedDevice(deviceId, caller)
-      await controlDevice(device.platform, device.id, {
-        kind: "press",
-        button,
-      })
+      const device = await openedDevice(deviceId, caller)
+      await onDevice(
+        device,
+        controlDevice(device.platform, device.id, { kind: "press", button })
+      )
       return { pressed: button }
     },
   }),
@@ -369,16 +504,19 @@ export const deviceTools: readonly AgentTool[] = [
         .describe("Quits the app first when it's open."),
     }),
     run: async ({ deviceId, app, url, restart }, caller) => {
-      const device = openedDevice(deviceId, caller)
+      const device = await openedDevice(deviceId, caller)
       if (Boolean(app) === Boolean(url)) {
         throw new Error("Give either an app or a url.")
       }
-      await controlDevice(
-        device.platform,
-        device.id,
-        app
-          ? { kind: "launch", app, restart }
-          : { kind: "open", url: url ?? "" }
+      await onDevice(
+        device,
+        controlDevice(
+          device.platform,
+          device.id,
+          app
+            ? { kind: "launch", app, restart }
+            : { kind: "open", url: url ?? "" }
+        )
       )
       return { opened: app ?? url }
     },
@@ -392,12 +530,18 @@ export const deviceTools: readonly AgentTool[] = [
       shutdown: z
         .boolean()
         .default(false)
-        .describe("Also turns it off. Only for one that device_open booted."),
+        .describe(
+          "Also turns it off. Only for a virtual device that device_open booted."
+        ),
     }),
     run: async ({ deviceId, shutdown }, caller) => {
-      const device = openedDevice(deviceId, caller)
-      const key = deviceKey(device)
+      const device = await openedDevice(deviceId, caller)
+      const key = deviceHoldKey(device)
       if (shutdown) {
+        if (device.physical)
+          throw new Error(
+            "A physical device can only be shut down on the device itself."
+          )
         if (booted.get(key) !== caller.chat.id) {
           throw new Error(
             "This device was running before you opened it, so leave it on."
@@ -409,7 +553,10 @@ export const deviceTools: readonly AgentTool[] = [
       releaseDevice(key, caller.chat.id)
       seen.delete(seenKey(caller.chat.id, device))
       opened.delete(caller.chat.id)
-      return { closed: device.id, status: shutdown ? "stopped" : "running" }
+      return {
+        closed: agentIdOf(device),
+        status: shutdown ? "stopped" : "running",
+      }
     },
   }),
 ]
@@ -423,7 +570,10 @@ async function findPlace(
   if (!wanted) {
     throw new Error(`Your last device_snapshot has no ${ref}. Take a new one.`)
   }
-  const { elements } = await readElements(device.platform, device.id)
+  const { elements } = await onDevice(
+    device,
+    readElements(device.platform, device.id)
+  )
   const element = findAgain(wanted, elements)
   if (!element) {
     throw new Error(

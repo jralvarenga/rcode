@@ -75,9 +75,11 @@ pub(super) struct Permissions {
 }
 
 fn permissions() -> Permissions {
+    let supported = objc2::available!(macos = 14.0);
     Permissions {
-        supported: objc2::available!(macos = 14.0),
-        screen: CGPreflightScreenCaptureAccess(),
+        supported,
+        // Older systems don't have it, and asking would end rcode.
+        screen: supported && CGPreflightScreenCaptureAccess(),
         accessibility: text::trusted(),
     }
 }

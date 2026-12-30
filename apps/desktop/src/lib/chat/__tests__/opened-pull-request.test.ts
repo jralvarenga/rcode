@@ -64,3 +64,25 @@ test("a link of another host than the command's doesn't count", () => {
   )
   expect(findOpenedPullRequest([mentioned])).toBeUndefined()
 })
+
+test("finds the pull request az printed as JSON", () => {
+  const output = JSON.stringify({
+    pullRequestId: 7,
+    url: "https://dev.azure.com/acme/_apis/git/repositories/1/pullRequests/7",
+    repository: {
+      webUrl: "https://dev.azure.com/acme/My%20Platform/_git/web",
+    },
+  })
+  const opened = command(
+    "az repos pr create --title x --detect false",
+    `WARNING: something\n${output}`
+  )
+  expect(findOpenedPullRequest([opened])).toBe(
+    "https://dev.azure.com/acme/My%20Platform/_git/web/pullrequest/7"
+  )
+  const elsewhere = command("gh pr create", output)
+  expect(findOpenedPullRequest([elsewhere])).toBeUndefined()
+  expect(
+    findOpenedPullRequest([command("az repos pr create", "{ broken")])
+  ).toBeUndefined()
+})

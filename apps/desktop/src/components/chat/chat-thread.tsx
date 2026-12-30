@@ -12,13 +12,17 @@ import { BranchMarker } from "@/components/chat/branch-marker"
 import { ChatOutline } from "@/components/chat/chat-outline"
 import { FoundMessage } from "@/components/chat/found-message"
 import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
+import { MoveMarker } from "@/components/chat/move-marker"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
 import { RewindDialog } from "@/components/chat/rewind-dialog"
+import { SettledMarker } from "@/components/chat/settled-marker"
 import { UserMessage } from "@/components/chat/user-message"
 import { WatchMessage } from "@/components/chat/watch/watch-message"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { WorkspaceProvider } from "@/contexts/chat/workspace-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
+import { isSettled, listOpenChat } from "@/lib/chat/list"
+import { isBeforeMove, movesAfter } from "@/lib/chat/moves"
 import { findAsked, isAsked } from "@/lib/chat/rewind"
 import { restore, retry, undoTurn } from "@/lib/chat/store"
 import { folderChatOf } from "@/lib/side-chats/context"
@@ -33,6 +37,8 @@ interface Props {
   onEdit: (turnId: string, text: string) => void
   /** Called once a message is back in the composer. */
   onRewound: () => void
+  /** Brings the chat back after it was settled. */
+  onUnsettle: () => void
 }
 
 /**
@@ -40,7 +46,13 @@ interface Props {
  * below it, so nothing moves while reading. Past the bottom edge the view
  * follows the reply, until the reader scrolls away.
  */
-export function ChatThread({ chat, originRef, onEdit, onRewound }: Props) {
+export function ChatThread({
+  chat,
+  originRef,
+  onEdit,
+  onRewound,
+  onUnsettle,
+}: Props) {
   // The first message is sent just before this mounts.
   const [openedAt] = useState(() => Date.now() - 1000)
   const { id: chatId, turns } = chat
@@ -157,11 +169,24 @@ export function ChatThread({ chat, originRef, onEdit, onRewound }: Props) {
                               ? undefined
                               : handleRewind
                           }
-                          onUndo={isFixed ? undefined : handleUndo}
+                          onUndo={
+                            isFixed || isBeforeMove(chat, turn)
+                              ? undefined
+                              : handleUndo
+                          }
                           showsModel={index === 0}
                           turn={turn}
                         />
                       </MessageScrollerItem>
+                      {movesAfter(chat, index).map((move) => (
+                        <MessageScrollerItem
+                          className={row}
+                          key={move.at}
+                          messageId={`${turn.id}-move-${move.at}`}
+                        >
+                          <MoveMarker move={move} />
+                        </MessageScrollerItem>
+                      ))}
                       {chat.branchedFrom?.turnId === turn.id && (
                         <MessageScrollerItem
                           className={row}
@@ -173,6 +198,17 @@ export function ChatThread({ chat, originRef, onEdit, onRewound }: Props) {
                     </Fragment>
                   )
                 })}
+                {chat.settledAt && isSettled(listOpenChat(chat)) && (
+                  <MessageScrollerItem
+                    className="[content-visibility:visible]"
+                    messageId={`${chatId}-settled`}
+                  >
+                    <SettledMarker
+                      onUnsettle={onUnsettle}
+                      settledAt={chat.settledAt}
+                    />
+                  </MessageScrollerItem>
+                )}
               </MessageScrollerContent>
             </MessageScrollerViewport>
             <ChatOutline turns={turns} />

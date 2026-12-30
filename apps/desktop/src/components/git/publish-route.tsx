@@ -2,13 +2,10 @@ import { cn } from "@repo/ui/lib/utils"
 import { Globe, Lock, Unplug } from "lucide-react"
 
 import { HostIcon } from "@/components/host-icon"
-import {
-  ProjectGlyph,
-  projectColorClass,
-} from "@/components/projects/project-glyph"
+import { ProjectGlyph } from "@/components/projects/project-glyph"
 import type { HostId } from "@/models/accounts/connection"
 import type { Visibility } from "@/models/git"
-import type { ProjectIcon } from "@/models/project"
+import type { Project } from "@/models/project"
 
 const tile =
   "relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-popover shadow-sm ring-1 ring-foreground/10"
@@ -16,7 +13,7 @@ const popIn =
   "animate-in duration-200 ease-panel fade-in-0 zoom-in-75 motion-reduce:animate-none"
 
 interface Props {
-  icon: ProjectIcon
+  project: Pick<Project, "name" | "folders">
   host: HostId | undefined
   visibility: Visibility
   /** The commits are on their way. */
@@ -24,7 +21,7 @@ interface Props {
 }
 
 /** The project on its way to its host, through a lock when it's private. */
-export function PublishRoute({ icon, host, visibility, isMoving }: Props) {
+export function PublishRoute({ project, host, visibility, isMoving }: Props) {
   const Mark = visibility === "private" ? Lock : Globe
   return (
     <div
@@ -33,21 +30,7 @@ export function PublishRoute({ icon, host, visibility, isMoving }: Props) {
     >
       <div className="absolute inset-0 bg-[radial-gradient(circle,currentColor_1px,transparent_1px)] mask-[radial-gradient(ellipse_at_center,black,transparent_70%)] bg-size-[14px_14px] bg-center text-foreground/12" />
       <span className={tile}>
-        {icon.kind === "symbol" && (
-          <span
-            className={cn(
-              "absolute inset-0 bg-current opacity-14",
-              projectColorClass[icon.color]
-            )}
-          />
-        )}
-        <ProjectGlyph
-          className={cn(
-            "relative size-8",
-            icon.kind === "image" ? "rounded-md" : "stroke-[1.75]"
-          )}
-          icon={icon}
-        />
+        <ProjectGlyph className="size-8" project={project} />
       </span>
       <span className="relative flex w-28 items-center justify-center">
         <svg

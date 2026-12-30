@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
-import { searchIcons, symbolGroups } from "@/lib/projects/icons"
+import { symbolGroups } from "@/lib/projects/icons"
+import { pickColor, toMonogram } from "@/lib/projects/monogram"
 import {
   projectPath,
   toFolderName,
@@ -29,6 +30,27 @@ test("reads the ways people name a repository", () => {
     name: "c",
   })
   expect(parseRepository("ssh://git@host:22/a/b.git")?.name).toBe("b")
+})
+
+test("clones Azure DevOps repositories at their page", () => {
+  const web = {
+    url: "https://dev.azure.com/acme/My%20Platform/_git/web",
+    name: "web",
+  }
+  for (const text of [
+    "https://dev.azure.com/acme/My%20Platform/_git/web/pullrequest/3",
+    "https://acme@dev.azure.com/acme/My%20Platform/_git/web",
+    "https://acme.visualstudio.com/My%20Platform/_git/web",
+  ]) {
+    expect(parseRepository(text)).toEqual(web)
+  }
+  expect(parseRepository("git@ssh.dev.azure.com:v3/acme/p/web")?.name).toBe(
+    "web"
+  )
+  expect(parseRepository("https://dev.azure.com/acme/p")).toBeUndefined()
+  expect(
+    parseRepository("https://dev.azure.com/acme/%40etc/_git/web")
+  ).toBeUndefined()
 })
 
 test("leaves out what git can't or shouldn't clone", () => {
@@ -65,14 +87,23 @@ test("names folders and where chats work", () => {
   expect(workplaceName(two, "/w/other")).toBe("other")
 })
 
-test("finds icons by any of their words, each with its own id", () => {
+test("gives each symbol its own id", () => {
   const ids = symbolGroups.flatMap(({ icons }) => icons.map(({ id }) => id))
   expect(new Set(ids).size).toBe(ids.length)
-  const names = (query: string) =>
-    searchIcons(query).flatMap(({ icons }) => icons.map(({ name }) => name))
-  expect(names("launch")).toEqual(["rocket"])
-  expect(names("React")).toEqual(["brand:react"])
-  expect(names("nothing here")).toEqual([])
+})
+
+test("shortens a project's name to two letters, like T3 Code", () => {
+  for (const [name, letters] of [
+    ["rcode", "RE"],
+    ["my cool-app", "MA"],
+    ["t3code", "T3"],
+    ["x", "XX"],
+    ["東京", "東"],
+    ["  ", "PR"],
+  ] as const) {
+    expect(toMonogram(name)).toBe(letters)
+  }
+  expect(pickColor(" Shop ")).toBe(pickColor("shop"))
 })
 
 test("names a file by its place in the project, on Windows too", () => {

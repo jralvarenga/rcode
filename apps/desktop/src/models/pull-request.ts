@@ -186,8 +186,9 @@ export const pullRequestDetailSchema = z.object({
   updatedAt: z.coerce.date(),
   mergedAt: z.coerce.date().nullable(),
   closedAt: z.coerce.date().nullable(),
-  additions: z.number(),
-  deletions: z.number(),
+  /** `null` when the host doesn't count lines. */
+  additions: z.number().nullable(),
+  deletions: z.number().nullable(),
   changedFiles: z.number(),
   baseRef: z.string(),
   headRef: z.string(),

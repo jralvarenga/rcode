@@ -59,15 +59,22 @@ export function markChatRead(id: string): void {
   changeChats([id], { isUnread: false })
 }
 
-/** Finds the branch of chats from before it was kept, for their pull requests. */
-export async function findMissingBranches(): Promise<void> {
+/**
+ * Finds the branch of chats from before it was kept, for their pull requests.
+ * One that `hasMoved` to another project never worked on a branch there, so
+ * whatever was checked out then isn't its own.
+ */
+export async function findMissingBranches(
+  hasMoved: (chatId: string) => Promise<boolean>
+): Promise<void> {
   for (const chat of Object.values(useChatStore.getState().saved)) {
     if (!chat.folder || chat.branch) continue
     const folder = chat.worktree ?? chat.folder
     const branch = await fetchBranchAt(folder, chat.updatedAt).catch(() => null)
+    if (!branch || (await hasMoved(chat.id))) continue
     const { chats, saved } = useChatStore.getState()
     // An agent can have worked in it in the meantime.
-    if (branch && !(chats[chat.id] ?? saved[chat.id])?.branch) {
+    if (!(chats[chat.id] ?? saved[chat.id])?.branch) {
       changeChats([chat.id], { branch })
     }
   }

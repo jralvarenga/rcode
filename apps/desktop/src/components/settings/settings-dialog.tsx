@@ -9,6 +9,7 @@ import { useState } from "react"
 import { AccountsPage } from "@/components/settings/accounts/accounts-page"
 import { AppearancePage } from "@/components/settings/appearance/appearance-page"
 import { ArchivedPage } from "@/components/settings/archived/archived-page"
+import { BrowserPage } from "@/components/settings/browser/browser-page"
 import { DevicesPage } from "@/components/settings/devices/devices-page"
 import { GeneralPage } from "@/components/settings/general/general-page"
 import { KeyboardPage } from "@/components/settings/keyboard/keyboard-page"
@@ -85,6 +86,8 @@ export function SettingsDialog() {
             <SchedulesPage />
           ) : sectionId === "skills" ? (
             <SkillsPage />
+          ) : sectionId === "browser" ? (
+            <BrowserPage />
           ) : sectionId === "import" ? (
             <SessionImportPage />
           ) : sectionId === "devices" ? (

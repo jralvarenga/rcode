@@ -10,6 +10,10 @@ const calls: Call[] = []
 let elements: DeviceElement[] = []
 let isInstalled = true
 let status = "running"
+/** What `adb` lists, or none when there is no Android SDK. */
+let android: unknown[] | undefined
+/** Runs on each control_device call, to unplug or take a phone back midway. */
+let onControl: ((action: unknown) => void) | undefined
 const stubs = {
   isTauri: true,
   window: globalThis,
@@ -23,10 +27,14 @@ const stubs = {
       calls.push({ command, args })
       if (command === "device_hub_status") return { isInstalled, version: "1" }
       if (command === "list_devices") {
-        if (args.platform === "android") throw new Error("No Android SDK")
+        if (args.platform === "android") {
+          if (!android) throw new Error("No Android SDK")
+          return android
+        }
         return [{ id: "SIM-1", name: "iPhone", runtime: "iOS 27.2", status }]
       }
       if (command === "device_elements") return { elements, isCut: false }
+      if (command === "control_device") onControl?.(args.action)
       if (command === "start_device") status = "running"
       if (command === "stop_device") status = "stopped"
       if (command === "agent_status")
@@ -55,6 +63,7 @@ const { startChat, useChatStore } = await import("@/lib/chat/store")
 const { useWorkspacePanel } = await import("@/lib/chat/workspace-panel")
 const { takeBack, useDeviceHolders } = await import("@/lib/devices/holders")
 const { deviceTools } = await import("@/lib/orchestration/device-tools")
+const { usePhysicalAccess } = await import("@/lib/devices/physical-access")
 const { runTool } = await import("@/lib/orchestration/tools")
 
 const model = {
@@ -119,6 +128,9 @@ beforeEach(() => {
   elements = [button("Save", 0.1), button("Delete", 0.5)]
   isInstalled = true
   status = "running"
+  android = undefined
+  onControl = undefined
+  usePhysicalAccess.setState({ allowed: {} })
   useDeviceHolders.setState({ held: {}, taken: {} })
   usePreferences.setState({ agentsUseDevices: true })
   useHost.setState({ computer: undefined })
@@ -278,4 +290,187 @@ test("showing a device leaves other panels and what is being read alone", () => 
   // Closing it puts it away until the agent opens one again.
   select("b", "closed")
   expect(useWorkspacePanel.getState().withDevice).not.toContain("b")
+})
+
+const phone = {
+  id: "physical:R5CT|R5CT-HW",
+  name: "Pixel 8",
+  runtime: "Android 16",
+  status: "running",
+  physical: true,
+}
+const overWifi = { ...phone, id: "physical:192.168.1.40:5555|R5CT-HW" }
+/** What would say which phone, or where it is. */
+const identifying = /R5CT|192\.168\.1\.40/
+const allow = () =>
+  usePhysicalAccess.getState().setAllowed("R5CT-HW", "Pixel 8", true)
+const agentId = () => usePhysicalAccess.getState().allowed["R5CT-HW"]?.agentId
+
+test("a phone stays out of reach until the person allows it", async () => {
+  android = [phone]
+  const chat = newChat()
+  const listed = await runTool(chat, "device_list", {})
+  expect(listed).toMatchObject({
+    devices: [
+      { deviceId: "SIM-1" },
+      {
+        deviceId: undefined,
+        physical: true,
+        access: expect.stringContaining("Settings → Devices"),
+      },
+    ],
+  })
+  expect(JSON.stringify(listed)).not.toMatch(identifying)
+  // Its serial is no id an agent can use.
+  await expect(
+    runTool(chat, "device_open", { deviceId: phone.id })
+  ).rejects.toThrow("no device with that id")
+  // Without an id it never picks the phone.
+  await expect(
+    runTool(chat, "device_open", { platform: "android" })
+  ).rejects.toThrow("no available device")
+  expect(calls.some(({ command }) => command === "control_device")).toBe(false)
+})
+
+test("agents know an allowed phone by a random id, never its serial or address", async () => {
+  android = [phone]
+  allow()
+  const id = agentId()
+  expect(id).toMatch(/^phone-[0-9a-f]{16}$/)
+  const chat = newChat()
+  const results = [
+    await runTool(chat, "device_list", {}),
+    await runTool(chat, "device_open", { deviceId: id }),
+    await runTool(chat, "device_snapshot", {}),
+    await runTool(chat, "device_press", { button: "home" }),
+  ]
+  expect(results[0]).toMatchObject({
+    devices: [{ deviceId: "SIM-1" }, { deviceId: id, access: undefined }],
+  })
+  // It moves to Wi-Fi and stays the same phone, with the same id.
+  android = [overWifi]
+  results.push(await runTool(chat, "device_list", {}))
+  results.push(await runTool(chat, "device_press", { button: "back" }))
+  results.push(await runTool(chat, "device_close", {}))
+  expect(results[4]).toMatchObject({ devices: [{}, { deviceId: id }] })
+  expect(JSON.stringify(results)).not.toMatch(identifying)
+  const targets = calls
+    .filter(({ command }) => command === "control_device")
+    .map(({ args }) => args.id)
+  expect(targets).toEqual([phone.id, overWifi.id])
+  // What holds a device names it by that id too.
+  const { held, taken } = useDeviceHolders.getState()
+  expect(JSON.stringify({ held, taken })).not.toMatch(identifying)
+})
+
+test("what a phone's command says reaches the agent without its address", async () => {
+  android = [overWifi]
+  allow()
+  const chat = newChat()
+  await runTool(chat, "device_open", { deviceId: agentId() })
+  onControl = () => {
+    throw new Error("error: device '192.168.1.40:5555' (R5CT-HW) not found")
+  }
+  const error = await runTool(chat, "device_press", {
+    button: "home",
+  }).catch((error: Error) => error.message)
+  expect(error).toContain("not found")
+  expect(error).not.toMatch(identifying)
+  // Unplugged, it says so and does nothing.
+  android = []
+  onControl = undefined
+  await expect(
+    runTool(chat, "device_press", { button: "home" })
+  ).rejects.toThrow("disconnected")
+})
+
+test("an allowed phone works only for the person's own message", async () => {
+  android = [phone]
+  allow()
+  const chat = newChat()
+  await runTool(chat, "device_open", { deviceId: agentId() })
+  await runTool(chat, "device_press", { button: "home" })
+  // Phones are never turned off from here.
+  await expect(
+    runTool(chat, "device_close", { shutdown: true })
+  ).rejects.toThrow("on the device itself")
+  // A watch waking the agent isn't the person asking.
+  addTurn(chat, "woken", { watch: { id: "w", title: "Checks", events: [] } })
+  await expect(
+    runTool(chat, "device_press", { button: "home" })
+  ).rejects.toThrow()
+  addTurn(chat, "next")
+  await runTool(chat, "device_press", { button: "back" })
+  // Taking the leave back holds the phone away from agents at once.
+  usePhysicalAccess.getState().setAllowed("R5CT-HW", "Pixel 8", false)
+  await expect(
+    runTool(chat, "device_press", { button: "home" })
+  ).rejects.toThrow("Settings → Devices")
+  expect(actions()).toEqual([
+    { kind: "press", button: "home" },
+    { kind: "press", button: "back" },
+  ])
+  expect(calls.some(({ command }) => command === "stop_device")).toBe(false)
+  expect(calls.some(({ command }) => command === "start_device")).toBe(false)
+})
+
+test("taking a phone back stops long typing between its pieces", async () => {
+  android = [phone]
+  allow()
+  const chat = newChat()
+  await runTool(chat, "device_open", { deviceId: agentId() })
+  onControl = () =>
+    usePhysicalAccess.getState().setAllowed("R5CT-HW", "Pixel 8", false)
+  await expect(
+    runTool(chat, "device_type", { text: "a".repeat(250), submit: true })
+  ).rejects.toThrow("Settings → Devices")
+  expect(actions()).toEqual([
+    { kind: "type", text: "a".repeat(100), submit: false },
+  ])
+})
+
+test("a failed save allows nothing, and taking back works without one", () => {
+  const original = globalThis.localStorage
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("full")
+      },
+    },
+  })
+  try {
+    expect(allow).toThrow("full")
+    expect(usePhysicalAccess.getState().allowed).toEqual({})
+    usePhysicalAccess.setState({
+      allowed: {
+        "R5CT-HW": { name: "Pixel 8", agentId: "phone-0011223344556677" },
+      },
+    })
+    expect(() =>
+      usePhysicalAccess.getState().setAllowed("R5CT-HW", "Pixel 8", false)
+    ).toThrow("full")
+    expect(usePhysicalAccess.getState().allowed).toEqual({})
+    expect(useDeviceHolders.getState().taken).toHaveProperty(
+      "physical-android:phone-0011223344556677"
+    )
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: original,
+    })
+  }
+})
+
+test("an unplugged or unapproved phone says what to do", async () => {
+  allow()
+  android = [{ ...phone, id: "physical:R5CT", status: "unauthorized" }]
+  const chat = newChat()
+  expect(await runTool(chat, "device_list", {})).toMatchObject({
+    devices: [
+      { deviceId: "SIM-1" },
+      { deviceId: undefined, connection: expect.stringContaining("USB") },
+    ],
+  })
 })

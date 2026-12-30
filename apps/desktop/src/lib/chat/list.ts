@@ -21,7 +21,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
   const { id, title, updatedAt, folder, turns, requests } = chat
   const { isPinned, archivedAt, isUnread, branch, pullRequests, issues } = chat
   const { worktree, settledAt, unsettledAt, askedAt, delegation, limit } = chat
-  const { snoozedUntil, sideOf } = chat
+  const { snoozedUntil, sideOf, groupId } = chat
   const status = turns.at(-1)?.status
   return {
     id,
@@ -42,6 +42,7 @@ export function listOpenChat(chat: Conversation): ListedChat {
     snoozedUntil,
     delegation,
     sideOf,
+    groupId,
     limit,
     status: status === "running" ? undefined : status,
     activity:
@@ -206,16 +207,19 @@ function isAtWork({ activity }: ListedChat): boolean {
 /**
  * Brings the chats at work of each project together in an ordered list, where
  * the first of them is, and says which project each is grouped under. The
- * pinned ones and those of no project stay on their own.
+ * pinned ones, those of no project and the ones `isApart` says are shown
+ * somewhere else stay on their own.
  */
 export function groupAtWork(
   chats: readonly ListedChat[],
-  projects: readonly ListedProject[]
+  projects: readonly ListedProject[],
+  isApart: (chat: ListedChat) => boolean = () => false
 ): { chats: ListedChat[]; groupOf: Map<string, ListedProject> } {
   const groupOf = new Map<string, ListedProject>()
   for (const project of projects) {
     for (const chat of project.recentChats) {
-      if (isAtWork(chat) && !chat.isPinned) groupOf.set(chat.id, project)
+      if (!isAtWork(chat) || chat.isPinned || isApart(chat)) continue
+      groupOf.set(chat.id, project)
     }
   }
   const placed = new Set<ListedProject>()

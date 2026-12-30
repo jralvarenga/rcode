@@ -47,7 +47,8 @@ export function pullRequestUrlOf(
   splat: string | undefined
 ): string | undefined {
   if (!splat) return undefined
-  const address = readPullRequestUrl(`${SCHEME}${splat}`)
+  // Azure DevOps' names can have spaces, which a router may hand back decoded.
+  const address = readPullRequestUrl(`${SCHEME}${splat.replaceAll(" ", "%20")}`)
   return address && address.host !== "github" ? address.url : undefined
 }
 

@@ -14,8 +14,8 @@ mod tests;
 
 use super::{Remote, hub, hub::lock, network::addresses};
 use crate::app::{AppHandle, State};
-pub use book::Share;
 use book::{Book, Gone, GuestFile, GuestMessage, Status, Window};
+pub use book::{Share, image_type};
 pub use routes::router;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

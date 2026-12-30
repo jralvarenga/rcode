@@ -1,8 +1,10 @@
 //! The Issues page: the account's issues, one issue's conversation, and the
-//! changes a person makes to it, on GitHub, GitLab, Linear, Jira Cloud and
-//! ClickUp (FR-IS-1). GitHub and GitLab go through their own CLIs, which keep
-//! their credentials to themselves. The other three have no CLI, so the person
-//! gives rcode a key for them, which `store` keeps. After T3 Code's trackers.
+//! changes a person makes to it, on GitHub, GitLab, Linear, Jira Cloud,
+//! ClickUp and Azure DevOps (FR-IS-1). GitHub, GitLab and Azure DevOps go
+//! through their own CLIs, which keep their credentials to themselves. The
+//! other three have no CLI, so the person gives rcode a key for them, which
+//! `store` keeps. After T3 Code's trackers.
+mod azure;
 mod clickup;
 mod github;
 mod gitlab;
@@ -36,6 +38,7 @@ pub enum Tracker {
     Linear,
     Jira,
     Clickup,
+    Azure,
 }
 
 impl Tracker {
@@ -47,6 +50,7 @@ impl Tracker {
             Self::Linear => "Linear",
             Self::Jira => "Jira",
             Self::Clickup => "ClickUp",
+            Self::Azure => "Azure DevOps",
         }
     }
 }
@@ -445,6 +449,7 @@ fn source(app: &AppHandle, tracker: Tracker, host: &str) -> Result<Box<dyn Sourc
     Ok(match tracker {
         Tracker::Github => Box::new(github::Github),
         Tracker::Gitlab => Box::new(gitlab::Gitlab::new(host)?),
+        Tracker::Azure => Box::new(azure::Azure),
         _ => {
             let connection = store::get(app, tracker, host)?.ok_or_else(|| {
                 let name = tracker.name();
@@ -520,6 +525,10 @@ pub async fn issue_trackers(app: AppHandle) -> Result<Vec<TrackerAccount>, Strin
         let mut accounts = of(accounts::HostId::Github, Tracker::Github);
         accounts.truncate(1);
         accounts.extend(of(accounts::HostId::Gitlab, Tracker::Gitlab));
+        // `az` has one account, for every organization of dev.azure.com.
+        let mut azure = of(accounts::HostId::Azure, Tracker::Azure);
+        azure.truncate(1);
+        accounts.extend(azure);
         accounts.extend(store::list(&app)?);
         Ok(accounts)
     })

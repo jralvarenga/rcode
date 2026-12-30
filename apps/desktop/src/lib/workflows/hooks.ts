@@ -88,7 +88,12 @@ export async function deliverHook(payload: unknown): Promise<HookAnswer> {
       hook: {
         name: trigger.name,
         tag: makeTag(),
-        values: readValues(requestPlaces(workflow.steps), request),
+        values: readValues(
+          workflow.script
+            ? ["input", ...(workflow.script.webhookPaths ?? [])]
+            : requestPlaces(workflow.steps),
+          request
+        ),
       },
     })
     return { status: "accepted", runId: run.id }

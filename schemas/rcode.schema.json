@@ -12,7 +12,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "An image in the folder (SVG, PNG or ICO, up to 512 KB), used when the project is added."
+          "description": "An image in the folder (SVG, PNG, ICO, WebP, JPEG or GIF, up to 512 KB)."
         },
         {
           "type": "object",
@@ -39,7 +39,7 @@
             }
           },
           "required": ["symbol"],
-          "description": "One of rcode's icons, used when the project is added."
+          "description": "One of rcode's icons."
         }
       ]
     },
