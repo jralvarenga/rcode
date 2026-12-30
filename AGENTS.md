@@ -553,6 +553,7 @@ bun run lint                         # biome lint --error-on-warnings in every w
 bun run check                        # biome lint + format check, whole repo
 bun run format                       # biome: apply formatting, import order, Tailwind class order
 bun run --cwd apps/desktop build:app # release desktop bundle (tauri build)
+bun run release:mac --dry-run        # builds the DMG of a release by hand; without the flag it publishes it, so never run that unasked
 bunx shadcn@latest add <component> -c apps/desktop   # adds to packages/ui/src/components
 bun run --cwd apps/desktop test      # frontend unit tests (bun test)
 bun run --cwd apps/desktop schema    # writes schemas/rcode.schema.json from the zod schema of rcode.json
