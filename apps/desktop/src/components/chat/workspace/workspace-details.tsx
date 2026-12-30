@@ -1,7 +1,7 @@
 import { Button } from "@repo/ui/components/button"
 import { useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
-import { FileDiff, Files, FileText, Folder, Laptop, X } from "lucide-react"
+import { FileDiff, FileText, Folder, Laptop, X } from "lucide-react"
 import { z } from "zod"
 import { ChatIssues } from "@/components/chat/workspace/chat-issues"
 import { ChatPullRequests } from "@/components/chat/workspace/chat-pull-requests"
@@ -9,12 +9,12 @@ import { GitActions } from "@/components/chat/workspace/git-actions"
 import { MoreDetails } from "@/components/chat/workspace/more-details"
 import { OpenIn } from "@/components/chat/workspace/open-in"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
+import { WorkspaceSection } from "@/components/chat/workspace/workspace-section"
 import { WorkspacePicker } from "@/components/chat/workspace-picker"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatWorktree } from "@/components/worktrees/chat-worktree"
 import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import type { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
-import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
 import type { PullRequest } from "@/lib/chat/pull-requests"
 import { folderName } from "@/lib/chat/workspaces"
@@ -45,8 +45,6 @@ interface Props {
   /** Asks for an issue to link. Missing until the chat is sent. */
   onLinkIssue?: () => void
   onPlans?: () => void
-  /** Finds a file to read. Missing while there is no folder. */
-  onFiles?: () => void
   onChanges: () => void
   onClose: () => void
   docked: boolean
@@ -67,7 +65,6 @@ export function WorkspaceDetails({
   issues,
   onLinkIssue,
   onPlans,
-  onFiles,
   onChanges,
   onClose,
   docked,
@@ -75,7 +72,6 @@ export function WorkspaceDetails({
   onWorkspaceChange,
 }: Props) {
   const folders = usePreferences((state) => state.folders)
-  const { data: worktrees } = useWorktrees(folder)
   const project = useProjectStore(({ projects }) =>
     findProject(projects, folder)
   )
@@ -144,96 +140,79 @@ export function WorkspaceDetails({
           )}
         </>
       )}
-      {(worktrees ||
-        pullRequests.length > 0 ||
-        issues.length > 0 ||
-        changes.data ||
-        changes.error ||
-        onLinkPullRequest ||
-        onPlans ||
-        onFiles) && (
-        <div className="mt-1 flex flex-col border-t pt-1">
-          {folder && (
-            <ChatWorktree
-              folder={folder}
-              onChoose={onWorkspaceChange}
-              workspace={workspace}
-            />
-          )}
-          <ChatPullRequests
-            chatId={chatId}
-            onLink={onLinkPullRequest}
-            onOpen={onClose}
-            pullRequests={pullRequests}
-            rowClassName={row}
-          />
-          <ChatIssues
-            chatId={chatId}
-            issues={issues}
-            onLink={onLinkIssue}
-            onOpen={onClose}
-            rowClassName={row}
-          />
-          {onPlans && (
-            <Button className={row} onClick={onPlans} size="sm" variant="ghost">
-              <FileText className="text-nav-docs" /> Plans
-            </Button>
-          )}
-          {onFiles && (
-            <Button className={row} onClick={onFiles} size="sm" variant="ghost">
-              <Files className="text-nav-docs" /> Files
-            </Button>
-          )}
-          {(changes.data || changes.error) && (
-            <Button
-              className={row}
-              onClick={onChanges}
-              size="sm"
-              variant="ghost"
-            >
-              <FileDiff className="text-nav-terminals" /> Changes
-              {changes.data && (
-                <>
-                  <span
-                    className="min-w-0 truncate text-xs text-muted-foreground"
-                    title={changes.data.base}
-                  >
-                    vs {changes.data.base}
-                  </span>
-                  <span className="ml-auto flex shrink-0 gap-1.5 font-mono text-xs">
-                    <span className="text-success">
-                      +{changes.data.additions}
-                    </span>
-                    <span className="text-destructive">
-                      −{changes.data.deletions}
-                    </span>
-                  </span>
-                </>
-              )}
-            </Button>
-          )}
-          {folder && checkout && (
-            <GitActions
-              branchPullRequest={branchPullRequest}
-              chatId={chatId}
-              checkout={checkout}
-              docked={docked}
-              folder={folder}
-              onClose={onClose}
-            />
-          )}
-        </div>
-      )}
       {!folder && !onFolderChange && pullRequests.length === 0 && (
         <p className="px-2 py-1 text-sm text-muted-foreground">
           No checkout for this chat.
         </p>
       )}
-      {folder && changes.isLoading && (
-        <p className="px-2 py-1 text-xs text-muted-foreground" role="status">
-          Reading changes…
-        </p>
-      )}
+      <WorkspaceSection label="Branch">
+        {folder && (
+          <ChatWorktree
+            folder={folder}
+            onChoose={onWorkspaceChange}
+            workspace={workspace}
+          />
+        )}
+        <ChatPullRequests
+          chatId={chatId}
+          onLink={onLinkPullRequest}
+          onOpen={onClose}
+          pullRequests={pullRequests}
+          rowClassName={row}
+        />
+        {folder && changes.isLoading && (
+          <p className="px-2 py-1 text-xs text-muted-foreground" role="status">
+            Reading changes…
+          </p>
+        )}
+        {(changes.data || changes.error) && (
+          <Button className={row} onClick={onChanges} size="sm" variant="ghost">
+            <FileDiff className="text-nav-terminals" /> Changes
+            {changes.data && (
+              <>
+                <span
+                  className="min-w-0 truncate text-xs text-muted-foreground"
+                  title={changes.data.base}
+                >
+                  vs {changes.data.base}
+                </span>
+                <span className="ml-auto flex shrink-0 gap-1.5 font-mono text-xs">
+                  <span className="text-success">
+                    +{changes.data.additions}
+                  </span>
+                  <span className="text-destructive">
+                    −{changes.data.deletions}
+                  </span>
+                </span>
+              </>
+            )}
+          </Button>
+        )}
+        {folder && checkout && (
+          <GitActions
+            branchPullRequest={branchPullRequest}
+            chatId={chatId}
+            checkout={checkout}
+            docked={docked}
+            folder={folder}
+            onClose={onClose}
+          />
+        )}
+      </WorkspaceSection>
+      <WorkspaceSection label="Plans and issues">
+        {onPlans && (
+          <Button className={row} onClick={onPlans} size="sm" variant="ghost">
+            <FileText className="text-nav-docs" /> Plans
+          </Button>
+        )}
+        <ChatIssues
+          chatId={chatId}
+          issues={issues}
+          onLink={onLinkIssue}
+          onOpen={onClose}
+          rowClassName={row}
+        />
+      </WorkspaceSection>
       <MoreDetails chatId={chatId} context={context} />
     </>
   )

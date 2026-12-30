@@ -176,7 +176,6 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         : { scope: APP_SCOPE }
   const selection = useWorkspacePanel((state) => state.selection)
   const select = useWorkspacePanel((state) => state.select)
-  const openFile = useWorkspacePanel((state) => state.openFile)
   // Its agent opened a device, and the person hasn’t chosen a view since.
   const hasDevice = useWorkspacePanel(({ withDevice }) =>
     withDevice.includes(id)
@@ -294,7 +293,6 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
             }
           : undefined
       }
-      onFiles={checkout ? () => openFile(id) : undefined}
       onPlans={saved ? () => changeView("plan") : undefined}
       onClose={() => changeView()}
       onFolderChange={

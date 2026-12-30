@@ -15,7 +15,10 @@
         "backgroundThrottling": "disabled",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 16, "y": 24 },
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 24
+        },
         "transparent": true,
         "windowEffects": {
           "effects": ["sidebar"],
@@ -23,5 +26,24 @@
         }
       }
     ]
+  },
+  "bundle": {
+    "macOS": {
+      "dmg": {
+        "background": "dmg/background.png",
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 150,
+          "y": 170
+        },
+        "applicationFolderPosition": {
+          "x": 510,
+          "y": 170
+        }
+      }
+    }
   }
 }
