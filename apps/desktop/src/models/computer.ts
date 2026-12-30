@@ -8,6 +8,7 @@ export const computerSchema = z.object({
   name: z.string(),
   address: z.string(),
   addedAt: z.number(),
+  sshHost: z.string().optional(),
 })
 
 export type Computer = z.infer<typeof computerSchema>
@@ -105,3 +106,19 @@ export const sentFileSchema = z.object({
 })
 
 export type SentFile = z.infer<typeof sentFileSchema>
+
+/** Telemetry used to compare machines for the next project chat. */
+export const computerCapacitySchema = z.object({
+  cpuCount: z.number().int().nonnegative(),
+  cpuUtilization: z.number(),
+  availableMemoryBytes: z.number().nonnegative(),
+  totalMemoryBytes: z.number().nonnegative(),
+  alwaysOn: z.boolean().nullable(),
+})
+export type ComputerCapacity = z.infer<typeof computerCapacitySchema>
+
+export const projectPlaceSchema = z.object({
+  repository: z.string(),
+  folderName: z.string(),
+})
+export type ProjectPlace = z.infer<typeof projectPlaceSchema>

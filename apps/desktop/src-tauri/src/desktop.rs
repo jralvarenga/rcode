@@ -16,6 +16,7 @@ fn manage(handle: &tauri::AppHandle) -> tauri::Result<()> {
             .emit(event, payload)
             .map_err(|error| error.to_string())
     });
+    computers::capacity::track(&app);
     handle.manage(app);
     Ok(())
 }
@@ -403,6 +404,9 @@ pub fn run() {
             projects::projects_folder,
             computers::list_computers,
             computers::pair_computer,
+            computers::pair_ssh_computer,
+            computers::ssh_aliases,
+            computers::capacity::computer_capacity,
             computers::forget_computer,
             computers::ask_computer,
             server::local::host_connection,
@@ -422,6 +426,9 @@ pub fn run() {
                 // First, because this reads the processes with a command of its own.
                 terminals::shutdown(&app::of(app));
                 browser::shutdown(app);
+                app::async_runtime::block_on(async {
+                    app::of(app).state::<computers::Ssh>().shutdown().await;
+                });
                 agents::shutdown();
                 // The person sees it closed while T3 is told.
                 for window in tauri::Manager::webview_windows(app).values() {

@@ -25,7 +25,7 @@ interface Props {
 
 /** A computer this one can use: open its chats here, or forget it. */
 export function PairedComputer({ computer }: Props) {
-  const { id, name, address } = computer
+  const { id, name, address, sshHost } = computer
   const open = useOpenComputer()
   const forget = useForgetComputer()
   const [isConfirming, setConfirming] = useState(false)
@@ -38,7 +38,7 @@ export function PairedComputer({ computer }: Props) {
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{name}</p>
         <p className="truncate font-mono text-xs text-muted-foreground">
-          {address.replace("http://", "")}
+          {sshHost ? `SSH · ${sshHost}` : address.replace("http://", "")}
         </p>
       </div>
       <Button
@@ -69,7 +69,7 @@ export function PairedComputer({ computer }: Props) {
             <AlertDialogTitle>Remove this computer?</AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">
               Tasks agents handed to {name} go on there, but their answers won’t
-              come back. You’ll need a new link to add it again.
+              come back. You can add it again from this page.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

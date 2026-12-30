@@ -11,6 +11,7 @@ import {
   fetchComputers,
   forgetComputer,
   pairComputer,
+  pairSshComputer,
 } from "@/lib/computers/commands"
 import { type MoveInput, moveChat } from "@/lib/computers/move"
 import { openComputer } from "@/lib/host/open-computer"
@@ -19,11 +20,11 @@ import type { Computer } from "@/models/computer"
 const queryKey = ["computers"]
 
 /** The other computers this one can use (FR-RM-3). */
-export function useComputers(): UseQueryResult<Computer[]> {
+export function useComputers(enabled = true): UseQueryResult<Computer[]> {
   return useQuery({
     queryKey,
     queryFn: fetchComputers,
-    enabled: isTauri(),
+    enabled: enabled && isTauri(),
     meta: { errorTitle: "Couldn’t read your computers" },
   })
 }
@@ -34,6 +35,20 @@ export function usePairComputer(): UseMutationResult<Computer, Error, string> {
   return useMutation({
     mutationFn: pairComputer,
     meta: { errorTitle: "Couldn’t add the computer" },
+    onSuccess: () => client.invalidateQueries({ queryKey }),
+  })
+}
+
+/** Adds an SSH-managed computer and starts its loopback forward. */
+export function usePairSshComputer(): UseMutationResult<
+  Computer,
+  Error,
+  string
+> {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: pairSshComputer,
+    meta: { errorTitle: "Couldn’t add the SSH computer" },
     onSuccess: () => client.invalidateQueries({ queryKey }),
   })
 }

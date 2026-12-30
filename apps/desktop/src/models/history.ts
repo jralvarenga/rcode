@@ -31,8 +31,10 @@ import type {
 import {
   askedFromSchema,
   awayTaskSchema,
+  computerRefSchema,
   movedFromSchema,
   movedToSchema,
+  projectPlaceSchema,
 } from "@/models/computer"
 import { lineCommentSchema } from "@/models/line-comment"
 import {
@@ -404,6 +406,17 @@ export const draftSchema = z.object({
   attachments: z.array(attachmentSchema),
   folder: z.string().optional(),
   workspace: workspaceSchema.optional().catch(undefined),
+  computerId: z.string().optional(),
+  remoteStart: z
+    .object({
+      computer: computerRefSchema,
+      place: projectPlaceSchema,
+      prompt: promptSchema,
+      pullRequest: z.string().optional(),
+      issue: z.string().optional(),
+      isAutomatic: z.boolean().optional(),
+    })
+    .optional(),
   model: chatModelSchema.optional(),
   effort: z.string().optional(),
   pullRequest: z.string().optional(),

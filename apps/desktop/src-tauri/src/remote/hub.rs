@@ -236,6 +236,14 @@ impl Hub {
         self.change(|access| access.pair(code, device, now()))
     }
 
+    pub fn pair_ssh(
+        &self,
+        code: &str,
+        device: Introduction,
+    ) -> Result<(String, Device), PairError> {
+        self.change(|access| access.pair_on(code, device, now(), true))
+    }
+
     pub fn device(&self, token: &str) -> Option<Device> {
         let mut access = lock(&self.access);
         let (device, is_news) = access.device(token, now())?;

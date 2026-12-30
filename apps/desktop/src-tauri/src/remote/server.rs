@@ -47,10 +47,18 @@ pub const COMPUTER_SCOPE: &str = "rcode:computer";
 const LARGEST_ASK: usize = 128 * 1024 * 1024;
 
 pub fn router(hub: Arc<Hub>) -> Router {
+    routes(hub, false)
+}
+
+pub fn ssh_router(hub: Arc<Hub>) -> Router {
+    routes(hub, true)
+}
+
+fn routes(hub: Arc<Hub>, ssh: bool) -> Router {
     Router::new()
         .route("/.well-known/t3/environment", get(environment))
         .route("/pair", get(pair_page))
-        .route("/oauth/token", post(pair))
+        .route("/oauth/token", post(move |State(hub): State<Arc<Hub>>, Form(request)| async move { pair(hub, request, ssh) }))
         .route("/api/auth/session", get(session))
         .route("/api/auth/websocket-ticket", post(ticket))
         .route("/api/auth/websocket-ticket/{use}", post(ticket_for))
@@ -185,11 +193,19 @@ pub fn token_answer(token: &str, kind: &str, seconds: i64, scopes: &[&str]) -> R
     .into_response()
 }
 
-async fn pair(State(hub): State<Arc<Hub>>, Form(request): Form<TokenRequest>) -> Response {
+fn pair(hub: Arc<Hub>, request: TokenRequest, ssh: bool) -> Response {
     let Some((code, introduction)) = request.read() else {
         return invalid_request("invalid_scope");
     };
-    match hub.pair(&code, introduction) {
+    let paired = if ssh {
+        if !introduction.is_computer || !introduction.can_operate {
+            return invalid_request("invalid_scope");
+        }
+        hub.pair_ssh(&code, introduction)
+    } else {
+        hub.pair(&code, introduction)
+    };
+    match paired {
         Ok((token, device)) => token_answer(
             &token,
             "Bearer",

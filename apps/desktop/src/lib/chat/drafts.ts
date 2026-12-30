@@ -15,7 +15,8 @@ import type { LineComment } from "@/models/line-comment"
 /** Returns whether a draft holds anything worth keeping. */
 export function isWritten(draft: Draft | undefined): draft is Draft {
   return Boolean(
-    draft?.text.trim() ||
+    draft?.remoteStart ||
+      draft?.text.trim() ||
       draft?.attachments.length ||
       draft?.lineComments?.length
   )
@@ -59,7 +60,8 @@ export function changeDraft(
   // Another folder has worktrees of its own.
   if ("folder" in change && !change.workspace) {
     const folder = useChatStore.getState().drafts[chatId]?.folder
-    if (folder !== change.folder) change = { ...change, workspace: undefined }
+    if (folder !== change.folder)
+      change = { ...change, workspace: undefined, computerId: undefined }
   }
   useChatStore.setState(({ drafts }) => {
     const draft = drafts[chatId] ?? {
@@ -154,6 +156,8 @@ export function takeDraft(chatId: string): ChatAttachment[] {
     pullRequest: undefined,
     issue: undefined,
     workspace: undefined,
+    computerId: undefined,
+    remoteStart: undefined,
   })
   return files
 }

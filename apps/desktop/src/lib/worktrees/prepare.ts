@@ -24,7 +24,7 @@ export async function makeWorktree(
     base,
     branch: branch || branchName(title, worktreeBranchPrefix),
     isUnique: !branch,
-    fromRemote: isLocal ? false : undefined,
+    fromRemote: isLocal === undefined ? undefined : !isLocal,
   })
 }
 

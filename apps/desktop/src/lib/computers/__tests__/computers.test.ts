@@ -108,6 +108,8 @@ const { toTaskRow } = await import("@/lib/chat/delegates")
 const { startAwayTasks } = await import("@/lib/computers/follow")
 const { answerComputer } = await import("@/lib/computers/answers")
 const { moveChat } = await import("@/lib/computers/move")
+const { bringDraftBack } = await import("@/lib/computers/start-chat")
+const { changeDraft } = await import("@/lib/chat/drafts")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { turnSchema } = await import("@/models/history")
 
@@ -451,6 +453,71 @@ test("a task from another computer works in a worktree, and starts once", async 
   await expect(runTool("task", "list_chats", {})).rejects.toThrow(
     "handed a task"
   )
+})
+
+test("a project chat sent to another computer starts once across retries", async () => {
+  const request = {
+    chatId: "balanced",
+    place: { repository: "github.com/me/app", folderName: "app" },
+    prompt: { ...prompt("Do the work here"), sentBy: undefined },
+    files: [],
+  }
+  const start = () => answerComputer("startProjectChat", request)
+  const accepted = { chatId: "balanced" }
+  expect(await Promise.all([start(), start()])).toEqual([accepted, accepted])
+  expect(await start()).toEqual(accepted)
+  expect(getChat("balanced")?.folder).toBe("/work/app")
+  expect(getChat("balanced")?.askedFrom).toBeUndefined()
+  expect(getChat("balanced")?.turns).toHaveLength(1)
+})
+
+test("a chat that load balancing sent gets a worktree from the remote's latest", async () => {
+  const request = {
+    chatId: "automatic",
+    place: { repository: "github.com/me/app", folderName: "app" },
+    prompt: { ...prompt("Do the work here"), sentBy: undefined },
+    files: [],
+    isAutomatic: true,
+  }
+  await answerComputer("startProjectChat", request)
+  await settle()
+  expect(getChat("automatic")?.worktree).toBe("/trees/a")
+  const made = calls.findLast(({ command }) => command === "create_worktree")
+  expect(made?.args).toMatchObject({
+    worktree: { base: null, fromRemote: true, isUnique: true },
+  })
+  const find = (promptId: string) =>
+    answerComputer("findProjectChat", { chatId: "automatic", promptId })
+  expect(await find(request.prompt.id)).toEqual({ isStarted: true })
+  expect(await find("another")).toEqual({ isStarted: false })
+})
+
+test("a draft comes back only when its chat didn't start there", async () => {
+  const pending = (id: string) => ({
+    computer: { id, name: "Studio" },
+    place: { repository: "github.com/me/app", folderName: "app" },
+    prompt: prompt("Do it"),
+  })
+  const bring = async (id: string) => {
+    const remoteStart = pending(id)
+    changeDraft("sent", { text: "Do it", remoteStart })
+    const isBack = await bringDraftBack("sent", remoteStart)
+    const draft = useChatStore.getState().drafts.sent
+    return { isBack, isWaiting: Boolean(draft?.remoteStart), text: draft?.text }
+  }
+  const waiting = { isBack: false, isWaiting: true, text: "Do it" }
+  const back = { isBack: true, isWaiting: false, text: "Do it" }
+  there = () => ({ isStarted: true })
+  expect(await bring("studio")).toEqual(waiting)
+  there = () => ({ isStarted: false })
+  expect(await bring("studio")).toEqual(back)
+  // One that can't be asked may have it, unless it was forgotten.
+  there = () => {
+    throw new Error("It can't be reached.")
+  }
+  await expect(bring("studio")).rejects.toThrow("reached")
+  expect(useChatStore.getState().drafts.sent?.remoteStart).toBeDefined()
+  expect(await bring("forgotten")).toEqual(back)
 })
 
 test("news of a task comes once there is some", async () => {
