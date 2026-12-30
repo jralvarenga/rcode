@@ -320,7 +320,7 @@ fn a_merge_strategy_policy_limits_the_ways_of_merging() {
 
 #[test]
 fn reads_a_whole_detail() {
-    let parts = Parts {
+    let mut parts = Parts {
         organization: "acme".into(),
         pr: pull_request(),
         me: ME.into(),
@@ -358,6 +358,13 @@ fn reads_a_whole_detail() {
     assert_eq!(detail.stacked_on.unwrap().number, 41);
     assert_eq!(detail.supports, SUPPORTS);
     assert!(!detail.supports.assignees);
+
+    // No policies is something that was read, unlike an error.
+    parts.pr["mergeStatus"] = json!("succeeded");
+    parts.pr["isDraft"] = json!(false);
+    assert_eq!(parse_detail(&parts).unwrap().merging.status, "clean");
+    parts.policies = Value::Null;
+    assert_eq!(parse_detail(&parts).unwrap().merging.status, "unknown");
 }
 
 #[test]

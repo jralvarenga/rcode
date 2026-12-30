@@ -399,6 +399,21 @@ fn update(organization: &str, id: i64, args: Vec<String>) -> Result<(), String> 
     az::write(&all).map(|_| ())
 }
 
+/// Markdown as the HTML Azure's descriptions are made of, line breaks
+/// included. HTML in it stays as it is, since that's what a description
+/// written there is when it's edited here, and Azure cleans what it shows.
+fn to_html(markdown: &str) -> String {
+    use pulldown_cmark::{Event, Options, Parser, html};
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let events = Parser::new_ext(markdown, options).map(|event| match event {
+        Event::SoftBreak => Event::HardBreak,
+        event => event,
+    });
+    let mut out = String::new();
+    html::push_html(&mut out, events);
+    out.trim_end().to_owned()
+}
+
 /// A file holding what was typed, which `az` reads with `@path`.
 fn typed(folder: &Path, name: &str, value: &str) -> Result<String, String> {
     let file = folder.join(name);
@@ -436,12 +451,12 @@ fn change_args(
             if field == DESCRIPTION {
                 vec![format!(
                     "--description={}",
-                    typed(folder, "body.html", body)?
+                    typed(folder, "body.html", &to_html(body))?
                 )]
             } else {
                 vec![
                     "--fields".into(),
-                    format!("{REPRO_STEPS}={}", typed(folder, "body.html", body)?),
+                    format!("{REPRO_STEPS}={}", typed(folder, "body.html", &to_html(body))?),
                 ]
             }
         }
@@ -706,7 +721,7 @@ impl Source for Azure {
         if !issue.body.trim().is_empty() {
             args.push(format!(
                 "--description={}",
-                typed(folder.path(), "body.html", &issue.body)?
+                typed(folder.path(), "body.html", &to_html(&issue.body))?
             ));
         }
         let mut fields = Vec::new();
@@ -901,7 +916,7 @@ mod tests {
         .unwrap();
         let written = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
         assert!(body[1].starts_with("Microsoft.VSTS.TCM.ReproSteps=@"));
-        assert_eq!(written("body.html"), "Steps");
+        assert_eq!(written("body.html"), "<p>Steps</p>");
         assert!(
             args(Change::Body {
                 body: "x".into(),
@@ -988,6 +1003,18 @@ mod tests {
             assert!(!args.iter().any(|arg| arg.contains("passwd")), "{args:?}");
             assert!(!args.iter().any(|arg| az::reads_a_file(arg)), "{args:?}");
         }
+    }
+
+    #[test]
+    fn descriptions_are_written_as_html() {
+        assert_eq!(
+            to_html("## Plan\nOne\nTwo **bold** a < b\n\n- x\n- y"),
+            "<h2>Plan</h2>\n<p>One<br />\nTwo <strong>bold</strong> a &lt; b</p>\n<ul>\n<li>x</li>\n<li>y</li>\n</ul>"
+        );
+        // One written in Azure, edited here.
+        let html = "<div>Open <b>it</b>.<br></div><div><img src=\"https://a.example/b.png\"></div>";
+        assert_eq!(to_html(html), html);
+        assert_eq!(to_html(""), "");
     }
 
     #[test]

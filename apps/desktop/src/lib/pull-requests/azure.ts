@@ -92,13 +92,13 @@ export function readAzureRepo(
     organization = hostname.match(/^([^.]+)\.visualstudio\.com$/)?.[1]
     if (!organization) return undefined
     const [first = ""] = segments
+    const isDefault = first.toLowerCase() === "defaultcollection"
+    // Before `_git` right away, the organization's name is a project's.
     const isCollection =
-      first.toLowerCase() === "defaultcollection" ||
-      first.toLowerCase() === organization
-    parts =
-      isCollection && (segments[2] === "_git" || segments[1] === "_git")
-        ? segments.slice(1)
-        : segments
+      segments[2] === "_git"
+        ? isDefault || first.toLowerCase() === organization.toLowerCase()
+        : isDefault && segments[1] === "_git"
+    parts = isCollection ? segments.slice(1) : segments
   }
   let project: string | undefined
   if (parts[0] === "_git") {

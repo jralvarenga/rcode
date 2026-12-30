@@ -414,7 +414,7 @@ pub(super) fn detail(link: &AzureLink) -> Result<PullRequestDetail, String> {
         labels: next().unwrap_or_default(),
         commits: next()?,
         changes: next()?.as_array().cloned().unwrap_or_default(),
-        // Policies that can't be read leave no checks, and nothing to merge past.
+        // Without them there are no checks, and whether it can merge is unknown.
         policies: next().unwrap_or_default(),
         repository: next().unwrap_or_default(),
         parents: next()
@@ -553,7 +553,11 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
     timeline.sort_by(|a, b| a.at.cmp(&b.at));
     let policies = parts.policies.as_array().cloned().unwrap_or_default();
     let checks = read_checks(&policies, pr["isDraft"] == true);
-    let merging = read_merging(pr, &policies, &parts.me);
+    let mut merging = read_merging(pr, &policies, &parts.me);
+    // Unmet ones could be among those that weren't read.
+    if !parts.policies.is_array() && merging.status == "clean" {
+        merging.status = "unknown".into();
+    }
     let labels = rows(&parts.labels)
         .filter(|label| label["active"] != false)
         .filter_map(|label| {

@@ -84,6 +84,25 @@ describe("readAzureRepo", () => {
     expect(readAzureRepo(host, segments)?.repo).toEqual(repo)
   })
 
+  test("takes a project named like its organization", () => {
+    expect(
+      readAzureRepo("acme.visualstudio.com", [
+        "acme",
+        "_git",
+        "api",
+        "pullrequest",
+        "7",
+      ])
+    ).toEqual({
+      repo: { organization: "acme", project: "acme", name: "api" },
+      rest: ["pullrequest", "7"],
+    })
+    expect(
+      readAzureRepo("acme.visualstudio.com", ["acme", "web", "_git", "api"])
+        ?.repo
+    ).toEqual({ organization: "acme", project: "web", name: "api" })
+  })
+
   test("reads a project named like its repository, and what follows", () => {
     expect(
       readAzureRepo("dev.azure.com", [

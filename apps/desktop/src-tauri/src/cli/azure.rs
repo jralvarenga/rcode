@@ -71,7 +71,9 @@ impl Repo {
                 {
                     &segments[1..]
                 }
-                ["DefaultCollection" | "defaultcollection", "_git", ..] => &segments[1..],
+                [first, "_git", ..] if first.eq_ignore_ascii_case("DefaultCollection") => {
+                    &segments[1..]
+                }
                 _ => segments,
             };
             (organization.to_owned(), parts)
