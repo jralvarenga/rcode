@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
   clearSignIns,
+  fetchImportIcons,
   fetchImportSites,
   fetchImportSources,
   importCookies,
@@ -10,6 +11,7 @@ import {
 import { isDesktopApp } from "@/lib/platform"
 
 const SOURCES = "browser-import-sources"
+const ICONS = "browser-import-icons"
 const SITES = "browser-import-sites"
 
 /** The browsers on this computer cookies can be imported from. */
@@ -34,6 +36,22 @@ export function useImportSites(source: string, profile: string | undefined) {
     staleTime: 0,
     retry: false,
     meta: { errorTitle: "Couldn’t read that profile’s sites" },
+  })
+}
+
+/** The icons of a profile's sites, once those are read. */
+export function useImportIcons(
+  source: string,
+  profile: string | undefined,
+  sites: readonly string[]
+) {
+  return useQuery({
+    queryKey: [ICONS, source, profile, sites],
+    queryFn: () => fetchImportIcons(source, profile ?? "", sites),
+    enabled: isDesktopApp && Boolean(profile) && sites.length > 0,
+    gcTime: 0,
+    retry: false,
+    meta: { errorTitle: "Couldn’t read the sites’ icons" },
   })
 }
 

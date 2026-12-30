@@ -10,7 +10,8 @@ import {
 } from "@repo/ui/components/item"
 
 import { DiffView } from "@/components/chat/reply/diff-view"
-import { toolStyles, toolSubject } from "@/lib/chat/activity"
+import { ToolIcon } from "@/components/chat/tool-icon"
+import { toolSubject } from "@/lib/chat/activity"
 import { agentNames } from "@/lib/chat/options"
 import type {
   AgentPermission,
@@ -68,7 +69,6 @@ export function PermissionCard({
   onAnswer,
 }: Props) {
   const { kind, subject, reason, diffs, canAlwaysAllow } = request
-  const { icon: Icon } = toolStyles[kind]
 
   return (
     <Item
@@ -78,7 +78,7 @@ export function PermissionCard({
       variant="outline"
     >
       <ItemMedia className="self-start" variant="icon">
-        <Icon />
+        <ToolIcon kind={kind} subject={subject} />
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>

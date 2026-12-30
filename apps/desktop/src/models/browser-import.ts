@@ -39,6 +39,12 @@ export const importSiteSchema = z.object({
 
 export type ImportSite = z.infer<typeof importSiteSchema>
 
+/** The icons the browser keeps of its sites, as data URLs. */
+export const importIconsSchema = z.record(
+  z.string(),
+  z.string().startsWith("data:image/")
+)
+
 const blockedSchema = z.object({
   kind: z.literal("blocked"),
   reason: importBlockedSchema,

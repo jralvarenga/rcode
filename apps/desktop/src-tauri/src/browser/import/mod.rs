@@ -6,11 +6,12 @@
 //! aren't in the server's list, so no browser, device, guest, other computer
 //! or agent reaches them. Cookie values and keys never leave this process:
 //! they go from a private copy straight into the browser, and the window only
-//! hears site names and counts.
+//! hears site names, counts and the sites' icons.
 
 mod chromium;
 mod cookie;
 mod firefox;
+mod icons;
 mod keys;
 mod safari;
 mod snapshot;
@@ -23,7 +24,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sources::{Engine, Places, Source};
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     future::Future,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -361,6 +362,20 @@ pub async fn browser_import_sites(
         },
         Err(reason) => SitesOutcome::Blocked { reason },
     })
+}
+
+/// The icons the same browser keeps of those sites. One that can't be read
+/// has none, since the list works without it.
+#[tauri::command]
+pub async fn browser_import_icons(
+    window: WebviewWindow,
+    source: String,
+    profile: String,
+    sites: HashSet<String>,
+) -> Result<BTreeMap<String, String>, String> {
+    check_window(&window)?;
+    blocking(move || icons::read(&Places::here(), &source, &profile, &sites).unwrap_or_default())
+        .await
 }
 
 /// Imports the chosen sites' cookies into the running browser.

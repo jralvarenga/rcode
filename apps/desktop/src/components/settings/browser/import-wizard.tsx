@@ -24,12 +24,14 @@ import { cn } from "@repo/ui/lib/utils"
 import { CircleUserRound, Search } from "lucide-react"
 import { useEffect, useId, useRef, useState } from "react"
 
-import { projectColorClass } from "@/components/projects/project-glyph"
+import { WebLinkIcon } from "@/components/chat/reply/web-link-icon"
 import {
   useImportCookies,
+  useImportIcons,
   useImportSites,
   useImportSources,
 } from "@/hooks/browser/use-browser-import"
+import { codeHosts } from "@/lib/accounts/hosts"
 import {
   blockedStep,
   blockedText,
@@ -44,7 +46,6 @@ import {
 } from "@/lib/browser/import"
 import { openLink } from "@/lib/external"
 import type { ImportSource } from "@/models/browser-import"
-import { projectColors } from "@/models/project"
 
 const FULL_DISK_ACCESS =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
@@ -254,6 +255,11 @@ function ChooseStep({
   const [query, setQuery] = useState("")
   const sites = useImportSites(source.id, profile)
   const found = sites.data?.kind === "sites" ? sites.data.sites : []
+  const icons = useImportIcons(
+    source.id,
+    profile,
+    found.map(({ site }) => site)
+  )
   const shown = filterSites(found, query)
   const picked = keepChosen(found, chosen)
   const isAll = shown.length > 0 && shown.every(({ site }) => picked.has(site))
@@ -343,7 +349,7 @@ function ChooseStep({
         {sites.isPending ? (
           [0, 1, 2, 3, 4, 5].map((index) => (
             <div className="flex h-10 items-center gap-3 px-3" key={index}>
-              <Skeleton className="size-6 rounded-md" />
+              <Skeleton className="size-4 rounded-sm" />
               <Skeleton
                 className="h-4"
                 style={{ width: `${32 + ((index * 17) % 24)}%` }}
@@ -374,7 +380,11 @@ function ChooseStep({
               {shown.map(({ site, cookies }) => (
                 <li key={site}>
                   <label className={rowClass} htmlFor={`${id}-${site}`}>
-                    <SiteTile site={site} />
+                    <SiteIcon
+                      icon={icons.data?.[site]}
+                      isPending={icons.isLoading}
+                      site={site}
+                    />
                     <span className="min-w-0 truncate" title={site}>
                       {site}
                     </span>
@@ -411,26 +421,22 @@ function ChooseStep({
 const rowClass =
   "flex h-10 items-center gap-3 rounded-lg px-3 transition-colors duration-150 hover:bg-muted/60 motion-reduce:transition-none"
 
+interface SiteIconProps {
+  site: string
+  /** The one the browser keeps, or `undefined` when it has none. */
+  icon: string | undefined
+  /** Whether the browser's icons are still being read. */
+  isPending: boolean
+}
+
 /**
- * A site's first letter. Its icon is never asked for: that would tell the
- * site, or an icon service, where the person has an account.
+ * The browser's own icon of a site, or a globe. It's never asked for on the
+ * network, since that would tell where the person has an account.
  */
-function SiteTile({ site }: { site: string }) {
-  const letters = [...site]
-  const sum = letters.reduce((sum, letter) => sum + letter.charCodeAt(0), 0)
-  const color = projectColors[sum % projectColors.length] ?? "gray"
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md text-xs font-medium",
-        projectColorClass[color]
-      )}
-    >
-      <span className="absolute inset-0 bg-current opacity-14" />
-      {letters[0]?.toUpperCase()}
-    </span>
-  )
+function SiteIcon({ site, icon, isPending }: SiteIconProps) {
+  if (isPending) return <Skeleton className="size-4 shrink-0 rounded-sm" />
+  const host = codeHosts.find(({ hostname }) => hostname === site)?.id
+  return <WebLinkIcon favicon={icon} host={host} />
 }
 
 function ImportingStep({ name }: { name: string }) {

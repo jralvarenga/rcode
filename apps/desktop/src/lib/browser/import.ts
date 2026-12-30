@@ -9,6 +9,7 @@ import {
   type ImportOutcome,
   type ImportSite,
   type ImportSource,
+  importIconsSchema,
   importOutcomeSchema,
   importSitesSchema,
   importSourcesSchema,
@@ -29,6 +30,19 @@ export function fetchImportSites(source: string, profile: string) {
     "browser_import_sites",
     { source, profile },
     importSitesSchema
+  )
+}
+
+/** The icons that browser keeps of the sites. Those it hasn't are left out. */
+export function fetchImportIcons(
+  source: string,
+  profile: string,
+  sites: readonly string[]
+) {
+  return callDesktop(
+    "browser_import_icons",
+    { source, profile, sites },
+    importIconsSchema
   )
 }
 

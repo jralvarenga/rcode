@@ -192,6 +192,7 @@ pub fn run() {
             browser::browser_chat_files,
             browser::import::browser_import_sources,
             browser::import::browser_import_sites,
+            browser::import::browser_import_icons,
             browser::import::import_browser_cookies,
             browser::import::clear_browser_sign_ins,
             browser::popout::open_popout,

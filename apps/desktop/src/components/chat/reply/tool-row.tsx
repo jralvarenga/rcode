@@ -19,15 +19,11 @@ import { memo, useLayoutEffect, useRef, useState } from "react"
 import { PieceIn } from "@/components/chat/piece-in"
 import { DiffView } from "@/components/chat/reply/diff-view"
 import { LineCount } from "@/components/chat/reply/line-count"
+import { ToolIcon } from "@/components/chat/tool-icon"
 import { ArrivalProvider, useIsNew } from "@/contexts/chat/arrival-context"
 import { useWorkspace } from "@/contexts/chat/workspace-context"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
-import {
-  countLines,
-  toolStyles,
-  toolSubject,
-  toolVerb,
-} from "@/lib/chat/activity"
+import { countLines, toolSubject, toolVerb } from "@/lib/chat/activity"
 import type { ToolPart } from "@/models/chat"
 
 /** Quicker commands never open, so their output doesn't flash by. */
@@ -60,7 +56,6 @@ export const ToolRow = memo(function ToolRow({
   const isNew = useIsNew()
   const outputRef = useRef<HTMLPreElement>(null)
   const elapsed = useElapsed(startedAt, endedAt)
-  const { icon: Icon } = toolStyles[tool.kind]
   const isRunning = tool.status === "running"
   const isLongCommand =
     tool.kind === "command" && isLatest && elapsed >= OPEN_AFTER_MS
@@ -86,7 +81,7 @@ export const ToolRow = memo(function ToolRow({
       }
     >
       <TraceIcon>
-        <Icon />
+        <ToolIcon kind={tool.kind} subject={tool.subject} />
       </TraceIcon>
       <TraceTitle title={tool.subject}>
         {toolVerb(tool)}{" "}
