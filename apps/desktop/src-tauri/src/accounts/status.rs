@@ -20,7 +20,10 @@ pub(super) fn read(id: HostId, env: &Environment) -> HostStatus {
         sign_in_command: host.sign_in_command(),
         message: None,
     };
-    let Some(path) = env.resolve(host.binary) else {
+    let Some(path) = id.executable(env) else {
+        if id == HostId::Forgejo {
+            status.accounts = fj_accounts(env);
+        }
         if env.shell_failed {
             status.message = Some(
                 "rcode couldn't read your login shell, so it may have missed an installed CLI."
@@ -69,14 +72,57 @@ fn read_accounts(id: HostId, env: &Environment, path: &Path) -> Option<Vec<Accou
         HostId::Gitlab => read_gitlab(env, path),
         HostId::Bitbucket => run(env, path, &["auth", "status", "--json"])
             .and_then(|output| parse_bitbucket(&output.text())),
+        HostId::Forgejo | HostId::BitbucketDataCenter => {
+            let inventory = crate::cli::self_hosted::inventory(id.self_hosted()?, env);
+            let mut accounts = if id == HostId::Forgejo {
+                fj_accounts(env)
+            } else {
+                Vec::new()
+            };
+            if inventory.is_none() && accounts.is_empty() {
+                return None;
+            }
+            accounts.extend(inventory.into_iter().flatten().map(|server| Account {
+                key: server.key,
+                login: server.login,
+                hostname: server.base,
+                active: server.active,
+                error: if !server.ready {
+                    Some("Its credentials are unavailable. Sign in again.".into())
+                } else if id == HostId::BitbucketDataCenter && server.context.is_none() {
+                    Some("Create a Data Center context with bkt in your terminal.".into())
+                } else {
+                    None
+                },
+                context: server.context,
+                ..Account::default()
+            }));
+            Some(accounts)
+        }
         HostId::Onepassword => read_onepassword(env, path),
     }
+}
+
+fn fj_accounts(env: &Environment) -> Vec<Account> {
+    crate::cli::self_hosted::fj_hosts(env)
+        .into_iter()
+        .map(|(key, hostname)| Account {
+            key,
+            hostname,
+            name: Some("fj account".into()),
+            error: Some(
+                "Sign in with the Gitea CLI (gt) to use this server’s pull requests in rcode."
+                    .into(),
+            ),
+            ..Account::default()
+        })
+        .collect()
 }
 
 /// The accounts whose sign-in works, without the version and the rest of the
 /// status: what rcode may send that CLI's requests to.
 pub(super) fn signed_in(id: HostId, env: &Environment) -> Vec<Account> {
-    let Some(path) = env.resolve(id.definition().binary) else {
+    let Some(path) = id.executable(env) else {
         return Vec::new();
     };
     read_accounts(id, env, &path)
@@ -203,6 +249,7 @@ fn parse_bitbucket(json: &str) -> Option<Vec<Account>> {
     value["hosts"]
         .as_array()?
         .iter()
+        .filter(|host| host["kind"] != "dc")
         .map(|host| {
             let key = host["key"].as_str()?;
             let url = host["base_url"].as_str().unwrap_or_default();

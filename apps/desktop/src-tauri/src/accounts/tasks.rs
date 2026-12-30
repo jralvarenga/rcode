@@ -128,9 +128,12 @@ fn start(id: HostId, kind: Kind, app: AppHandle) -> Result<AccountTask, String> 
 
 fn task_command(id: HostId, kind: Kind, env: &Environment) -> Result<Command, String> {
     let host = id.definition();
-    let path = env.resolve(host.binary);
+    let path = id.executable(env);
     match (kind, path) {
         (Kind::SignIn, None) => Err(format!("Install {} before signing in.", host.binary)),
+        (Kind::SignIn, Some(_)) if id.self_hosted().is_some() => {
+            Err("Sign in through the CLI in your terminal, then refresh Accounts.".into())
+        }
         (Kind::SignIn, Some(_)) if host.login.is_empty() => {
             Err("Connect it in the 1Password app, under Settings → Developer.".into())
         }
@@ -244,7 +247,7 @@ fn outcome(task: &AccountTask, capture: Option<&Capture>, env: &Environment) -> 
                 "Sign-in ended, but {binary} didn't say who is signed in. Check again in a moment."
             )),
         },
-        Kind::Install if environment::get(true).resolve(binary).is_none() => Err(format!(
+        Kind::Install if task.id.executable(&environment::get(true)).is_none() => Err(format!(
             "The installer finished, but rcode can't find {binary}. Check it in a new terminal, then refresh."
         )),
         _ => Ok(()),

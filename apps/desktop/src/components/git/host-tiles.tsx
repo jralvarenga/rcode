@@ -27,7 +27,7 @@ export function HostTiles({
   onConnect,
 }: Props) {
   return (
-    <fieldset aria-label="Host" className="grid grid-cols-4 gap-1.5">
+    <fieldset aria-label="Host" className="grid grid-cols-3 gap-1.5">
       {codeHosts.map(({ id, name }) => {
         const account = accounts.get(id)
         return (

@@ -146,6 +146,8 @@ export const hostNames: Record<WatchHost, string> = {
   github: hostName("github"),
   gitlab: hostName("gitlab"),
   bitbucket: hostName("bitbucket"),
+  forgejo: hostName("forgejo"),
+  bitbucketDataCenter: hostName("bitbucketDataCenter"),
   origin: hostName("origin"),
 }
 

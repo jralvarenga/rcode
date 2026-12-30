@@ -7,6 +7,8 @@ export interface PullRequestAddress {
   hostname: string
   /** `owner/name`, or `group/subgroup/name` on GitLab. */
   repository: string
+  /** The HTTPS base, including its path on a connected self-hosted server. */
+  server?: string
   number: number
   /** Its normal link, without what follows the number. */
   url: string
@@ -30,6 +32,8 @@ export function readPullRequestUrl(
   const [, scheme, authority, path = ""] =
     trimmed.match(/^(?:([a-z][a-z\d+.-]*):\/\/)?([^/?#]*)([^?#]*)/i) ?? []
   if (scheme !== undefined && scheme.toLowerCase() !== "https") return undefined
+  const selfHosted = readSelfHostedPullRequest(trimmed)
+  if (selfHosted) return selfHosted
   const hostname = authority?.toLowerCase()
   if (!hostname || !hostnamePattern.test(hostname)) return undefined
   const segments = path.split("/").filter(Boolean)
@@ -187,9 +191,7 @@ export function choosePullRequest(
   if (wanted) {
     const address = readPullRequestUrl(wanted)
     if (!address) {
-      throw new Error(
-        "That isn't a link to a pull request of GitHub, GitLab, Bitbucket or Origin."
-      )
+      throw new Error("That isn't a link to a pull request rcode can open.")
     }
     return address.url
   }
@@ -200,4 +202,70 @@ export function choosePullRequest(
     )
   }
   return linked
+}
+
+/** Reads the address for routing. Rust checks the exact base against CLI accounts. */
+export function readSelfHostedPullRequest(
+  text: string
+): PullRequestAddress | undefined {
+  const match = /^https:\/\/([a-z\d.-]+(?::[1-9]\d{0,4})?)\/([^?#\s]+)/i.exec(
+    text
+  )
+  if (!match || /\s/.test(text) || text.length > 2000) return undefined
+  // A host name has no case; the path keeps its own.
+  const authority = match[1]?.toLowerCase()
+  const path = match[2]
+  if (!authority || !path) return undefined
+  const [hostname, port] = authority.split(":")
+  if (
+    !hostname
+      ?.split(".")
+      .every((part) => /^[a-z\d](?:[a-z\d-]*[a-z\d])?$/.test(part)) ||
+    (port && Number(port) > 65535) ||
+    [
+      "github.com",
+      "www.github.com",
+      "gitlab.com",
+      "bitbucket.org",
+      "cursor.com",
+      "origin.cursor.com",
+    ].includes(hostname)
+  ) {
+    return undefined
+  }
+  const segments = path.replace(/\/+$/, "").split("/")
+  if (
+    !segments.every(
+      (part) =>
+        /^[a-z\d._~][\w.~-]{0,99}$/i.test(part) && part !== "." && part !== ".."
+    )
+  ) {
+    return undefined
+  }
+  const dc = segments.lastIndexOf("pull-requests")
+  const forge = segments.lastIndexOf("pulls")
+  const at = dc >= 0 ? dc : forge
+  const number = Number(segments[at + 1])
+  if (!numberPattern.test(segments[at + 1] ?? "") || number > 0xffffffff)
+    return undefined
+
+  const from = dc >= 0 ? at - 4 : at - 2
+  if (from < 0) return undefined
+  const [first, second, third, fourth] = segments.slice(from, at)
+  if (!first || !second) return undefined
+  let repository = `${first}/${second}`
+  if (dc >= 0) {
+    if (third !== "repos" || !fourth) return undefined
+    if (first !== "projects" && first !== "users") return undefined
+    repository = `${first === "users" ? "~" : ""}${second}/${fourth}`
+  }
+  const server = `https://${[authority, ...segments.slice(0, from)].join("/")}`
+  return {
+    host: dc >= 0 ? "bitbucketDataCenter" : "forgejo",
+    hostname,
+    server,
+    repository,
+    number,
+    url: `${server}/${segments.slice(from, at + 1).join("/")}/${number}`,
+  }
 }

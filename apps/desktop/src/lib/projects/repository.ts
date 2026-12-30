@@ -1,3 +1,5 @@
+import { readSelfHostedPullRequest } from "@/lib/chat/pull-request-links"
+
 type Repository = {
   /** What git clones. */
   url: string
@@ -36,6 +38,15 @@ export function parseRepository(text: string): Repository | undefined {
   if (url.protocol === "ssh:")
     return named(link, url.pathname.split("/").at(-1))
   if (url.protocol !== "https:") return undefined
+
+  const review = readSelfHostedPullRequest(link)
+  if (review?.server) {
+    const prefix = review.host === "bitbucketDataCenter" ? "/scm" : ""
+    return named(
+      `${review.server}${prefix}/${review.repository}.git`,
+      review.repository.split("/").at(-1)
+    )
+  }
 
   const match = page.exec(url.pathname)
   if (pageHosts.has(url.hostname)) {

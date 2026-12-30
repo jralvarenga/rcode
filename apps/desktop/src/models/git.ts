@@ -21,7 +21,14 @@ export const changedFileSchema = z.object({
 })
 
 /** Where the code is hosted, from the remote the branch pushes to. */
-export const gitHostSchema = z.enum(["github", "gitlab", "bitbucket", "origin"])
+export const gitHostSchema = z.enum([
+  "github",
+  "gitlab",
+  "bitbucket",
+  "origin",
+  "forgejo",
+  "bitbucketDataCenter",
+])
 
 /** How a checkout stands, from `git_status`. */
 export const gitStatusSchema = z.object({

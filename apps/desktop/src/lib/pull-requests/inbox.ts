@@ -119,7 +119,10 @@ export function scopeId(host: HostId, name: string): string {
 
 /** The host and name a scope stands for. */
 export function readScope(scope: string): { host: HostId; name: string } {
-  const [, host, name] = scope.match(/^(gitlab|bitbucket|origin):(.+)$/) ?? []
+  const [, host, name] =
+    scope.match(
+      /^(gitlab|bitbucket|origin|forgejo|bitbucketDataCenter):(.+)$/
+    ) ?? []
   return host && name
     ? { host: host as HostId, name }
     : { host: "github", name: scope }

@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { create } from "zustand"
-
+import { connectedReviewServers } from "@/lib/accounts/self-hosted"
 import {
   answerRequest,
   attachSession,
@@ -275,7 +275,10 @@ async function noteWork(chatId: string): Promise<void> {
     refreshPullRequests()
     return
   }
-  const opened = findOpenedPullRequest(chat.turns.at(-1)?.parts ?? [])
+  const opened = findOpenedPullRequest(
+    chat.turns.at(-1)?.parts ?? [],
+    connectedReviewServers()
+  )
   if (opened) {
     update(chatId, (chat) => ({
       ...chat,
@@ -1148,7 +1151,7 @@ export const watchNote = `[To wait for something, don't poll or sleep: end your 
 - {"kind":"process","pid":1234}: the process exits.
 - {"kind":"url","url":"http://localhost:3000","status":200}: it answers, with any 2xx or 3xx without status.
 - {"kind":"timer","after":20}: minutes from now.
-I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket" or "origin") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
+I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket", "origin", "forgejo" or "bitbucketDataCenter") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
 
 /** Tells an agent that another one waits for what it answers. */
 export const delegateNote =

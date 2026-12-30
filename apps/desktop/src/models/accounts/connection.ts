@@ -1,6 +1,13 @@
 import { z } from "zod"
 
-export const hostIdSchema = z.enum(["github", "origin", "gitlab", "bitbucket"])
+export const hostIdSchema = z.enum([
+  "github",
+  "origin",
+  "gitlab",
+  "bitbucket",
+  "forgejo",
+  "bitbucketDataCenter",
+])
 
 /** What Settings → Accounts connects through a CLI: the hosts and 1Password. */
 export const accountIdSchema = z.enum([...hostIdSchema.options, "onepassword"])
@@ -15,6 +22,8 @@ export const hostAccountSchema = z.object({
   /** The account the CLI uses. */
   active: z.boolean(),
   error: z.string().nullable(),
+  /** The bkt context of a Bitbucket Data Center server. */
+  context: z.string().optional(),
 })
 
 export const hostStatusSchema = z.object({

@@ -18,6 +18,8 @@ export type CodeHost = {
   signInHint: string
   /** Whether its CLI keeps several accounts and switches between them. */
   hasManyAccounts: boolean
+  /** This CLI prompts in the person’s terminal. */
+  terminalSignIn?: string
 }
 
 /** Anything Settings → Accounts connects through its CLI. */
@@ -64,6 +66,28 @@ export const codeHosts: readonly CodeHost[] = [
     docsUrl: "https://github.com/avivsinai/bitbucket-cli",
     note: "Atlassian has no CLI for Bitbucket, so rcode uses bkt, a community one.",
     signInHint: "Opens bitbucket.org in your browser.",
+    hasManyAccounts: false,
+  },
+  {
+    id: "forgejo",
+    name: "Forgejo / Gitea",
+    cli: "gt",
+    hostname: "codeberg.org",
+    docsUrl: "https://gitea.com/gitea/cli",
+    note: "Connect Codeberg, Forgejo or Gitea through the Gitea CLI.",
+    signInHint: "Use your server’s full HTTPS address, including any subpath.",
+    terminalSignIn: "gt auth login --host https://YOUR-SERVER",
+    hasManyAccounts: false,
+  },
+  {
+    id: "bitbucketDataCenter",
+    name: "Bitbucket Data Center",
+    cli: "bkt",
+    hostname: "",
+    docsUrl: "https://github.com/avivsinai/bitbucket-cli",
+    note: "Connect each server with a Data Center context in bkt.",
+    signInHint: "Sign in and create a context for the server in your terminal.",
+    terminalSignIn: "bkt auth login https://YOUR-SERVER --kind dc --web-token",
     hasManyAccounts: false,
   },
 ]

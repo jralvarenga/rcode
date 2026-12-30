@@ -234,6 +234,21 @@ pub fn make(
                 &clone("ssh"),
             )
         }
+        Host::Forgejo | Host::BitbucketDataCenter => {
+            use crate::cli::self_hosted::Kind;
+            let kind = if place.host == Host::Forgejo {
+                Kind::Forge
+            } else {
+                Kind::DataCenter
+            };
+            crate::pull_request_view::self_hosted::publish(
+                kind,
+                &place.hostname,
+                owner,
+                name,
+                is_private,
+            )
+        }
         Host::Origin => {
             let send = |method: &str, endpoint: &str, body: Value| {
                 let args = ["api", "--method", method, endpoint, "--input", "-"];

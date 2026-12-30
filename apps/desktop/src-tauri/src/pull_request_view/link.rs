@@ -33,6 +33,7 @@ pub(crate) enum Link {
     Gitlab(GitlabLink),
     Bitbucket(BitbucketLink),
     Origin(OriginLink),
+    SelfHosted(super::self_hosted::Pull),
 }
 
 /// The most groups a GitLab project path is read with.
@@ -47,6 +48,9 @@ impl Link {
         let rest = url.strip_prefix("https://")?;
         if url.len() > 2000 || rest.contains(char::is_whitespace) {
             return None;
+        }
+        if let Some(link) = super::self_hosted::read_link(url) {
+            return Some(Self::SelfHosted(link));
         }
         let rest = rest.split(['?', '#']).next()?;
         let (authority, path) = rest.split_once('/')?;
@@ -114,6 +118,7 @@ impl Link {
             Self::Gitlab(_) => Host::Gitlab,
             Self::Bitbucket(_) => Host::Bitbucket,
             Self::Origin(_) => Host::Origin,
+            Self::SelfHosted(link) => link.repo.host(),
         }
     }
 
@@ -125,6 +130,7 @@ impl Link {
             Self::Gitlab(link) => link.url(),
             Self::Bitbucket(link) => link.url(),
             Self::Origin(link) => link.url(),
+            Self::SelfHosted(link) => link.url(),
         }
     }
 }
@@ -178,7 +184,7 @@ pub(crate) fn is_name(part: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
 }
 
-fn parse_number(text: &str) -> Option<u32> {
+pub(super) fn parse_number(text: &str) -> Option<u32> {
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }

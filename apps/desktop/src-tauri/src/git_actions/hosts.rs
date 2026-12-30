@@ -49,6 +49,11 @@ pub fn create(
     let root = status.root.as_str();
     let remote = status.remote.as_deref().unwrap_or_default();
     let url = read(root, &["remote", "get-url", "--push", remote])?;
+    if let Some((host, path)) = parse_remote(url.trim())
+        && let Some(repo) = crate::pull_request_view::self_hosted::remote(&host, &path)
+    {
+        return crate::pull_request_view::self_hosted::create(&repo, &branch, request);
+    }
     let place = locate(url.trim())?;
     let run = |call: &Call| run_call(root, call);
     match place.host {
@@ -62,6 +67,9 @@ pub fn create(
         }
         Host::Bitbucket => bitbucket::create(&place, &branch, request, run),
         Host::Origin => origin::create(&place, &branch, request, run),
+        Host::Forgejo | Host::BitbucketDataCenter => {
+            Err("Connect this server in Settings → Accounts.".into())
+        }
     }
 }
 
@@ -145,11 +153,18 @@ pub fn is_name(part: &str) -> bool {
 pub fn locate(url: &str) -> Result<Place, String> {
     let (hostname, path) =
         parse_remote(url).ok_or("rcode can't tell which host this remote is on.")?;
+    if let Some(repo) = crate::pull_request_view::self_hosted::remote(&hostname, &path) {
+        return Ok(Place {
+            host: repo.host().into(),
+            hostname: repo.base.clone(),
+            path: repo.name(),
+        });
+    }
     let host = guess(&hostname, &path);
     let is_known = match host {
         Host::Github => hostname == "github.com",
         Host::Bitbucket => hostname == "bitbucket.org",
-        Host::Gitlab | Host::Origin => true,
+        Host::Gitlab | Host::Origin | Host::Forgejo | Host::BitbucketDataCenter => true,
     };
     let parts: Vec<&str> = path.split('/').collect();
     let has_shape = match host {
