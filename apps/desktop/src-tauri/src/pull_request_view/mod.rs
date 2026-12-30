@@ -328,8 +328,9 @@ pub struct PullRequestDetail {
     pub(super) updated_at: String,
     pub(super) merged_at: Option<String>,
     pub(super) closed_at: Option<String>,
-    pub(super) additions: i64,
-    pub(super) deletions: i64,
+    /// `None` when the host doesn't count lines.
+    pub(super) additions: Option<i64>,
+    pub(super) deletions: Option<i64>,
     pub(super) changed_files: i64,
     pub(super) base_ref: String,
     pub(super) head_ref: String,

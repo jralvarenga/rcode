@@ -342,6 +342,8 @@ fn reads_a_whole_detail() {
     };
     let detail = parse_detail(&parts).unwrap();
     assert!(detail.is_mine);
+    // Azure doesn't count lines, and 0 would say nothing changed.
+    assert_eq!((detail.additions, detail.deletions), (None, None));
     assert_eq!(detail.files.len(), 1);
     assert_eq!(
         (
