@@ -137,7 +137,7 @@ fn azure(host: &str, segments: &[&str]) -> Option<Link> {
 }
 
 /// A repository's path, as it goes into a search or an address.
-pub(super) fn is_path(path: &str) -> bool {
+pub(crate) fn is_path(path: &str) -> bool {
     path.contains('/') && path.split('/').all(is_name)
 }
 

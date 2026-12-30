@@ -12,8 +12,10 @@ import { MarkdownMath } from "@/components/chat/reply/markdown-math"
 import { MarkdownTable } from "@/components/chat/reply/markdown-table"
 import { MarkdownWord } from "@/components/chat/reply/markdown-word"
 import { MarkdownBaseUrlContext } from "@/contexts/chat/markdown-base-url-context"
+import { PicturePageContext } from "@/contexts/pictures/picture-page-context"
 import { prepareMath } from "@/lib/chat/math"
 import { mathPlugin } from "@/lib/chat/math-plugin"
+import { pictureSite } from "@/lib/pictures/sites"
 import { linkReferences } from "@/lib/pull-requests/references"
 
 const components: StreamdownProps["components"] = {
@@ -43,6 +45,7 @@ const linkSafety = { enabled: false }
 
 interface Props {
   text: string
+  /** The page of a host that has this text, whose pictures show too. */
   baseUrl?: string
   /** Animates new words in, and keeps unfinished Markdown readable. */
   isStreaming: boolean
@@ -67,23 +70,26 @@ export const Markdown = memo(function Markdown({
     const linked = baseUrl ? linkReferences(local, baseUrl) : local
     return prepareMath(linked, isStreaming)
   }, [text, baseUrl, isStreaming])
+  const pictures = baseUrl && pictureSite(baseUrl) ? baseUrl : undefined
   return (
     <MarkdownBaseUrlContext.Provider value={baseUrl}>
-      <Streamdown
-        animated={animation}
-        className={cn(
-          "wrap-break-word",
-          look !== "document" && headings,
-          looks[look]
-        )}
-        components={components}
-        controls={false}
-        isAnimating={isStreaming}
-        linkSafety={linkSafety}
-        plugins={plugins}
-      >
-        {markdown}
-      </Streamdown>
+      <PicturePageContext.Provider value={pictures}>
+        <Streamdown
+          animated={animation}
+          className={cn(
+            "wrap-break-word",
+            look !== "document" && headings,
+            looks[look]
+          )}
+          components={components}
+          controls={false}
+          isAnimating={isStreaming}
+          linkSafety={linkSafety}
+          plugins={plugins}
+        >
+          {markdown}
+        </Streamdown>
+      </PicturePageContext.Provider>
     </MarkdownBaseUrlContext.Provider>
   )
 })

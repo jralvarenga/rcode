@@ -15,9 +15,11 @@ mod link;
 mod store;
 
 use crate::app::AppHandle;
+use crate::pictures::Picture;
 use crate::pull_request_view::{Job, encode, is_same_text, optional, signed_in, text, together};
 use crate::{accounts, secrets::vault::VaultRef, watches::remote};
 use link::Link;
+pub(crate) use link::is_path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -442,6 +444,27 @@ trait Source {
     }
     /// Answers the new issue's link.
     fn create(&self, issue: &NewIssue) -> Result<String, String>;
+    /// Reads a picture kept with the tracker, on the ones that want the key.
+    fn read_picture(&self, _path: &str) -> Result<Vec<u8>, String> {
+        Err("That picture can't be shown here.".into())
+    }
+    /// Answers the address of a picture sent with the key.
+    fn send_picture(&self, _picture: &Picture) -> Result<String, String> {
+        Err("rcode can't send pictures there.".into())
+    }
+}
+
+/// Reads a picture at `uploads.linear.app`.
+pub(crate) fn read_linear_picture(app: &AppHandle, path: &str) -> Result<Vec<u8>, String> {
+    ask(app, Tracker::Linear, "linear.app", |source| {
+        source.read_picture(path)
+    })
+}
+
+pub(crate) fn send_linear_picture(app: &AppHandle, picture: &Picture) -> Result<String, String> {
+    ask(app, Tracker::Linear, "linear.app", |source| {
+        source.send_picture(picture)
+    })
 }
 
 /// The tracker to ask, when an account is signed in to it at `host`.

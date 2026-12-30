@@ -5,9 +5,9 @@ use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
     browser, carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
-    github_activity, history, issues, mcp, mole, project_file, projects, pull_request_view,
-    pull_requests, remote, secrets, settings_sync, shared_storage, skills, storage, terminals,
-    usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
+    github_activity, history, issues, mcp, mole, pictures, project_file, projects,
+    pull_request_view, pull_requests, remote, secrets, settings_sync, shared_storage, skills,
+    storage, terminals, usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -259,6 +259,8 @@ commands! {
     async result issues::issue_edit(app, url, change);
     async result issues::issue_places(app, tracker, host, folders);
     async result issues::create_issue(app, tracker, host, issue);
+    async result pictures::read_picture(app, page, src);
+    async result pictures::send_picture(app, file);
     async result github_activity::github_activity();
     async result projects::check_folder(app, path);
     async result projects::create_project_folder(parent, name);

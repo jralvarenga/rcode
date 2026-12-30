@@ -4,6 +4,8 @@ import { useMutation } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 
 import { MarkdownEditor } from "@/components/projects/description/markdown-editor"
+import { dropPictures, settlePictures } from "@/lib/pictures/pending"
+import { pageTakesPictures } from "@/lib/pictures/sites"
 import {
   type DescriptionDraft,
   dropDraft,
@@ -35,12 +37,18 @@ export function DescriptionEditor({
   const [text, setText] = useState(opened.text)
   // A table keeps what is typed in a cell to itself until it's left.
   const [isInTable, setInTable] = useState(false)
+  const [pictures] = useState(() => ({
+    page: url,
+    canAdd: pageTakesPictures(url),
+  }))
   const latest = useRef(opened.text)
   const isBusy = useRef(false)
   const isChanged = text.trimEnd() !== opened.before.trimEnd() || isInTable
   const saving = useMutation({
-    mutationFn: (body: string) => onSave(body, opened.before),
-    onSuccess: () => {
+    mutationFn: async (body: string) =>
+      onSave(await settlePictures({ page: url }, body), opened.before),
+    onSuccess: (_, body) => {
+      dropPictures(body)
       dropDraft(url)
       onClose()
     },
@@ -68,6 +76,7 @@ export function DescriptionEditor({
   }
 
   function cancel(): void {
+    dropPictures(latest.current)
     dropDraft(url)
     onClose()
   }
@@ -92,6 +101,7 @@ export function DescriptionEditor({
           layout="inline"
           onChange={change}
           onTableInput={() => setInTable(true)}
+          pictures={pictures}
           placeholder={placeholder}
           value={opened.text}
         />

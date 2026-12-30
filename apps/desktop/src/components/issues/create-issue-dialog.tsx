@@ -35,6 +35,8 @@ import type { IssueScope } from "@/lib/issues/inbox"
 import { issueLink } from "@/lib/issues/links"
 import { createIssue, issuePlacesOptions } from "@/lib/issues/queries"
 import { trackerWords } from "@/lib/issues/trackers"
+import { dropPictures, settlePictures } from "@/lib/pictures/pending"
+import { newIssuePage, takesPictures } from "@/lib/pictures/sites"
 import { isMac } from "@/lib/platform"
 import type {
   IssueAccount,
@@ -111,7 +113,13 @@ function CreateForm({
   }
 
   const create = useMutation({
-    mutationFn: (issue: NewIssue) => createIssue(account, issue),
+    mutationFn: async (issue: NewIssue) => {
+      const page = newIssuePage(account, issue.place)
+      const body = await settlePictures({ page }, issue.body)
+      const url = await createIssue(account, { ...issue, body })
+      dropPictures(issue.body)
+      return url
+    },
     meta: { errorTitle: `Couldn’t create the ${term}` },
   })
 
@@ -282,6 +290,7 @@ function CreateForm({
     >
       <MessageEditor
         bodyPlaceholder="Say what it’s about, in Markdown."
+        canAddPictures={takesPictures(tracker)}
         draft={text}
         isWriting={create.isPending}
         titleLabel="Title"

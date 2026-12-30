@@ -12,10 +12,21 @@ import { useMutation } from "@tanstack/react-query"
 import { ChevronDown, X } from "lucide-react"
 import { useState } from "react"
 
+import { AttachPictureButton } from "@/components/pictures/attach-picture-button"
+import { PictureDrop } from "@/components/pictures/picture-drop"
+import { PictureStrip } from "@/components/pictures/picture-strip"
 import { AgentReviewButton } from "@/components/pull-requests/agent-review-button"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
+import { usePictureField } from "@/hooks/pictures/use-picture-field"
 import { useAgentReviewChat } from "@/hooks/pull-requests/use-agent-review"
 import { countLineComments, withLineComments } from "@/lib/line-comments/format"
+import {
+  dropPictures,
+  splitPictures,
+  withPictures,
+} from "@/lib/pictures/pending"
+import { pageTakesPictures } from "@/lib/pictures/sites"
+import { clearStrip } from "@/lib/pictures/strips"
 import { pullRequestTerm } from "@/lib/pull-requests/hosts"
 import { sendReview } from "@/lib/pull-requests/queries"
 import {
@@ -49,9 +60,17 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
   const draft = available.some(({ id }) => id === kept.verdict)
     ? kept
     : { ...kept, verdict: available[0]?.id ?? kept.verdict }
+  const field = `review:${pr.url}`
+  const canAttach = pageTakesPictures(pr.url)
+  const { pictures, isDragging, add, remove, boxProps } = usePictureField(
+    canAttach ? field : undefined
+  )
   const sending = useMutation({
     mutationFn: (sent: ReviewDraft) => sendReview(pr, sent),
     onSuccess: (_, sent) => {
+      clearStrip(field)
+      dropPictures(sent.body)
+      for (const { body } of sent.comments) dropPictures(body)
       // Comments added meanwhile are for the next review.
       const ids = new Set(sent.comments.map(({ id }) => id))
       changeReview(pr.url, {
@@ -74,7 +93,13 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
     !stale &&
     (draft.verdict === "approve" ||
       Boolean(draft.body.trim()) ||
+      pictures.length > 0 ||
       (draft.verdict === "comment" && comments.length > 0))
+
+  function send(): void {
+    if (!canSend) return
+    sending.mutate({ ...draft, body: withPictures(draft.body, pictures) })
+  }
 
   function change(next: Partial<ReviewDraft>): void {
     changeReview(pr.url, { verdict: draft.verdict, ...next })
@@ -115,15 +140,18 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
               return
             }
             event.preventDefault()
-            if (canSend) sending.mutate(draft)
+            send()
           }}
           onSubmit={(event) => {
             event.preventDefault()
-            if (canSend) sending.mutate(draft)
+            send()
           }}
         >
           {/* The background is apart, so the fade doesn't mask it. */}
-          <div className="overflow-hidden rounded-lg bg-muted/60 focus-within:ring-2 focus-within:ring-ring/50">
+          <div
+            className="relative overflow-hidden rounded-lg bg-muted/60 focus-within:ring-2 focus-within:ring-ring/50"
+            {...boxProps}
+          >
             <Textarea
               aria-label="Review"
               autoFocus
@@ -134,6 +162,21 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
               readOnly={sending.isPending}
               value={draft.body}
             />
+            <PictureStrip
+              className="px-2.5 pt-0 pb-1"
+              onRemove={sending.isPending ? undefined : remove}
+              pictures={pictures}
+            />
+            {canAttach ? (
+              <div className="px-1.5 pb-1.5">
+                <AttachPictureButton
+                  className="text-muted-foreground"
+                  disabled={sending.isPending}
+                  onAdd={add}
+                />
+              </div>
+            ) : null}
+            {isDragging ? <PictureDrop /> : null}
           </div>
 
           {comments.length > 0 && (
@@ -152,7 +195,9 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
                       >
                         {path.split("/").at(-1)} {label}
                       </p>
-                      <p className="line-clamp-2 wrap-anywhere">{body}</p>
+                      <p className="line-clamp-2 wrap-anywhere">
+                        {describeComment(body)}
+                      </p>
                       {commit !== pr.headSha && (
                         <p className="text-xs text-warning">
                           Its lines changed since
@@ -224,7 +269,7 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
                 draft.body.trim(),
                 comments.map(({ body, ...comment }) => ({
                   ...comment,
-                  text: body,
+                  text: splitPictures(body).text,
                   language: "diff",
                   place: pr.url,
                 }))
@@ -247,4 +292,12 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
       </PopoverContent>
     </Popover>
   )
+}
+
+/** A comment in a line: what it says, and how many pictures it has. */
+function describeComment(body: string): string {
+  const { text, pictures, missing } = splitPictures(body)
+  const count = pictures.length + missing
+  const images = count && `${count} ${count === 1 ? "picture" : "pictures"}`
+  return [text, images].filter(Boolean).join(" · ")
 }

@@ -25,6 +25,7 @@ mod mcp;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod menu;
 mod mole;
+mod pictures;
 mod private_file;
 mod project_file;
 mod projects;

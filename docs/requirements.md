@@ -181,6 +181,12 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - GitHub, GitLab and Azure DevOps use their CLIs. Linear, Jira and ClickUp use a key the person types, kept on this computer only, or one rcode reads from 1Password. A key is never synced or shown to an agent.
 - The person can offer a tracker whose key is in 1Password to their other computers. Only where the key is goes to the synced settings, and each computer connects after the person says so.
 
+### FR-IS-2 Pictures in issues and pull requests
+
+- Pictures in descriptions, comments and reviews show in place, at the size their author gave them, on GitHub, GitLab, Linear and ClickUp. Each opens over the window, with the page's other ones beside it. One that can't be read is a link.
+- The app reads them with the account of their host. The page never asks for an address in someone's text itself, and pictures in what agents write in chats stay links.
+- The person can pick, paste or drop pictures in comments, reviews, line comments, descriptions, new issues and new pull requests on GitHub, GitLab and Linear. They stay on this computer until the text is sent, and a text never goes out with one missing.
+
 ## 6. Chat
 
 ### FR-CH-1 Direct chat

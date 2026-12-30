@@ -1,4 +1,5 @@
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
+import { readIssueUrl } from "@/lib/issues/links"
 
 /**
  * What a reference can't be inside, in order: a code fence, inline code, a
@@ -27,13 +28,41 @@ export function linkReferences(markdown: string, url: string): string {
 }
 
 /**
- * Resolves a relative link of a pull request's text. GitLab's uploads are
+ * Resolves a relative link of a pull request's or an issue's text. GitLab's uploads are
  * written from the project (`/uploads/…`), the rest from the page.
  */
 export function resolveRelative(href: string, url: string): string {
-  const address = readPullRequestUrl(url)
-  if (address?.host === "gitlab" && href.startsWith("/uploads/")) {
-    return `https://${address.hostname}/${address.repository}${href}`
-  }
+  const project = href.startsWith("/uploads/") && gitlabProject(url)
+  if (project) return `${project}${href}`
   return new URL(href, url).href
+}
+
+/** The project of a merge request or an issue on GitLab. */
+function gitlabProject(url: string): string | undefined {
+  const request = readPullRequestUrl(url)
+  if (request?.host === "gitlab") {
+    return `https://${request.hostname}/${request.repository}`
+  }
+  const issue = readIssueUrl(url)
+  if (issue?.tracker !== "gitlab") return undefined
+  return `https://${issue.host}/${issue.place}`
+}
+
+/** Resolves document links without treating a host's text as a local file path. */
+export function resolveDocumentLink(
+  href: string,
+  base: string
+): string | undefined {
+  if (/^(?:https?|mailto):/i.test(href)) return href
+  if (
+    /^[a-z][a-z0-9+.-]*:/i.test(href) ||
+    href.startsWith("//") ||
+    href.includes("\\")
+  )
+    return undefined
+  try {
+    return resolveRelative(href, base)
+  } catch {
+    return undefined
+  }
 }

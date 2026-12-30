@@ -15,6 +15,7 @@ import { linkToChat } from "@/lib/git/link"
 import { showGitProgress } from "@/lib/git/progress"
 import { refreshGit } from "@/lib/git/refresh"
 import { suggestCommitMessage, suggestPullRequest } from "@/lib/git/suggest"
+import { dropPictures, settlePictures } from "@/lib/pictures/pending"
 
 export type CommitVariables = {
   /** Empty has the chat's model write it. */
@@ -130,6 +131,14 @@ export function useCreatePullRequest(target: GitTarget, noun: string) {
     scope: { id: `git:${checkout}` },
     mutationFn: async (variables: PullRequestVariables) => {
       const { newBranch, onBranchMade, pushesFirst, ...request } = variables
+      // Its pictures go first: if one can't, nothing else has changed yet.
+      const { upstream } = request
+      const body = await settlePictures(
+        upstream
+          ? { page: `https://github.com/${upstream}` }
+          : { folder: checkout },
+        request.body
+      )
       const branch = newBranch ?? variables.branch
       if (newBranch) {
         await createBranchHere(checkout, newBranch)
@@ -143,11 +152,12 @@ export function useCreatePullRequest(target: GitTarget, noun: string) {
         folder: checkout,
         expectedBranch: branch,
         title: request.title,
-        body: request.body,
+        body,
         base: request.base,
         draft: request.draft,
         upstream: request.upstream,
       })
+      dropPictures(request.body)
       linkToChat(chatId, created.url)
       toast.success(
         created.existed
