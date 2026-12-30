@@ -7,6 +7,7 @@ import {
   CloudSync,
   Cpu,
   FolderGit2,
+  Globe,
   HardDrive,
   Import,
   Keyboard,
@@ -36,6 +37,7 @@ export const settingsSectionIds = [
   "mcp",
   "schedules",
   "devices",
+  "browser",
   "skills",
   "import",
   "memory",
@@ -196,6 +198,15 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: TabletSmartphone,
         keywords:
           "device simulator emulator ios iphone android live stream touch tap agents control expo hub",
+      },
+      {
+        id: "browser",
+        title: "Browser",
+        description:
+          "The sign-ins of the built-in browser you and your agents share. Import them from a browser on this computer, or clear them.",
+        icon: Globe,
+        keywords:
+          "browser built-in preview cookies cookie import sign in signed in login session chrome safari firefox edge brave arc vivaldi opera zen helium chromium clear sign out logout",
       },
       {
         id: "skills",

@@ -25,7 +25,11 @@ export function WebLinkIcon({ host, favicon, mail, className }: Props) {
   return (
     <img
       alt=""
-      className={cn(iconClass, "object-contain")}
+      className={cn(
+        iconClass,
+        // Many icons are black on nothing, which the dark theme would hide.
+        "rounded-xs object-contain dark:bg-foreground dark:p-px"
+      )}
       draggable={false}
       loading="lazy"
       onError={() => setFailed(favicon)}
