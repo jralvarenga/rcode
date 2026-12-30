@@ -44,7 +44,9 @@ Generate the updater key with `bun run --cwd apps/desktop tauri signer generate 
 
 Add `APPLE_CERTIFICATE` (the base64-encoded Developer ID Application .p12), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, and `APPLE_PASSWORD` (an app-specific password for notarization) as Actions secrets.
 
-Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the bundled app version. Once the workflow uploads the desktop and server builds and `latest.json`, publish the draft as the latest GitHub release. To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
+Merging a pull request into `prod` releases rcode. The release workflow picks the version, builds and signs the desktop and server packages, and publishes them with `latest.json` as the latest GitHub release, which installed copies update to. The version is the one in `apps/desktop/src-tauri/tauri.conf.json` when it's newer than the last release, and otherwise the last release's next patch, so raise it there for a minor or a major. To release, open a pull request from `main` into `prod` and merge it with a merge commit. A hotfix branches from `prod` and is merged back into `main` too. To go back, revert the change in `prod`, which releases a newer version without it.
+
+To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
 
 ## Running rcode as a server
 
