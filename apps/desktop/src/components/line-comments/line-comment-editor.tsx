@@ -52,8 +52,10 @@ export function LineCommentEditor({
   const [draft, setDraft] = useState(text.current)
   const input = useRef<HTMLTextAreaElement>(null)
   const written = draft.trim()
-  const { pictures, isDragging, add, remove, boxProps } =
-    usePictureField(pictureField)
+  const { pictures, isDragging, add, remove, boxProps } = usePictureField(
+    pictureField,
+    isPending
+  )
   const hasContent = Boolean(written) || pictures.length > 0
 
   // The diff puts its row in place first, or focusing would scroll it.

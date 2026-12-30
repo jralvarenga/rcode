@@ -34,9 +34,6 @@ export function CommentComposer({ issue }: Props) {
   const [text, setText] = useState(() => readCommentDraft(url))
   const canAttach = takesPictures(issue.tracker)
   const field = `comment:${url}`
-  const { pictures, isDragging, add, remove, boxProps } = usePictureField(
-    canAttach ? field : undefined
-  )
   const sending = useMutation({
     mutationFn: async (written: string) => {
       const body = await settlePictures({ page: url }, written)
@@ -52,6 +49,10 @@ export function CommentComposer({ issue }: Props) {
     },
     meta: { errorTitle: "Couldn’t send the comment" },
   })
+  const { pictures, isDragging, add, remove, boxProps } = usePictureField(
+    canAttach ? field : undefined,
+    sending.isPending
+  )
 
   function write(next: string): void {
     setText(next)

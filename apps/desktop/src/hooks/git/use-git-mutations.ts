@@ -131,14 +131,10 @@ export function useCreatePullRequest(target: GitTarget, noun: string) {
     scope: { id: `git:${checkout}` },
     mutationFn: async (variables: PullRequestVariables) => {
       const { newBranch, onBranchMade, pushesFirst, ...request } = variables
-      // Its pictures go first: if one can't, nothing else has changed yet.
-      const { upstream } = request
-      const body = await settlePictures(
-        upstream
-          ? { page: `https://github.com/${upstream}` }
-          : { folder: checkout },
-        request.body
-      )
+      // Its pictures go first: if one can't, nothing else has changed yet. From
+      // a fork they go to the fork, since hosts only take them from people who
+      // can push.
+      const body = await settlePictures({ folder: checkout }, request.body)
       const branch = newBranch ?? variables.branch
       if (newBranch) {
         await createBranchHere(checkout, newBranch)

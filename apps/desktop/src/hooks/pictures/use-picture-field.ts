@@ -11,14 +11,16 @@ import {
 
 /**
  * Lets a text field have pictures under it: picked, pasted or dropped. `key`
- * says what the field is for, and is `undefined` where none can go.
+ * says what the field is for, and is `undefined` where none can go. While the
+ * text is being sent (`isLocked`) it takes no more, since they'd be cleared
+ * with the ones that went out.
  */
-export function usePictureField(key: string | undefined) {
+export function usePictureField(key: string | undefined, isLocked = false) {
   const pictures = useStrip(key ?? "")
   const { isDragging, ...dropping } = useFileDrop(add)
 
   function add(files: readonly File[]): void {
-    if (!key || !files.length) return
+    if (!key || isLocked || !files.length) return
     const taken = takePictures(files, readStrip(key).length)
     if (taken.length) addToStrip(key, taken)
   }
@@ -32,7 +34,7 @@ export function usePictureField(key: string | undefined) {
 
   return {
     pictures,
-    isDragging: Boolean(key) && isDragging,
+    isDragging: Boolean(key) && !isLocked && isDragging,
     add,
     remove: (id: string) => {
       if (key) removeFromStrip(key, id)

@@ -62,9 +62,6 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
     : { ...kept, verdict: available[0]?.id ?? kept.verdict }
   const field = `review:${pr.url}`
   const canAttach = pageTakesPictures(pr.url)
-  const { pictures, isDragging, add, remove, boxProps } = usePictureField(
-    canAttach ? field : undefined
-  )
   const sending = useMutation({
     mutationFn: (sent: ReviewDraft) => sendReview(pr, sent),
     onSuccess: (_, sent) => {
@@ -82,6 +79,10 @@ export function ReviewButton({ pr }: { pr: PullRequestDetail }) {
     },
     meta: { errorTitle: "Couldn’t send the review" },
   })
+  const { pictures, isDragging, add, remove, boxProps } = usePictureField(
+    canAttach ? field : undefined,
+    sending.isPending
+  )
   const review = useAgentReviewChat(pr)
   const { comments } = draft
   const stale = comments.filter(({ commit }) => commit !== pr.headSha).length
