@@ -5,10 +5,10 @@ import {
   mergePath,
   mergeScope,
   numbers,
+  rebaseNote,
   rebaseOutcome,
   rebaseScope,
   rebaseStatuses,
-  rebaseStepWords,
   runMerge,
   type StepStatus,
 } from "@/lib/pull-requests/stack-actions"
@@ -225,9 +225,7 @@ describe("rebaseScope", () => {
     const scope = rebaseScope(stack)
     const [first] = scope.steps
     if (!first) throw new Error("No step")
-    expect(rebaseStepWords(first)).toBe(
-      "Onto main, past merged #1, then moves onto main"
-    )
+    expect(rebaseNote(first)).toBe("Leaves merged #1 behind. Moves to main")
     expect(scope.blocker).toBe("You can’t push to #3.")
   })
 

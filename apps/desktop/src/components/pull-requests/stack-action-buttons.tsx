@@ -24,13 +24,13 @@ export function StackActionButtons({ url, className, onOpen }: Props) {
   }
   return (
     <div className={cn("flex items-center gap-1", className)}>
-      <Button onClick={open("merge")} size="xs" variant="ghost">
-        <GitMerge aria-hidden="true" />
-        Merge stack
-      </Button>
       <Button onClick={open("rebase")} size="xs" variant="ghost">
         <ListRestart aria-hidden="true" />
         Rebase stack
+      </Button>
+      <Button onClick={open("merge")} size="xs" variant="secondary">
+        <GitMerge aria-hidden="true" />
+        Merge stack
       </Button>
     </div>
   )

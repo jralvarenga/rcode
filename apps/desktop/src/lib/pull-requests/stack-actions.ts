@@ -168,16 +168,21 @@ export function rebaseScope(plan: StackPlan): RebaseScope {
   return { steps, blocker }
 }
 
-/** What the person reads about one step before they confirm. */
-export function mergeStepWords(step: MergeStep, trunk: string): string {
-  return step.base ? `Moves onto ${trunk}, then merges` : `Merges into ${trunk}`
+/** What is out of the ordinary about the first one, whose base was merged. */
+export function mergeNote(
+  step: MergeStep,
+  { steps, trunk }: MergeScope
+): string | undefined {
+  // The ones above always move once the one below them is merged.
+  return step.base && step === steps[0] ? `Moves to ${trunk} first` : undefined
 }
 
-export function rebaseStepWords(step: RebaseStep): string {
-  const onto = step.pastMerged
-    ? `Onto ${step.onto}, past merged #${step.pastMerged}`
-    : `Onto ${step.onto}`
-  return step.base ? `${onto}, then moves onto ${step.base}` : onto
+export function rebaseNote(step: RebaseStep): string | undefined {
+  const parts = [
+    step.pastMerged ? `Leaves merged #${step.pastMerged} behind` : "",
+    step.base ? `Moves to ${step.base}` : "",
+  ].filter(Boolean)
+  return parts.length ? parts.join(". ") : undefined
 }
 
 export interface MergeResult {
