@@ -29,6 +29,9 @@ desktop = [
   "dep:objc2",
   "dep:objc2-app-kit",
   "dep:objc2-foundation",
+  "dep:aes",
+  "dep:cbc",
+  "dep:security-framework",
 ]
 
 [build-dependencies]
@@ -72,11 +75,16 @@ ruzstd = "0.8"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # Unpacks the built-in browser, and the files of an Azure DevOps diff.
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+# Decrypt the cookies the person imports from Chromium browsers, which only the app does.
+aes = { version = "0.8", optional = true }
+cbc = { version = "0.1", optional = true, features = ["alloc"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", optional = true }
 objc2-foundation = { version = "0.3", optional = true }
+# Reads a Chromium browser's cookie key from the login keychain, as rcode.
+security-framework = { version = "3", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

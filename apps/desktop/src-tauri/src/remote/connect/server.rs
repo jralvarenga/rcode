@@ -41,6 +41,15 @@ pub fn router(connect: Arc<Connect>) -> Router {
         .with_state(connect.clone())
         .merge(hooks::router(connect.hub.clone()).layer(middleware::from_fn(guard)))
         .merge(outside)
+        .merge(
+            Router::new()
+                .route(
+                    "/api/assets/{token}/{name}",
+                    get(crate::remote::assets::serve),
+                )
+                .layer(middleware::from_fn(guard))
+                .with_state(connect.hub.clone()),
+        )
         // A guest's browser comes through the tunnel over HTTPS.
         .merge(guests::router(connect.hub.clone()))
 }

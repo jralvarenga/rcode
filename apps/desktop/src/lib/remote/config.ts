@@ -92,7 +92,8 @@ function toProvider({
       "auto-accept-edits",
       "full-access",
     ],
-    showInteractionModeToggle: false,
+    // Plan is rcode's own, so every agent has it.
+    showInteractionModeToggle: true,
     supportsConversationRollback: false,
     models: models.map(toModel),
     slashCommands: [],
@@ -100,9 +101,11 @@ function toProvider({
   }
 }
 
-/** The 1Password accounts that are on, as T3 Code's secret providers. */
+/** The settings apps read: groups, and the 1Password accounts that are on as T3 Code’s secret providers. */
 function readSettings(): Record<string, unknown> {
   return {
+    // Chats can be in the sidebar's groups, which apps show with theirs.
+    threadGroupsEnabled: true,
     secretProviders: Object.fromEntries(
       onePasswordAccounts().map(({ id, label }) => [
         toProviderId(id),

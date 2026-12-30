@@ -12,6 +12,7 @@ import { BranchMarker } from "@/components/chat/branch-marker"
 import { ChatOutline } from "@/components/chat/chat-outline"
 import { FoundMessage } from "@/components/chat/found-message"
 import { ModelCheckpoint } from "@/components/chat/model-checkpoint"
+import { MoveMarker } from "@/components/chat/move-marker"
 import { ChatReply } from "@/components/chat/reply/chat-reply"
 import { RewindDialog } from "@/components/chat/rewind-dialog"
 import { UserMessage } from "@/components/chat/user-message"
@@ -19,6 +20,7 @@ import { WatchMessage } from "@/components/chat/watch/watch-message"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { WorkspaceProvider } from "@/contexts/chat/workspace-context"
 import { useSendMotion } from "@/hooks/chat/use-send-motion"
+import { isBeforeMove, movesAfter } from "@/lib/chat/moves"
 import { findAsked, isAsked } from "@/lib/chat/rewind"
 import { restore, retry, undoTurn } from "@/lib/chat/store"
 import { folderChatOf } from "@/lib/side-chats/context"
@@ -157,11 +159,24 @@ export function ChatThread({ chat, originRef, onEdit, onRewound }: Props) {
                               ? undefined
                               : handleRewind
                           }
-                          onUndo={isFixed ? undefined : handleUndo}
+                          onUndo={
+                            isFixed || isBeforeMove(chat, turn)
+                              ? undefined
+                              : handleUndo
+                          }
                           showsModel={index === 0}
                           turn={turn}
                         />
                       </MessageScrollerItem>
+                      {movesAfter(chat, index).map((move) => (
+                        <MessageScrollerItem
+                          className={row}
+                          key={move.at}
+                          messageId={`${turn.id}-move-${move.at}`}
+                        >
+                          <MoveMarker move={move} />
+                        </MessageScrollerItem>
+                      ))}
                       {chat.branchedFrom?.turnId === turn.id && (
                         <MessageScrollerItem
                           className={row}

@@ -12,6 +12,59 @@ use std::collections::HashSet;
 
 use super::{LISTED, LISTED_CLOSED};
 
+mod stack;
+pub(super) use stack::{RebaseProgress, RebaseReport, SeenHead, StackPlan};
+
+/// Reads the whole stack a pull request is in.
+pub(super) fn stack_plan(link: &Link) -> Result<StackPlan, String> {
+    stack::plan(&stack::Cli, link)
+}
+
+/// Merges one pull request of a stack, after the ones below it.
+pub(super) fn stack_merge(
+    link: &Link,
+    method: Method,
+    commit: &str,
+    bypass: bool,
+    base: Option<&str>,
+) -> Result<(), String> {
+    stack::merge_one(&stack::Cli, link, method, commit, bypass, base)
+}
+
+/// Merges GitHub's own stack up to `link` in one request. Returns whether it
+/// went into the merge queue.
+pub(super) fn stack_merge_native(
+    link: &Link,
+    method: Method,
+    heads: &[SeenHead],
+    bypass: bool,
+) -> Result<bool, String> {
+    stack::merge_native(&stack::Cli, link, method, heads, bypass)
+}
+
+/// Rebases every pull request of the stack onto the one below it.
+pub(super) fn stack_rebase(
+    link: &Link,
+    heads: &[SeenHead],
+    on_progress: impl FnMut(RebaseProgress),
+) -> Result<RebaseReport, String> {
+    let git = || {
+        let folder = tempfile::Builder::new()
+            .prefix("rcode-stack-")
+            .tempdir()
+            .map_err(|_| "A folder for the rebase couldn't be made.".to_owned())?;
+        let env = environment::get(false);
+        let git = super::stack_rebase::Git::new(
+            folder.path(),
+            "https",
+            crate::projects::gh_credentials(&env),
+            Vec::new(),
+        )?;
+        Ok((folder, git))
+    };
+    stack::rebase(&stack::Cli, git, stack::remote_url, link, heads, on_progress)
+}
+
 const HOST: Host = Host::Github;
 
 /// What GitHub can do, all of it.

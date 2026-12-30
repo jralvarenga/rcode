@@ -84,7 +84,11 @@ function WatchRow({ watch, now, onStop, onAllow, onCheckNow }: RowProps) {
     >
       <div className="flex h-10 items-center gap-1 pr-1.5">
         <CollapsibleTrigger className="group/watch flex h-full min-w-0 flex-1 items-center gap-3 rounded-l-xl pl-3 text-left outline-none focus-visible:bg-foreground/5">
-          <WatchGlyph kind={spec.kind} status={watch.status} />
+          <WatchGlyph
+            kind={spec.kind}
+            status={watch.status}
+            url={spec.kind === "url" ? spec.url : undefined}
+          />
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <span className="max-w-full shrink-0 truncate font-medium @max-[26rem]/watch:shrink">
               {describeTitle(watch)}

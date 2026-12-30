@@ -1,4 +1,12 @@
 import { changeChats } from "@/lib/chat/change-chats"
+import { canJoinGroup } from "@/lib/chat/grouping"
+import {
+  addToGroup,
+  createGroup,
+  editGroup,
+  findGroup,
+  removeFromGroup,
+} from "@/lib/chat/groups"
 import { openChat } from "@/lib/chat/history"
 import { resolveEffort } from "@/lib/chat/options"
 import {
@@ -13,6 +21,7 @@ import {
   unsettleChat,
   wakeChats,
 } from "@/lib/chat/organize"
+import { moveToProject } from "@/lib/chat/project-move"
 import {
   answer,
   endSession,
@@ -35,22 +44,27 @@ import {
   toAccess,
   toAgent,
 } from "@/lib/remote/names"
+import { planningChats, setPlanning } from "@/lib/remote/plan-mode"
 import { questionId } from "@/lib/remote/records"
 import {
   chatChoice,
   type RemoteRequest,
   remoteRequests,
+  toThread,
 } from "@/lib/remote/threads"
 import { claimUploads } from "@/lib/remote/uploads"
 import { allChats, getChoice, getContext, setChoice } from "@/lib/remote/world"
 import { fetchWorktrees } from "@/lib/worktrees/commands"
 import type { SessionAnswer } from "@/models/agents/session"
 import type { ChatModel, Conversation, Prompt, Workspace } from "@/models/chat"
+import type { ChatGroup } from "@/models/chat-group"
+import { type ProjectColor, projectColors } from "@/models/project"
 import type {
   CommandOf,
   LaunchInput,
   ModelSelection,
   RemoteCommand,
+  RemoteGroup,
 } from "@/models/remote-protocol"
 
 /** The names T3 Code's apps make up for branches, which rcode names itself. */
@@ -100,9 +114,13 @@ export async function runCommand(command: RemoteCommand): Promise<void> {
       return
     case "thread.metadata.update":
       return updateChat(command)
+    case "thread.group.set":
+      return setGroup(command)
+    case "thread.workspace.move":
+      return moveWorkspace(command)
     case "thread.interaction-mode.set":
-      if (command.interactionMode === "default") return
-      throw new Error("rcode has no plan mode. Ask for a plan in the message.")
+      requireChat(threadId)
+      return setPlanning(threadId, toPlanning(command.interactionMode))
     case "queued-run.cancel":
       await findQueued(threadId, command.runId)
       return removeQueued(threadId, fromRunId(command.runId))
@@ -130,7 +148,12 @@ export async function runCommand(command: RemoteCommand): Promise<void> {
 function organize(
   command: Exclude<
     Extract<RemoteCommand, { type: `thread.${string}` }>,
-    { type: "thread.metadata.update" }
+    {
+      type:
+        | "thread.metadata.update"
+        | "thread.group.set"
+        | "thread.workspace.move"
+    }
   >
 ): void {
   const { threadId } = command
@@ -198,6 +221,85 @@ async function updateChat({
   moveChat(threadId, found.isCurrent ? undefined : found.folder)
 }
 
+/**
+ * Puts a chat in a group, or takes it out with `null`, as T3 Code's
+ * `thread.group.set` does: a group is joined by its id, made when rcode has
+ * none with it, and renamed when its name is another. It's refused when the
+ * chat isn't in `expectedGroup` anymore.
+ */
+async function setGroup({
+  threadId,
+  group,
+  expectedGroup,
+}: CommandOf<"thread.group.set">): Promise<void> {
+  requireChat(threadId)
+  const { chats, saved } = useChatStore.getState()
+  const chat = chats[threadId] ?? saved[threadId]
+  const current = findGroup(chat?.groupId)
+  if (expectedGroup !== undefined && !isSameGroup(current, expectedGroup)) {
+    throw new Error("The thread group changed.")
+  }
+  if (!group) return removeFromGroup([threadId])
+  if (!chat || chat.archivedAt || !canJoinGroup(chat)) {
+    throw new Error("This chat can’t be in a group.")
+  }
+  const color = groupColor(group)
+  const found = findGroup(group.id)
+  if (!found) {
+    await createGroup({ ...group, color, chatIds: [threadId] })
+    return
+  }
+  await editGroup(found.id, { name: group.name, color: color ?? null })
+  addToGroup([threadId], found.id)
+}
+
+function isSameGroup(
+  group: ChatGroup | undefined,
+  expected: RemoteGroup | null
+): boolean {
+  return group?.id === expected?.id && group?.name === expected?.name
+}
+
+/** A color of the group's icon that rcode has, the only part it keeps. */
+function groupColor({ icon }: RemoteGroup): ProjectColor | undefined {
+  return projectColors.find((color) => color === icon?.color)
+}
+
+/**
+ * Moves a chat to another project or to none, after T3 Code's
+ * `thread.workspace.move`. Within its project it's a move to another of its
+ * worktrees. It's refused when the chat isn't where the device saw it.
+ */
+async function moveWorkspace({
+  commandId,
+  threadId,
+  projectId,
+  worktreePath,
+  expectedProjectId,
+  expectedWorktreePath,
+}: CommandOf<"thread.workspace.move">): Promise<void> {
+  const chat = await readChat(threadId)
+  const now = toThread(chat, getContext())
+  if (
+    now.projectId !== expectedProjectId ||
+    (now.worktreePath ?? null) !== expectedWorktreePath
+  ) {
+    throw new Error("The chat moved meanwhile.")
+  }
+  if (projectId === now.projectId) {
+    return updateChat({
+      type: "thread.metadata.update",
+      commandId,
+      threadId,
+      worktreePath: worktreePath ?? chat.folder ?? null,
+    })
+  }
+  if (worktreePath !== null) {
+    throw new Error("rcode moves a chat to another project’s main checkout.")
+  }
+  await moveToProject(threadId, projectFolder(projectId))
+}
+
 function requireChat(chatId: string): void {
   const { chats, saved } = useChatStore.getState()
   if (!chats[chatId] && !saved[chatId]) {
@@ -222,6 +324,9 @@ async function dispatchMessage(
     ? await chooseModel(command.modelSelection, chat)
     : await currentChoice(chat)
   const { access } = chatChoice(chat, getContext())
+  // Doing a plan is plain work, and the chat stops planning.
+  const isPlan = !command.sourcePlanRef && planningChats().has(threadId)
+  if (command.sourcePlanRef) setPlanning(threadId, false)
   const { deliveryIntent: intent, dispatchMode } = command
   const followUp =
     dispatchMode.type === "queue_after_active"
@@ -245,6 +350,7 @@ async function dispatchMessage(
         attachments.map(({ id }) => id)
       ),
       access,
+      ...(isPlan && { mode: "plan" as const }),
     },
     followUp
   )
@@ -273,7 +379,10 @@ export async function launchChat(input: LaunchInput): Promise<string> {
     throw new Error("rcode starts a chat with its first message. Write one.")
   }
   const { messageId = crypto.randomUUID(), text, attachments } = initialMessage
+  const isPlan = toPlanning(input.interactionMode ?? "default")
   if (chats[threadId] || saved[threadId]) {
+    // Older apps don't say, and leave the chat as it is.
+    if (input.interactionMode !== undefined) setPlanning(threadId, isPlan)
     await dispatchMessage({
       type: "message.dispatch",
       commandId: input.commandId,
@@ -290,7 +399,7 @@ export async function launchChat(input: LaunchInput): Promise<string> {
   const place = await choosePlace(folder, input)
   const choice = await chooseModel(input.modelSelection)
   const access = toAccess(input.runtimeMode)
-  return startChat({
+  const chatId = await startChat({
     chatId: threadId,
     // rcode names it after its first message, like any other chat.
     title: input.generateTitle ? undefined : input.title,
@@ -305,8 +414,18 @@ export async function launchChat(input: LaunchInput): Promise<string> {
         attachments.map(({ id }) => id)
       ),
       access,
+      ...(isPlan && { mode: "plan" as const }),
     },
   })
+  // It goes on planning, as in T3 Code, until it's turned off.
+  if (isPlan) setPlanning(chatId, true)
+  return chatId
+}
+
+/** Reads T3 Code's interaction mode. A mode rcode doesn't have is refused. */
+function toPlanning(mode: string): boolean {
+  if (mode === "plan" || mode === "default") return mode === "plan"
+  throw new Error("rcode only has plan mode and the default one.")
 }
 
 /** The folder of a project apps list. Only those rcode knows can be used. */

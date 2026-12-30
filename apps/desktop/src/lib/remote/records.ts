@@ -7,6 +7,7 @@ import {
 import { secretOutcome } from "@/lib/orchestration/secrets"
 import { iso, named, toDriver, toRunId, toSelection } from "@/lib/remote/names"
 import { toPatch } from "@/lib/remote/patch"
+import { planStatuses, remotePlanId } from "@/lib/remote/plans"
 import type { RemoteContext } from "@/lib/remote/threads"
 import {
   messageId,
@@ -307,8 +308,28 @@ function addPart(
     part
   )
   switch (part.type) {
+    case "planDocument": {
+      const planId = remotePlanId(turn.id, part.id)
+      records.plans.push({
+        id: planId,
+        threadId: chatId,
+        runId: toRunId(turn.id),
+        nodeId: toNodeId(turn.id),
+        // The chat as a whole says whether it was done, in `chatRecords`.
+        status: isStreaming ? "draft" : "active",
+        kind: "proposed_plan",
+        markdown: part.text,
+      })
+      records.turnItems.push({
+        ...base,
+        type: "proposed_plan",
+        planId,
+        markdown: part.text,
+        streaming: isStreaming,
+      })
+      return
+    }
     case "text":
-    case "planDocument":
     case "html": {
       const id = messageId(turn.id, part.id)
       records.messages.push({
@@ -730,7 +751,18 @@ export function chatRecords(
     records.messages.push({ ...message, text })
   })
   for (const request of asked) addRequest(records, chat, request)
+  settlePlans(records, chat)
   return records
+}
+
+/** A plan's status depends on what came after it, which its turn can't know. */
+function settlePlans(records: Records, chat: Conversation): void {
+  if (!records.plans.some(({ kind }) => kind === "proposed_plan")) return
+  const statuses = planStatuses(chat.turns)
+  records.plans = records.plans.map((plan) => {
+    const status = statuses.get(plan.id)
+    return status && status !== plan.status ? { ...plan, status } : plan
+  })
 }
 
 /** A whole chat as apps hold it, to read once or to start following it. */

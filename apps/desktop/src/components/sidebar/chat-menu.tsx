@@ -14,6 +14,7 @@ import {
   CircleDot,
   Copy,
   ExternalLink,
+  FolderInput,
   GitPullRequest,
   Monitor,
   Pencil,
@@ -23,10 +24,12 @@ import {
   Undo2,
   Users,
 } from "lucide-react"
+import { GroupMenu } from "@/components/sidebar/group-menu"
 import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
 import { openLinkIssueDialog } from "@/lib/chat/link-issue-dialog"
-import { isSettled } from "@/lib/chat/list"
+import { isPartOfAnother, isSettled } from "@/lib/chat/list"
+import { openMoveProjectDialog } from "@/lib/chat/move-dialog"
 import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
 import { popOutChat } from "@/lib/chat-windows/store"
 import { chatWindowsSupported } from "@/lib/chat-windows/windows"
@@ -103,6 +106,15 @@ export function ChatMenu({
             <CircleDot />
             Link issue…
           </ContextMenuItem>
+          {!archivedAt && !isPartOfAnother(chat) && (
+            <>
+              <GroupMenu chat={chat} />
+              <ContextMenuItem onSelect={() => openMoveProjectDialog(id)}>
+                <FolderInput />
+                Move to project…
+              </ContextMenuItem>
+            </>
+          )}
           {!archivedAt && (
             <ContextMenuItem onSelect={() => openMoveDialog(chat)}>
               <Monitor />

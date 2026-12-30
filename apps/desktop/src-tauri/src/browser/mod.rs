@@ -5,6 +5,7 @@
 //! how to act in them, the way it owns the chats: see `src/lib/browser`.
 mod connection;
 mod frames;
+pub mod import;
 mod install;
 pub mod popout;
 mod recording;
