@@ -444,8 +444,10 @@ async function moveOn(id: string): Promise<boolean> {
   const run = getRun(id)
   if (isHeld || run?.status !== "running") return false
   if (run.script) {
-    const { progressScript } = await import("@/lib/workflows/script/progress")
-    const next = await progressScript(run, Date.now())
+    const { canProgress, progressScript } = await import(
+      "@/lib/workflows/script/progress"
+    )
+    const next = canProgress(run) ? await progressScript(run, Date.now()) : run
     if (next !== run) {
       await changeRun(id, (current) =>
         current === run && !isHeld ? next : current

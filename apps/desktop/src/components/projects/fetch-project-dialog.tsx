@@ -53,7 +53,10 @@ export function FetchProjectDialog({ entry, project, missing, isOpen }: Props) {
         <div className="flex min-h-0 scroll-fade flex-col gap-5 overflow-y-auto p-6">
           <header className="flex items-center gap-4 pr-8">
             <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-muted/60">
-              <ProjectGlyph className="size-6" icon={entry.icon} />
+              <ProjectGlyph
+                className="size-6"
+                project={{ ...entry, folders: [] }}
+              />
             </span>
             <div className="flex min-w-0 flex-col gap-1">
               <DialogTitle className="truncate text-base">

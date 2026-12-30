@@ -351,7 +351,7 @@ export const workflowTools: readonly AgentTool[] = [
         "Use parallel with a callback that returns a tuple of call promises. Its results advance together in registration order.",
         "Return JSON values. A pure step takes a synchronous callback and cannot make workflow calls.",
         "Imports and ambient access are unavailable. Use workflow.now and workflow.random() for deterministic time and randomness.",
-        "An agent defaults to Ask access. A project script at limited access asks the person to approve its exact command.",
+        "An agent defaults to Ask access. A project script at limited access asks the person to approve its exact command. In a `worktree` run it can't come before the first agent, which makes the worktree.",
         "Webhook input and declared webhook paths contain redacted request text. Pass request values in agent data. rcode frames that data and rejects unchanged request text in agent instructions, titles and schemas, unless the script's own source has that text word for word. Put transformed request values in data too.",
       ],
     }),

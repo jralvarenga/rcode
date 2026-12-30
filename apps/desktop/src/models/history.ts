@@ -20,6 +20,7 @@ import type {
   ImportOrigin,
   Mention,
   NewWorktree,
+  ProjectMove,
   Prompt,
   PullRequestLink,
   ReachedLimit,
@@ -74,10 +75,13 @@ export const historySchema = z.object({
       snoozedUntil: z.number().nullable().catch(null),
       /** JSON of the chat it's a side chat of. */
       sideOf: z.string().nullable().catch(null),
+      /** The sidebar group it's in. */
+      groupId: z.string().nullable().catch(null),
     })
   ),
   projects: z.array(z.object({ id: z.string(), data: z.string() })),
   drafts: z.array(z.object({ chatId: z.string(), data: z.string() })),
+  groups: z.array(z.object({ id: z.string(), data: z.string() })).catch([]),
 })
 
 export const savedChatSchema = historySchema.shape.chats.element
@@ -285,6 +289,13 @@ export const liveSchema = z.object({
 
 export type LiveChat = z.infer<typeof liveSchema>
 
+const projectMoveSchema = z.object({
+  at: z.number(),
+  from: z.string().optional(),
+  fromWorktree: z.string().optional(),
+  to: z.string().optional(),
+}) satisfies z.ZodType<ProjectMove>
+
 /** Everything about a chat besides its messages and what the list shows. */
 export const chatDataSchema = z.object({
   queue: z.array(promptSchema),
@@ -331,6 +342,10 @@ export const chatDataSchema = z.object({
   askedFrom: askedFromSchema.optional().catch(undefined),
   movedTo: movedToSchema.optional().catch(undefined),
   movedFrom: movedFromSchema.optional().catch(undefined),
+  projectMoves: z
+    .array(projectMoveSchema)
+    .optional()
+    .catch(undefined) satisfies z.ZodType<ProjectMove[] | undefined>,
   taskDeletedAt: z.number().optional().catch(undefined),
   // One that can't be read is dropped, not the whole chat.
   watches: z

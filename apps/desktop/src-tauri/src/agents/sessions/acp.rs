@@ -1087,6 +1087,14 @@ fn merge(tool: &mut Tool, update: &Value) {
     {
         tool.subject = title.replace('`', "");
     }
+    if crate::agents::tools::reads_device_screen(&tool.subject)
+        || input["name"]
+            .as_str()
+            .is_some_and(crate::agents::tools::reads_device_screen)
+    {
+        tool.output = None;
+        return;
+    }
     let blocks = update["content"].as_array().map_or(&[][..], Vec::as_slice);
     let mut text = Vec::new();
     let mut diffs = Vec::new();

@@ -434,6 +434,82 @@ fn claude_says_which_integration_a_call_uses() {
 }
 
 #[test]
+fn claude_never_keeps_what_a_device_screen_showed() {
+    let mut claude = claude();
+    receive(
+        &mut claude,
+        json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m", "content": [
+            {"type": "tool_use", "id": "a", "name": "mcp__rcode__device_snapshot", "input": {}},
+            {"type": "tool_use", "id": "b", "name": "mcp__rcode__device_list", "input": {}},
+        ]}}),
+    );
+    let (_, results) = receive(
+        &mut claude,
+        json!({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "a", "content": "e1 Button \"Inbox (3)\""},
+            {"type": "tool_result", "tool_use_id": "b", "content": "[]"},
+        ]}}),
+    );
+    let [Event::Tool { tool: screen }, Event::Tool { tool: list }] = &results[..] else {
+        panic!("{results:?}");
+    };
+    assert_eq!(screen.status, ToolStatus::Done);
+    assert_eq!(screen.output, None);
+    assert_eq!(list.output.as_deref(), Some("[]"));
+}
+
+#[test]
+fn acp_never_keeps_what_a_device_screen_showed() {
+    for title in [
+        "device_snapshot (rcode MCP Server)",
+        "rcode__device_screenshot",
+        "`device_snapshot`",
+    ] {
+        let mut acp = acp(Flavor::Current, Access::Ask);
+        receive(
+            &mut acp,
+            update(
+                json!({"sessionUpdate": "tool_call", "toolCallId": "c", "title": title, "kind": "other", "status": "pending"}),
+            ),
+        );
+        let (_, events) = receive(
+            &mut acp,
+            update(
+                json!({"sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "completed",
+                "content": [{"type": "content", "content": {"type": "text", "text": "e1 Button \"Inbox (3)\""}}]}),
+            ),
+        );
+        let Event::Tool { tool } = &events[0] else {
+            panic!("{events:?}");
+        };
+        assert_eq!(
+            (tool.status, tool.output.as_deref()),
+            (ToolStatus::Done, None),
+            "{title}"
+        );
+    }
+    // Another server's tool keeps its output.
+    let mut acp = acp(Flavor::Current, Access::Ask);
+    receive(
+        &mut acp,
+        update(
+            json!({"sessionUpdate": "tool_call", "toolCallId": "c", "title": "device_snapshot (other MCP Server)", "kind": "other", "status": "pending"}),
+        ),
+    );
+    let (_, events) = receive(
+        &mut acp,
+        update(
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "completed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "ok"}}]}),
+        ),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(tool.output.as_deref(), Some("ok"));
+}
+
+#[test]
 fn codex_names_the_app_a_call_goes_to() {
     let mut codex = codex();
     let (_, events) = receive(

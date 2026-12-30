@@ -85,6 +85,27 @@ apps/desktop/src/lib/browser and apps/desktop/src/components/browser follows the
 T3 Code preview: its agent tools, its pinned browser, its recorder, its device
 sizes and pointing at an element. The floating preview in
 apps/desktop/src/components/preview follows the T3 Code mini player.
+The two letters of a project without a favicon, in
+apps/desktop/src/lib/projects/monogram.ts and
+apps/desktop/src/components/projects/project-glyph.tsx, follow the T3 Code
+project monogram.
+Azure DevOps, in apps/desktop/src-tauri/src/cli/azure.rs, the azure.rs files of
+apps/desktop/src-tauri/src/pull_request_view, watches and issues, its entry in
+apps/desktop/src-tauri/src/accounts, and
+apps/desktop/src/lib/pull-requests/azure.ts, follows the T3 Code
+source-control-azure-devops package: reading its links, names and remotes,
+calling az, mapping votes, policies and pull requests, and reading work items.
+Forgejo, Gitea and Bitbucket Data Center, in
+apps/desktop/src-tauri/src/cli/self_hosted.rs and
+apps/desktop/src-tauri/src/pull_request_view/self_hosted.rs, follow the T3 Code
+source-control-forgejo and source-control-bitbucket-data-center packages:
+finding the servers of gt and bkt, calling their API, marking drafts, and
+mapping reviews, checks and pull requests.
+Importing cookies from other browsers, in
+apps/desktop/src-tauri/src/browser/import, apps/desktop/src/lib/browser/import.ts
+and apps/desktop/src/components/settings/browser, adapts the T3 Code browser
+import: its sources and profile discovery, its Chromium, Firefox and Safari
+cookie readers and key derivation, its lock checks and its import wizard.
 Merging and rebasing a stack of pull requests, in
 apps/desktop/src-tauri/src/pull_request_view/github/stack.rs,
 apps/desktop/src-tauri/src/pull_request_view/stack_rebase.rs and
@@ -141,6 +162,27 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+------------------------------------------------------------------------------
+
+selfh.st icons
+
+apps/desktop/src/assets/hosts/azure-devops.svg is the Azure DevOps mark from
+https://github.com/selfhst/icons (svg/azure-devops.svg), as T3 Code uses it,
+licensed under the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/). A title was added to it. The
+mark is a trademark of Microsoft and is only used to identify Azure DevOps.
+
+------------------------------------------------------------------------------
+
+Forgejo logo
+
+apps/desktop/src/assets/hosts/forgejo.svg is redrawn in a simpler form from the
+Forgejo logo by Caesar Schinas
+(https://codeberg.org/forgejo/governance/src/branch/main/branding), licensed
+under the Creative Commons Attribution-ShareAlike 4.0 International License
+(https://creativecommons.org/licenses/by-sa/4.0/). The file is under the same
+license. It's only used to identify Forgejo and Gitea servers.
 
 ------------------------------------------------------------------------------
 

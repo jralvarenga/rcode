@@ -4,6 +4,23 @@ import { batchResults, planBatch } from "@/lib/workflows/script/calls"
 import { replayScript } from "@/lib/workflows/script/sandbox"
 import type { WorkflowRun } from "@/models/workflow"
 
+/**
+ * Whether replaying can change anything. While the last batch only waits for
+ * agents, scripts, people or time, it can't, and a chat that streams asks
+ * several times a second.
+ */
+export function canProgress(run: WorkflowRun): boolean {
+  const batch = run.script?.batches.at(-1)
+  if (!batch || batch.results) return true
+  const steps = batch.calls.map(({ name }) => stepAt(run, name))
+  return (
+    steps.every((at) => !at || at.state.status === "completed") ||
+    steps.some(
+      (at) => at?.step.kind === "checkpoint" && at.state.status === "pending"
+    )
+  )
+}
+
 /** Advances only the journal. The existing runner owns every external effect. */
 export async function progressScript(
   run: WorkflowRun,

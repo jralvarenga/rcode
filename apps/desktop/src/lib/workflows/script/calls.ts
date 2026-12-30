@@ -134,6 +134,23 @@ export function checkAgentResult(output: string, schema: ResultSchema): string {
   return JSON.stringify(value)
 }
 
+/** What the text of a whole request is made of, as `formatRequest` writes it. */
+function requestParts(text: string): string[] {
+  const end = text.indexOf("\n\n")
+  if (end < 0) return []
+  const [first = "", ...headers] = text.slice(0, end).split("\n")
+  const body = text.slice(end + 2)
+  const query = first.slice(first.indexOf("?") + 1)
+  return [
+    ...headers.map((header) => header.slice(header.indexOf(":") + 1)),
+    body,
+    // A query and a form's body are read field by field.
+    ...[query, body].flatMap((fields) =>
+      [...new URLSearchParams(fields)].flat()
+    ),
+  ]
+}
+
 /** Checks unchanged request strings in agent instructions and script titles. */
 export function checkWebhookText(
   run: WorkflowRun,
@@ -163,22 +180,29 @@ export function checkWebhookText(
       )
     )
   }
-  for (const text of Object.values(run.hook.values)) {
-    let found = matches(text)
-    if (!found) {
-      try {
-        found = contains(JSON.parse(text))
-      } catch {
-        // Individual request paths can contain plain text.
-      }
+  const isIn = (text: string): boolean => {
+    if (matches(text)) return true
+    try {
+      return contains(JSON.parse(text))
+    } catch {
+      // Individual request paths can contain plain text.
+      return false
     }
-    if (found) {
+  }
+  for (const [place, text] of Object.entries(run.hook.values)) {
+    if (
+      isIn(text) ||
+      (place === "input" && requestParts(text).some((part) => isIn(part)))
+    ) {
       throw new Error(
         `The ${field} contains webhook text. Pass request text in agent data instead.`
       )
     }
   }
 }
+
+const NEEDS_AGENT_FIRST =
+  "A project script can’t come before the first agent in a worktree run, since that agent makes the worktree."
 
 /** Resolves a whole batch before anything in it can run. */
 export async function planBatch(
@@ -189,6 +213,17 @@ export async function planBatch(
   if (!script) return run
   if (calls.length > 1 && calls.some(({ kind }) => kind === "stop")) {
     throw new Error("Call stop on its own after the other calls have finished.")
+  }
+  // The first agent makes the run's worktree, and a command never runs in the
+  // project's own checkout instead.
+  if (
+    run.workspace === "worktree" &&
+    !run.worktree &&
+    calls.some(({ kind }) => kind === "script") &&
+    !calls.some(({ kind }) => kind === "agent") &&
+    !run.steps.some(({ kind }) => kind === "agent")
+  ) {
+    throw new Error(NEEDS_AGENT_FIRST)
   }
   const groups = await Promise.all(
     calls.map((call) => toSteps(run, script, call))

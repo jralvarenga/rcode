@@ -19,6 +19,7 @@ export function changeChats(
       | "snoozedUntil"
       | "updatedAt"
       | "limit"
+      | "groupId"
     >
   >
 ): void {

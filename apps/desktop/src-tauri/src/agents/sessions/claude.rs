@@ -378,7 +378,8 @@ impl Claude {
             };
         }
         // What it read or wrote is already named, and can be a whole file.
-        let quiet = matches!(tool.kind, ToolKind::Read | ToolKind::Edit) && !failed;
+        let quiet = crate::agents::tools::reads_device_screen(&tool.subject)
+            || (matches!(tool.kind, ToolKind::Read | ToolKind::Edit) && !failed);
         // A subagent in the background has only started.
         if tool.status == ToolStatus::Done && self.background.contains_key(&id) {
             tool.status = ToolStatus::Running;

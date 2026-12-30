@@ -39,7 +39,7 @@ pub struct PullRequest {
 
 /// Finds the pull request of each branch, of each link to one, and of each
 /// number (`#17`) in the folder's repository, on GitHub, GitLab, Bitbucket
-/// Cloud or Origin: links on their own host, branches and numbers on the host
+/// Cloud, Origin or Azure DevOps: links on their own host, branches and numbers on the host
 /// of the folder's remote. What has none is left out, and a host that fails
 /// doesn't lose what the others answered. Only links can be asked for without
 /// a folder.
@@ -103,8 +103,8 @@ fn find(folder: Option<&Path>, wanted: Vec<String>) -> Result<Vec<PullRequest>, 
     }
 }
 
-/// The folder's repository when its remote is on GitLab, Bitbucket Cloud or
-/// Origin. Any other folder is GitHub's, as `gh` finds it.
+/// The folder's repository when its remote is on GitLab, Bitbucket Cloud,
+/// Origin or Azure DevOps. Any other folder is GitHub's, as `gh` finds it.
 fn repository(folder: &Path) -> Option<Repository> {
     if !folder.is_absolute() || !folder.is_dir() {
         return None;

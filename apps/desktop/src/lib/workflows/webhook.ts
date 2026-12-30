@@ -359,10 +359,11 @@ async function hash(text: string): Promise<string> {
 
 /**
  * Breaks what CLIs read in a prompt, as T3 Code does: mentions, currency
- * signs, slash commands, context links and the frame's own tags.
+ * signs, slash commands, context links and the frame's own tags. A path like
+ * `/src/app.ts` stays as it is, so an agent can use it.
  */
 const MENTION =
-  /[\p{Sc}@]|(?<=^|\s|"|\\[nrt])\/(?=[^\s/"]+)|t3-context(?=:)|webhook(?=-data)/giu
+  /[\p{Sc}@]|(?<=^|\s|"|\\[nrt])\/(?=[^\s/"]+(?:[\s"]|\\[nrt]|$))|t3-context(?=:)|webhook(?=-data)/giu
 
 /** Marks text that came from a request, so its agent can tell it apart. */
 export function frame(text: string, tag: string): string {
