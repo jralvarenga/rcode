@@ -25,7 +25,8 @@ function randomFrom(seed: number): () => number {
   }
 }
 
-const rect = (x: number, y: number, w: number, h: number) =>
+/** A rectangle of pixels, as a path. */
+export const rect = (x: number, y: number, w: number, h: number) =>
   `M${x} ${y}h${w}v${h}h-${w}z`
 
 /** Rows of a pitched roof. Each is two pixels in from the one under it. */
