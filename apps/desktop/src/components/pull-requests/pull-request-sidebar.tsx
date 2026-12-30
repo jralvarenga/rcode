@@ -74,7 +74,10 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
   const isFinished = pr.state === "merged" || pr.state === "closed"
 
   return (
-    <aside aria-label="Status" className="flex flex-col gap-5 text-sm">
+    <aside
+      aria-label="Status"
+      className="flex flex-col divide-y rounded-xl border bg-card text-sm *:px-3 *:py-2"
+    >
       <StatusGroup
         action={
           // Origin can't list who can review, only be asked again.

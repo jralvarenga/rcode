@@ -229,6 +229,10 @@ commands! {
     async result pull_request_view::pull_request_choices(url);
     async result pull_request_view::pull_request_edit(url, change);
     async result pull_request_view::pull_request_check_logs(url, check, lines);
+    async result pull_request_view::pull_request_stack_plan(url);
+    async result pull_request_view::pull_request_stack_merge(url, method, commit, bypass, base);
+    async result pull_request_view::pull_request_stack_merge_native(url, method, heads, bypass);
+    async result pull_request_view::pull_request_stack_rebase(url, heads, progress);
     async result issues::issue_trackers(app);
     async result issues::connect_issue_tracker(app, tracker, form);
     async result issues::disconnect_issue_tracker(app, tracker);
@@ -450,7 +454,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 45] = [
+        const NEED_THE_WINDOW: [&str; 50] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -471,6 +475,11 @@ mod tests {
             "browser::save_browser_picture",
             "browser::browser_upload_files",
             "browser::browser_chat_files",
+            "browser::import::browser_import_sources",
+            "browser::import::browser_import_sites",
+            "browser::import::browser_import_icons",
+            "browser::import::import_browser_cookies",
+            "browser::import::clear_browser_sign_ins",
             "browser::popout::open_popout",
             "browser::popout::close_popout",
             "browser::popout::leave_popout",
