@@ -52,7 +52,21 @@ import { REPOSITORY } from "@/lib/links"
         client:load
         size={128}
       />
-      <AppFrame client:only="react" />
+      <a
+        class={cn(
+          buttonVariants({ size: "sm" }),
+          "pointer-events-none absolute -top-10 left-3 z-10 opacity-0 focus:pointer-events-auto focus:opacity-100"
+        )}
+        href="#features"
+      >
+        Skip the demo
+      </a>
+      {/* Here and not in the frame, so the page keeps its place until it loads. */}
+      <div
+        class="h-[min(49.25rem,85svh)] min-h-[36rem] overflow-hidden rounded-xl bg-background shadow-2xl ring-1 ring-foreground/15"
+      >
+        <AppFrame client:only="react" />
+      </div>
     </div>
     <p class="pt-5 text-center text-pretty text-muted-foreground">
       That’s the real app, with a made-up tuna shop in it. Click anything.

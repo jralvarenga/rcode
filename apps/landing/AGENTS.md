@@ -1,12 +1,13 @@
 ## Development
 
-When starting the dev server, use background mode:
+The hero runs a build of the desktop app from `public/demo`, which git ignores. Without it the hero is an empty box, so build it first and again after changing the desktop app. From the repo root:
 
-```
-astro dev --background
+```bash
+bun run --cwd apps/landing demo                     # builds the demo
+bun run --cwd apps/landing astro dev --background   # then the dev server
 ```
 
-Manage the background server with `astro dev stop`, `astro dev status`, and `astro dev logs`.
+`bun run --cwd apps/landing dev` does both in the foreground. Manage the background server with `astro dev stop`, `astro dev status`, and `astro dev logs`. See the [README](README.md) for the other commands and how to use components.
 
 ## Documentation
 
