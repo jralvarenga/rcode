@@ -42,6 +42,15 @@ export const toolSchema = z.object({
   prompt: z.string().nullish(),
   /** The kind of subagent, when the agent picked one. */
   agent: z.string().nullish(),
+  /** How the CLI presents the MCP server and tool of a call, when it does. */
+  integration: z
+    .object({
+      name: z.string().nullable(),
+      action: z.string().nullable(),
+      /** The site its icon is from. */
+      site: z.string().nullable(),
+    })
+    .nullish(),
 })
 
 export const planStepSchema = z.object({

@@ -9,6 +9,7 @@ import {
   Wrench,
 } from "lucide-react"
 
+import { findIntegration, type Integration } from "@/lib/chat/integrations"
 import { isSubagentCall } from "@/lib/chat/subagents"
 import { relativePath } from "@/lib/chat/workspaces"
 import type { AgentTool, ToolKind } from "@/models/agents/session"
@@ -183,9 +184,12 @@ export function toolVerb({ kind, status }: AgentTool): string {
 
 /** Names what a call works on, with paths relative to the project. */
 export function toolSubject(
-  { kind, subject }: Pick<AgentTool, "kind" | "subject">,
+  tool: Pick<AgentTool, "kind" | "subject" | "integration">,
   folder: string | undefined
 ): string {
+  const { kind, subject } = tool
+  const integration = findIntegration(tool)
+  if (integration) return `${integration.name} · ${integration.action}`
   if (kind !== "edit" && kind !== "read") {
     const line = subject.split("\n")[0] ?? ""
     // rcode's own tools, such as "rcode · delegate_task".
@@ -197,19 +201,47 @@ export function toolSubject(
     .join(", ")
 }
 
-/** Sums up finished work: "read 3 files, ran a command". */
+/** Whether a call did its work, so a summary counts it. */
+function isCounted({ status }: AgentTool): boolean {
+  return status !== "declined" && status !== "failed"
+}
+
+/** The integrations finished work used, once each, in order. */
+export function listIntegrations(
+  parts: readonly ActivityPart[]
+): Integration[] {
+  const used = new Map<string, Integration>()
+  for (const part of parts) {
+    if (part.type !== "tool" || !isCounted(part.tool)) continue
+    const integration = findIntegration(part.tool)
+    if (integration && !used.has(integration.name)) {
+      used.set(integration.name, integration)
+    }
+  }
+  return [...used.values()]
+}
+
+const names = new Intl.ListFormat("en")
+
+/** Sums up finished work: "used Vercel integration, read 3 files". */
 export function summarize(parts: readonly ActivityPart[]): string {
   const counts = new Map<ToolKind, number>()
   for (const part of parts) {
     if (part.type !== "tool") continue
-    const { kind, diffs, status } = part.tool
-    if (status === "declined" || status === "failed") continue
+    const { kind, diffs } = part.tool
+    if (!isCounted(part.tool) || findIntegration(part.tool)) continue
     const count = kind === "edit" ? Math.max(1, diffs.length) : 1
     counts.set(kind, (counts.get(kind) ?? 0) + count)
   }
-  return [...counts]
-    .map(([kind, count]) => toolStyles[kind].count(count))
-    .join(", ")
+  const labels = [...counts].map(([kind, count]) =>
+    toolStyles[kind].count(count)
+  )
+  const used = listIntegrations(parts).map(({ name }) => name)
+  if (used.length) {
+    const noun = used.length === 1 ? "integration" : "integrations"
+    labels.unshift(`used ${names.format(used)} ${noun}`)
+  }
+  return labels.join(", ")
 }
 
 /** Adds up the lines a set of edits changed. */

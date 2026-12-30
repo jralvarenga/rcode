@@ -124,7 +124,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - Create a project from a local folder, an existing git repo, a cloned remote, or an empty template.
 - Each project has: repos (one or more), chats, an orchestrator, a docs vault, project memory, settings and knowledge.
-- A sidebar lists the chats of every project in one list, each with its project and agent: the pinned first, then those at work, then the rest. Only snoozed and settled chats have sections of their own, closed by default, and its search finds them by project. Projects have a page of their own.
+- A sidebar lists the chats of every project in one list, each with its project and agent: the pinned first, then those at work, grouped by project, then the rest. Only snoozed and settled chats have sections of their own, closed by default, and its search finds them by project. Projects have a page of their own.
 - A project has a description: a plain Markdown file in its first folder (`PROJECT.md`), or one it already has, such as a README or a spec. An agent can read all of the folders and write it, and later bring it up to date. The person reviews a new version before it replaces the old one, and can edit the file in the app. New chats are pointed to it.
 
 ### FR-PR-2 Connect any repo

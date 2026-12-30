@@ -1,4 +1,8 @@
-import { useQueries, useQuery } from "@tanstack/react-query"
+import {
+  type UseQueryResult,
+  useQueries,
+  useQuery,
+} from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
@@ -8,7 +12,7 @@ import { agentProviders } from "@/lib/agents/providers"
 import { callDesktop } from "@/lib/desktop"
 import { type AgentMcpServer, joinServers } from "@/lib/mcp/found"
 import { useProjectStore } from "@/lib/projects/store"
-import { foundServerSchema } from "@/models/mcp"
+import { type FoundServer, foundServerSchema } from "@/models/mcp"
 
 type AgentMcpServers = {
   servers: AgentMcpServer[]
@@ -20,17 +24,25 @@ type AgentMcpServers = {
   refetch: () => Promise<{ error: unknown }>
 }
 
-/** Every MCP server the agents have on their own, from their files and CLIs. */
-export function useAgentMcpServers(): AgentMcpServers {
+const FILES_FRESH_FOR_MS = 60_000
+
+/** The MCP servers in the agents' own config files. */
+export function useFoundServers(): UseQueryResult<FoundServer[]> {
   const projects = useProjectStore((state) => state.projects)
   const folders = projects.flatMap((project) => project.folders)
-  const files = useQuery({
+  return useQuery({
     queryKey: ["found-mcp-servers", folders],
     queryFn: () =>
       callDesktop("found_mcp_servers", { folders }, z.array(foundServerSchema)),
     enabled: isTauri(),
+    staleTime: FILES_FRESH_FOR_MS,
     meta: { errorTitle: "Couldn’t read your agents’ MCP servers" },
   })
+}
+
+/** Every MCP server the agents have on their own, from their files and CLIs. */
+export function useAgentMcpServers(): AgentMcpServers {
+  const files = useFoundServers()
   const statuses = useAgentStatuses()
   const answers = useQueries({
     queries: agentProviders.map(({ id }, index) => ({

@@ -11,9 +11,8 @@ import { Switch } from "@repo/ui/components/switch"
 import { cn } from "@repo/ui/lib/utils"
 import { Ellipsis, LogIn, LogOut, Pencil, RotateCw, Trash2 } from "lucide-react"
 import { useState } from "react"
-
+import { ServerIcon } from "@/components/server-icon"
 import { RemoveServerDialog } from "@/components/settings/mcp/remove-server-dialog"
-import { ServerIcon } from "@/components/settings/mcp/server-icon"
 import {
   useEnableMcpServer,
   useMcpSignIn,

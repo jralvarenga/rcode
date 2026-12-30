@@ -24,6 +24,7 @@ import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
 import { useNavFold } from "@/hooks/use-nav-fold"
 import {
   flattenChats,
+  groupAtWork,
   orderChats,
   searchChats,
   splitAway,
@@ -38,9 +39,9 @@ const LIMIT = 20
 
 /**
  * The window's sidebar (FR-PR-1): the app's pages, a search with the main
- * actions, and the chats in one list. The snoozed and settled ones stay in view
- * under it, and Settings, pull requests, issues, usage and updates at the
- * bottom.
+ * actions, and the chats in one list, those at work grouped by project. The
+ * snoozed and settled ones stay in view under it, and Settings, pull requests,
+ * issues, usage and updates at the bottom.
  * It has no surface of its own; the window's vibrancy (or the body's
  * `bg-sidebar` in a browser) shows through, and the opaque workspace beside
  * it draws the divider.
@@ -61,6 +62,11 @@ export function AppSidebar() {
   const shown = isSearching
     ? searchChats([...open, ...away], query, saved)
     : open
+  // A search and the archive list chats one by one.
+  const { chats: listed, groupOf } = groupAtWork(
+    shown,
+    isSearching || view !== "active" ? [] : lists.active.projects
+  )
   const { snoozed, settled } = splitAway(lists[view])
 
   // Counted in the active ones, or leaving the archive looks like a start.
@@ -91,7 +97,7 @@ export function AppSidebar() {
           <SidebarGroup className="py-0">
             <SidebarMenu aria-label="Chats" className="gap-0">
               <ChatRows
-                chats={shown}
+                chats={listed}
                 empty={
                   <SidebarRow key="empty">
                     <p className="px-2 py-1.5 text-sm text-sidebar-foreground/70">
@@ -99,6 +105,7 @@ export function AppSidebar() {
                     </p>
                   </SidebarRow>
                 }
+                groupOf={groupOf}
                 key={view}
                 limit={LIMIT}
               />

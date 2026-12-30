@@ -4,10 +4,12 @@ import {
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
   TraceDescription,
+  TraceIcon,
   TraceLine,
   TraceTitle,
 } from "@repo/ui/components/trace"
 import { useMemo, useState } from "react"
+import { IntegrationIcon } from "@/components/chat/integration-icon"
 import { PieceIn } from "@/components/chat/piece-in"
 import { LineCount } from "@/components/chat/reply/line-count"
 import { ThinkingRow } from "@/components/chat/reply/thinking-row"
@@ -19,6 +21,7 @@ import {
   type ActivityPart,
   countLines,
   formatDuration,
+  listIntegrations,
   summarize,
 } from "@/lib/chat/activity"
 import type { ReplyPart, ToolPart } from "@/models/chat"
@@ -83,6 +86,8 @@ export function ActivityBlock({
     : true
 
   const summary = isActive ? "" : summarize(parts)
+  // The first one stands for the work, as in T3 Code.
+  const integration = isActive ? undefined : listIntegrations(parts)[0]
   const doneTitle = isThinking
     ? `Thought for ${formatDuration(elapsed)}`
     : summary
@@ -97,6 +102,11 @@ export function ActivityBlock({
 
   const line = (
     <TraceLine status={isActive && !isBlocked ? "running" : undefined}>
+      {integration && (
+        <TraceIcon>
+          <IntegrationIcon integration={integration} />
+        </TraceIcon>
+      )}
       <TraceTitle>{isActive ? activeTitle : doneTitle}</TraceTitle>
       <LineCount {...countLines(tools.map(({ tool }) => tool))} />
       {(showsClock || (!isActive && !isThinking)) && (

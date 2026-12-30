@@ -274,7 +274,7 @@ beforeAll(async () => {
   }
   queryClient.setQueryData(agentModelsKey("claude"), [opus])
   useChatStore.setState({ isListed: true })
-  // Agents wait until the ones a page before left running are taken over.
+  // No agent starts before the ones left running are known.
   await closeLeftAgents()
   await startRemote()
 })

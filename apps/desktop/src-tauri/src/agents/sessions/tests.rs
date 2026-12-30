@@ -397,6 +397,76 @@ fn claude_shows_what_an_unknown_tool_is_given() {
 }
 
 #[test]
+fn claude_says_which_integration_a_call_uses() {
+    let site = |icon: &str| {
+        let mut claude = claude();
+        let (_, events) = receive(
+            &mut claude,
+            json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m", "content": [
+                {"type": "tool_use", "id": "a", "name": "mcp__claude_ai_Vercel__list_teams", "input": {}},
+            ]}, "tool_use_meta": [{"id": "a", "display_name": "List Teams",
+                "server_display_name": "Vercel", "icon_url": icon}]}),
+        );
+        let (_, results) = receive(
+            &mut claude,
+            json!({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "a", "content": "[]"},
+            ]}}),
+        );
+        let [Event::Tool { tool }, Event::Tool { tool: done }] = [&events[0], &results[0]] else {
+            panic!("{events:?} {results:?}");
+        };
+        assert_eq!(tool.subject, "claude_ai_Vercel · list_teams");
+        assert_eq!(done.integration, tool.integration);
+        let shown = tool.integration.clone().unwrap();
+        assert_eq!(shown.name.as_deref(), Some("Vercel"));
+        assert_eq!(shown.action.as_deref(), Some("List Teams"));
+        shown.site
+    };
+    let service = "https://www.google.com/s2/favicons";
+    assert_eq!(
+        site(&format!("{service}?domain=vercel.com&sz=64")).as_deref(),
+        Some("https://vercel.com")
+    );
+    assert_eq!(site(&format!("{service}?domain=localhost")), None);
+    assert_eq!(site(&format!("{service}?domain=127.0.0.1")), None);
+    assert_eq!(site("https://example.com/icon.png"), None);
+}
+
+#[test]
+fn codex_names_the_app_a_call_goes_to() {
+    let mut codex = codex();
+    let (_, events) = receive(
+        &mut codex,
+        json!({"method": "item/started", "params": {"threadId": "t", "item": {
+            "type": "mcpToolCall", "id": "a", "server": "codex_apps", "tool": "linear_list_issues",
+            "status": "inProgress", "appContext": {"connectorId": "c", "appName": "Linear"},
+        }}}),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    let shown = tool.integration.as_ref().unwrap();
+    assert_eq!(shown.name.as_deref(), Some("Linear"));
+}
+
+#[test]
+fn acp_names_the_server_behind_use_tool() {
+    let mut grok = acp(Flavor::Current, Access::Ask);
+    let (_, events) = receive(
+        &mut grok,
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s", "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "a", "kind": "other", "title": "use_tool",
+            "rawInput": {"tool_name": "linear__list_issues", "tool_input": {}},
+        }}}),
+    );
+    let Event::Tool { tool } = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(tool.subject, "linear · list_issues");
+}
+
+#[test]
 fn claude_shows_what_a_subagent_does_inside_its_call() {
     let mut claude = claude();
     let call = |background: bool| {
