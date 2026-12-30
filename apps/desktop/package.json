@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "lint": "biome lint --error-on-warnings .",
     "check-types": "tsc --noEmit",
+    "release:mac": "bun scripts/release-mac.ts",
     "schema": "bun scripts/write-schema.ts",
     "tauri": "tauri",
     "test": "bun test src"

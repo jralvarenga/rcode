@@ -553,6 +553,7 @@ bun run lint                         # biome lint --error-on-warnings in every w
 bun run check                        # biome lint + format check, whole repo
 bun run format                       # biome: apply formatting, import order, Tailwind class order
 bun run --cwd apps/desktop build:app # release desktop bundle (tauri build)
+bun run release:mac --dry-run        # builds the DMG of a release by hand; without the flag it publishes it, so never run that unasked
 bunx shadcn@latest add <component> -c apps/desktop   # adds to packages/ui/src/components
 bun run --cwd apps/desktop test      # frontend unit tests (bun test)
 bun run --cwd apps/desktop schema    # writes schemas/rcode.schema.json from the zod schema of rcode.json
@@ -593,7 +594,11 @@ Rust unit tests run with `cargo test`. Pure frontend logic is tested with `bun t
 
 ## Deployment
 
-Not set up. Targets from NFR-5: signed and notarized macOS builds, auto-update through the Tauri updater, then Windows and Linux.
+Every merge into `prod` is a release (NFR-5): [release.yml](.github/workflows/release.yml) builds, signs and publishes the app for macOS, Windows and Linux, and the server, and installed copies update to it.
+
+- **Branches:** work is merged into `main`, and `main` into `prod` through a pull request with a merge commit. Never push to `prod`: a ruleset protects it, and it needs what [ci.yml](.github/workflows/ci.yml) checks. A hotfix branches from `prod` and is merged back into `main`.
+- **Version:** [next-version.sh](.github/scripts/next-version.sh) takes the one in `tauri.conf.json` when it's newer than the last release, and otherwise the last release's next patch. Raise it there for a minor or a major.
+- **Signing** keys are GitHub Actions secrets and variables, listed in the [README](README.md#desktop-releases-and-updates). Losing the updater key leaves installed copies without updates. Without an Apple certificate the macOS app is only signed ad hoc, so macOS asks the person to allow it.
 
 ## Rules
 

@@ -613,13 +613,14 @@ async fn a_webhook_refuses_head_and_bodies_over_a_mebibyte() {
         assert_eq!(answer.headers()["allow"], "GET, POST, PUT, PATCH");
     }
     let large = vec![b'x'; hooks::LARGEST_BODY + 1];
-    let answer = reqwest::Client::new()
-        .post(fixture.hook_url(HOOK, HOOK_TOKEN))
-        .body(large.clone())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(answer.status(), 413);
+    // Refused by the length it says, before its body is read. Sending the body
+    // too would race with the server closing the connection.
+    let head = format!(
+        "POST /api/hooks/{HOOK}/{HOOK_TOKEN} HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        large.len()
+    );
+    let answer = send_raw(&fixture.host, &head, b"").await;
+    assert!(answer.starts_with("HTTP/1.1 413"), "{answer}");
     // A chunked body says no length, and is cut off all the same.
     let head = format!(
         "POST /api/hooks/{HOOK}/{HOOK_TOKEN} HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
