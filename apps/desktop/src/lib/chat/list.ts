@@ -191,11 +191,42 @@ export function flattenChats({
  * or waiting for an answer, then the rest, each the latest first.
  */
 export function orderChats(chats: readonly ListedChat[]): ListedChat[] {
-  const rank = ({ isPinned, activity }: ListedChat) => {
-    if (isPinned) return 0
-    return activity === "running" || activity === "waiting" ? 1 : 2
+  const rank = (chat: ListedChat) => {
+    if (chat.isPinned) return 0
+    return isAtWork(chat) ? 1 : 2
   }
   return chats.toSorted((a, b) => rank(a) - rank(b))
+}
+
+/** Whether its agent works, or waits for the person to go on. */
+function isAtWork({ activity }: ListedChat): boolean {
+  return activity === "running" || activity === "waiting"
+}
+
+/**
+ * Brings the chats at work of each project together in an ordered list, where
+ * the first of them is, and says which project each is grouped under. The
+ * pinned ones and those of no project stay on their own.
+ */
+export function groupAtWork(
+  chats: readonly ListedChat[],
+  projects: readonly ListedProject[]
+): { chats: ListedChat[]; groupOf: Map<string, ListedProject> } {
+  const groupOf = new Map<string, ListedProject>()
+  for (const project of projects) {
+    for (const chat of project.recentChats) {
+      if (isAtWork(chat) && !chat.isPinned) groupOf.set(chat.id, project)
+    }
+  }
+  const placed = new Set<ListedProject>()
+  const grouped = chats.flatMap((chat) => {
+    const project = groupOf.get(chat.id)
+    if (!project) return chat
+    if (placed.has(project)) return []
+    placed.add(project)
+    return chats.filter(({ id }) => groupOf.get(id) === project)
+  })
+  return { chats: grouped, groupOf }
 }
 
 /**

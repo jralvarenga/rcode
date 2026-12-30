@@ -19,6 +19,8 @@ interface Props {
 interface PlaceProps extends Props {
   /** Lets the row's link be described by it. */
   id: string
+  /** Shows its branch instead of the project it's under. */
+  isGrouped?: boolean
 }
 
 /** The icon of the project a chat is in, or a message without one. */
@@ -36,9 +38,9 @@ export function ChatGlyph({ chat: { folder } }: Props) {
   return <ProjectGlyph className="size-3.5" icon={icon} />
 }
 
-/** A chat's second line: its project, then its pull request and agent. */
-export function ChatPlace({ chat, id }: PlaceProps) {
-  const { folder, worktree, isPinned } = chat
+/** A chat's second line: its project or branch, then its pull request and agent. */
+export function ChatPlace({ chat, id, isGrouped = false }: PlaceProps) {
+  const { folder, worktree, branch, isPinned } = chat
   const projects = useProjectStore((state) => state.projects)
   const agent = useChatAgent(chat)
   return (
@@ -46,7 +48,7 @@ export function ChatPlace({ chat, id }: PlaceProps) {
       className="flex h-5 items-center gap-1.5 text-xs text-sidebar-foreground/65"
       id={id}
     >
-      <ChatGlyph chat={chat} />
+      {!isGrouped && <ChatGlyph chat={chat} />}
       {isPinned && (
         <Pin
           aria-label="Pinned"
@@ -54,9 +56,13 @@ export function ChatPlace({ chat, id }: PlaceProps) {
           role="img"
         />
       )}
-      <span className="min-w-0 truncate">
-        {folder ? workplaceName(projects, folder) : "No project"}
-      </span>
+      {isGrouped ? (
+        <span className="min-w-0 truncate font-mono">{branch}</span>
+      ) : (
+        <span className="min-w-0 truncate">
+          {folder ? workplaceName(projects, folder) : "No project"}
+        </span>
+      )}
       <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
         {worktree && (
           <FolderGit

@@ -229,7 +229,7 @@ pub fn replay(records: impl Iterator<Item = Value>) -> Transcript {
                 for (index, block) in blocks.iter().enumerate() {
                     let id = format!("{id}:{index}");
                     match block["type"].as_str() {
-                        Some("tool_use") => claude.tool(block, None, &mut out),
+                        Some("tool_use") => claude.tool(block, None, None, &mut out),
                         Some("text") if is_synthetic => {
                             // The rest only fills a gap for the model.
                             if record["isApiErrorMessage"] == true
