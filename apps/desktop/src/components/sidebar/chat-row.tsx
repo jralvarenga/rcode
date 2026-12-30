@@ -26,12 +26,17 @@ import { renameChat } from "@/lib/chat/organize"
 import { showError } from "@/lib/errors"
 import type { ListedChat } from "@/models/chat"
 
+/** The line comes down from the icon of the project over it. */
+const groupedClass = "ml-4 border-l border-sidebar-foreground/15 pl-1.5"
+
 interface Props {
   chat: ListedChat
   /** The chats shown under it in its list. */
   below: readonly ListedChat[]
   /** Leaves out where it works, for one that is done. */
   isCompact?: boolean
+  /** Sets it in under its project, which it then doesn't repeat. */
+  isGrouped?: boolean
 }
 
 /**
@@ -39,7 +44,12 @@ interface Props {
  * the time for its quick actions and shows a card with the details, and a
  * right-click has every action.
  */
-export function ChatRow({ chat, below, isCompact = false }: Props) {
+export function ChatRow({
+  chat,
+  below,
+  isCompact = false,
+  isGrouped = false,
+}: Props) {
   const { id, title } = chat
   const link = { to: "/chats/$chatId", params: { chatId: id } } as const
   const isActive = Boolean(useMatchRoute()(link))
@@ -85,6 +95,7 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
         <div
           className={cn(
             "flex items-center pb-0.5",
+            isGrouped && groupedClass,
             isCompact ? "h-8.5" : "h-13.5"
           )}
         >
@@ -105,10 +116,7 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
     <SidebarRow>
       <ContextMenu onOpenChange={setMenuOpen} open={isMenuOpen}>
         <ContextMenuTrigger
-          className={cn(
-            "group/chat-row relative block rounded-lg pb-0.5",
-            isTarget && "ring-1 ring-sidebar-ring/50"
-          )}
+          className={cn("block pb-0.5", isGrouped && groupedClass)}
           draggable={canDrag}
           onDragEnd={endDrag}
           onDragLeave={() => setTarget(false)}
@@ -126,90 +134,103 @@ export function ChatRow({ chat, below, isCompact = false }: Props) {
           }
           onDrop={handleDrop}
         >
-          <HoverCard
-            closeDelay={0}
-            delay={500}
-            onOpenChange={setCardOpen}
-            open={isCardOpen && !isMenuOpen && !isDeleting}
-          >
-            {/* Under the row's content, since a link can't hold buttons. */}
-            <HoverCardTrigger
-              className={cn(
-                "absolute inset-x-0 top-0 bottom-0.5 h-auto rounded-lg transition-[background-color] duration-150 group-hover/chat-row:bg-sidebar-accent/60 motion-reduce:transition-none data-active:bg-sidebar-accent data-active:group-hover/chat-row:bg-sidebar-accent",
-                isMenuOpen && "bg-sidebar-accent/60"
-              )}
-              render={
-                <SidebarMenuButton
-                  aria-describedby={
-                    isCompact
-                      ? `${detailsId}-moment`
-                      : `${detailsId}-moment ${detailsId}-place`
-                  }
-                  aria-label={title}
-                  isActive={isActive}
-                  render={
-                    <Link
-                      {...link}
-                      draggable={false}
-                      onClick={linkClick(id)}
-                      onDoubleClick={() => keep(id)}
-                    />
-                  }
-                />
-              }
-            />
-            <ChatCard chat={chat} />
-          </HoverCard>
           <div
             className={cn(
-              "pointer-events-none relative flex flex-col px-2 text-sm",
-              isCompact ? "h-8 justify-center" : "py-1.5"
+              "group/chat-row relative rounded-lg",
+              isTarget && "ring-1 ring-sidebar-ring/50"
             )}
           >
-            <div className="flex h-5 items-center gap-2">
-              {isCompact && <ChatGlyph chat={chat} />}
-              <span
-                aria-hidden="true"
+            <HoverCard
+              closeDelay={0}
+              delay={500}
+              onOpenChange={setCardOpen}
+              open={isCardOpen && !isMenuOpen && !isDeleting}
+            >
+              {/* Under the row's content, since a link can't hold buttons. */}
+              <HoverCardTrigger
                 className={cn(
-                  "min-w-0 flex-1 truncate transition-colors duration-150 motion-reduce:transition-none",
-                  isCompact
-                    ? "text-sidebar-foreground/70 group-hover/chat-row:text-sidebar-foreground"
-                    : "text-sidebar-foreground/90",
-                  (isActive || chat.isUnread) &&
-                    "font-medium text-sidebar-accent-foreground"
+                  "absolute inset-0 h-auto rounded-lg transition-[background-color] duration-150 group-hover/chat-row:bg-sidebar-accent/60 motion-reduce:transition-none data-active:bg-sidebar-accent data-active:group-hover/chat-row:bg-sidebar-accent",
+                  isMenuOpen && "bg-sidebar-accent/60"
                 )}
-              >
-                {title}
-              </span>
-              {isCompact && <ChatPullRequest chat={chat} />}
-              {/* As wide as two actions, so the title never moves for them. */}
-              <span className="relative flex h-6 min-w-12 shrink-0 items-center justify-end">
-                <span
-                  className={cn(
-                    "transition-[opacity,translate] duration-200 ease-panel group-hover/chat-row:-translate-x-1 group-hover/chat-row:opacity-0 group-has-focus-visible/chat-row:-translate-x-1 group-has-focus-visible/chat-row:opacity-0 motion-reduce:transition-none",
-                    isMenuOpen && "-translate-x-1 opacity-0"
-                  )}
-                  id={`${detailsId}-moment`}
-                >
-                  <ChatMoment chat={chat} isActive={isActive} />
-                </span>
-                <span
-                  className={cn(
-                    "absolute -right-1 flex translate-x-1.5 opacity-0 transition-[opacity,translate] duration-200 ease-panel group-hover/chat-row:pointer-events-auto group-hover/chat-row:translate-x-0 group-hover/chat-row:opacity-100 group-has-focus-visible/chat-row:pointer-events-auto group-has-focus-visible/chat-row:translate-x-0 group-has-focus-visible/chat-row:opacity-100 motion-reduce:transition-none",
-                    isMenuOpen &&
-                      "pointer-events-auto translate-x-0 opacity-100"
-                  )}
-                >
-                  <ChatQuickActions
-                    chat={chat}
-                    onArchive={() => void archive([id])}
-                    onSettle={() => void settle([id])}
-                    onDelete={() => setDeleting(true)}
+                render={
+                  <SidebarMenuButton
+                    aria-describedby={
+                      isCompact
+                        ? `${detailsId}-moment`
+                        : `${detailsId}-moment ${detailsId}-place`
+                    }
+                    aria-label={title}
+                    isActive={isActive}
+                    render={
+                      <Link
+                        {...link}
+                        draggable={false}
+                        onClick={linkClick(id)}
+                        onDoubleClick={() => keep(id)}
+                      />
+                    }
                   />
+                }
+              />
+              <ChatCard chat={chat} />
+            </HoverCard>
+            <div
+              className={cn(
+                "pointer-events-none relative flex flex-col px-2 text-sm",
+                isCompact ? "h-8 justify-center" : "py-1.5"
+              )}
+            >
+              <div className="flex h-5 items-center gap-2">
+                {isCompact && <ChatGlyph chat={chat} />}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "min-w-0 flex-1 truncate transition-colors duration-150 motion-reduce:transition-none",
+                    isCompact
+                      ? "text-sidebar-foreground/70 group-hover/chat-row:text-sidebar-foreground"
+                      : "text-sidebar-foreground/90",
+                    (isActive || chat.isUnread) &&
+                      "font-medium text-sidebar-accent-foreground"
+                  )}
+                >
+                  {title}
                 </span>
-              </span>
+                {isCompact && <ChatPullRequest chat={chat} />}
+                {/* As wide as two actions, so the title never moves for them. */}
+                <span className="relative flex h-6 min-w-12 shrink-0 items-center justify-end">
+                  <span
+                    className={cn(
+                      "transition-[opacity,translate] duration-200 ease-panel group-hover/chat-row:-translate-x-1 group-hover/chat-row:opacity-0 group-has-focus-visible/chat-row:-translate-x-1 group-has-focus-visible/chat-row:opacity-0 motion-reduce:transition-none",
+                      isMenuOpen && "-translate-x-1 opacity-0"
+                    )}
+                    id={`${detailsId}-moment`}
+                  >
+                    <ChatMoment chat={chat} isActive={isActive} />
+                  </span>
+                  <span
+                    className={cn(
+                      "absolute -right-1 flex translate-x-1.5 opacity-0 transition-[opacity,translate] duration-200 ease-panel group-hover/chat-row:pointer-events-auto group-hover/chat-row:translate-x-0 group-hover/chat-row:opacity-100 group-has-focus-visible/chat-row:pointer-events-auto group-has-focus-visible/chat-row:translate-x-0 group-has-focus-visible/chat-row:opacity-100 motion-reduce:transition-none",
+                      isMenuOpen &&
+                        "pointer-events-auto translate-x-0 opacity-100"
+                    )}
+                  >
+                    <ChatQuickActions
+                      chat={chat}
+                      onArchive={() => void archive([id])}
+                      onSettle={() => void settle([id])}
+                      onDelete={() => setDeleting(true)}
+                    />
+                  </span>
+                </span>
+              </div>
+              {!isCompact && (
+                <ChatPlace
+                  chat={chat}
+                  id={`${detailsId}-place`}
+                  isGrouped={isGrouped}
+                />
+              )}
             </div>
-            {!isCompact && <ChatPlace chat={chat} id={`${detailsId}-place`} />}
           </div>
         </ContextMenuTrigger>
         <ChatMenu

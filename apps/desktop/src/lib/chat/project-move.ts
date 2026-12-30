@@ -8,6 +8,7 @@ import { activeWatches } from "@/lib/chat/watches/state"
 import { saveSchedule, useScheduleStore } from "@/lib/orchestration/schedules"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { sideChatsOf } from "@/lib/side-chats/context"
 import type { Conversation } from "@/models/chat"
 import type { Watch } from "@/models/watch"
 
@@ -23,19 +24,30 @@ export function moveBlocker(chat: Conversation): string | undefined {
     return "Its agent works on another computer."
   }
   if (chat.movedTo) return `It goes on on ${chat.movedTo.name}.`
-  if (
-    isRunning(chat) ||
-    chat.preparing !== undefined ||
-    chat.requests.length > 0 ||
-    runningSubagents(chat).length > 0
-  ) {
+  if (isAtWork(chat)) {
     return "Finish or stop the chat’s current work before moving it."
   }
-  const tasks = delegatesOf(useChatStore.getState(), chat.id)
+  const state = useChatStore.getState()
+  // They move with it. One that wasn't opened has nobody working in it.
+  const sides = sideChatsOf(state, chat.id)
+  if (sides.some((side) => "turns" in side && isAtWork(side))) {
+    return "Its side chats are still working. Stop them first."
+  }
+  const tasks = [chat, ...sides].flatMap(({ id }) => delegatesOf(state, id))
   if (tasks.some((task) => !isOver(taskStatus(task)))) {
     return "Its tasks for other agents are still working. Stop them first."
   }
   return undefined
+}
+
+/** Whether something in a chat still needs the folder it's in. */
+function isAtWork(chat: Conversation): boolean {
+  return (
+    isRunning(chat) ||
+    chat.preparing !== undefined ||
+    chat.requests.length > 0 ||
+    runningSubagents(chat).length > 0
+  )
 }
 
 /**
@@ -60,14 +72,17 @@ export function readsFolder({ spec }: Pick<Watch, "spec">): boolean {
  * `folder` missing (FR-PR-1, after T3 Code's `thread.workspace.move`). Files
  * never move: what the chat did stays in the folder and worktree it leaves,
  * where its earlier replies can't be undone from here anymore. Its linked pull
- * requests, issues, group and terminals stay with it. Its watches that read
- * the folder end, and its scheduled tasks follow it.
+ * requests, issues, group and terminals stay with it. Its side chats and
+ * scheduled tasks follow it, and the watches that read the folder end. The
+ * tasks it handed out are over, and stay where their work is.
  */
 export async function moveToProject(
   chatId: string,
   folder: string | undefined
 ): Promise<void> {
   await openChat(chatId)
+  const sides = sideChatsOf(useChatStore.getState(), chatId).map(({ id }) => id)
+  await Promise.all(sides.map((id) => openChat(id)))
   const chat = useChatStore.getState().chats[chatId]
   if (!chat) throw new Error("This chat doesn’t exist anymore.")
   const blocker = moveBlocker(chat)
@@ -82,13 +97,21 @@ export async function moveToProject(
     ? current?.id === target.id
     : !folder && chat.folder === undefined
   if (isSame) return
-  for (const watch of activeWatches(chat)) {
-    if (readsFolder(watch)) stopWatch(chatId, watch.id)
+  const moving = [chatId, ...sides]
+  for (const id of moving) {
+    const conversation = useChatStore.getState().chats[id]
+    if (!conversation) continue
+    for (const watch of activeWatches(conversation)) {
+      if (readsFolder(watch)) stopWatch(id, watch.id)
+    }
+    relocateChat(id, folder)
   }
-  relocateChat(chatId, folder)
   const scheduled = useScheduleStore
     .getState()
-    .tasks.filter((task) => task.chatId === chatId && task.folder !== folder)
+    .tasks.filter(
+      (task) =>
+        task.chatId && moving.includes(task.chatId) && task.folder !== folder
+    )
   // The chat moved already, and each run goes where the chat is.
   await Promise.all(scheduled.map((task) => saveSchedule({ ...task, folder })))
 }

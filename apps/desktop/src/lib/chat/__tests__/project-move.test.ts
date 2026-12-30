@@ -21,10 +21,30 @@ const stubs = {
     invoke: async (command: string, args: Record<string, unknown>) => {
       calls.push({ command, args })
       if (command === "restore_worktree") return false
+      if (command === "pull_requests") return pullRequests(args)
       return null
     },
   },
 }
+
+/** The branch `a` of the app project has a pull request, and nothing else. */
+function pullRequests({ folder, wanted }: Record<string, unknown>) {
+  if (folder !== "/w" || !(wanted as string[]).includes("a")) return []
+  return [
+    {
+      wanted: "a",
+      number: 7,
+      title: "A",
+      url: "https://github.com/o/app/pull/7",
+      headRef: "a",
+      headSha: "1",
+      mergeable: "mergeable",
+      isMine: true,
+      state: "open",
+    },
+  ]
+}
+
 const originals = Object.keys(stubs).map(
   (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const
 )
@@ -43,6 +63,7 @@ const { flushHistory } = await import("@/lib/chat/history")
 const { moveBlocker, moveToProject, readsFolder } = await import(
   "@/lib/chat/project-move"
 )
+const { startSideChat } = await import("@/lib/side-chats/store")
 const { useProjectStore } = await import("@/lib/projects/store")
 const { useScheduleStore } = await import("@/lib/orchestration/schedules")
 
@@ -120,6 +141,11 @@ test("a chat moves to another project's main checkout, and its files stay", asyn
   expect(moved?.thread).toBeUndefined()
   expect(moved?.projectMoves).toEqual([
     { at: expect.any(Number), from: "/w", fromWorktree: tree, to: "/api" },
+  ])
+  // The branch stays behind, but not its pull request.
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  expect(getChat()?.pullRequests).toEqual([
+    { url: "https://github.com/o/app/pull/7" },
   ])
   // Nothing on disk was asked to move or go.
   expect(called("remove_worktree")).toEqual([])
@@ -209,4 +235,24 @@ test("a move drops the copies of files kept in the repository it leaves", async 
   expect(called("delete_checkpoints")).toEqual([
     { chatId: chat, folder: "/w", turnIds: null },
   ])
+})
+
+test("its side chats move with it, and hold it back while they work", async () => {
+  await answerOne()
+  const side = startSideChat(chat)
+  if (!side) throw new Error("No side chat")
+  sendPrompt(side, "/w", prompt("aside"))
+  await settle()
+  const working = getChat()
+  if (!working) throw new Error("No chat")
+  expect(moveBlocker(working)).toContain("side chats")
+  await expect(moveToProject(chat, "/api")).rejects.toThrow("side chats")
+  expect(getChat()?.folder).toBe("/w")
+  await finish()
+  await moveToProject(chat, "/api")
+  const moved = useChatStore.getState().chats[side]
+  expect(moved?.folder).toBe("/api")
+  expect(moved?.worktree).toBeUndefined()
+  expect(moved?.thread).toBeUndefined()
+  expect(moved?.sideOf?.chatId).toBe(chat)
 })

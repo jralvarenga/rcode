@@ -319,8 +319,11 @@ export function showNewBranch(chatId: string, branch: string): void {
 }
 
 /** Links the pull request of a branch, so a chat can have one of each. */
-async function keepPullRequest(chatId: string, branch: string): Promise<void> {
-  const folder = getChat(chatId)?.folder
+async function keepPullRequest(
+  chatId: string,
+  branch: string,
+  folder = getChat(chatId)?.folder
+): Promise<void> {
   const found = await queryClient
     .fetchQuery(pullRequestOptions(folder, branch))
     .catch(() => null)
@@ -377,6 +380,10 @@ export function relocateChat(chatId: string, folder: string | undefined): void {
   // Its copies of files only fit the worktree it leaves, and nothing would
   // delete them there once the chat is somewhere else.
   dropCheckpoints(chat)
+  // Its branch stays behind, and with it the only way to its pull request.
+  if (chat.branch && !isMainBranch(chat.branch, null)) {
+    void keepPullRequest(chatId, chat.branch, chat.folder)
+  }
   update(chatId, (chat) => ({
     ...chat,
     folder,

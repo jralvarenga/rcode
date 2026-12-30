@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import {
   findBusy,
   flattenChats,
+  groupAtWork,
   groupChats,
   listActive,
   listDraft,
@@ -251,6 +252,61 @@ test("pinned chats go first, then those at work, then the rest", () => {
     chat("f", { isPinned: true, activity: "running" }),
   ])
   expect(ordered.map(({ id }) => id).join("")).toBe("dfceab")
+})
+
+test("chats at work are grouped by project, and the rest stay on their own", () => {
+  const chat = (id: string, minute: number, folder?: string, more = {}) => ({
+    id,
+    title: id,
+    folder,
+    updatedAt: at(minute),
+    ...more,
+  })
+  const running = { activity: "running" as const }
+  const list = (chats: ReturnType<typeof chat>[]) => {
+    const groups = groupChats(chats, [], [])
+    const { chats: listed, groupOf } = groupAtWork(
+      orderChats(flattenChats(groups)),
+      groups.projects
+    )
+    return listed.map(({ id }) => [id, groupOf.get(id)?.name])
+  }
+  expect(
+    list([
+      chat("app-1", 9, "/w/app", running),
+      chat("api", 8, "/w/api", running),
+      chat("loose", 7, undefined, running),
+      chat("app-2", 6, "/w/app", { activity: "waiting" }),
+      chat("app-done", 20, "/w/app"),
+      chat("pinned", 1, "/w/app", { ...running, isPinned: true }),
+    ])
+  ).toEqual([
+    ["pinned", undefined],
+    ["app-1", "app"],
+    ["app-2", "app"],
+    ["api", "api"],
+    ["loose", undefined],
+    ["app-done", undefined],
+  ])
+  // One in a chat group shows there, so it isn't under its project too.
+  const both = groupChats(
+    [
+      chat("in", 9, "/w/app", { ...running, groupId: "g" }),
+      chat("out", 8, "/w/app", running),
+    ],
+    [],
+    []
+  )
+  const { groupOf } = groupAtWork(
+    flattenChats(both),
+    both.projects,
+    ({ groupId }) => groupId === "g"
+  )
+  expect([...groupOf.keys()]).toEqual(["out"])
+  expect(list([chat("a", 1, "/w/app"), chat("b", 2, "/w/app")])).toEqual([
+    ["b", undefined],
+    ["a", undefined],
+  ])
 })
 
 test("snoozed chats, until a time or a reset, are apart from the settled", () => {

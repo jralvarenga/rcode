@@ -7,11 +7,13 @@ import { ChatActivity } from "@/components/sidebar/chat-activity"
 import { ChatGroupRow } from "@/components/sidebar/chat-group"
 import { ChatRow } from "@/components/sidebar/chat-row"
 import { UnreadDot } from "@/components/sidebar/chat-status"
+import { ProjectHeading } from "@/components/sidebar/project-heading"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
 import { arrangeChats, type ChatEntry, entryChats } from "@/lib/chat/grouping"
 import { findBusy } from "@/lib/chat/list"
 import type { ListedChat } from "@/models/chat"
 import type { ChatGroup } from "@/models/chat-group"
+import type { ListedProject } from "@/models/project"
 
 /** How many more chats each click shows. */
 const STEP = 10
@@ -22,6 +24,8 @@ interface Props {
   limit: number
   /** Gives each a single line, for the ones that are done. */
   isCompact?: boolean
+  /** The project some chats are grouped under, by chat. They're together. */
+  groupOf?: ReadonlyMap<string, ListedProject>
   /** A `SidebarRow` with a key, shown when there are no chats. */
   empty?: ReactNode
   /** The groups to show their chats in, when the list has them. */
@@ -32,7 +36,14 @@ interface Props {
  * The first chats of a list, and a button that shows more of them. Inside a
  * collapsible panel, closing it brings the list back to its first chats.
  */
-export function ChatRows({ chats, limit, isCompact, empty, groups }: Props) {
+export function ChatRows({
+  chats,
+  limit,
+  isCompact,
+  groupOf,
+  empty,
+  groups,
+}: Props) {
   const [shown, setShown] = useState(limit)
   const entries: ChatEntry[] = groups?.length
     ? arrangeChats(chats, groups)
@@ -46,23 +57,44 @@ export function ChatRows({ chats, limit, isCompact, empty, groups }: Props) {
   return (
     <AnimatePresence initial={false}>
       {chats.length === 0 && empty}
-      {visible.map((entry) =>
-        entry.kind === "chat" ? (
+      {visible.flatMap((entry, index) => {
+        if (entry.kind === "group") {
+          return (
+            <ChatGroupRow
+              below={below}
+              chats={entry.chats}
+              group={entry.group}
+              key={`group:${entry.group.id}`}
+            />
+          )
+        }
+        const { chat } = entry
+        const project = groupOf?.get(chat.id)
+        const previous = visible[index - 1]
+        const isFirst =
+          project &&
+          (previous?.kind !== "chat" ||
+            groupOf?.get(previous.chat.id) !== project)
+        // Side by side in one list, so a chat slides in and out of its group.
+        return [
+          isFirst && (
+            <ProjectHeading
+              count={
+                chats.filter(({ id }) => groupOf?.get(id) === project).length
+              }
+              key={`project:${project.id}`}
+              project={project}
+            />
+          ),
           <ChatRow
-            key={entry.chat.id}
-            below={below(entry.chat)}
-            chat={entry.chat}
+            key={chat.id}
+            below={below(chat)}
+            chat={chat}
             isCompact={isCompact}
-          />
-        ) : (
-          <ChatGroupRow
-            below={below}
-            chats={entry.chats}
-            group={entry.group}
-            key={`group:${entry.group.id}`}
-          />
-        )
-      )}
+            isGrouped={Boolean(project)}
+          />,
+        ]
+      })}
       {hidden.length > 0 && (
         <SidebarRow key="show-more">
           <div className="pb-0.5">

@@ -125,45 +125,50 @@ function ProjectPicker({ chatId }: { chatId: string }) {
       <CommandInput
         placeholder={chat ? `Move “${chat.title}” to…` : "Move to…"}
       />
-      <CommandList className="max-h-80 border-t px-1 py-0.5">
-        <CommandGroup>
-          {shown.map((place) => (
-            <CommandItem
-              className="h-10 gap-3 px-2.5"
-              disabled={place.isCurrent}
-              key={place.id}
-              onSelect={() => void move(place)}
-              value={place.id}
-            >
-              <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
-                {place.icon}
-              </span>
-              <span className="max-w-1/2 shrink-0 truncate">{place.name}</span>
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-                title={place.folder}
+      {/* On a wrapper, or the list's fade would take the line too. */}
+      <div className="border-t">
+        <CommandList className="max-h-80 px-1 py-0.5">
+          <CommandGroup>
+            {shown.map((place) => (
+              <CommandItem
+                className="h-10 gap-3 px-2.5"
+                disabled={place.isCurrent}
+                key={place.id}
+                onSelect={() => void move(place)}
+                value={place.id}
               >
-                {place.folder ? relativePath(place.folder, undefined) : null}
-              </span>
-              {place.isCurrent ? (
-                <span className="shrink-0 text-xs">It’s here</span>
-              ) : movingTo === place.id ? (
-                <Spinner aria-label="Moving" />
-              ) : (
-                <Kbd
-                  aria-hidden="true"
-                  className="invisible bg-foreground/10 group-data-highlighted/command-item:visible"
+                <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                  {place.icon}
+                </span>
+                <span className="max-w-1/2 shrink-0 truncate">
+                  {place.name}
+                </span>
+                <span
+                  className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
+                  title={place.folder}
                 >
-                  ↵
-                </Kbd>
-              )}
-            </CommandItem>
-          ))}
-        </CommandGroup>
-        <CommandEmpty className="text-muted-foreground">
-          No project with that name.
-        </CommandEmpty>
-      </CommandList>
+                  {place.folder ? relativePath(place.folder, undefined) : null}
+                </span>
+                {place.isCurrent ? (
+                  <span className="shrink-0 text-xs">It’s here</span>
+                ) : movingTo === place.id ? (
+                  <Spinner aria-label="Moving" />
+                ) : (
+                  <Kbd
+                    aria-hidden="true"
+                    className="invisible bg-foreground/10 group-data-highlighted/command-item:visible"
+                  >
+                    ↵
+                  </Kbd>
+                )}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+          <CommandEmpty className="text-muted-foreground">
+            No project with that name.
+          </CommandEmpty>
+        </CommandList>
+      </div>
       <p className="border-t px-4 py-3 text-xs text-muted-foreground">
         The chat goes on in the main checkout. Files it changed stay where they
         are.

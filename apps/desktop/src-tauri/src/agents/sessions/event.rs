@@ -148,6 +148,19 @@ pub struct Tool {
     pub prompt: Option<String>,
     /// The kind of subagent, when the agent picked one.
     pub agent: Option<String>,
+    /// How the CLI presents the MCP server and tool a call is for.
+    pub integration: Option<Integration>,
+}
+
+/// What a CLI says about an MCP call, to show it by its integration's name and
+/// icon. The call's subject still names the real server and tool.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Integration {
+    pub name: Option<String>,
+    pub action: Option<String>,
+    /// The site its icon is from, such as `https://vercel.com`.
+    pub site: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

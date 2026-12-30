@@ -105,11 +105,22 @@ async function list(): Promise<void> {
   }))
   await goOn(history.chats)
   useChatStore.setState({ isListed: true, historyError: undefined })
-  void findMissingBranches()
+  void findMissingBranches(hasMoved)
   // Their watches go on where they left off.
   for (const chat of history.chats) {
     if (chat.isWatching && chat.archivedAt === null) void openChat(chat.id)
   }
+}
+
+/** Whether a chat moved to another project, which only its own data says. */
+async function hasMoved(chatId: string): Promise<boolean> {
+  try {
+    await openChat(chatId)
+  } catch {
+    // Not known, so nothing is guessed about it.
+    return true
+  }
+  return Boolean(useChatStore.getState().chats[chatId]?.projectMoves?.length)
 }
 
 /** Takes over the chats the page before this one was in the middle of. */

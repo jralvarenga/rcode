@@ -32,6 +32,14 @@ export function canJoinGroup(
   return !isPartOfAnother(chat) && !chat.isUnsent
 }
 
+/** Whether a chat shows in one of these groups. */
+export function isInGroup(
+  chat: ListedChat,
+  groups: readonly ChatGroup[]
+): boolean {
+  return canJoinGroup(chat) && groups.some(({ id }) => id === chat.groupId)
+}
+
 /** The groups in their order. */
 export function sortGroups(groups: readonly ChatGroup[]): ChatGroup[] {
   return groups.toSorted(

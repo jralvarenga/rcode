@@ -9,8 +9,10 @@ import {
   ItemTitle,
 } from "@repo/ui/components/item"
 
+import { IntegrationIcon } from "@/components/chat/integration-icon"
 import { DiffView } from "@/components/chat/reply/diff-view"
 import { toolStyles, toolSubject } from "@/lib/chat/activity"
+import type { Integration } from "@/lib/chat/integrations"
 import { agentNames } from "@/lib/chat/options"
 import type {
   AgentPermission,
@@ -54,6 +56,8 @@ function describe({ kind, subject }: AgentPermission): string {
 interface Props {
   chatId: string
   request: AgentPermission
+  /** The integration it would use, whose icon it shows. */
+  integration: Integration | undefined
   agent: AgentId
   folder: string | undefined
   onAnswer: (answer: SessionAnswer) => void
@@ -61,6 +65,7 @@ interface Props {
 
 /** Asks before the agent does something, showing exactly what it is. */
 export function PermissionCard({
+  integration,
   chatId,
   request,
   agent,
@@ -78,7 +83,7 @@ export function PermissionCard({
       variant="outline"
     >
       <ItemMedia className="self-start" variant="icon">
-        <Icon />
+        {integration ? <IntegrationIcon integration={integration} /> : <Icon />}
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>

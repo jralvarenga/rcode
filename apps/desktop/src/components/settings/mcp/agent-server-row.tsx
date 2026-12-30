@@ -4,7 +4,7 @@ import { cn } from "@repo/ui/lib/utils"
 import { Check, Plus } from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
-import { ServerIcon } from "@/components/settings/mcp/server-icon"
+import { ServerIcon } from "@/components/server-icon"
 import { useLeaveOutServer } from "@/hooks/mcp/use-mcp-servers"
 import { agentProviders } from "@/lib/agents/providers"
 import { describeServer } from "@/lib/mcp/describe"
