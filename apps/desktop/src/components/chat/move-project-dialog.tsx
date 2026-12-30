@@ -1,26 +1,29 @@
-import { Button } from "@repo/ui/components/button"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@repo/ui/components/dialog"
-import { RadioGroup, RadioGroupItem } from "@repo/ui/components/radio-group"
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@repo/ui/components/command"
+import { Kbd } from "@repo/ui/components/kbd"
 import { Spinner } from "@repo/ui/components/spinner"
 import { toast } from "@repo/ui/components/toast"
 import { MessagesSquare } from "lucide-react"
-import { type ReactNode, useId, useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { closeMoveProjectDialog, useMoveDialog } from "@/lib/chat/move-dialog"
 import { moveToProject } from "@/lib/chat/project-move"
 import { useChatStore } from "@/lib/chat/store"
+import { relativePath } from "@/lib/chat/workspaces"
 import { showError } from "@/lib/errors"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 
-/** What "No project" is in the list, since a project's value is its folder. */
-const NONE = ""
+/** What "No project" is in the list, since a project's value is its id. */
+const NONE = "none"
 
 /** Moves a chat to another project or to none (FR-PR-1), over any page. */
 export function MoveProjectDialog() {
@@ -31,130 +34,140 @@ export function MoveProjectDialog() {
   if (chatId && chatId !== last) setLast(chatId)
   if (!last) return null
   return (
-    <Dialog
+    <CommandDialog
+      className="top-[22vh] motion-reduce:animate-none sm:max-w-lg"
+      description="Choose the project this chat goes on in."
       onOpenChange={(open) => {
         if (!open) closeMoveProjectDialog()
       }}
       open={chatId !== undefined}
+      title="Move to project"
     >
-      <DialogContent className="gap-4 motion-reduce:animate-none sm:max-w-md">
-        <MoveForm chatId={last} key={`${last}-${visit}`} />
-      </DialogContent>
-    </Dialog>
+      <ProjectPicker chatId={last} key={`${last}-${visit}`} />
+    </CommandDialog>
   )
 }
 
-interface Props {
-  chatId: string
+interface Place {
+  id: string
+  name: string
+  icon: ReactNode
+  /** Where its chats work, missing for no project. */
+  folder?: string
+  isCurrent: boolean
 }
 
-function MoveForm({ chatId }: Props) {
-  const id = useId()
+/** Every place the chat can go. Choosing one moves it at once. */
+function ProjectPicker({ chatId }: { chatId: string }) {
   const chat = useChatStore(
     (state) => state.chats[chatId] ?? state.saved[chatId]
   )
   const projects = useProjectStore((state) => state.projects)
-  const current = findProject(projects, chat?.folder)
-  const [chosen, setChosen] = useState(current?.folders[0] ?? NONE)
-  const [isMoving, setMoving] = useState(false)
-  const isSame = chosen === (current?.folders[0] ?? NONE)
+  const [query, setQuery] = useState("")
+  /** The row the person moved to, until the search changes. */
+  const [pointed, setPointed] = useState<string>()
+  const [movingTo, setMovingTo] = useState<string>()
 
-  async function move(): Promise<void> {
-    const target = projects.find(({ folders }) => folders[0] === chosen)
-    setMoving(true)
+  const current = findProject(projects, chat?.folder)
+  const places: Place[] = projects.map((project) => ({
+    id: project.id,
+    name: project.name,
+    icon: <ProjectGlyph icon={project.icon} />,
+    folder: project.folders[0],
+    isCurrent: project === current,
+  }))
+  places.push({
+    id: NONE,
+    name: "No project",
+    icon: <MessagesSquare aria-hidden="true" />,
+    // A chat in a folder that was never added is in neither.
+    isCurrent: chat !== undefined && chat.folder === undefined,
+  })
+  const words = query.trim().toLowerCase()
+  const shown = places.filter(({ name, folder }) =>
+    `${name} ${folder ?? ""}`.toLowerCase().includes(words)
+  )
+  const choices = shown.filter(({ isCurrent }) => !isCurrent)
+  const highlighted = choices.find(({ id }) => id === pointed) ?? choices[0]
+
+  async function move(place: Place): Promise<void> {
+    if (movingTo !== undefined || place.isCurrent) return
+    setMovingTo(place.id)
     try {
-      await moveToProject(chatId, chosen || undefined)
+      await moveToProject(chatId, place.folder)
       toast.success("Chat moved", {
-        description: target ? `It’s in ${target.name} now.` : "It’s in Chats.",
+        description:
+          place.id === NONE ? "It’s in Chats." : `It’s in ${place.name} now.`,
       })
       if (useMoveDialog.getState().chatId === chatId) closeMoveProjectDialog()
     } catch (error) {
       showError(error, "Couldn’t move the chat")
     } finally {
-      setMoving(false)
+      setMovingTo(undefined)
     }
   }
 
   return (
-    <form
-      className="flex min-w-0 flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (!isSame && !isMoving) void move()
+    <Command
+      filter={false}
+      onQueryChange={(next) => {
+        setQuery(next)
+        setPointed(undefined)
       }}
+      onValueChange={(value, { reason }) => {
+        if (reason === "list-navigation" || reason === "item-hover") {
+          setPointed(value ?? undefined)
+        }
+      }}
+      query={query}
+      value={highlighted?.id ?? null}
     >
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <DialogTitle>Move to project</DialogTitle>
-        <DialogDescription className="wrap-anywhere">
-          {chat ? `“${chat.title}”` : "The chat"} goes on in the project’s main
-          checkout. Files stay where they are, and its agent is told the rest.
-        </DialogDescription>
-      </div>
-      <div className="max-h-72 scroll-fade overflow-y-auto">
-        <RadioGroup
-          aria-label="Project"
-          disabled={isMoving}
-          onValueChange={(value) => setChosen(String(value))}
-          value={chosen}
-        >
-          {projects.map((project) => (
-            <Choice
-              id={`${id}-${project.id}`}
-              isCurrent={project === current}
-              key={project.id}
-              label={project.name}
-              value={project.folders[0] ?? NONE}
+      <CommandInput
+        placeholder={chat ? `Move “${chat.title}” to…` : "Move to…"}
+      />
+      <CommandList className="max-h-80 border-t px-1 py-0.5">
+        <CommandGroup>
+          {shown.map((place) => (
+            <CommandItem
+              className="h-10 gap-3 px-2.5"
+              disabled={place.isCurrent}
+              key={place.id}
+              onSelect={() => void move(place)}
+              value={place.id}
             >
-              <ProjectGlyph className="size-4" icon={project.icon} />
-            </Choice>
+              <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                {place.icon}
+              </span>
+              <span className="max-w-1/2 shrink-0 truncate">{place.name}</span>
+              <span
+                className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
+                title={place.folder}
+              >
+                {place.folder ? relativePath(place.folder, undefined) : null}
+              </span>
+              {place.isCurrent ? (
+                <span className="shrink-0 text-xs">It’s here</span>
+              ) : movingTo === place.id ? (
+                <Spinner aria-label="Moving" />
+              ) : (
+                <Kbd
+                  aria-hidden="true"
+                  className="invisible bg-foreground/10 group-data-highlighted/command-item:visible"
+                >
+                  ↵
+                </Kbd>
+              )}
+            </CommandItem>
           ))}
-          <Choice
-            id={`${id}-none`}
-            isCurrent={!current}
-            label="No project"
-            value={NONE}
-          >
-            <MessagesSquare className="size-4 text-muted-foreground" />
-          </Choice>
-        </RadioGroup>
-      </div>
-      <div className="flex justify-end gap-2">
-        <Button onClick={closeMoveProjectDialog} type="button" variant="ghost">
-          Cancel
-        </Button>
-        <Button disabled={isSame || isMoving} type="submit">
-          {isMoving && <Spinner />}
-          {isMoving ? "Moving…" : "Move"}
-        </Button>
-      </div>
-    </form>
-  )
-}
-
-interface ChoiceProps {
-  id: string
-  value: string
-  label: string
-  isCurrent: boolean
-  children: ReactNode
-}
-
-function Choice({ id, value, label, isCurrent, children }: ChoiceProps) {
-  return (
-    <div className="flex items-center gap-3 py-1">
-      <RadioGroupItem id={id} value={value} />
-      <label
-        className="flex min-w-0 flex-1 items-center gap-2 text-sm"
-        htmlFor={id}
-      >
-        {children}
-        <span className="truncate">{label}</span>
-        {isCurrent && (
-          <span className="shrink-0 text-xs text-muted-foreground">
-            Current
-          </span>
-        )}
-      </label>
-    </div>
+        </CommandGroup>
+        <CommandEmpty className="text-muted-foreground">
+          No project with that name.
+        </CommandEmpty>
+      </CommandList>
+      <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+        The chat goes on in the main checkout. Files it changed stay where they
+        are.
+      </p>
+    </Command>
   )
 }
