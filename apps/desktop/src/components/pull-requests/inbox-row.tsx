@@ -1,18 +1,19 @@
 import { TableCell, TableRow } from "@repo/ui/components/table"
 import { cn } from "@repo/ui/lib/utils"
 import { Link } from "@tanstack/react-router"
-import { CircleCheck, CircleX, Clock, Minus, SquarePen } from "lucide-react"
 import type { ReactNode } from "react"
 
+import { HostIcon } from "@/components/host-icon"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { StackPopover } from "@/components/pull-requests/stack-popover"
+import { ChecksMark, ReviewMark } from "@/components/pull-requests/status-marks"
 import {
   ConflictsBadge,
   PullRequestIcon,
 } from "@/components/sidebar/pull-request-icon"
-import { WorkingRing } from "@/components/working-ring"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { usePreloadOnPoint } from "@/hooks/pull-requests/use-preload"
+import { formatNumber, hostName } from "@/lib/pull-requests/hosts"
 import type { StackPlace } from "@/lib/pull-requests/inbox"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 import { isUnseen, useSeenPullRequests } from "@/lib/pull-requests/seen"
@@ -28,10 +29,12 @@ interface Props {
   /** Whether its section has a column for the stacks. */
   hasStacks: boolean
   now: Date
+  /** Whether to say which host it's on, when more than one is connected. */
+  showsHost: boolean
 }
 
 /** One pull request. The whole row is the link that opens it in a tab. */
-export function InboxRow({ pr, stack, hasStacks, now }: Props) {
+export function InboxRow({ pr, stack, hasStacks, now, showsHost }: Props) {
   const { linkClick, keep, openInBackground } = useTabActions()
   const preload = usePreloadOnPoint(pr)
   const isNew = useSeenPullRequests((seen) => isUnseen(seen, pr))
@@ -83,11 +86,21 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
           </span>
           {/* The number always shows, however long the rest is. */}
           <span className="flex items-center gap-1 text-sm text-muted-foreground">
+            {showsHost ? (
+              <span
+                aria-label={hostName(pr.host)}
+                className="flex shrink-0"
+                role="img"
+                title={hostName(pr.host)}
+              >
+                <HostIcon className="size-3.5" host={pr.host} />
+              </span>
+            ) : null}
             <span className="truncate">
               {pr.author ? `${pr.author.login} · ` : ""}
               {pr.repository}
             </span>
-            <span className="shrink-0">#{pr.number}</span>
+            <span className="shrink-0">{formatNumber(pr.host, pr.number)}</span>
             <span className="flex shrink-0 pl-1 empty:hidden">
               <ConflictsBadge mergeable={pr.mergeable} state={pr.state} />
             </span>
@@ -119,9 +132,13 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
         </Centered>
       </TableCell>
       <TableCell className="hidden text-right tabular-nums @[560px]:table-cell">
-        <span className="text-success">+{pr.additions}</span>
-        <span className="text-muted-foreground"> / </span>
-        <span className="text-destructive">−{pr.deletions}</span>
+        {pr.additions !== null && pr.deletions !== null ? (
+          <>
+            <span className="text-success">+{pr.additions}</span>
+            <span className="text-muted-foreground"> / </span>
+            <span className="text-destructive">−{pr.deletions}</span>
+          </>
+        ) : null}
       </TableCell>
       <TableCell
         className={cn(
@@ -138,84 +155,4 @@ export function InboxRow({ pr, stack, hasStacks, now }: Props) {
 
 function Centered({ children }: { children: ReactNode }) {
   return <span className="flex justify-center">{children}</span>
-}
-
-function None({ label }: { label: string }) {
-  return (
-    <Named label={label}>
-      <Minus className="size-4 text-muted-foreground/60" />
-    </Named>
-  )
-}
-
-/** How its review is going. A draft doesn't wait for one yet. */
-function ReviewMark({ pr }: { pr: PullRequestSummary }) {
-  if (pr.reviewDecision === "approved") {
-    return (
-      <Named label="Approved">
-        <CircleCheck className="size-4 text-success" />
-      </Named>
-    )
-  }
-  if (pr.reviewDecision === "changes_requested") {
-    return (
-      <Named label="Changes requested">
-        <CircleX className="size-4 text-destructive" />
-      </Named>
-    )
-  }
-  if (pr.state === "draft") {
-    return (
-      <Named label="Still a draft">
-        <SquarePen className="size-4 text-muted-foreground" />
-      </Named>
-    )
-  }
-  if (pr.reviewDecision === "review_required" && pr.state === "open") {
-    return (
-      <Named label="Waiting for a review">
-        <Clock className="size-4 text-muted-foreground" />
-      </Named>
-    )
-  }
-  return <None label="No review needed" />
-}
-
-function ChecksMark({ checks }: { checks: PullRequestSummary["checks"] }) {
-  if (checks === "passing") {
-    return (
-      <Named label="Checks passed">
-        <CircleCheck className="size-4 text-success" />
-      </Named>
-    )
-  }
-  if (checks === "failing") {
-    return (
-      <Named label="Checks failed">
-        <CircleX className="size-4 text-destructive" />
-      </Named>
-    )
-  }
-  if (checks === "pending") {
-    return (
-      <Named label="Checks running">
-        <WorkingRing className="size-4" />
-      </Named>
-    )
-  }
-  return <None label="No checks" />
-}
-
-interface NamedProps {
-  label: string
-  children: ReactNode
-}
-
-/** An icon with its meaning in words. */
-function Named({ label, children }: NamedProps) {
-  return (
-    <span aria-label={label} className="flex" role="img" title={label}>
-      {children}
-    </span>
-  )
 }

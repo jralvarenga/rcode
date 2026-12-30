@@ -20,7 +20,18 @@ const forgePaths = {
     /^\/([^/]+(?:\/[^/]+)*?)\/-\/merge_requests\/(\d+)(?:\/.*)?$|^\/([^/]+\/[^/]+?)(?:\.git)?$/,
   origin:
     /^\/(?:codebase\/)?([^/]+\/[^/]+?)(?:\.git)?(?:\/pulls?\/(\d+)(?:\/.*)?)?$/,
+  azure: /^\/([^/]+\/[^/]+\/_git\/[^/]+?)(?:\/pullrequest\/(\d+)(?:\/.*)?)?$/,
 } satisfies Record<HostId, RegExp>
+
+/** `acme/My Platform/web`, from `acme/My%20Platform/_git/web`. */
+function azureName(path: string): string {
+  const name = path.replace("/_git/", "/")
+  try {
+    return decodeURIComponent(name)
+  } catch {
+    return name
+  }
+}
 
 /** Finds the mark and short label for an HTTP(S) link in a reply. */
 export function describeWebLink(href: string, text = ""): WebLink | undefined {
@@ -45,8 +56,10 @@ export function describeWebLink(href: string, text = ""): WebLink | undefined {
   const label =
     bareUrl || isCitation(text, href) || shortReview
       ? review
-        ? `${host === "gitlab" ? "MR !" : "PR #"}${review}`
-        : (repo ?? gitlabRepo ?? fallback)
+        ? `${host === "gitlab" ? "MR !" : host === "azure" ? "PR !" : "PR #"}${review}`
+        : ((host === "azure" && repo ? azureName(repo) : repo) ??
+          gitlabRepo ??
+          fallback)
       : undefined
 
   if (host) return { site, host, label }

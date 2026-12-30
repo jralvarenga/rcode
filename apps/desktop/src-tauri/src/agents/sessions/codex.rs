@@ -13,6 +13,8 @@ use super::{
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
+pub mod replay;
+
 const INITIALIZE: u64 = 1;
 const OPEN_THREAD: u64 = 2;
 
@@ -269,7 +271,8 @@ impl Codex {
                     let server = json!({
                         "url": url,
                         "bearer_token_env_var": tools::TOKEN_VARIABLE,
-                        "tool_timeout_sec": tools::CALL_TIMEOUT.as_secs(),
+                        // rcode ends every other call sooner itself.
+                        "tool_timeout_sec": tools::PATIENT_TIMEOUT.as_secs(),
                     });
                     config.insert(format!("mcp_servers.{}", tools::SERVER), server);
                 }

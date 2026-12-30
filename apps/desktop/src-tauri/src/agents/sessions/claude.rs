@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use tempfile::NamedTempFile;
 
+pub mod replay;
+
 /// The request that reads the context window, which has an answer to use.
 const CONTEXT_REQUEST: &str = "context";
 /// The hook that sees every tool before it runs.
@@ -62,11 +64,14 @@ pub const SUGGESTIONS_FLAG: &str = "--prompt-suggestions";
 
 /// Connects the CLI to rcode's own tools. It fills in the token itself, from
 /// the environment. One argument, since the flag takes any number of values.
+/// Its own limit of a minute a call would end `request_secret` before the
+/// person answers, so it gets rcode's.
 pub fn tools_flag(url: &str) -> String {
     let config = json!({"mcpServers": {tools::SERVER: {
         "type": "http",
         "url": url,
         "headers": {"Authorization": format!("Bearer ${{{}}}", tools::TOKEN_VARIABLE)},
+        "timeout": tools::PATIENT_TIMEOUT.as_millis(),
     }}});
     format!("--mcp-config={config}")
 }
@@ -112,8 +117,7 @@ fn mode(settings: &Settings) -> &'static str {
 
 /// Whether an error says the plan ran out: "You've hit your 5-hour limit".
 fn is_plan_limit(message: &str) -> bool {
-    is_usage_limit(message)
-        || (message.starts_with("You've hit your") && message.contains("limit"))
+    is_usage_limit(message) || (message.starts_with("You've hit your") && message.contains("limit"))
 }
 
 fn limit_reached(info: Option<&Value>) -> Event {
@@ -282,7 +286,10 @@ impl Claude {
         if name == "ExitPlanMode"
             && parent_id.is_none()
             && let Some(plan) = string(input, "plan").filter(|plan| !plan.trim().is_empty())
-            && !self.inputs.get(&id).is_some_and(|input| input["plan"].is_string())
+            && !self
+                .inputs
+                .get(&id)
+                .is_some_and(|input| input["plan"].is_string())
         {
             out.emit(Event::PlanDocument {
                 id: id.clone(),

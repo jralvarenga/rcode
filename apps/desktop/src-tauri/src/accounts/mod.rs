@@ -22,6 +22,9 @@ pub enum HostId {
     Origin,
     Gitlab,
     Bitbucket,
+    Azure,
+    /// Not a code host: where keys can be read from.
+    Onepassword,
 }
 
 struct Host {
@@ -31,7 +34,7 @@ struct Host {
     login: &'static [&'static str],
 }
 
-static HOSTS: [Host; 4] = [
+static HOSTS: [Host; 6] = [
     Host {
         id: HostId::Github,
         binary: "gh",
@@ -64,6 +67,23 @@ static HOSTS: [Host; 4] = [
             "cloud",
             "--web",
         ],
+    },
+    // `az` needs its azure-devops extension too, which the install adds. It
+    // signs in to Azure as a whole, and DevOps people often have no Azure
+    // subscription.
+    Host {
+        id: HostId::Azure,
+        binary: crate::cli::azure::BINARY,
+        install: "brew install azure-cli && az extension add --name azure-devops",
+        login: &["login", "--allow-no-subscriptions"],
+    },
+    // Its accounts come from the 1Password app, which has no command to
+    // connect it.
+    Host {
+        id: HostId::Onepassword,
+        binary: "op",
+        install: "brew install 1password-cli",
+        login: &[],
     },
 ];
 
@@ -133,19 +153,28 @@ fn run(env: &Environment, path: &Path, args: &[&str]) -> Option<Capture> {
     .filter(|output| output.status.is_some())
 }
 
-#[tauri::command]
+/// The instances (`gitlab.com`, …) and logins the host's CLI is signed in to
+/// right now, leaving out sign-ins that failed.
+pub(crate) fn signed_in(id: HostId) -> Vec<(String, Option<String>)> {
+    status::signed_in(id, &environment::get(false))
+        .into_iter()
+        .map(|account| (account.hostname, account.login))
+        .collect()
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn account_status(id: HostId, refresh_env: bool) -> Result<HostStatus, String> {
     blocking(move || Ok(status::read(id, &environment::get(refresh_env)))).await
 }
 
 /// Makes another signed-in account the one the CLI uses.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn switch_account(id: HostId, key: String) -> Result<HostStatus, String> {
     blocking(move || change(id, &key, Change::Switch, &environment::get(false))).await
 }
 
 /// Signs the CLI out of an account on this computer.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sign_out_account(id: HostId, key: String) -> Result<HostStatus, String> {
     blocking(move || change(id, &key, Change::SignOut, &environment::get(false))).await
 }
@@ -153,7 +182,7 @@ pub async fn sign_out_account(id: HostId, key: String) -> Result<HostStatus, Str
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "Something went wrong. Try again.".to_owned())?
 }
@@ -176,7 +205,9 @@ fn change_args(id: HostId, key: &str, change: Change) -> Option<Vec<&str>> {
         (HostId::Origin, Change::SignOut) => vec!["auth", "logout"],
         (HostId::Gitlab, Change::SignOut) => vec!["auth", "logout", "--hostname", key],
         (HostId::Bitbucket, Change::SignOut) => vec!["auth", "logout", "--host", key],
-        (_, Change::Switch) => return None,
+        // `op` would forget the account in the person's terminal too, and
+        // `az logout` signs out of all of Azure, as T3 Code leaves it.
+        (HostId::Onepassword | HostId::Azure, _) | (_, Change::Switch) => return None,
     })
 }
 
@@ -231,6 +262,8 @@ mod tests {
             assert!(change_args(id, "key", Change::Switch).is_none());
             assert!(change_args(id, "key", Change::SignOut).is_some());
         }
+        // Signing out of `az` would sign out of all of Azure.
+        assert!(change_args(HostId::Azure, "azure", Change::SignOut).is_none());
     }
 
     /// A fake `glab` that remembers being signed out.

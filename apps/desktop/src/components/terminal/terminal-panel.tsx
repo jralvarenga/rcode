@@ -5,10 +5,10 @@ import { Fragment, useMemo } from "react"
 import { TerminalTab } from "@/components/terminal/terminal-tab"
 import { TerminalView } from "@/components/terminal/terminal-view"
 import { TopbarAction } from "@/components/topbar-action"
+import { useShortcutLabels } from "@/hooks/shortcuts/use-shortcut"
 import { useTerminalActions } from "@/hooks/terminal/use-terminal-actions"
 import { toggleDrawer } from "@/hooks/terminal/use-terminal-keys"
 import { useTerminals } from "@/hooks/terminal/use-terminals"
-import { isMac, modifierKey } from "@/lib/platform"
 import {
   currentGroup,
   groupsOf,
@@ -40,8 +40,12 @@ export default function TerminalPanel({ scope, folder, chatId }: Props) {
   const split = (id: string | undefined, direction: SplitDirection) => {
     if (id) splitFrom(id, direction, listed.get(id)?.folder ?? folder)
   }
-  const shortcut = (mac: string, other: string) =>
-    isMac ? mac : `Ctrl+Shift+${other}`
+  const [newKeys, rightKeys, downKeys, toggleKeys] = useShortcutLabels([
+    "terminal.new",
+    "terminal.splitRight",
+    "terminal.splitDown",
+    "terminal.toggle",
+  ])
 
   return (
     <div className="flex h-full flex-col">
@@ -62,7 +66,7 @@ export default function TerminalPanel({ scope, folder, chatId }: Props) {
         <TopbarAction
           label="New terminal"
           onClick={() => openTerminal(scope, folder)}
-          shortcut={shortcut("⌘N", "N")}
+          shortcut={newKeys}
         >
           <Plus />
         </TopbarAction>
@@ -71,7 +75,7 @@ export default function TerminalPanel({ scope, folder, chatId }: Props) {
           disabled={isFull}
           label="Split right"
           onClick={() => split(current?.activeId, "row")}
-          shortcut={shortcut("⌘D", "D")}
+          shortcut={rightKeys}
         >
           <Columns2 />
         </TopbarAction>
@@ -79,7 +83,7 @@ export default function TerminalPanel({ scope, folder, chatId }: Props) {
           disabled={isFull}
           label="Split down"
           onClick={() => split(current?.activeId, "column")}
-          shortcut={shortcut("⌘⇧D", "E")}
+          shortcut={downKeys}
         >
           <Rows2 />
         </TopbarAction>
@@ -95,7 +99,7 @@ export default function TerminalPanel({ scope, folder, chatId }: Props) {
         <TopbarAction
           label="Hide terminal"
           onClick={() => toggleDrawer(scope, folder)}
-          shortcut={`${modifierKey}J`}
+          shortcut={toggleKeys}
         >
           <ChevronDown />
         </TopbarAction>

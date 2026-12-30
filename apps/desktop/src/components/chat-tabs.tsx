@@ -28,15 +28,18 @@ import {
   Bot,
   Box,
   ChevronDown,
+  CircleDot,
   CornerDownRight,
   FileText,
   GitPullRequest,
   MessageCircle,
+  MessageCircleQuestion,
   Plus,
   RotateCcw,
   Search,
   Smartphone,
   SquarePen,
+  Workflow,
   X,
 } from "lucide-react"
 import {
@@ -59,6 +62,7 @@ import {
 import { useShallow } from "zustand/react/shallow"
 import { PageIcon } from "@/components/browser/page-icon"
 import { MatchHighlight } from "@/components/chat/match-highlight"
+import { IssueStateIcon } from "@/components/issues/issue-state-icon"
 import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ChatActivity } from "@/components/sidebar/chat-activity"
 import { ChatRename } from "@/components/sidebar/chat-rename"
@@ -66,12 +70,20 @@ import {
   ChatPullRequestIcon,
   PullRequestIcon,
 } from "@/components/sidebar/pull-request-icon"
+import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { TerminalGlyph } from "@/components/terminal/terminal-glyph"
+import { RunMark } from "@/components/workflows/run-mark"
 import { WorkingRing } from "@/components/working-ring"
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useNewChat } from "@/hooks/chat/use-new-chat"
-import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useIssueAccounts } from "@/hooks/issues/use-issue-accounts"
+import { useKnownIssue } from "@/hooks/issues/use-known-issue"
+import {
+  useAccountOf,
+  usePullRequestAccounts,
+} from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { useScopeName } from "@/hooks/terminal/use-scope-name"
 import { useTerminals } from "@/hooks/terminal/use-terminals"
 import { useBrowserStore } from "@/lib/browser/store"
@@ -86,16 +98,26 @@ import {
 import { useChatStore } from "@/lib/chat/store"
 import { findSubagentCall, parseTab, subagentTitle } from "@/lib/chat/subagents"
 import {
+  isIssueTab,
   isPullRequestTab,
   readPageTab,
   reorderTabs,
   searchTabs,
   useTabStore,
 } from "@/lib/chat/tabs"
+import { popOutChat } from "@/lib/chat-windows/store"
+import { chatWindowsSupported } from "@/lib/chat-windows/windows"
 import { useDeviceSelection } from "@/lib/devices/selection"
-import { modifierKey } from "@/lib/platform"
+import { openShareDialog } from "@/lib/guests/dialog"
+import { issueAccountOf } from "@/lib/issues/accounts"
+import { findKnownIssue } from "@/lib/issues/queries"
+import { shortIssueName } from "@/lib/issues/trackers"
+import { accountFor, accountKeyOf } from "@/lib/pull-requests/accounts"
+import { shortName } from "@/lib/pull-requests/hosts"
 import { findListed } from "@/lib/pull-requests/queries"
 import { terminalName } from "@/lib/terminal/describe"
+import { workflowTabTitle } from "@/lib/workflows/describe"
+import { useWorkflowStore } from "@/lib/workflows/store"
 import type { ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
 
@@ -130,7 +152,12 @@ function useListed(): {
         projects.set(project.id, project)
         for (const chat of project.recentChats) chats.set(chat.id, chat)
       }
-      for (const chat of [...list.chats, ...list.settled, ...list.tasks]) {
+      for (const chat of [
+        ...list.chats,
+        ...list.settled,
+        ...list.snoozed,
+        ...list.tasks,
+      ]) {
         chats.set(chat.id, chat)
       }
     }
@@ -155,6 +182,7 @@ export function ChatTabs() {
   const listed = useListed()
   const actions = useTabActions()
   const newChat = useNewChat()
+  const newChatKeys = useShortcutLabel("tabs.new")
   const { current } = actions
   const listRef = useRef<HTMLUListElement>(null)
   const navRef = useRef<HTMLElement>(null)
@@ -251,11 +279,7 @@ export function ChatTabs() {
           </AnimatePresence>
         )}
       </Reorder.Group>
-      <TabButton
-        label="New chat"
-        onClick={newChat}
-        shortcut={`${modifierKey}T`}
-      >
+      <TabButton label="New chat" onClick={newChat} shortcut={newChatKeys}>
         <Plus />
       </TabButton>
       <TabsMenu
@@ -345,6 +369,7 @@ function ChatTab({
   actions: { goTo, close, keep },
 }: TabProps) {
   const wasDragged = useRef(false)
+  const closeKeys = useShortcutLabel("tabs.close")
   // The chat, not a flag: a replaced preview tab stays this same element.
   const [renaming, setRenaming] = useState<string>()
   const isRenaming = chat !== undefined && renaming === id
@@ -529,12 +554,27 @@ function ChatTab({
                 <ContextMenuItem onSelect={() => setRenaming(id)}>
                   Rename
                 </ContextMenuItem>
+                {chatWindowsSupported && (
+                  <ContextMenuItem onSelect={() => popOutChat(id)}>
+                    Open in new window
+                  </ContextMenuItem>
+                )}
+                {!chat.archivedAt && (
+                  <>
+                    <SnoozeMenu chat={chat} hasIcons={false} />
+                    <ContextMenuItem onSelect={() => openShareDialog(chat)}>
+                      Share with guest…
+                    </ContextMenuItem>
+                  </>
+                )}
                 <ContextMenuSeparator />
               </>
             )}
             <ContextMenuItem onSelect={() => void close([id])}>
               Close tab
-              <ContextMenuShortcut>{modifierKey}W</ContextMenuShortcut>
+              {closeKeys ? (
+                <ContextMenuShortcut>{closeKeys}</ContextMenuShortcut>
+              ) : null}
             </ContextMenuItem>
             <ContextMenuItem
               disabled={others.length === 0}
@@ -660,6 +700,7 @@ function TabsMenu({
   actions: Actions
 }) {
   const [isOpen, setIsOpen] = useState(false)
+  const reopenKeys = useShortcutLabel("tabs.reopen")
   const [query, setQuery] = useState("")
   const [active, setActive] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -843,7 +884,7 @@ function TabsMenu({
           >
             <RotateCcw data-icon="inline-start" />
             Reopen closed tab
-            <Kbd className="ml-auto">{modifierKey}⇧T</Kbd>
+            {reopenKeys ? <Kbd className="ml-auto">{reopenKeys}</Kbd> : null}
           </Button>
           <Button
             className="justify-start font-normal"
@@ -973,13 +1014,16 @@ function useTabTitles(
   projects: Map<string, ListedProject>,
   draftId: string
 ): Map<string, string> {
-  const account = useGithubAccountKey()
+  const { accounts } = usePullRequestAccounts()
   const pullRequests = ids.filter(isPullRequestTab)
   const read = useQueries({
-    queries: pullRequests.map((id) => ({
-      ...pullRequestOptions(undefined, id, account),
-      enabled: isTauri() && Boolean(account),
-    })),
+    queries: pullRequests.map((id) => {
+      const account = accountKeyOf(accounts, id)
+      return {
+        ...pullRequestOptions(undefined, id, account),
+        enabled: isTauri() && Boolean(account),
+      }
+    }),
   })
   const subagents = useChatStore(
     useShallow(({ chats: open }) =>
@@ -995,7 +1039,7 @@ function useTabTitles(
           )
         }
         const { chatId, agentId } = parseTab(id)
-        if (agentId === undefined || isPullRequestTab(id)) return undefined
+        if (agentId === undefined) return undefined
         const chat = open[chatId]
         const part = chat ? findSubagentCall(chat, agentId)?.part : undefined
         return part ? subagentTitle(part) : "Subagent"
@@ -1003,7 +1047,19 @@ function useTabTitles(
     )
   )
 
+  const issueAccounts = useIssueAccounts().accounts
   const { terminals } = useTerminals("none")
+
+  const workflowTitles = useWorkflowStore(
+    useShallow(({ workflows, runs }) =>
+      ids.map((id) => {
+        const page = readPageTab(id)
+        return page?.kind === "workflow" || page?.kind === "run"
+          ? workflowTabTitle(page, workflows, runs)
+          : undefined
+      })
+    )
+  )
 
   const pages = useBrowserStore((state) => state.tabs)
 
@@ -1020,17 +1076,18 @@ function useTabTitles(
     } else if (page?.kind === "terminal") {
       const terminal = terminals.find((one) => one.id === page.terminalId)
       titles.set(id, terminal ? terminalName(terminal) : "Terminal")
+    } else if (page?.kind === "workflow" || page?.kind === "run") {
+      titles.set(id, workflowTitles[index] ?? "Workflow")
     } else if (isPullRequestTab(id)) {
+      const address = readPullRequestUrl(id)
+      const account = address ? accountFor(accounts, address) : undefined
       const known =
         read[pullRequests.indexOf(id)]?.data ?? findListed(id, account)
-      const address = readPullRequestUrl(id)
-      titles.set(
-        id,
-        known?.title ??
-          (address
-            ? `${address.repository.split("/")[1]} #${address.number}`
-            : "Pull request")
-      )
+      titles.set(id, known?.title ?? shortName(id))
+    } else if (isIssueTab(id)) {
+      const account = issueAccountOf(issueAccounts, id)
+      const known = findKnownIssue(id, account)
+      titles.set(id, known?.title ?? shortIssueName(id))
     } else {
       titles.set(
         id,
@@ -1058,8 +1115,19 @@ function useTabView(
 } {
   const subagent = useSubagentTab(id)
   const pullRequest = usePullRequestTab(id)
+  const isIssue = isIssueTab(id)
+  const issue = useKnownIssue(isIssue ? id : undefined)
   const page = readPageTab(id)
   const { terminals } = useTerminals("none")
+
+  const workflowTitle = useWorkflowStore(({ workflows, runs }) =>
+    page?.kind === "workflow" || page?.kind === "run"
+      ? workflowTabTitle(page, workflows, runs)
+      : undefined
+  )
+  const run = useWorkflowStore(({ runs }) =>
+    page?.kind === "run" ? runs.find(({ id }) => id === page.runId) : undefined
+  )
 
   const planTitle = useChatStore(({ chats }) => {
     if (page?.kind !== "plan") return undefined
@@ -1097,6 +1165,21 @@ function useTabView(
       icon: <TerminalGlyph className="size-3.5" terminal={terminal} />,
     }
   }
+  if (workflowTitle !== undefined) {
+    return {
+      title: workflowTitle,
+      icon: run ? (
+        <span className="flex shrink-0 [&_svg]:size-3.5">
+          <RunMark run={run} />
+        </span>
+      ) : (
+        <Workflow
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-nav-workflows"
+        />
+      ),
+    }
+  }
   if (page?.kind === "devices") {
     return {
       title: "Devices",
@@ -1125,7 +1208,7 @@ function useTabView(
     return {
       title: project?.name ?? "Project",
       icon: project ? (
-        <ProjectGlyph className="size-3.5" project={project} />
+        <ProjectGlyph className="size-3.5" icon={project.icon} />
       ) : (
         <Box aria-hidden="true" className="size-3.5 shrink-0" />
       ),
@@ -1141,6 +1224,16 @@ function useTabView(
         />
       ) : (
         <GitPullRequest aria-hidden="true" className="size-3.5 shrink-0" />
+      ),
+    }
+  }
+  if (isIssue) {
+    return {
+      title: issue?.title ?? shortIssueName(id),
+      icon: issue ? (
+        <IssueStateIcon state={issue.state} />
+      ) : (
+        <CircleDot aria-hidden="true" className="size-3.5 shrink-0" />
       ),
     }
   }
@@ -1175,6 +1268,11 @@ function TabIcon({ chat }: { chat: ListedChat | undefined }) {
     return <SquarePen aria-hidden="true" className="size-3.5 shrink-0" />
   }
   if (chat.activity || chat.status) return <ChatActivity chat={chat} />
+  if (chat.sideOf) {
+    return (
+      <MessageCircleQuestion aria-hidden="true" className="size-3.5 shrink-0" />
+    )
+  }
   return <MessageCircle aria-hidden="true" className="size-3.5 shrink-0" />
 }
 
@@ -1184,22 +1282,17 @@ function usePullRequestTab(
 ):
   | { title: string; state?: PullRequestState; mergeable?: string | null }
   | undefined {
-  const account = useGithubAccountKey()
   const isPullRequest = isPullRequestTab(id)
+  const { account } = useAccountOf(isPullRequest ? id : undefined)
   const { data } = useQuery({
-    ...pullRequestOptions(undefined, id, account),
+    ...pullRequestOptions(undefined, id, account?.key),
     enabled: isPullRequest && isTauri() && Boolean(account),
   })
   if (!isPullRequest) return undefined
-  // The list knows it before GitHub answers.
+  // The list knows it before its host answers.
   const known = data ?? findListed(id, account)
   if (known) return known
-  const address = readPullRequestUrl(id)
-  return {
-    title: address
-      ? `${address.repository.split("/")[1]} #${address.number}`
-      : "Pull request",
-  }
+  return { title: shortName(id) }
 }
 
 /** For a subagent's tab: its name, and whether it still works. */

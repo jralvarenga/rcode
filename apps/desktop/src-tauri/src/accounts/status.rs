@@ -1,6 +1,9 @@
 //! Reads who is signed in to each host's CLI.
 use super::{Account, Auth, HostId, HostStatus, github, run};
-use crate::cli::{environment::Environment, process::Capture};
+use crate::{
+    cli::{environment::Environment, process::Capture},
+    secrets::op::is_account,
+};
 use serde_json::Value;
 use std::{path::Path, thread};
 
@@ -28,19 +31,23 @@ pub(super) fn read(id: HostId, env: &Environment) -> HostStatus {
     };
     status.installed = true;
     status.path = Some(path.to_string_lossy().into_owned());
+    // `az` alone can't read Azure DevOps: its extension is what the install
+    // adds then.
+    if id == HostId::Azure && !has_azure_extension(env, &path) {
+        status.installed = false;
+        status.install_command = AZURE_EXTENSION_INSTALL.into();
+        status.message = Some(
+            "The Azure CLI is installed, but not its azure-devops extension. Install adds it."
+                .into(),
+        );
+        return status;
+    }
 
     let (version, found) = thread::scope(|scope| {
         let version = scope.spawn(|| {
             run(env, &path, &["--version"]).and_then(|output| parse_version(&output.combined()))
         });
-        let found = match id {
-            HostId::Github => read_github(env, &path),
-            HostId::Origin => run(env, &path, &["auth", "status"])
-                .and_then(|output| parse_origin(&output.combined())),
-            HostId::Gitlab => read_gitlab(env, &path),
-            HostId::Bitbucket => run(env, &path, &["auth", "status", "--json"])
-                .and_then(|output| parse_bitbucket(&output.text())),
-        };
+        let found = read_accounts(id, env, &path);
         (version.join().ok().flatten(), found)
     });
     status.version = version;
@@ -61,6 +68,76 @@ pub(super) fn read(id: HostId, env: &Environment) -> HostStatus {
         }
     }
     status
+}
+
+/// Who is signed in to the CLI at `path`, or `None` when it didn't say.
+fn read_accounts(id: HostId, env: &Environment, path: &Path) -> Option<Vec<Account>> {
+    match id {
+        HostId::Github => read_github(env, path),
+        HostId::Origin => {
+            run(env, path, &["auth", "status"]).and_then(|output| parse_origin(&output.combined()))
+        }
+        HostId::Gitlab => read_gitlab(env, path),
+        HostId::Bitbucket => run(env, path, &["auth", "status", "--json"])
+            .and_then(|output| parse_bitbucket(&output.text())),
+        HostId::Azure => read_azure(env, path),
+        HostId::Onepassword => read_onepassword(env, path),
+    }
+}
+
+/// What adds Azure DevOps to an `az` that is already installed.
+pub(super) const AZURE_EXTENSION_INSTALL: &str = "az extension add --name azure-devops";
+
+/// Whether `az` has the azure-devops extension.
+pub(super) fn has_azure_extension(env: &Environment, path: &Path) -> bool {
+    run(
+        env,
+        path,
+        &[
+            "extension",
+            "show",
+            "--name",
+            "azure-devops",
+            "--output",
+            "json",
+        ],
+    )
+    .is_some_and(|output| output.success())
+}
+
+/// `az` keeps one sign-in, to all of Azure.
+fn read_azure(env: &Environment, path: &Path) -> Option<Vec<Account>> {
+    let output = run(env, path, &["account", "show", "--output", "json"])?;
+    parse_azure(&output.text(), &output.combined())
+}
+
+fn parse_azure(json: &str, text: &str) -> Option<Vec<Account>> {
+    let lower = text.to_lowercase();
+    if lower.contains("az login") || lower.contains("no subscription found") {
+        return Some(Vec::new());
+    }
+    let value: Value = serde_json::from_str(json).ok()?;
+    let login = crate::cli::azure::account_name(&value)?;
+    Some(vec![Account {
+        key: "azure".into(),
+        login: Some(login),
+        hostname: "dev.azure.com".into(),
+        active: true,
+        ..Account::default()
+    }])
+}
+
+/// The accounts whose sign-in works, without the version and the rest of the
+/// status: what rcode may send that CLI's requests to.
+pub(super) fn signed_in(id: HostId, env: &Environment) -> Vec<Account> {
+    let Some(path) = env.resolve(id.definition().binary) else {
+        return Vec::new();
+    };
+    read_accounts(id, env, &path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|account| account.error.is_none())
+        .collect()
 }
 
 /// The first word that looks like a version, such as `2.103.2`.
@@ -183,7 +260,7 @@ fn parse_bitbucket(json: &str) -> Option<Vec<Account>> {
         .map(|host| {
             let key = host["key"].as_str()?;
             let url = host["base_url"].as_str().unwrap_or_default();
-            let hostname = tauri::Url::parse(url)
+            let hostname = reqwest::Url::parse(url)
                 .ok()
                 .and_then(|url| url.host_str().map(str::to_owned))
                 .unwrap_or_else(|| key.to_owned());
@@ -208,6 +285,53 @@ fn parse_bitbucket(json: &str) -> Option<Vec<Account>> {
             })
         })
         .collect()
+}
+
+/// The accounts of the 1Password app or of `op` itself. Listing them unlocks
+/// nothing. A token in the login shell comes before all of them.
+fn read_onepassword(env: &Environment, path: &Path) -> Option<Vec<Account>> {
+    let has = |name: &str| env.var(name).is_some_and(|value| !value.is_empty());
+    let name = if has("OP_CONNECT_HOST") && has("OP_CONNECT_TOKEN") {
+        Some("Connect server")
+    } else if has("OP_SERVICE_ACCOUNT_TOKEN") {
+        Some("Service account")
+    } else {
+        None
+    };
+    if let Some(name) = name {
+        return Some(vec![Account {
+            // `op` wants an account and doesn't look at it then.
+            key: "my.1password.com".into(),
+            name: Some(name.into()),
+            hostname: "Set in your login shell".into(),
+            active: true,
+            ..Account::default()
+        }]);
+    }
+    run(env, path, &["account", "list", "--format=json"])
+        .filter(Capture::success)
+        .and_then(|output| parse_onepassword(&output.text()))
+}
+
+fn parse_onepassword(json: &str) -> Option<Vec<Account>> {
+    if json.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    let value: Value = serde_json::from_str(json).ok()?;
+    let accounts = value.as_array()?.iter().filter_map(|account| {
+        let text = |name: &str| account[name].as_str().filter(|text| !text.is_empty());
+        let url = text("url")?;
+        // One account can have several people, and their id tells them apart.
+        let key = text("user_uuid").unwrap_or(url);
+        is_account(key).then(|| Account {
+            key: key.to_owned(),
+            login: text("email").map(str::to_owned),
+            hostname: url.to_owned(),
+            active: true,
+            ..Account::default()
+        })
+    });
+    Some(accounts.collect())
 }
 
 #[cfg(test)]
@@ -283,6 +407,33 @@ mod tests {
             []
         );
         assert!(parse_bitbucket("error").is_none());
+    }
+
+    #[test]
+    fn azure_signed_in_and_out() {
+        let json = r#"{"environmentName":"AzureCloud","id":"x","name":"N/A(tenant level account)","user":{"name":"me@acme.com","type":"user"}}"#;
+        let accounts = parse_azure(json, json).unwrap();
+        assert_eq!(accounts[0].login.as_deref(), Some("me@acme.com"));
+        assert_eq!(accounts[0].hostname, "dev.azure.com");
+        let out = "ERROR: Please run 'az login' to setup account.";
+        assert_eq!(parse_azure("", out).unwrap(), []);
+        assert!(parse_azure("", "ERROR: something else").is_none());
+        assert!(parse_azure(r#"{"user":null}"#, "").is_none());
+    }
+
+    #[test]
+    fn onepassword_accounts_by_person() {
+        let json = r#"[
+            {"url":"my.1password.com","email":"me@example.com","user_uuid":"ABC123","account_uuid":"DEF"},
+            {"url":"acme.1password.com","email":"me@acme.com","user_uuid":"--help"}
+        ]"#;
+        let accounts = parse_onepassword(json).unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].key, "ABC123");
+        assert_eq!(accounts[0].login.as_deref(), Some("me@example.com"));
+        assert_eq!(accounts[0].hostname, "my.1password.com");
+        assert_eq!(parse_onepassword("\n").unwrap(), []);
+        assert!(parse_onepassword("[ERROR] not connected").is_none());
     }
 
     #[test]

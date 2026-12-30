@@ -4,8 +4,12 @@ import { Search } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { ChatTabs } from "@/components/chat-tabs"
+import { ChatWindowTopbar } from "@/components/chat-windows/chat-window-topbar"
 import { GithubAvatar } from "@/components/github-avatar"
 import { TopbarAction } from "@/components/topbar-action"
+import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
+import { useOwnChatWindow } from "@/lib/chat-windows/context"
+import { openPalette } from "@/lib/palette/store"
 
 interface Props {
   /** Shows and hides the page's terminal. */
@@ -24,6 +28,18 @@ interface Props {
  */
 export function AppTopbar({ terminal, workspace, devices, browser }: Props) {
   const { state, isMobile } = useSidebar()
+  const searchKeys = useShortcutLabel("palette.open")
+  const own = useOwnChatWindow()
+
+  if (own) {
+    return (
+      <ChatWindowTopbar chatId={own.chatId}>
+        {terminal}
+        {workspace}
+        {devices}
+      </ChatWindowTopbar>
+    )
+  }
 
   return (
     <header
@@ -37,7 +53,7 @@ export function AppTopbar({ terminal, workspace, devices, browser }: Props) {
       )}
     >
       <ChatTabs />
-      <TopbarAction label="Search (coming soon)" disabled>
+      <TopbarAction label="Search" onClick={openPalette} shortcut={searchKeys}>
         <Search />
       </TopbarAction>
       {terminal}

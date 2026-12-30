@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# The engine and its bundle, built by `bun run build:engine`
+dist-engine
+dist-guest
+src-tauri/engine/rcode-engine*
+# The page for browsers, built by scripts/build-web.ts
+src-tauri/web/*
+!src-tauri/web/NOTICE

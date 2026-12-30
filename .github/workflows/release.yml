@@ -73,6 +73,7 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             required+=(APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
             export RCODE_GRAPHIFY_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY"
+            export RCODE_ENGINE_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY"
           fi
           for name in "${required[@]}"; do
             if [ -z "${!name}" ]; then
@@ -130,15 +131,71 @@ jobs:
           path: apps/desktop/release-assets/
           if-no-files-found: error
 
+  # `rcode serve` for computers without a screen (FR-RM-2). The desktop app has
+  # it too.
+  server:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            name: linux-x86_64
+          - runner: ubuntu-22.04-arm
+            name: linux-aarch64
+          - runner: windows-2025
+            name: windows-x86_64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.23"
+      - uses: astral-sh/setup-uv@v7
+      - run: rustup update stable && rustup default stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config
+      - run: bun install --frozen-lockfile
+      - name: Build and pack
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i "0,/^version = .*/s//version = \"$version\"/" src-tauri/Cargo.toml
+          bun run build:graphify
+          bun run build:engine
+          bun run build:web
+          (cd src-tauri && cargo build --release --no-default-features)
+          mkdir -p rcode-server release-assets
+          program=rcode
+          if [[ "$RUNNER_OS" == Windows ]]; then program=rcode.exe; fi
+          cp "src-tauri/target/release/$program" rcode-server/
+          cp -R src-tauri/engine src-tauri/graphify src-tauri/web rcode-server/
+          cp ../../THIRD_PARTY_NOTICES rcode-server/
+          "./rcode-server/$program" status
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z a "release-assets/rcode-server-$NAME.zip" rcode-server
+          else
+            tar -czf "release-assets/rcode-server-$NAME.tar.gz" rcode-server
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: server-${{ matrix.name }}
+          path: apps/desktop/release-assets/
+          if-no-files-found: error
+
   draft:
-    needs: build
+    needs: [build, server]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:
-          pattern: desktop-*
+          pattern: "{desktop,server}-*"
           path: release-assets
           merge-multiple: true
       - name: Assemble the update feed and draft the release

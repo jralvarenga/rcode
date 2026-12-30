@@ -15,6 +15,7 @@ import { PagePrompt } from "@/components/browser/page-prompt"
 import { PageSurface } from "@/components/browser/page-surface"
 import { DeviceScreen } from "@/components/devices/device-screen"
 import { TopbarAction } from "@/components/topbar-action"
+import { useReopenPage } from "@/hooks/browser/use-reopen-page"
 import { useScopeName } from "@/hooks/terminal/use-scope-name"
 import {
   type Direction,
@@ -101,6 +102,7 @@ function BrowserPlayer({
   const { tabId } = preview
   const tab = useBrowserStore(({ tabs }) => tabs.find(({ id }) => id === tabId))
   const status = useBrowserStore((state) => state.status)
+  useReopenPage(tab)
   if (!tab) return null
   const size = tab.size ?? DEFAULT_SIZE
   const { page } = tab

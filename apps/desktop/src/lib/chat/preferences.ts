@@ -1,6 +1,7 @@
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
+import { createJSONStorage, persist } from "zustand/middleware"
 
+import { sharedStorage } from "@/lib/host/shared-storage"
 import type { Access, ChatModel } from "@/models/chat"
 
 const MAX_FOLDERS = 20
@@ -45,15 +46,18 @@ type Preferences = {
   /** Where new worktrees go. Without one, a folder of rcode's own. */
   worktreesFolder?: string
   setWorktreesFolder: (folder: string | undefined) => void
-  /** Where new chats start: the project's checkout, or a new worktree. */
-  newChatsIn: "checkout" | "worktree"
+  /**
+   * Where new chats start: the project's checkout, or a new worktree. Missing
+   * until chosen, so a project's `rcode.json` can say.
+   */
+  newChatsIn?: "checkout" | "worktree"
   setNewChatsIn: (newChatsIn: Preferences["newChatsIn"]) => void
   /** Whether a new worktree starts from the remote's latest commit. */
   worktreesFromRemote: boolean
   setWorktreesFromRemote: (fromRemote: boolean) => void
-  /** What the branches rcode names start with. */
-  worktreeBranchPrefix: string
-  setWorktreeBranchPrefix: (prefix: string) => void
+  /** What the branches rcode names start with. Missing until chosen. */
+  worktreeBranchPrefix?: string
+  setWorktreeBranchPrefix: (prefix: string | undefined) => void
   /** The quiet days after which a chat settles, or `null` for never. */
   settleAfterDays: number | null
   setSettleAfterDays: (days: number | null) => void
@@ -63,12 +67,20 @@ type Preferences = {
   /** Whether the computer stays awake while agents work. */
   keepAwake: boolean
   setKeepAwake: (keepAwake: boolean) => void
+  /** Whether agents can use simulators and emulators. */
+  agentsUseDevices: boolean
+  setAgentsUseDevices: (usesDevices: boolean) => void
   /** Whether a chat is told when its pull request gets merge conflicts. */
   resolveConflicts: boolean
   setResolveConflicts: (resolves: boolean) => void
+  /** What the person wants review guides to dwell on, skip or put first. */
+  reviewGuideInstructions: string
+  setReviewGuideInstructions: (instructions: string) => void
   /** Whether the cat sits on the composer. */
   showCat: boolean
   setShowCat: (showCat: boolean) => void
+  /** The issue trackers offered to the person's other computers. */
+  trackers: Record<string, unknown>
   /** Whether a page an agent opens shows over its chat. */
   showBrowser: boolean
   setShowBrowser: (showBrowser: boolean) => void
@@ -97,6 +109,14 @@ export function migratePreferences(
   if (version < 2) state.favoriteModels = []
   // Earlier versions kept the default of then, which nobody had to choose.
   if (version < 4) delete state.newChatsIn
+  // Until version 5 the defaults were kept as if chosen, which would hide
+  // what a project's rcode.json says.
+  if (version < 5) {
+    if (state.newChatsIn === "checkout") delete state.newChatsIn
+    if (state.worktreeBranchPrefix === DEFAULT_BRANCH_PREFIX) {
+      delete state.worktreeBranchPrefix
+    }
+  }
   return state
 }
 
@@ -109,14 +129,15 @@ export const usePreferences = create<Preferences>()(
       access: "ask",
       followUps: "steer",
       suggestions: true,
-      newChatsIn: "checkout",
       worktreesFromRemote: false,
-      worktreeBranchPrefix: DEFAULT_BRANCH_PREFIX,
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
       keepAwake: true,
+      agentsUseDevices: true,
       resolveConflicts: true,
+      reviewGuideInstructions: "",
       showCat: true,
+      trackers: {},
       showBrowser: true,
       browserIn: "panel",
       devicesIn: "panel",
@@ -159,13 +180,17 @@ export const usePreferences = create<Preferences>()(
       setSettleAfterDays: (settleAfterDays) => set({ settleAfterDays }),
       setSettleOnMerge: (settleOnMerge) => set({ settleOnMerge }),
       setKeepAwake: (keepAwake) => set({ keepAwake }),
+      setAgentsUseDevices: (agentsUseDevices) => set({ agentsUseDevices }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
+      setReviewGuideInstructions: (reviewGuideInstructions) =>
+        set({ reviewGuideInstructions }),
       setShowCat: (showCat) => set({ showCat }),
       setShowBrowser: (showBrowser) => set({ showBrowser }),
     }),
     {
       name: "rcode-preferences",
-      version: 4,
+      storage: createJSONStorage(() => sharedStorage),
+      version: 5,
       migrate: migratePreferences,
     }
   )

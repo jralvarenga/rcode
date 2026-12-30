@@ -1,5 +1,6 @@
 //! A repository's git worktrees, so several chats can work on it without
 //! sharing a checkout (FR-PR-2).
+use crate::app::AppHandle;
 use crate::{
     cli::{
         environment,
@@ -16,7 +17,6 @@ use std::{
     sync::{Mutex, PoisonError, atomic::AtomicBool},
     time::Duration,
 };
-use tauri::{AppHandle, Manager};
 
 /// Checking out a large repository, or its submodules, takes a while.
 const CHECKOUT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -92,6 +92,7 @@ pub struct OpenPullRequest {
     is_draft: bool,
     /// Whether its branch is in a fork.
     is_cross_repository: bool,
+    created_at: String,
     /// `MERGEABLE`, `CONFLICTING`, or `UNKNOWN` while GitHub works it out.
     mergeable: Option<String>,
 }
@@ -120,17 +121,17 @@ pub struct NewWorktree {
 
 /// Lists a repository's worktrees, its own checkout first, or `None` when git
 /// doesn't track the folder.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_worktrees(folder: String) -> Result<Option<Vec<Worktree>>, String> {
     blocking(move || list(&folder)).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn worktree_status(folder: String) -> Result<WorktreeStatus, String> {
     blocking(move || status(&folder)).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_worktree(app: AppHandle, worktree: NewWorktree) -> Result<Worktree, String> {
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
     blocking(move || create(&home, &worktree)).await
@@ -138,7 +139,7 @@ pub async fn create_worktree(app: AppHandle, worktree: NewWorktree) -> Result<Wo
 
 /// Removes a worktree's folder. Without `force`, git refuses when files in it
 /// aren't committed.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn remove_worktree(
     folder: String,
     path: String,
@@ -152,7 +153,7 @@ pub async fn remove_worktree(
 /// it. Its branch stays, so it can come back. `locations` are where rcode makes
 /// worktrees: one anywhere else isn't its to delete. `force` gives up the files
 /// that aren't committed, and nothing else.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn clean_worktree(
     app: AppHandle,
     folder: String,
@@ -166,16 +167,16 @@ pub async fn clean_worktree(
 }
 
 /// The branches a worktree has had checked out, the latest first.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn worktree_branches(folder: String) -> Result<Vec<WorktreeBranch>, String> {
     blocking(move || used_branches(&folder)).await
 }
 
 /// The open pull requests of a folder's repository on GitHub.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn repository_pull_requests(folder: String) -> Result<Vec<OpenPullRequest>, String> {
     blocking(move || {
-        let fields = "number,title,url,headRefName,isDraft,isCrossRepository,mergeable";
+        let fields = "number,title,url,headRefName,isDraft,isCrossRepository,createdAt,mergeable";
         let args = ["pr", "list", "--limit", "100", "--json", fields];
         let list = gh(&folder, &args, LIST_TIMEOUT)?;
         serde_json::from_str(&list.text()).map_err(|_| "GitHub couldn't be read.".into())
@@ -184,14 +185,14 @@ pub async fn repository_pull_requests(folder: String) -> Result<Vec<OpenPullRequ
 }
 
 /// Checks a pull request's branch out in a folder, forks included.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_pull_request(folder: String, number: u32) -> Result<(), String> {
     blocking(move || open_pull_request(&folder, number)).await
 }
 
 /// Brings back a chat's worktree that was removed, from its branch. Returns
 /// whether it had to.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn restore_worktree(
     folder: String,
     worktree: String,
@@ -235,7 +236,7 @@ fn list(folder: &str) -> Result<Option<Vec<Worktree>>, String> {
     Ok(Some(worktrees))
 }
 
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_owned())
 }
 
@@ -403,7 +404,7 @@ fn used_branches(folder: &str) -> Result<Vec<WorktreeBranch>, String> {
         .collect())
 }
 
-fn gh(folder: &str, args: &[&str], timeout: Duration) -> Result<Capture, String> {
+pub(crate) fn gh(folder: &str, args: &[&str], timeout: Duration) -> Result<Capture, String> {
     if !Path::new(folder).is_dir() {
         return Err(format!("{folder} doesn't exist anymore."));
     }
@@ -580,10 +581,19 @@ fn start_point(
         return Ok("HEAD".into());
     }
     let local = format!("refs/heads/{base}");
-    let remote = format!("refs/remotes/origin/{base}");
+    // It can be named with its remote, like `origin/main`.
+    let full = format!("refs/remotes/{base}");
+    if !exists(&local) && !base.starts_with("origin/") && exists(&full) {
+        return Ok(full);
+    }
+    let own = base
+        .strip_prefix("origin/")
+        .filter(|_| !exists(&local))
+        .unwrap_or(&base);
+    let remote = format!("refs/remotes/origin/{own}");
     if new.from_remote {
         // Offline, what was fetched last is still a good start.
-        let refspec = format!("+{local}:{remote}");
+        let refspec = format!("+refs/heads/{own}:{remote}");
         let args = ["fetch", "--quiet", "--no-tags", "origin", &refspec];
         let _ = run_git(FETCH_TIMEOUT, folder, &args, None);
         if exists(&remote) {
@@ -666,7 +676,7 @@ fn remove(folder: &str, path: &str, force: bool, delete_branch: bool) -> Result<
 
 /// What git keeps in its folder while an operation is paused. The files can
 /// look clean meanwhile.
-const PAUSED: [&str; 8] = [
+pub(crate) const PAUSED: [&str; 8] = [
     "rebase-merge",
     "rebase-apply",
     "MERGE_HEAD",
@@ -1125,6 +1135,36 @@ mod tests {
             status(&latest.folder).unwrap().base.as_deref(),
             Some("origin/main")
         );
+    }
+
+    #[test]
+    fn starts_from_a_branch_named_with_its_remote() {
+        let Fixture {
+            _root,
+            home,
+            folder,
+        } = fixture();
+        run(&folder, &["branch", "there"]);
+        let clone = home.join("clone").to_str().unwrap().to_owned();
+        run(&folder, &["clone", "-q", &folder, &clone]);
+        run(&clone, &["remote", "add", "team", &folder]);
+        run(&clone, &["fetch", "-q", "team"]);
+        for (index, (base, from_remote)) in [
+            ("origin/there", false),
+            ("origin/there", true),
+            ("team/there", false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let from = NewWorktree {
+                base: Some(base.into()),
+                from_remote,
+                ..new(&clone, &format!("from-{index}"))
+            };
+            let made = create(&home, &from).unwrap();
+            assert_eq!(made.subject.as_deref(), Some("First"), "{base}");
+        }
     }
 
     #[test]

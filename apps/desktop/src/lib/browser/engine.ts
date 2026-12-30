@@ -1,4 +1,3 @@
-import { Channel } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import {
@@ -26,6 +25,7 @@ import {
 } from "@/lib/browser/viewport"
 import { callDesktop } from "@/lib/desktop"
 import { errorMessage } from "@/lib/errors"
+import { Channel } from "@/lib/host/channel"
 import {
   encoderSchema,
   type RecordingFile,
@@ -43,6 +43,8 @@ const IDLE_MS = 60_000
 /** How long the person has to stop before an agent goes on in the same tab. */
 const PERSON_MS = 1500
 const PERSON_PATIENCE_MS = 15_000
+/** How long a call of an agent may take in all, since CLIs give up after a minute. */
+const CALL_MS = 50_000
 
 let running: Promise<void> | undefined
 let idle: ReturnType<typeof setTimeout> | undefined
@@ -316,6 +318,11 @@ export function closeBrowserTab(id: string): void {
   // One that was still opening would stay behind.
   else void pending?.then(({ target }) => close(target)).catch(() => undefined)
   if (encoder) void close(encoder.target)
+  endWhenIdle()
+}
+
+/** Ends the browser a while after its last tab, in case another opens. */
+function endWhenIdle(): void {
   if (useBrowserStore.getState().tabs.length > 0) return
   clearTimeout(idle)
   idle = setTimeout(() => {
@@ -323,6 +330,27 @@ export function closeBrowserTab(id: string): void {
       void call("Browser.close").catch(() => undefined)
     }
   }, IDLE_MS)
+}
+
+/**
+ * Runs `task` while the browser runs, starting it if it must, and lets it end
+ * afterwards when no tab needs it. For what goes into the browser itself,
+ * like imported sign-ins. With `staysOpen` it waits for a tab instead, and
+ * ends after that one closes.
+ */
+export async function withBrowser<T>(
+  task: () => Promise<T>,
+  staysOpen: (result: T) => boolean = () => false
+): Promise<T> {
+  await connect()
+  let isNeeded = false
+  try {
+    const result = await task()
+    isNeeded = staysOpen(result)
+    return result
+  } finally {
+    if (!isNeeded) endWhenIdle()
+  }
 }
 
 /** Closes every tab of a chat that is gone. */
@@ -390,14 +418,28 @@ export function touch(id: string): void {
   touched.set(id, Date.now())
 }
 
-/** Does something in a tab for an agent, once the person isn't using it. */
+/** When a call that starts now has to be over. */
+export function callEnd(): number {
+  return Date.now() + CALL_MS
+}
+
+/** How much of `patience` a call that has to be over at `by` has left. */
+export function timeLeft(by: number, patience: number): number {
+  return Math.max(1, Math.min(patience, by - Date.now()))
+}
+
+/**
+ * Does something in a tab for an agent, once the person isn't using it. It has
+ * to be over at `by`, so `run` limits what it waits for with `timeLeft`.
+ */
 export async function actAsAgent<T>(
   id: string,
+  by: number,
   run: (page: BrowserPage) => Promise<T>
 ): Promise<T> {
   const page = await openPage(id)
-  return await page.inTurn(async () => {
-    const deadline = Date.now() + PERSON_PATIENCE_MS
+  return await page.turns.run(async () => {
+    const deadline = Date.now() + timeLeft(by, PERSON_PATIENCE_MS)
     while (Date.now() - (touched.get(id) ?? 0) < PERSON_MS) {
       if (Date.now() > deadline) {
         throw new Error(
@@ -412,7 +454,7 @@ export async function actAsAgent<T>(
     } finally {
       changeTab(id, { isAgentActing: false })
     }
-  })
+  }, by)
 }
 
 export async function startRecording(
@@ -458,9 +500,10 @@ export async function stopRecording(id: string): Promise<RecordingFile> {
   )
 }
 
-/** Opens an address in a new tab of a chat, and shows it in its panel. */
-export function openInNewTab(chatId: string, url = "about:blank"): string {
-  const id = addTab(chatId, url)
+/** Opens an empty tab for the person, ready for an address. */
+export function openInNewTab(chatId: string): string {
+  const id = addTab(chatId, "about:blank")
+  changeTab(id, { wantsAddress: true })
   selectTab({ id, chatId })
   return id
 }

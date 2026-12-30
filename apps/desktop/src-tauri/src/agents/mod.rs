@@ -1,5 +1,6 @@
 //! CLI-owned agent connections (FR-AG-1, FR-AG-3, NFR-6).
 mod extras;
+pub(crate) mod import;
 mod locate;
 mod models;
 mod probe;
@@ -77,6 +78,8 @@ struct Provider {
     npm: Option<&'static str>,
     handshake: &'static [&'static str],
     protocol: &'static str,
+    /// Where its earlier conversations are, to bring them into rcode.
+    history: import::History,
 }
 
 static PROVIDERS: [Provider; 5] = [
@@ -89,6 +92,7 @@ static PROVIDERS: [Provider; 5] = [
         npm: Some("@openai/codex"),
         handshake: &["app-server"],
         protocol: "Codex app-server",
+        history: import::History::Codex,
     },
     Provider {
         id: ProviderId::Claude,
@@ -108,6 +112,7 @@ static PROVIDERS: [Provider; 5] = [
             "--no-session-persistence",
         ],
         protocol: "stream-json",
+        history: import::History::Claude,
     },
     Provider {
         id: ProviderId::Grok,
@@ -118,6 +123,7 @@ static PROVIDERS: [Provider; 5] = [
         npm: None,
         handshake: &["--no-auto-update", "agent", "stdio"],
         protocol: "ACP",
+        history: import::History::Acp,
     },
     Provider {
         id: ProviderId::Antigravity,
@@ -128,6 +134,7 @@ static PROVIDERS: [Provider; 5] = [
         npm: None,
         handshake: &["acp"],
         protocol: "ACP",
+        history: import::History::Acp,
     },
     Provider {
         id: ProviderId::Gemini,
@@ -138,6 +145,7 @@ static PROVIDERS: [Provider; 5] = [
         npm: Some("@google/gemini-cli"),
         handshake: &["--acp"],
         protocol: "ACP",
+        history: import::History::Gemini,
     },
 ];
 
@@ -150,66 +158,81 @@ impl ProviderId {
     }
 }
 
+impl ProviderId {
+    /// The executables it can be, the CLIs that Grok Build replaced included.
+    pub(crate) fn binaries(self) -> &'static [&'static str] {
+        match self {
+            Self::Openai => &["codex"],
+            Self::Claude => &["claude"],
+            Self::Grok => &["grok", "cursor-agent"],
+            Self::Antigravity => &["agy"],
+            Self::Gemini => &["gemini"],
+        }
+    }
+}
+
 impl Provider {
     fn sign_in_command(&self) -> String {
         [&[self.binary], self.login].concat().join(" ")
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn agent_status(id: ProviderId, refresh_env: bool) -> AgentStatus {
-    tauri::async_runtime::spawn_blocking(move || probe::status(id, &environment::get(refresh_env)))
-        .await
-        .unwrap_or_else(|_| AgentStatus {
-            message: Some("rcode couldn't check this CLI. Refresh to try again.".into()),
-            ..probe::empty_status(id)
-        })
+    crate::app::async_runtime::spawn_blocking(move || {
+        probe::status(id, &environment::get(refresh_env))
+    })
+    .await
+    .unwrap_or_else(|_| AgentStatus {
+        message: Some("rcode couldn't check this CLI. Refresh to try again.".into()),
+        ..probe::empty_status(id)
+    })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn test_agent_connection(id: ProviderId) -> probe::ConnectionResult {
-    tauri::async_runtime::spawn_blocking(move || probe::test_connection(id))
+    crate::app::async_runtime::spawn_blocking(move || probe::test_connection(id))
         .await
         .unwrap_or_else(|_| probe::ConnectionResult::failed(id, 0))
 }
 
 /// Lists every model the provider's CLI offers this account.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn agent_models(id: ProviderId) -> Result<Vec<models::Model>, String> {
-    tauri::async_runtime::spawn_blocking(move || models::list(id))
+    crate::app::async_runtime::spawn_blocking(move || models::list(id))
         .await
         .map_err(|_| "Could not read the models. Try again.".to_owned())?
 }
 
 /// Reads how much of its plan limits the provider's account has used. `None`
 /// means its CLI doesn't report them.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn agent_usage(id: ProviderId) -> Result<Option<Vec<usage::UsageLimit>>, String> {
-    tauri::async_runtime::spawn_blocking(move || usage::read(id))
+    crate::app::async_runtime::spawn_blocking(move || usage::read(id))
         .await
         .map_err(|_| "Could not read the limits. Try again.".to_owned())?
 }
 
 /// Lists the skills, plugins and MCP servers the provider's CLI has in a
 /// folder, for the composer's menu.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn agent_extras(
     id: ProviderId,
     folder: Option<String>,
 ) -> Result<extras::Extras, String> {
-    tauri::async_runtime::spawn_blocking(move || extras::list(id, folder.as_deref()))
+    crate::app::async_runtime::spawn_blocking(move || extras::list(id, folder.as_deref()))
         .await
         .map_err(|_| "Could not read the skills and plugins. Try again.".to_owned())?
 }
 
 /// Lists the MCP servers of the provider's CLI. It's apart from the rest
 /// because some CLIs connect to every server first.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn agent_servers(
     id: ProviderId,
     folder: Option<String>,
 ) -> Result<Vec<extras::Server>, String> {
-    tauri::async_runtime::spawn_blocking(move || extras::servers(id, folder.as_deref()))
+    crate::app::async_runtime::spawn_blocking(move || extras::servers(id, folder.as_deref()))
         .await
         .map_err(|_| "Could not read the MCP servers. Try again.".to_owned())?
 }

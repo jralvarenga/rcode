@@ -121,6 +121,34 @@ function Iphone({ showCamera }: { showCamera: boolean }) {
   )
 }
 
+/** Rectangle with round corners, as on Android hardware. */
+function androidRect(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number
+) {
+  const arc = (dx: number, dy: number) =>
+    `a${radius} ${radius} 0 0 1 ${dx} ${dy}`
+  const across = width - 2 * radius
+  const down = height - 2 * radius
+  return [
+    `M${x + radius} ${y}h${across}${arc(radius, radius)}v${down}`,
+    `${arc(-radius, radius)}h${-across}${arc(-radius, -radius)}v${-down}`,
+    `${arc(radius, -radius)}Z`,
+  ].join("")
+}
+
+const androidScreen = { x: 16, y: 12, width: 360, height: 800 }
+/** Emulators draw up to their corners, so rounder ones would cover the clock. */
+const ANDROID_RADIUS = 14
+const androidScreenPath = androidRect(16, 12, 360, 800, ANDROID_RADIUS)
+const androidRimPath =
+  androidRect(4.5, 0.5, 383, 823, ANDROID_RADIUS + 11.5) + androidScreenPath
+const androidBezelPath =
+  androidRect(8, 4, 376, 816, ANDROID_RADIUS + 8) + androidScreenPath
+
 function Android({ showCamera }: { showCamera: boolean }) {
   const id = useId()
   return (
@@ -155,7 +183,7 @@ function Android({ showCamera }: { showCamera: boolean }) {
           <rect x="386" y="248" width="5" height="98" rx="2" />
         </g>
         <path
-          d="M56 .5h280A51.5 51.5 0 0 1 387.5 52v720a51.5 51.5 0 0 1-51.5 51.5H56A51.5 51.5 0 0 1 4.5 772V52A51.5 51.5 0 0 1 56 .5Z M56 12h280a40 40 0 0 1 40 40v720a40 40 0 0 1-40 40H56a40 40 0 0 1-40-40V52a40 40 0 0 1 40-40Z"
+          d={androidRimPath}
           fill={`url(#${id}-rim)`}
           fillRule="evenodd"
           stroke="#45464a"
@@ -167,7 +195,7 @@ function Android({ showCamera }: { showCamera: boolean }) {
           strokeOpacity=".6"
         />
         <path
-          d="M56 4h280a48 48 0 0 1 48 48v720a48 48 0 0 1-48 48H56a48 48 0 0 1-48-48V52A48 48 0 0 1 56 4Z M56 12h280a40 40 0 0 1 40 40v720a40 40 0 0 1-40 40H56a40 40 0 0 1-40-40V52a40 40 0 0 1 40-40Z"
+          d={androidBezelPath}
           fill="#09090b"
           fillRule="evenodd"
           stroke="#242528"
@@ -177,7 +205,7 @@ function Android({ showCamera }: { showCamera: boolean }) {
           y="5"
           width="374"
           height="814"
-          rx="47"
+          rx={ANDROID_RADIUS + 7}
           fill="none"
           stroke="white"
           strokeOpacity=".2"
@@ -207,8 +235,8 @@ export function DeviceFrame({
 }) {
   const width = android ? 392 : device.width
   const height = android ? 824 : device.height
-  const area = android ? { x: 16, y: 12, width: 360, height: 800 } : screen
-  const radius = android ? 40 : 62
+  const area = android ? androidScreen : screen
+  const radius = android ? ANDROID_RADIUS : 62
 
   return (
     <div

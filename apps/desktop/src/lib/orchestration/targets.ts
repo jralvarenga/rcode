@@ -7,6 +7,7 @@ import { fetchAgentModels } from "@/lib/agents/connection"
 import { agentProviders } from "@/lib/agents/providers"
 import { agentNames, resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
+import { settingsFor } from "@/lib/projects/settings"
 import { queryClient } from "@/lib/query-client"
 import type { Access, AgentId, ChatModel, Prompt } from "@/models/chat"
 
@@ -54,7 +55,9 @@ export function readProviders(): Promise<Provider[]> {
  */
 export async function chooseModel(
   { provider, model: wanted, effort }: Target,
-  own: Choice
+  own: Choice,
+  /** Where it works, whose project can choose the default model. */
+  folder?: string
 ): Promise<Pick<Choice, "model" | "effort">> {
   const agent = provider ?? own.model.agent
   if (agent === own.model.agent && !wanted) {
@@ -63,13 +66,23 @@ export async function chooseModel(
       effort: pickEffort(own.model, effort, own.effort),
     }
   }
+  return chooseListedModel(agent, wanted, effort, folder)
+}
+
+/** Picks a model a provider's CLI lists, the person's default without one. */
+export async function chooseListedModel(
+  agent: AgentId,
+  wanted?: string,
+  effort?: string,
+  folder?: string
+): Promise<Pick<Choice, "model" | "effort">> {
   const { models, problem } = await readProvider(agent)
   if (problem) throw new Error(`${agentNames[agent]} can't be used. ${problem}`)
   const model = wanted
     ? findModel(models, wanted)
     : newChatModelChoice(
         [{ id: agent, state: "ready", models }],
-        usePreferences.getState().newChatDefault,
+        settingsFor(folder).newChatDefault,
         usePreferences.getState()
       ).model
   if (!model) {

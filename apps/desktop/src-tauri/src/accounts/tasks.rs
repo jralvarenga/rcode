@@ -1,5 +1,6 @@
 //! Runs a host's own sign-in and install commands and reports their progress.
 use super::{Auth, HostId, status};
+use crate::app::{AppHandle, State};
 use crate::cli::{
     environment::{self, Environment},
     process::Capture,
@@ -16,7 +17,6 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
 
 const EVENT: &str = "account-task";
 
@@ -59,13 +59,13 @@ struct Entry {
 #[derive(Default)]
 pub struct TaskState(Mutex<HashMap<HostId, Entry>>);
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn account_tasks(state: State<'_, TaskState>) -> Vec<AccountTask> {
     let entries = state.0.lock().unwrap();
     entries.values().map(|entry| entry.task.clone()).collect()
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn cancel_account_task(id: HostId, state: State<'_, TaskState>) {
     if let Some(entry) = state.0.lock().unwrap().get(&id)
         && entry.task.status == Status::Running
@@ -74,7 +74,7 @@ pub fn cancel_account_task(id: HostId, state: State<'_, TaskState>) {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn start_account_task(
     id: HostId,
     kind: Kind,
@@ -120,7 +120,9 @@ fn start(id: HostId, kind: Kind, app: AppHandle) -> Result<AccountTask, String> 
         let _ = app.emit(EVENT, &task);
     }
     let running = task.clone();
-    tauri::async_runtime::spawn_blocking(move || execute(&app, running, command, &env, &cancel));
+    crate::app::async_runtime::spawn_blocking(move || {
+        execute(&app, running, command, &env, &cancel)
+    });
     Ok(task)
 }
 
@@ -129,16 +131,43 @@ fn task_command(id: HostId, kind: Kind, env: &Environment) -> Result<Command, St
     let path = env.resolve(host.binary);
     match (kind, path) {
         (Kind::SignIn, None) => Err(format!("Install {} before signing in.", host.binary)),
+        (Kind::SignIn, Some(_)) if host.login.is_empty() => {
+            Err("Connect it in the 1Password app, under Settings → Developer.".into())
+        }
         (Kind::SignIn, Some(path)) => {
             let mut command = env.command(&path);
-            command.args(host.login).env("GH_NO_UPDATE_NOTIFIER", "1");
+            command
+                .args(host.login)
+                .env("GH_NO_UPDATE_NOTIFIER", "1")
+                // `az login` would otherwise wait for a subscription to be
+                // picked in a terminal it doesn't have.
+                .env("AZURE_CORE_LOGIN_EXPERIENCE_V2", "off");
+            Ok(command)
+        }
+        // `az` without its azure-devops extension: the install adds it.
+        (Kind::Install, Some(path))
+            if id == HostId::Azure && !status::has_azure_extension(env, &path) =>
+        {
+            let mut command = env.command(&path);
+            command.args(
+                status::AZURE_EXTENSION_INSTALL
+                    .split_whitespace()
+                    .skip(1)
+                    .chain(["--only-show-errors"]),
+            );
             Ok(command)
         }
         (Kind::Install, Some(_)) => Err(format!(
             "{} is already installed. Refresh the list.",
             host.binary
         )),
-        (Kind::Install, None) if host.install.contains('|') => {
+        (Kind::Install, None) if host.install.contains("&&") && env.resolve("brew").is_none() => {
+            Err(format!(
+                "Installing {} needs Homebrew. Get it from brew.sh, or install the CLI another way and refresh.",
+                host.binary
+            ))
+        }
+        (Kind::Install, None) if host.install.contains(['|', '&']) => {
             let mut command = env.command(Path::new("/bin/bash"));
             command.args(["-o", "pipefail", "-c", host.install]);
             Ok(command)
@@ -242,6 +271,9 @@ fn outcome(task: &AccountTask, capture: Option<&Capture>, env: &Environment) -> 
         Kind::Install if environment::get(true).resolve(binary).is_none() => Err(format!(
             "The installer finished, but rcode can't find {binary}. Check it in a new terminal, then refresh."
         )),
+        Kind::Install if task.id == HostId::Azure && !status::read(task.id, &environment::get(false)).installed => Err(
+            "The installer finished, but az still has no azure-devops extension. Check it in a new terminal, then refresh.".into()
+        ),
         _ => Ok(()),
     }
 }
@@ -273,6 +305,8 @@ mod tests {
         assert!(error(HostId::Gitlab, Kind::SignIn).contains("Install glab"));
         assert!(error(HostId::Gitlab, Kind::Install).contains("Homebrew"));
         assert_eq!(error(HostId::Origin, Kind::Install), "");
+        assert!(error(HostId::Azure, Kind::SignIn).contains("Install az"));
+        assert!(error(HostId::Azure, Kind::Install).contains("Homebrew"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -11,6 +11,7 @@ import { showError, showWarning } from "@/lib/errors"
 import { useProjectStore } from "@/lib/projects/store"
 import { fetchTerminals } from "@/lib/terminal/queries"
 import { closeTerminal } from "@/lib/terminal/store"
+import { isInRun } from "@/lib/workflows/store"
 import { cleanWorktree, fetchWorktrees } from "@/lib/worktrees/commands"
 import { isInside, isRemovable, worktreeName } from "@/lib/worktrees/describe"
 import { workFolder } from "@/lib/worktrees/workspace"
@@ -111,8 +112,8 @@ async function clean(
 }
 
 /**
- * Every chat, with the tasks agents handed out settled along with the chat that
- * did. Until a task ended and its answer was told, both are at work.
+ * Every chat, with side chats and the tasks agents handed out settled along with
+ * their chat. Until a task ended and its answer was told, both are at work.
  */
 function listWithTasks(): ListedChat[] {
   const chats = listChats()
@@ -125,12 +126,11 @@ function listWithTasks(): ListedChat[] {
     )
   )
   return chats.map((chat) => {
-    const { id, activity, delegation } = chat
+    const { id, activity, delegation, sideOf } = chat
+    const parentId = delegation?.parentId ?? sideOf?.chatId
     return {
       ...chat,
-      settledAt: delegation
-        ? parents.get(delegation.parentId)?.settledAt
-        : chat.settledAt,
+      settledAt: parentId ? parents.get(parentId)?.settledAt : chat.settledAt,
       activity: activity ?? (busy.has(id) ? "running" : undefined),
     }
   })
@@ -150,6 +150,8 @@ function findOwners(path: string): ListedChat[] | undefined {
     const opened = chats[id]
     return (
       !(isSettled(chat) || (archivedAt && !activity)) ||
+      // It's coming back.
+      chat.snoozedUntil !== undefined ||
       isWatching ||
       isDueBack(limit) ||
       isWritten(drafts[id]) ||
@@ -169,7 +171,9 @@ function findOwners(path: string): ListedChat[] | undefined {
     .projects.some(({ folders }) =>
       folders.some((folder) => isInside(folder, path))
     )
-  return isNeeded || isWanted || isProject ? undefined : owners
+  // A run that waits for an approval goes on in it.
+  const isRunning = isInRun((folder) => isInside(folder, path))
+  return isNeeded || isWanted || isProject || isRunning ? undefined : owners
 }
 
 /**

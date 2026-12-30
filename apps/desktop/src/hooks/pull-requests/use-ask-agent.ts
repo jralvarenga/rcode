@@ -1,9 +1,11 @@
+import { toast } from "@repo/ui/components/toast"
 import { useNavigate } from "@tanstack/react-router"
 
 import { useChatList } from "@/hooks/chat/use-chat-list"
 import { useStartPrompt } from "@/hooks/chat/use-start-prompt"
 import { usePullRequestChat } from "@/hooks/pull-requests/use-pull-request-chats"
 import {
+  addLineComment,
   changeDraft,
   findPullRequestDraft,
   startNewChat,
@@ -11,13 +13,16 @@ import {
 import { openChat } from "@/lib/chat/history"
 import { linkPullRequest } from "@/lib/chat/organize"
 import { continueChat, useChatStore } from "@/lib/chat/store"
+import { countLineComments } from "@/lib/line-comments/format"
 import {
   keepAgentReview,
   reviewRequest,
 } from "@/lib/pull-requests/agent-reviews"
 import { addPrompt } from "@/lib/pull-requests/chats"
 import { conflictsPrompt } from "@/lib/pull-requests/conflicts"
+import { hostCommands, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import type { ListedChat } from "@/models/chat"
+import type { LineComment } from "@/models/line-comment"
 import type { ListedProject } from "@/models/project"
 import type { PullRequestPreview } from "@/models/pull-request"
 
@@ -27,10 +32,15 @@ export type AgentAsk =
 interface AskAgent {
   /** The chat that gets what is asked, unless it's the first thing asked. */
   chat: ListedChat | undefined
-  /** Writes a prompt and opens its chat: the person sends it. */
-  ask: (ask: AgentAsk) => void
+  /**
+   * Writes a prompt and opens its chat: the person sends it. `details` go
+   * after it, like the failed checks' logs.
+   */
+  ask: (ask: AgentAsk, details?: string) => void
   /** Sends a request at once and opens its chat, for those that only read. */
   send: (request: "review" | "explain") => Promise<void>
+  /** Leaves lines in its chat's composer, and stays on the page for more. */
+  addLines: (lines: Omit<LineComment, "id" | "place">) => void
   /** Whether there is an agent to send it to. */
   state: ReturnType<typeof useStartPrompt>["state"]
 }
@@ -54,8 +64,9 @@ export function useAskAgent(pr: PullRequestPreview): AskAgent {
     } else void navigate({ to: "/chats/$chatId", params: { chatId } })
   }
 
-  function ask(kind: AgentAsk): void {
-    const text = prompts[kind](pr)
+  function ask(kind: AgentAsk, details?: string): void {
+    const prompt = prompts[kind](pr)
+    const text = details?.trim() ? `${prompt}\n\n${details.trim()}` : prompt
     const chatId = chat?.id ?? findPullRequestDraft(pr.url)
     if (chatId) {
       const written = useChatStore.getState().drafts[chatId]?.text ?? ""
@@ -64,12 +75,33 @@ export function useAskAgent(pr: PullRequestPreview): AskAgent {
       open(chatId)
       return
     }
+    open(startDraft(text))
+  }
+
+  /** Starts the chat about it, not sent yet. */
+  function startDraft(text: string): string {
     startNewChat()
     const { draftId } = useChatStore.getState()
     // Said even when there is none, or the last folder used would be taken.
     const folder = findFolder(pr, active.projects)
     changeDraft(draftId, { text, folder, pullRequest: pr.url })
-    open(draftId)
+    return draftId
+  }
+
+  function addLines(lines: Omit<LineComment, "id" | "place">): void {
+    const chatId =
+      chat?.id ??
+      findPullRequestDraft(pr.url) ??
+      startDraft(prompts.question(pr))
+    const id = crypto.randomUUID()
+    addLineComment(chatId, { ...lines, id, place: pr.url })
+    const count =
+      useChatStore.getState().drafts[chatId]?.lineComments?.length ?? 1
+    toast.success("Added to the chat", {
+      id: `lines:${pr.url}`,
+      description: `${countLineComments(count)} waiting in its composer.`,
+      action: { label: "Open chat", onAction: () => open(chatId) },
+    })
   }
 
   async function send(request: "review" | "explain"): Promise<void> {
@@ -101,12 +133,12 @@ export function useAskAgent(pr: PullRequestPreview): AskAgent {
     void navigate({ to: "/chats/$chatId", params: { chatId } })
   }
 
-  return { chat, ask, send, state }
+  return { chat, ask, send, addLines, state }
 }
 
 /** The folder of the project that has the repository, if one does. */
 export function findFolder(
-  pr: PullRequestPreview,
+  pr: Pick<PullRequestPreview, "repository">,
   projects: ListedProject[]
 ): string | undefined {
   const repository = pr.repository.split("/").at(-1)?.toLowerCase()
@@ -125,19 +157,24 @@ export function reviewPrompt(pr: PullRequestPreview, notes: string): string {
 
 /** Asks for a walk through the changes. */
 function explainPrompt(pr: PullRequestPreview): string {
-  return `Explain this pull request to me: ${pr.url}\n\n${read(pr)} Say what it does and why, then walk me through the diff in the order that makes it easiest to follow, and point out the parts to read closely. Don't change or push anything.`
+  return `Explain this ${term(pr)} to me: ${pr.url}\n\n${read(pr)} Say what it does and why, then walk me through the diff in the order that makes it easiest to follow, and point out the parts to read closely. Don't change or push anything.`
 }
 
-const read = (pr: PullRequestPreview) =>
-  `Read it with \`gh pr view ${pr.number} --repo ${pr.repository}\` and \`gh pr diff ${pr.number} --repo ${pr.repository}\`.`
+/** `pull request`, or `merge request` on GitLab. */
+const term = (pr: PullRequestPreview) => pullRequestTerm(pr.host)
+
+const read = (pr: PullRequestPreview) => {
+  const { view, diff } = hostCommands(pr)
+  return `Read it with \`${view}\` and \`${diff}\`.`
+}
 
 const prompts: Record<AgentAsk, (pr: PullRequestPreview) => string> = {
   review: (pr) =>
     `${reviewRequest(pr.url)}\n${read(pr)} Tell me what could break, what's wrong or missing, and what you'd change before it merges. Don't push anything.`,
-  question: (pr) => `About this pull request: ${pr.url}\n\n`,
+  question: (pr) => `About this ${term(pr)}: ${pr.url}\n\n`,
   fixChecks: (pr) =>
-    `The checks on this pull request are failing: ${pr.url}\n\nFind out why with \`gh pr checks ${pr.number} --repo ${pr.repository}\` and the failing runs' logs, then fix them on the \`${pr.headRef}\` branch.`,
+    `The checks on this ${term(pr)} are failing: ${pr.url}\n\nFind out why with \`${hostCommands(pr).checks}\` and the failing runs' logs, then fix them on the \`${pr.headRef}\` branch.`,
   fixConflicts: conflictsPrompt,
   fixComments: (pr) =>
-    `This pull request has review comments that aren't resolved: ${pr.url}\n\n${read(pr)} Read the open review threads with \`gh api graphql\` (\`reviewThreads\`), check whether each one is right, and fix those that are on the \`${pr.headRef}\` branch. Tell me which ones you left and why. Don't push anything until I say so.`,
+    `This ${term(pr)} has review comments that aren't resolved: ${pr.url}\n\n${read(pr)} Read the open review threads with ${hostCommands(pr).comments}, check whether each one is right, and fix those that are on the \`${pr.headRef}\` branch. Tell me which ones you left and why. Don't push anything until I say so.`,
 }

@@ -13,7 +13,7 @@ use std::{
     process::Command,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -59,6 +59,7 @@ pub struct Sender {
     pipe: Mutex<Box<dyn Write + Send>>,
     next: AtomicU64,
     waiting: Mutex<HashMap<u64, oneshot::Sender<Reply>>>,
+    is_closed: AtomicBool,
 }
 
 impl Sender {
@@ -67,6 +68,7 @@ impl Sender {
             pipe: Mutex::new(Box::new(pipe)),
             next: AtomicU64::new(1),
             waiting: Mutex::default(),
+            is_closed: AtomicBool::new(false),
         }
     }
 
@@ -109,6 +111,7 @@ impl Sender {
     }
 
     fn close(&self) {
+        self.is_closed.store(true, Ordering::Release);
         for (_, waiting) in lock(&self.waiting).drain() {
             let _ = waiting.send(Err("The browser closed.".into()));
         }
@@ -137,6 +140,11 @@ impl Connection {
             Ok(reply) => reply.unwrap_or_else(|_| Err("The browser closed.".into())),
             Err(_) => Err("The browser took too long to answer.".into()),
         }
+    }
+
+    /// Whether the browser is gone, by itself or because it was asked to.
+    pub fn has_ended(&self) -> bool {
+        self.sender.is_closed.load(Ordering::Acquire)
     }
 
     /// Asks it to end, so it saves its cookies, and waits a moment for it.

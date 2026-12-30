@@ -6,7 +6,9 @@ import {
   Box,
   ChevronRight,
   FileSearch,
+  KeyRound,
   Link,
+  MessageCircleQuestion,
   MessagesSquare,
   Paperclip,
   type Plus,
@@ -42,7 +44,8 @@ import type { AgentId, Mention } from "@/models/chat"
 
 export type PickerView =
   "menu" | "files" | "skills" | "commands" | "servers" | "plugins"
-export type PickerAction = "attach" | "model" | "archive" | "newChat"
+export type PickerAction =
+  "attach" | "secret" | "model" | "archive" | "newChat" | "sideChat"
 export type PickerRow = {
   key: string
   label: string
@@ -110,6 +113,14 @@ const entries: PickerRow[] = [
   },
   mcpEntry,
 ]
+const secretEntry: PickerRow = {
+  key: "secret",
+  label: "Add a secret",
+  detail: "Kept out of the message",
+  action: "secret",
+  icon: KeyRound,
+  iconColor: "text-warning",
+}
 const serverLabels = {
   connected: "Connected",
   needsSignIn: "Needs sign-in",
@@ -125,6 +136,10 @@ interface Options {
   view?: PickerView
   query: string
   canArchive: boolean
+  /** Whether the plus menu offers to add a secret. */
+  canAddSecret?: boolean
+  /** Whether `/btw` opens a side chat, which needs a sent message. */
+  canSideChat?: boolean
   chats: { id: string; title: string }[]
 }
 
@@ -136,6 +151,8 @@ export function useComposerRows({
   view,
   query,
   canArchive,
+  canAddSecret = false,
+  canSideChat = false,
   chats,
 }: Options) {
   const extras = useAgentExtras(
@@ -230,6 +247,18 @@ export function useComposerRows({
         action: "model",
         icon: ChevronRight,
       },
+      ...(canSideChat
+        ? [
+            {
+              key: "btw",
+              label: "Side chat",
+              detail: "Ask about this chat without interrupting it",
+              source: "/btw",
+              action: "sideChat" as const,
+              icon: MessageCircleQuestion,
+            },
+          ]
+        : []),
       {
         key: "new",
         label: "New chat",
@@ -249,6 +278,8 @@ export function useComposerRows({
               "model",
               "new",
               "help",
+              // rcode's own side chat, never sent to the agent.
+              "btw",
             ].includes(name)
         )
         .map(
@@ -267,6 +298,7 @@ export function useComposerRows({
     menu: [
       ...availableModes,
       ...entries,
+      ...(canAddSecret ? [secretEntry] : []),
       ...plugins,
       ...(query.trim()
         ? [
@@ -425,23 +457,25 @@ export function ComposerPicker({
     const node = anchor.current
     if (!isOpen || !node) return
     const bounds = node.getBoundingClientRect()
+    // A chat window has a height of its own.
+    const view = node.ownerDocument.defaultView ?? window
     const side =
-      bounds.top >= 220 || bounds.top >= window.innerHeight - bounds.bottom
+      bounds.top >= 220 || bounds.top >= view.innerHeight - bounds.bottom
         ? "top"
         : "bottom"
     const measure = () => {
       const bounds = node.getBoundingClientRect()
       const space =
-        side === "top" ? bounds.top : window.innerHeight - bounds.bottom
+        side === "top" ? bounds.top : view.innerHeight - bounds.bottom
       setPlacement({ side, height: Math.max(0, Math.min(space - 20, 384)) })
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
-    window.addEventListener("resize", measure)
+    view.addEventListener("resize", measure)
     return () => {
       observer.disconnect()
-      window.removeEventListener("resize", measure)
+      view.removeEventListener("resize", measure)
     }
   }, [anchor, isOpen])
 

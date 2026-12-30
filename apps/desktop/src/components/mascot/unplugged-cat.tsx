@@ -54,7 +54,8 @@ export function UnpluggedCat({ plug, isAgain = false }: Props) {
   const { moment, play } = useCatMoment()
   const { pet, purr } = usePets(play)
   useFidgets(plug === "out" && !isAgain && !moment, play)
-  const animation = moment ?? plugMood(plug, isAgain)
+  // The plug goes in for a moment only, so it comes before a fidget.
+  const animation = (plug === "out" && moment) || plugMood(plug, isAgain)
 
   return (
     <Button
@@ -67,10 +68,10 @@ export function UnpluggedCat({ plug, isAgain = false }: Props) {
         aria-live="polite"
         className={cn(
           "absolute top-0 left-[24%] font-mono text-xs text-muted-foreground transition-[opacity,translate] duration-200 motion-reduce:transition-none",
-          moment !== "purr" && "translate-y-1 opacity-0"
+          animation !== "purr" && "translate-y-1 opacity-0"
         )}
       >
-        {moment === "purr" && purr}
+        {animation === "purr" && purr}
       </span>
       {/* A size- class keeps the button from drawing it as an icon. */}
       <svg

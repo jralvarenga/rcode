@@ -11,8 +11,9 @@ import {
 
 import { IntegrationIcon } from "@/components/chat/integration-icon"
 import { DiffView } from "@/components/chat/reply/diff-view"
-import { toolStyles, toolSubject } from "@/lib/chat/activity"
-import { findIntegration } from "@/lib/chat/integrations"
+import { ToolIcon } from "@/components/chat/tool-icon"
+import { toolSubject } from "@/lib/chat/activity"
+import type { Integration } from "@/lib/chat/integrations"
 import { agentNames } from "@/lib/chat/options"
 import type {
   AgentPermission,
@@ -41,6 +42,10 @@ const ownRequests: Record<string, string> = {
   schedule_task: "schedule a task",
   run_scheduled_task: "run a scheduled task",
   delete_scheduled_task: "delete a scheduled task",
+  save_workflow: "save a workflow",
+  run_workflow: "run a workflow",
+  cancel_workflow_run: "cancel a workflow run",
+  delete_workflow: "delete a workflow",
 }
 
 /** Says what is asked. The card shows the exact call below it. */
@@ -50,17 +55,25 @@ function describe({ kind, subject }: AgentPermission): string {
 }
 
 interface Props {
+  chatId: string
   request: AgentPermission
+  /** The integration it would use, whose icon it shows. */
+  integration: Integration | undefined
   agent: AgentId
   folder: string | undefined
   onAnswer: (answer: SessionAnswer) => void
 }
 
 /** Asks before the agent does something, showing exactly what it is. */
-export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
+export function PermissionCard({
+  integration,
+  chatId,
+  request,
+  agent,
+  folder,
+  onAnswer,
+}: Props) {
   const { kind, subject, reason, diffs, canAlwaysAllow } = request
-  const { icon: Icon } = toolStyles[kind]
-  const integration = findIntegration(request)
 
   return (
     <Item
@@ -70,7 +83,11 @@ export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
       variant="outline"
     >
       <ItemMedia className="self-start" variant="icon">
-        {integration ? <IntegrationIcon integration={integration} /> : <Icon />}
+        {integration ? (
+          <IntegrationIcon integration={integration} />
+        ) : (
+          <ToolIcon kind={kind} subject={subject} />
+        )}
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>
@@ -88,6 +105,7 @@ export function PermissionCard({ request, agent, folder, onAnswer }: Props) {
           ? diffs.map((diff) => (
               <DiffView
                 className="max-h-48 shrink-0"
+                comments={{ chatId, place: `reply:${request.id}` }}
                 diff={diff}
                 folder={folder}
                 key={diff.path}

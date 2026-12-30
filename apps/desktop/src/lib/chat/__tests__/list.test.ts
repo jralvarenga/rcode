@@ -2,15 +2,17 @@ import { expect, test } from "bun:test"
 
 import {
   findBusy,
+  flattenChats,
+  groupAtWork,
   groupChats,
   listActive,
   listDraft,
-  mergeChats,
+  orderChats,
+  searchChats,
+  splitAway,
 } from "@/lib/chat/list"
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
-
-const noDrafts: ReturnType<typeof draft>[] = []
 
 function draft(id: string, text: string, minute: number, folder?: string) {
   const updatedAt = at(minute).getTime()
@@ -89,6 +91,7 @@ test("a project holds the chats of all its folders, and is listed without any", 
   const project = (id: string, folders: string[], minute: number) => ({
     id,
     name: id,
+    icon: { kind: "symbol", name: "box", color: "gray" } as const,
     folders,
     createdAt: at(minute).getTime(),
   })
@@ -184,58 +187,6 @@ test("a project whose chats are all settled is still listed", () => {
   expect(projects.map(({ name }) => name)).toEqual(["app"])
 })
 
-test("the sidebar groups chats by project, and mixes in the loose ones", () => {
-  const chat = (id: string, minute: number, folder?: string, more = {}) => ({
-    id,
-    title: id,
-    folder,
-    updatedAt: at(minute),
-    ...more,
-  })
-  const project = {
-    id: "unused",
-    name: "unused",
-    folders: ["/w/unused"],
-    createdAt: at(50).getTime(),
-  }
-  const settledAt = at(9)
-  const merge = (chats: ReturnType<typeof chat>[], drafts = noDrafts) => {
-    const groups = groupChats(chats, drafts, [project])
-    return mergeChats(groups.projects, groups.chats).map((entry) =>
-      entry.kind === "chat"
-        ? entry.chat.id
-        : [entry.project.name, ...entry.project.recentChats.map(({ id }) => id)]
-    )
-  }
-  expect(
-    merge([
-      chat("a", 1, "/w/app"),
-      chat("b", 5, "/w/app"),
-      chat("loose", 4),
-      chat("c", 3, "/w/api"),
-      chat("pinned", 0, undefined, { isPinned: true }),
-      chat("done", 8, "/w/done", { settledAt }),
-      chat("archived", 8, "/w/old", { archivedAt: at(9) }),
-      // Its agent works again, so its project is back.
-      chat("working", 2, "/w/back", { settledAt, activity: "running" }),
-    ])
-  ).toEqual([
-    "pinned",
-    ["app", "b", "a"],
-    "loose",
-    ["api", "c"],
-    ["back", "working"],
-  ])
-  // A project pinned by one of its chats goes first too.
-  expect(
-    merge([chat("x", 9), chat("y", 1, "/w/app", { isPinned: true })])
-  ).toEqual([["app", "y"], "x"])
-  expect(merge([], [draft("d", "Idea", 1, "/w/unused")])).toEqual([
-    ["unused", "d"],
-  ])
-  expect(merge([])).toEqual([])
-})
-
 test("a task shows in the chat that handed it out, and what it needs", () => {
   const row = (id: string, more = {}) => ({
     id,
@@ -256,4 +207,176 @@ test("a task shows in the chat that handed it out, and what it needs", () => {
   expect(list(running).tasks.map(({ id }) => id)).toEqual(["task"])
   const waiting = { ...running, activity: "waiting" }
   expect(list(waiting).chats).toMatchObject([{ activity: "waiting" }])
+})
+
+test("one list holds the chats of every project, the pinned first", () => {
+  const chat = (id: string, minute: number, more = {}) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(minute),
+    ...more,
+  })
+  const listed = groupChats(
+    [
+      chat("a", 1, { folder: "/work/app", isPinned: true }),
+      chat("b", 2),
+      chat("c", 4, { folder: "/work/api" }),
+      chat("d", 3, { folder: "/work/app" }),
+      chat("e", 5, { settledAt: at(6) }),
+      // Snoozed ones are in their own section, never in the list too.
+      chat("f", 7, { folder: "/work/app", snoozedUntil: at(60) }),
+      chat("g", 8, { sideOf: { chatId: "b" } }),
+    ],
+    [],
+    []
+  )
+  expect(flattenChats(listed).map(({ id }) => id)).toEqual(["a", "c", "d", "b"])
+  expect(listed.snoozed.map(({ id }) => id)).toEqual(["f"])
+})
+
+test("pinned chats go first, then those at work, then the rest", () => {
+  const chat = (id: string, more = {}) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(1),
+    ...more,
+  })
+  const ordered = orderChats([
+    chat("a"),
+    chat("b", { activity: "watching" }),
+    chat("c", { activity: "waiting" }),
+    chat("d", { isPinned: true }),
+    chat("e", { activity: "running" }),
+    chat("f", { isPinned: true, activity: "running" }),
+  ])
+  expect(ordered.map(({ id }) => id).join("")).toBe("dfceab")
+})
+
+test("chats at work are grouped by project, and the rest stay on their own", () => {
+  const chat = (id: string, minute: number, folder?: string, more = {}) => ({
+    id,
+    title: id,
+    folder,
+    updatedAt: at(minute),
+    ...more,
+  })
+  const running = { activity: "running" as const }
+  const list = (chats: ReturnType<typeof chat>[]) => {
+    const groups = groupChats(chats, [], [])
+    const { chats: listed, groupOf } = groupAtWork(
+      orderChats(flattenChats(groups)),
+      groups.projects
+    )
+    return listed.map(({ id }) => [id, groupOf.get(id)?.name])
+  }
+  expect(
+    list([
+      chat("app-1", 9, "/w/app", running),
+      chat("api", 8, "/w/api", running),
+      chat("loose", 7, undefined, running),
+      chat("app-2", 6, "/w/app", { activity: "waiting" }),
+      chat("app-done", 20, "/w/app"),
+      chat("pinned", 1, "/w/app", { ...running, isPinned: true }),
+    ])
+  ).toEqual([
+    ["pinned", undefined],
+    ["app-1", "app"],
+    ["app-2", "app"],
+    ["api", "api"],
+    ["loose", undefined],
+    ["app-done", undefined],
+  ])
+  // One in a chat group shows there, so it isn't under its project too.
+  const both = groupChats(
+    [
+      chat("in", 9, "/w/app", { ...running, groupId: "g" }),
+      chat("out", 8, "/w/app", running),
+    ],
+    [],
+    []
+  )
+  const { groupOf } = groupAtWork(
+    flattenChats(both),
+    both.projects,
+    ({ groupId }) => groupId === "g"
+  )
+  expect([...groupOf.keys()]).toEqual(["out"])
+  expect(list([chat("a", 1, "/w/app"), chat("b", 2, "/w/app")])).toEqual([
+    ["b", undefined],
+    ["a", undefined],
+  ])
+})
+
+test("snoozed chats, until a time or a reset, are apart from the settled", () => {
+  const chat = (
+    id: string,
+    limit?: { resetsAt: number; isOver?: boolean },
+    snoozedUntil?: Date
+  ) => ({
+    id,
+    title: id,
+    folder: undefined,
+    updatedAt: at(1),
+    limit: limit && { ...limit, isSnoozed: true },
+    snoozedUntil,
+  })
+  const { snoozed, settled } = splitAway({
+    settled: [
+      chat("a"),
+      chat("b", { resetsAt: at(9).getTime() }),
+      chat("c", { resetsAt: at(5).getTime() }),
+      chat("d", { resetsAt: at(1).getTime(), isOver: true }),
+    ],
+    snoozed: [chat("e", undefined, at(7)), chat("f", undefined, at(2))],
+  })
+  expect(snoozed.map(({ id }) => id)).toEqual(["f", "c", "e", "b"])
+  expect(settled.map(({ id }) => id)).toEqual(["a", "d"])
+})
+
+test("a search needs every word, in the title, project or branch", () => {
+  const chats = [
+    { id: "a", title: "Fix login", folder: "/work/api", updatedAt: at(1) },
+    {
+      id: "b",
+      title: "Fix header",
+      folder: "/work/web",
+      branch: "feat/login",
+      updatedAt: at(1),
+    },
+    { id: "c", title: "Notes", folder: undefined, updatedAt: at(1) },
+  ]
+  const find = (query: string) =>
+    searchChats(chats, query, []).map(({ id }) => id)
+  expect(find("LOGIN")).toEqual(["a", "b"])
+  expect(find(" fix  web ")).toEqual(["b"])
+  expect(find("")).toEqual(["a", "b", "c"])
+  expect(find("nothing")).toEqual([])
+})
+
+test("snoozed chats leave their section, the first to come back first", () => {
+  const chat = (id: string, more = {}) => ({
+    id,
+    title: id,
+    folder: "/work/app",
+    updatedAt: at(1),
+    ...more,
+  })
+  const chats = [
+    chat("a"),
+    chat("b", { snoozedUntil: at(30), isPinned: true }),
+    chat("c", { snoozedUntil: at(20), folder: undefined }),
+    chat("d", { snoozedUntil: at(10), activity: "running" as const }),
+    // Settling or archiving ends a snooze, so neither shows as one.
+    chat("e", { snoozedUntil: at(5), settledAt: at(2) }),
+    chat("f", { snoozedUntil: at(5), archivedAt: at(2) }),
+  ]
+  const active = groupChats(chats, [], [])
+  const ids = (list: { id: string }[] | undefined) => list?.map(({ id }) => id)
+  expect(ids(active.projects[0]?.recentChats)).toEqual(["a"])
+  expect(ids(active.projects[0]?.snoozedChats)).toEqual(["d", "b"])
+  expect(active.chats).toEqual([])
+  expect(ids(active.snoozed)).toEqual(["d", "c", "b"])
+  expect(ids(active.settled)).toEqual(["e"])
 })

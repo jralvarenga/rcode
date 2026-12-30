@@ -9,7 +9,7 @@ import {
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Ellipsis, FileX2, FolderOpen, Pencil, Sparkles } from "lucide-react"
+import { Ellipsis, FileX2, FolderOpen, Pencil } from "lucide-react"
 import { lazy, Suspense, useState } from "react"
 
 import { LoadFailed } from "@/components/load-failed"
@@ -33,7 +33,7 @@ import {
 import { descriptionOptions } from "@/lib/projects/description"
 import { otherFolders } from "@/lib/projects/projects"
 import { saveProject } from "@/lib/projects/store"
-import { formatSince } from "@/lib/utils"
+import { formatRelativeTime } from "@/lib/utils"
 import type { ChatModel } from "@/models/chat"
 import type { ListedProject, Project } from "@/models/project"
 
@@ -54,6 +54,7 @@ export function DescriptionSection({ project }: Props) {
   const {
     recentChats: _chats,
     settledChats: _settled,
+    snoozedChats: _snoozed,
     isSaved: _isSaved,
     ...plain
   } = project
@@ -164,7 +165,6 @@ export function DescriptionSection({ project }: Props) {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuItem disabled={!model} onSelect={write}>
-                    <Sparkles />
                     Update with {model?.name ?? "an agent"}
                   </DropdownMenuItem>
                   <DropdownMenuItem
@@ -194,7 +194,7 @@ export function DescriptionSection({ project }: Props) {
           }
           note={
             data.modifiedAt
-              ? `Edited ${formatSince(new Date(data.modifiedAt))}`
+              ? `Edited ${sinceText(new Date(data.modifiedAt))}`
               : undefined
           }
           path={data.path}
@@ -231,4 +231,10 @@ export function DescriptionSection({ project }: Props) {
       )}
     </section>
   )
+}
+
+function sinceText(date: Date): string {
+  const time = formatRelativeTime(date)
+  if (time === "now") return "just now"
+  return /^\d+[a-z]$/.test(time) ? `${time} ago` : `on ${time}`
 }

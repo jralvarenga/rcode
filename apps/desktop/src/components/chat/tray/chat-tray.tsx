@@ -1,12 +1,16 @@
 import { useMemo } from "react"
+import { GuestCard } from "@/components/chat/tray/guest-card"
 import { PermissionCard } from "@/components/chat/tray/permission-card"
 import { QuestionCard } from "@/components/chat/tray/question-card"
 import { QueuedPrompt } from "@/components/chat/tray/queued-prompt"
+import { SecretCard } from "@/components/chat/tray/secret-card"
 import { SubagentsWorking } from "@/components/chat/tray/subagents-working"
 import { TasksWorking } from "@/components/chat/tray/tasks-working"
 import { TrayItem } from "@/components/chat/tray/tray-item"
 import { WatchTray } from "@/components/chat/tray/watch-tray"
+import { useChatShare } from "@/hooks/guests/use-guest-shares"
 import { isOver, type TaskRow } from "@/lib/chat/delegates"
+import { findRequested } from "@/lib/chat/integrations"
 import {
   answer,
   editQueued,
@@ -17,6 +21,7 @@ import {
 import { runningSubagents } from "@/lib/chat/subagents"
 import { allowWatch, checkNow, stopWatch } from "@/lib/chat/watches/runner"
 import { activeWatches } from "@/lib/chat/watches/state"
+import { answerSecret } from "@/lib/orchestration/secrets"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { SessionAnswer } from "@/models/agents/session"
 import type { Conversation } from "@/models/chat"
@@ -31,14 +36,17 @@ interface Props {
  * What waits above the composer: what the agent watches, subagents
  * and tasks at work,
  * follow-ups, and whatever the agent needs an answer to. It shows one request
- * at a time, and is always in view.
+ * of each kind at a time, and is always in view.
  */
 export function ChatTray({ chat, tasks }: Props) {
   const { id: chatId, queue, requests, turns } = chat
-  const request = requests[0]
+  // A card for a secret can stay open while the agent goes on and asks more.
+  const secret = requests.find((request) => request.type === "secret")
+  const request = requests.find((request) => request.type !== "secret")
   const last = turns.at(-1)
   const isRunning = last?.status === "running"
   const subagents = useMemo(() => runningSubagents(chat), [chat])
+  const share = useChatShare(chatId)
 
   const working = tasks.filter(({ status }) => !isOver(status))
   const watches = activeWatches(chat)
@@ -82,12 +90,32 @@ export function ChatTray({ chat, tasks }: Props) {
           />
         </TrayItem>
       ))}
+      {share?.messages.map((message) => (
+        <TrayItem key={message.id}>
+          <GuestCard
+            guestName={share.guestName}
+            message={message}
+            shareId={share.shareId}
+          />
+        </TrayItem>
+      ))}
+      {secret && last && (
+        <TrayItem key={secret.id}>
+          <SecretCard
+            agent={last.model.agent}
+            onAnswer={(values) => answerSecret(chatId, secret, values)}
+            request={secret}
+          />
+        </TrayItem>
+      )}
       {request && last && (
         <TrayItem key={request.id}>
           {request.type === "permission" ? (
             <PermissionCard
               agent={last.model.agent}
+              chatId={chat.id}
               folder={workFolder(chat)}
+              integration={findRequested(request, last)}
               onAnswer={respond}
               request={request}
             />

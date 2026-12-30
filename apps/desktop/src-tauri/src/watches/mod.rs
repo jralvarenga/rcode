@@ -3,13 +3,14 @@
 //!
 //! It only reads. The window keeps each watch, compares what this returns with
 //! what it saw before, and decides when to wake the agent. Pull requests and
-//! checks are read from GitHub, GitLab, Bitbucket Cloud or Origin through
-//! their own CLIs, so rcode never holds their tokens.
+//! checks are read from GitHub, GitLab, Bitbucket Cloud, Origin or Azure
+//! DevOps through their own CLIs, so rcode never holds their tokens.
+mod azure;
 mod bitbucket;
 mod github;
 mod gitlab;
 mod origin;
-mod remote;
+pub(crate) mod remote;
 
 use crate::agents::sessions::risk::Guard;
 use crate::cli::{environment, process};
@@ -182,16 +183,16 @@ pub enum Snapshot {
 
 /// How the target stands now. `folder` is where a command runs and where the
 /// repository and its host are found.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn watch_snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String> {
-    tauri::async_runtime::spawn_blocking(move || snapshot(target, folder))
+    crate::app::async_runtime::spawn_blocking(move || snapshot(target, folder))
         .await
         .map_err(|_| "rcode couldn't read it.".to_owned())?
 }
 
 /// Why a command the agent wants repeated needs the person's approval first,
 /// by the same rules as Full access.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn watch_command_risk(command: String, folders: Vec<String>) -> Option<String> {
     Guard::new(&folders)
         .command(&command, None)
@@ -218,6 +219,7 @@ fn snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String>
                 Host::Gitlab => gitlab::merge_request(pr, &repository, folder),
                 Host::Bitbucket => bitbucket::pull_request(pr, &repository),
                 Host::Origin => origin::change(pr, folder),
+                Host::Azure => azure::pull_request(pr, &repository),
             }
         }
         Target::Checks { reference, host } => {
@@ -236,6 +238,7 @@ fn snapshot(target: Target, folder: Option<PathBuf>) -> Result<Snapshot, String>
                 Host::Gitlab => gitlab::checks(&reference, folder),
                 Host::Bitbucket => bitbucket::checks(&reference, &repository),
                 Host::Origin => origin::checks(&reference, folder),
+                Host::Azure => azure::checks(&reference, &repository),
             }
         }
         Target::Command { command } => run_command(&command, folder),

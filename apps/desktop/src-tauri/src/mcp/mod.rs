@@ -11,7 +11,12 @@ mod relay;
 
 use crate::{
     agents::tools::ToolAccess,
+    app::{AppHandle, State},
     cli::environment::{self, Environment},
+    secrets::{
+        self, op, refs,
+        vault::{Vault, VaultRef},
+    },
 };
 use config::{Form, Saved, Transport};
 use found::Found;
@@ -27,9 +32,12 @@ use std::{
     },
     time::{Duration, SystemTime},
 };
-use tauri::{AppHandle, Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
+/// How old a key from 1Password can be when a session starts, so one that
+/// changed there gets to the next chats.
+const KEY_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
+/// A key read just now that a server refuses is wrong, not old.
+const KEY_JUST_READ: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The servers in `mcp.json`, read once.
@@ -41,6 +49,14 @@ pub struct Store {
     renewing: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// The sign-ins waiting for the browser.
     waiting: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// The keys the servers read from 1Password.
+    vault: Vault,
+}
+
+/// Why a server can't be used yet.
+enum Missing {
+    Variables(Vec<String>),
+    Key(VaultRef),
 }
 
 #[derive(Default)]
@@ -136,6 +152,10 @@ pub enum Status {
     MissingVariables {
         names: Vec<String>,
     },
+    /// 1Password is locked, or doesn't have one of its keys.
+    UnreadableKey {
+        reference: String,
+    },
 }
 
 impl Store {
@@ -186,17 +206,31 @@ impl Store {
         self.read(|saved| Some(saved.servers.get(name)?.transport.clone()))?
     }
 
-    /// A server that is on, with its variables filled in.
+    /// A server with its variables and its keys filled in.
+    fn fill(&self, env: &Environment, transport: &Transport) -> Result<Transport, Missing> {
+        let transport = transport.expand(env).map_err(Missing::Variables)?;
+        let keys = self.vault.read(env, &transport.vault_refs(), None);
+        transport.with_vault(&keys).map_err(Missing::Key)
+    }
+
+    /// Reads a server's keys again after it refused them.
+    fn forget_keys(&self, name: &str) {
+        if let Some(transport) = self.transport(name) {
+            self.vault.forget(&transport.vault_refs(), KEY_JUST_READ);
+        }
+    }
+
+    /// A server that is on, with everything filled in.
     fn usable(&self, env: &Environment, name: &str) -> Option<Transport> {
         let transport = self.read(|saved| {
             let server = saved.servers.get(name)?;
             server.is_enabled.then(|| server.transport.clone())
         })??;
-        transport.expand(env).ok()
+        self.fill(env, &transport).ok()
     }
 
-    /// What a new session gets. A server that names a variable that isn't set
-    /// is left out, and Settings says so.
+    /// What a new session gets. A server that names a variable that isn't set,
+    /// or a key 1Password doesn't give, is left out, and Settings says so.
     fn launch(&self, shell: &Environment, relay: &str) -> Vec<Launch> {
         let servers = self
             .read(|saved| {
@@ -205,10 +239,17 @@ impl Store {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
+        // All together, so 1Password asks once.
+        let wanted: Vec<_> = servers
+            .iter()
+            .flat_map(|(_, one)| one.vault_refs())
+            .collect();
+        let keys = self.vault.read(shell, &wanted, Some(KEY_FRESH_FOR));
         servers
             .into_iter()
             .filter_map(|(name, transport)| {
-                Some(match transport.expand(shell).ok()? {
+                let transport = transport.expand(shell).ok()?.with_vault(&keys).ok()?;
+                Some(match transport {
                     Transport::Stdio { command, args, env } => Launch::Command {
                         name,
                         // Some CLIs only start a whole path.
@@ -240,7 +281,7 @@ impl Store {
             let grant = saved.sign_ins.get(name)?.clone();
             Some((grant, saved.servers.get(name)?.transport.clone()))
         })??;
-        let Ok(Transport::Http { url, oauth, .. }) = transport.expand(env) else {
+        let Ok(Transport::Http { url, .. }) = transport.expand(env) else {
             return None;
         };
         // A variable in the address can lead somewhere else than it did.
@@ -252,7 +293,11 @@ impl Store {
         if !is_refused && grant.is_fresh(now()) {
             return Some(grant.access_token);
         }
-        let result = oauth::renew(&grant, oauth.as_ref(), now());
+        // Its client's secret can be in 1Password, which only a renewal needs.
+        let result = match self.fill(env, &transport) {
+            Ok(Transport::Http { oauth, .. }) => oauth::renew(&grant, oauth.as_ref(), now()),
+            _ => return (!is_refused && !grant.is_over(now())).then_some(grant.access_token),
+        };
         let is_current = |saved: &Saved| {
             saved
                 .sign_ins
@@ -291,9 +336,14 @@ impl Store {
         let transport = self
             .transport(name)
             .ok_or_else(|| format!("{name} was removed."))?;
-        let transport = match transport.expand(env) {
+        self.vault.retry(&transport.vault_refs());
+        let transport = match self.fill(env, &transport) {
             Ok(transport) => transport,
-            Err(names) => return Ok(Status::MissingVariables { names }),
+            Err(Missing::Variables(names)) => return Ok(Status::MissingVariables { names }),
+            Err(Missing::Key(key)) => {
+                let reference = key.reference;
+                return Ok(Status::UnreadableKey { reference });
+            }
         };
         let url = match &transport {
             Transport::Stdio { command, .. } => {
@@ -326,7 +376,10 @@ impl Store {
                 Status::Connected
             }
             401 | 403 if oauth::offers_sign_in(&url) => Status::NeedsSignIn,
-            401 | 403 => Status::Refused,
+            401 | 403 => {
+                self.forget_keys(name);
+                Status::Refused
+            }
             code => Status::Unreachable { code: Some(code) },
         })
     }
@@ -340,9 +393,12 @@ impl Store {
         let transport = self
             .transport(name)
             .ok_or_else(|| format!("{name} was removed."))?;
-        let expanded = transport
-            .expand(env)
-            .map_err(|names| format!("{} isn't set.", names.join(", ")))?;
+        let expanded = self
+            .fill(env, &transport)
+            .map_err(|missing| match missing {
+                Missing::Variables(names) => format!("{} isn't set.", names.join(", ")),
+                Missing::Key(key) => op::unreadable(&key.reference),
+            })?;
         let Transport::Http { url, oauth, .. } = expanded else {
             return Err(format!("{name} is a command, which has no sign-in."));
         };
@@ -412,17 +468,17 @@ async fn run<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce(&Store) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(move || work(&*store(&app)?))
+    crate::app::async_runtime::spawn_blocking(move || work(&*store(&app)?))
         .await
         .map_err(|_| "Something went wrong with the MCP servers. Try again.".to_owned())?
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mcp_servers(app: AppHandle) -> Result<Servers, String> {
     run(app, Store::show).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_mcp_server(
     app: AppHandle,
     name: String,
@@ -431,12 +487,64 @@ pub async fn save_mcp_server(
 ) -> Result<Servers, String> {
     run(app, move |store| {
         store.change(|saved| saved.put(&name, server, is_new))?;
+        // Saving it again is a way to get a key that changed.
+        if let Some(transport) = store.transport(&name) {
+            store.vault.forget(&transport.vault_refs(), Duration::ZERO);
+        }
         store.show()
     })
     .await
 }
 
-#[tauri::command]
+/// Adds or changes a server for an agent, which gives its secrets as one-use
+/// references from `request_secret`. Everything else is checked before they
+/// are used up, so a request that fails can be sent again with them.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn save_agent_mcp_server(
+    app: AppHandle,
+    name: String,
+    server: Form,
+    is_new: bool,
+    owner: refs::Owner,
+) -> Result<Servers, String> {
+    let folder = secrets::refs_folder(&app);
+    run(app, move |store| {
+        store.change(|saved| put_with_refs(saved, &folder, &name, server, is_new, &owner))?;
+        store.show()
+    })
+    .await
+}
+
+fn put_with_refs(
+    saved: &mut Saved,
+    folder: &Path,
+    name: &str,
+    server: Form,
+    is_new: bool,
+    owner: &refs::Owner,
+) -> Result<(), String> {
+    let before = saved.servers.get(name).map(|server| &server.transport);
+    if before.is_some_and(|before| server.moves_secrets(before)) {
+        return Err(
+            "A saved secret only goes to the command or address it was saved for. \
+             Ask for it again with request_secret."
+                .into(),
+        );
+    }
+    if server.names_vault() {
+        return Err("Only the person can point a server at 1Password.".into());
+    }
+    let wanted = server.refs();
+    let taking = refs::taking(folder);
+    let values = taking
+        .look(&wanted, owner, SystemTime::now())
+        .map_err(|refused| refused.message().to_owned())?;
+    saved.put(name, server.with_refs(&values)?, is_new)?;
+    taking.take(&wanted);
+    Ok(())
+}
+
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn enable_mcp_server(
     app: AppHandle,
     name: String,
@@ -455,7 +563,7 @@ pub async fn enable_mcp_server(
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn remove_mcp_server(app: AppHandle, name: String) -> Result<Servers, String> {
     run(app, move |store| {
         store.cancel(&name);
@@ -468,7 +576,7 @@ pub async fn remove_mcp_server(app: AppHandle, name: String) -> Result<Servers, 
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn check_mcp_server(app: AppHandle, name: String) -> Result<Status, String> {
     run(app, move |store| {
         store.check(&environment::get(false), &name)
@@ -477,7 +585,7 @@ pub async fn check_mcp_server(app: AppHandle, name: String) -> Result<Status, St
 }
 
 /// The icon of one of rcode's servers, when it has one.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mcp_server_icon(app: AppHandle, name: String) -> Result<Option<String>, String> {
     run(app, move |store| {
         Ok(icons::of_server(store, &environment::get(false), &name))
@@ -486,35 +594,60 @@ pub async fn mcp_server_icon(app: AppHandle, name: String) -> Result<Option<Stri
 }
 
 /// The icon of the site at the address of an agent's own server.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mcp_site_icon(address: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || icons::of_address(&address))
+    crate::app::async_runtime::spawn_blocking(move || icons::of_address(&address))
         .await
         .map_err(|_| "The icon couldn't be read.".to_owned())
 }
 
+/// Opens a page in the browser of the computer rcode runs on, which the
+/// sign-in comes back to.
+#[cfg(feature = "desktop")]
+fn open_page(page: &str) -> Result<(), String> {
+    tauri_plugin_opener::open_url(page, None::<&str>).map_err(|error| error.to_string())
+}
+
+/// The same for a server without the libraries of a window.
+#[cfg(not(feature = "desktop"))]
+fn open_page(page: &str) -> Result<(), String> {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let status = std::process::Command::new(opener)
+        .arg(page)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("This computer has none to show it.".into())
+    }
+}
+
 /// Opens a server's sign-in in the browser and waits until it's approved.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sign_in_mcp_server(app: AppHandle, name: String) -> Result<Servers, String> {
-    let opener = app.clone();
     run(app, move |store| {
         store.sign_in(&environment::get(false), &name, |page| {
-            opener
-                .opener()
-                .open_url(page, None::<&str>)
-                .map_err(|error| format!("The browser couldn't be opened. {error}"))
+            open_page(page).map_err(|error| format!("The browser couldn't be opened. {error}"))
         })?;
         store.show()
     })
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn cancel_mcp_sign_in(state: State<'_, McpState>, name: String) {
     state.0.cancel(&name);
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sign_out_mcp_server(app: AppHandle, name: String) -> Result<Servers, String> {
     run(app, move |store| {
         store.change(|saved| {
@@ -528,29 +661,24 @@ pub async fn sign_out_mcp_server(app: AppHandle, name: String) -> Result<Servers
 
 /// Lists the servers the agents' own files name, for the person and for each
 /// of the `folders` of their projects.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn found_mcp_servers(folders: Vec<PathBuf>) -> Result<Vec<Found>, String> {
-    tauri::async_runtime::spawn_blocking(move || found::list(&environment::get(false), &folders))
-        .await
-        .map_err(|_| "The agents' MCP servers couldn't be read. Try again.".to_owned())
+    crate::app::async_runtime::spawn_blocking(move || {
+        found::list(&environment::get(false), &folders)
+    })
+    .await
+    .map_err(|_| "The agents' MCP servers couldn't be read. Try again.".to_owned())
 }
 
 /// Leaves an agent's own server out of rcode's chats, or lets it back in.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn leave_out_agent_server(
     app: AppHandle,
     name: String,
     is_off: bool,
 ) -> Result<Servers, String> {
     run(app, move |store| {
-        store.change(|saved| {
-            if is_off {
-                saved.agent_servers_off.insert(name);
-            } else {
-                saved.agent_servers_off.remove(&name);
-            }
-            Ok(())
-        })?;
+        store.change(|saved| saved.leave_out(name, is_off))?;
         store.show()
     })
     .await

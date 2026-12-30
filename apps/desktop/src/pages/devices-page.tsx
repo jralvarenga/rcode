@@ -11,7 +11,7 @@ export function DevicesPage() {
   const { showBesideChat } = usePreviewPlace()
   return (
     <DevicesView
-      chatId={chatId}
+      fromChatId={chatId}
       onFloat={
         chatId === undefined
           ? undefined

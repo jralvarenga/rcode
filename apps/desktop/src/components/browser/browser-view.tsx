@@ -14,10 +14,12 @@ import { BrowserStart } from "@/components/browser/browser-start"
 import { BrowserStatus } from "@/components/browser/browser-status"
 import { BrowserTabs } from "@/components/browser/browser-tabs"
 import { BrowserToolbar } from "@/components/browser/browser-toolbar"
-import { openInNewTab, openPage } from "@/lib/browser/engine"
+import { useReopenPage } from "@/hooks/browser/use-reopen-page"
+import { openInNewTab } from "@/lib/browser/engine"
 import { usePlayerStore } from "@/lib/browser/player-store"
 import {
   type BrowserTab,
+  changeTab,
   currentTabOf,
   tabsOf,
   useBrowserStore,
@@ -31,7 +33,7 @@ export function BrowserView({
   tab: BrowserTab
   onFloat: () => void
 }) {
-  const { id, chatId, url, session, failure } = tab
+  const { id, chatId, url, failure, wantsAddress } = tab
   const status = useBrowserStore((state) => state.status)
   const floating = usePlayerStore(({ open }) => open[chatId])
   const address = useRef<HTMLInputElement>(null)
@@ -39,16 +41,14 @@ export function BrowserView({
   const [isPicking, setPicking] = useState(false)
   const isBlank = url === "about:blank"
 
-  // A tab from before a restart, or whose browser ended, opens again here.
-  useEffect(() => {
-    if (session || failure || isBlank) return
-    // The tab says so when it can't.
-    openPage(id).catch(() => undefined)
-  }, [id, session, failure, isBlank])
+  useReopenPage(tab)
 
+  // Never for one an agent opened, or it would take what the person is typing.
   useEffect(() => {
-    if (isBlank) address.current?.focus()
-  }, [isBlank])
+    if (!wantsAddress) return
+    address.current?.focus()
+    changeTab(id, { wantsAddress: undefined })
+  }, [id, wantsAddress])
 
   const focusAddress = useCallback(() => address.current?.focus(), [])
   const stopPicking = useCallback(() => {

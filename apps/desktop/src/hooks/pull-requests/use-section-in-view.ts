@@ -13,14 +13,14 @@ const OPENED_MS = 280
  * near the end can't get to the top, so the section chosen stays the active
  * one until the person scrolls.
  */
-export function useSectionInView(
+export function useSectionInView<Id extends string = InboxSectionId>(
   scroller: RefObject<HTMLElement | null>,
   isReady: boolean
 ): {
-  active: InboxSectionId | undefined
-  goTo: (id: InboxSectionId) => void
+  active: Id | undefined
+  goTo: (id: Id) => void
 } {
-  const [active, setActive] = useState<InboxSectionId>()
+  const [active, setActive] = useState<Id>()
   const isChosen = useRef(false)
 
   useEffect(() => {
@@ -36,7 +36,7 @@ export function useSectionInView(
         (section) => section.getBoundingClientRect().top <= line
       )
       const current = passed.at(-1) ?? sections[0]
-      setActive(current?.dataset.section as InboxSectionId | undefined)
+      setActive(current?.dataset.section as Id | undefined)
     }
     const release = () => {
       isChosen.current = false
@@ -53,7 +53,7 @@ export function useSectionInView(
   }, [scroller, isReady])
 
   const goTo = useCallback(
-    (id: InboxSectionId) => {
+    (id: Id) => {
       isChosen.current = true
       setActive(id)
       const isReduced = matchMedia("(prefers-reduced-motion: reduce)").matches

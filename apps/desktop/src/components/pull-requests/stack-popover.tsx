@@ -10,9 +10,11 @@ import { Link } from "@tanstack/react-router"
 import { Layers } from "lucide-react"
 import { useState } from "react"
 
+import { StackActionButtons } from "@/components/pull-requests/stack-action-buttons"
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { isSamePullRequest } from "@/lib/chat/pull-request-links"
+import { formatNumber, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import type { StackPlace } from "@/lib/pull-requests/inbox"
 import { pullRequestLink } from "@/lib/pull-requests/links"
 
@@ -43,14 +45,7 @@ export function StackPopover({ stack, url, compact = false }: Props) {
         }
       >
         <Layers aria-hidden="true" />
-        {compact ? (
-          // Makes room for the row's quick actions.
-          <span className="group-focus-within/chat-row:hidden group-hover/chat-row:hidden group-data-menu-open/chat-row:hidden">
-            {stack.total}
-          </span>
-        ) : (
-          `${stack.position}/${stack.total}`
-        )}
+        {compact ? stack.total : `${stack.position}/${stack.total}`}
       </PopoverTrigger>
       <PopoverContent
         align={compact ? "start" : "end"}
@@ -65,7 +60,7 @@ export function StackPopover({ stack, url, compact = false }: Props) {
           <Layers aria-hidden="true" className="size-4 text-nav-prs" />
           Stack
           <span className="font-normal text-muted-foreground">
-            {stack.total} pull requests
+            {stack.total} {pullRequestTerm(stack.members[0]?.host)}s
           </span>
         </PopoverTitle>
         <ul className="grid gap-0.5">
@@ -93,12 +88,19 @@ export function StackPopover({ stack, url, compact = false }: Props) {
                 title={pr.title}
               >
                 <PullRequestIcon mergeable={pr.mergeable} state={pr.state} />
-                <span className="shrink-0 font-mono text-xs">#{pr.number}</span>
+                <span className="shrink-0 font-mono text-xs">
+                  {formatNumber(pr.host, pr.number)}
+                </span>
                 <span className="min-w-0 truncate">{pr.title}</span>
               </Link>
             </li>
           ))}
         </ul>
+        <StackActionButtons
+          className="border-t border-border/60 pt-2"
+          onOpen={() => setOpen(false)}
+          url={url}
+        />
       </PopoverContent>
     </Popover>
   )

@@ -1,4 +1,4 @@
-import type { CodeHost } from "@/lib/accounts/hosts"
+import type { AccountHost } from "@/lib/accounts/hosts"
 import type { ConnectionSummary } from "@/lib/connection-summary"
 import type { AccountTask, HostStatus } from "@/models/accounts/connection"
 
@@ -46,7 +46,7 @@ function describeIdle({
 
 /** Titles the toast of a command that failed. */
 export function taskErrorTitle(
-  { name, cli }: CodeHost,
+  { name, cli }: AccountHost,
   kind: AccountTask["kind"]
 ): string {
   return kind === "install"
@@ -56,7 +56,7 @@ export function taskErrorTitle(
 
 /** Says what a host's command is doing, what it needs, or why it stopped. */
 export function describeTask(
-  { name, cli }: CodeHost,
+  { name, cli }: AccountHost,
   task: AccountTask
 ): string {
   if (task.status === "failed") {

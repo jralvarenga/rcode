@@ -1,7 +1,11 @@
 import { errorMessage } from "@/lib/errors"
+import { createAssetUrl } from "@/lib/remote/assets"
 import { launchChat, readChat, runCommand } from "@/lib/remote/commands"
 import { configStream, readConfig, refreshProviders } from "@/lib/remote/config"
+import { createFileHandlers } from "@/lib/remote/file-methods"
+import { createGitHandlers } from "@/lib/remote/git-methods"
 import { iso } from "@/lib/remote/names"
+import { parsePayload } from "@/lib/remote/payload"
 import {
   chatRecords,
   placeRequest,
@@ -14,6 +18,7 @@ import {
   type RpcHandlers,
   refusal,
 } from "@/lib/remote/rpc"
+import { answerSecretRequest, storePastedSecret } from "@/lib/remote/secrets"
 import { lastSequence } from "@/lib/remote/sequence"
 import {
   type NumberedStream,
@@ -22,7 +27,8 @@ import {
   shellStream,
   threadStream,
 } from "@/lib/remote/streams"
-import type { Row } from "@/lib/remote/threads"
+import { createTerminalHandlers } from "@/lib/remote/terminal-methods"
+import { type Row, remoteRequests, remoteSecrets } from "@/lib/remote/threads"
 import { takeUploads } from "@/lib/remote/uploads"
 import { getContext } from "@/lib/remote/world"
 import {
@@ -54,14 +60,28 @@ function once(commandId: string, run: () => Promise<unknown>) {
 }
 
 type Session = {
+  /** The connection, which image addresses are made for. */
+  connection: number
   canOperate: boolean
+  canUseTerminals: boolean
   /** Sends what is new, before a command's answer says it was done. */
   touch: () => void
 }
 
 /** The part of T3 Code's protocol rcode answers, for one connection. */
-export function createHandlers({ canOperate, touch }: Session): RpcHandlers {
+export function createHandlers({
+  connection,
+  canOperate,
+  canUseTerminals,
+  touch,
+}: Session): RpcHandlers {
   const numbered = new Set<NumberedStream>()
+  const git = createGitHandlers(canOperate)
+  const terminals = createTerminalHandlers(canUseTerminals)
+  const files = createFileHandlers({
+    canWrite: canOperate,
+    canReadIgnored: canUseTerminals,
+  })
 
   const follow = (stream: NumberedStream): RemoteStream => {
     numbered.add(stream)
@@ -91,7 +111,7 @@ export function createHandlers({ canOperate, touch }: Session): RpcHandlers {
         case "orchestration.subscribeThread":
           return follow(threadStream(readInput(payload).threadId))
         default:
-          return undefined
+          return git.open(method, payload) ?? terminals.open(method, payload)
       }
     },
     call: async (method, payload) => {
@@ -118,18 +138,37 @@ export function createHandlers({ canOperate, touch }: Session): RpcHandlers {
           return readProjection(readInput(payload).threadId)
         case "orchestration.getTurnItem":
           return { item: await readItem(payload) }
+        case "assets.createUrl":
+          return createAssetUrl(payload, {
+            connection,
+            canReadIgnored: canUseTerminals,
+          })
         case "assets.persistChatAttachments":
           requireOperate()
           return takeUploads(payload)
         case "orchestration.launchThread":
           requireOperate()
           return launch(payload, told)
+        case "secrets.answerRequest":
+          requireOperate()
+          await answerSecretRequest(payload)
+          touch()
+          return null
+        case "secrets.storePasted":
+          requireOperate()
+          return storePastedSecret(payload)
         case "orchestration.dispatchCommand":
           requireOperate()
           await dispatch(payload)
           return { sequence: told() }
-        default:
-          throw refusal("rcode doesn’t have this yet.")
+        default: {
+          const answer =
+            git.call(method, payload) ??
+            files.call(method, payload) ??
+            terminals.call(method, payload)
+          if (!answer) throw refusal("rcode doesn’t have this yet.")
+          return answer
+        }
       }
     },
   }
@@ -137,12 +176,12 @@ export function createHandlers({ canOperate, touch }: Session): RpcHandlers {
 
 /** Apps also ask for plan limits this way, which starts no CLI here. */
 function asksForModels(payload: unknown): boolean {
-  const input = refreshInputSchema.safeParse(payload)
+  const input = parsePayload(refreshInputSchema, payload)
   return !(input.success && input.data.limitsOnly)
 }
 
 function readInput(payload: unknown): { threadId: string } {
-  const input = threadInputSchema.safeParse(payload)
+  const input = parsePayload(threadInputSchema, payload)
   if (!input.success) throw notFound("unknown")
   return input.data
 }
@@ -151,7 +190,7 @@ async function readProjection(threadId: string): Promise<Row> {
   const chat = await readChat(threadId).catch((error: unknown) => {
     throw notFound(threadId, errorMessage(error))
   })
-  const asked = chat.requests.flatMap(
+  const asked = [...remoteRequests(chat), ...remoteSecrets(chat)].flatMap(
     (request) => placeRequest(chat, request, Date.now()) ?? []
   )
   const records = chatRecords(chat, asked, () => "short")
@@ -160,7 +199,7 @@ async function readProjection(threadId: string): Promise<Row> {
 
 /** Finds one thing in a chat with all of what it returned. */
 async function readItem(payload: unknown): Promise<Row | null> {
-  const input = turnItemInputSchema.safeParse(payload)
+  const input = parsePayload(turnItemInputSchema, payload)
   if (!input.success) return null
   const { threadId, itemId } = input.data
   const chat = await readChat(threadId).catch((error: unknown) => {
@@ -180,7 +219,7 @@ async function launch(
   payload: unknown,
   told: () => number
 ): Promise<Record<string, unknown>> {
-  const input = launchSchema.safeParse(payload)
+  const input = parsePayload(launchSchema, payload)
   if (!input.success) {
     throw refusal("rcode can’t start this chat. Update rcode or the app.")
   }
@@ -200,7 +239,7 @@ async function launch(
 }
 
 async function dispatch(payload: unknown): Promise<void> {
-  const input = commandSchema.safeParse(payload)
+  const input = parsePayload(commandSchema, payload)
   if (!input.success) throw refusal("rcode can’t do this yet.")
   const { commandId, type } = input.data
   try {

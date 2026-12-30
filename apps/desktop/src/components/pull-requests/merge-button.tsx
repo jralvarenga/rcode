@@ -27,7 +27,10 @@ import {
 import { useState } from "react"
 
 import { WorkingRing } from "@/components/working-ring"
+import { formatNumber, hostName } from "@/lib/pull-requests/hosts"
 import {
+  autoMergeWords,
+  autoMethods,
   canBypass,
   type MergeReadiness,
   mergeConditions,
@@ -50,11 +53,19 @@ const looks = {
     title: "Merge conditions not met",
     icon: CircleX,
   },
-} satisfies Record<MergeReadiness, unknown>
+  auto: {
+    dot: "bg-working",
+    title: "Auto-merge is on",
+    icon: CircleDashed,
+  },
+} satisfies Record<MergeReadiness | "auto", unknown>
 
-/** Says what the merge still needs, and merges it on GitHub. */
+/**
+ * Says what the merge still needs, and merges it on its host. Until the rules
+ * are met, it turns auto-merge on where the host has it, and off again.
+ */
 export function MergeButton({ pr }: { pr: PullRequestDetail }) {
-  const { methods, defaultMethod, canMerge } = pr.merging
+  const { methods, defaultMethod, canMerge, autoMerge } = pr.merging
   const [chosen, setChosen] = useState<MergeMethod>()
   const [isBypassing, setBypassing] = useState(false)
   const merging = useMutation({
@@ -65,7 +76,17 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
         commit: pr.headSha,
         bypass: bypasses,
       }),
-    meta: { errorTitle: `Couldn’t merge #${pr.number}` },
+    meta: { errorTitle: `Couldn’t merge ${formatNumber(pr.host, pr.number)}` },
+  })
+  const auto = useMutation({
+    mutationFn: (method: MergeMethod | null) =>
+      changePullRequest(
+        pr.url,
+        method
+          ? { kind: "autoMerge", on: true, method, commit: pr.headSha }
+          : { kind: "autoMerge", on: false }
+      ),
+    meta: { errorTitle: "Couldn’t change auto-merge" },
   })
   const isOpen = pr.state === "open" || pr.state === "draft"
   const method =
@@ -73,13 +94,22 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
     (defaultMethod && methods.includes(defaultMethod)
       ? defaultMethod
       : methods[0])
-  if (!isOpen || !canMerge || !method) return null
+  const canCancel = autoMerge !== null && pr.merging.canCancelAutoMerge
+  if (!isOpen || (!canMerge && !canCancel) || !method) return null
 
   const readiness = mergeReadiness(pr)
-  const { dot, title, icon: Icon } = looks[readiness]
+  const { dot, title, icon: Icon } = looks[autoMerge ? "auto" : readiness]
   const isBypassable = canBypass(pr)
   const bypasses = isBypassing && isBypassable
-  const canSend = !merging.isPending && (readiness === "ready" || bypasses)
+  // Ready, it merges now. Otherwise the host can merge it once it is.
+  const offersAuto =
+    autoMerge === null &&
+    readiness !== "ready" &&
+    !bypasses &&
+    pr.supports.autoMerge &&
+    pr.merging.canAutoMerge
+  const isBusy = merging.isPending || auto.isPending
+  const canSend = !isBusy && (readiness === "ready" || bypasses || offersAuto)
 
   return (
     <Popover
@@ -116,6 +146,11 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
           <Icon aria-hidden="true" className="size-4" />
           {title}
         </h3>
+        {autoMerge ? (
+          <p className="text-muted-foreground">
+            {autoMergeWords(autoMerge.method, autoMerge.by?.login)}
+          </p>
+        ) : null}
         <ul className="flex flex-col gap-3">
           {mergeConditions(pr).map(({ tone, label }) => (
             <li className="flex items-center gap-2.5" key={label}>
@@ -124,45 +159,66 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
             </li>
           ))}
         </ul>
-        <div className="flex gap-px">
-          <Button
-            className={cn("flex-1", methods.length > 1 && "rounded-r-none")}
-            disabled={!canSend}
-            onClick={() => merging.mutate(method)}
-          >
-            {merging.isPending ? <Spinner /> : null}
-            {mergeMethods[method]}
-          </Button>
-          {methods.length > 1 ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    aria-label="Choose how to merge"
-                    className="rounded-l-none"
-                    disabled={merging.isPending}
-                    size="icon"
-                  />
-                }
-              >
-                <ChevronDown aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-52">
-                <DropdownMenuRadioGroup
-                  onValueChange={(value) => setChosen(value as MergeMethod)}
-                  value={method}
+        {autoMerge ? (
+          canCancel ? (
+            <Button
+              disabled={isBusy}
+              onClick={() => auto.mutate(null)}
+              variant="outline"
+            >
+              {auto.isPending ? <Spinner /> : null}
+              Turn off auto-merge
+            </Button>
+          ) : null
+        ) : (
+          <div className="flex gap-px">
+            <Button
+              className={cn("flex-1", methods.length > 1 && "rounded-r-none")}
+              disabled={!canSend}
+              onClick={() =>
+                offersAuto ? auto.mutate(method) : merging.mutate(method)
+              }
+            >
+              {isBusy ? <Spinner /> : null}
+              {offersAuto ? autoMethods[method] : mergeMethods[method]}
+            </Button>
+            {methods.length > 1 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      aria-label="Choose how to merge"
+                      className="rounded-l-none"
+                      disabled={isBusy}
+                      size="icon"
+                    />
+                  }
                 >
-                  {methods.map((id) => (
-                    <DropdownMenuRadioItem closeOnSelect key={id} value={id}>
-                      {mergeMethods[id]}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
-        {pr.merging.canBypass && readiness !== "ready" ? (
+                  <ChevronDown aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-52">
+                  <DropdownMenuRadioGroup
+                    onValueChange={(value) => setChosen(value as MergeMethod)}
+                    value={method}
+                  >
+                    {methods.map((id) => (
+                      <DropdownMenuRadioItem closeOnSelect key={id} value={id}>
+                        {offersAuto ? autoMethods[id] : mergeMethods[id]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
+        )}
+        {offersAuto ? (
+          <p className="-mt-1 text-xs text-muted-foreground">
+            {hostName(pr.host)} merges it on its own once the conditions are
+            met.
+          </p>
+        ) : null}
+        {pr.merging.canBypass && readiness !== "ready" && !autoMerge ? (
           // biome-ignore lint/a11y/noLabelWithoutControl: the checkbox is inside
           <label
             className={cn(

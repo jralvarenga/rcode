@@ -19,6 +19,7 @@ import { describeLimit } from "@/lib/chat/limits"
 import { relativePath } from "@/lib/chat/workspaces"
 import { findProject, workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { formatNumber, hostOf } from "@/lib/pull-requests/hosts"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
 
@@ -46,7 +47,7 @@ export function ChatCard({ chat }: Props) {
       <div className="flex flex-col gap-1.5 text-muted-foreground [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0">
         <p className="flex gap-2">
           {project ? (
-            <ProjectGlyph project={project} />
+            <ProjectGlyph icon={project.icon} />
           ) : (
             <Icon aria-hidden="true" />
           )}
@@ -73,7 +74,8 @@ export function ChatCard({ chat }: Props) {
                       state={found.state}
                     />
                     <span className="min-w-0 wrap-anywhere">
-                      #{found.number} {found.title}{" "}
+                      {formatNumber(hostOf(found.url), found.number)}{" "}
+                      {found.title}{" "}
                       <ConflictsBadge
                         mergeable={found.mergeable}
                         state={found.state}

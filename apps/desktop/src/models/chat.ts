@@ -7,7 +7,10 @@ import type {
 } from "@/models/agents/session"
 import type { ContextUsage } from "@/models/agents/usage"
 import type { ChangeRecord } from "@/models/change-record"
+import type { AskedFrom, AwayTask, MovedFrom, MovedTo } from "@/models/computer"
+import type { LineComment } from "@/models/line-comment"
 import type { Delegation, Sender } from "@/models/orchestration"
+import type { SecretRequest } from "@/models/secret"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
 export type AgentId = "claude" | "openai" | "grok" | "gemini" | "antigravity"
@@ -80,10 +83,21 @@ export type Prompt = {
   mode?: PromptMode
   /** What was picked, written in the text as `@name` or `/skill`. */
   mentions?: Mention[]
+  /** Lines of diffs and files it's about. */
+  lineComments?: LineComment[]
   /** The watch that sent it, when the person didn't. */
   watch?: WatchOrigin
   /** The agent or scheduled task that sent it, when the person didn't. */
   sentBy?: Sender
+  /** The guest who wrote it, when the person sent a guest's message. */
+  guest?: GuestAuthor
+}
+
+/** A guest the chat was shared with (FR-RM-5), whose message the person sent. */
+export type GuestAuthor = {
+  /** What they called themselves. Untrusted, like their text. */
+  name: string
+  shareId: string
 }
 
 type Timed = {
@@ -150,6 +164,7 @@ export type ChatTurn = Timed & {
 export type ChatRequest =
   | ({ type: "permission" } & AgentPermission)
   | { type: "question"; id: string; questions: AgentQuestion[] }
+  | SecretRequest
 
 /** A worktree still to be made, with what was chosen for it. */
 export type NewWorktree = {
@@ -173,6 +188,7 @@ export type Draft = {
   /** What was picked for it. The ones not in the text anymore don't count. */
   mentions?: Mention[]
   attachments: ChatAttachment[]
+  lineComments?: LineComment[]
   /** Where a new chat will work. A chat that exists keeps its own. */
   folder?: string
   /** Which checkout of the folder. Missing until one is chosen. */
@@ -182,7 +198,31 @@ export type Draft = {
   effort?: string
   /** The pull request it was started about, linked once it's sent. */
   pullRequest?: string
+  /** The issue it was started about, for the same reason. */
+  issue?: string
+  /** Set while it goes to several models at once, each in a chat of its own. */
+  models?: ModelChoice[]
   updatedAt: number
+}
+
+/** A model with the reasoning effort chosen for it. */
+export type ModelChoice = {
+  model: ChatModel
+  effort?: string
+}
+
+/** One of the chats that were sent the same prompt. */
+export type ComparedChat = {
+  chatId: string
+  agent: AgentId
+  /** The model's name when it was sent. */
+  model: string
+}
+
+/** The chats one prompt went to, one per model, the same in each of them. */
+export type Comparison = {
+  id: string
+  chats: ComparedChat[]
 }
 
 /** The plan limit that stopped a chat's agent, until it goes on. */
@@ -219,10 +259,14 @@ export type Chat = {
   status?: Exclude<TurnStatus, "running">
   /** Whether it has a reply nobody has seen. */
   isUnread?: boolean
+  /** Who answered last, once its messages were read. */
+  agent?: AgentId
   /** The git branch its agent was last on. */
   branch?: string
   /** The pull requests it's about, the latest linked first. */
   pullRequests?: PullRequestLink[]
+  /** The links of the issues it's about, the latest linked first. */
+  issues?: string[]
   /** What its agent is doing, when it's doing something. */
   activity?: "running" | "waiting" | "watching"
   /** Whether a watch will wake its agent. */
@@ -242,6 +286,7 @@ export type ChatSummary = Pick<
   | "isUnread"
   | "branch"
   | "pullRequests"
+  | "issues"
   | "isWatching"
   | "limit"
 > & {
@@ -257,9 +302,18 @@ export type ChatSummary = Pick<
   unsettledAt?: Date
   /** When the person last wrote in it. */
   askedAt?: Date
+  /** When it comes back from being snoozed, while it is. */
+  snoozedUntil?: Date
   /** The task it works on, when another chat's agent started it. */
   delegation?: Delegation
+  /** The chat it's a side chat of (`/btw`). Lists leave it to that chat. */
+  sideOf?: SideOrigin
+  /** The sidebar group it's in, while it's in one. */
+  groupId?: string
 }
+
+/** The chat a side chat is about, which it knows up to `turnId`. */
+export type SideOrigin = { chatId: string; turnId?: string }
 
 /** A chat as the sidebar lists it, with what decides where. */
 export type ListedChat = Chat &
@@ -271,7 +325,10 @@ export type ListedChat = Chat &
     | "settledAt"
     | "unsettledAt"
     | "askedAt"
+    | "snoozedUntil"
     | "delegation"
+    | "sideOf"
+    | "groupId"
   >
 
 /** Which chats a list shows. */
@@ -287,6 +344,20 @@ export type AgentThread = {
   watchInstructions?: boolean
 }
 
+/**
+ * A move of a chat to another project, or to none. Its messages from before
+ * `at` worked in `from`, whose files stayed there.
+ */
+export type ProjectMove = {
+  at: number
+  /** The project folder it left. Missing for a chat that had none. */
+  from?: string
+  /** The worktree of that folder it worked in, if any. */
+  fromWorktree?: string
+  /** Missing for a move to no project. */
+  to?: string
+}
+
 /** The chat another one was branched off from. */
 export type BranchOrigin = {
   chatId: string
@@ -296,8 +367,28 @@ export type BranchOrigin = {
   turnId: string
 }
 
+/** The conversation of a CLI it was imported from. */
+export type ImportOrigin = {
+  agent: AgentId
+  id: string
+  /** The last turn that was imported. What follows was asked in rcode. */
+  turnId: string
+}
+
 export type Conversation = ChatSummary & {
+  importedFrom?: ImportOrigin
   branchedFrom?: BranchOrigin
+  /** Set when its first prompt went to other models too. */
+  comparison?: Comparison
+  /** Set when its agent works on another computer, and this only follows it. */
+  away?: AwayTask
+  /** Set on the computer that does the work of such a task. */
+  askedFrom?: AskedFrom
+  /** The computer it goes on on. Writing in it here goes on here. */
+  movedTo?: MovedTo
+  movedFrom?: MovedFrom
+  /** Its moves to other projects, the first first. */
+  projectMoves?: ProjectMove[]
   turns: ChatTurn[]
   /** Follow-ups written while the agent works, in order. */
   queue: Prompt[]
@@ -311,4 +402,6 @@ export type Conversation = ChatSummary & {
   thread?: AgentThread
   /** What its agent asked rcode to wait for, over or not. */
   watches?: Watch[]
+  /** When a task it waited for was deleted, which its agent isn’t told. */
+  taskDeletedAt?: number
 }

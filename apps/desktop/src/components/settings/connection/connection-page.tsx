@@ -14,7 +14,7 @@ interface Props<Item extends Connectable, Status> {
   label: string
   /** What these are called in a sentence. */
   noun: string
-  columns: 4 | 5
+  columns: 4 | 5 | 6
   items: readonly Item[]
   /** The status of each item, in the same order. */
   statuses: readonly UseQueryResult<Status>[]
@@ -28,6 +28,10 @@ interface Props<Item extends Connectable, Status> {
   renderPanel: (item: Item, status: Status) => ReactNode
   /** What identifies an item's CLI on this computer. */
   describeCli: (item: Item, status: Status | undefined) => string
+  /** The last tiles, for connections without a CLI. */
+  extraTile?: ReactNode
+  /** Their `TabsContent`. */
+  extraPanel?: ReactNode
 }
 
 /** CLIs to connect: a tile for each, and the selected one below. */
@@ -42,6 +46,8 @@ export function ConnectionPage<Item extends Connectable, Status>({
   renderTile,
   renderPanel,
   describeCli,
+  extraTile,
+  extraPanel,
 }: Props<Item, Status>) {
   const [selected, setSelected] = useState(items[0]?.id)
 
@@ -70,6 +76,7 @@ export function ConnectionPage<Item extends Connectable, Status>({
             )}
           </Fragment>
         ))}
+        {extraTile}
       </TileList>
       {items.map((item, index) => {
         const { data, error, refetch } = statuses[index] ?? {}
@@ -99,6 +106,7 @@ export function ConnectionPage<Item extends Connectable, Status>({
           </TabsContent>
         )
       })}
+      {extraPanel}
     </Tabs>
   )
 }

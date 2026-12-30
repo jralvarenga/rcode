@@ -136,7 +136,7 @@ fn last_url(text: &str) -> Option<String> {
                 .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`'))
                 .next()?
                 .trim_end_matches(['.', ',', ')', ']', ';']);
-            let parsed = tauri::Url::parse(url).ok()?;
+            let parsed = reqwest::Url::parse(url).ok()?;
             (parsed.scheme() == "https"
                 && parsed.host_str().is_some()
                 && parsed.username().is_empty()

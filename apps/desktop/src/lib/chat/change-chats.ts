@@ -13,9 +13,13 @@ export function changeChats(
       | "isUnread"
       | "branch"
       | "pullRequests"
+      | "issues"
       | "settledAt"
       | "unsettledAt"
+      | "snoozedUntil"
+      | "updatedAt"
       | "limit"
+      | "groupId"
     >
   >
 ): void {

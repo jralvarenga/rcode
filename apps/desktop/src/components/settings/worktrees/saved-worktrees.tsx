@@ -17,8 +17,9 @@ export function SavedWorktrees() {
     queries: places.map(({ folder }) => worktreesOptions(folder)),
   })
   const chats = active.projects
-    .flatMap(({ recentChats, settledChats }) => [
+    .flatMap(({ recentChats, settledChats, snoozedChats }) => [
       ...recentChats,
+      ...snoozedChats,
       ...settledChats,
     ])
     .filter(({ isUnsent }) => !isUnsent)

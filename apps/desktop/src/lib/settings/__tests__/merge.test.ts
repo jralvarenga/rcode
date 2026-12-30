@@ -21,6 +21,8 @@ const model: SyncedSettings["favoriteModels"][number] = {
 function settings(changes: Partial<SyncedSettings> = {}): SyncedSettings {
   return {
     theme: "system",
+    colorTheme: "rcode",
+    themes: {},
     showCat: true,
     showBrowser: true,
     followUps: "steer",
@@ -30,11 +32,14 @@ function settings(changes: Partial<SyncedSettings> = {}): SyncedSettings {
     settleAfterDays: 7,
     settleOnMerge: true,
     resolveConflicts: true,
+    reviewGuideInstructions: "",
     newChatsIn: "checkout",
     worktreesFromRemote: false,
     worktreeBranchPrefix: "rcode/",
     newChatDefault: null,
     favoriteModels: [],
+    shortcuts: {},
+    trackers: {},
     ...changes,
   }
 }

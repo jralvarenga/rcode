@@ -1,0 +1,73 @@
+{
+  "id": 584531383,
+  "iid": 4698,
+  "project_id": 34675721,
+  "title": "feat(df): read pnpm's proxy variables for the pnpm version that runs",
+  "description": "Reads pnpm's proxy variables.\n\n- one\n- two",
+  "state": "opened",
+  "created_at": "2026-12-09T07:54:25.888Z",
+  "updated_at": "2026-12-24T02:44:02.835Z",
+  "merged_at": null,
+  "closed_at": null,
+  "target_branch": "main",
+  "source_branch": "df-upstream-proxy-from-pnpm-config",
+  "author": {
+    "id": 12347103,
+    "username": "arpitgogia",
+    "name": "Arpit Gogia",
+    "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/12347103/avatar.png?v=1798416473",
+    "bot": false
+  },
+  "assignees": [
+    {
+      "id": 12347103,
+      "username": "arpitgogia",
+      "name": "Arpit Gogia",
+      "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/12347103/avatar.png?v=1798416473"
+    }
+  ],
+  "reviewers": [
+    {
+      "id": 21826781,
+      "username": "GitLabDuo",
+      "name": "GitLab Duo",
+      "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/21826781/duo-bot.png?v=1795174401"
+    },
+    {
+      "id": 24917650,
+      "username": "hbakergitlab",
+      "name": "Hannah Baker",
+      "avatar_url": "https://gitlab.com/uploads/-/system/user/avatar/24917650/avatar.png?v=1798416019"
+    }
+  ],
+  "source_project_id": 34675721,
+  "target_project_id": 34675721,
+  "labels": ["type::feature", "section::sec"],
+  "draft": false,
+  "work_in_progress": false,
+  "detailed_merge_status": "not_approved",
+  "has_conflicts": false,
+  "sha": "a7e272d6f71cfb12807c6419bbd8198a79b19431",
+  "references": {
+    "short": "!4698",
+    "relative": "!4698",
+    "full": "gitlab-org/cli!4698"
+  },
+  "web_url": "https://gitlab.com/gitlab-org/cli/-/merge_requests/4698",
+  "diff_refs": {
+    "base_sha": "cedb3a01b52c236742e53c6db3ba7b80a1913a68",
+    "head_sha": "a7e272d6f71cfb12807c6419bbd8198a79b19431",
+    "start_sha": "891223a45848a277aa6baec87b1dfaa1a336a5c3"
+  },
+  "user": {
+    "can_merge": false
+  },
+  "changes_count": "18",
+  "head_pipeline": {
+    "id": 3241948945,
+    "sha": "625fce0a568e7cce929563afa94ed1e4ef612684",
+    "ref": "refs/merge-requests/4698/train",
+    "status": "success",
+    "web_url": "https://gitlab.com/gitlab-org/cli/-/pipelines/3241948945"
+  }
+}

@@ -6,17 +6,16 @@ import {
   DialogTitle,
 } from "@repo/ui/components/dialog"
 import { Input } from "@repo/ui/components/input"
-import {
-  Progress,
-  ProgressLabel,
-  ProgressValue,
-} from "@repo/ui/components/progress"
 import { useState } from "react"
 
+import { CloneProgress } from "@/components/projects/clone-progress"
+import { FetchProjectDialog } from "@/components/projects/fetch-project-dialog"
 import { FolderList } from "@/components/projects/folder-list"
-import { ProjectGlyph } from "@/components/projects/project-glyph"
+import { IconPicker } from "@/components/projects/icon-picker"
 import { ProjectSource } from "@/components/projects/project-source"
 import { RemoveProjectDialog } from "@/components/projects/remove-project-dialog"
+import { SyncProject } from "@/components/projects/sync-project"
+import { UnsyncProjectDialog } from "@/components/projects/unsync-project-dialog"
 import { useProjectForm } from "@/hooks/projects/use-project-form"
 import { useStartChat } from "@/hooks/projects/use-start-chat"
 import { closeProjectDialog, useProjectDialog } from "@/lib/projects/dialog"
@@ -35,6 +34,22 @@ export function ProjectDialogs() {
       <RemoveProjectDialog isOpen={isOpen} key={visit} project={last.project} />
     )
   }
+  if (last.kind === "fetch") {
+    return (
+      <FetchProjectDialog
+        entry={last.entry}
+        isOpen={isOpen}
+        key={visit}
+        missing={last.missing ?? last.entry.repositories}
+        project={last.project}
+      />
+    )
+  }
+  if (last.kind === "unsync") {
+    return (
+      <UnsyncProjectDialog entry={last.entry} isOpen={isOpen} key={visit} />
+    )
+  }
   return (
     <ProjectDialog
       isOpen={isOpen}
@@ -50,7 +65,7 @@ interface Props {
   isOpen: boolean
 }
 
-/** Creates a project, or changes its name and folders. */
+/** Creates a project, or changes its name, icon and folders. */
 function ProjectDialog({ project, isOpen }: Props) {
   const startChat = useStartChat()
   const form = useProjectForm(project, (saved) => {
@@ -94,15 +109,11 @@ function ProjectDialog({ project, isOpen }: Props) {
             </header>
             <fieldset disabled={form.isBusy} inert={form.isBusy}>
               <div className="flex flex-col items-center gap-3 pt-8 pb-9">
-                <span className="flex size-18 items-center justify-center rounded-2xl bg-muted/70">
-                  <ProjectGlyph
-                    className="size-10"
-                    project={{
-                      name: form.name.trim() || form.suggestedName,
-                      folders: form.source === "folders" ? form.folders : [],
-                    }}
-                  />
-                </span>
+                <IconPicker
+                  found={form.found}
+                  onChange={form.changeIcon}
+                  value={form.icon}
+                />
                 <Input
                   aria-label="Project name"
                   autoComplete="off"
@@ -129,6 +140,7 @@ function ProjectDialog({ project, isOpen }: Props) {
               ) : (
                 <ProjectSource form={form} />
               )}
+              <SyncProject form={form} />
             </fieldset>
           </div>
           <footer className="flex min-h-17 shrink-0 items-center justify-end gap-4 border-t px-6 py-4">
@@ -148,25 +160,5 @@ function ProjectDialog({ project, isOpen }: Props) {
         </form>
       </DialogContent>
     </Dialog>
-  )
-}
-
-interface CloneProgressProps {
-  /** Git's own line, like `Receiving objects:  45% (9/20)`. */
-  line: string
-}
-
-function CloneProgress({ line }: CloneProgressProps) {
-  const [, step, percent] = /^(?:remote: )?(.+?):\s+(\d+)%/.exec(line) ?? []
-  return (
-    <Progress
-      className="min-w-0 flex-1 gap-x-3 gap-y-1.5"
-      value={percent ? Number(percent) : null}
-    >
-      <ProgressLabel className="font-normal text-muted-foreground">
-        {step ?? "Connecting"}
-      </ProgressLabel>
-      {percent && <ProgressValue>{() => `${percent}%`}</ProgressValue>}
-    </Progress>
   )
 }

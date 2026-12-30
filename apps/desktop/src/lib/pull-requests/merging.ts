@@ -14,6 +14,28 @@ export const mergeMethods: Record<MergeMethod, string> = {
   rebase: "Rebase and merge",
 }
 
+/** The merge button's words while auto-merge would be turned on. */
+export const autoMethods: Record<MergeMethod, string> = {
+  merge: "Enable auto-merge",
+  squash: "Enable auto-squash",
+  rebase: "Enable auto-rebase",
+}
+
+const autoVerbs: Record<MergeMethod, string> = {
+  merge: "Merges",
+  squash: "Squashes and merges",
+  rebase: "Rebases and merges",
+}
+
+/** What auto-merge will do, and who turned it on. */
+export function autoMergeWords(
+  method: MergeMethod | null,
+  by: string | undefined
+): string {
+  const what = `${method ? autoVerbs[method] : "Merges"} once the conditions are met`
+  return by ? `${what}. Turned on by ${by}.` : `${what}.`
+}
+
 /** What the merge waits for, and what is already there. */
 export function mergeConditions(pr: PullRequestDetail): MergeCondition[] {
   const found = [
@@ -24,7 +46,7 @@ export function mergeConditions(pr: PullRequestDetail): MergeCondition[] {
     describeConflicts(pr),
     describeRequiredChecks(pr),
   ].filter((condition) => condition !== undefined)
-  // GitHub has rules that it doesn't tell apart, like resolved threads.
+  // Hosts have rules they don't tell apart, like resolved threads.
   if (
     pr.merging.status === "blocked" &&
     found.every(({ tone }) => tone === "done" || tone === "none")
@@ -81,11 +103,13 @@ function describeApproval(pr: PullRequestDetail): MergeCondition | undefined {
   }
 }
 
-function describeConflicts(pr: PullRequestDetail): MergeCondition {
+function describeConflicts(pr: PullRequestDetail): MergeCondition | undefined {
   if (pr.mergeable === "conflicting" || pr.merging.status === "dirty") {
     return { tone: "blocked", label: "Branch has conflicts" }
   }
-  if (pr.mergeable !== "mergeable") {
+  // A host that doesn't say isn't still checking.
+  if (pr.mergeable === null && pr.merging.status !== "behind") return undefined
+  if (pr.mergeable !== "mergeable" && pr.mergeable !== null) {
     return { tone: "waiting", label: "Checking for conflicts" }
   }
   if (pr.merging.status === "behind") {

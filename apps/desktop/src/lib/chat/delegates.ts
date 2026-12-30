@@ -2,6 +2,7 @@ import { toolSubject, toolVerb } from "@/lib/chat/activity"
 import { listEdits } from "@/lib/chat/changes"
 import { isWatching } from "@/lib/chat/watches/state"
 import { isWriting } from "@/lib/chat/written"
+import { sideChatsOf } from "@/lib/side-chats/context"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type {
   AgentId,
@@ -41,11 +42,14 @@ export function delegatesOf(
     .sort((a, b) => a.delegation.startedAt - b.delegation.startedAt)
 }
 
-/** Some chats and everyone their agents handed tasks to. */
+/** Some chats with their side chats, and the tasks all of them handed out. */
 export function withDelegates(state: Chats, ids: readonly string[]): string[] {
   return ids.flatMap((id) => [
     id,
-    ...delegatesOf(state, id).map((delegate) => delegate.id),
+    ...withDelegates(
+      state,
+      [...sideChatsOf(state, id), ...delegatesOf(state, id)].map(({ id }) => id)
+    ),
   ])
 }
 
@@ -76,6 +80,7 @@ export function taskStatus(chat: ChatSummary | Conversation): TaskStatus {
 /** Whether a reply asked for a watch that hasn't started yet. */
 function isAskingToWatch(chat: Conversation, turn: ChatTurn): boolean {
   return (
+    !chat.away &&
     turn.status === "completed" &&
     turn.parts.some(
       (part) => part.type === "text" && part.text.includes("```rcode-watch")
@@ -125,6 +130,8 @@ export type TaskRow = {
   /** The reply that handed it out. */
   turnId?: string
   status: TaskStatus
+  /** Whether what it waits for is a secret only the person has. */
+  wantsSecret?: boolean
   line?: string
   startedAt: number
   endedAt?: number
@@ -140,6 +147,7 @@ export function toTaskRow(chat: Delegate<ChatSummary | Conversation>): TaskRow {
     agent: delegation.agent,
     turnId: delegation.turnId,
     status,
+    wantsSecret: "turns" in chat && wantsSecret(chat),
     line: "turns" in chat ? delegateLine(chat) : undefined,
     startedAt: last?.startedAt ?? delegation.startedAt,
     endedAt: isOver(status)
@@ -148,12 +156,19 @@ export function toTaskRow(chat: Delegate<ChatSummary | Conversation>): TaskRow {
   }
 }
 
+/** Whether a chat's agent waits for a secret card to be answered. */
+export function wantsSecret(chat: Conversation): boolean {
+  return chat.requests.some(({ type }) => type === "secret")
+}
+
 /** One line on what a delegate does now, or what it found. */
 function delegateLine(chat: Conversation): string {
   const status = taskStatus(chat)
   const last = chat.turns.at(-1)
   if (status === "starting") return chat.preparing ?? "Starting"
-  if (status === "waiting") return "Needs your answer"
+  if (status === "waiting") {
+    return wantsSecret(chat) ? "Needs a secret" : "Needs your answer"
+  }
   if (status === "failed") return last?.error?.split("\n")[0] ?? "Failed"
   if (status === "cancelled") return "Called off"
   if (status === "interrupted") return "Stopped"

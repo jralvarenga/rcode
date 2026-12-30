@@ -208,6 +208,16 @@ describe.skipIf(!program)("the real browser", () => {
     )
   })
 
+  test("types what Option writes on other keyboards", async () => {
+    await page.type("", { selector: "#email" }, true)
+    const at = readChord("@")?.key
+    if (!at) throw new Error("No key")
+    const pressed = { ...at, code: "Digit2" }
+    await page.key("down", pressed, ["Alt"], true)
+    await page.key("up", pressed, ["Alt"], true)
+    expect(await page.evaluate("email.value")).toBe("@")
+  })
+
   test("chooses an option, as an agent and from the person's menu", async () => {
     expect(await page.select({ selector: "#size" }, ["Large"])).toEqual(["l"])
     expect(await says()).toBe("size l")

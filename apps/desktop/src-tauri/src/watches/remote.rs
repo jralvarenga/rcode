@@ -13,6 +13,7 @@ pub enum Host {
     Gitlab,
     Bitbucket,
     Origin,
+    Azure,
 }
 
 /// Where a repository is: its host, the host's name and the repository's path
@@ -30,9 +31,14 @@ pub fn is_pull_request(pr: &str) -> bool {
     let is_number = !pr.is_empty() && pr.len() < 10 && pr.bytes().all(|byte| byte.is_ascii_digit());
     let is_link = pr.starts_with("https://")
         && pr.len() < 500
-        && ["/pull/", "/merge_requests/", "/pull-requests/"]
-            .iter()
-            .any(|part| pr.contains(part))
+        && [
+            "/pull/",
+            "/merge_requests/",
+            "/pull-requests/",
+            "/pullrequest/",
+        ]
+        .iter()
+        .any(|part| pr.contains(part))
         && !pr.contains(char::is_whitespace);
     is_number || is_link
 }
@@ -63,10 +69,13 @@ pub fn locate(host: Option<Host>, pr: Option<&str>, folder: Option<&Path>) -> Re
     }
 }
 
-fn guess(hostname: &str, path: &str) -> Host {
+/// The host a repository's hostname and path most likely belong to.
+pub(crate) fn guess(hostname: &str, path: &str) -> Host {
     let hostname = hostname.to_lowercase();
     if path.contains("/-/merge_requests/") || hostname.contains("gitlab") {
         Host::Gitlab
+    } else if crate::cli::azure::is_azure_hostname(&hostname) {
+        Host::Azure
     } else if hostname == "bitbucket.org" {
         Host::Bitbucket
     } else if hostname == "cursor.com" || hostname.ends_with(".cursor.com") {
@@ -124,7 +133,7 @@ pub fn parse_remote(url: &str) -> Option<(String, String)> {
 }
 
 /// The folder's `origin` remote, or its first one.
-fn read_remote(folder: &Path) -> Option<String> {
+pub fn read_remote(folder: &Path) -> Option<String> {
     let url = git(folder, &["remote", "get-url", "origin"]).or_else(|| {
         let names = git(folder, &["remote"])?;
         let first = names.lines().next()?.trim().to_owned();

@@ -1,14 +1,19 @@
 import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
-
+import { useGroupStore } from "@/lib/chat/groups"
 import { useChatStore } from "@/lib/chat/store"
+import { answerComputer } from "@/lib/computers/answers"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
-import { showError } from "@/lib/errors"
+import { errorMessage, showError } from "@/lib/errors"
+import { answerOutside } from "@/lib/outside/tools"
 import { useProjectStore } from "@/lib/projects/store"
 import { refreshProviders } from "@/lib/remote/config"
 import { createHandlers } from "@/lib/remote/methods"
 import { createPeer, type Peer } from "@/lib/remote/rpc"
+import { startTerminalNews } from "@/lib/remote/terminals"
 import { readHeads, setHost } from "@/lib/remote/world"
+import { useOnePassword } from "@/lib/secrets/one-password"
+import { deliverHook } from "@/lib/workflows/hooks"
 import {
   type RemoteEvent,
   remoteEventSchema,
@@ -83,11 +88,19 @@ function createOutbox(connection: number): {
   }
 }
 
-function connect(id: number, canOperate: boolean): void {
+function connect(
+  id: number,
+  {
+    canOperate,
+    canUseTerminals,
+  }: { canOperate: boolean; canUseTerminals: boolean }
+): void {
   const { send, close } = createOutbox(id)
   const peer: Peer = createPeer(
     createHandlers({
+      connection: id,
       canOperate,
+      canUseTerminals,
       touch: () => {
         peer.touch()
         // What it chose for a chat shows in the other apps too.
@@ -96,7 +109,13 @@ function connect(id: number, canOperate: boolean): void {
     }),
     send
   )
-  connections.set(id, { peer, close })
+  connections.set(id, {
+    peer,
+    close: () => {
+      close()
+      peer.close()
+    },
+  })
   void readHeads().then(touchSoon)
   if (Date.now() - refreshedAt > REFRESH_PROVIDERS_AFTER_MS) {
     refreshedAt = Date.now()
@@ -105,13 +124,44 @@ function connect(id: number, canOperate: boolean): void {
 }
 
 function handle(event: RemoteEvent): void {
-  if (event.type === "opened") connect(event.id, event.canOperate)
+  if (event.type === "opened") connect(event.id, event)
   else if (event.type === "message") {
     connections.get(event.id)?.peer.receive(event.text)
+  } else if (event.type === "asked") {
+    void reply(event)
   } else if (event.type === "closed") {
     connections.get(event.id)?.close()
     connections.delete(event.id)
   }
+}
+
+/**
+ * Does what another computer asks (FR-RM-3), what a webhook's request asks of
+ * a workflow (FR-OR-8), or what an outside agent calls (FR-OR-9), and says how
+ * that went. None reaches the others' methods.
+ */
+async function reply({
+  id,
+  from,
+  method,
+  payload,
+}: Extract<RemoteEvent, { type: "asked" }>): Promise<void> {
+  const work =
+    from === "hook"
+      ? method === "deliver"
+        ? deliverHook(payload)
+        : Promise.reject(new Error("Webhooks only deliver."))
+      : from === "outside"
+        ? answerOutside(method, payload)
+        : answerComputer(method, payload)
+  const said = await work.then(
+    (answer) => ({ answer, error: null }),
+    (error: unknown) => ({ answer: null, error: errorMessage(error) })
+  )
+  await callDesktop("remote_answer", { id, ...said }, z.null()).catch(
+    // That computer is told when it takes too long.
+    () => undefined
+  )
 }
 
 /** Lets T3 Code's apps on other devices use rcode, when it's turned on. */
@@ -126,8 +176,11 @@ export async function startRemote(): Promise<void> {
   )
   useChatStore.subscribe(touchSoon)
   useProjectStore.subscribe(touchSoon)
+  useGroupStore.subscribe(touchSoon)
+  useOnePassword.subscribe(touchSoon)
   try {
     await ready
+    await startTerminalNews()
     setHost(await callDesktop("remote_ready", {}, remoteHostSchema))
     const waiting = early
     early = undefined

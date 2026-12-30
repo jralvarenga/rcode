@@ -109,6 +109,28 @@ export async function readFile(attachment: ChatAttachment): Promise<File> {
   return new File([await readAttachment(chatId, copy)], name, { type })
 }
 
+/** Copies a file to another chat, so deleting either one leaves the other's. */
+export async function copyFile(
+  attachment: ChatAttachment,
+  chatId: string
+): Promise<ChatAttachment> {
+  const { name, size, type, kind, saved } = attachment
+  const copy = { id: crypto.randomUUID(), chatId, name, size, type, kind }
+  try {
+    const file =
+      attachment.file ??
+      (saved &&
+        new File([await readAttachment(attachment.chatId, saved)], name, {
+          type,
+        }))
+    if (!file) return copy
+    return { ...copy, saved: await saveAttachment(chatId, file) }
+  } catch {
+    // One that is gone still shows by its name, as in the first chat.
+    return copy
+  }
+}
+
 /** Releases a file that was taken out of its chat, along with its copy. */
 export function discardAttachment(attachment: ChatAttachment): void {
   const { id, chatId, saved, url } = attachment

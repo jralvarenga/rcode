@@ -1,77 +1,97 @@
 //! What creating a project needs from the computer (FR-PR-1): an empty folder,
-//! a clone of a repository, and the favicon its folders already have.
+//! a clone of a repository, and the icons a folder already has.
+use crate::app::{AppHandle, Channel, State};
 use crate::cli::{
     environment::{self, Environment},
     stream,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::Serialize;
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::HashMap,
     fs, io,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
-use tauri::{State, ipc::Channel};
 
 const CLONE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
-/// It goes to the page as text, so a huge one isn't worth showing.
+/// Icons are kept with the project, so a huge one isn't worth offering.
 const MAX_ICON_BYTES: u64 = 512 * 1024;
-/// How far a search for a favicon goes, so a huge folder can't hold it up.
-const MAX_FAVICON_FOLDERS: usize = 20_000;
-const MAX_FAVICON_TIME: Duration = Duration::from_secs(3);
-/// The names an icon can have, the surest first. A name only counts when no
-/// folder of the project has one of the groups before it.
-const ICON_NAMES: [&[&str]; 4] = [
-    &["favicon.ico"],
-    &["favicon.svg", "favicon.png", "favicon-32x32.png"],
-    &[
-        "icon.svg",
-        "icon.png",
-        "icon.ico",
-        "apple-touch-icon.png",
-        "apple-icon.png",
-    ],
-    &["logo.svg", "logo.png", "logo.webp"],
+const MAX_ICONS: usize = 9;
+
+/// Where web and app projects keep their icon, the likeliest first.
+const ICON_FOLDERS: [&str; 13] = [
+    "",
+    "public",
+    "app",
+    "src/app",
+    "static",
+    "src",
+    "assets",
+    "src/assets",
+    "public/icons",
+    "public/images",
+    "www",
+    "docs",
+    "src-tauri/icons",
 ];
-/// Folders of installed or built files. Hidden ones are left out too.
-const SKIPPED_FOLDERS: [&str; 12] = [
-    "node_modules",
-    "bower_components",
-    "vendor",
-    "Pods",
-    "venv",
-    "__pycache__",
-    "target",
-    "dist",
-    "build",
-    "out",
-    "coverage",
-    "DerivedData",
+const ICON_NAMES: [&str; 10] = [
+    "favicon.svg",
+    "favicon.ico",
+    "favicon.png",
+    "icon.svg",
+    "icon.png",
+    "favicon-32x32.png",
+    "apple-touch-icon.png",
+    "apple-icon.png",
+    "logo.svg",
+    "logo.png",
 ];
 
 /// The clones that are running, by the id the window gave them.
 #[derive(Default)]
 pub struct CloneState(Mutex<HashMap<String, Arc<AtomicBool>>>);
 
-/// Finds a favicon anywhere in a project's folders, as a data URL.
-#[tauri::command]
-pub async fn project_favicon(folders: Vec<String>) -> Result<Option<String>, String> {
-    blocking(move || Ok(find_favicon(&folders))).await
+#[derive(Debug, Serialize)]
+pub struct FoundIcon {
+    /// Where it is, from the project's folder.
+    path: String,
+    /// The image itself, as a data URL.
+    url: String,
+}
+
+/// Finds the icons a folder has, such as its `favicon.ico`.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn project_icons(folder: String) -> Result<Vec<FoundIcon>, String> {
+    blocking(move || Ok(find_icons(Path::new(&folder)))).await
+}
+
+/// Where new projects go until another folder is chosen.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn projects_folder(app: AppHandle) -> String {
+    app.path().home.join("rcode").to_string_lossy().into_owned()
+}
+
+/// Finds a folder someone typed, and returns its whole path.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn check_folder(app: AppHandle, path: String) -> Result<String, String> {
+    let home = app.path().home.clone();
+    blocking(move || typed_folder(&home, &path)).await
 }
 
 /// Creates an empty folder and returns its path.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn create_project_folder(parent: String, name: String) -> Result<String, String> {
     blocking(move || new_folder(&parent, &name)).await
 }
 
 /// Clones a repository into a new folder and returns its path. Git's latest
 /// line of progress goes to `progress`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn clone_repository(
     state: State<'_, CloneState>,
     id: String,
@@ -93,7 +113,7 @@ pub async fn clone_repository(
     result
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn cancel_clone(state: State<'_, CloneState>, id: String) {
     let clones = state.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(cancel) = clones.get(&id) {
@@ -104,9 +124,33 @@ pub fn cancel_clone(state: State<'_, CloneState>, id: String) {
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "Something went wrong. Try again.".to_owned())?
+}
+
+fn typed_folder(home: &Path, path: &str) -> Result<String, String> {
+    let path = path.trim();
+    let folder = match path.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) if rest.starts_with(['/', '\\']) => home.join(&rest[1..]),
+        _ => Path::new(path).to_path_buf(),
+    };
+    if !folder.is_absolute() {
+        return Err("Type the whole path, from / or ~.".into());
+    }
+    if folder
+        .components()
+        .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err("Type the path without “..”.".into());
+    }
+    if !folder.is_dir() {
+        return Err(format!("There is no folder at {}.", folder.display()));
+    }
+    // Chats are told apart by folder, so each has one spelling.
+    let folder: std::path::PathBuf = folder.components().collect();
+    Ok(folder.to_string_lossy().into_owned())
 }
 
 fn new_folder(parent: &str, name: &str) -> Result<String, String> {
@@ -128,6 +172,30 @@ fn new_folder(parent: &str, name: &str) -> Result<String, String> {
         _ => format!("{} couldn't be created. {error}", folder.display()),
     })?;
     Ok(folder.to_string_lossy().into_owned())
+}
+
+/// Azure DevOps' clone links name the organization as a user
+/// (`https://acme@dev.azure.com/acme/…`). That one is no secret, so it's left
+/// out and the link is cloned as git's sign-in finds it. Any other user, or
+/// one with a password, still goes to `check_url`, which refuses it.
+fn without_azure_user(url: &str) -> String {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return url.to_owned();
+    };
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    match authority.split_once('@') {
+        Some((user, host))
+            if crate::cli::azure::is_azure_hostname(&host.to_lowercase())
+                && crate::cli::azure::is_organization(user)
+                && path
+                    .split('/')
+                    .next()
+                    .is_some_and(|first| first.eq_ignore_ascii_case(user)) =>
+        {
+            format!("https://{host}/{path}")
+        }
+        _ => url.to_owned(),
+    }
 }
 
 /// Only takes addresses that reach a server, never ones that run a command or
@@ -183,6 +251,7 @@ fn clone(
     cancel: &AtomicBool,
     mut on_line: impl FnMut(String),
 ) -> Result<String, String> {
+    let url = &without_azure_user(url);
     check_url(url)?;
     let env = environment::get(false);
     let git = env.resolve("git").ok_or("Git isn't installed.")?;
@@ -225,56 +294,59 @@ fn clone(
     })
 }
 
-/// The `favicon.ico` closest to the top of the first folder that has one, or
-/// the next surest icon when none does.
-fn find_favicon(folders: &[String]) -> Option<String> {
-    let home = std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok());
-    let deadline = Instant::now() + MAX_FAVICON_TIME;
-    let mut best: Option<(usize, String)> = None;
-    for root in folders {
-        let Ok(root) = Path::new(root).canonicalize() else {
-            continue;
-        };
-        // The home folder isn't a project's, and macOS asks before an app
-        // reads some of the folders in it.
-        let is_deep = !home.as_ref().is_some_and(|home| home.starts_with(&root));
-        let mut waiting = VecDeque::from([root.clone()]);
-        let mut seen = 0;
-        while let Some(folder) = waiting.pop_front() {
-            let mut inner = Vec::new();
-            let mut files = HashSet::new();
-            for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
-                let Ok(name) = entry.file_name().into_string() else {
+fn find_icons(root: &Path) -> Vec<FoundIcon> {
+    let Ok(root) = root.canonicalize() else {
+        return Vec::new();
+    };
+    // A monorepo has them in its apps.
+    let mut roots = vec![root.clone()];
+    for group in ["apps", "packages", "web", "frontend", "client"] {
+        let group = root.join(group);
+        let mut inner: Vec<_> = fs::read_dir(&group)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .take(30)
+            .collect();
+        inner.sort();
+        roots.push(group);
+        roots.extend(inner);
+    }
+    let mut found: Vec<FoundIcon> = Vec::new();
+    // The one the repository's rcode.json names goes first.
+    if let Some(path) = crate::project_file::icon_path(&root)
+        && let Some(url) = read_icon(&root, &root.join(&path))
+    {
+        found.push(FoundIcon { path, url });
+    }
+    for base in roots {
+        for folder in ICON_FOLDERS {
+            let folder: PathBuf = base.join(folder);
+            if !folder.is_dir() {
+                continue;
+            }
+            for name in ICON_NAMES {
+                let path = folder.join(name);
+                let Some(url) = read_icon(&root, &path) else {
                     continue;
                 };
-                // Doesn't follow links, which could go around in circles.
-                if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                    files.insert(name);
-                } else if !name.starts_with('.') && !SKIPPED_FOLDERS.contains(&name.as_str()) {
-                    inner.push(entry.path());
+                if found.iter().any(|icon| icon.url == url) {
+                    continue;
+                }
+                let path = path.strip_prefix(&root).unwrap_or(&path);
+                found.push(FoundIcon {
+                    path: path.to_string_lossy().into_owned(),
+                    url,
+                });
+                if found.len() == MAX_ICONS {
+                    return found;
                 }
             }
-            let sureness = best.as_ref().map_or(ICON_NAMES.len(), |(group, _)| *group);
-            let found = ICON_NAMES[..sureness]
-                .iter()
-                .enumerate()
-                .flat_map(|(group, names)| names.iter().map(move |name| (group, *name)))
-                .filter(|(_, name)| files.contains(*name))
-                .find_map(|(group, name)| Some((group, read_icon(&root, &folder.join(name))?)));
-            match found {
-                Some((0, url)) => return Some(url),
-                Some(found) => best = Some(found),
-                None => {}
-            }
-            seen += 1;
-            if !is_deep || seen >= MAX_FAVICON_FOLDERS || Instant::now() > deadline {
-                break;
-            }
-            inner.sort();
-            waiting.extend(inner);
         }
     }
-    best.map(|(_, url)| url)
+    found
 }
 
 /// Reads an image by what it holds, not by its name, and never one a link
@@ -290,12 +362,6 @@ fn read_icon(root: &Path, path: &Path) -> Option<String> {
         "image/png"
     } else if bytes.starts_with(&[0, 0, 1, 0]) {
         "image/x-icon"
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        "image/webp"
-    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        "image/jpeg"
-    } else if bytes.starts_with(b"GIF8") {
-        "image/gif"
     } else if std::str::from_utf8(&bytes).is_ok_and(|text| text.contains("<svg")) {
         "image/svg+xml"
     } else {
@@ -307,7 +373,6 @@ fn read_icon(root: &Path, path: &Path) -> Option<String> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     fn temp(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("rcode-{name}-{}", std::process::id()));
@@ -317,62 +382,69 @@ mod tests {
     }
 
     #[test]
-    fn finds_a_favicon_in_any_folder_of_the_project() {
-        let first = temp("favicon-first");
-        let second = temp("favicon-second");
-        let folders = [&first, &second].map(|root| root.to_string_lossy().into_owned());
-        let ico = |last| [0, 0, 1, 0, last];
-        let url = |bytes: &[u8]| STANDARD.encode(bytes);
-        for folder in ["a/b/c/d/e", "node_modules/x", ".hidden", "public"] {
-            fs::create_dir_all(first.join(folder)).unwrap();
+    fn a_typed_folder_has_to_be_there() {
+        let home = temp("typed");
+        fs::create_dir_all(home.join("code/app")).unwrap();
+        let app = home.join("code/app").to_string_lossy().into_owned();
+        assert_eq!(typed_folder(&home, " ~/code/app/ ").unwrap(), app);
+        assert_eq!(typed_folder(&home, &format!("{app}/")).unwrap(), app);
+        assert_eq!(typed_folder(&home, "~").unwrap(), home.to_string_lossy());
+        for wrong in ["", "code/app", "~/nothing", "~someone", "~/code/../code"] {
+            assert!(typed_folder(&home, wrong).is_err(), "{wrong}");
         }
-        fs::create_dir_all(second.join("site/static")).unwrap();
+        fs::remove_dir_all(home).unwrap();
+    }
 
-        // Installed, hidden and linked ones aren't the project's, nor is a
-        // file that only has the name of an image.
-        fs::write(first.join("node_modules/x/favicon.ico"), ico(1)).unwrap();
-        fs::write(first.join(".hidden/favicon.ico"), ico(1)).unwrap();
-        fs::write(first.join("favicon.ico"), "not an image").unwrap();
-        let outside = temp("favicon-outside");
-        fs::write(outside.join("favicon.ico"), ico(1)).unwrap();
-        std::os::unix::fs::symlink(&outside, first.join("linked")).unwrap();
-        std::os::unix::fs::symlink(outside.join("favicon.ico"), first.join("a/favicon.ico"))
-            .unwrap();
-        assert_eq!(find_favicon(&folders), None);
-
-        // Icons with other names only count without a favicon.
-        fs::write(first.join("logo.svg"), "<svg>logo</svg>").unwrap();
-        let svg = |text: &str| url(text.as_bytes());
-        assert!(
-            find_favicon(&folders)
-                .unwrap()
-                .ends_with(&svg("<svg>logo</svg>"))
-        );
-        fs::write(first.join("public/icon.svg"), "<svg>icon</svg>").unwrap();
-        assert!(
-            find_favicon(&folders)
-                .unwrap()
-                .ends_with(&svg("<svg>icon</svg>"))
-        );
-
-        fs::write(first.join("public/favicon.svg"), "<svg></svg>").unwrap();
-        let found = find_favicon(&folders).unwrap();
-        assert!(found.starts_with("data:image/svg+xml;base64,"));
-
-        // An .ico wins, even in another folder, and the closest one first.
-        fs::write(second.join("site/static/favicon.ico"), ico(2)).unwrap();
-        assert!(find_favicon(&folders).unwrap().ends_with(&url(&ico(2))));
-        fs::write(first.join("a/b/c/d/e/favicon.ico"), ico(3)).unwrap();
-        assert!(find_favicon(&folders).unwrap().ends_with(&url(&ico(3))));
-        fs::write(first.join("a/b/favicon.ico"), ico(4)).unwrap();
-        assert!(find_favicon(&folders).unwrap().ends_with(&url(&ico(4))));
-        // Many are another kind of image with the name of an icon.
-        fs::write(first.join("favicon.ico"), b"RIFF\0\0\0\0WEBPVP8 ").unwrap();
-        let found = find_favicon(&folders).unwrap();
-        assert!(found.starts_with("data:image/webp;base64,"));
-        for root in [first, second, outside] {
-            fs::remove_dir_all(root).unwrap();
+    #[test]
+    fn finds_icons_in_the_project_and_its_apps() {
+        let root = temp("icons");
+        let png = b"\x89PNG\r\n\x1a\nrest";
+        for folder in ["public", "apps/web/app"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
         }
+        fs::write(root.join("public/favicon.ico"), [0, 0, 1, 0, 1]).unwrap();
+        fs::write(root.join("public/favicon.png"), "not an image").unwrap();
+        fs::write(root.join("apps/web/app/icon.png"), png).unwrap();
+        // The same image twice is offered once.
+        fs::write(root.join("public/icon.png"), png).unwrap();
+        let outside = temp("icons-outside");
+        fs::write(outside.join("logo.svg"), "<svg></svg>").unwrap();
+        std::os::unix::fs::symlink(outside.join("logo.svg"), root.join("logo.svg")).unwrap();
+
+        let icons = find_icons(&root);
+        let paths: Vec<_> = icons.iter().map(|icon| icon.path.as_str()).collect();
+        assert_eq!(paths, ["public/favicon.ico", "public/icon.png"]);
+        assert!(icons[0].url.starts_with("data:image/x-icon;base64,"));
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
+    fn the_icon_rcode_json_names_goes_first() {
+        let root = temp("named-icon");
+        fs::create_dir_all(root.join("public")).unwrap();
+        fs::create_dir_all(root.join("brand")).unwrap();
+        fs::write(root.join("public/favicon.ico"), [0, 0, 1, 0, 1]).unwrap();
+        fs::write(root.join("brand/mark.svg"), "<svg></svg>").unwrap();
+        fs::write(root.join("rcode.json"), r#"{"icon":"brand/mark.svg"}"#).unwrap();
+        let paths: Vec<_> = find_icons(&root)
+            .into_iter()
+            .map(|icon| icon.path)
+            .collect();
+        assert_eq!(paths, ["brand/mark.svg", "public/favicon.ico"]);
+
+        // Never one outside the folder, even through a link.
+        let outside = temp("named-icon-outside");
+        fs::write(outside.join("logo.svg"), "<svg></svg>").unwrap();
+        std::os::unix::fs::symlink(outside.join("logo.svg"), root.join("brand/link.svg")).unwrap();
+        fs::write(root.join("rcode.json"), r#"{"icon":"brand/link.svg"}"#).unwrap();
+        let paths: Vec<_> = find_icons(&root)
+            .into_iter()
+            .map(|icon| icon.path)
+            .collect();
+        assert_eq!(paths, ["public/favicon.ico"]);
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(outside).unwrap();
     }
 
     #[test]
@@ -413,6 +485,24 @@ mod tests {
         ] {
             assert!(check_url(url).is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn clones_azure_links_without_their_organization_as_user() {
+        assert_eq!(
+            without_azure_user("https://acme@dev.azure.com/acme/My%20Platform/_git/web"),
+            "https://dev.azure.com/acme/My%20Platform/_git/web"
+        );
+        // Anyone else's name, or a password, still reaches check_url.
+        for url in [
+            "https://rigo@dev.azure.com/acme/p/_git/web",
+            "https://acme:pat@dev.azure.com/acme/p/_git/web",
+            "https://acme@github.com/acme/web",
+        ] {
+            assert_eq!(without_azure_user(url), url);
+            assert!(check_url(url).is_err(), "{url}");
+        }
+        assert!(check_url("git@ssh.dev.azure.com:v3/acme/My%20Platform/web").is_ok());
     }
 
     #[test]

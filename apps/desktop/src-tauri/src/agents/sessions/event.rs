@@ -305,6 +305,8 @@ pub struct CommandOption {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Turn {
+    /// The page's id for the message, to know later whether its agent got it.
+    pub id: String,
     pub text: String,
     pub attachments: Vec<Attachment>,
     pub settings: Settings,

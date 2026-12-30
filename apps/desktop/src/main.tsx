@@ -1,55 +1,53 @@
+import "@/lib/host/web"
+
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
 import "@repo/ui/globals.css"
-import { Toaster } from "@repo/ui/components/toast"
 
+import { MainToaster } from "@/components/chat-windows/chat-windows-host"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { startAppUpdates } from "@/lib/app-updates"
-import { startBackground } from "@/lib/background/runner"
+import { applyAppearance } from "@/lib/appearance/apply"
 import { startPopout } from "@/lib/browser/popout"
-import { startHistory } from "@/lib/chat/history"
-import { startWatches } from "@/lib/chat/watches/runner"
-import { showError } from "@/lib/errors"
-import { startOrchestration } from "@/lib/orchestration/runner"
-import { startSchedules } from "@/lib/orchestration/schedules"
-import { startAgentTools } from "@/lib/orchestration/server"
+import { showChatWindow } from "@/lib/chat-windows/store"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
-import { startRemote } from "@/lib/remote/server"
 import { startSettingsSync } from "@/lib/settings/sync"
+import { startMenuKeys } from "@/lib/shortcuts/menu"
+import { startSkills } from "@/lib/skills/skills"
+import { startChats } from "@/lib/start-chats"
 import { restoreTerminals } from "@/lib/terminal/store"
+import { readRunNotice } from "@/lib/workflows/describe"
 import { router } from "@/router"
 
 if (isMacTauri) {
   document.documentElement.dataset.tauri = ""
 }
+// Before the first render, so the window never shows another theme first.
+applyAppearance()
 
-// Before the chats come back, so their watches go on.
-startWatches()
-startBackground((chatId) => {
-  void router.navigate({ to: "/chats/$chatId", params: { chatId } })
+void startChats((id) => {
+  const run = readRunNotice(id)
+  void (run
+    ? router.navigate({
+        to: "/workflows/runs/$runId",
+        params: { runId: run },
+      })
+    : showChatWindow(id) ||
+      router.navigate({ to: "/chats/$chatId", params: { chatId: id } }))
 })
 startPopout((chatId) => {
-  void router.navigate({ to: "/chats/$chatId", params: { chatId } })
-})
-startOrchestration()
-// Before any agent starts, which is told the tools there are.
-void startAgentTools()
-// A toast says what went wrong.
-startHistory()
-  // What is due may go on in a chat that was saved.
-  .then(() =>
-    startSchedules().catch((error: unknown) =>
-      showError(error, "Couldn’t read your scheduled tasks")
-    )
+  void (
+    showChatWindow(chatId) ||
+    router.navigate({ to: "/chats/$chatId", params: { chatId } })
   )
-  .catch(() => undefined)
-// It lists the chats once they come back.
-void startRemote()
+})
 startSettingsSync()
+startSkills()
+startMenuKeys()
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
 void startAppUpdates().catch((error: unknown) => {
@@ -66,7 +64,7 @@ createRoot(root).render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
-        <Toaster />
+        <MainToaster />
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>

@@ -13,11 +13,18 @@ import {
 import { AccessPicker } from "@/components/chat/access-picker"
 import { ChatContext } from "@/components/chat/chat-context"
 import { ChatGreeting } from "@/components/chat/chat-greeting"
+import { ChatOrigin } from "@/components/chat/chat-origin"
 import { ChatThread } from "@/components/chat/chat-thread"
+import { ComparisonNotice } from "@/components/chat/comparison-notice"
+import { ComparisonRow } from "@/components/chat/comparison-row"
 import { LimitNotice } from "@/components/chat/limit-notice"
 import { PromptComposer } from "@/components/chat/prompt-composer"
+import { StashMenu } from "@/components/chat/stash-menu"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
+import { TrayItem } from "@/components/chat/tray/tray-item"
 import { UsageControl } from "@/components/chat/usage-control"
+import { AwayNotice } from "@/components/computers/away-notice"
+import { MovedNotice } from "@/components/computers/moved-notice"
 import { ComposerCat } from "@/components/mascot/composer-cat"
 import { TasksProvider } from "@/contexts/chat/tasks-context"
 import {
@@ -25,11 +32,14 @@ import {
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
 import { useChatActions } from "@/hooks/chat/use-chat-actions"
+import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
+import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
+import { comparedModels } from "@/lib/chat/comparison"
 import { takeEntry } from "@/lib/chat/composer-entry"
 import { onFocusComposer } from "@/lib/chat/composer-focus"
 import {
@@ -37,13 +47,15 @@ import {
   changeDraft,
   isWritten,
   removeDraftFile,
+  removeLineComment,
   takeDraft,
 } from "@/lib/chat/drafts"
-import { readTokens } from "@/lib/chat/mentions"
+import { readTokens, type Written } from "@/lib/chat/mentions"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
-import { changeLimit, linkPullRequest, unsettleChat } from "@/lib/chat/organize"
+import { changeLimit, linkIssue, linkPullRequest } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
+import { sendToModels } from "@/lib/chat/send-to-models"
 import {
   resendEdited,
   resumeLimited,
@@ -60,6 +72,10 @@ import {
 } from "@/lib/chat/suggestions"
 import { showError } from "@/lib/errors"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
+import { pastedSecrets, sendPastedSecrets } from "@/lib/secrets/pasted"
+import { readSideQuestion } from "@/lib/side-chats/context"
+import { askSideChat, startSideChat } from "@/lib/side-chats/store"
+import { stashOrRestore } from "@/lib/stash/stash"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access, ChatModel } from "@/models/chat"
 
@@ -78,11 +94,20 @@ interface Props {
 export function ChatPage({ chatId }: Props) {
   const navigate = useNavigate()
   const chat = useChatStore(({ chats }) => chats[chatId])
-  const lastPrompt = chat?.turns.findLast(({ prompt }) => prompt)?.prompt
+  const sideOf = chat?.sideOf
+  /** Until it has messages, a side chat makes the choices of its chat. */
+  const sidePrompt = useChatStore(
+    ({ chats }) =>
+      sideOf &&
+      chats[sideOf.chatId]?.turns.findLast(({ prompt }) => prompt)?.prompt
+  )
+  const lastPrompt =
+    chat?.turns.findLast(({ prompt }) => prompt)?.prompt ?? sidePrompt
   const preferences = usePreferences()
   const draft = useChatStore(({ drafts }) => drafts[chatId])
   const folder = chat ? chat.folder : (draft ?? preferences).folder
   const { workspace, choose } = useWorkspaceChoice(chatId, folder)
+  const settings = useProjectSettings(folder).values
   const isNewWorktree = !chat && workspace.kind === "new"
   const { worktree, branch } = chat ?? placeOf(workspace)
 
@@ -97,17 +122,19 @@ export function ChatPage({ chatId }: Props) {
   const choice = draft?.model
     ? draft
     : (lastPrompt ??
-      newChatModelChoice(agents, preferences.newChatDefault, preferences))
+      newChatModelChoice(agents, settings.newChatDefault, preferences))
   const model = choice.model
   const commands = useSessionCommands(chatId, model?.agent)
   const effort = model && resolveEffort(model, draft?.effort ?? choice.effort)
-  const [access, setAccess] = useState<Access>(
-    lastPrompt?.access ?? preferences.access
-  )
+  const [chosenAccess, setAccess] = useState<Access>()
+  const access = chosenAccess ?? lastPrompt?.access ?? settings.access
+  /** The models New chat sends to at once, while several are being chosen. */
+  const several = chat ? undefined : draft?.models
 
   const tasks = useChatTasks(chatId)
   const { snooze, archive } = useChatActions()
   const openNewChat = useOpenNewChat()
+  const { openInTab } = useTabActions()
   const saved = useChatStore((state) => state.saved)
   useMarkRead(chatId)
 
@@ -127,7 +154,10 @@ export function ChatPage({ chatId }: Props) {
     const { [chatId]: opened } = useChatStore.getState().chats
     // So is one just branched off, until something is asked in it.
     const branchedAt = opened?.branchedFrom?.turnId
-    if (!opened || (branchedAt && branchedAt === opened.turns.at(-1)?.id)) {
+    if (
+      !opened?.turns.length ||
+      (branchedAt && branchedAt === opened.turns.at(-1)?.id)
+    ) {
       focus()
     }
     return onFocusComposer(() => {
@@ -146,7 +176,7 @@ export function ChatPage({ chatId }: Props) {
   // time it's sent there is nothing left to wait for.
   useEffect(() => {
     // In a worktree that isn't made yet, there is nowhere to start it.
-    if (!hasDraft || !model || isNewWorktree) return
+    if (!hasDraft || !model || isNewWorktree || several) return
     const place = { folder, worktree, branch }
     warmUp(chatId, place, { model, effort, access })
   }, [
@@ -156,10 +186,21 @@ export function ChatPage({ chatId }: Props) {
     worktree,
     branch,
     isNewWorktree,
+    several,
     model,
     effort,
     access,
   ])
+
+  /** Puts the cursor after what is written, once a stashed prompt is back. */
+  function focusEnd(): void {
+    requestAnimationFrame(() => {
+      const input = inputRef.current
+      if (!input) return
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(input.value.length, input.value.length)
+    })
+  }
 
   function addFiles(files: File[], hasFolder = false): void {
     setWriting(true)
@@ -179,6 +220,8 @@ export function ChatPage({ chatId }: Props) {
   // The latest send, for what runs after an animation.
   const sendRef = useRef(send)
   sendRef.current = send
+  const isSavingSecrets = useRef(false)
+  const [isLocked, setLocked] = useState(false)
 
   function canTakeGoal({ agent }: ChatModel): boolean {
     return (
@@ -188,18 +231,59 @@ export function ChatPage({ chatId }: Props) {
     )
   }
 
+  /** The chat side chats started here are about: a side chat has none. */
+  const sideParent = sideOf?.chatId ?? chatId
+
+  /** Shows a side chat in a tab of its own. Returns whether there was one. */
+  function showSide(id: string | undefined): boolean {
+    if (id) openInTab(id)
+    else {
+      showError("This chat’s worktree isn’t ready yet. Try again in a moment.")
+    }
+    return id !== undefined
+  }
+
   function send(isAlternate = false): void {
-    const written = readTokens(text, draft?.mentions)
+    // `/btw` is rcode's own: it never reaches this chat's agent.
+    const side = chat ? readSideQuestion(text) : undefined
+    // In an empty side chat, it's already where the question goes.
+    const isAside = side !== undefined && Boolean(chat?.turns.length)
+    const written = readTokens(side ?? text, draft?.mentions)
+    const hasSecrets = pastedSecrets(chatId).length > 0
+    if (isAside) {
+      const isEmpty =
+        !side &&
+        !hasSecrets &&
+        !draft?.attachments.length &&
+        !draft?.lineComments?.length
+      if (isEmpty) {
+        if (showSide(startSideChat(sideParent))) takeDraft(chatId)
+      } else if (hasSecrets && model) {
+        keepSecrets(isAlternate)
+      } else {
+        sendAside(written)
+      }
+      return
+    }
     const input = inputRef.current
     if (
       !input ||
-      !isWritten(draft) ||
-      (!written.text && !draft.attachments.length)
+      (!isWritten(draft) && !hasSecrets) ||
+      (!written.text &&
+        !draft?.attachments.length &&
+        !draft?.lineComments?.length &&
+        !hasSecrets)
     )
       return
     if (written.mode === "goal" && !written.text) return
     // Sent by hand during the handoff: nothing is left to send on arrival.
     sendsOnArrival.current = false
+    if (several) {
+      if (!canSendSeveral(written, several)) return
+      if (hasSecrets) keepSecrets(isAlternate)
+      else sendSeveral(written, several)
+      return
+    }
     if (!model) {
       showError("Connect a provider in Settings to choose a model.")
       return
@@ -210,8 +294,81 @@ export function ChatPage({ chatId }: Props) {
       return
     }
 
+    if (hasSecrets) keepSecrets(isAlternate)
+    else sendWritten(written, isAlternate)
+  }
+
+  /**
+   * Saves the draft's keys, then sends it, wherever it goes. Only their paths
+   * go in the message. When saving fails nothing is sent, and they stay to
+   * send again.
+   */
+  function keepSecrets(isAlternate: boolean): void {
+    if (isSavingSecrets.current) return
+    isSavingSecrets.current = true
+    // 1Password can take a while to unlock, and what is typed meanwhile
+    // would go with the draft.
+    setLocked(true)
+    void sendPastedSecrets(chatId, "")
+      .then(
+        // The page as it is by then, not as it was when send was pressed.
+        (references) => sendKeptRef.current(references, isAlternate),
+        (error: unknown) => showError(error, "Couldn’t keep the keys")
+      )
+      .finally(() => {
+        isSavingSecrets.current = false
+        setLocked(false)
+      })
+  }
+
+  /**
+   * Sends the draft with where its keys were kept. When the person left the
+   * chat meanwhile, or it can't go out, the draft waits there with them.
+   */
+  function sendKept(references: string, isAlternate: boolean): void {
+    const latest = useChatStore.getState().drafts[chatId]
+    const join = (text: string) =>
+      [text.trimEnd(), references].filter(Boolean).join("\n")
+    const latestText = latest?.text ?? ""
+    const side = chat?.turns.length ? readSideQuestion(latestText) : undefined
+    const read = readTokens(side ?? latestText, latest?.mentions)
+    const written = { ...read, text: join(read.text) }
+    const isSent =
+      inputRef.current !== null &&
+      (side !== undefined
+        ? sendAside(written)
+        : several
+          ? sendSeveral(written, several)
+          : sendWritten(written, isAlternate))
+    if (!isSent) changeDraft(chatId, { text: join(latestText) })
+  }
+
+  /** Asks what was written in a side chat. Returns whether it went out. */
+  function sendAside(written: Written): boolean {
+    if (!model) {
+      showError("Connect a provider in Settings to choose a model.")
+      return false
+    }
+    const prompt = {
+      ...written,
+      lineComments: draft?.lineComments,
+      attachments: draft?.attachments ?? [],
+      model,
+      effort,
+      access,
+    }
+    if (!showSide(askSideChat(sideParent, prompt))) return false
+    takeDraft(chatId)
+    return true
+  }
+
+  /** Sends what was written, and empties the draft. */
+  function sendWritten(written: Written, isAlternate: boolean): boolean {
+    const input = inputRef.current
+    if (!input || !model) return false
     // Sending empties the draft, and the chat to link exists only after it.
-    const about = draft.pullRequest
+    const about = draft?.pullRequest
+    const issue = draft?.issue
 
     // A follow-up that waits doesn't leave the composer.
     if (!isBusy) originRef.current = input.getBoundingClientRect().top
@@ -223,21 +380,81 @@ export function ChatPage({ chatId }: Props) {
       {
         id: crypto.randomUUID(),
         ...written,
+        lineComments: draft?.lineComments,
         attachments: takeDraft(chatId),
         model,
         effort,
         access,
       },
-      isAlternate
-        ? otherFollowUp(preferences.followUps)
-        : preferences.followUps,
+      isAlternate ? otherFollowUp(settings.followUps) : settings.followUps,
       workspace
     )
     if (about) linkPullRequest(chatId, about)
+    if (issue) linkIssue(chatId, issue)
     input.focus({ preventScroll: true })
     if (!docked) {
       void navigate({ to: "/chats/$chatId", params: { chatId } })
     }
+    return true
+  }
+
+  const sendKeptRef = useRef(sendKept)
+  sendKeptRef.current = sendKept
+
+  /** Says why when what was written can't go to the models chosen. */
+  function canSendSeveral(
+    written: Written,
+    chosen: NonNullable<typeof several>
+  ): boolean {
+    const models = comparedModels(chosen)
+    if (!models) {
+      showError("Choose at least two models, or turn off Several models.")
+      return false
+    }
+    if (
+      written.mode === "goal" &&
+      !models.every(({ model }) => canTakeGoal(model))
+    ) {
+      showError(NO_GOAL)
+      return false
+    }
+    return true
+  }
+
+  /** Sends the draft to each model chosen, in a chat of its own. */
+  function sendSeveral(
+    written: Written,
+    chosen: NonNullable<typeof several>
+  ): boolean {
+    const models = comparedModels(chosen)
+    if (!models || !canSendSeveral(written, chosen)) return false
+    const about = draft?.pullRequest
+    const issue = draft?.issue
+    const input = inputRef.current
+    if (input) originRef.current = input.getBoundingClientRect().top
+    dockFrom.current = dockRef.current?.getBoundingClientRect().bottom
+    sendToModels({
+      pullRequest: about,
+      issue,
+      chatId,
+      folder,
+      workspace: draft?.workspace,
+      prompt: {
+        ...written,
+        lineComments: draft?.lineComments,
+        attachments: takeDraft(chatId),
+        access,
+      },
+      models: models.map((choice) => ({
+        model: choice.model,
+        effort: resolveEffort(choice.model, choice.effort),
+      })),
+    })
+    // The next new chat starts from one model again.
+    changeDraft(chatId, { models: undefined })
+    input?.focus({ preventScroll: true })
+    void navigate({ to: "/chats/$chatId", params: { chatId } })
+    return true
   }
 
   /** Sends a message again with another text and the composer's choices. */
@@ -269,12 +486,6 @@ export function ChatPage({ chatId }: Props) {
     if (!model) return
     preferences.rememberModel(model, effort)
     resumeWork(chatId, { model, effort, access })
-    inputRef.current?.focus({ preventScroll: true })
-  }
-
-  /** Its button goes away with it, so the composer takes the focus. */
-  function unsettle(): void {
-    unsettleChat(chatId)
     inputRef.current?.focus({ preventScroll: true })
   }
 
@@ -371,12 +582,23 @@ export function ChatPage({ chatId }: Props) {
       ref={pageRef}
       {...dropEvents}
     >
-      {chat ? (
+      {chat && <ChatOrigin chat={chat} />}
+      {chat?.comparison && (
+        <ComparisonRow chatId={chatId} comparison={chat.comparison} />
+      )}
+      {sideOf && !chat.turns.length ? (
+        <div className="mx-auto flex min-h-0 w-full max-w-[688px] flex-1 flex-col justify-end gap-1 px-10 pb-4">
+          <h1 className="text-sm font-medium">Ask about this chat</h1>
+          <p className="text-sm text-muted-foreground">
+            Get an answer without interrupting its agent.
+          </p>
+        </div>
+      ) : chat ? (
         <TasksProvider tasks={tasks}>
           <ChatThread
             chat={chat}
             onEdit={handleEdit}
-            onUnsettle={unsettle}
+            onRewound={() => inputRef.current?.focus({ preventScroll: true })}
             originRef={originRef}
           />
         </TasksProvider>
@@ -391,104 +613,149 @@ export function ChatPage({ chatId }: Props) {
         ref={dockRef}
       >
         <ChatGreeting hidden={docked} />
-        {status === "interrupted" && (
-          <div className="pb-2">
-            <Button
-              className="rounded-full"
-              disabled={!model}
-              onClick={resume}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              <Play aria-hidden="true" />
-              Resume work
-            </Button>
-          </div>
-        )}
-        {/* The cat sits on whatever is on top of the composer. */}
-        <div className="relative">
-          <ComposerCat
-            chatId={chatId}
-            isWriting={Boolean(text.trim())}
-            key={chatId}
-          />
-          {chat && <ChatTray chat={chat} tasks={tasks} />}
-          {chat?.limit && (
-            <LimitNotice
-              limit={chat.limit}
-              onResume={resumeAfterLimit}
-              onResumeAtReset={(resumes) => changeLimit(chatId, { resumes })}
-              onSnooze={() => void snooze(chatId)}
-            />
-          )}
-          <PromptComposer
-            agents={agents}
-            enterFrom={entry?.metrics}
-            attachments={draft?.attachments ?? []}
-            docked={docked}
-            effort={effort}
-            inputRef={inputRef}
-            isBusy={isBusy}
-            isDragging={isDragging}
-            model={model}
-            folder={worktree ?? folder}
-            commands={commands}
-            mentions={draft?.mentions}
-            chats={Object.values(saved).filter(
-              (item) => item.id !== chatId && !item.archivedAt
+        {chat?.movedTo ? (
+          <MovedNotice chatId={chatId} computer={chat.movedTo} />
+        ) : (
+          <>
+            {status === "interrupted" && (
+              <div className="pb-2">
+                <Button
+                  className="rounded-full"
+                  disabled={!model}
+                  onClick={resume}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <Play aria-hidden="true" />
+                  Resume work
+                </Button>
+              </div>
             )}
-            onArchive={chat ? () => void archive([chatId]) : undefined}
-            onNewChat={() => openNewChat(folder)}
-            onAdd={addFiles}
-            onEffortChange={(effort) => changeDraft(chatId, { model, effort })}
-            onModelChange={(next) =>
-              changeDraft(chatId, {
-                model: next,
-                effort: next.id === model?.id ? effort : undefined,
-              })
-            }
-            onRemove={(id) => removeDraftFile(chatId, id)}
-            onSend={send}
-            onStop={() => stopWork(chatId)}
-            onSuggestionDismiss={() => clearSuggestion(chatId)}
-            suggestion={suggestion}
-            onTextChange={(text, mentions) => {
-              setWriting(true)
-              changeDraft(chatId, { text, mentions })
-            }}
-            text={text}
-          />
-        </div>
-        <div
-          className="flex items-center justify-between gap-2 pt-1.5"
-          ref={setupRef}
-        >
-          <ChatContext
-            folder={folder}
-            hidden={docked}
-            onFolderChange={changeFolder}
-            onWorkspaceChange={choose}
-            workspace={workspace}
-            triggerClassName={triggerClass}
-          />
-          <div className="flex shrink-0 items-center gap-0.5">
-            <AccessPicker
-              agent={model?.agent}
-              className={triggerClass}
-              onChange={changeAccess}
-              value={access}
-            />
-            <UsageControl
-              context={
-                chat?.turns.at(-1)?.model.agent === model?.agent
-                  ? chat?.context
-                  : undefined
-              }
-              model={model}
-            />
-          </div>
-        </div>
+            {/* Plain text has no edge for the cat to sit on, so it's outside. */}
+            {several && <ComparisonNotice folder={folder} />}
+            {/* The cat sits on whatever is on top of the composer. */}
+            <div className="relative">
+              <ComposerCat
+                chatId={chatId}
+                isWriting={Boolean(text.trim())}
+                key={chatId}
+              />
+              {chat && <ChatTray chat={chat} tasks={tasks} />}
+              {chat?.away && (
+                <TrayItem key="away">
+                  <AwayNotice away={chat.away} chatId={chatId} />
+                </TrayItem>
+              )}
+              {chat?.limit && (
+                <LimitNotice
+                  limit={chat.limit}
+                  onResume={resumeAfterLimit}
+                  onResumeAtReset={(resumes) =>
+                    changeLimit(chatId, { resumes })
+                  }
+                  onSnooze={() => void snooze(chatId)}
+                />
+              )}
+              <PromptComposer
+                agents={agents}
+                enterFrom={entry?.metrics}
+                attachments={draft?.attachments ?? []}
+                lineComments={draft?.lineComments}
+                docked={docked}
+                effort={effort}
+                inputRef={inputRef}
+                isBusy={isBusy}
+                isDragging={isDragging}
+                model={model}
+                folder={worktree ?? folder}
+                commands={commands}
+                mentions={draft?.mentions}
+                chats={Object.values(saved).filter(
+                  (item) => item.id !== chatId && !item.archivedAt
+                )}
+                onArchive={chat ? () => void archive([chatId]) : undefined}
+                onNewChat={() => openNewChat(folder)}
+                onSideChat={
+                  chat?.turns.length
+                    ? () => showSide(startSideChat(sideParent))
+                    : undefined
+                }
+                onAdd={addFiles}
+                onEffortChange={(effort) =>
+                  changeDraft(chatId, { model, effort })
+                }
+                onModelChange={(next) =>
+                  changeDraft(chatId, {
+                    model: next,
+                    effort: next.id === model?.id ? effort : undefined,
+                  })
+                }
+                several={
+                  chat
+                    ? undefined
+                    : {
+                        models: several,
+                        onChange: (models) => changeDraft(chatId, { models }),
+                      }
+                }
+                onRemove={(id) => removeDraftFile(chatId, id)}
+                onRemoveLineComment={(id) => removeLineComment(chatId, id)}
+                onSend={send}
+                onStop={() => stopWork(chatId)}
+                onStash={() => void stashOrRestore(chatId).then(focusEnd)}
+                onSuggestionDismiss={() => clearSuggestion(chatId)}
+                placeholder={
+                  sideOf && !chat.turns.length
+                    ? "Ask a side question"
+                    : undefined
+                }
+                suggestion={suggestion}
+                onTextChange={(text, mentions) => {
+                  setWriting(true)
+                  changeDraft(chatId, { text, mentions })
+                }}
+                isLocked={isLocked}
+                secretsDraft={chatId}
+                text={text}
+              />
+            </div>
+            <div
+              className="flex items-center justify-between gap-2 pt-1.5 max-sm:flex-wrap max-sm:justify-end"
+              ref={setupRef}
+            >
+              <ChatContext
+                folder={folder}
+                hidden={docked}
+                onFolderChange={changeFolder}
+                onWorkspaceChange={choose}
+                workspace={workspace}
+                triggerClassName={triggerClass}
+              />
+              <div className="flex shrink-0 items-center gap-0.5">
+                <StashMenu
+                  chatId={chatId}
+                  className={triggerClass}
+                  onRestored={focusEnd}
+                />
+                <AccessPicker
+                  agent={model?.agent}
+                  className={triggerClass}
+                  onChange={changeAccess}
+                  value={access}
+                />
+                <UsageControl
+                  context={
+                    chat?.turns.at(-1)?.model.agent === model?.agent
+                      ? chat?.context
+                      : undefined
+                  }
+                  model={model}
+                />
+              </div>
+            </div>
+          </>
+        )}
       </div>
       {!docked && <div className="min-h-4 flex-[3]" />}
     </div>

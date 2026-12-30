@@ -12,15 +12,23 @@ import { ArrowUpRight, MessageSquareText } from "lucide-react"
 import { useEffect } from "react"
 
 import { LoadFailed } from "@/components/load-failed"
+import { PullRequestGuide } from "@/components/pull-requests/guide/pull-request-guide"
 import { MergeButton } from "@/components/pull-requests/merge-button"
 import { PullRequestFiles } from "@/components/pull-requests/pull-request-files"
 import { PullRequestMenu } from "@/components/pull-requests/pull-request-menu"
 import { PullRequestOverview } from "@/components/pull-requests/pull-request-overview"
 import { ResolveConflictsButton } from "@/components/pull-requests/resolve-conflicts-button"
 import { ReviewButton } from "@/components/pull-requests/review-button"
-import { useGithubAccount } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { useAccountOf } from "@/hooks/pull-requests/use-pull-request-inbox"
 import { openLink } from "@/lib/external"
 import { hasConflicts } from "@/lib/pull-requests/conflicts"
+import {
+  formatNumber,
+  hostName,
+  hostOf,
+  openOnHost,
+  pullRequestTerm,
+} from "@/lib/pull-requests/hosts"
 import type { PullRequestTab } from "@/lib/pull-requests/links"
 import { preloadDiff } from "@/lib/pull-requests/preload"
 import {
@@ -45,12 +53,14 @@ interface Props {
 
 /** One pull request: its overview, and its changed files apart. */
 export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
-  const github = useGithubAccount()
-  const account = github?.isSignedIn ? github.key : undefined
+  const { account: signedIn, isKnown } = useAccountOf(url)
+  const account = signedIn?.key
+  const host = hostOf(url)
+  const term = pullRequestTerm(host)
   const detail = useQuery({
     ...pullRequestDetailOptions(url, account),
     enabled: isTauri() && Boolean(account),
-    meta: { errorTitle: "Couldn’t read the pull request" },
+    meta: { errorTitle: `Couldn’t read the ${term}` },
   })
   // What is on the page has been seen, so the list stops marking it as new.
   const updatedAt = detail.data?.updatedAt.getTime()
@@ -59,7 +69,7 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
   }, [url, updatedAt])
 
   // What the list knows shows at once. One it doesn't have is asked for.
-  const listed = detail.data ? undefined : findListed(url, account)
+  const listed = detail.data ? undefined : findListed(url, signedIn)
   const asked = useQuery({
     ...pullRequestPreviewOptions(url, account),
     enabled: isTauri() && Boolean(account) && !detail.data && !listed,
@@ -76,14 +86,14 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
   if (!isTauri())
     return (
       <p className="p-6 text-sm text-muted-foreground">
-        Open rcode to view this pull request.
+        Open rcode to view this {term}.
       </p>
     )
 
-  if (github && !github.isSignedIn)
+  if (isKnown && !signedIn)
     return (
       <p className="p-6 text-sm text-muted-foreground">
-        Sign in to GitHub in Settings to view this pull request.
+        Connect {hostName(host)} in Settings → Accounts to view this {term}.
       </p>
     )
 
@@ -92,19 +102,19 @@ export function PullRequestView({ url, tab, onTab, onOpen }: Props) {
       <LoadFailed
         actions={
           <Button onClick={() => openLink(url)} size="xs" variant="ghost">
-            Open on GitHub
+            {openOnHost(host)}
             <ArrowUpRight aria-hidden="true" />
           </Button>
         }
         className="p-6"
         refetch={detail.refetch}
-        title="Couldn’t read the pull request"
+        title={`Couldn’t read the ${term}`}
       >
-        This pull request isn’t available right now.
+        This {term} isn’t available right now.
       </LoadFailed>
     )
   }
-  if (!pr) return <DetailSkeleton />
+  if (!pr) return <DetailSkeleton term={term} />
   return (
     <Loaded
       detail={detail.data}
@@ -125,7 +135,7 @@ interface LoadedProps extends Omit<Props, "url"> {
 
 function Loaded({ pr, detail, tab, onTab, onOpen }: LoadedProps) {
   const threads = [...threadsByFile(detail?.threads ?? []).values()].flat()
-  const isFiles = tab === "files"
+  const showsTitle = tab !== "overview"
   const lineComments = threads.reduce(
     (sum, thread) => sum + (thread.commentCount ?? thread.comments.length),
     0
@@ -146,21 +156,28 @@ function Loaded({ pr, detail, tab, onTab, onOpen }: LoadedProps) {
           </TabsTrigger>
           <TabsTrigger className="h-7 px-2.5" value="files">
             Files changed
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">
-              {pr.changedFiles}
-            </span>
+            {pr.changedFiles === null ? null : (
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                {pr.changedFiles}
+              </span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger className="h-7 px-2.5" value="guide">
+            Guide
           </TabsTrigger>
         </TabsList>
         <div className="flex min-w-0 flex-1">
-          {isFiles ? (
+          {showsTitle ? (
             <Button
               className="h-auto min-w-0 shrink animate-appear justify-start px-1 font-normal text-muted-foreground hover:text-foreground motion-reduce:animate-none"
               onClick={() => openLink(pr.url)}
-              title={`${pr.title}\nOpen on GitHub`}
+              title={`${pr.title}\n${openOnHost(pr.host)}`}
               variant="link"
             >
               <span className="truncate">
-                <span className="font-mono text-xs">#{pr.number}</span>{" "}
+                <span className="font-mono text-xs">
+                  {formatNumber(pr.host, pr.number)}
+                </span>{" "}
                 {pr.title}
               </span>
             </Button>
@@ -191,7 +208,7 @@ function Loaded({ pr, detail, tab, onTab, onOpen }: LoadedProps) {
               <PullRequestMenu key={`menu ${pr.url}`} pr={detail} />
             </>
           ) : (
-            // They act on what GitHub says now, so they wait for it.
+            // They act on what the host says now, so they wait for it.
             <>
               <Skeleton className="h-8 w-22 rounded-lg" />
               <Skeleton className="size-8 rounded-lg" />
@@ -216,14 +233,17 @@ function Loaded({ pr, detail, tab, onTab, onOpen }: LoadedProps) {
       <TabsContent className="flex min-h-0 flex-1 flex-col" value="files">
         <PullRequestFiles detail={detail} pr={pr} />
       </TabsContent>
+      <TabsContent className="flex min-h-0 flex-1 flex-col" value="guide">
+        <PullRequestGuide detail={detail} pr={pr} />
+      </TabsContent>
     </Tabs>
   )
 }
 
-function DetailSkeleton() {
+function DetailSkeleton({ term }: { term: string }) {
   return (
     <div
-      aria-label="Reading the pull request"
+      aria-label={`Reading the ${term}`}
       className="flex flex-col gap-4 px-6 pt-5"
       role="status"
     >

@@ -1,4 +1,5 @@
-import type { AgentTool } from "@/models/agents/session"
+import type { AgentPermission, AgentTool } from "@/models/agents/session"
+import type { ChatTurn } from "@/models/chat"
 
 /** The MCP server and tool a call is for. */
 export type Integration = {
@@ -33,6 +34,19 @@ export function findIntegration({
     action: shown?.action ?? tool.replaceAll(/[_-]+/g, " "),
     host: site && URL.canParse(site) ? new URL(site).host : undefined,
   }
+}
+
+/**
+ * Reads which integration a request is for. Only the call it's about says how
+ * the CLI presents it.
+ */
+export function findRequested(
+  { toolId, kind, subject }: AgentPermission,
+  { parts }: Pick<ChatTurn, "parts">
+): Integration | undefined {
+  const call = parts.find((part) => part.type === "tool" && part.id === toolId)
+  const integration = call?.type === "tool" ? call.tool.integration : undefined
+  return findIntegration({ kind, subject, integration })
 }
 
 /** Finds a server by the name its tools have, which has no spaces or dots. */

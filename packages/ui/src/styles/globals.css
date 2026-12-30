@@ -51,6 +51,7 @@
   --color-graph-8: var(--graph-8);
   --color-graph-9: var(--graph-9);
   --color-graph-10: var(--graph-10);
+  --color-project-gray: var(--project-gray);
   --color-project-green: var(--project-green);
   --color-project-teal: var(--project-teal);
   --color-project-blue: var(--project-blue);
@@ -69,8 +70,10 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
   --color-nav-prs: var(--nav-prs);
+  --color-nav-issues: var(--nav-issues);
   --color-nav-docs: var(--nav-docs);
   --color-nav-terminals: var(--nav-terminals);
+  --color-nav-workflows: var(--nav-workflows);
   --color-nav-projects: var(--nav-projects);
   --color-nav-new-chat: var(--nav-new-chat);
   --color-usage: var(--usage);
@@ -121,6 +124,14 @@
   --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
   --animate-appear: appear 240ms cubic-bezier(0.22, 1, 0.36, 1)
     var(--appear-delay, 0ms) backwards;
+
+  --animate-publish-flow: publish-flow 500ms linear infinite;
+
+  @keyframes publish-flow {
+    to {
+      stroke-dashoffset: -8;
+    }
+  }
 
   @keyframes appear {
     from {
@@ -181,7 +192,9 @@
   --nav-projects: oklch(0.55 0.16 250);
   --nav-docs: oklch(0.56 0.14 160);
   --nav-prs: oklch(0.54 0.18 295);
+  --nav-issues: oklch(0.56 0.16 25);
   --nav-terminals: oklch(0.58 0.18 350);
+  --nav-workflows: oklch(0.55 0.1 205);
   --terminal-font:
     ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono",
     "Symbols Nerd Font Mono", monospace;
@@ -204,6 +217,7 @@
   --terminal-bright-magenta: oklch(0.59 0.22 325);
   --terminal-bright-cyan: oklch(0.58 0.11 210);
   --terminal-bright-white: oklch(0.36 0 0);
+  --project-gray: oklch(0.5 0 0);
   --project-green: oklch(0.58 0.15 150);
   --project-teal: oklch(0.58 0.1 185);
   --project-blue: oklch(0.55 0.18 255);
@@ -290,7 +304,9 @@
   --nav-projects: oklch(0.72 0.15 245);
   --nav-docs: oklch(0.74 0.14 162);
   --nav-prs: oklch(0.73 0.16 295);
+  --nav-issues: oklch(0.73 0.15 25);
   --nav-terminals: oklch(0.74 0.15 350);
+  --nav-workflows: oklch(0.75 0.11 205);
   --terminal-selection: oklch(0.72 0.15 245 / 28%);
   --terminal-match: oklch(0.36 0.06 85);
   --terminal-match-active: oklch(0.52 0.11 80);
@@ -310,6 +326,7 @@
   --terminal-bright-magenta: oklch(0.82 0.12 325);
   --terminal-bright-cyan: oklch(0.86 0.09 210);
   --terminal-bright-white: oklch(0.985 0 0);
+  --project-gray: oklch(0.75 0 0);
   --project-green: oklch(0.74 0.15 152);
   --project-teal: oklch(0.74 0.1 185);
   --project-blue: oklch(0.7 0.15 255);

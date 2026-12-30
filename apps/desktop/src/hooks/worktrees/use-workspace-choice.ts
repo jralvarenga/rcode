@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 
+import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { changeDraft } from "@/lib/chat/drafts"
-import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { draftWorkspace } from "@/lib/worktrees/workspace"
 import type { Workspace } from "@/models/chat"
@@ -17,7 +17,7 @@ export function useWorkspaceChoice(
   folder: string | undefined
 ): WorkspaceChoice {
   const chosen = useChatStore(({ drafts }) => drafts[chatId]?.workspace)
-  const newChatsIn = usePreferences((state) => state.newChatsIn)
+  const { newChatsIn } = useProjectSettings(folder).values
   const workspace = useMemo(
     () => draftWorkspace(folder, chosen, newChatsIn),
     [folder, chosen, newChatsIn]

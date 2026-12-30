@@ -13,6 +13,8 @@ use std::{
 // https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json
 const VERSION: &str = "159.0.8154.112";
 const PROGRAM: &str = "chrome-headless-shell";
+/// How the folder of a download in progress starts.
+const UNFINISHED: &str = ".install-";
 
 struct Release {
     platform: &'static str,
@@ -62,9 +64,10 @@ pub fn ensure(root: &Path, progress: impl FnMut(u64, u64)) -> Result<PathBuf, St
         return Ok(program);
     }
     fs::create_dir_all(root).map_err(save_error)?;
+    remove_unfinished(root);
     // Next to where it goes, so putting it in place is one rename.
     let staging = tempfile::Builder::new()
-        .prefix(".install-")
+        .prefix(UNFINISHED)
         .tempdir_in(root)
         .map_err(save_error)?;
     let archive = staging.path().join("browser.zip");
@@ -82,6 +85,15 @@ pub fn ensure(root: &Path, progress: impl FnMut(u64, u64)) -> Result<PathBuf, St
 
 fn save_error(error: io::Error) -> String {
     format!("The browser couldn't be saved. {error}")
+}
+
+/// What a download left when rcode quit during it. Only one runs at a time.
+fn remove_unfinished(root: &Path) {
+    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(UNFINISHED) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 /// Older versions are of no use once a new one works.
@@ -227,6 +239,18 @@ mod tests {
             );
             assert!(!folder.path().join("escape").exists());
         }
+    }
+
+    #[test]
+    fn removes_only_what_an_unfinished_download_left() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in [".install-a", VERSION] {
+            fs::create_dir(folder.path().join(name)).unwrap();
+            fs::write(folder.path().join(name).join("file"), "a").unwrap();
+        }
+        remove_unfinished(folder.path());
+        assert!(!folder.path().join(".install-a").exists());
+        assert!(folder.path().join(VERSION).join("file").exists());
     }
 
     #[test]

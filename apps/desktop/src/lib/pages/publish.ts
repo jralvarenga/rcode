@@ -1,10 +1,10 @@
-import { invoke } from "@tauri-apps/api/core"
-
 import { appendHtml } from "@/lib/chat/events"
 import { useChatStore } from "@/lib/chat/store"
+import { invoke } from "@/lib/host/host"
 import { embedImages } from "@/lib/pages/images"
 import { otherFolders } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
+import { folderChatOf } from "@/lib/side-chats/context"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { Conversation } from "@/models/chat"
 
@@ -26,7 +26,7 @@ export async function publishPage(
   const folder = workFolder(chat)
   const read = (path: string, isImage: boolean) =>
     invoke<ArrayBuffer>("page_file", {
-      chatId: chat.id,
+      chatId: folderChatOf(chat),
       folder,
       otherFolders: otherFolders(
         useProjectStore.getState().projects,

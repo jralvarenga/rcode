@@ -1,30 +1,33 @@
-import { Channel, isTauri } from "@tauri-apps/api/core"
-import { homeDir, join } from "@tauri-apps/api/path"
-import { open } from "@tauri-apps/plugin-dialog"
+import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { askFolders } from "@/lib/host/ask-folder"
+import { Channel } from "@/lib/host/channel"
 
-const iconSchema = z.string().startsWith("data:image/").nullable()
+const foundIconsSchema = z.array(
+  z.object({ path: z.string(), url: z.string() })
+)
 
-/** Asks for one or more folders with the system's own dialog. */
+export type FoundIcon = z.infer<typeof foundIconsSchema>[number]
+
+/** Asks for one or more folders of the chats' computer. */
 export async function pickFolders(): Promise<string[]> {
   if (!isTauri()) return []
-  const title = "Choose the project’s folders"
-  return (await open({ directory: true, multiple: true, title })) ?? []
+  return askFolders("Choose the project’s folders", true)
 }
 
-/** The favicon, or another icon, in a project's folders, or `null` without any. */
-export async function findFavicon(
-  folders: readonly string[]
-): Promise<string | null> {
-  if (!isTauri()) return null
-  return callDesktop("project_favicon", { folders }, iconSchema)
+/** Finds the icons that are in a folder already, such as its favicon. */
+export async function findIcons(folder: string): Promise<FoundIcon[]> {
+  if (!isTauri()) return []
+  return callDesktop("project_icons", { folder }, foundIconsSchema)
 }
 
 /** Where new folders and clones go until another place is chosen. */
 export async function defaultParent(): Promise<string> {
-  return isTauri() ? join(await homeDir(), "rcode") : "/Users/you/rcode"
+  return isTauri()
+    ? callDesktop("projects_folder", {}, z.string())
+    : "/Users/you/rcode"
 }
 
 export function createFolder(parent: string, name: string): Promise<string> {

@@ -52,9 +52,6 @@ export function PullRequestDiscussion({ pr, onOpenFiles }: Props) {
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <p className="flex min-h-6 flex-wrap items-center gap-x-1.5 text-sm">
-                  {event.kind === "review" ? (
-                    <PersonAvatar person={event.person} />
-                  ) : null}
                   <span className="font-medium">
                     {event.person?.login ?? "Someone"}
                   </span>

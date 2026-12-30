@@ -15,6 +15,7 @@ export type Delegation = {
   isPending: boolean
   /** Whether the agent that asked, or the person, called it off. */
   isCanceled?: boolean
+  canceledAt?: number
   /** Named by the agent, so asking twice doesn't start it twice. */
   requestId?: string
 }
@@ -26,6 +27,7 @@ export const delegationSchema = z.object({
   startedAt: z.number(),
   isPending: z.boolean(),
   isCanceled: z.boolean().optional(),
+  canceledAt: z.number().optional(),
   requestId: z.string().optional(),
 }) satisfies z.ZodType<Delegation>
 
@@ -44,16 +46,26 @@ export type TaskStatus =
 
 /** Who sent a message, when the person didn't write it. */
 export type Sender = {
-  kind: "chat" | "schedule"
-  /** The chat whose agent sent it, or the scheduled task. */
+  /** `outside` is an agent outside rcode, over MCP (FR-OR-9). */
+  kind: "chat" | "schedule" | "workflow" | "outside"
+  /**
+   * The chat whose agent sent it, the scheduled task, the workflow's run, or
+   * the outside app's sign-in.
+   */
   id: string
   title: string
+  /** Set when that chat is on another computer. */
+  computerName?: string
+  /** The key an outside app started a chat with, so a retry starts none. */
+  requestId?: string
 }
 
 export const senderSchema = z.object({
-  kind: z.enum(["chat", "schedule"]),
+  kind: z.enum(["chat", "schedule", "workflow", "outside"]),
   id: z.string(),
   title: z.string(),
+  computerName: z.string().optional(),
+  requestId: z.string().optional(),
 }) satisfies z.ZodType<Sender>
 
 export const MIN_INTERVAL_SECONDS = 60

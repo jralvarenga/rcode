@@ -16,7 +16,6 @@ use std::{
     sync::{Arc, Mutex},
     time::SystemTime,
 };
-use tauri::Manager;
 
 use crate::cli::environment;
 use pricing::{Cost, PriceCache};
@@ -365,10 +364,10 @@ fn parse_file(provider: Provider, path: &Path, modified: SystemTime, size: u64) 
 }
 
 /// Reads locally recorded CLI usage without starting agents.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn token_usage(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, UsageState>,
+    app: crate::app::AppHandle,
+    state: crate::app::State<'_, UsageState>,
     window: UsageWindow,
 ) -> Result<UsageReport, String> {
     window.validate()?;
@@ -378,7 +377,7 @@ pub async fn token_usage(
         .app_data_dir()
         .map_err(|error| error.to_string())?
         .join("usage");
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         let mut scanner = state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

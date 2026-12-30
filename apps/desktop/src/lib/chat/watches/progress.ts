@@ -4,6 +4,7 @@ import {
   describeWatch,
   formatMinutes,
 } from "@/lib/chat/watches/spec"
+import { formatNumber, hostName, sentenceTerm } from "@/lib/pull-requests/hosts"
 import type { Watch, WatchCheck, WatchHost } from "@/models/watch"
 
 /** A short wait, the way it's said: "12s", "4 min", "2 h". */
@@ -142,10 +143,11 @@ export function summarizeChecks(checks: WatchCheck[]): string {
 
 /** How each host is named where rcode links to it. */
 export const hostNames: Record<WatchHost, string> = {
-  github: "GitHub",
-  gitlab: "GitLab",
-  bitbucket: "Bitbucket",
-  origin: "Origin",
+  github: hostName("github"),
+  gitlab: hostName("gitlab"),
+  bitbucket: hostName("bitbucket"),
+  origin: hostName("origin"),
+  azure: hostName("azure"),
 }
 
 /** The row's title: what it watches, in a few words. */
@@ -155,7 +157,7 @@ export function describeTitle(watch: Watch): string {
   if (spec.kind === "pullRequest" && !spec.label) {
     const { snapshot } = watch
     if (snapshot?.kind === "pullRequest" && snapshot.host === "gitlab") {
-      return `Merge request !${snapshot.number}`
+      return `${sentenceTerm("gitlab")} ${formatNumber("gitlab", snapshot.number)}`
     }
     return describeSubject(spec)
   }

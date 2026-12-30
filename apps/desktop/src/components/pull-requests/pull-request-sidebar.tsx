@@ -4,19 +4,28 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@repo/ui/components/collapsible"
+import { Spinner } from "@repo/ui/components/spinner"
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation } from "@tanstack/react-query"
 import { ArrowUpRight, RotateCw } from "lucide-react"
+import { useState } from "react"
+
+import { CheckLogDialog } from "@/components/pull-requests/check-log-dialog"
 import { ChoicePicker } from "@/components/pull-requests/choice-picker"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
+import { StatusGroup } from "@/components/pull-requests/status-group"
 import {
   CheckIcon,
   ReviewerIcon,
 } from "@/components/pull-requests/status-icons"
 import { ConflictsBadge } from "@/components/sidebar/pull-request-icon"
+import { WorkingRing } from "@/components/working-ring"
 import type { AgentAsk } from "@/hooks/pull-requests/use-ask-agent"
+import { useChecks } from "@/hooks/pull-requests/use-checks"
 import { openLink } from "@/lib/external"
+import { hasFailed } from "@/lib/pull-requests/check-logs"
 import { hasConflicts } from "@/lib/pull-requests/conflicts"
+import { autoMergeWords } from "@/lib/pull-requests/merging"
 import { changePullRequest } from "@/lib/pull-requests/queries"
 import {
   findLinearIssues,
@@ -26,14 +35,27 @@ import {
   sortChecks,
   summarizeChecks,
 } from "@/lib/pull-requests/readiness"
-import type { Person, PullRequestDetail } from "@/models/pull-request"
+import type {
+  Person,
+  PullRequestCheck,
+  PullRequestDetail,
+} from "@/models/pull-request"
 
 const CUBIC = "cubic-dev-ai"
 
-/** Other bots have no common way to be asked. */
-function canAskAgain({ person, state }: Reviewer): boolean {
+/** Other bots have no common way to be asked, and cubic only on GitHub. */
+function canAskAgain(
+  { person, state }: Reviewer,
+  { supports }: PullRequestDetail
+): boolean {
   if (["requested", "queued", "running"].includes(state)) return false
-  return !person.isBot || person.login === CUBIC
+  if (person.login === CUBIC) return supports.cubic
+  return !person.isBot && supports.reviewers
+}
+
+/** What a change names a person by. */
+function personKey(person: Person): string {
+  return person.id ?? person.login
 }
 
 interface Props {
@@ -43,8 +65,8 @@ interface Props {
 
 /**
  * Where it stands, as plain titled rows: who reviews it, its checks, labels,
- * assignees and Linear issues. A plus changes them on GitHub, for accounts
- * that may.
+ * assignees and Linear issues. A plus changes them on the host, for accounts
+ * that may. What the host doesn't have isn't shown.
  */
 export function PullRequestSidebar({ pr, onAsk }: Props) {
   const reviewers = listReviewers(pr)
@@ -52,20 +74,28 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
   const isFinished = pr.state === "merged" || pr.state === "closed"
 
   return (
-    <aside aria-label="Status" className="flex flex-col gap-5 text-sm">
-      <Group
+    <aside
+      aria-label="Status"
+      className="flex flex-col divide-y rounded-xl border bg-card text-sm *:px-3 *:py-2"
+    >
+      <StatusGroup
         action={
-          pr.canManage && !isFinished ? (
+          // Origin can't list who can review, only be asked again.
+          pr.canManage &&
+          pr.supports.reviewers &&
+          pr.host !== "origin" &&
+          !isFinished ? (
             <ChoicePicker
               choices={({ people }) =>
                 people
                   .filter(({ login }) => login !== pr.author?.login)
                   .map((person) => ({
-                    id: person.login,
+                    id: personKey(person),
+                    label: person.login,
                     icon: <PersonAvatar person={person} />,
                     isOn: reviewers.some(
                       (reviewer) =>
-                        reviewer.person.login === person.login &&
+                        personKey(reviewer.person) === personKey(person) &&
                         reviewer.state === "requested"
                     ),
                   }))
@@ -88,7 +118,7 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
                   <span className="min-w-0 flex-1 truncate">
                     {reviewer.person.login}
                   </span>
-                  {pr.canManage && !isFinished && canAskAgain(reviewer) ? (
+                  {pr.canManage && !isFinished && canAskAgain(reviewer, pr) ? (
                     <ReviewAgain person={reviewer.person} url={pr.url} />
                   ) : null}
                   <Trailing>
@@ -118,89 +148,117 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
             ))}
           </ul>
         ) : null}
-      </Group>
+      </StatusGroup>
 
       <Checks pr={pr} />
 
+      {pr.merging.autoMerge && !isFinished ? (
+        <StatusGroup
+          action={
+            <span className="flex items-center gap-1.5 text-working">
+              <WorkingRing className="size-4" />
+              On
+            </span>
+          }
+          index={2}
+          title="Auto-merge"
+        >
+          <p className="pb-1 text-muted-foreground">
+            {autoMergeWords(
+              pr.merging.autoMerge.method,
+              pr.merging.autoMerge.by?.login
+            )}
+          </p>
+        </StatusGroup>
+      ) : null}
+
       {hasConflicts(pr) ? (
-        <Group
+        <StatusGroup
           action={<ConflictsBadge mergeable={pr.mergeable} state={pr.state} />}
           index={2}
           title="Merge"
         />
       ) : null}
 
-      <Group
-        action={
-          pr.canManage ? (
-            <ChoicePicker
-              choices={({ labels }) =>
-                labels.map((label) => ({
-                  id: label.name,
-                  icon: <LabelDot color={label.color} />,
-                  isOn: pr.labels.some(({ name }) => name === label.name),
-                }))
-              }
-              label="Add a label"
-              toChange={(name, add) => ({ kind: "label", name, add })}
-              url={pr.url}
-            />
-          ) : null
-        }
-        index={2}
-        title="Labels"
-      >
-        {pr.labels.length ? (
-          <ul className="flex flex-wrap gap-1.5 pt-1.5">
-            {pr.labels.map((label) => (
-              <li
-                className="flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs"
-                key={label.name}
-              >
-                <LabelDot color={label.color} />
-                {label.name}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Group>
+      {pr.supports.labels || pr.labels.length ? (
+        <StatusGroup
+          action={
+            pr.canManage && pr.supports.labels ? (
+              <ChoicePicker
+                choices={({ labels }) =>
+                  labels.map((label) => ({
+                    id: label.name,
+                    icon: <LabelDot color={label.color} />,
+                    isOn: pr.labels.some(({ name }) => name === label.name),
+                  }))
+                }
+                label="Add a label"
+                toChange={(name, add) => ({ kind: "label", name, add })}
+                url={pr.url}
+              />
+            ) : null
+          }
+          index={2}
+          title="Labels"
+        >
+          {pr.labels.length ? (
+            <ul className="flex flex-wrap gap-1.5 pt-1.5">
+              {pr.labels.map((label) => (
+                <li
+                  className="flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs"
+                  key={label.name}
+                >
+                  <LabelDot color={label.color} />
+                  {label.name}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </StatusGroup>
+      ) : null}
 
-      <Group
-        action={
-          pr.canManage ? (
-            <ChoicePicker
-              choices={({ people }) =>
-                people.map((person) => ({
-                  id: person.login,
-                  icon: <PersonAvatar person={person} />,
-                  isOn: pr.assignees.some(
-                    ({ login }) => login === person.login
-                  ),
-                }))
-              }
-              label="Assign someone"
-              toChange={(login, add) => ({ kind: "assignee", login, add })}
-              url={pr.url}
-            />
-          ) : null
-        }
-        index={3}
-        title="Assignees"
-      >
-        {pr.assignees.length ? (
-          <ul className="flex flex-col">
-            {pr.assignees.map((person) => (
-              <li className="flex h-8 items-center gap-2.5" key={person.login}>
-                <PersonAvatar person={person} />
-                <span className="min-w-0 truncate">{person.login}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Group>
+      {pr.supports.assignees || pr.assignees.length ? (
+        <StatusGroup
+          action={
+            pr.canManage && pr.supports.assignees ? (
+              <ChoicePicker
+                choices={({ people }) =>
+                  people.map((person) => ({
+                    id: personKey(person),
+                    label: person.login,
+                    icon: <PersonAvatar person={person} />,
+                    isOn: pr.assignees.some(
+                      (assignee) => personKey(assignee) === personKey(person)
+                    ),
+                  }))
+                }
+                label="Assign someone"
+                toChange={(login, add) => ({ kind: "assignee", login, add })}
+                url={pr.url}
+              />
+            ) : null
+          }
+          index={3}
+          title="Assignees"
+        >
+          {pr.assignees.length ? (
+            <ul className="flex flex-col">
+              {pr.assignees.map((person) => (
+                <li
+                  className="flex h-8 items-center gap-2.5"
+                  key={person.login}
+                >
+                  <PersonAvatar person={person} />
+                  <span className="min-w-0 truncate">{person.login}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </StatusGroup>
+      ) : null}
 
       {issues.length ? (
-        <Group index={4} title="Linear">
+        <StatusGroup index={4} title="Linear">
           <ul className="flex flex-col">
             {issues.map(({ key, url }) => (
               <li key={key}>
@@ -218,7 +276,7 @@ export function PullRequestSidebar({ pr, onAsk }: Props) {
               </li>
             ))}
           </ul>
-        </Group>
+        </StatusGroup>
       ) : null}
     </aside>
   )
@@ -270,11 +328,17 @@ function Connector({ isFirst = true }: { isFirst?: boolean }) {
   )
 }
 
-/** The count of checks that ended well. It opens to each check. */
+/**
+ * The count of checks that ended well. It opens to each check: a click on a
+ * GitHub Actions job reads its log here, the rest open where they run. Failed
+ * ones run again and go to an agent with their logs.
+ */
 function Checks({ pr }: { pr: PullRequestDetail }) {
+  const { canRerun, rerun, rerunning, fix, reading } = useChecks(pr)
+  const [shown, setShown] = useState<PullRequestCheck>()
   if (!pr.checks.length) {
     return (
-      <Group
+      <StatusGroup
         action={<span className="text-muted-foreground">None</span>}
         index={1}
         title="Checks"
@@ -282,6 +346,10 @@ function Checks({ pr }: { pr: PullRequestDetail }) {
     )
   }
   const { status, done, label } = summarizeChecks(pr.checks)
+  const failed = pr.checks.filter(hasFailed)
+  const isOpen = pr.state === "open" || pr.state === "draft"
+  const canRerunFailed = canRerun && failed.some(({ hasLog }) => hasLog)
+  const readsLogs = pr.supports.checkLogs
   return (
     <Collapsible className="animate-appear motion-reduce:animate-none">
       <h3>
@@ -301,74 +369,122 @@ function Checks({ pr }: { pr: PullRequestDetail }) {
           </span>
         </CollapsibleTrigger>
       </h3>
+      {failed.length && isOpen ? (
+        <div className="flex h-8 items-center gap-1 text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            {failed.length} failed
+          </span>
+          {canRerunFailed ? (
+            <Button
+              disabled={rerunning !== undefined}
+              onClick={() => rerun()}
+              size="xs"
+              title="Run the failed checks again"
+              variant="ghost"
+            >
+              {rerunning === "" ? <Spinner /> : null}
+              Re-run
+            </Button>
+          ) : null}
+          <Button
+            className="-mr-1"
+            disabled={reading !== undefined}
+            onClick={() => void fix()}
+            size="xs"
+            title={
+              readsLogs
+                ? "Ask an agent to fix them, with their logs"
+                : "Ask an agent to fix them"
+            }
+            variant="ghost"
+          >
+            {reading === "" ? <Spinner /> : null}
+            Fix
+          </Button>
+        </div>
+      ) : null}
       <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-250 ease-panel data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none">
         <ul className="flex flex-col">
-          {sortChecks(pr.checks).map((check) => (
-            <li key={`${check.workflow}/${check.name}`}>
-              <button
-                className="group/check flex h-8 w-full items-center gap-2.5 text-left outline-none focus-visible:underline disabled:pointer-events-none"
-                disabled={!check.url}
-                onClick={() => check.url && openLink(check.url)}
-                type="button"
+          {sortChecks(pr.checks).map((check) => {
+            const opensLog = readsLogs && check.hasLog
+            const runsAgain =
+              canRerun && check.hasLog && hasFailed(check) && isOpen
+            return (
+              <li
+                className="group/check flex h-8 items-center"
+                key={`${check.workflow}/${check.name}`}
               >
-                <span className="flex size-5 shrink-0 items-center justify-center">
-                  <CheckIcon status={check.status} />
-                </span>
-                <span
-                  className="min-w-0 flex-1 truncate group-hover/check:underline"
-                  title={check.name}
+                <button
+                  className="flex h-8 min-w-0 flex-1 items-center gap-2.5 text-left outline-none focus-visible:underline disabled:pointer-events-none"
+                  disabled={!opensLog && !check.url}
+                  onClick={() =>
+                    opensLog
+                      ? setShown(check)
+                      : check.url && openLink(check.url)
+                  }
+                  title={opensLog ? `Read the log of ${check.name}` : undefined}
+                  type="button"
                 >
-                  {check.name}
-                </span>
-                <span className="shrink-0 pr-1 text-xs text-muted-foreground tabular-nums">
+                  <span className="flex size-5 shrink-0 items-center justify-center">
+                    <CheckIcon status={check.status} />
+                  </span>
+                  <span
+                    className="min-w-0 flex-1 truncate group-hover/check:underline"
+                    title={check.name}
+                  >
+                    {check.name}
+                  </span>
+                </button>
+                {runsAgain ? (
+                  <Button
+                    aria-label={`Run ${check.name} again`}
+                    className="text-muted-foreground opacity-0 group-hover/check:opacity-100 focus-visible:opacity-100 data-pending:opacity-100"
+                    data-pending={rerunning === check.name ? "" : undefined}
+                    disabled={rerunning !== undefined}
+                    onClick={() => rerun(check.name)}
+                    size="icon-xs"
+                    title={`Run ${check.name} again`}
+                    variant="ghost"
+                  >
+                    <RotateCw
+                      aria-hidden="true"
+                      className={cn(
+                        "size-3.5",
+                        rerunning === check.name &&
+                          "animate-spin motion-reduce:animate-none"
+                      )}
+                    />
+                  </Button>
+                ) : null}
+                <span className="shrink-0 pr-1 pl-1 text-xs text-muted-foreground tabular-nums">
                   {formatDuration(check.startedAt, check.completedAt)}
                 </span>
-              </button>
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ul>
       </CollapsibleContent>
+      <CheckLogDialog
+        check={shown}
+        onClose={() => setShown(undefined)}
+        pr={pr}
+      />
     </Collapsible>
   )
 }
 
-function Group({
-  title,
-  action,
-  index,
-  children,
-}: {
-  title: string
-  action?: React.ReactNode
-  index: number
-  children?: React.ReactNode
-}) {
-  return (
-    <section
-      className="animate-appear motion-reduce:animate-none"
-      style={{ ["--appear-delay" as string]: `${index * 40}ms` }}
-    >
-      <div className="flex h-7 items-center justify-between gap-2">
-        <h3 className="text-muted-foreground">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-/** The label's own color, as GitHub keeps it. */
+/** The label's own color, as its host keeps it, with or without `#`. */
 function LabelDot({ color }: { color: string }) {
   return (
     <span
       aria-hidden="true"
       className="size-2 shrink-0 rounded-full"
-      style={{ backgroundColor: `#${color}` }}
+      style={{ backgroundColor: `#${color.replace(/^#/, "")}` }}
     />
   )
 }
 
-/** Asks for another review: a person on GitHub, and cubic with a mention. */
+/** Asks for another review: a person, and cubic with a mention on GitHub. */
 function ReviewAgain({ url, person }: { url: string; person: Person }) {
   const ask = useMutation({
     mutationFn: () =>
@@ -376,7 +492,7 @@ function ReviewAgain({ url, person }: { url: string; person: Person }) {
         url,
         person.login === CUBIC
           ? { kind: "askCubic" }
-          : { kind: "reviewer", login: person.login, add: true }
+          : { kind: "reviewer", login: personKey(person), add: true }
       ),
     meta: { errorTitle: "Couldn’t ask for another review" },
   })

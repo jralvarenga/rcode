@@ -1,5 +1,4 @@
 import { useNavigate } from "@tanstack/react-router"
-import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { useCallback, useEffect } from "react"
 
@@ -8,11 +7,13 @@ import { focusComposer } from "@/lib/chat/composer-focus"
 import { changeDraft, startNewChat } from "@/lib/chat/drafts"
 import { useChatStore } from "@/lib/chat/store"
 import { openTab } from "@/lib/chat/tabs"
-import { hasModifier } from "@/lib/platform"
+import { isDesktopApp } from "@/lib/platform"
+import { matchesShortcut } from "@/lib/shortcuts/store"
 
 /**
  * Opens an empty New chat in a new tab after the current one, like a
- * browser's new tab, and binds ⌘T and ⌘N (Ctrl+T, Ctrl+N) to it. On macOS the
+ * browser's new tab, and binds its shortcut to it, ⌘T and ⌘N (Ctrl+T, Ctrl+N)
+ * by default. On macOS the
  * menu bar's New Tab sends `new-tab`. An empty one that is open already is
  * reused.
  */
@@ -37,15 +38,13 @@ export function useNewChat(): () => void {
   const open = useOpenNewChat()
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
-      const key = event.key.toLowerCase()
-      if ((key !== "n" && key !== "t") || !hasModifier(event)) return
-      if (event.shiftKey || event.altKey || event.repeat) return
+      if (!matchesShortcut(event, "tabs.new") || event.repeat) return
       if (event.defaultPrevented || hasDialog()) return
       event.preventDefault()
       open()
     }
     window.addEventListener("keydown", onKeyDown)
-    const stopListening = isTauri()
+    const stopListening = isDesktopApp
       ? listen("new-tab", () => {
           if (!hasDialog()) open()
         })

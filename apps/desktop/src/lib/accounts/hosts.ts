@@ -1,4 +1,8 @@
-import type { HostAccount, HostId } from "@/models/accounts/connection"
+import type {
+  AccountId,
+  HostAccount,
+  HostId,
+} from "@/models/accounts/connection"
 
 export type CodeHost = {
   id: HostId
@@ -14,7 +18,12 @@ export type CodeHost = {
   signInHint: string
   /** Whether its CLI keeps several accounts and switches between them. */
   hasManyAccounts: boolean
+  /** Whether rcode signs its CLI out. `az logout` would sign out of all of Azure. */
+  canSignOut: boolean
 }
+
+/** Anything Settings → Accounts connects through its CLI. */
+export type AccountHost = Omit<CodeHost, "id"> & { id: AccountId }
 
 /** Every code host rcode connects to, in the order Settings lists them. */
 export const codeHosts: readonly CodeHost[] = [
@@ -27,6 +36,7 @@ export const codeHosts: readonly CodeHost[] = [
     note: "Connected through gh, GitHub’s own CLI.",
     signInHint: "You get a one-time code to enter on github.com.",
     hasManyAccounts: true,
+    canSignOut: true,
   },
   {
     id: "origin",
@@ -38,6 +48,7 @@ export const codeHosts: readonly CodeHost[] = [
     signInHint:
       "Opens your browser, and lets git push to and pull from Origin.",
     hasManyAccounts: false,
+    canSignOut: true,
   },
   {
     id: "gitlab",
@@ -48,6 +59,7 @@ export const codeHosts: readonly CodeHost[] = [
     note: "Self-managed instances you add with glab show up here too.",
     signInHint: "Opens gitlab.com in your browser.",
     hasManyAccounts: false,
+    canSignOut: true,
   },
   {
     id: "bitbucket",
@@ -58,8 +70,46 @@ export const codeHosts: readonly CodeHost[] = [
     note: "Atlassian has no CLI for Bitbucket, so rcode uses bkt, a community one.",
     signInHint: "Opens bitbucket.org in your browser.",
     hasManyAccounts: false,
+    canSignOut: true,
+  },
+  {
+    id: "azure",
+    name: "Azure DevOps",
+    cli: "az",
+    hostname: "dev.azure.com",
+    docsUrl: "https://learn.microsoft.com/azure/devops/cli/?view=azure-devops",
+    note: "Connected through the Azure CLI and its azure-devops extension. rcode never signs az out, since that signs you out of all of Azure: run az logout in a terminal for that.",
+    signInHint:
+      "Opens your browser to sign in to Azure. git uses its own sign-in, such as Git Credential Manager, to push and pull.",
+    hasManyAccounts: false,
+    canSignOut: false,
   },
 ]
+
+/**
+ * The hosts rcode creates repositories on. Azure DevOps keeps a repository in
+ * a project, which rcode doesn't ask for yet.
+ */
+export const publishHosts: readonly CodeHost[] = codeHosts.filter(
+  ({ id }) => id !== "azure"
+)
+
+/** Where keys can be read from, instead of saving them in rcode. */
+export const onePassword: AccountHost = {
+  id: "onepassword",
+  name: "1Password",
+  cli: "op",
+  hostname: "1password.com",
+  docsUrl: "https://developer.1password.com/docs/cli/app-integration/",
+  note: "Use keys from your vaults in agents’ cards, messages and MCP servers. You pick the key by its reference, and never paste it.",
+  signInHint:
+    "In the 1Password app, open Settings → Developer and turn on “Integrate with 1Password CLI”.",
+  hasManyAccounts: true,
+  canSignOut: true,
+}
+
+/** Everything Settings → Accounts reads a status of. */
+export const accountHosts: readonly AccountHost[] = [...codeHosts, onePassword]
 
 /** An account's main label: its name, else its login, else where it lives. */
 export function accountTitle({ name, login, hostname }: HostAccount): string {

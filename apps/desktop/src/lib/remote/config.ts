@@ -3,6 +3,11 @@ import { readProviders } from "@/lib/orchestration/targets"
 import { EFFORT_OPTION, iso, named, toDriver } from "@/lib/remote/names"
 import type { RemoteStream } from "@/lib/remote/rpc"
 import { getHost } from "@/lib/remote/world"
+import {
+  type OnePasswordAccount,
+  onePasswordAccounts,
+  toProviderId,
+} from "@/lib/secrets/one-password"
 import type { ChatModel } from "@/models/chat"
 
 type Provider = Awaited<ReturnType<typeof readProviders>>[number]
@@ -87,11 +92,26 @@ function toProvider({
       "auto-accept-edits",
       "full-access",
     ],
-    showInteractionModeToggle: false,
+    // Plan is rcode's own, so every agent has it.
+    showInteractionModeToggle: true,
     supportsConversationRollback: false,
     models: models.map(toModel),
     slashCommands: [],
     skills: [],
+  }
+}
+
+/** The settings apps read: groups, and the 1Password accounts that are on as T3 Code’s secret providers. */
+function readSettings(): Record<string, unknown> {
+  return {
+    // Chats can be in the sidebar's groups, which apps show with theirs.
+    threadGroupsEnabled: true,
+    secretProviders: Object.fromEntries(
+      onePasswordAccounts().map(({ id, label }) => [
+        toProviderId(id),
+        { kind: "one_password", label, config: { account: id } },
+      ])
+    ),
   }
 }
 
@@ -118,29 +138,48 @@ export function readConfig(): Record<string, unknown> {
       otlpMetricsEnabled: false,
       otlpLogsEnabled: false,
     },
-    settings: {},
+    settings: readSettings(),
     shellResumeCompletionMarker: true,
     threadResumeCompletionMarker: true,
+    // Keys pasted in an app are kept out of its messages, and a card or a
+    // message can take a 1Password reference in place of a key.
+    pastedSecretFiles: true,
+    featureFlags: { secretProviders: true },
+    secretRequestReferences: true,
+    pastedSecretReferences: true,
   }
 }
 
 /** Follows that, since the CLIs can answer after an app connects. */
 export function configStream(): RemoteStream {
   let sent: readonly Provider[] | undefined
+  let sentAccounts: readonly OnePasswordAccount[] | undefined
   return {
     pull: () => {
-      if (sent === providers) return []
+      const accounts = onePasswordAccounts()
       const isFirst = !sent
+      const events: Record<string, unknown>[] = []
+      if (isFirst) {
+        events.push({ version: 1, type: "snapshot", config: readConfig() })
+      } else {
+        if (sent !== providers) {
+          events.push({
+            version: 1,
+            type: "providerStatuses",
+            payload: { providers: providers.map(toProvider) },
+          })
+        }
+        if (sentAccounts !== accounts) {
+          events.push({
+            version: 1,
+            type: "settingsUpdated",
+            payload: { settings: readSettings() },
+          })
+        }
+      }
       sent = providers
-      return [
-        isFirst
-          ? { version: 1, type: "snapshot", config: readConfig() }
-          : {
-              version: 1,
-              type: "providerStatuses",
-              payload: { providers: providers.map(toProvider) },
-            },
-      ]
+      sentAccounts = accounts
+      return events
     },
   }
 }

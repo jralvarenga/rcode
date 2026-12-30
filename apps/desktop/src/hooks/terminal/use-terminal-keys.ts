@@ -4,14 +4,13 @@ import { useEffect, useRef } from "react"
 import { hasDialog, useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { focusComposer } from "@/lib/chat/composer-focus"
 import { openTab, terminalTab } from "@/lib/chat/tabs"
-import { isMac } from "@/lib/platform"
+import { useOwnerWindow } from "@/lib/chat-windows/context"
+import { activeDocument } from "@/lib/chat-windows/windows"
+import type { ShortcutId } from "@/lib/shortcuts/registry"
+import { matchesShortcut, matchShortcut } from "@/lib/shortcuts/store"
 import { focusedTerminal, requestTerminalFocus } from "@/lib/terminal/focus"
 import { findGroup, stepFrom } from "@/lib/terminal/groups"
-import {
-  isToggle,
-  type TerminalAction,
-  terminalAction,
-} from "@/lib/terminal/keys"
+import type { TerminalAction } from "@/lib/terminal/keys"
 import { lastListed } from "@/lib/terminal/queries"
 import {
   APP_SCOPE,
@@ -24,6 +23,28 @@ import {
   splitFrom,
   useTerminalStore,
 } from "@/lib/terminal/store"
+
+/** Each terminal action's shortcut. */
+const ACTIONS = {
+  "terminal.splitRight": "splitRight",
+  "terminal.splitDown": "splitDown",
+  "terminal.new": "new",
+  "terminal.close": "close",
+  "terminal.previous": "previous",
+  "terminal.next": "next",
+  "terminal.find": "find",
+  "terminal.clear": "clear",
+} as const satisfies Partial<Record<ShortcutId, TerminalAction>>
+
+const ACTION_IDS = Object.keys(ACTIONS) as (keyof typeof ACTIONS)[]
+
+/** What keys pressed in a terminal do in rcode, if they aren't the shell's. */
+export function terminalAction(
+  event: KeyboardEvent
+): TerminalAction | undefined {
+  const id = matchShortcut(event, ACTION_IDS)
+  return id && ACTIONS[id]
+}
 
 /** Whether the page is a terminal in a tab of its own. */
 export function useIsTerminalTab(): boolean {
@@ -40,17 +61,17 @@ export function toggleDrawer(scope: string, folder: string | undefined): void {
   hideDrawer(scope)
   if (!hadFocus) return
   // It stays for a moment while it closes, and shouldn't get more keys.
-  if (document.activeElement instanceof HTMLElement) {
-    document.activeElement.blur()
-  }
+  const active = activeDocument().activeElement
+  if (active instanceof HTMLElement) active.blur()
   focusComposer()
 }
 
 /**
- * Binds ⌘J (Ctrl+J) everywhere, and the terminal's own keys while the cursor
- * is in one: ⌘D and ⌘⇧D split, ⌘N opens another, ⌘W closes, ⌘⇧[ and ⌘⇧] go
- * through them, ⌘F finds and ⌘K clears. They come first, before the terminal
- * and the window's keys with the same letters. Used once, by the window.
+ * Binds the terminal's shortcuts: showing it (⌘J, Ctrl+J by default)
+ * everywhere, and its own keys while the cursor is in one: by default ⌘D and
+ * ⌘⇧D split, ⌘N opens another, ⌘W closes, ⌘⇧[ and ⌘⇧] go through them, ⌘F
+ * finds and ⌘K clears. They come first, before the terminal and the window's
+ * keys with the same letters. Used once, by the window.
  */
 export function useTerminalKeys(
   scope: string,
@@ -58,6 +79,8 @@ export function useTerminalKeys(
 ): void {
   const { goTo, close } = useTabActions()
   const isPage = useIsTerminalTab()
+  // A chat window has keys of its own.
+  const view = useOwnerWindow()
   const place = { scope, folder, isPage, goTo, close }
   const latest = useRef(place)
   latest.current = place
@@ -78,7 +101,7 @@ export function useTerminalKeys(
         toggleDrawer(scope, folder)
         return
       }
-      const shown = document.querySelector<HTMLElement>("[data-terminal]")
+      const shown = view.document.querySelector<HTMLElement>("[data-terminal]")
       const id = shown?.dataset.terminal
       if (id) requestTerminalFocus(id)
       else show(openTerminal(APP_SCOPE))
@@ -128,9 +151,9 @@ export function useTerminalKeys(
 
     function onKeyDown(event: KeyboardEvent): void {
       if (event.defaultPrevented || hasDialog()) return
-      const isToggling = isToggle(event, isMac)
+      const isToggling = matchesShortcut(event, "terminal.toggle")
       const id = focusedTerminal()
-      const action = id === undefined ? undefined : terminalAction(event, isMac)
+      const action = id === undefined ? undefined : terminalAction(event)
       if (!isToggling && !action) return
       event.preventDefault()
       event.stopPropagation()
@@ -139,8 +162,8 @@ export function useTerminalKeys(
       else if (action && id) run(action, id)
     }
 
-    window.addEventListener("keydown", onKeyDown, { capture: true })
+    view.addEventListener("keydown", onKeyDown, { capture: true })
     return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true })
-  }, [])
+      view.removeEventListener("keydown", onKeyDown, { capture: true })
+  }, [view])
 }

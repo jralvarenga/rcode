@@ -16,7 +16,6 @@ interface Props {
   isWriting: boolean
   /** Whether she waves the first time she's seen after rcode opens. */
   greets?: boolean
-  className?: string
 }
 
 /**
@@ -25,20 +24,13 @@ interface Props {
  * what the agent is doing, and only her body takes the pointer, so the page
  * behind her stays usable.
  */
-export function ComposerCat({ chatId, isWriting, greets, className }: Props) {
+export function ComposerCat({ chatId, isWriting, greets }: Props) {
   const isShown = usePreferences((state) => state.showCat)
   if (!isShown) return null
-  return (
-    <Perch
-      chatId={chatId}
-      className={className}
-      greets={greets}
-      isWriting={isWriting}
-    />
-  )
+  return <Perch chatId={chatId} greets={greets} isWriting={isWriting} />
 }
 
-function Perch({ chatId, isWriting, greets, className }: Props) {
+function Perch({ chatId, isWriting, greets }: Props) {
   const { animation, purr, point, pet } = useComposerCat({
     chatId,
     isWriting,
@@ -47,10 +39,7 @@ function Perch({ chatId, isWriting, greets, className }: Props) {
 
   return (
     <div
-      className={cn(
-        "pointer-events-none absolute right-7 bottom-full z-10 select-none",
-        className
-      )}
+      className="pointer-events-none absolute right-7 bottom-full z-10 select-none"
       style={{ marginBottom: -SINK }}
     >
       <span
@@ -63,11 +52,15 @@ function Perch({ chatId, isWriting, greets, className }: Props) {
         {purr}
       </span>
       <CatMascot animation={animation} size={SIZE} />
-      {/* Her body, not the empty corners of her box, takes the pointer. */}
+      {/*
+        Her body, not the empty corners of her box, takes the pointer, and
+        the cursor stays in the composer.
+      */}
       <button
         aria-label="Pet the mascot"
         className="pointer-events-auto absolute top-[22%] left-[22%] h-[60%] w-[56%] cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={pet}
+        onPointerDown={(event) => event.preventDefault()}
         onPointerEnter={point}
         tabIndex={-1}
         type="button"

@@ -1,9 +1,8 @@
 import { z } from "zod"
 
-import { normalizeBranchName } from "@/lib/chat/branches"
 import { themeSchema } from "@/lib/theme"
-import { branchName } from "@/lib/worktrees/branch-name"
-import { modelSchema } from "@/models/history"
+import { chatModelSchema } from "@/models/history"
+import { branchPrefixSchema, newChatsInSchema } from "@/models/project-settings"
 
 /**
  * What `settings.json` holds, in the order it's written. `null` means there is
@@ -11,10 +10,18 @@ import { modelSchema } from "@/models/history"
  *
  * Access is left out on purpose: whoever can write to the repository, an agent
  * included, could otherwise give agents full access to every computer. Paths
- * and what runs commands (MCP servers) stay out as well.
+ * and MCP servers stay out as well. Projects are merged one by one, apart
+ * from these (`syncedProjectSchema`).
  */
 export const syncedSettingsSchema = z.object({
   theme: themeSchema,
+  /** The color theme's id, which may be one a newer rcode has. */
+  colorTheme: z.string().min(1).max(80),
+  /**
+   * The themes people made, by id. Read one by one (`listCustomThemes`), so a
+   * theme from a newer rcode stays, and only `#rrggbb` colors are used.
+   */
+  themes: z.record(z.string(), z.unknown()),
   showCat: z.boolean(),
   showBrowser: z.boolean(),
   followUps: z.enum(["steer", "queue"]),
@@ -24,16 +31,26 @@ export const syncedSettingsSchema = z.object({
   settleAfterDays: z.number().int().positive().nullable(),
   settleOnMerge: z.boolean(),
   resolveConflicts: z.boolean(),
-  newChatsIn: z.enum(["checkout", "worktree"]),
+  reviewGuideInstructions: z.string().max(4000),
+  newChatsIn: newChatsInSchema.nullable(),
   worktreesFromRemote: z.boolean(),
-  worktreeBranchPrefix: z.string().refine((prefix) => {
-    const name = branchName("Fix login", prefix)
-    return normalizeBranchName(name) === name
-  }),
+  worktreeBranchPrefix: branchPrefixSchema.nullable(),
   newChatDefault: z
-    .object({ model: modelSchema, effort: z.string().optional() })
+    .object({ model: chatModelSchema, effort: z.string().optional() })
     .nullable(),
-  favoriteModels: z.array(modelSchema),
+  favoriteModels: z.array(chatModelSchema),
+  /**
+   * Keys chosen in Settings → Keyboard, by shortcut id and platform. Read one
+   * by one (`resolveBindings`), so an id or value from a newer rcode stays.
+   */
+  shortcuts: z.record(z.string(), z.unknown()),
+  /**
+   * Where 1Password keeps the keys of issue trackers the person offers to
+   * their other computers, never a key. Read one by one (`offeredTracker`),
+   * and only used once the person connects it there: whoever can write to the
+   * repository could name another site or another secret.
+   */
+  trackers: z.record(z.string(), z.unknown()),
 })
 
 export type SyncedSettings = z.infer<typeof syncedSettingsSchema>

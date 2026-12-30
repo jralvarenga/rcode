@@ -36,7 +36,7 @@ export function CreateRepository({ onCreated }: Props) {
       initial="rcode-settings"
       isPending={create.isPending}
       label="Name of the repository"
-      onSubmit={(name) => create.mutate(name, { onSettled: onCreated })}
+      onSubmit={(name) => create.mutate(name, { onSuccess: onCreated })}
       placeholder="rcode-settings"
       prefix={account.login ? `${account.login}/` : undefined}
       submitLabel="Create"

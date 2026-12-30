@@ -1,12 +1,15 @@
 import {
   Archive,
   Brain,
+  Cable,
   CalendarClock,
   CircleUser,
   CloudSync,
   Cpu,
   FolderGit2,
+  Globe,
   HardDrive,
+  Import,
   Keyboard,
   type LucideIcon,
   Palette,
@@ -14,6 +17,7 @@ import {
   Settings2,
   Smartphone,
   Sparkles,
+  TabletSmartphone,
   Wrench,
 } from "lucide-react"
 
@@ -27,11 +31,15 @@ export const settingsSectionIds = [
   "archived",
   "storage",
   "remote",
+  "outside",
   "providers",
   "models",
   "mcp",
   "schedules",
+  "devices",
+  "browser",
   "skills",
+  "import",
   "memory",
 ] as const
 
@@ -62,30 +70,33 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "How rcode behaves in every chat, and where it opens your code.",
         icon: Settings2,
         keywords:
-          "steer steering queue follow-up followup message wait interrupt chat settle settled settling inactive merged editor open in vscode vs code cursor zed windsurf finder terminal",
+          "steer steering queue follow-up followup message wait interrupt chat settle settled settling inactive merged editor open in vscode vs code cursor zed windsurf finder terminal review guide tour instructions",
       },
       {
         id: "accounts",
         title: "Accounts",
         description:
-          "Where your code lives. rcode uses each host’s own CLI, so your sign-in stays there and rcode never sees it.",
+          "Where your code lives, through each host’s own CLI, so rcode never sees those sign-ins. Linear, Jira and ClickUp are here for their issues, with a key you type or keep in 1Password. So are 1Password and T3 Code.",
         icon: CircleUser,
         keywords:
-          "github gh gitlab glab bitbucket bkt cursor origin git host sign in login out switch",
+          "github gh gitlab glab bitbucket bkt cursor origin azure devops az git host linear jira atlassian clickup issue issues tracker api key token t3 connect 1password op vault secret key sign in login out switch",
       },
       {
         id: "appearance",
         title: "Appearance",
-        description: "Theme, density and the mascot.",
+        description: "Light or dark, the colors and the mascot.",
         icon: Palette,
-        keywords: "theme dark light mascot",
+        keywords:
+          "theme dark light system mode color palette custom import export contrast mascot cat",
       },
       {
         id: "keyboard",
         title: "Keyboard",
-        description: "Shortcuts for every main action.",
+        description:
+          "Shortcuts for every main action. Click one’s keys to press new ones.",
         icon: Keyboard,
-        keywords: "shortcuts keys bindings",
+        keywords:
+          "shortcuts shortcut keys keyboard bindings keybindings hotkeys record reset menu",
       },
       {
         id: "sync",
@@ -124,10 +135,19 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "remote",
         title: "Remote access",
         description:
-          "Follow your chats, answer agents and start new ones from the T3 Code app on your phone or another computer.",
+          "Use rcode from a browser, or from your phone with the T3 Code app, keep it running without a window, and let it hand work to your other computers.",
         icon: Smartphone,
         keywords:
-          "remote mobile phone ios iphone ipad android t3 t3code tailscale network lan wifi pair pairing qr code device devices",
+          "remote mobile phone ios iphone ipad android t3 t3code tailscale server headless service background browser web vps login computer computers machine desktop hand off network lan wifi pair pairing qr code device devices connect cloudflare tunnel account anywhere internet",
+      },
+      {
+        id: "outside",
+        title: "Other apps",
+        description:
+          "Use rcode from Claude Code in a terminal, Codex or ChatGPT. They can read your chats and, if you let them, start new ones.",
+        icon: Cable,
+        keywords:
+          "mcp outside agents other apps external claude code codex chatgpt connector oauth sign in approve revoke terminal cli api integration use rcode in another app",
       },
     ],
   },
@@ -171,11 +191,40 @@ export const settingsGroups: readonly SettingsGroup[] = [
           "schedule scheduled recurring repeat daily interval cron automation orchestrator run later",
       },
       {
+        id: "devices",
+        title: "Devices",
+        description:
+          "See and use iOS simulators and Android emulators live in rcode, and let agents use them too.",
+        icon: TabletSmartphone,
+        keywords:
+          "device simulator emulator ios iphone android live stream touch tap agents control expo hub",
+      },
+      {
+        id: "browser",
+        title: "Browser",
+        description:
+          "The sign-ins of the built-in browser you and your agents share. Import them from a browser on this computer, or clear them.",
+        icon: Globe,
+        keywords:
+          "browser built-in preview cookies cookie import sign in signed in login session chrome safari firefox edge brave arc vivaldi opera zen helium chromium clear sign out logout",
+      },
+      {
         id: "skills",
         title: "Skills",
-        description: "The rstack skills installed into each agent.",
+        description:
+          "Instructions your agents follow for a kind of task. Add one once and every agent on this computer gets it.",
         icon: Sparkles,
-        keywords: "rstack",
+        keywords:
+          "skill skills rstack skill.md install add remove update repository github agents claude codex",
+      },
+      {
+        id: "import",
+        title: "Import chats",
+        description:
+          "Bring in the chats you had with your agents outside of rcode. Each one goes on where it was, and stays in its own CLI too.",
+        icon: Import,
+        keywords:
+          "import session sessions conversation conversations history resume continue transcript claude code codex cursor grok antigravity gemini t3",
       },
       {
         id: "memory",

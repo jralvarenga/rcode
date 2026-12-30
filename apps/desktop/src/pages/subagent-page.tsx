@@ -1,5 +1,4 @@
 import { Bubble, BubbleContent } from "@repo/ui/components/bubble"
-import { Button } from "@repo/ui/components/button"
 import {
   Empty,
   EmptyDescription,
@@ -21,8 +20,9 @@ import {
   TraceTitle,
 } from "@repo/ui/components/trace"
 import { cn } from "@repo/ui/lib/utils"
-import { ArrowLeft, Bot } from "lucide-react"
+import { Bot } from "lucide-react"
 import { useMemo, useState } from "react"
+import { OriginRow } from "@/components/chat/chat-origin"
 import { PieceIn } from "@/components/chat/piece-in"
 import { Markdown } from "@/components/chat/reply/markdown"
 import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
@@ -30,7 +30,6 @@ import { ToolRow } from "@/components/chat/reply/tool-row"
 import { WorkingRing } from "@/components/working-ring"
 import { ArrivalProvider } from "@/contexts/chat/arrival-context"
 import { WorkspaceProvider } from "@/contexts/chat/workspace-context"
-import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
 import { formatDuration } from "@/lib/chat/activity"
 import { useChatStore } from "@/lib/chat/store"
@@ -80,28 +79,21 @@ export function SubagentPage({ chatId, agentId }: Props) {
       folder={workFolder(chat)}
       projectFolder={chat.folder}
     >
-      <SubagentView
-        chatId={chatId}
-        chatTitle={chat.title}
-        folder={workFolder(chat)}
-        subagent={subagent}
-      />
+      <OriginRow chatId={chatId} label="Subagent of" title={chat.title} />
+      <SubagentView folder={workFolder(chat)} subagent={subagent} />
     </WorkspaceProvider>
   )
 }
 
 interface ViewProps {
-  chatId: string
-  chatTitle: string
   folder: string | undefined
   subagent: Subagent
 }
 
-function SubagentView({ chatId, chatTitle, folder, subagent }: ViewProps) {
+function SubagentView({ folder, subagent }: ViewProps) {
   const { part, turn, steps } = subagent
   const { tool, startedAt, endedAt } = part
   const [openedAt] = useState(Date.now)
-  const { goTo } = useTabActions()
   const elapsed = useElapsed(startedAt, endedAt)
   const isRunning = tool.status === "running"
   const isFailed = tool.status === "failed" || tool.status === "declined"
@@ -140,15 +132,6 @@ function SubagentView({ chatId, chatTitle, folder, subagent }: ViewProps) {
             <MessageScrollerContent className="mx-auto w-full max-w-[688px] gap-6 px-6 pt-6 pb-8">
               <MessageScrollerItem messageId="header">
                 <header className="flex flex-col gap-3">
-                  <Button
-                    className="-ml-2 w-fit max-w-full text-muted-foreground"
-                    onClick={() => void goTo(chatId)}
-                    size="xs"
-                    variant="ghost"
-                  >
-                    <ArrowLeft aria-hidden="true" />
-                    <span className="truncate">{chatTitle}</span>
-                  </Button>
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                       {isRunning ? (

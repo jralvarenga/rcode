@@ -1,7 +1,7 @@
-import { Channel } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { Channel } from "@/lib/host/channel"
 
 /**
  * Draws a page of the browser on a canvas as it changes, until it's stopped.

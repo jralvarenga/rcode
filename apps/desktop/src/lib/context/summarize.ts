@@ -1,14 +1,15 @@
 import { z } from "zod"
 import { create } from "zustand"
-import { denyRequests, removeBackgroundSession } from "@/lib/agents/read-only"
-import { openSession, sendTurn } from "@/lib/agents/session"
+import { askOnce } from "@/lib/agents/ask-once"
 import { joinEdits, listEdits } from "@/lib/chat/changes"
 import { openChat } from "@/lib/chat/history"
-import { toSettings, useChatStore } from "@/lib/chat/store"
+import { placeAt } from "@/lib/chat/moves"
+import { useChatStore } from "@/lib/chat/store"
 import { isWriting } from "@/lib/chat/written"
 import { createSummaryQueue } from "@/lib/context/summary-queue"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
+import { withLineComments } from "@/lib/line-comments/format"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { workFolder } from "@/lib/worktrees/workspace"
@@ -36,17 +37,6 @@ export const useSummaryProgress = create<{
 }>(() => ({ pending: 0 }))
 const queue: ReturnType<typeof createSummaryQueue> = createSummaryQueue()
 let backfill: AbortController | undefined
-const effortOrder = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-  "ultra",
-  "persistent",
-]
 
 /** Finds finished user turns that can produce a change record. */
 export function needsSummary(turn: ChatTurn): boolean {
@@ -128,10 +118,15 @@ async function summarize(
   const chat = useChatStore.getState().chats[chatId]
   const turn = chat?.turns.find(({ id }) => id === turnId)
   if (!chat || !turn || !needsSummary(turn) || signal?.aborted) return
-  const areas = await areasFor(chat)
+  const areas = await areasFor(placeAt(chat, turn))
   if (signal?.aborted) return
   const record = parseChangeRecord(
-    await requestSummary(chat, turn, areas, signal)
+    await askOnce(summaryPrompt(chat, turn, areas), {
+      model: turn.model,
+      mostLetters: 4000,
+      signal,
+      stopped: "Summary stopped.",
+    })
   )
   if (signal?.aborted) return
   useChatStore.setState(({ chats }) => {
@@ -155,7 +150,7 @@ async function summarize(
 }
 
 /** Includes already saved areas and recent answers still awaiting a graph build. */
-async function areasFor(chat: Conversation): Promise<string[]> {
+async function areasFor(chat: Pick<Conversation, "folder">): Promise<string[]> {
   const maps = await callDesktop(
     "context_index",
     {},
@@ -198,7 +193,7 @@ function summaryPrompt(
     .join("\n")
     .slice(-6000)
   let diffBudget = 6000
-  const changes = joinEdits(listEdits(turn), workFolder(chat))
+  const changes = joinEdits(listEdits(turn), workFolder(placeAt(chat, turn)))
     .slice(0, 100)
     .map((edit) => {
       const lines = edit.lines
@@ -221,7 +216,10 @@ function summaryPrompt(
     JSON.stringify({
       areas,
       status: turn.status,
-      prompt: clean(turn.prompt?.text ?? "", 4000),
+      prompt: clean(
+        withLineComments(turn.prompt?.text ?? "", turn.prompt?.lineComments),
+        4000
+      ),
       reply,
       changes,
       pullRequests: chat.pullRequests
@@ -235,75 +233,4 @@ function summaryPrompt(
 /** Redacts secret-like input before trimming so partial credentials cannot leak. */
 function clean(text: string, limit: number): string {
   return redactSecrets(text).slice(0, limit)
-}
-
-/** Runs one disposable, unattended session using the turn's model. */
-async function requestSummary(
-  chat: Conversation,
-  turn: ChatTurn,
-  areas: string[],
-  signal?: AbortSignal
-): Promise<string> {
-  const id = crypto.randomUUID()
-  const model = turn.model
-  const effort =
-    effortOrder.find((id) =>
-      model.efforts.some((option) => option.id === id)
-    ) ?? model.efforts[0]?.id
-  const settings = toSettings({ model, effort, access: "ask" })
-  const result = Promise.withResolvers<string>()
-  const stop = () => result.reject(new Error("Summary stopped."))
-  signal?.addEventListener("abort", stop, { once: true })
-  const timeout = setTimeout(stop, 90_000)
-  const parts = new Map<string, string>()
-  let length = 0
-  let finished = false
-  try {
-    const opened = openSession({
-      chatId: id,
-      provider: model.agent,
-      folder: undefined,
-      otherFolders: [],
-      settings,
-      followsChanges: false,
-      onEvents(events) {
-        denyRequests(id, events)
-        for (const event of events) {
-          if (event.type === "text") {
-            length += event.delta.length
-            if (length > 4000) {
-              stop()
-              return
-            }
-            parts.set(event.id, (parts.get(event.id) ?? "") + event.delta)
-          }
-          if (event.type === "turnEnded") {
-            if (event.outcome === "completed")
-              result.resolve([...parts.values()].at(-1) ?? "")
-            else stop()
-          }
-        }
-      },
-    })
-    // Also clean up if opening completes after cancellation or timeout.
-    void opened.then(
-      () => {
-        if (signal?.aborted || finished)
-          void removeBackgroundSession(id).catch(() => undefined)
-      },
-      () => undefined
-    )
-    await Promise.race([opened, result.promise])
-    if (signal?.aborted) stop()
-    else
-      void sendTurn(id, summaryPrompt(chat, turn, areas), [], settings).catch(
-        result.reject
-      )
-    return await result.promise
-  } finally {
-    finished = true
-    clearTimeout(timeout)
-    signal?.removeEventListener("abort", stop)
-    await removeBackgroundSession(id).catch(() => undefined)
-  }
 }

@@ -15,21 +15,17 @@ export function useMentionedFile(
   const projects = useProjectStore((state) => state.projects)
   const mention = workspace && parseFileMention(code)
   const others = otherFolders(projects, workspace?.projectFolder)
+  const chatId = workspace?.folderChatId ?? workspace?.chatId
   const { data } = useQuery({
     queryKey: [
       "mentioned-file",
-      workspace?.chatId,
+      chatId,
       workspace?.folder,
       others,
       mention?.path,
     ],
     queryFn: () =>
-      findFile(
-        workspace?.chatId ?? "",
-        workspace?.folder,
-        others,
-        mention?.path ?? ""
-      ),
+      findFile(chatId ?? "", workspace?.folder, others, mention?.path ?? ""),
     enabled: Boolean(mention) && isTauri(),
     staleTime: 60_000,
   })

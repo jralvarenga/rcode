@@ -27,14 +27,14 @@ export function NewTerminalMenu({ onOpen }: Props) {
         New terminal
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-w-72 min-w-52">
-        {projects.flatMap(({ id, name, folders }) =>
+        {projects.flatMap(({ id, name, icon, folders }) =>
           folders.map((folder) => (
             <DropdownMenuItem
               key={folder}
               onSelect={() => onOpen(projectScope(id), folder)}
               title={folder}
             >
-              <ProjectGlyph project={{ name, folders }} />
+              <ProjectGlyph icon={icon} />
               <span className="truncate">
                 {folders.length > 1 ? `${name} · ${folderName(folder)}` : name}
               </span>

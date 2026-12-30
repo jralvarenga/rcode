@@ -1,17 +1,26 @@
 import { cn } from "@repo/ui/lib/utils"
 import { motion, useReducedMotion } from "motion/react"
 
-import type { InboxSection, InboxSectionId } from "@/lib/pull-requests/inbox"
+interface Section<Id extends string> {
+  id: Id
+  title: string
+  rows: readonly unknown[]
+  isPartial?: boolean
+}
 
-interface Props {
-  sections: InboxSection[]
+interface Props<Id extends string> {
+  sections: readonly Section<Id>[]
   /** The section in view. */
-  active: InboxSectionId | undefined
-  onSelect: (id: InboxSectionId) => void
+  active: Id | undefined
+  onSelect: (id: Id) => void
 }
 
 /** The sections by name with their counts, which jumps to each one. */
-export function InboxIndex({ sections, active, onSelect }: Props) {
+export function InboxIndex<Id extends string>({
+  sections,
+  active,
+  onSelect,
+}: Props<Id>) {
   const isReduced = useReducedMotion()
   return (
     <nav aria-label="Sections">
@@ -66,7 +75,7 @@ interface CountProps {
   className?: string
 }
 
-/** How many a section has, in a pill. `+` when GitHub has more. */
+/** How many a section has, in a pill. `+` when a host has more. */
 export function SectionCount({ count, isPartial, className }: CountProps) {
   return (
     <span

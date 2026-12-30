@@ -2,12 +2,14 @@ import { z } from "zod"
 
 import {
   actAsAgent,
+  callEnd,
   closeBrowserTab,
   openPage,
   setColorScheme,
   setViewport,
   startRecording,
   stopRecording,
+  timeLeft,
 } from "@/lib/browser/engine"
 import { readChord } from "@/lib/browser/keys"
 import type { Target } from "@/lib/browser/page"
@@ -31,8 +33,15 @@ import {
 } from "@/lib/browser/viewport"
 import { usePreferences } from "@/lib/chat/preferences"
 import { callDesktop } from "@/lib/desktop"
-import { Pictured, tool } from "@/lib/orchestration/tool"
-import { isMac } from "@/lib/platform"
+import { isElsewhere } from "@/lib/host/host"
+import {
+  type AgentTool,
+  type Caller,
+  PictureAnswer,
+  refuseUnasked,
+  tool,
+} from "@/lib/orchestration/tool"
+import { isDesktopApp, isMac } from "@/lib/platform"
 import { otherFolders } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { workFolder } from "@/lib/worktrees/workspace"
@@ -40,6 +49,8 @@ import type { Conversation } from "@/models/chat"
 
 /** Longest a call waits, since CLIs give up on a tool after about a minute. */
 const MAX_PATIENCE = 45_000
+/** Longest it waits for the browser itself, so some time is left to use it. */
+const READY_PATIENCE = 40_000
 
 const tabId = z
   .string()
@@ -152,8 +163,23 @@ const actions = z.enum([
   "scroll",
 ])
 
+/**
+ * Refuses where the browser isn't this chat's to use. It runs in this app and
+ * keeps the person's sign-ins, so the engine, a browser tab and a window that
+ * shows another computer's chats have none. Only the person's own messages can
+ * drive it, never a guest's, an outside app's, a workflow's or another agent's.
+ */
+function checkAllowed(caller: Caller): void {
+  if (isElsewhere() || !isDesktopApp) {
+    throw new Error(
+      "The built-in browser only works while rcode’s desktop app on the computer you run on has this chat open. Ask the person to open it there."
+    )
+  }
+  refuseUnasked(caller)
+}
+
 /** The browser tools, with the names and inputs T3 Code gives them. */
-export const browserTools = [
+const tools = [
   tool({
     name: "preview_status",
     description:
@@ -188,6 +214,7 @@ export const browserTools = [
       timeoutMs,
     }),
     run: async (input, { chat }) => {
+      const by = callEnd()
       if (input.tabId && !input.reuseExistingTab) {
         throw new Error("tabId can't be combined with reuseExistingTab: false.")
       }
@@ -200,10 +227,10 @@ export const browserTools = [
           : undefined
       const id = known?.id ?? addTab(chat.id, "about:blank", input.show)
       if (input.show) show({ id, chatId: chat.id })
-      await ready(id)
+      await ready(id, by)
       if (wanted) {
-        await actAsAgent(id, (page) =>
-          page.navigate(wanted, input.readiness, input.timeoutMs)
+        await actAsAgent(id, by, (page) =>
+          page.navigate(wanted, input.readiness, timeLeft(by, input.timeoutMs))
         )
       }
       return describe(id)
@@ -222,20 +249,25 @@ export const browserTools = [
       timeoutMs,
     }),
     run: async ({ history, ...input }, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, input.tabId)
       const wanted = address(input.url, input.target)
       if (Boolean(wanted) === Boolean(history)) {
         throw new Error("Provide exactly one of url, target and history.")
       }
-      await ready(id)
-      await actAsAgent(id, async (page) => {
+      await ready(id, by)
+      await actAsAgent(id, by, async (page) => {
         if (wanted) {
-          await page.navigate(wanted, input.readiness, input.timeoutMs)
+          await page.navigate(
+            wanted,
+            input.readiness,
+            timeLeft(by, input.timeoutMs)
+          )
           return
         }
         if (history === "reload") await page.reload()
         else await page.go(history === "back" ? -1 : 1)
-        await page.settle(input.readiness, input.timeoutMs)
+        await page.settle(input.readiness, timeLeft(by, input.timeoutMs))
       })
       return describe(id)
     },
@@ -259,8 +291,9 @@ export const browserTools = [
       tabId,
     }),
     run: async ({ accept, promptText, tabId }, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, tabId)
-      await (await ready(id)).answerDialog(accept, promptText)
+      await (await ready(id, by)).answerDialog(accept, promptText)
       return describe(id)
     },
   }),
@@ -276,8 +309,9 @@ export const browserTools = [
       tabId,
     }),
     run: async (input, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, input.tabId)
-      await ready(id)
+      await ready(id, by)
       await setViewport(id, readViewport(input))
       return describe(id)
     },
@@ -291,8 +325,9 @@ export const browserTools = [
       tabId,
     }),
     run: async ({ colorScheme, tabId }, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, tabId)
-      await ready(id)
+      await ready(id, by)
       await setColorScheme(id, colorScheme)
       return { ...describe(id), colorScheme }
     },
@@ -314,8 +349,9 @@ export const browserTools = [
         .describe("Also saves a PNG and returns its screenshotPath."),
     }),
     run: async ({ tabId, includeImage, save }, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, tabId)
-      const page = await ready(id)
+      const page = await ready(id, by)
       if (page.state.dialog) return describe(id)
       const outline = await page.readOutline()
       const image = includeImage
@@ -345,7 +381,9 @@ export const browserTools = [
               `${method} ${url}: ${error ?? status}`
           ),
       }
-      return image ? new Pictured(answer, image) : answer
+      return image
+        ? new PictureAnswer(answer, { data: image, mimeType: "image/jpeg" })
+        : answer
     },
   }),
   tool({
@@ -380,10 +418,11 @@ export const browserTools = [
       timeoutMs,
     }),
     run: async (input, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, input.tabId)
       const before = tabsOf(useBrowserStore.getState(), chat.id)
-      await ready(id)
-      const selected = await act(id, input, chat)
+      await ready(id, by)
+      const selected = await act(id, input, chat, by)
       const opened = tabsOf(useBrowserStore.getState(), chat.id)
         .filter((tab) => !before.some((one) => one.id === tab.id))
         .map((tab) => tab.id)
@@ -406,10 +445,11 @@ export const browserTools = [
       timeoutMs,
     }),
     run: async ({ expression, awaitPromise, tabId, timeoutMs }, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, tabId)
-      await ready(id)
-      const value = await actAsAgent(id, (page) =>
-        page.run(expression, awaitPromise, timeoutMs)
+      await ready(id, by)
+      const value = await actAsAgent(id, by, (page) =>
+        page.run(expression, awaitPromise, timeLeft(by, timeoutMs))
       )
       return { value }
     },
@@ -428,14 +468,18 @@ export const browserTools = [
       timeoutMs,
     }),
     run: async (input, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, input.tabId)
       const { text, urlIncludes } = input
       const target = readElement(input)
       if (!target && !text && !urlIncludes) {
         throw new Error("Say what to wait for.")
       }
-      const page = await ready(id)
-      await page.waitFor({ target, text, urlIncludes }, input.timeoutMs)
+      const page = await ready(id, by)
+      await page.waitFor(
+        { target, text, urlIncludes },
+        timeLeft(by, input.timeoutMs)
+      )
       return describe(id)
     },
   }),
@@ -445,8 +489,9 @@ export const browserTools = [
       "Start recording a tab as a video, with your pointer in it. Stop it with preview_recording_stop.",
     schema: z.object({ tabId }),
     run: async ({ tabId }, { chat }) => {
+      const by = callEnd()
       const { id } = findOwn(chat, tabId)
-      await ready(id)
+      await ready(id, by)
       await startRecording(id, "agent")
       return { tabId: id, recording: true, maxSizeBytes: 50 * 1024 * 1024 }
     },
@@ -469,22 +514,33 @@ export const browserTools = [
   }),
 ]
 
+export const browserTools: readonly AgentTool[] = tools.map((one) => ({
+  ...one,
+  run: async (input, caller) => {
+    checkAllowed(caller)
+    return one.run(input, caller)
+  },
+}))
+
 /** Gets a tab's page, without waiting for a download longer than a CLI does. */
-async function ready(id: string) {
+async function ready(id: string, by: number) {
   const page = openPage(id)
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => {
-      const { status } = useBrowserStore.getState()
-      const megabytes = (bytes: number) => Math.round(bytes / 1_000_000)
-      fail(
-        new Error(
-          status.kind === "installing"
-            ? `The browser is still being downloaded (${megabytes(status.received)} of ${megabytes(status.total)} MB). Try again in a minute.`
-            : "The browser is taking long to start. Try again in a moment."
+    timer = setTimeout(
+      () => {
+        const { status } = useBrowserStore.getState()
+        const megabytes = (bytes: number) => Math.round(bytes / 1_000_000)
+        fail(
+          new Error(
+            status.kind === "installing"
+              ? `The browser is still being downloaded (${megabytes(status.received)} of ${megabytes(status.total)} MB). Try again in a minute.`
+              : "The browser is taking long to start. Try again in a moment."
+          )
         )
-      )
-    }, MAX_PATIENCE)
+      },
+      timeLeft(by, READY_PATIENCE)
+    )
   })
   try {
     return await Promise.race([page, late])
@@ -556,9 +612,11 @@ type Act = {
 async function act(
   id: string,
   input: Act,
-  chat: Conversation
+  chat: Conversation,
+  by: number
 ): Promise<string[] | undefined> {
-  const { action, x, y, modifiers, timeoutMs: patience } = input
+  const { action, x, y, modifiers } = input
+  const patience = () => timeLeft(by, input.timeoutMs)
   const element = readElement(input)
   const hasPlace = x !== undefined && y !== undefined
   if ((x === undefined) !== (y === undefined)) {
@@ -578,33 +636,35 @@ async function act(
     case "click": {
       const { button, clickCount } = input
       const on = need(target, "a locator, or x and y")
-      await actAsAgent(id, (page) =>
-        page.click(on, { button, clickCount, modifiers, patience })
+      await actAsAgent(id, by, (page) =>
+        page.click(on, { button, clickCount, modifiers, patience: patience() })
       )
       return
     }
     case "hover": {
       const on = need(target, "a locator, or x and y")
-      await actAsAgent(id, (page) => page.hover(on, patience))
+      await actAsAgent(id, by, (page) => page.hover(on, patience()))
       return
     }
     case "type": {
       const text = need(input.text, "text")
-      await actAsAgent(id, (page) =>
-        page.type(text, target, input.clear, patience)
+      await actAsAgent(id, by, (page) =>
+        page.type(text, target, input.clear, patience())
       )
       return
     }
     case "select": {
       const on = need(element, "a locator")
       const values = need(input.values, "values")
-      return await actAsAgent(id, (page) => page.select(on, values, patience))
+      return await actAsAgent(id, by, (page) =>
+        page.select(on, values, patience())
+      )
     }
     case "drag": {
       const source = need(input.source, "source")
       const onto = need(input.target, "target")
-      await actAsAgent(id, (page) =>
-        page.dragTo({ locator: source }, { locator: onto }, patience)
+      await actAsAgent(id, by, (page) =>
+        page.dragTo({ locator: source }, { locator: onto }, patience())
       )
       return
     }
@@ -622,7 +682,9 @@ async function act(
         },
         z.array(z.string())
       )
-      await actAsAgent(id, (page) => page.upload(files, element, patience))
+      await actAsAgent(id, by, (page) =>
+        page.upload(files, element, patience())
+      )
       return
     }
     case "press": {
@@ -631,14 +693,14 @@ async function act(
         throw new Error(`${input.key} isn't a key. Use names such as Enter.`)
       }
       const held = [...new Set([...chord.modifiers, ...modifiers])]
-      await actAsAgent(id, (page) => page.press(chord.key, held, isMac))
+      await actAsAgent(id, by, (page) => page.press(chord.key, held, isMac))
       return
     }
     case "scroll": {
       const { deltaX, deltaY } = input
       if (!deltaX && !deltaY) throw new Error("scroll needs deltaX or deltaY.")
-      await actAsAgent(id, (page) =>
-        page.scroll(deltaX, deltaY, target, patience)
+      await actAsAgent(id, by, (page) =>
+        page.scroll(deltaX, deltaY, target, patience())
       )
       return
     }

@@ -9,20 +9,28 @@ import {
   dropDraft,
   keepDraft,
 } from "@/lib/pull-requests/description-drafts"
-import { changePullRequest } from "@/lib/pull-requests/queries"
 
 interface Props {
   url: string
   /** What to go on from, which can be an edit left without saving. */
   draft: DescriptionDraft
+  placeholder: string
+  /** Saves the text, unless what it started from changed there. */
+  onSave: (text: string, before: string) => Promise<void>
   onClose: () => void
 }
 
 /**
- * Writes the description in its place. Nothing reaches GitHub before Save, and
+ * Writes the description in its place. Nothing reaches its host before Save, and
  * leaving the page keeps what was written.
  */
-export function DescriptionEditor({ url, draft, onClose }: Props) {
+export function DescriptionEditor({
+  url,
+  draft,
+  placeholder,
+  onSave,
+  onClose,
+}: Props) {
   const [opened] = useState(draft)
   const [text, setText] = useState(opened.text)
   // A table keeps what is typed in a cell to itself until it's left.
@@ -31,8 +39,7 @@ export function DescriptionEditor({ url, draft, onClose }: Props) {
   const isBusy = useRef(false)
   const isChanged = text.trimEnd() !== opened.before.trimEnd() || isInTable
   const saving = useMutation({
-    mutationFn: (body: string) =>
-      changePullRequest(url, { kind: "body", body, expected: opened.before }),
+    mutationFn: (body: string) => onSave(body, opened.before),
     onSuccess: () => {
       dropDraft(url)
       onClose()
@@ -82,10 +89,10 @@ export function DescriptionEditor({ url, draft, onClose }: Props) {
     >
       <div inert={saving.isPending}>
         <MarkdownEditor
-          isInline
+          layout="inline"
           onChange={change}
           onTableInput={() => setInTable(true)}
-          placeholder="Say what this pull request does and why."
+          placeholder={placeholder}
           value={opened.text}
         />
       </div>

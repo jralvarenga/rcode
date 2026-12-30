@@ -38,12 +38,20 @@ pub type Sink = Box<dyn Fn(Vec<Event>) + Send>;
 pub enum Input {
     Turn(Turn),
     Interrupt,
-    Respond { id: String, answer: Answer },
+    Respond {
+        id: String,
+        answer: Answer,
+    },
     Stop,
     /// Stops, and ends the commands the agent left running as well.
     End(Ending),
-    Line { process: u64, message: Value },
-    Exited { process: u64 },
+    Line {
+        process: u64,
+        message: Value,
+    },
+    Exited {
+        process: u64,
+    },
 }
 
 /// Counts a session that is being ended until it's dropped, so quitting can
@@ -147,14 +155,9 @@ impl Host {
                 }
                 Ok(input) => self.handle(input),
                 Err(mpsc::RecvTimeoutError::Timeout) if wake.is_none() => {
-                    if self
-                        .running
-                        .as_ref()
-                        .is_some_and(|running| {
-                            !running.adapter.is_busy()
-                                && !running.adapter.has_subagents_working()
-                        })
-                    {
+                    if self.running.as_ref().is_some_and(|running| {
+                        !running.adapter.is_busy() && !running.adapter.has_subagents_working()
+                    }) {
                         self.close();
                     }
                 }

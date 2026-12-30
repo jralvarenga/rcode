@@ -1,4 +1,5 @@
 import { folderName, insideFolder } from "@/lib/chat/workspaces"
+import { suggestIcon } from "@/lib/projects/icons"
 import type { Project } from "@/models/project"
 
 export function findProject(
@@ -32,6 +33,7 @@ export function folderProject(folder: string): Project {
   return {
     id: folder,
     name: folderName(folder),
+    icon: suggestIcon(folderName(folder)),
     folders: [folder],
     createdAt: 0,
   }

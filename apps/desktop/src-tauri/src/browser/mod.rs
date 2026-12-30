@@ -5,6 +5,7 @@
 //! how to act in them, the way it owns the chats: see `src/lib/browser`.
 mod connection;
 mod frames;
+pub mod import;
 mod install;
 pub mod popout;
 mod recording;
@@ -47,6 +48,15 @@ impl BrowserState {
         }
     }
 
+    /// Lets go of a browser that ended by itself, or its process would stay in
+    /// the system's list until the next start.
+    fn forget_ended(&self) {
+        // After a start in progress, which may be of the one that ended.
+        let _turn = lock(&self.starting);
+        let ended = lock(&self.running).take_if(|browser| browser.has_ended());
+        drop(ended);
+    }
+
     /// Ends the browser, giving it a moment to save its sign-ins.
     fn stop(&self) {
         let running = lock(&self.running).take();
@@ -83,8 +93,16 @@ pub async fn start_browser(
             let params = json!({ "received": received, "total": total });
             let _ = events.send(json!({ "method": "rcode.installing", "params": params }));
         })?;
+        let handle = app.clone();
         let browser = Connection::open(&program, &data.join("profile"), move |event| {
-            let _ = events.send(event.unwrap_or(json!({ "method": "rcode.closed" })));
+            if let Some(event) = event {
+                let _ = events.send(event);
+                return;
+            }
+            let _ = events.send(json!({ "method": "rcode.closed" }));
+            // On a thread of its own, since whoever starts waits for this one.
+            let app = handle.clone();
+            std::thread::spawn(move || app.state::<BrowserState>().forget_ended());
         })?;
         *lock(&state.running) = Some(Arc::new(browser));
         Ok(())
@@ -167,7 +185,7 @@ pub async fn stop_browser_recording(
         .await?
         .ok_or("Nothing was recorded.")?;
     let name = format!("browser-recording.{}", video.extension);
-    let path = sessions::save_chat_file(&app, &chat_id, &name, &video.bytes)?;
+    let path = sessions::save_chat_file(&crate::app::of(&app), &chat_id, &name, &video.bytes)?;
     Ok(RecordingFile {
         path: as_text(path),
         bytes: video.bytes.len(),
@@ -184,7 +202,7 @@ pub async fn save_browser_picture(
     let bytes = STANDARD
         .decode(data)
         .map_err(|_| "The picture couldn't be read.")?;
-    sessions::save_chat_file(&app, &chat_id, "browser-screenshot.png", &bytes).map(as_text)
+    sessions::save_chat_file(&crate::app::of(&app), &chat_id, "browser-screenshot.png", &bytes).map(as_text)
 }
 
 /// Checks the files an agent wants to upload. They must be in the folders its
@@ -197,7 +215,7 @@ pub async fn browser_upload_files(
     other_folders: Vec<String>,
     paths: Vec<String>,
 ) -> Result<Vec<String>, String> {
-    sessions::chat_files(&app, &chat_id, folder, &other_folders, &paths)
+    sessions::chat_files(&crate::app::of(&app), &chat_id, folder, &other_folders, &paths)
         .map(|files| files.into_iter().map(as_text).collect())
 }
 
@@ -210,7 +228,7 @@ pub async fn browser_chat_files(
 ) -> Result<Vec<String>, String> {
     names
         .iter()
-        .map(|name| sessions::attachment_path(&app, &chat_id, name).map(as_text))
+        .map(|name| sessions::attachment_path(&crate::app::of(&app), &chat_id, name).map(as_text))
         .collect()
 }
 
@@ -327,7 +345,9 @@ mod tests {
                 .any(|target| target["openerId"] == made["targetId"]),
             "the link opened a page"
         );
+        assert!(!browser.has_ended());
         browser.quit();
+        assert!(browser.has_ended());
         has_closed.recv_timeout(Duration::from_secs(5)).unwrap();
     }
 }

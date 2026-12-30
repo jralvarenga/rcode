@@ -1,5 +1,6 @@
+import { useIsMobile } from "@repo/ui/hooks/use-mobile"
 import { useNavigate } from "@tanstack/react-router"
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 
 import {
   captureComposer,
@@ -12,13 +13,20 @@ import {
 } from "@/hooks/agents/use-agent-models"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
+import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { handOver } from "@/lib/chat/composer-entry"
-import { addDraftFiles, changeDraft, removeDraftFile } from "@/lib/chat/drafts"
+import {
+  addDraftFiles,
+  changeDraft,
+  removeDraftFile,
+  removeLineComment,
+} from "@/lib/chat/drafts"
 import { composerTrigger } from "@/lib/chat/mentions"
 import { prefersReducedMotion } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
 import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
+import { usePastedSecrets } from "@/lib/secrets/pasted"
 
 /** How long Home takes to fade before New chat takes over. */
 export const LEAVE_MS = 160
@@ -35,14 +43,18 @@ interface Props {
  */
 export function HomeComposer({ onLeave }: Props) {
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
   const openNewChat = useOpenNewChat()
   const chatId = useChatStore((state) => state.draftId)
   const draft = useChatStore(({ drafts }) => drafts[chatId])
   const preferences = usePreferences()
   const agents = useAgentModels()
+  const { newChatDefault } = useProjectSettings(
+    draft ? draft.folder : preferences.folder
+  ).values
   const choice = draft?.model
     ? draft
-    : newChatModelChoice(agents, preferences.newChatDefault, preferences)
+    : newChatModelChoice(agents, newChatDefault, preferences)
   const model = choice.model
   const effort = model && resolveEffort(model, draft?.effort ?? choice.effort)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -78,6 +90,17 @@ export function HomeComposer({ onLeave }: Props) {
     else window.setTimeout(go, LEAVE_MS)
   }
 
+  // A key held out of the text is something written too.
+  const leaveRef = useRef(leave)
+  leaveRef.current = leave
+  useEffect(
+    () =>
+      usePastedSecrets.subscribe(({ byDraft }) => {
+        if (byDraft[chatId]?.length) leaveRef.current()
+      }),
+    [chatId]
+  )
+
   function addFiles(files: File[], hasFolder = false): void {
     addDraftFiles(chatId, files, hasFolder)
     if (useChatStore.getState().drafts[chatId]?.attachments.length) leave()
@@ -94,6 +117,7 @@ export function HomeComposer({ onLeave }: Props) {
         <PromptComposer
           agents={agents}
           attachments={draft?.attachments ?? []}
+          lineComments={draft?.lineComments}
           docked
           effort={effort}
           inputRef={inputRef}
@@ -116,6 +140,7 @@ export function HomeComposer({ onLeave }: Props) {
             })
           }
           onRemove={(id) => removeDraftFile(chatId, id)}
+          onRemoveLineComment={(id) => removeLineComment(chatId, id)}
           onSend={() => {
             wantsSend.current = true
             leave()
@@ -132,7 +157,12 @@ export function HomeComposer({ onLeave }: Props) {
             )
               leave()
           }}
-          placeholder="Start a conversation. @ files, $ skills, / commands"
+          secretsDraft={chatId}
+          placeholder={
+            isMobile
+              ? "Message"
+              : "Start a conversation. @ files, $ skills, / commands"
+          }
           text={draft?.text ?? ""}
         />
       </div>

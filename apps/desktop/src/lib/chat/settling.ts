@@ -20,12 +20,15 @@ export function canSettle(
   hasDraft: boolean
 ): boolean {
   return !(
-    // It goes with the chat that handed it out.
+    // It goes with the chat that handed it out, or that it's about.
     chat.delegation ||
+    chat.sideOf ||
     chat.settledAt ||
     chat.archivedAt ||
     chat.unsettledAt ||
     chat.isPinned ||
+    // It's coming back.
+    chat.snoozedUntil ||
     chat.activity ||
     chat.isWatching ||
     // Its work was cut short, and goes on after the limit resets.

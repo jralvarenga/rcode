@@ -1,49 +1,74 @@
 import { queryOptions } from "@tanstack/react-query"
 import { z } from "zod"
-import { isSamePullRequest } from "@/lib/chat/pull-request-links"
+import {
+  isSamePullRequest,
+  readPullRequestUrl,
+} from "@/lib/chat/pull-request-links"
 import { callDesktop } from "@/lib/desktop"
+import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
+import { hostName } from "@/lib/pull-requests/hosts"
 import { keepInbox, readKeptInbox } from "@/lib/pull-requests/kept-inbox"
+import {
+  type PendingComment,
+  type ReviewDraft,
+  removePending,
+} from "@/lib/pull-requests/review-drafts"
 import { queryClient } from "@/lib/query-client"
 import {
+  type CheckLog,
+  checkLogSchema,
   type PullRequestChange,
+  type PullRequestDetail,
   type PullRequestInbox,
   type PullRequestSummary,
   pullRequestChoicesSchema,
   pullRequestDetailSchema,
   pullRequestInboxSchema,
   pullRequestSummarySchema,
+  type SentLineComment,
 } from "@/models/pull-request"
 
 const FRESH_FOR_MS = 60_000
 const REFRESH_MS = 5 * 60_000
 /** What was read stays, so going back to it never waits. */
 const KEEP_MS = 60 * 60_000
-/** GitHub works out whether it can merge only once someone asks. */
+/** Hosts work out whether it can merge only once someone asks. */
 const MERGE_CHECK_MS = 4000
+/** After this many reads it may never be known, so it asks less often. */
+const QUICK_MERGE_CHECKS = 20
+const SLOW_MERGE_CHECK_MS = 30_000
+/** How long checks that run again take to show as queued. */
+const RERUN_SHOWS_MS = 5000
 
 /**
- * The account's pull requests and the ones waiting for its review. The last
- * list read shows at once, also after a restart, while GitHub is asked again.
+ * One account's pull requests and the ones waiting for its review. The last
+ * list read shows at once, also after a restart, while the host is asked again.
  */
-export function pullRequestInboxOptions(account: string | undefined) {
+export function pullRequestInboxOptions(
+  account: PullRequestAccount | undefined
+) {
   return queryOptions({
-    queryKey: ["pull-request-inbox", account],
+    queryKey: ["pull-request-inbox", account?.key],
     queryFn: async () => {
+      if (!account) throw new Error("No account to read pull requests with.")
+      const { host, hostname } = account
       const inbox = await callDesktop(
         "pull_request_inbox",
-        {},
+        { host, hostname },
         pullRequestInboxSchema
       )
-      if (account && inbox.login.toLowerCase() !== account.toLowerCase()) {
+      const expected = account.login ?? undefined
+      if (expected && inbox.login.toLowerCase() !== expected.toLowerCase()) {
+        const name = hostName(host)
         throw new Error(
-          "The active GitHub account changed. Refresh GitHub accounts and try again."
+          `The ${name} account changed. Refresh ${name} accounts and try again.`
         )
       }
-      if (account) keepInbox(account, inbox)
+      keepInbox(account.key, inbox)
       return inbox
     },
-    initialData: () => readKeptInbox(account)?.inbox,
-    initialDataUpdatedAt: () => readKeptInbox(account)?.readAt,
+    initialData: () => readKeptInbox(account?.key)?.inbox,
+    initialDataUpdatedAt: () => readKeptInbox(account?.key)?.readAt,
     staleTime: FRESH_FOR_MS,
     gcTime: KEEP_MS,
     refetchInterval: REFRESH_MS,
@@ -58,10 +83,14 @@ export function pullRequestDetailOptions(url: string, account?: string) {
     queryFn: () =>
       callDesktop("pull_request_detail", { url }, pullRequestDetailSchema),
     staleTime: FRESH_FOR_MS,
-    refetchInterval: ({ state: { data } }) =>
-      data?.state === "open" && data.merging.status === "unknown"
+    refetchInterval: ({ state: { data, dataUpdateCount } }) => {
+      if (data?.state !== "open" || data.merging.status !== "unknown") {
+        return REFRESH_MS
+      }
+      return dataUpdateCount < QUICK_MERGE_CHECKS
         ? MERGE_CHECK_MS
-        : REFRESH_MS,
+        : SLOW_MERGE_CHECK_MS
+    },
     gcTime: KEEP_MS,
     retry: 1,
   })
@@ -70,7 +99,7 @@ export function pullRequestDetailOptions(url: string, account?: string) {
 /** What the last lists read know about a pull request, if it's in one. */
 export function findListed(
   url: string,
-  account: string | undefined
+  account: PullRequestAccount | undefined
 ): PullRequestSummary | undefined {
   if (!account) return undefined
   const inbox = queryClient.getQueryData(
@@ -115,12 +144,20 @@ export function pullRequestDiffOptions(
 /** The people and labels to choose from, read when a picker opens. */
 export function pullRequestChoicesOptions(url: string, account?: string) {
   return queryOptions({
-    queryKey: ["pull-request-choices", url.split("/pull/")[0], account],
+    queryKey: ["pull-request-choices", repositoryOf(url), account],
     queryFn: () =>
       callDesktop("pull_request_choices", { url }, pullRequestChoicesSchema),
     staleTime: REFRESH_MS,
     retry: 1,
   })
+}
+
+/** The repository a pull request is in, with its host, to share its choices. */
+function repositoryOf(url: string): string {
+  const address = readPullRequestUrl(url)
+  return address
+    ? `${address.host}:${address.hostname}:${address.repository}`.toLowerCase()
+    : url
 }
 
 /** Reads it again now, with how it stands in the lists and chats. */
@@ -132,12 +169,77 @@ export async function refreshPullRequest(url: string): Promise<void> {
   })
 }
 
-/** Changes it on GitHub, then reads it again so the page shows what's there. */
-export async function changePullRequest(
+/** Changes it on its host, without reading it again. */
+async function sendChange(
   url: string,
   change: PullRequestChange
 ): Promise<void> {
   await callDesktop("pull_request_edit", { url, change }, z.null())
+}
+
+/**
+ * Sends a review with its line comments. Where the host takes them one by one,
+ * each leaves the draft once it's there, so a second try sends none twice.
+ */
+export async function sendReview(
+  pr: PullRequestDetail,
+  { body, verdict, comments }: ReviewDraft
+): Promise<void> {
+  const { url, headSha: commit, supports } = pr
+  const together = supports.lineComments === "together"
+  const review = { kind: "review", verdict, body: body.trim(), commit } as const
+  try {
+    if (!together) {
+      for (const pending of comments) {
+        const comment = toSent(pending)
+        await sendChange(url, { kind: "lineComment", comment, commit })
+        removePending(url, [pending.id])
+      }
+    }
+    // Without anything else to say, the comments were the review.
+    if (together || verdict !== "comment" || review.body) {
+      const sent = together ? comments.map(toSent) : []
+      await sendChange(url, { ...review, comments: sent })
+    }
+  } finally {
+    void queryClient.invalidateQueries({
+      queryKey: ["pull-request-detail", url],
+    })
+  }
+}
+
+function toSent({
+  path,
+  oldPath,
+  body,
+  start,
+  end,
+}: PendingComment): SentLineComment {
+  return { path, oldPath, body, start, end }
+}
+
+/**
+ * The logs of the failed checks of its head, or of the one named, cut to what
+ * says why they failed. They're the CI's text: shown, never kept.
+ */
+export function readCheckLogs(
+  url: string,
+  check?: string,
+  lines?: number
+): Promise<CheckLog[]> {
+  return callDesktop(
+    "pull_request_check_logs",
+    { url, check: check ?? null, lines: lines ?? null },
+    z.array(checkLogSchema)
+  )
+}
+
+/** Changes it on its host, then reads it again so the page shows what's there. */
+export async function changePullRequest(
+  url: string,
+  change: PullRequestChange
+): Promise<void> {
+  await sendChange(url, change)
   const queryKey = ["pull-request-detail", url]
   if (change.kind === "body") {
     await Promise.all([
@@ -149,7 +251,31 @@ export async function changePullRequest(
     ])
     return
   }
-  if (["merge", "draft", "close", "assignee"].includes(change.kind)) {
+  if (change.kind === "viewed") {
+    // Only that file changed, so the rest isn't read again for each one.
+    queryClient.setQueryData<PullRequestDetail>(queryKey, (detail) =>
+      detail
+        ? {
+            ...detail,
+            files: detail.files.map((file) =>
+              file.path === change.path
+                ? { ...file, viewed: change.on ? "viewed" : "unviewed" }
+                : file
+            ),
+          }
+        : detail
+    )
+    return
+  }
+  if (change.kind === "rerun") {
+    // The host takes a moment to queue them, so it's read once more then.
+    await queryClient.invalidateQueries({ queryKey })
+    setTimeout(() => void refreshPullRequest(url), RERUN_SHOWS_MS)
+    return
+  }
+  if (
+    ["merge", "draft", "close", "assignee", "autoMerge"].includes(change.kind)
+  ) {
     // The list and the chats linked to it show how it stands too.
     await refreshPullRequest(url)
     return

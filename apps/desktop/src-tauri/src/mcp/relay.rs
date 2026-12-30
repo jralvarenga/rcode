@@ -79,7 +79,8 @@ pub fn relay(store: &Store, env: &Environment, name: &str, mut request: Request)
         _ => return refuse(request, 405, "This server only takes calls."),
     };
     let Some(transport) = store.usable(env, name) else {
-        return refuse(request, 404, &format!("{name} isn't on in rcode."));
+        let message = format!("{name} isn't on in rcode, or 1Password didn't give its keys.");
+        return refuse(request, 404, &message);
     };
     let mut body = Vec::new();
     let read = request
@@ -129,6 +130,7 @@ pub fn relay(store: &Store, env: &Environment, name: &str, mut request: Request)
         // Without the server's own challenge, which would send the agent to
         // sign in by itself.
         Some(_) if is_refused(&response) => {
+            store.forget_keys(name);
             let message = format!("Sign in to {name} in rcode's Settings, under MCP servers.");
             refuse(request, 401, &message);
         }

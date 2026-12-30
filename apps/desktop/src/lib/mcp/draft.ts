@@ -1,7 +1,11 @@
 import type { McpField, McpServer } from "@/models/mcp"
 
 /** A variable or a header while it's written. */
-export type FieldDraft = McpField & { id: string }
+export type FieldDraft = Omit<McpField, "reference"> & {
+  id: string
+  /** The 1Password account `value` is a reference of, when it isn't typed. */
+  account: string | null
+}
 
 /** The form of a server. Both kinds are kept, so switching loses nothing. */
 export type ServerDraft = {
@@ -17,6 +21,7 @@ export type ServerDraft = {
   hasClient: boolean
   clientId: string
   clientSecret: string
+  clientSecretAccount: string | null
   hasSavedSecret: boolean
   issuer: string
   tokenEndpoint: string
@@ -32,11 +37,18 @@ export function newField(): FieldDraft {
     value: "",
     isSecret: true,
     savedAs: null,
+    account: null,
   }
 }
 
 const withIds = (fields: readonly McpField[]): FieldDraft[] =>
-  fields.map((field) => ({ ...field, id: crypto.randomUUID() }))
+  fields.map(({ reference, ...field }) => ({
+    ...field,
+    id: crypto.randomUUID(),
+    // A reference isn't a secret, so it's there to edit and nothing is kept.
+    ...(reference && { value: reference.reference, savedAs: null }),
+    account: reference?.account ?? null,
+  }))
 
 /** The form of a server there is, or an empty one. */
 export function toDraft(name = "", server?: McpServer): ServerDraft {
@@ -52,8 +64,11 @@ export function toDraft(name = "", server?: McpServer): ServerDraft {
     headers: withIds(http?.headers ?? []),
     hasClient: Boolean(http?.oauth),
     clientId: http?.oauth?.id ?? "",
-    clientSecret: "",
-    hasSavedSecret: http?.oauth?.hasSavedSecret ?? false,
+    clientSecret: http?.oauth?.reference?.reference ?? "",
+    clientSecretAccount: http?.oauth?.reference?.account ?? null,
+    hasSavedSecret: Boolean(
+      http?.oauth?.hasSavedSecret && !http.oauth.reference
+    ),
     issuer: http?.oauth?.issuer ?? "",
     tokenEndpoint: http?.oauth?.tokenEndpoint ?? "",
   }
@@ -63,7 +78,17 @@ export function toDraft(name = "", server?: McpServer): ServerDraft {
 const written = (fields: readonly FieldDraft[]): McpField[] =>
   fields
     .filter(({ name, value }) => name.trim() || value)
-    .map(({ id: _, ...field }) => field)
+    .map(({ id: _, account, ...field }) =>
+      account
+        ? {
+            ...field,
+            value: "",
+            isSecret: true,
+            savedAs: null,
+            reference: { account, reference: field.value.trim() },
+          }
+        : { ...field, reference: null }
+    )
 
 /**
  * The server a form describes. `before` keeps arguments the person didn't
@@ -92,8 +117,14 @@ export function toServer(draft: ServerDraft, before?: McpServer): McpServer {
     oauth: draft.hasClient
       ? {
           id: draft.clientId,
-          secret: draft.clientSecret || null,
+          secret: draft.clientSecretAccount ? null : draft.clientSecret || null,
           hasSavedSecret: draft.hasSavedSecret,
+          reference: draft.clientSecretAccount
+            ? {
+                account: draft.clientSecretAccount,
+                reference: draft.clientSecret.trim(),
+              }
+            : null,
           issuer: draft.issuer || null,
           tokenEndpoint: draft.tokenEndpoint || null,
         }

@@ -1,12 +1,14 @@
 //! Live conversations with the agent CLIs (FR-AG-2, FR-CH-1).
-mod acp;
+pub(super) mod acp;
 mod adapter;
-mod claude;
-mod codex;
+pub(super) mod claude;
+pub(super) mod codex;
 mod diff;
 pub(super) mod event;
 pub(super) use event::CommandOption;
 mod host;
+mod journal;
+pub(super) mod replay;
 pub(crate) mod risk;
 mod servers;
 mod shell;
@@ -18,16 +20,19 @@ use super::{
     ProviderId, environment,
     locate::locate,
     probe::run,
-    tools::{AgentTools, TOKEN_VARIABLE, ToolAccess},
+    tools::{AgentTools, TOKEN_VARIABLE, ToolAccess, ToolSet},
 };
+use crate::app::{AppHandle, Channel, Response, State, Upload};
 use crate::{
     cli::environment::Environment,
     mcp::{ServerAccess, found},
     workspaces,
 };
 use base64::Engine;
-use event::{Answer, Attachment, Event, Mention, Settings, Turn};
+use event::{Answer, Attachment, Mention, Settings, Turn};
 use host::{Input, Launch};
+use journal::{Batch, Journal};
+use serde::Serialize;
 use snapshot::Snapshots;
 use std::{
     collections::HashMap,
@@ -36,48 +41,124 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
-    sync::{LazyLock, Mutex, atomic::AtomicBool, mpsc},
+    sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, atomic::AtomicBool, mpsc},
 };
-use tauri::{AppHandle, Manager, State, ipc};
 
 /// Past this, an image goes to the agent as a file instead of in the message.
 const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
 
+/// A chat's agent, and what it said that the page hasn't saved.
+struct Session {
+    /// The page's name for it, to tell it from one that replaced it.
+    id: String,
+    input: mpsc::Sender<Input>,
+    journal: Arc<Journal>,
+    /// The last message its agent got.
+    last_turn: Option<String>,
+}
+
 #[derive(Default)]
-pub struct SessionState(Mutex<HashMap<String, mpsc::Sender<Input>>>);
+pub struct SessionState(Mutex<HashMap<String, Session>>);
+
+/// A session as a page that starts finds it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenSession {
+    chat_id: String,
+    session: String,
+}
+
+/// Every session a page that starts finds.
+#[derive(Serialize)]
+pub struct OpenSessions {
+    /// Tells this process from the one before it, which ended with its agents.
+    run: &'static str,
+    sessions: Vec<OpenSession>,
+}
+
+/// What a page that takes over a session has to know.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attached {
+    /// The last message its agent got, which the page before may not have
+    /// known when it left.
+    last_turn: Option<String>,
+}
 
 impl SessionState {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Session>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn send(&self, chat: &str, input: Input) -> Result<(), String> {
-        let sessions = self.0.lock().unwrap();
-        sessions
-            .get(chat)
-            .and_then(|session| session.send(input).ok())
-            .ok_or_else(|| "This chat isn't connected to its agent.".to_owned())
+        let mut sessions = self.lock();
+        let session = sessions
+            .get_mut(chat)
+            .ok_or("This chat isn't connected to its agent.")?;
+        let turn = match &input {
+            Input::Turn(turn) => Some(turn.id.clone()),
+            _ => None,
+        };
+        session
+            .input
+            .send(input)
+            .map_err(|_| "This chat isn't connected to its agent.")?;
+        if turn.is_some() {
+            session.last_turn = turn;
+        }
+        Ok(())
     }
 
     pub fn stop(&self, chat: &str) {
-        if let Some(session) = self.0.lock().unwrap().remove(chat) {
-            let _ = session.send(Input::Stop);
+        if let Some(session) = self.lock().remove(chat) {
+            let _ = session.input.send(Input::Stop);
         }
     }
 
     /// Stops a session along with the commands its agent still runs.
     fn end(&self, chat: &str) {
-        if let Some(session) = self.0.lock().unwrap().remove(chat) {
-            let _ = session.send(Input::End(host::Ending::default()));
+        if let Some(session) = self.lock().remove(chat) {
+            let _ = session.input.send(Input::End(host::Ending::default()));
+        }
+    }
+
+    /// Stops every session along with what their agents still run.
+    pub fn end_all(&self) {
+        for (_, session) in self.lock().drain() {
+            let _ = session.input.send(Input::End(host::Ending::default()));
         }
     }
 
     /// A session holds its own sender, so dropping ours wouldn't end it.
-    fn insert(&self, chat: String, session: mpsc::Sender<Input>) {
-        if let Some(replaced) = self.0.lock().unwrap().insert(chat, session) {
-            let _ = replaced.send(Input::Stop);
+    fn insert(&self, chat: String, session: Session) {
+        if let Some(replaced) = self.lock().insert(chat, session) {
+            let _ = replaced.input.send(Input::Stop);
         }
     }
 
-    fn stop_all(&self) {
-        for (_, session) in self.0.lock().unwrap().drain() {
-            let _ = session.send(Input::Stop);
+    fn list(&self) -> Vec<OpenSession> {
+        self.lock()
+            .iter()
+            .map(|(chat_id, session)| OpenSession {
+                chat_id: chat_id.clone(),
+                session: session.id.clone(),
+            })
+            .collect()
+    }
+
+    /// Gives a session to another page, from the batch after the last one it
+    /// has. `None` when it's another session by now, or some of it is gone.
+    fn attach(&self, chat: &str, id: &str, after: u64, events: Channel<Batch>) -> Option<Attached> {
+        let sessions = self.lock();
+        let session = sessions.get(chat).filter(|session| session.id == id)?;
+        session.journal.attach(after, events).then(|| Attached {
+            last_turn: session.last_turn.clone(),
+        })
+    }
+
+    fn saved(&self, chat: &str, id: &str, seq: u64) {
+        if let Some(session) = self.lock().get(chat).filter(|session| session.id == id) {
+            session.journal.saved(seq);
         }
     }
 }
@@ -87,12 +168,15 @@ impl SessionState {
 /// `resume` is the conversation the agent already has about this chat, from
 /// before rcode was closed, and `other_folders` the rest of the project's, which
 /// the agent may work in too (FR-PR-2). `follow_changes` lists the files each turn
-/// changed, which one that only reads doesn't need. `suggest` offers what the
+/// changed, which one that only reads doesn't need. `folder_of` is the chat
+/// whose own folder a chat without a project works in, when that isn't its own:
+/// a side chat works in the folder of the chat it's about. `suggest` offers what the
 /// person may write next after each reply, which a session nobody types in
 /// doesn't need. `tools` lets the agent start and follow other chats through
 /// rcode's own tools (FR-OR-6), and `servers` gives it the MCP servers of
-/// Settings (FR-AG-6).
-#[tauri::command]
+/// Settings (FR-AG-6). `session` names it, so that a page that starts later can
+/// go on with it.
+#[cfg_attr(feature = "desktop", tauri::command)]
 #[expect(clippy::too_many_arguments, reason = "each is part of the command")]
 pub async fn open_session(
     app: AppHandle,
@@ -101,29 +185,36 @@ pub async fn open_session(
     chat_id: String,
     provider: ProviderId,
     folder: Option<String>,
+    folder_of: Option<String>,
     other_folders: Vec<String>,
     settings: Settings,
     resume: Option<String>,
     follow_changes: bool,
     suggest: bool,
-    tools: bool,
+    tools: ToolSet,
     servers: bool,
-    events: ipc::Channel<Vec<Event>>,
+    session: String,
+    events: Channel<Batch>,
 ) -> Result<(), String> {
     let uploads = chat_dir(&app, "attachments", &chat_id)?;
-    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    let owner = folder_of.as_deref().unwrap_or(&chat_id);
+    let folders = work_folders(&app, folder, &other_folders, owner)?;
     let snapshots = follow_changes.then(|| Snapshots::new(&folders));
     // It becomes an argument of the CLI, so it can't look like an option.
     let resume = resume.filter(|id| is_session_id(id));
     // Without them the agent still works, it just works alone.
-    let access = (tools || servers)
+    let has_tools = tools != ToolSet::None;
+    let access = (has_tools || servers)
         .then(|| agent_tools.admit(&app, &chat_id, tools).ok())
         .flatten();
+    // Unlike the tools, it can't go on without these: the servers the person
+    // left out would run.
     let servers = access
         .as_ref()
         .filter(|_| servers)
-        .and_then(|access| ServerAccess::new(&app, access).ok());
-    let tools = access.filter(|_| tools);
+        .map(|access| ServerAccess::new(&app, access))
+        .transpose()?;
+    let tools = access.filter(|_| has_tools);
     let launch: Launch = Box::new(move |settings, resume| {
         prepare(
             provider,
@@ -137,12 +228,24 @@ pub async fn open_session(
             &environment::get(false),
         )
     });
-    let sink = Box::new(move |batch| {
-        let _ = events.send(batch);
+    let journal = Arc::new(Journal::new(events));
+    let kept = Arc::clone(&journal);
+    let note = super::import::own_sessions(&app, provider, resume.clone());
+    let sink = Box::new(move |batch: Vec<event::Event>| {
+        note(&batch);
+        kept.push(batch);
     });
     state.stop(&chat_id);
-    let session = host::start(launch, settings.restricted(), resume, snapshots, sink);
-    state.insert(chat_id, session);
+    let input = host::start(launch, settings.restricted(), resume, snapshots, sink);
+    state.insert(
+        chat_id,
+        Session {
+            id: session,
+            input,
+            journal,
+            last_turn: None,
+        },
+    );
     Ok(())
 }
 
@@ -154,12 +257,13 @@ fn is_session_id(id: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':'))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 #[expect(clippy::too_many_arguments, reason = "each is part of the command")]
 pub async fn send_turn(
     app: AppHandle,
     state: State<'_, SessionState>,
     chat_id: String,
+    turn_id: String,
     text: String,
     attachments: Vec<String>,
     settings: Settings,
@@ -174,6 +278,7 @@ pub async fn send_turn(
         .map(|name| attachment(&uploads, name))
         .collect::<Result<_, _>>()?;
     let turn = Turn {
+        id: turn_id,
         text,
         attachments,
         settings: settings.restricted(),
@@ -185,12 +290,12 @@ pub async fn send_turn(
     state.send(&chat_id, Input::Turn(turn))
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn interrupt_turn(state: State<'_, SessionState>, chat_id: String) -> Result<(), String> {
     state.send(&chat_id, Input::Interrupt)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn answer_request(
     state: State<'_, SessionState>,
     chat_id: String,
@@ -204,7 +309,7 @@ pub fn answer_request(
     state.send(&chat_id, input)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn close_session(
     state: State<'_, SessionState>,
     agent_tools: State<'_, AgentTools>,
@@ -224,25 +329,54 @@ pub fn is_ending() -> bool {
     host::Ending::is_any()
 }
 
-/// Ends the sessions of a page that is gone, such as after a reload.
-#[tauri::command]
-pub fn close_all_sessions(state: State<'_, SessionState>, agent_tools: State<'_, AgentTools>) {
-    agent_tools.dismiss_all();
-    state.stop_all();
+/// The sessions that go on without the page that opened them. A page that
+/// starts takes over the ones it knows and closes the rest.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn list_sessions(state: State<'_, SessionState>) -> OpenSessions {
+    static RUN: LazyLock<String> = LazyLock::new(|| {
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        format!("{}-{}", std::process::id(), started.as_nanos())
+    });
+    OpenSessions {
+        run: &RUN,
+        sessions: state.list(),
+    }
+}
+
+/// Goes on with a session another page opened, from the batch after `after`.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn attach_session(
+    state: State<'_, SessionState>,
+    chat_id: String,
+    session: String,
+    after: u64,
+    events: Channel<Batch>,
+) -> Option<Attached> {
+    state.attach(&chat_id, &session, after, events)
+}
+
+/// Says that everything a session said up to a batch is saved with its chat.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn note_session_saved(
+    state: State<'_, SessionState>,
+    chat_id: String,
+    session: String,
+    seq: u64,
+) {
+    state.saved(&chat_id, &session, seq);
 }
 
 /// Saves a file sent with a message and returns the name to send it by. The
 /// body is the file itself, and the headers say which chat and what name.
-#[tauri::command]
-pub async fn save_attachment(app: AppHandle, request: ipc::Request<'_>) -> Result<String, String> {
-    let header = |name: &str| {
-        let value = request.headers().get(name)?.to_str().ok()?;
-        percent_decode(value)
-    };
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn save_attachment(app: AppHandle, file: Upload<'_>) -> Result<String, String> {
+    let header = |name: &str| percent_decode(file.headers.get(name)?);
     let (Some(chat), Some(name)) = (header("chat-id"), header("file-name")) else {
         return Err("The file has no name.".into());
     };
-    let ipc::InvokeBody::Raw(bytes) = request.body() else {
+    let Some(bytes) = &file.bytes else {
         return Err("The file couldn't be read.".into());
     };
     let folder = chat_dir(&app, "attachments", &chat)?;
@@ -250,20 +384,20 @@ pub async fn save_attachment(app: AppHandle, request: ipc::Request<'_>) -> Resul
 }
 
 /// Reads back a file that was saved for a chat, to show it again.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn read_attachment(
     app: AppHandle,
     chat_id: String,
     name: String,
-) -> Result<ipc::Response, String> {
+) -> Result<Response, String> {
     let path = saved_file(&chat_dir(&app, "attachments", &chat_id)?, &name)?;
     fs::read(path)
-        .map(ipc::Response::new)
+        .map(Response::new)
         .map_err(|error| format!("{name} couldn't be read. {error}"))
 }
 
 /// Deletes rcode's copy of a file that was taken out of a chat.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_attachment(
     app: AppHandle,
     chat_id: String,
@@ -271,6 +405,28 @@ pub async fn delete_attachment(
 ) -> Result<(), String> {
     let path = saved_file(&chat_path(&app, "attachments", &chat_id)?, &name)?;
     fs::remove_file(path).map_err(|error| format!("{name} couldn't be deleted. {error}"))
+}
+
+/// Saves bytes as a new attachment of a chat, as a guest's file the person
+/// sends, and returns its name.
+pub(crate) fn add_attachment(
+    app: &AppHandle,
+    chat: &str,
+    name: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
+    let folder = chat_dir(app, "attachments", chat)?;
+    save_new(&folder, name, bytes).map_err(|error| format!("{name} couldn't be saved. {error}"))
+}
+
+/// A saved attachment of a chat in the data folder `data`, which guests of
+/// the chat may open.
+pub(crate) fn attachment_in(data: &Path, chat: &str, name: &str) -> Result<PathBuf, String> {
+    let valid = |ch: char| ch.is_ascii_alphanumeric() || ch == '-';
+    if chat.is_empty() || !chat.chars().all(valid) {
+        return Err("This chat can't be opened.".into());
+    }
+    saved_file(&data.join("attachments").join(chat), name)
 }
 
 /// Counts only the attachment copies rcode keeps for this chat.
@@ -385,7 +541,7 @@ fn attachment(uploads: &Path, name: &str) -> Result<Attachment, String> {
 
 /// Takes back the edits of a reply, all or none. A file that has changed since
 /// stays as it is, and the reason is returned.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn undo_changes(
     app: AppHandle,
     chat_id: String,
@@ -394,13 +550,14 @@ pub async fn undo_changes(
     diffs: Vec<diff::FileDiff>,
 ) -> Result<(), String> {
     let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
-    tauri::async_runtime::spawn_blocking(move || undo::undo(&folders, &diffs))
+    crate::app::async_runtime::spawn_blocking(move || undo::undo(&folders, &diffs))
         .await
         .map_err(|_| "The changes couldn't be undone. Try again.".to_owned())?
 }
 
 /// Shows a file an agent mentions in the system's file manager. It isn't
 /// opened, since opening a script would run it.
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn show_file(
     app: AppHandle,
@@ -410,7 +567,7 @@ pub async fn show_file(
     path: String,
 ) -> Result<(), String> {
     let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         let path = find(&folders, &path).map_or_else(|| inside(&folders, &path), Ok)?;
         tauri_plugin_opener::reveal_item_in_dir(path)
             .map_err(|error| format!("The file couldn't be shown. {error}"))
@@ -421,7 +578,7 @@ pub async fn show_file(
 
 /// Finds the file an agent names, or `None` when the chat's folders don't have
 /// it or several files could be the one.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn find_file(
     app: AppHandle,
     chat_id: String,
@@ -430,19 +587,22 @@ pub async fn find_file(
     path: String,
 ) -> Result<Option<PathBuf>, String> {
     let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
-    tauri::async_runtime::spawn_blocking(move || find(&folders, &path))
+    crate::app::async_runtime::spawn_blocking(move || find(&folders, &path))
         .await
         .map_err(|_| "The file couldn't be looked up. Try again.".to_owned())
 }
 
 /// The kinds of video a reply can show, which the webview can play.
+#[cfg(any(feature = "desktop", test))]
 const VIDEO_EXTENSIONS: [&str; 5] = ["mp4", "m4v", "mov", "webm", "ogv"];
 
 /// Finds a video a reply shows and lets the webview stream that one file
 /// through the asset protocol, whose scope starts empty. It is read from this
 /// computer, so showing it sends nothing anywhere.
+#[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn video_file(
+    window: tauri::AppHandle,
     app: AppHandle,
     chat_id: String,
     folder: Option<String>,
@@ -450,17 +610,107 @@ pub async fn video_file(
     path: String,
 ) -> Result<PathBuf, String> {
     let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
-    let found = tauri::async_runtime::spawn_blocking(move || find_media(&folders, &path, &VIDEO))
-        .await
-        .map_err(|_| "The video couldn't be looked up. Try again.".to_owned())??;
-    app.asset_protocol_scope()
+    let found =
+        crate::app::async_runtime::spawn_blocking(move || find_media(&folders, &path, &VIDEO))
+            .await
+            .map_err(|_| "The video couldn't be looked up. Try again.".to_owned())??;
+    use tauri::Manager;
+    window
+        .asset_protocol_scope()
         .allow_file(&found)
         .map_err(|error| format!("The video couldn't be opened. {error}"))?;
     Ok(found)
 }
 
+/// A file of the chat's folders, as text.
+#[derive(Debug, Serialize)]
+pub struct TextFile {
+    /// Relative to the folder its agent works in, when it's inside.
+    path: String,
+    text: String,
+}
+
+/// Reads a text file of the chat's folders, to show it beside the chat.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn text_file(
+    app: AppHandle,
+    chat_id: String,
+    folder: Option<String>,
+    other_folders: Vec<String>,
+    path: String,
+) -> Result<TextFile, String> {
+    let folders = work_folders(&app, folder, &other_folders, &chat_id)?;
+    crate::app::async_runtime::spawn_blocking(move || read_text_file(&folders, &path))
+        .await
+        .map_err(|_| "The file couldn't be read. Try again.".to_owned())?
+}
+
+fn read_text_file(folders: &[PathBuf], path: &str) -> Result<TextFile, String> {
+    use io::Read as _;
+
+    let name = Path::new(path)
+        .file_name()
+        .map_or(path.into(), std::ffi::OsStr::to_string_lossy);
+    // A pipe or a device would never end.
+    let found = find(folders, path)
+        .or_else(|| find_from_repository(folders, path))
+        .ok_or_else(|| format!("{name} isn't in the chat's folders."))?;
+    let failed = |error: io::Error| format!("{name} couldn't be read. {error}");
+    let mut bytes = Vec::new();
+    io::Read::take(fs::File::open(&found).map_err(failed)?, MAX_TEXT_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    if bytes.len() as u64 > MAX_TEXT_FILE {
+        return Err(format!("{name} is larger than 2 MB."));
+    }
+    let text = String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.contains('\0'))
+        .ok_or_else(|| format!("{name} isn't a text file."))?;
+    let path = folders[0]
+        .canonicalize()
+        .ok()
+        .and_then(|folder| Some(found.strip_prefix(folder).ok()?.to_path_buf()))
+        .unwrap_or(found);
+    Ok(TextFile {
+        path: path.to_string_lossy().into_owned(),
+        text,
+    })
+}
+
+/// Largest file shown beside a chat.
+const MAX_TEXT_FILE: u64 = 2 * 1024 * 1024;
+
+/// A path from a folder above, as a diff of the repository names files when
+/// the project is one folder of it. Only one inside the chat's folders counts.
+fn find_from_repository(folders: &[PathBuf], path: &str) -> Option<PathBuf> {
+    let relative = Path::new(path);
+    let is_plain = relative.is_relative()
+        && relative
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+    if !is_plain {
+        return None;
+    }
+    folders
+        .iter()
+        .filter_map(|folder| folder.canonicalize().ok())
+        .flat_map(|folder| {
+            folder
+                .ancestors()
+                .skip(1)
+                .map(|above| above.join(relative))
+                .collect::<Vec<_>>()
+        })
+        .find_map(|full| {
+            inside(folders, &full.to_string_lossy())
+                .ok()
+                .filter(|found| found.is_file())
+        })
+}
+
 /// Reads an HTML page or image from the chat's workspace for an inline reply.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn page_file(
     app: AppHandle,
     chat_id: String,
@@ -468,18 +718,53 @@ pub async fn page_file(
     other_folders: Vec<String>,
     path: String,
     is_image: bool,
-) -> Result<ipc::Response, String> {
+) -> Result<Response, String> {
     let mut folders = work_folders(&app, folder, &other_folders, &chat_id)?;
     if is_image {
         // Where pictures of the built-in browser are saved.
         folders.push(chat_path(&app, "attachments", &chat_id)?);
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::app::async_runtime::spawn_blocking(move || {
         read_page_file(&folders, &path, if is_image { &IMAGE } else { &PAGE })
     })
     .await
     .map_err(|_| "The file couldn't be read. Try again.".to_owned())?
-    .map(ipc::Response::new)
+    .map(Response::new)
+}
+
+/// An image a reply names, as `page_file` finds it: among the chat's folders
+/// and the pictures of its browser, never outside them. With it come the
+/// folders of the chat, none for a picture rcode saved itself.
+pub(crate) fn reply_image(
+    app: &AppHandle,
+    chat_id: &str,
+    folder: Option<String>,
+    other_folders: &[String],
+    path: &str,
+) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    let mut folders = work_folders(app, folder, other_folders, chat_id)?;
+    let saved = chat_path(app, "attachments", chat_id)?;
+    folders.push(saved.clone());
+    let found = find_media(&folders, path, &IMAGE)?;
+    let real = inside(&folders, &found.to_string_lossy())?;
+    folders.pop();
+    if saved.canonicalize().is_ok_and(|saved| real.starts_with(saved)) {
+        folders.clear();
+    }
+    Ok((real, folders))
+}
+
+/// The chat's copy of one of its files.
+pub(crate) fn attachment_file(
+    app: &AppHandle,
+    chat_id: &str,
+    saved: &str,
+) -> Result<PathBuf, String> {
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    attachment_in(&data, chat_id, saved)
 }
 
 fn read_page_file(folders: &[PathBuf], path: &str, media: &Media) -> Result<Vec<u8>, String> {
@@ -513,6 +798,7 @@ struct Media {
     extensions: &'static [&'static str],
 }
 
+#[cfg(any(feature = "desktop", test))]
 const VIDEO: Media = Media {
     name: "a video",
     extensions: &VIDEO_EXTENSIONS,
@@ -670,6 +956,7 @@ pub fn delete_chat_files(app: &AppHandle, chat: &str) -> Result<(), String> {
 
 /// Saves a file rcode made for a chat with its attachments, which its agent
 /// can read, and returns where it is.
+#[cfg(feature = "desktop")]
 pub fn save_chat_file(
     app: &AppHandle,
     chat: &str,
@@ -683,12 +970,14 @@ pub fn save_chat_file(
 }
 
 /// Where the chat's copy of a file is, by the name it was saved with.
+#[cfg(feature = "desktop")]
 pub fn attachment_path(app: &AppHandle, chat: &str, name: &str) -> Result<PathBuf, String> {
     saved_file(&chat_path(app, "attachments", chat)?, name)
 }
 
 /// Finds files in the folders a chat works in or among its own files, and
 /// refuses any other.
+#[cfg(feature = "desktop")]
 pub fn chat_files(
     app: &AppHandle,
     chat: &str,

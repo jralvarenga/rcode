@@ -16,6 +16,8 @@ import {
   placeOfThread,
   type RemoteContext,
   type Row,
+  remoteRequests,
+  remoteSecrets,
   toProjects,
   toThread,
   toThreadRow,
@@ -178,8 +180,9 @@ export function threadStream(chatId: string): NumberedStream {
   /** Apps keep an answered question, and rcode doesn't. */
   const noteRequests = (chat: Conversation) => {
     const now = Date.now()
-    const open = new Set(chat.requests.map(({ id }) => id))
-    for (const request of chat.requests) {
+    const requests = [...remoteRequests(chat), ...remoteSecrets(chat)]
+    const open = new Set(requests.map(({ id }) => id))
+    for (const request of requests) {
       if (asked.has(request.id)) continue
       const placed = placeRequest(chat, request, now)
       if (placed) asked.set(request.id, placed)
@@ -246,6 +249,7 @@ export function threadStream(chatId: string): NumberedStream {
       if (!delta) continue
       grown.add(`turnItems/${row.id}`)
       if (delta.target === "message") grown.add(`messages/${delta.id}`)
+      if (delta.target === "plan") grown.add(`plans/${delta.id}`)
       sequence = nextSequence()
       items.push({ kind: "text-delta", sequence, occurredAt, ...delta })
     }
@@ -304,27 +308,45 @@ function removal(thread: Row, sequence: number): Record<string, unknown> {
 function textDelta(
   before: Row | undefined,
   after: Row
-): { target: string; id: string; mirrorItemId?: string } | undefined {
+): Record<string, unknown> | undefined {
   if (!before || before === after) return undefined
-  if (after.type !== "assistant_message" && after.type !== "reasoning") {
-    return undefined
-  }
-  const { text: had } = before
-  const { text } = after
+  const field =
+    after.type === "proposed_plan"
+      ? "markdown"
+      : after.type === "assistant_message" || after.type === "reasoning"
+        ? "text"
+        : undefined
+  if (!field) return undefined
+  const had = before[field]
+  const text = after[field]
   if (typeof had !== "string" || typeof text !== "string") return undefined
   if (!before.streaming || !after.streaming) return undefined
   if (text.length <= had.length || !text.startsWith(had)) return undefined
-  const added = {
-    offset: had.length,
-    chunk: text.slice(had.length),
-    updatedAt: after.updatedAt,
-  }
-  return after.type === "assistant_message"
-    ? {
+  const added = { offset: had.length, chunk: text.slice(had.length) }
+  switch (after.type) {
+    case "assistant_message":
+      return {
         target: "message",
         id: String(after.messageId),
         mirrorItemId: after.id,
         ...added,
+        updatedAt: after.updatedAt,
       }
-    : { target: "turn-item", id: after.id, ...added }
+    // Grows the plan and its card together.
+    case "proposed_plan":
+      return {
+        target: "plan",
+        id: String(after.planId),
+        mirrorItemId: after.id,
+        ...added,
+        mirrorUpdatedAt: after.updatedAt,
+      }
+    default:
+      return {
+        target: "turn-item",
+        id: after.id,
+        ...added,
+        updatedAt: after.updatedAt,
+      }
+  }
 }

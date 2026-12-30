@@ -17,6 +17,8 @@ use super::{
 };
 use crate::mcp::Launch;
 use serde_json::{Value, json};
+pub mod replay;
+
 use std::{
     collections::HashMap,
     path::{Component, Path, PathBuf},

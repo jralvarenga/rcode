@@ -1,6 +1,6 @@
-import { usePreferences } from "@/lib/chat/preferences"
 import { findProject } from "@/lib/projects/projects"
 import { runScript } from "@/lib/projects/scripts"
+import { settingsFor } from "@/lib/projects/settings"
 import { useProjectStore } from "@/lib/projects/store"
 import { branchName } from "@/lib/worktrees/branch-name"
 import { createWorktree, fetchWorktrees } from "@/lib/worktrees/commands"
@@ -17,7 +17,7 @@ export async function makeWorktree(
   title: string
 ): Promise<Worktree | undefined> {
   if (!(await fetchWorktrees(folder))) return undefined
-  const { worktreeBranchPrefix } = usePreferences.getState()
+  const { worktreeBranchPrefix } = settingsFor(folder)
   return createWorktree({
     folder,
     name: branch ? undefined : branchName(title, ""),
@@ -39,7 +39,7 @@ export async function setUpWorktree(
   const project = findProject(useProjectStore.getState().projects, folder)
   const failed: string[] = []
   for (const script of project?.scripts ?? []) {
-    if (!project || !script.runsInWorktrees) continue
+    if (!project || !script.runsInWorktrees || script.isPending) continue
     const result = await runScript({
       projectId: project.id,
       scriptId: script.id,

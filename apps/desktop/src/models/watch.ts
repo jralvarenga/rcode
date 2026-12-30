@@ -13,6 +13,7 @@ export const watchHostSchema = z.enum([
   "gitlab",
   "bitbucket",
   "origin",
+  "azure",
 ])
 export type WatchHost = z.infer<typeof watchHostSchema>
 
@@ -230,9 +231,9 @@ export const watchSchema = z.object({
 /** What a message a watch sent says about it, to show it as one. */
 export type WatchOrigin = {
   id: string
-  /** `invalid` for a block that couldn't be read, and `task` for a chat its
-   * agent handed work to. */
-  kind: WatchKind | "invalid" | "task"
+  /** `invalid` for a block that couldn't be read, `task` for a chat its agent
+   * handed work to, and `secret` for what it asked for in a private card. */
+  kind: WatchKind | "invalid" | "task" | "secret"
   /** What it watched, such as "Pull request #17". */
   subject: string
   /** What happened, such as "All 6 checks passed". */
@@ -252,6 +253,7 @@ export const watchOriginSchema = z.object({
     "timer",
     "invalid",
     "task",
+    "secret",
   ]),
   subject: z.string(),
   title: z.string(),

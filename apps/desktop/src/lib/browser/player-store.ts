@@ -1,6 +1,6 @@
 import { create } from "zustand"
 
-import type { Platform } from "@/lib/devices/selection"
+import type { Platform } from "@/models/device"
 
 /** What floats over a chat, or over other apps. */
 export type Preview =

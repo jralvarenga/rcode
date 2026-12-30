@@ -29,8 +29,6 @@ const fills: Record<CatColor, string> = {
 
 interface SpriteProps {
   animation: CatAnimation
-  /** Holds her on the frame she's on. */
-  isPaused?: boolean
 }
 
 /**
@@ -38,8 +36,8 @@ interface SpriteProps {
  * standing on `CAT_FLOOR` whatever her pose. Put it in a drawing of its own
  * to place her in a scene.
  */
-export function CatSprite({ animation, isPaused }: SpriteProps) {
-  const index = useCatFrame(animation, isPaused)
+export function CatSprite({ animation }: SpriteProps) {
+  const index = useCatFrame(animation)
   const frame = catFrames(animation)[index]
   const lift = catLift(animation)
   return (
@@ -55,22 +53,18 @@ type Props = SpriteProps &
   Omit<SVGProps<SVGSVGElement>, "children" | "viewBox"> & {
     /** Her width and height, in pixels. Multiples of 64 keep her crispest. */
     size?: number
-    /** What she's doing, for people who can't see her. Her pose's name. */
-    label?: string
   }
 
 /** rcode's cat, doing one of her animations. */
 export function CatMascot({
   animation,
-  isPaused,
   size = CAT_UNITS,
-  label,
   className,
   ...props
 }: Props) {
   return (
     <svg
-      aria-label={label ?? catName(animation)}
+      aria-label={catName(animation)}
       className={cn("shrink-0", className)}
       height={size}
       role="img"
@@ -79,7 +73,7 @@ export function CatMascot({
       width={size}
       {...props}
     >
-      <CatSprite animation={animation} isPaused={isPaused} />
+      <CatSprite animation={animation} />
     </svg>
   )
 }

@@ -58,7 +58,7 @@ export const planStepSchema = z.object({
   status: z.enum(["pending", "running", "done"]),
 })
 
-const permissionSchema = z.object({
+export const permissionSchema = z.object({
   id: z.string(),
   toolId: z.string().nullable(),
   kind: toolKindSchema,
@@ -68,7 +68,7 @@ const permissionSchema = z.object({
   canAlwaysAllow: z.boolean(),
 })
 
-const questionSchema = z.object({
+export const questionSchema = z.object({
   id: z.string(),
   header: z.string(),
   text: z.string(),
@@ -172,3 +172,13 @@ export type SessionAnswer =
   | { type: "alwaysAllow" }
   | { type: "deny" }
   | { type: "answers"; answers: Record<string, string[]> }
+
+export const sessionAnswerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("allow") }),
+  z.object({ type: z.literal("alwaysAllow") }),
+  z.object({ type: z.literal("deny") }),
+  z.object({
+    type: z.literal("answers"),
+    answers: z.record(z.string(), z.array(z.string())),
+  }),
+]) satisfies z.ZodType<SessionAnswer>

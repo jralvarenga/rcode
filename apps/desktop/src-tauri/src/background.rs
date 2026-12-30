@@ -220,6 +220,9 @@ fn notify(app: &AppHandle, notice: Notice) {
 
 /// Hides the window instead of closing it while there is work.
 pub fn handle_window(window: &Window, event: &WindowEvent) {
+    if crate::chat_windows::handle_window(window, event) {
+        return;
+    }
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
@@ -228,7 +231,7 @@ pub fn handle_window(window: &Window, event: &WindowEvent) {
         return;
     }
     let app = window.app_handle();
-    let indexes = context_maps::is_running(app);
+    let indexes = context_maps::is_running(&crate::app::of(app));
     let state = app.state::<Background>();
     let (hides, pending) = {
         let mut status = lock(&state.status);
@@ -369,7 +372,7 @@ fn quit_when_done(app: &AppHandle, hides: u64) {
     let mut quiet = Quiet::default();
     loop {
         thread::sleep(TICK);
-        let indexes = context_maps::is_running(app);
+        let indexes = context_maps::is_running(&crate::app::of(app));
         let mut status = lock(&state.status);
         if !status.is_hidden || status.hides != hides {
             return;

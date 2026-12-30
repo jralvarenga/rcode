@@ -947,6 +947,21 @@ fn acp_only_lets_through_calls_that_are_rcodes_own() {
     assert!(!is_allowed("run_sql", disguised));
 }
 
+#[test]
+fn rcodes_own_tools_wait_as_long_as_a_secret_where_the_cli_allows() {
+    use super::super::tools::{PATIENT_TIMEOUT, tests::sample};
+    let flag = claude::tools_flag("http://127.0.0.1:1/mcp");
+    let config: Value = serde_json::from_str(flag.strip_prefix("--mcp-config=").unwrap()).unwrap();
+    let millis = u64::try_from(PATIENT_TIMEOUT.as_millis()).unwrap();
+    assert_eq!(config["mcpServers"]["rcode"]["timeout"], millis);
+    let (tools, _calls) = sample("chat-1");
+    let mut codex = codex::Codex::new(vec!["/w".into()], None).with_tools(tools);
+    step(|out| codex.open(out));
+    let (sent, _) = receive(&mut codex, json!({"id": 1, "result": {}}));
+    let server = &sent[1]["params"]["config"]["mcp_servers.rcode"];
+    assert_eq!(server["tool_timeout_sec"], PATIENT_TIMEOUT.as_secs());
+}
+
 /// What a request with full access gets: an answer, or the reason it's asked.
 fn full_access(adapter: &mut dyn Adapter, message: Value) -> Result<Value, String> {
     let (mut sent, events) = receive(adapter, message);
@@ -1207,22 +1222,55 @@ fn files_with_one_name_saved_together_all_stay() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn sessions_end_when_replaced_and_when_the_page_goes() {
-    let state = SessionState::default();
-    // Each session keeps a sender of its own, as the real ones do.
-    let session = || {
-        let (sender, receiver) = mpsc::channel();
-        (sender.clone(), sender, receiver)
+/// A session whose agent only notes what it's told.
+fn quiet_session(id: &str) -> (Session, mpsc::Receiver<Input>) {
+    let (input, inputs) = mpsc::channel();
+    let session = Session {
+        id: id.into(),
+        input,
+        journal: Arc::new(Journal::new(Channel::new(|_| Ok(())))),
+        last_turn: None,
     };
-    let (_own, first, first_inputs) = session();
-    let (_other, second, second_inputs) = session();
+    (session, inputs)
+}
+
+#[test]
+fn a_session_ends_when_it_is_replaced_or_closed() {
+    let state = SessionState::default();
+    let (first, first_inputs) = quiet_session("one");
+    let (second, second_inputs) = quiet_session("two");
     state.insert("chat".into(), first);
     state.insert("chat".into(), second);
     assert!(matches!(first_inputs.try_recv(), Ok(Input::Stop)));
     assert!(second_inputs.try_recv().is_err());
-    state.stop_all();
+    state.stop("chat");
     assert!(matches!(second_inputs.try_recv(), Ok(Input::Stop)));
+}
+
+#[test]
+fn a_page_takes_over_only_the_session_it_knows() {
+    let state = SessionState::default();
+    let (session, _inputs) = quiet_session("one");
+    let journal = Arc::clone(&session.journal);
+    state.insert("chat".into(), session);
+    let nothing = || Channel::new(|_| Ok(()));
+    let turn = Turn {
+        id: "turn".into(),
+        ..Turn::default()
+    };
+    state.send("chat", Input::Turn(turn)).unwrap();
+    state.send("chat", Input::Interrupt).unwrap();
+    let attached = state.attach("chat", "one", 0, nothing()).unwrap();
+    assert_eq!(attached.last_turn.as_deref(), Some("turn"));
+    assert!(state.attach("chat", "another", 0, nothing()).is_none());
+    assert!(state.attach("elsewhere", "one", 0, nothing()).is_none());
+
+    journal.push(Vec::new());
+    // What another session's page saved says nothing about this one.
+    state.saved("chat", "another", 1);
+    assert!(state.attach("chat", "one", 0, nothing()).is_some());
+    state.saved("chat", "one", 1);
+    assert!(state.attach("chat", "one", 0, nothing()).is_none());
 }
 
 /// Sends two short messages to a CLI installed here. It uses a little of the
@@ -1817,6 +1865,43 @@ fn page_files_stay_in_the_chat_workspace() {
 }
 
 #[test]
+fn text_files_stay_in_the_chat_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("workspace");
+    fs::create_dir_all(folder.join("src")).unwrap();
+    fs::write(folder.join("src/a.rs"), "fn a() {}\n").unwrap();
+    fs::write(folder.join("image.png"), [0x89, 0, 1]).unwrap();
+    fs::write(folder.join("big.txt"), vec![b'a'; 2 * 1024 * 1024 + 1]).unwrap();
+    let outside = root.path().join("outside.txt");
+    fs::write(&outside, "secret").unwrap();
+
+    let folders = [folder.clone()];
+    let read = |path: &str| read_text_file(&folders, path);
+    let absolute = folder.join("src/a.rs");
+    for path in ["src/a.rs", &absolute.to_string_lossy()] {
+        let file = read(path).unwrap();
+        assert_eq!(Path::new(&file.path), Path::new("src/a.rs"));
+        assert_eq!(file.text, "fn a() {}\n");
+    }
+    assert!(read(&outside.to_string_lossy()).is_err());
+    assert!(read("../outside.txt").is_err());
+    assert!(read("image.png").unwrap_err().contains("text file"));
+    assert!(read("big.txt").unwrap_err().contains("2 MB"));
+    assert!(read("src").is_err());
+
+    // A project that is one folder of its repository gets the repository's
+    // paths from its diff, and still nothing outside the folder.
+    let app = folder.join("apps/web");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("main.ts"), "main\n").unwrap();
+    let folders = [app.clone()];
+    let file = read_text_file(&folders, "workspace/apps/web/main.ts").unwrap();
+    assert_eq!(Path::new(&file.path), Path::new("main.ts"));
+    assert!(read_text_file(&folders, "workspace/src/a.rs").is_err());
+    assert!(read_text_file(&folders, "outside.txt").is_err());
+}
+
+#[test]
 fn claude_offers_the_next_message_only_when_asked() {
     let suggestion = json!({"type": "prompt_suggestion", "suggestion": "yes, ship it"});
     let done = json!({"type": "result", "subtype": "success", "is_error": false});
@@ -1993,6 +2078,82 @@ fn acp_offers_a_suggestion_once_the_reply_ends() {
             text: String::new()
         }]
     );
+}
+
+/// Has Claude Code call `request_secret` and waits six minutes for it, past
+/// the five that HTTP clients of Node and Bun allow a quiet response. It uses
+/// plan quota.
+#[test]
+#[ignore = "sends a prompt to the signed-in Claude Code and takes seven minutes"]
+fn chat_a_secret_waits_past_five_minutes() {
+    let env = environment::get(true);
+    let provider = ProviderId::Claude;
+    if locate(provider, &env, &AtomicBool::new(false)).is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let folders = [root.path().canonicalize().unwrap()];
+    let wait = Duration::from_secs(6 * 60);
+    let tools = super::super::tools::tests::patient("chat-1", wait);
+    let (sender, events) = mpsc::channel();
+    let settings = Settings::default();
+    let session = host::start(
+        Box::new(move |settings, resume| {
+            let (tools, env) = (Some(&tools), &env);
+            prepare(
+                provider,
+                &folders,
+                &folders[0],
+                settings,
+                resume,
+                false,
+                tools,
+                None,
+                env,
+            )
+        }),
+        settings.clone(),
+        None,
+        None,
+        Box::new(move |batch| {
+            let _ = sender.send(batch);
+        }),
+    );
+    let text = "Call the rcode tool `request_secret` once with the label \"Test\", and wait \
+                for it. Then reply with the secret word it returned, and nothing else.";
+    let turn = Turn {
+        settings,
+        ..turn(text)
+    };
+    session.send(Input::Turn(turn)).unwrap();
+    let started = Instant::now();
+    let mut reply = String::new();
+    'turn: loop {
+        for event in events.recv_timeout(Duration::from_secs(10 * 60)).unwrap() {
+            match event {
+                Event::Text { delta, .. } => reply.push_str(&delta),
+                Event::Permission { request } => {
+                    let answer = Answer::Allow;
+                    session
+                        .send(Input::Respond {
+                            id: request.id,
+                            answer,
+                        })
+                        .unwrap();
+                }
+                Event::TurnEnded { outcome, message } => {
+                    println!(
+                        "{outcome:?} {message:?} after {:?}: {reply}",
+                        started.elapsed()
+                    );
+                    break 'turn;
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(started.elapsed() > wait);
+    assert!(reply.to_lowercase().contains("marmalade"), "{reply}");
 }
 
 /// Has each signed-in CLI call one of rcode's own tools, and reads what comes

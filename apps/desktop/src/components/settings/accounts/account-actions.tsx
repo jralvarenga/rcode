@@ -13,7 +13,8 @@ interface Props {
   isDisabled: boolean
   /** Signs in once more, where the button can reach this account's host. */
   onSignIn: (() => void) | null
-  onSignOut: () => void
+  /** `null` where rcode doesn't sign the CLI out. */
+  onSignOut: (() => void) | null
 }
 
 /** The rarer actions of an account. */
@@ -23,6 +24,9 @@ export function AccountActions({
   onSignIn,
   onSignOut,
 }: Props) {
+  if (!onSignIn && !onSignOut) {
+    return null
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -45,10 +49,12 @@ export function AccountActions({
             Sign in again
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem onSelect={onSignOut}>
-          <LogOut />
-          Sign out…
-        </DropdownMenuItem>
+        {onSignOut ? (
+          <DropdownMenuItem onSelect={onSignOut}>
+            <LogOut />
+            Sign out…
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )

@@ -6,14 +6,15 @@ import { DiskMap } from "@/components/settings/storage/disk-map"
 import { DiskVolume } from "@/components/settings/storage/disk-volume"
 import { StorageItems } from "@/components/settings/storage/storage-items"
 import { useDiskSpace } from "@/hooks/storage/use-disk-space"
+import { useIsHostMac } from "@/hooks/storage/use-mole"
 import { totalUsage, useStorageUsage } from "@/hooks/storage/use-storage-usage"
-import { isMac } from "@/lib/platform"
 import { formatBytes } from "@/lib/storage/disk"
 
 /** How full the disk is, what rcode keeps on it, and ways to free some. */
 export function StoragePage() {
   const disk = useDiskSpace()
   const usage = useStorageUsage()
+  const isHostMac = useIsHostMac()
   const volumes = disk.data?.volumes ?? []
   const previous = disk.data?.level ?? "ok"
   const main = volumes.find(({ hasData }) => hasData)
@@ -57,7 +58,7 @@ export function StoragePage() {
           </p>
         )}
       </section>
-      {isMac && <CleanUp freeSpace={main && formatBytes(main.freeBytes)} />}
+      {isHostMac && <CleanUp freeSpace={main && formatBytes(main.freeBytes)} />}
       <StorageItems />
     </div>
   )

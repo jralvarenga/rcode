@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "Where editors find this schema.",
+      "type": "string"
+    },
+    "icon": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "An image in the folder (SVG, PNG or ICO, up to 512 KB), used when the project is added."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "symbol": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "An icon id from rcode's list."
+            },
+            "color": {
+              "type": "string",
+              "enum": [
+                "gray",
+                "green",
+                "teal",
+                "blue",
+                "violet",
+                "pink",
+                "orange",
+                "amber",
+                "red"
+              ]
+            }
+          },
+          "required": ["symbol"],
+          "description": "One of rcode's icons, used when the project is added."
+        }
+      ]
+    },
+    "newChatsIn": {
+      "description": "Where new chats work: the project's checkout, or a new worktree. Settings on a computer go first.",
+      "type": "string",
+      "enum": ["checkout", "worktree"]
+    },
+    "branchPrefix": {
+      "description": "What the branches rcode names start with, like feat/. Settings on a computer go first.",
+      "type": "string",
+      "maxLength": 40
+    },
+    "scripts": {
+      "description": "Scripts to offer, which each person imports.",
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "What the script is called in rcode."
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "The shell command. rcode never runs it until someone imports it and reads it."
+          },
+          "runsInWorktrees": {
+            "description": "Whether it runs by itself in every new worktree, like installing packages.",
+            "type": "boolean"
+          }
+        },
+        "required": ["name", "command"],
+        "description": "A script people can import into their project."
+      }
+    }
+  },
+  "description": "Project settings for rcode, shared through the repository. Keys rcode doesn't know are ignored.",
+  "title": "rcode.json"
+}

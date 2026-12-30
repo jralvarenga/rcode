@@ -86,7 +86,7 @@ export function HomeChatList({ working, waiting }: Props) {
                 <ChatPullRequestIcon chat={chat} />
                 <span className="hidden max-w-[45%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground @[560px]:flex">
                   {project && (
-                    <ProjectGlyph className="size-3" project={project} />
+                    <ProjectGlyph className="size-3" icon={project.icon} />
                   )}
                   <span className="truncate">
                     {chat.branch ? (

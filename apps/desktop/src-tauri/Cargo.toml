@@ -14,14 +14,34 @@ edition = "2024"
 name = "rcode_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["desktop"]
+# The app with its window. Without it, `rcode` is only the server (FR-RM-2),
+# which needs none of the libraries a window does.
+desktop = [
+  "dep:tauri",
+  "dep:tauri-build",
+  "dep:tauri-plugin-dialog",
+  "dep:tauri-plugin-notification",
+  "dep:tauri-plugin-opener",
+  "dep:tauri-plugin-process",
+  "dep:tauri-plugin-updater",
+  "dep:objc2",
+  "dep:objc2-app-kit",
+  "dep:objc2-foundation",
+  "dep:aes",
+  "dep:cbc",
+  "dep:security-framework",
+]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api", "protocol-asset", "tray-icon"] }
-tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-notification = "2"
+tauri = { version = "2", optional = true, features = ["macos-private-api", "protocol-asset", "tray-icon"] }
+tauri-plugin-opener = { version = "2", optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+tauri-plugin-notification = { version = "2", optional = true }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -31,30 +51,43 @@ libc = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = { version = "0.10", features = ["serde"] }
 regex = "1"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls", "json"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "native-tls", "json"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 portable-pty = "0.9"
 psl = "2"
 tiny_http = "0.12"
 getrandom = "0.4"
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
+tauri-plugin-updater = { version = "2", optional = true }
+tauri-plugin-process = { version = "2", optional = true }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio", "ws"] }
-tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = "0.29"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 if-addrs = "0.16"
+sha1 = "0.10"
 sha2 = "0.11"
+tower-http = { version = "0.6", default-features = false, features = ["fs"] }
 qrcode = { version = "0.15", default-features = false }
+ed25519-dalek = { version = "3.0.0", features = ["pem"] }
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
+ruzstd = "0.8"
+# Azure DevOps keeps descriptions as HTML.
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+# Unpacks the built-in browser, and the files of an Azure DevOps diff.
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+# Decrypt the cookies the person imports from Chromium browsers, which only the app does.
+aes = { version = "0.8", optional = true }
+cbc = { version = "0.1", optional = true, features = ["alloc"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-app-kit = "0.3"
-objc2-foundation = "0.3"
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", optional = true }
+objc2-foundation = { version = "0.3", optional = true }
+# Reads a Chromium browser's cookie key from the login keychain, as rcode.
+security-framework = { version = "3", optional = true }
 
 [dev-dependencies]
-futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-tokio-tungstenite = "0.29"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

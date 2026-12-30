@@ -6,26 +6,61 @@ use crate::cli::{
     process, stream,
 };
 use serde::Serialize;
-use std::{path::PathBuf, process::Command, sync::atomic::AtomicBool, time::Duration};
+use std::{
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 const INSTALL: [&str; 2] = ["install", "mole"];
+
+/// One at a time, whichever page asked: a page can be reloaded or replaced
+/// while Homebrew works.
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+
+struct Install;
+
+impl Install {
+    fn start() -> Option<Self> {
+        (!INSTALLING.swap(true, Ordering::SeqCst)).then_some(Self)
+    }
+}
+
+impl Drop for Install {
+    fn drop(&mut self) {
+        INSTALLING.store(false, Ordering::SeqCst);
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoleStatus {
+    /// Whether this computer is a Mac. The page can be on another one.
+    supported: bool,
     installed: bool,
+    installing: bool,
     version: Option<String>,
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mole_status() -> Result<MoleStatus, String> {
-    blocking(|| Ok(read(&environment::get(false)))).await
+    blocking(|| {
+        // Asked first, so an install that ends meanwhile is looked at again.
+        let installing = INSTALLING.load(Ordering::SeqCst);
+        Ok(MoleStatus {
+            installing,
+            ..read(&environment::get(false))
+        })
+    })
+    .await
 }
 
 /// Installs it with Homebrew, and returns once `mo` really runs.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn install_mole() -> Result<MoleStatus, String> {
     blocking(|| {
+        let _install = Install::start().ok_or("Mole is already being installed.")?;
         let command = install_command(&environment::get(false))?;
         let never = AtomicBool::new(false);
         let (capture, transcript) = stream::run(command, Duration::from_secs(900), &never, |_| {});
@@ -53,7 +88,7 @@ pub async fn install_mole() -> Result<MoleStatus, String> {
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::app::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "Something went wrong. Try again.".to_owned())?
 }
@@ -73,7 +108,9 @@ fn install_command(env: &Environment) -> Result<Command, String> {
 fn read(env: &Environment) -> MoleStatus {
     let version = env.resolve("mo").and_then(|path| version(env, path));
     MoleStatus {
+        supported: cfg!(target_os = "macos"),
         installed: version.is_some(),
+        installing: false,
         version: version.flatten(),
     }
 }
@@ -126,6 +163,15 @@ mod tests {
     #[test]
     fn another_mo_is_not_mole() {
         assert!(!with_mo("mo 3.0.6 mustache templates").installed);
+    }
+
+    #[test]
+    fn installs_one_at_a_time() {
+        let install = Install::start();
+        assert!(install.is_some());
+        assert!(Install::start().is_none());
+        drop(install);
+        assert!(Install::start().is_some());
     }
 
     #[test]

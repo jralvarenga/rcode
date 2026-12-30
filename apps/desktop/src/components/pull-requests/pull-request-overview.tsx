@@ -1,7 +1,7 @@
 import { Button } from "@repo/ui/components/button"
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { cn } from "@repo/ui/lib/utils"
-import { ArrowRight, ArrowUpRight, Check, Copy, Link2 } from "lucide-react"
+import { ArrowRight, Check, Copy, Link2 } from "lucide-react"
 import { useState } from "react"
 
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
@@ -17,7 +17,9 @@ import {
 } from "@/components/sidebar/pull-request-icon"
 import { useAskAgent } from "@/hooks/pull-requests/use-ask-agent"
 import { usePullRequestStack } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { showError } from "@/lib/errors"
 import { openLink } from "@/lib/external"
+import { formatNumber, openOnHost } from "@/lib/pull-requests/hosts"
 import { formatRelativeTime } from "@/lib/utils"
 import type {
   PullRequestDetail,
@@ -47,13 +49,13 @@ export function PullRequestOverview({
   const { ask } = useAskAgent(pr)
   const listedStack = usePullRequestStack(pr.url)
   const listedMember = listedStack?.members[listedStack.position - 1]
+  const isOpen = pr.state === "open" || pr.state === "draft"
   const stack =
     listedMember?.baseRef === pr.baseRef &&
     listedMember?.headRef === pr.headRef &&
-    (pr.state === "open" || pr.state === "draft")
+    isOpen
       ? listedStack
       : undefined
-  const [isCopied, setCopied] = useState(false)
 
   const status = detail ? (
     <PullRequestSidebar onAsk={ask} pr={detail} />
@@ -64,50 +66,15 @@ export function PullRequestOverview({
   return (
     <div className="@container mx-auto flex w-full max-w-[1240px] flex-col px-6 pt-5 pb-16">
       <div className="grid grid-cols-1 gap-x-10 gap-y-6 @[880px]:grid-cols-[minmax(0,1fr)_16rem]">
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-6">
           <Header pr={pr} />
 
-          <PullRequestSection
-            actions={
-              <Button
-                onClick={async () => {
-                  if (
-                    !(await navigator.clipboard?.writeText(pr.url).then(
-                      () => true,
-                      () => false
-                    ))
-                  )
-                    return
-                  setCopied(true)
-                  window.setTimeout(() => setCopied(false), 1200)
-                }}
-                size="xs"
-                variant="ghost"
-              >
-                {isCopied ? (
-                  <Check aria-hidden="true" className="text-success" />
-                ) : (
-                  <Link2 aria-hidden="true" />
-                )}
-                {isCopied ? "Copied" : "Share"}
-              </Button>
-            }
-            meta={
-              stack
-                ? `${stack.position} of ${stack.total}`
-                : detail?.stackedOn
-                  ? "2 of 2"
-                  : undefined
-            }
-            title="Stack"
-          >
-            <PullRequestStack
-              detail={detail}
-              onOpen={onOpen}
-              pr={pr}
-              stack={stack}
-            />
-          </PullRequestSection>
+          <PullRequestStack
+            detail={detail}
+            onOpen={onOpen}
+            pr={pr}
+            stack={stack}
+          />
 
           <PullRequestDescription
             canEdit={detail?.canEdit ?? false}
@@ -150,7 +117,7 @@ function StatusSkeleton() {
   return (
     <div
       aria-label="Reading the reviewers and checks"
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-4 rounded-xl border bg-card px-3 py-2"
       role="status"
     >
       {[2, 1, 1].map((rows, group) => (
@@ -216,84 +183,68 @@ function StateBadge({ state }: { state: PullRequestDetail["state"] }) {
 }
 
 function Header({ pr }: { pr: PullRequestPreview }) {
-  const [isCopied, setCopied] = useState(false)
   const now = new Date()
   const ended = pr.mergedAt ?? pr.closedAt
   return (
-    <header className="flex animate-appear flex-col gap-2 motion-reduce:animate-none">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <header className="flex animate-appear flex-col gap-3 motion-reduce:animate-none">
+      <div className="flex items-start gap-3">
+        <h2 className="min-w-0 text-2xl leading-8 font-medium text-pretty wrap-anywhere">
+          {pr.title}{" "}
+          <Button
+            className="h-auto p-0 align-baseline text-2xl leading-8 font-normal text-muted-foreground hover:text-foreground"
+            onClick={() => openLink(pr.url)}
+            title={openOnHost(pr.host)}
+            variant="link"
+          >
+            {formatNumber(pr.host, pr.number)}
+          </Button>
+        </h2>
+        <CopyButton
+          className="ml-auto text-muted-foreground"
+          label="Copy the link"
+          text={pr.url}
+        >
+          <Link2 aria-hidden="true" />
+        </CopyButton>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
         <StateBadge state={pr.state} />
         <ConflictsBadge
           className="h-6 px-2.5 text-sm"
           mergeable={pr.mergeable}
           state={pr.state}
         />
-        <Button
-          className="group/link h-auto gap-1.5 p-0 text-base font-normal text-muted-foreground hover:text-foreground"
-          onClick={() => openLink(pr.url)}
-          title="Open on GitHub"
-          variant="link"
-        >
-          {pr.repository.split("/").at(-1)}
-          <span className="font-mono text-sm">#{pr.number}</span>
-          <ArrowUpRight
-            aria-hidden="true"
-            className="size-3.5 opacity-60 transition-opacity duration-100 group-hover/link:opacity-100"
-          />
-        </Button>
-      </div>
-      <h2 className="text-3xl leading-tight font-medium text-balance">
-        {pr.title}
-      </h2>
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
         <span className="flex items-center gap-2">
-          <PersonAvatar className="size-6" person={pr.author} />
-          <span className="font-medium">{pr.author?.login ?? "Someone"}</span>
+          <PersonAvatar person={pr.author} />
+          {pr.author?.login ?? "Someone"}
         </span>
-        <span className="flex min-w-0 items-center gap-1.5">
-          <button
-            aria-label={`Copy branch ${pr.headRef}`}
-            className="group/branch flex min-w-0 items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 font-mono text-xs outline-none hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50"
-            onClick={async () => {
-              if (
-                !(await navigator.clipboard?.writeText(pr.headRef).then(
-                  () => true,
-                  () => false
-                ))
-              )
-                return
-              setCopied(true)
-              window.setTimeout(() => setCopied(false), 1200)
-            }}
-            title="Copy the branch"
-            type="button"
-          >
-            <span className="max-w-64 truncate">{pr.headRef}</span>
-            {isCopied ? (
-              <Check aria-hidden="true" className="size-3 text-success" />
-            ) : (
-              <Copy
-                aria-hidden="true"
-                className="size-3 text-muted-foreground opacity-0 transition-opacity duration-100 group-hover/branch:opacity-100"
-              />
-            )}
-          </button>
+        <span className="group/branch flex min-w-0 items-center gap-1.5 font-mono text-xs text-muted-foreground">
+          <span className="max-w-64 truncate" title={pr.headRef}>
+            {pr.headRef}
+          </span>
           <ArrowRight
             aria-label="into"
-            className="size-3.5 shrink-0 text-muted-foreground"
+            className="size-3.5 shrink-0"
             role="img"
           />
-          <span className="font-mono text-xs">{pr.baseRef}</span>
+          <span className="max-w-48 truncate" title={pr.baseRef}>
+            {pr.baseRef}
+          </span>
+          <CopyButton
+            className="opacity-0 group-hover/branch:opacity-100 focus-visible:opacity-100"
+            label={`Copy branch ${pr.headRef}`}
+            text={pr.headRef}
+          >
+            <Copy aria-hidden="true" />
+          </CopyButton>
         </span>
         <span className="ml-auto flex items-center gap-3 text-muted-foreground">
-          <span>
-            {pr.changedFiles} {pr.changedFiles === 1 ? "file" : "files"}{" "}
+          {pr.additions !== null && pr.deletions !== null ? (
             <span className="font-mono text-xs tabular-nums">
-              <span className="text-success">+{pr.additions}</span>
-              <span> / </span>
+              <span className="text-success">+{pr.additions}</span>{" "}
               <span className="text-destructive">−{pr.deletions}</span>
             </span>
-          </span>
+          ) : null}
           <span>
             {ended
               ? `${pr.state === "merged" ? "Merged" : "Closed"} ${formatRelativeTime(ended, now)} ago`
@@ -302,5 +253,44 @@ function Header({ pr }: { pr: PullRequestPreview }) {
         </span>
       </div>
     </header>
+  )
+}
+
+interface CopyProps {
+  label: string
+  text: string
+  className?: string
+  children: React.ReactNode
+}
+
+/** Copies a text, and says so with a check for a moment. */
+function CopyButton({ label, text, className, children }: CopyProps) {
+  const [isCopied, setCopied] = useState(false)
+
+  async function copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1200)
+    } catch (error) {
+      showError(error, "Couldn’t copy it")
+    }
+  }
+
+  return (
+    <Button
+      aria-label={isCopied ? "Copied" : label}
+      className={className}
+      onClick={() => void copy()}
+      size="icon-xs"
+      title={label}
+      variant="ghost"
+    >
+      {isCopied ? (
+        <Check aria-hidden="true" className="text-success" />
+      ) : (
+        children
+      )}
+    </Button>
   )
 }

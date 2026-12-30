@@ -3,7 +3,6 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router"
-import { isTauri } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react"
 
@@ -19,6 +18,7 @@ import {
   DEVICES_TAB,
   DOCS_TAB,
   followTabs,
+  isIssueTab,
   isPullRequestTab,
   keepTab,
   openTab,
@@ -26,16 +26,24 @@ import {
   projectTab,
   pruneTabs,
   readPageTab,
+  runTab,
   takeClosedTab,
   terminalTab,
   useTabStore,
+  workflowTab,
 } from "@/lib/chat/tabs"
-import { hasModifier } from "@/lib/platform"
+import { activeDocument } from "@/lib/chat-windows/windows"
+import { issueLink, issueUrlOf } from "@/lib/issues/links"
+import { hasModifier, isDesktopApp } from "@/lib/platform"
 import {
   pullRequestLink,
   pullRequestUrl,
+  pullRequestUrlOf,
   readInnerTab,
 } from "@/lib/pull-requests/links"
+import { goToTabIds, type ShortcutId } from "@/lib/shortcuts/registry"
+import { matchShortcut } from "@/lib/shortcuts/store"
+import { dropUnusedSides } from "@/lib/side-chats/store"
 import { focusedTerminal } from "@/lib/terminal/focus"
 import { findGroup } from "@/lib/terminal/groups"
 import {
@@ -43,6 +51,7 @@ import {
   requestClose,
   useTerminalStore,
 } from "@/lib/terminal/store"
+import { getRun, getWorkflow, useWorkflowStore } from "@/lib/workflows/store"
 
 /** The Knowledge page's map and project, so its tab opens it again. */
 type DocsSearch = { map?: string; project?: string }
@@ -59,12 +68,21 @@ export function useCurrentTab(): string | undefined {
   if (project) return projectTab(project.projectId)
   const terminal = matchRoute({ to: "/terminals/$terminalId" })
   if (terminal) return terminalTab(terminal.terminalId)
+  const run = matchRoute({ to: "/workflows/runs/$runId" })
+  if (run) return runTab(run.runId)
+  const workflow = matchRoute({ to: "/workflows/$workflowId" })
+  if (workflow) return workflowTab(workflow.workflowId)
   const browser = matchRoute({ to: "/browser/$tabId" })
   if (browser) return browserTab(browser.tabId)
   const plan = matchRoute({ to: "/plans/$chatId/$planId" })
   if (plan) return planTab(plan.chatId, plan.planId)
   const pr = matchRoute({ to: "/pull-requests/$owner/$repo/$number" })
   if (pr) return pullRequestUrl(pr)
+  const elsewhere = matchRoute({ to: "/pull-requests/$" })
+  if (elsewhere) return pullRequestUrlOf(elsewhere._splat)
+  const issue = matchRoute({ to: "/issues/$" })
+  // The list is an address without a link.
+  if (issue) return issueUrlOf(issue._splat)
   const agent = matchRoute({ to: "/agents/$chatId/$agentId" })
   if (agent) return subagentTab(agent.chatId, agent.agentId)
   const match = matchRoute({ to: "/chats/$chatId" })
@@ -73,18 +91,26 @@ export function useCurrentTab(): string | undefined {
 
 /**
  * Whether a tab's chat still exists, as a draft, a saved chat or New chat's.
- * A subagent's tab lasts as long as its chat, and a pull request's until it's
- * closed.
+ * A subagent's tab lasts as long as its chat, and a pull request's or an
+ * issue's until it's closed.
  */
 function tabExists(tab: string): boolean {
   const page = readPageTab(tab)
   if (page?.kind === "terminal" && isOwnTerminal(page.terminalId)) {
     return findGroup(useTerminalStore.getState(), page.terminalId) !== undefined
   }
+  if (page?.kind === "workflow" || page?.kind === "run") {
+    // Until they're read, or when they can't be, they may still be there.
+    if (!useWorkflowStore.getState().isLoaded) return true
+    return page.kind === "run"
+      ? getRun(page.runId) !== undefined
+      : getWorkflow(page.workflowId) !== undefined
+  }
   if (page?.kind === "browser") return findTab(page.tabId) !== undefined
   // The other pages say themselves when what they show is gone.
   if (page && page.kind !== "plan") return true
   if (isPullRequestTab(tab)) return readPullRequestUrl(tab) !== undefined
+  if (isIssueTab(tab)) return true
   return chatExists(page?.chatId ?? parseTab(tab).chatId)
 }
 
@@ -92,6 +118,8 @@ function chatExists(id: string): boolean {
   const { chats, saved, drafts, draftId } = useChatStore.getState()
   return id === draftId || id in chats || id in saved || id in drafts
 }
+
+type Modifiers = { metaKey: boolean; ctrlKey: boolean }
 
 type TabActions = {
   current: string | undefined
@@ -107,17 +135,18 @@ type TabActions = {
   close: (ids: readonly string[]) => Promise<void>
   /** Opens a chat or pull request in a tab after the current one, without showing it. */
   openInBackground: (id: string) => void
+  /**
+   * Shows a chat that came from another one, such as a side chat or a task,
+   * in a new tab to keep after the current one, so it never takes the place of
+   * what was open. With ⌘ (Ctrl) held, it stays here.
+   */
+  openInTab: (id: string, event?: Modifiers) => void
   /** Opens the last closed tab again. */
   reopen: () => void
   /**
-   * Shows a subagent's work in the preview tab. With ⌘ (Ctrl) held, it opens
-   * in a tab to keep after the current one, and stays here.
+   * Shows a subagent's work in a new tab, like `openInTab`.
    */
-  openSubagent: (
-    chatId: string,
-    agentId: string,
-    event?: { metaKey: boolean; ctrlKey: boolean }
-  ) => void
+  openSubagent: (chatId: string, agentId: string, event?: Modifiers) => void
   /**
    * For a link to a tab: ⌘-click (Ctrl-click) opens it in a tab to keep and
    * stays here; a plain click goes on to show it in the preview tab.
@@ -160,6 +189,20 @@ export function useTabActions(): TabActions {
           search: ({ settings, usage }) => ({ settings, usage }),
         })
       }
+      if (page?.kind === "workflow") {
+        return navigate({
+          to: "/workflows/$workflowId",
+          params: { workflowId: page.workflowId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
+      if (page?.kind === "run") {
+        return navigate({
+          to: "/workflows/runs/$runId",
+          params: { runId: page.runId },
+          search: ({ settings, usage }) => ({ settings, usage }),
+        })
+      }
       if (page?.kind === "browser") {
         return navigate({
           to: "/browser/$tabId",
@@ -182,6 +225,12 @@ export function useTabActions(): TabActions {
             usage,
             tab: readInnerTab(id),
           }),
+        })
+      }
+      if (isIssueTab(id)) {
+        return navigate({
+          ...issueLink(id),
+          search: ({ settings, usage }) => ({ settings, usage }),
         })
       }
       if (id === useChatStore.getState().draftId) {
@@ -212,12 +261,15 @@ export function useTabActions(): TabActions {
         ids.slice(at + 1).find(isOpen) ??
         ids.slice(0, at).reverse().find(isOpen)
       closeTabs(closing)
-      if (current === undefined || !closing.includes(current)) return
-      if (next) await goTo(next)
-      else {
-        startNewChat()
-        await navigate({ to: "/", search: (search) => search })
+      if (current !== undefined && closing.includes(current)) {
+        if (next) await goTo(next)
+        else {
+          startNewChat()
+          await navigate({ to: "/", search: (search) => search })
+        }
       }
+      // After leaving, so the page never shows one that is gone.
+      dropUnusedSides(closing)
     },
     [current, goTo, navigate]
   )
@@ -235,6 +287,14 @@ export function useTabActions(): TabActions {
     [current]
   )
 
+  const openInTab = useCallback(
+    (id: string, event?: Modifiers) => {
+      keep(id)
+      if (!event || !hasModifier(event)) void goTo(id)
+    },
+    [goTo, keep]
+  )
+
   const reopen = useCallback(() => {
     const id = takeClosedTab(tabExists)
     if (!id) return
@@ -243,16 +303,9 @@ export function useTabActions(): TabActions {
   }, [current, goTo])
 
   const openSubagent = useCallback(
-    (
-      chatId: string,
-      agentId: string,
-      event?: { metaKey: boolean; ctrlKey: boolean }
-    ) => {
-      const id = subagentTab(chatId, agentId)
-      if (event && hasModifier(event)) openTab(id, current)
-      else void goTo(id)
-    },
-    [current, goTo]
+    (chatId: string, agentId: string, event?: Modifiers) =>
+      openInTab(subagentTab(chatId, agentId), event),
+    [openInTab]
   )
 
   const linkClick = useCallback(
@@ -271,6 +324,7 @@ export function useTabActions(): TabActions {
       keep,
       close,
       openInBackground,
+      openInTab,
       reopen,
       openSubagent,
       linkClick,
@@ -281,6 +335,7 @@ export function useTabActions(): TabActions {
       keep,
       close,
       openInBackground,
+      openInTab,
       reopen,
       openSubagent,
       linkClick,
@@ -288,10 +343,20 @@ export function useTabActions(): TabActions {
   )
 }
 
+/** The shortcuts of the tabs that the page runs itself. */
+const TAB_SHORTCUTS = [
+  "tabs.next",
+  "tabs.previous",
+  "tabs.close",
+  "tabs.reopen",
+  ...goToTabIds,
+  "tabs.goLast",
+] as const satisfies readonly ShortcutId[]
+
 /** Whether an open dialog should get the keys instead. */
 export function hasDialog(): boolean {
   return (
-    document.querySelector(
+    activeDocument().querySelector(
       '[role="dialog"]:not([hidden], [data-closed], [aria-hidden="true"]), [role="alertdialog"]:not([hidden], [data-closed])'
     ) !== null
   )
@@ -299,10 +364,11 @@ export function hasDialog(): boolean {
 
 /**
  * Keeps the tabs in step with the page, drops the ones whose chat is gone, and
- * binds the browser's tab keys: ⌘W closes the current tab, ⌘⇧T opens the last
- * closed one (the menu sends both on macOS), ⌃Tab, ⌘⇧], ⌘⌥→ and ⌃PageDown go
- * to the next one, ⌃⇧Tab, ⌘⇧[, ⌘⌥← and ⌃PageUp to the one before, and ⌘1 to
- * ⌘8 pick one, ⌘9 the last. ⌘T is New chat's. Used once, by the window.
+ * binds the tab shortcuts, a browser's by default: ⌘W closes the current tab,
+ * ⌘⇧T opens the last closed one (the menu sends both on macOS), ⌃Tab, ⌘⇧],
+ * ⌘⌥→ and ⌃PageDown go to the next one, ⌃⇧Tab, ⌘⇧[, ⌘⌥← and ⌃PageUp to the
+ * one before, and ⌘1 to ⌘8 pick one, ⌘9 the last. ⌘T is New chat's. Used
+ * once, by the window.
  */
 export function useChatTabs(): void {
   const actions = useTabActions()
@@ -324,8 +390,19 @@ export function useChatTabs(): void {
     if (search) docsSearch = { map: search.map, project: search.project }
   }, [search])
 
-  // A chat deleted, archived elsewhere, or a draft that was emptied.
+  const latest = useRef(actions)
+  latest.current = actions
+
+  // A chat deleted, archived elsewhere, or a draft that was emptied, and runs
+  // that newer ones took the place of.
   useEffect(() => {
+    const isRead = (id: string) => {
+      const kind = readPageTab(id)?.kind
+      // Its page says that it's gone, so it isn't taken from who reads it.
+      return (
+        id === latest.current.current && (kind === "run" || kind === "workflow")
+      )
+    }
     let isFirst = true
     const prune = () => {
       // Chats that couldn't be listed may still be there.
@@ -334,14 +411,21 @@ export function useChatTabs(): void {
       // Before their tabs, since those go with the pages.
       if (isFirst) closeLostTabs(chatExists)
       isFirst = false
-      pruneTabs(tabExists)
+      pruneTabs((id) => tabExists(id) || isRead(id))
     }
     prune()
-    return useChatStore.subscribe(prune)
+    const stops = [
+      useChatStore.subscribe(prune),
+      useWorkflowStore.subscribe((state, before) => {
+        if (state.runs !== before.runs || state.isLoaded !== before.isLoaded) {
+          prune()
+        }
+      }),
+    ]
+    return () => {
+      for (const stop of stops) stop()
+    }
   }, [])
-
-  const latest = useRef(actions)
-  latest.current = actions
 
   // A terminal that ended, or was closed anywhere, takes its tab with it.
   useEffect(
@@ -354,6 +438,28 @@ export function useChatTabs(): void {
           .map(({ id }) => terminalTab(id))
         const { ids } = useTabStore.getState()
         const closing = ended.filter((id) => ids.includes(id))
+        if (closing.length > 0) void latest.current.close(closing)
+      }),
+    []
+  )
+
+  // A deleted workflow takes its tab and those of its runs with it.
+  useEffect(
+    () =>
+      useWorkflowStore.subscribe((state, before) => {
+        if (state.workflows === before.workflows) return
+        const gone = before.workflows
+          .map(({ id }) => id)
+          .filter((id) => !state.workflows.some((one) => one.id === id))
+        if (gone.length === 0) return
+        const tabs = [
+          ...gone.map(workflowTab),
+          ...before.runs
+            .filter(({ workflowId }) => gone.includes(workflowId))
+            .map(({ id }) => runTab(id)),
+        ]
+        const { ids } = useTabStore.getState()
+        const closing = tabs.filter((id) => ids.includes(id))
         if (closing.length > 0) void latest.current.close(closing)
       }),
     []
@@ -399,48 +505,23 @@ export function useChatTabs(): void {
 
     function onKeyDown(event: KeyboardEvent): void {
       if (event.defaultPrevented || event.repeat || hasDialog()) return
-      const key = event.key.toLowerCase()
-      if (event.ctrlKey && key === "tab") {
+      const action = matchShortcut(event, TAB_SHORTCUTS)
+      if (!action) return
+      if (action === "tabs.next" || action === "tabs.previous") {
         event.preventDefault()
-        step(event.shiftKey ? -1 : 1)
-        return
-      }
-      if (
-        event.ctrlKey &&
-        !event.metaKey &&
-        (event.key === "PageDown" || event.key === "PageUp")
-      ) {
-        event.preventDefault()
-        step(event.key === "PageDown" ? 1 : -1)
-        return
-      }
-      if (
-        hasModifier(event) &&
-        event.altKey &&
-        !event.shiftKey &&
-        (event.key === "ArrowRight" || event.key === "ArrowLeft")
-      ) {
-        event.preventDefault()
-        step(event.key === "ArrowRight" ? 1 : -1)
-        return
-      }
-      if (!hasModifier(event) || event.altKey) return
-      if (key === "w" && !event.shiftKey) {
+        step(action === "tabs.next" ? 1 : -1)
+      } else if (action === "tabs.close") {
         event.preventDefault()
         closeCurrent()
-      } else if (key === "t" && event.shiftKey) {
+      } else if (action === "tabs.reopen") {
         event.preventDefault()
         latest.current.reopen()
-      } else if (
-        event.shiftKey &&
-        (event.code === "BracketRight" || event.code === "BracketLeft")
-      ) {
-        event.preventDefault()
-        step(event.code === "BracketRight" ? 1 : -1)
-      } else if (!event.shiftKey && /^[1-9]$/.test(event.key)) {
+      } else {
         const { ids } = useTabStore.getState()
         const target =
-          event.key === "9" ? ids.at(-1) : ids[Number(event.key) - 1]
+          action === "tabs.goLast"
+            ? ids.at(-1)
+            : ids[Number(action.slice("tabs.go".length)) - 1]
         if (!target) return
         event.preventDefault()
         void latest.current.goTo(target)
@@ -449,7 +530,7 @@ export function useChatTabs(): void {
 
     window.addEventListener("keydown", onKeyDown)
     // On macOS the menu owns ⌘W, so it tells the page instead.
-    const stopListening = isTauri()
+    const stopListening = isDesktopApp
       ? [
           listen("close-tab", () => {
             if (hasDialog()) return

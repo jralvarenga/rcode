@@ -20,14 +20,11 @@ import { IntegrationIcon } from "@/components/chat/integration-icon"
 import { PieceIn } from "@/components/chat/piece-in"
 import { DiffView } from "@/components/chat/reply/diff-view"
 import { LineCount } from "@/components/chat/reply/line-count"
+import { ToolIcon } from "@/components/chat/tool-icon"
 import { ArrivalProvider, useIsNew } from "@/contexts/chat/arrival-context"
+import { useWorkspace } from "@/contexts/chat/workspace-context"
 import { useElapsed } from "@/hooks/chat/use-elapsed"
-import {
-  countLines,
-  toolStyles,
-  toolSubject,
-  toolVerb,
-} from "@/lib/chat/activity"
+import { countLines, toolSubject, toolVerb } from "@/lib/chat/activity"
 import { findIntegration } from "@/lib/chat/integrations"
 import type { ToolPart } from "@/models/chat"
 
@@ -56,11 +53,11 @@ export const ToolRow = memo(function ToolRow({
   isLatest,
 }: Props) {
   const { tool, startedAt, endedAt } = part
+  const workspace = useWorkspace()
   const [open, setOpen] = useState<boolean>()
   const isNew = useIsNew()
   const outputRef = useRef<HTMLPreElement>(null)
   const elapsed = useElapsed(startedAt, endedAt)
-  const { icon: Icon } = toolStyles[tool.kind]
   const integration = findIntegration(tool)
   const isRunning = tool.status === "running"
   const isLongCommand =
@@ -87,7 +84,11 @@ export const ToolRow = memo(function ToolRow({
       }
     >
       <TraceIcon>
-        {integration ? <IntegrationIcon integration={integration} /> : <Icon />}
+        {integration ? (
+          <IntegrationIcon integration={integration} />
+        ) : (
+          <ToolIcon kind={tool.kind} subject={tool.subject} />
+        )}
       </TraceIcon>
       <TraceTitle title={tool.subject}>
         {toolVerb(tool)}{" "}
@@ -126,7 +127,16 @@ export const ToolRow = memo(function ToolRow({
           )}
           {tool.diffs.map((diff) => (
             <PieceIn key={diff.path}>
-              <DiffView diff={diff} folder={folder} />
+              <DiffView
+                comments={
+                  workspace && {
+                    chatId: workspace.chatId,
+                    place: `reply:${tool.id}`,
+                  }
+                }
+                diff={diff}
+                folder={folder}
+              />
             </PieceIn>
           ))}
           {(output || isWholeCommand) && (

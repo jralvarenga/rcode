@@ -3,19 +3,28 @@ import { create } from "zustand"
 
 import {
   answerRequest,
-  closeAllSessions,
+  attachSession,
   closeSession,
   interruptTurn,
+  listSessions,
+  noteSessionSaved,
+  type OpenSessions,
   openSession,
   sendTurn,
   undoChanges,
 } from "@/lib/agents/session"
-import { copyAttachment, discardAttachment } from "@/lib/chat/attachments"
+import {
+  copyAttachment,
+  copyFile,
+  discardAttachment,
+} from "@/lib/chat/attachments"
 import { listEdits } from "@/lib/chat/changes"
+import { dropCheckpoints, saveCheckpoint } from "@/lib/chat/checkpoints"
 import { applyEvents, endTurn, loseAgent, startTurn } from "@/lib/chat/events"
 import { withHandoff } from "@/lib/chat/handoff"
 import { isLimited } from "@/lib/chat/limits"
 import { keptMentions } from "@/lib/chat/mentions"
+import { isBeforeMove, moveNote } from "@/lib/chat/moves"
 import {
   findOpenedPullRequest,
   isMainBranch,
@@ -31,7 +40,9 @@ import {
 import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
 import { keepTab } from "@/lib/chat/tabs"
 import { type Branches, fetchBranches } from "@/lib/chat/workspaces"
+import { awayAgent } from "@/lib/computers/away"
 import { callDesktop } from "@/lib/desktop"
+import { showError } from "@/lib/errors"
 import { mcpRevision } from "@/lib/mcp/revision"
 import { findDescription } from "@/lib/projects/description"
 import {
@@ -39,8 +50,15 @@ import {
   folderProject,
   otherFolders,
 } from "@/lib/projects/projects"
+import { settingsFor } from "@/lib/projects/settings"
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
+import {
+  folderChatOf,
+  SIDE_TITLE,
+  sideContext,
+  sideNote,
+} from "@/lib/side-chats/context"
 import { restoreWorktree } from "@/lib/worktrees/commands"
 import { makeWorktree, setUpWorktree } from "@/lib/worktrees/prepare"
 import { placeOf, workFolder } from "@/lib/worktrees/workspace"
@@ -53,11 +71,14 @@ import type {
   AgentId,
   ChatAttachment,
   ChatSummary,
+  Comparison,
   Conversation,
   Draft,
   Prompt,
   Workspace,
 } from "@/models/chat"
+import type { AskedFrom, AwayTask } from "@/models/computer"
+import type { LiveChat } from "@/models/history"
 import type { Delegation } from "@/models/orchestration"
 import type { Watch } from "@/models/watch"
 
@@ -111,6 +132,10 @@ function clearSessionCommands(chatId: string): void {
 }
 
 type Connection = {
+  /** Names its session, for the page that goes on with it. */
+  session: string
+  /** The last batch of its events that is in the chat. */
+  seq: number
   agent: AgentId
   folder: string | undefined
   /** The git worktree of that folder it works in, when it isn't there. */
@@ -150,15 +175,26 @@ const steering = new Set<string>()
 const steered = new Map<string, string>()
 /** The worktrees being made, by chat, so stopping doesn't make another. */
 const making = new Map<string, Promise<void>>()
+/** A project's scripts can take minutes, and the next page waits 12 seconds. */
+const WORKTREE_PATIENCE_MS = 6000
 /** What went wrong setting up a chat's worktree, until its agent knows. */
 const setupNotes = new Map<string, string>()
 /** Follow-ups being edited, which wait until the edit ends. */
 const editing = new Set<string>()
-const pending = new Map<string, SessionEvent[]>()
+/** Chats whose files are being put back, so no agent works in them. */
+const held = new Set<string>()
+/** The messages sent again and the tries they take the place of. */
+const retried = new Map<string, string>()
+const pending = new Map<string, { events: SessionEvent[]; seq: number }>()
 let frame: { cancel: () => void } | undefined
 
-// After a reload, the agents of the page before have nobody to answer to.
-const ready = closeAllSessions().catch(() => undefined)
+/** What the page before this one left running, once it's known. */
+let left: OpenSessions | undefined
+let letAgentsStart: () => void = () => undefined
+/** No agent starts before the ones that are running are taken over. */
+const ready = new Promise<void>((resolve) => {
+  letAgentsStart = resolve
+})
 
 function update(
   chatId: string,
@@ -187,7 +223,10 @@ function flush(): void {
   const batches = [...pending]
   pending.clear()
   const now = Date.now()
-  for (const [chatId, events] of batches) {
+  for (const [chatId, { events, seq }] of batches) {
+    const connection = connections.get(chatId)
+    // Saved along with what these change, so neither is without the other.
+    if (connection) connection.seq = seq
     // A new session is told what was said, which the old one can't recall.
     if (events.some(({ type }) => type === "forgotten")) {
       forgetAgent(chatId)
@@ -265,9 +304,26 @@ function noteBranch(
   if (left && !isMainBranch(left, main)) void keepPullRequest(chatId, left)
 }
 
+/**
+ * Shows the branch the person just made where a chat works, so what is read of
+ * it is the new one's. Its agent is told with the next message.
+ */
+export function showNewBranch(chatId: string, branch: string): void {
+  const left = getChat(chatId)?.branch
+  const connection = connections.get(chatId)
+  if (connection) connection.branch ??= left
+  update(chatId, (chat) => ({ ...chat, branch }))
+  if (left && left !== branch && !isMainBranch(left, null)) {
+    void keepPullRequest(chatId, left)
+  }
+}
+
 /** Links the pull request of a branch, so a chat can have one of each. */
-async function keepPullRequest(chatId: string, branch: string): Promise<void> {
-  const folder = getChat(chatId)?.folder
+async function keepPullRequest(
+  chatId: string,
+  branch: string,
+  folder = getChat(chatId)?.folder
+): Promise<void> {
   const found = await queryClient
     .fetchQuery(pullRequestOptions(folder, branch))
     .catch(() => null)
@@ -292,6 +348,60 @@ function forgetAgent(chatId: string): void {
   )
 }
 
+/**
+ * Moves a chat to another checkout of its project. Its agent can't change the
+ * folder it runs in, so another one takes over with the next message.
+ */
+export function moveChat(chatId: string, worktree: string | undefined): void {
+  const chat = getChat(chatId)
+  if (!chat || chat.worktree === worktree) return
+  if (isRunning(chat)) {
+    throw new Error("The agent is working. Stop it first.")
+  }
+  endSession(chatId)
+  forgetAgent(chatId)
+  update(chatId, (chat) => ({ ...chat, worktree }))
+}
+
+/**
+ * Moves a chat to another project's folder, or to none, in its main checkout.
+ * No CLI can take its conversation to another folder, so another session takes
+ * over with the next message, told what was said. The branch and worktree were
+ * the old project's, and stay there with their files.
+ */
+export function relocateChat(chatId: string, folder: string | undefined): void {
+  const chat = getChat(chatId)
+  if (!chat || chat.folder === folder) return
+  if (isRunning(chat)) {
+    throw new Error("The agent is working. Stop it first.")
+  }
+  endSession(chatId)
+  forgetAgent(chatId)
+  // Its copies of files only fit the worktree it leaves, and nothing would
+  // delete them there once the chat is somewhere else.
+  dropCheckpoints(chat)
+  // Its branch stays behind, and with it the only way to its pull request.
+  if (chat.branch && !isMainBranch(chat.branch, null)) {
+    void keepPullRequest(chatId, chat.branch, chat.folder)
+  }
+  update(chatId, (chat) => ({
+    ...chat,
+    folder,
+    worktree: undefined,
+    newWorktree: undefined,
+    branch: undefined,
+    projectMoves: [
+      ...(chat.projectMoves ?? []),
+      {
+        at: Date.now(),
+        from: chat.folder,
+        fromWorktree: chat.worktree,
+        to: folder,
+      },
+    ],
+  }))
+}
+
 /** Keeps which conversation to go on with after a restart. */
 function rememberAgent(chatId: string, connection: Connection): void {
   const {
@@ -309,10 +419,14 @@ function rememberAgent(chatId: string, connection: Connection): void {
   }))
 }
 
-function receive(chatId: string, events: SessionEvent[]): void {
+function receive(chatId: string, events: SessionEvent[], seq: number): void {
   const waiting = pending.get(chatId)
-  if (waiting) waiting.push(...events)
-  else pending.set(chatId, [...events])
+  if (waiting) {
+    waiting.events.push(...events)
+    waiting.seq = seq
+  } else {
+    pending.set(chatId, { events: [...events], seq })
+  }
   if (frame) return
   // A hidden window gets no frames, but its agents still make progress.
   const request = requestAnimationFrame(flush)
@@ -322,6 +436,19 @@ function receive(chatId: string, events: SessionEvent[]): void {
       cancelAnimationFrame(request)
       clearTimeout(timer)
     },
+  }
+}
+
+/** Takes what a chat's agent said, unless another agent took its place. */
+function receiveFrom(chatId: string, connection: Connection) {
+  return (events: SessionEvent[], seq: number): void => {
+    if (connections.get(chatId) !== connection) return
+    const ready = events.findLast(({ type }) => type === "ready")
+    if (ready?.type === "ready") {
+      connection.nativeId = ready.nativeId
+      rememberAgent(chatId, connection)
+    }
+    receive(chatId, events, seq)
   }
 }
 
@@ -377,6 +504,8 @@ function connect(
   const thread = !current || isSame ? getChat(chatId)?.thread : undefined
   const known = thread?.agent === agent ? thread : undefined
   const connection: Connection = {
+    session: crypto.randomUUID(),
+    seq: 0,
     agent,
     folder,
     worktree,
@@ -394,24 +523,23 @@ function connect(
       }
       await openSession({
         chatId,
+        session: connection.session,
         provider: agent,
         folder: worktree ?? folder,
+        // A side chat without a project works where its chat does.
+        folderOf: folderChatOf(getChat(chatId) ?? { id: chatId, folder }),
         otherFolders: others,
         settings: toSettings(choice),
         resume: known?.id,
         suggests,
-        // One that was handed a task does it itself.
-        hasTools: !getChat(chatId)?.delegation,
+        // Its chat's agent is often at work in the same folder, and following
+        // both would make neither's changes sure.
+        followsChanges: !getChat(chatId)?.sideOf,
+        // One that was handed a task does it itself, and can only ask the
+        // person for a secret it needs.
+        tools: isHandedTask(getChat(chatId)) ? "secrets" : "all",
         hasServers: true,
-        onEvents: (events) => {
-          if (connections.get(chatId) !== connection) return
-          const ready = events.findLast(({ type }) => type === "ready")
-          if (ready?.type === "ready") {
-            connection.nativeId = ready.nativeId
-            rememberAgent(chatId, connection)
-          }
-          receive(chatId, events)
-        },
+        onEvents: receiveFrom(chatId, connection),
       })
     }),
   }
@@ -428,6 +556,137 @@ function connect(
   return connection
 }
 
+/** What the page that has the chat next needs to go on with its agent. */
+export function describeLive(chatId: string): LiveChat | undefined {
+  const chat = getChat(chatId)
+  const connection = connections.get(chatId)
+  const last = chat?.turns.at(-1)?.id
+  const isKnown = connection && !connection.isStale
+  const isWaiting = last !== undefined && undelivered.has(last)
+  if (!left || !chat || (!isKnown && !isWaiting)) return undefined
+  const live: LiveChat = {
+    run: left.run,
+    undelivered: isWaiting ? last : undefined,
+    unread: last !== undefined && unread.has(last) ? last : undefined,
+    steering: chat.queue.flatMap(({ id }) => (steering.has(id) ? [id] : [])),
+    steered: steered.get(chatId),
+    setupNote: setupNotes.get(chatId),
+    requests: chat.requests,
+  }
+  if (!isKnown) return live
+  const { session: id, opened, isOpen, isStale, ...known } = connection
+  return { ...live, session: { id, ...known } }
+}
+
+/** Lets a session forget what is saved with its chat. */
+export function noteSaved(chatId: string, live: LiveChat | undefined): void {
+  if (!live?.session) return
+  const { id: session, seq } = live.session
+  // It only holds on to more until the next one.
+  noteSessionSaved({ chatId, session }, seq).catch(() => undefined)
+}
+
+/** Lists the agents that go on from the page before this one. */
+export async function findAgents(): Promise<string[]> {
+  left = await listSessions()
+  return left.sessions.map(({ chatId }) => chatId)
+}
+
+/**
+ * Goes on with a chat right where the page before this one was: with its agent,
+ * what it said since, and a message that was still on its way. Returns false
+ * when there is nothing to go on with, and then the chat isn't shown yet.
+ */
+export async function takeOver(
+  chat: Conversation,
+  live: LiveChat
+): Promise<boolean> {
+  if (!left || live.run !== left.run) return false
+  const { id: chatId } = chat
+  const last = chat.turns.at(-1)
+  const isWaiting =
+    last?.status === "running" && live.undelivered === last.id && last.prompt
+  const session = left.sessions.find(
+    (open) => open.chatId === chatId && open.session === live.session?.id
+  )
+  const show = () => {
+    for (const id of live.steering) steering.add(id)
+    if (live.steered) steered.set(chatId, live.steered)
+    if (live.setupNote) setupNotes.set(chatId, live.setupNote)
+    if (live.unread) unread.add(live.unread)
+    useChatStore.setState(({ chats }) => ({
+      chats: { ...chats, [chatId]: { ...chat, requests: live.requests } },
+    }))
+  }
+  if (!live.session || !session) {
+    if (!isWaiting) return false
+    show()
+    dispatch(chatId, isWaiting)
+    return true
+  }
+  const { id, ...known } = live.session
+  const connection: Connection = {
+    folder: undefined,
+    worktree: undefined,
+    ...known,
+    session: id,
+    opened: Promise.resolve(),
+    isOpen: true,
+  }
+  connections.set(chatId, connection)
+  // What comes in before it's shown waits for the frame after.
+  const early: [SessionEvent[], number][] = []
+  let isShown = false
+  const receiveNow = receiveFrom(chatId, connection)
+  const attached = await attachSession(session, known.seq, (events, seq) => {
+    if (isShown) receiveNow(events, seq)
+    else early.push([events, seq])
+  }).catch(() => null)
+  if (!attached) {
+    connections.delete(chatId)
+    // Its agent got the message, and nobody knows what it did since.
+    if (!isWaiting) return false
+    show()
+    dispatch(chatId, isWaiting)
+    return true
+  }
+  left.sessions = left.sessions.filter((open) => open !== session)
+  show()
+  isShown = true
+  for (const [events, seq] of early) receiveNow(events, seq)
+  // The page before can have left right between the two.
+  const isMissing =
+    last?.status === "running" && last.prompt && attached.lastTurn !== last.id
+  if (isMissing && last.prompt) dispatch(chatId, last.prompt)
+  else steerNext(chatId)
+  return true
+}
+
+/** Ends the agents nobody took over, and lets others start. */
+export async function closeLeftAgents(): Promise<void> {
+  const sessions = left?.sessions ?? []
+  await Promise.all(
+    sessions.map(({ chatId }) => closeSession(chatId).catch(() => undefined))
+  )
+  letAgentsStart()
+}
+
+/**
+ * Brings every chat with an agent up to date, for the page that has them next,
+ * and has them saved.
+ */
+export async function settleChats(): Promise<void> {
+  // Git goes on making them, and the next page would make others.
+  await Promise.race([
+    Promise.allSettled(making.values()),
+    new Promise((resolve) => setTimeout(resolve, WORKTREE_PATIENCE_MS)),
+  ])
+  flush()
+  for (const chatId of connections.keys()) {
+    update(chatId, (chat) => ({ ...chat }))
+  }
+}
+
 /** Starts the agent while the message is still being written. */
 export function warmUp(
   chatId: string,
@@ -436,7 +695,8 @@ export function warmUp(
 ): void {
   const chat = getChat(chatId)
   // One that waits for its worktree has nowhere to start yet.
-  if (!isRunning(chat) && !chat?.newWorktree) connect(chatId, workplace, choice)
+  if (isRunning(chat) || chat?.newWorktree || chat?.away) return
+  connect(chatId, workplace, choice)
 }
 
 /**
@@ -448,7 +708,7 @@ export function sendPrompt(
   chatId: string,
   folder: string | undefined,
   prompt: Prompt,
-  followUp = usePreferences.getState().followUps,
+  followUp = settingsFor(folder).followUps,
   workspace?: Workspace
 ): void {
   // A chat being worked in is kept, like an edited file in VS Code.
@@ -456,6 +716,10 @@ export function sendPrompt(
   const chat = getChat(chatId)
   // It would only hit the limit again, and call off what was planned for it.
   if (chat && isLimited(chat.limit) && (prompt.watch || prompt.sentBy)) {
+    update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
+    return
+  }
+  if (held.has(chatId)) {
     update(chatId, (chat) => ({ ...chat, queue: [...chat.queue, prompt] }))
     return
   }
@@ -473,6 +737,11 @@ export function sendPrompt(
   else startChat({ chatId, folder, prompt, workspace })
 }
 
+/** Whether a chat's agent works on what another agent handed it. */
+function isHandedTask(chat: Conversation | undefined): boolean {
+  return Boolean(chat?.delegation || chat?.askedFrom)
+}
+
 interface NewChat {
   chatId?: string
   /** Without one, it's named after its first message. */
@@ -481,6 +750,12 @@ interface NewChat {
   workspace?: Workspace
   /** The task it was handed, for a chat another one's agent starts. */
   delegation?: Delegation
+  /** Set when that agent is on another computer. */
+  askedFrom?: AskedFrom
+  /** Set when the work is done on another computer. */
+  away?: AwayTask
+  /** Set when the same prompt went to other models too. */
+  comparison?: Comparison
   prompt: Prompt
 }
 
@@ -491,6 +766,9 @@ export function startChat({
   folder,
   workspace,
   delegation,
+  askedFrom,
+  away,
+  comparison,
   prompt,
 }: NewChat): string {
   const created: Conversation = {
@@ -500,6 +778,9 @@ export function startChat({
     folder,
     ...placeOf(folder ? workspace : undefined),
     delegation,
+    askedFrom,
+    away,
+    comparison,
     turns: [],
     queue: [],
     requests: [],
@@ -536,6 +817,9 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
   const chosen = choice ?? last
   if (!chosen) return
   const { model, effort, access } = chosen
+  // What rcode told it in between is part of the same work.
+  const asked = chat.turns.findLast(({ prompt }) => prompt && !prompt.watch)
+  const sender = asked?.prompt?.sentBy
   sendPrompt(chatId, chat.folder, {
     model,
     effort,
@@ -544,6 +828,8 @@ export function resumeLimited(chatId: string, choice?: SessionChoice): void {
     id: crypto.randomUUID(),
     text: RESUME_TEXT,
     attachments: [],
+    // Still the same step, so its workflow reads the answer.
+    sentBy: sender?.kind === "workflow" ? sender : undefined,
   })
 }
 
@@ -552,8 +838,11 @@ export function resumeWork(chatId: string, choice: SessionChoice): void {
   const chat = getChat(chatId)
   if (chat?.turns.at(-1)?.status !== "interrupted") return
 
+  const { model, effort, access } = choice
   sendPrompt(chatId, chat.folder, {
-    ...choice,
+    model,
+    effort,
+    access,
     mode: resumeMode(chat),
     id: crypto.randomUUID(),
     text: RESUME_TEXT,
@@ -591,15 +880,22 @@ export function continueChat(chatId: string, text: string): boolean {
 function start(chatId: string, prompt: Prompt): void {
   const now = Date.now()
   clearSuggestion(chatId)
-  undelivered.add(prompt.id)
-  unread.add(prompt.id)
   update(chatId, (chat) => ({
     ...chat,
+    // A side chat opens empty, and is named after its first message.
+    title:
+      chat.sideOf && !chat.turns.length && chat.title === SIDE_TITLE
+        ? toTitle(prompt)
+        : chat.title,
     // Writing in it brings it back to the list.
     archivedAt: undefined,
     settledAt: undefined,
     unsettledAt: undefined,
+    // Only the person's own message wakes it here. A reply wakes it as it ends.
+    snoozedUntil: prompt.watch || prompt.sentBy ? chat.snoozedUntil : undefined,
     limit: undefined,
+    // Writing in it here goes on here.
+    movedTo: undefined,
     askedAt: prompt.watch || prompt.sentBy ? chat.askedAt : new Date(now),
     // Going on with a task that was called off takes that back.
     delegation: chat.delegation && { ...chat.delegation, isCanceled: false },
@@ -609,9 +905,27 @@ function start(chatId: string, prompt: Prompt): void {
         ? chat.context
         : undefined,
     updatedAt: new Date(now),
-    turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
+    turns: [
+      ...chat.turns,
+      {
+        ...startTurn(prompt.model, now, prompt),
+        // Side questions stay out of the project's knowledge.
+        ...(chat.sideOf ? { record: { skip: true } } : {}),
+      },
+    ],
   }))
-  deliver(chatId, prompt)
+  dispatch(chatId, prompt)
+}
+
+/** Brings a message to its agent, and says in the chat when it can't be. */
+function dispatch(chatId: string, prompt: Prompt): void {
+  undelivered.add(prompt.id)
+  unread.add(prompt.id)
+  const chat = getChat(chatId)
+  const delivered = chat?.away
+    ? awayAgent().send(chat, prompt)
+    : deliver(chatId, prompt)
+  delivered
     .catch((error: unknown) => {
       const last = getChat(chatId)?.turns.at(-1)
       if (last?.id !== prompt.id || last.status !== "running") return
@@ -699,6 +1013,8 @@ async function setUp(
 }
 
 async function deliver(chatId: string, prompt: Prompt): Promise<void> {
+  const replaces = retried.get(prompt.id)
+  retried.delete(prompt.id)
   const place = ensureWorktree(chatId)
   if (place) {
     await place
@@ -715,7 +1031,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     ? previous.slice(
         previous.findLastIndex(({ status }) => status !== "interrupted") + 1
       )
-    : previous
+    : [...sideContext(chat, useChatStore.getState().chats), ...previous]
   const outgoing = toOutgoing(prompt)
   const { text, attachments } = withHandoff(
     outgoing.text,
@@ -730,7 +1046,14 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     Promise.all(
       [
         // An earlier file that was never copied is gone after a restart.
-        ...attachments.filter(({ file, saved }) => file || saved),
+        ...(await Promise.all(
+          attachments
+            .filter(({ file, saved }) => file || saved)
+            // A side chat's agent reads its own copies of its chat's files.
+            .map((file) =>
+              file.chatId === chatId ? file : copyFile(file, chatId)
+            )
+        )),
         ...prompt.attachments,
       ].map(keepFile)
     ),
@@ -748,7 +1071,13 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     chat.folder
       ? fetchBranches(workFolder(chat) ?? chat.folder).catch(() => null)
       : null,
-    connection.opened,
+    // The files as they are before the agent reads the message. Its worktree
+    // can be on its way back until then.
+    connection.opened.then(() =>
+      chat.worktree && !prompt.watch && !prompt.sentBy
+        ? saveCheckpoint(chatId, chat.worktree, prompt.id, replaces)
+        : undefined
+    ),
   ])
   // It was stopped on the way.
   if (!undelivered.delete(prompt.id)) return
@@ -766,12 +1095,26 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       "[I undid file changes you made earlier in this chat. Read the files again before relying on them.]"
     )
   }
-  // An agent that goes on with its own conversation was told already.
-  if (!informed)
-    notes.push(chat.delegation ? `${videoNote}\n\n${watchNote}` : newAgentNote)
-  if (!informed && chat.delegation) notes.push(delegateNote)
-  if (informed && !connection.watchInstructions) notes.push(watchNote)
-  if (chat.worktree && !informed) {
+  // An agent that goes on with its own conversation was told already, unless
+  // that conversation started outside of rcode.
+  const isNew =
+    !informed || (!!chat.importedFrom && !connection.watchInstructions)
+  if (isNew)
+    notes.push(
+      isHandedTask(chat) ? `${videoNote}\n\n${watchNote}` : newAgentNote
+    )
+  if (!informed && isHandedTask(chat)) notes.push(delegateNote)
+  if (!informed && chat.sideOf) notes.push(sideNote)
+  const moved = !informed ? moveNote(chat) : undefined
+  if (moved) notes.push(moved)
+  if (!informed && chat.movedFrom) {
+    const { folder } = chat.movedFrom
+    notes.push(
+      `[This chat was moved here from another computer, and you have its work.${folder ? ` It worked in ${JSON.stringify(folder)} there, so read paths under it as paths in your working directory.` : ""} Dependencies, processes and files git ignores didn't come along.]`
+    )
+  }
+  if (!isNew && !connection.watchInstructions) notes.push(watchNote)
+  if (chat.worktree && isNew) {
     notes.push(
       `[You're working in a git worktree, not in the project's main checkout at ${JSON.stringify(chat.folder)}. Make your changes here, and leave that checkout alone. Stay on the branch that is checked out here unless I ask for another one, and then make it in this worktree.]`
     )
@@ -806,7 +1149,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       `[This project is described in ${description}. Read it for context before you start.]`
     )
   }
-  if (chat.folder && !informed) {
+  if (chat.folder && isNew) {
     notes.push(
       "[Before exploring project history, read .knowledge/INDEX.md if it exists, then open only the relevant change records.]"
     )
@@ -822,6 +1165,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   rememberAgent(chatId, connection)
   await sendTurn(
     chatId,
+    prompt.id,
     [...notes, text].filter(Boolean).join("\n\n"),
     names,
     toSettings(prompt),
@@ -842,14 +1186,14 @@ export const videoNote =
 
 /** Tells a new agent how to wait for something without polling. */
 export const watchNote = `[To wait for something, don't poll or sleep: end your reply with a fenced code block in the language rcode-watch holding one JSON object, and I wake you with a message when it changes. Kinds:
-- {"kind":"pullRequest","pr":17}: its checks finish, a review, a new or edited comment (inline ones too, from people or review bots), merged or closed. It keeps going until it's merged or closed. Works on GitHub, GitLab merge requests, Bitbucket Cloud and Origin; use the number or the link.
+- {"kind":"pullRequest","pr":17}: its checks finish, a review, a new or edited comment (inline ones too, from people or review bots), merged or closed. It keeps going until it's merged or closed. Works on GitHub, GitLab merge requests, Bitbucket Cloud, Origin and Azure DevOps; use the number or the link.
 - {"kind":"checks","ref":"main"}: the CI checks of a branch, tag or commit finish.
 - {"kind":"command","command":"…","until":"success","every":30}: a read-only command until it passes ("success"), fails ("failure") or its output changes ("change"); every is in seconds.
 - {"kind":"file","path":"/absolute/path.log","text":"ready"}: the text appears in the file, or without text, any change.
 - {"kind":"process","pid":1234}: the process exits.
 - {"kind":"url","url":"http://localhost:3000","status":200}: it answers, with any 2xx or 3xx without status.
 - {"kind":"timer","after":20}: minutes from now.
-I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket" or "origin") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
+I tell the host from the link or the folder's remote; add "host" ("github", "gitlab", "bitbucket", "origin" or "azure") only for a self-hosted one I can't tell. Add "label" for a few words I see, and "timeout" for the most minutes to wait (up to 1440). Several blocks start several watches.]`
 
 /** Tells an agent that another one waits for what it answers. */
 export const delegateNote =
@@ -863,7 +1207,7 @@ export const newAgentNote = `${videoNote}
 ${watchNote}`
 
 /** Sends the next held message, unless the last one went wrong. */
-function sendNext(chatId: string): void {
+export function sendNext(chatId: string): void {
   const chat = getChat(chatId)
   if (!chat || isRunning(chat) || chat.turns.at(-1)?.status === "failed") return
   const next = chat.queue[0]
@@ -873,7 +1217,7 @@ function sendNext(chatId: string): void {
 export function sendQueued(chatId: string, promptId: string): void {
   const chat = getChat(chatId)
   const prompt = chat?.queue.find(({ id }) => id === promptId)
-  if (!prompt || isRunning(chat)) return
+  if (!prompt || isRunning(chat) || held.has(chatId)) return
   steering.delete(promptId)
   update(chatId, (chat) => ({
     ...chat,
@@ -923,9 +1267,11 @@ export function removeQueued(chatId: string, promptId: string): void {
 export function retry(chatId: string, choice?: SessionChoice): void {
   const chat = getChat(chatId)
   const last = chat?.turns.at(-1)
-  if (!last?.prompt || last.status === "running") return
+  if (!last?.prompt || last.status === "running" || chat?.away) return
+  if (held.has(chatId)) return
   for (const { id } of chat?.queue ?? []) steering.delete(id)
   const prompt = { ...last.prompt, ...choice, id: crypto.randomUUID() }
+  retried.set(prompt.id, last.id)
   update(chatId, (chat) => ({ ...chat, turns: chat.turns.slice(0, -1) }))
   start(chatId, prompt)
 }
@@ -942,7 +1288,9 @@ export function stop(chatId: string): void {
     sendNext(chatId)
     return
   }
-  interruptTurn(chatId).catch(() => {
+  const chat = getChat(chatId)
+  const stopped = chat?.away ? awayAgent().stop(chat) : interruptTurn(chatId)
+  stopped.catch(() => {
     if (getChat(chatId)?.turns.at(-1)?.id !== turn.id) return
     unread.delete(turn.id)
     steered.delete(chatId)
@@ -968,6 +1316,13 @@ export function endSession(chatId: string, endsCommands = false): void {
   steered.delete(chatId)
   pending.delete(chatId)
   clearSessionCommands(chatId)
+  const chat = getChat(chatId)
+  if (chat?.away && isRunning(chat)) {
+    // One that can't be reached goes on, and nobody here follows it anymore.
+    awayAgent()
+      .stop(chat)
+      .catch(() => undefined)
+  }
   const connection = connections.get(chatId)
   if (connection) {
     connections.delete(chatId)
@@ -985,9 +1340,10 @@ export function endSession(chatId: string, endsCommands = false): void {
     }
   }
   const now = Date.now()
-  update(chatId, (chat) =>
-    loseAgent(endTurn(chat, "interrupted", undefined, now), now)
-  )
+  update(chatId, (chat) => ({
+    ...loseAgent(endTurn(chat, "interrupted", undefined, now), now),
+    requests: [],
+  }))
 }
 
 /**
@@ -1034,10 +1390,20 @@ function steerNext(chatId: string): void {
 export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   const chat = getChat(chatId)
   const turn = chat?.turns.find(({ id }) => id === turnId)
-  if (!chat || !turn || turn.isUndone || isRunning(chat)) return
+  if (!chat || !turn || turn.isUndone || isRunning(chat) || chat.away) return
+  if (isBeforeMove(chat, turn)) {
+    throw new Error(
+      "This reply worked in the project the chat left, so it can’t be undone here."
+    )
+  }
   const { projects } = useProjectStore.getState()
   const others = otherFolders(projects, chat.folder)
-  await undoChanges(chatId, workFolder(chat), others, listEdits(turn))
+  await undoChanges(
+    folderChatOf(chat),
+    workFolder(chat),
+    others,
+    listEdits(turn)
+  )
   const connection = connections.get(chatId)
   if (connection) connection.hasUndone = true
   update(chatId, (chat) => ({
@@ -1049,12 +1415,39 @@ export async function undoTurn(chatId: string, turnId: string): Promise<void> {
   }))
 }
 
-/** Goes back to before a message, dropping it and everything after it. */
-export function restore(chatId: string, turnId: string): void {
+/**
+ * Goes back to before a message, dropping it and everything after it. The files
+ * in `kept` stay, for whoever takes them.
+ */
+export function restore(
+  chatId: string,
+  turnId: string,
+  kept?: readonly ChatAttachment[]
+): void {
   const chat = getChat(chatId)
   const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
-  if (index < 1 || isRunning(chat)) return
-  dropTurns(chatId, index)
+  if (index < 0 || isRunning(chat) || chat?.away) return
+  dropTurns(chatId, index, kept)
+}
+
+/**
+ * Closes a chat's agent and keeps it from starting while `work` changes its
+ * files. What is sent meanwhile waits, and goes out after.
+ */
+export async function holdAgent(
+  chatId: string,
+  work: () => Promise<void>
+): Promise<void> {
+  // What a failure held back goes on waiting for the person.
+  const wasWaiting = Boolean(getChat(chatId)?.queue.length)
+  held.add(chatId)
+  endSession(chatId)
+  try {
+    await work()
+  } finally {
+    held.delete(chatId)
+    if (!wasWaiting) sendNext(chatId)
+  }
 }
 
 /**
@@ -1070,7 +1463,8 @@ export function resendEdited(
   const chat = getChat(chatId)
   const index = chat?.turns.findIndex(({ id }) => id === turnId) ?? -1
   const prompt = chat?.turns[index]?.prompt
-  if (!chat || !prompt || isRunning(chat)) return
+  if (!chat || !prompt || isRunning(chat) || chat.away) return
+  if (held.has(chatId)) return
   dropTurns(chatId, index, prompt.attachments)
   sendPrompt(chatId, chat.folder, {
     ...prompt,
@@ -1093,6 +1487,11 @@ function dropTurns(
   // The agent still remembers what was dropped, so a new one takes its place.
   const connection = connections.get(chatId)
   if (connection) connections.set(chatId, { ...connection, isStale: true })
+  const chat = getChat(chatId)
+  if (chat) {
+    const ids = chat.turns.slice(index).map(({ id }) => id)
+    dropCheckpoints(chat, ids)
+  }
   update(chatId, (chat) => {
     const dropped = chat.turns.slice(index)
     const isDropped = (watch: Watch) =>
@@ -1110,6 +1509,11 @@ function dropTurns(
       turns: chat.turns.slice(0, index),
       watches: chat.watches?.filter(({ id }) => !ended.has(id)),
       queue: chat.queue.filter(({ watch }) => !watch || !ended.has(watch.id)),
+      requests: chat.requests.filter(
+        (request) =>
+          request.type !== "secret" ||
+          !dropped.some(({ id }) => id === request.turnId)
+      ),
       context: undefined,
       limit: undefined,
       thread: undefined,
@@ -1127,6 +1531,14 @@ export function answer(
     ...chat,
     requests: chat.requests.filter(({ id }) => id !== requestId),
   }))
+  const chat = getChat(chatId)
+  if (chat?.away) {
+    // It's asked again with the next look, when this didn't get there.
+    awayAgent()
+      .answer(chat, requestId, reply)
+      .catch((error: unknown) => showError(error, "Couldn’t send your answer"))
+    return
+  }
   answerRequest(chatId, requestId, reply).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error)
     forgetAgent(chatId)
@@ -1134,11 +1546,80 @@ export function answer(
   })
 }
 
+/**
+ * Shows what the computer that works on a chat says of it. A reply that ended
+ * there ends here too, and what waited goes out.
+ */
+export function showAway(
+  chatId: string,
+  news: Partial<
+    Pick<Conversation, "turns" | "requests" | "away" | "branch" | "preparing">
+  >
+): void {
+  const wasRunning = isRunning(getChat(chatId))
+  update(chatId, (chat) => ({
+    ...chat,
+    ...news,
+    updatedAt: news.turns ? new Date() : chat.updatedAt,
+  }))
+  const last = getChat(chatId)?.turns.at(-1)
+  if (!last || !news.turns) return
+  undelivered.delete(last.id)
+  unread.delete(last.id)
+  if (last.status === "running") {
+    steerNext(chatId)
+    return
+  }
+  if (!wasRunning) return
+  steered.delete(chatId)
+  if (last.status !== "interrupted") markUnread(chatId)
+  sendNext(chatId)
+}
+
+/** Ends a reply on another computer that nobody can follow anymore. */
+export function endAway(chatId: string, error: string): void {
+  update(chatId, (chat) =>
+    loseAgent(endTurn(chat, "failed", error, Date.now()), Date.now())
+  )
+  markUnread(chatId)
+}
+
+/**
+ * Takes a chat that another computer had. One whose agent was at work goes on
+ * right away, and then what waits in it, once a new worktree is set up.
+ */
+export function receiveChat(
+  chat: Conversation,
+  { goesOn, isNewWorktree }: { goesOn: boolean; isNewWorktree: boolean }
+): void {
+  const { id, folder, worktree } = chat
+  useChatStore.setState(({ chats }) => ({ chats: { ...chats, [id]: chat } }))
+  // Its agent waits for this, and the computer it comes from doesn't.
+  if (isNewWorktree && folder && worktree) {
+    making.set(
+      id,
+      setUp(id, folder, worktree).finally(() => making.delete(id))
+    )
+  }
+  const last = chat.turns.findLast(({ prompt }) => prompt)?.prompt
+  if (goesOn && last) resumeWork(id, last)
+  else sendNext(id)
+}
+
 /** Names a chat after the first line of its first message. */
 export function toTitle({
   text,
   attachments,
-}: Pick<Prompt, "text" | "attachments">): string {
-  const line = text.split("\n").find((part) => part.trim())
-  return line?.trim().slice(0, 80) || attachments[0]?.name || "New chat"
+  lineComments,
+}: Pick<Prompt, "text" | "attachments" | "lineComments">): string {
+  const said = [text, ...(lineComments ?? []).map((comment) => comment.text)]
+  const line = said
+    .flatMap((part) => part.split("\n"))
+    .find((part) => part.trim())
+  return (
+    line?.trim().slice(0, 80) ||
+    attachments[0]?.name ||
+    lineComments?.[0]?.path ||
+    "New chat"
+  )
 }

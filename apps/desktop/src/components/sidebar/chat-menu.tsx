@@ -7,28 +7,40 @@ import {
   ContextMenuSubTrigger,
 } from "@repo/ui/components/context-menu"
 import {
+  AppWindow,
   Archive,
   ArchiveRestore,
   CircleCheck,
+  CircleDot,
   Copy,
   ExternalLink,
+  FolderInput,
   GitPullRequest,
+  Monitor,
   Pencil,
   Pin,
   PinOff,
   Trash2,
   Undo2,
+  Users,
 } from "lucide-react"
-
+import { GroupMenu } from "@/components/sidebar/group-menu"
+import { SnoozeMenu } from "@/components/sidebar/snooze-menu"
 import { openLinkDialog } from "@/lib/chat/link-dialog"
-import { isSettled } from "@/lib/chat/list"
+import { openLinkIssueDialog } from "@/lib/chat/link-issue-dialog"
+import { isPartOfAnother, isSettled } from "@/lib/chat/list"
+import { openMoveProjectDialog } from "@/lib/chat/move-dialog"
 import { pinChat, unarchiveChat, unsettleChat } from "@/lib/chat/organize"
+import { popOutChat } from "@/lib/chat-windows/store"
+import { chatWindowsSupported } from "@/lib/chat-windows/windows"
+import { openMoveDialog } from "@/lib/computers/move-dialog"
+import { openShareDialog } from "@/lib/guests/dialog"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { ListedChat } from "@/models/chat"
 
 interface Props {
   chat: ListedChat
-  /** The chats under it in its list. */
+  /** The chats shown under it in its list. */
   below: readonly ListedChat[]
   onRename: () => void
   /** Opens it in a new tab, without leaving the current one. */
@@ -67,6 +79,12 @@ export function ChatMenu({
         <ExternalLink />
         Open in new tab
       </ContextMenuItem>
+      {chatWindowsSupported && !isUnsent && (
+        <ContextMenuItem onSelect={() => popOutChat(id)}>
+          <AppWindow />
+          Open in new window
+        </ContextMenuItem>
+      )}
       <ContextMenuSeparator />
       {!isUnsent && (
         <>
@@ -84,6 +102,31 @@ export function ChatMenu({
             <GitPullRequest />
             Link pull request…
           </ContextMenuItem>
+          <ContextMenuItem onSelect={() => openLinkIssueDialog(id)}>
+            <CircleDot />
+            Link issue…
+          </ContextMenuItem>
+          {!archivedAt && !isPartOfAnother(chat) && (
+            <>
+              <GroupMenu chat={chat} />
+              <ContextMenuItem onSelect={() => openMoveProjectDialog(id)}>
+                <FolderInput />
+                Move to project…
+              </ContextMenuItem>
+            </>
+          )}
+          {!archivedAt && (
+            <ContextMenuItem onSelect={() => openMoveDialog(chat)}>
+              <Monitor />
+              Continue on another computer…
+            </ContextMenuItem>
+          )}
+          {!archivedAt && (
+            <ContextMenuItem onSelect={() => openShareDialog(chat)}>
+              <Users />
+              Share with guest…
+            </ContextMenuItem>
+          )}
           <ContextMenuSeparator />
         </>
       )}
@@ -113,6 +156,7 @@ export function ChatMenu({
       )}
       {!isUnsent && !archivedAt && (
         <>
+          <SnoozeMenu chat={chat} />
           {isDone ? (
             <ContextMenuItem onSelect={() => unsettleChat(id)}>
               <Undo2 />

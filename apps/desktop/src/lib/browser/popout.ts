@@ -1,10 +1,10 @@
-import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { type Preview, usePlayerStore } from "@/lib/browser/player-store"
 import { findTab, useBrowserStore } from "@/lib/browser/store"
 import type { Size } from "@/lib/browser/viewport"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
+import { isDesktopApp } from "@/lib/platform"
 
 let session: string | undefined
 /** Told when the window that is open closes. */
@@ -52,7 +52,7 @@ let isStarted = false
 
 /** Follows the small window. `openChat` shows the chat it was from. */
 export function startPopout(openChat: (chatId: string) => void): void {
-  if (isStarted || !isTauri()) return
+  if (isStarted || !isDesktopApp) return
   isStarted = true
   onDesktopEvent("popout-closed", z.unknown(), () => {
     usePlayerStore.setState({ popout: undefined })

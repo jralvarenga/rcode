@@ -1,9 +1,11 @@
 import { Button } from "@repo/ui/components/button"
 import { useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
-import { FileDiff, FileText, Folder, Laptop, X } from "lucide-react"
+import { FileDiff, Files, FileText, Folder, Laptop, X } from "lucide-react"
 import { z } from "zod"
+import { ChatIssues } from "@/components/chat/workspace/chat-issues"
 import { ChatPullRequests } from "@/components/chat/workspace/chat-pull-requests"
+import { GitActions } from "@/components/chat/workspace/git-actions"
 import { MoreDetails } from "@/components/chat/workspace/more-details"
 import { OpenIn } from "@/components/chat/workspace/open-in"
 import { WorkspaceScripts } from "@/components/chat/workspace/workspace-scripts"
@@ -14,6 +16,7 @@ import type { ChatPullRequest } from "@/hooks/chat/use-pull-request"
 import type { useWorkspaceChanges } from "@/hooks/chat/use-workspace-changes"
 import { useWorktrees } from "@/hooks/worktrees/use-worktrees"
 import { usePreferences } from "@/lib/chat/preferences"
+import type { PullRequest } from "@/lib/chat/pull-requests"
 import { folderName } from "@/lib/chat/workspaces"
 import { callDesktop } from "@/lib/desktop"
 import { findProject } from "@/lib/projects/projects"
@@ -32,10 +35,18 @@ interface Props {
   chatId: string
   context: ContextUsage | undefined
   pullRequests: ChatPullRequest[]
+  /** The pull request of the checked-out branch, when there is one. */
+  branchPullRequest?: PullRequest
   changes: ReturnType<typeof useWorkspaceChanges>
   /** Asks for a pull request to link. Missing until the chat is sent. */
   onLinkPullRequest?: () => void
+  /** The links of the issues it's about. */
+  issues: readonly string[]
+  /** Asks for an issue to link. Missing until the chat is sent. */
+  onLinkIssue?: () => void
   onPlans?: () => void
+  /** Finds a file to read. Missing while there is no folder. */
+  onFiles?: () => void
   onChanges: () => void
   onClose: () => void
   docked: boolean
@@ -50,9 +61,13 @@ export function WorkspaceDetails({
   chatId,
   context,
   pullRequests,
+  branchPullRequest,
   changes,
   onLinkPullRequest,
+  issues,
+  onLinkIssue,
   onPlans,
+  onFiles,
   onChanges,
   onClose,
   docked,
@@ -106,7 +121,7 @@ export function WorkspaceDetails({
             title={folder}
           >
             {project ? (
-              <ProjectGlyph className="size-4 shrink-0" project={project} />
+              <ProjectGlyph className="size-4 shrink-0" icon={project.icon} />
             ) : (
               <Folder
                 aria-hidden="true"
@@ -131,10 +146,12 @@ export function WorkspaceDetails({
       )}
       {(worktrees ||
         pullRequests.length > 0 ||
+        issues.length > 0 ||
         changes.data ||
         changes.error ||
         onLinkPullRequest ||
-        onPlans) && (
+        onPlans ||
+        onFiles) && (
         <div className="mt-1 flex flex-col border-t pt-1">
           {folder && (
             <ChatWorktree
@@ -150,9 +167,21 @@ export function WorkspaceDetails({
             pullRequests={pullRequests}
             rowClassName={row}
           />
+          <ChatIssues
+            chatId={chatId}
+            issues={issues}
+            onLink={onLinkIssue}
+            onOpen={onClose}
+            rowClassName={row}
+          />
           {onPlans && (
             <Button className={row} onClick={onPlans} size="sm" variant="ghost">
               <FileText className="text-nav-docs" /> Plans
+            </Button>
+          )}
+          {onFiles && (
+            <Button className={row} onClick={onFiles} size="sm" variant="ghost">
+              <Files className="text-nav-docs" /> Files
             </Button>
           )}
           {(changes.data || changes.error) && (
@@ -182,6 +211,16 @@ export function WorkspaceDetails({
                 </>
               )}
             </Button>
+          )}
+          {folder && checkout && (
+            <GitActions
+              branchPullRequest={branchPullRequest}
+              chatId={chatId}
+              checkout={checkout}
+              docked={docked}
+              folder={folder}
+              onClose={onClose}
+            />
           )}
         </div>
       )}

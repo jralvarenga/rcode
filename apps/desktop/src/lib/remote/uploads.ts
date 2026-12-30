@@ -3,6 +3,7 @@ import {
   discardAttachment,
   maxAttachmentBytes,
 } from "@/lib/chat/attachments"
+import { parsePayload } from "@/lib/remote/payload"
 import { toAttachment } from "@/lib/remote/records"
 import { RpcFailure } from "@/lib/remote/rpc"
 import type { ChatAttachment } from "@/models/chat"
@@ -18,7 +19,7 @@ const waiting = new Map<
 
 /** Takes the images of a message a device is about to send. */
 export function takeUploads(payload: unknown): Record<string, unknown> {
-  const input = uploadSchema.safeParse(payload)
+  const input = parsePayload(uploadSchema, payload)
   if (!input.success) throw failure("Those images can’t be read.")
   const { threadId, messageId, attachments } = input.data
   const files = attachments.map(({ name, mimeType, dataUrl }) => {
@@ -37,6 +38,11 @@ export function takeUploads(payload: unknown): Record<string, unknown> {
     discardAttachment(attachment)
   }
   return { attachments: added.map(toAttachment) }
+}
+
+/** An image a device sent that waits for its message, to show it meanwhile. */
+export function findUpload(id: string): ChatAttachment | undefined {
+  return waiting.get(id)?.attachment
 }
 
 /** Hands over the images of a message that is being sent. */

@@ -25,6 +25,7 @@ export function usePullRequestChats(pr: PullRequestPreview): PullRequestChats {
     const chats = [
       ...active.chats,
       ...active.settled,
+      ...active.snoozed,
       ...active.projects.flatMap(({ recentChats }) => recentChats),
     ].filter(({ isUnsent }) => !isUnsent)
     const linked = chats.filter((chat) => isAbout(chat, pr))

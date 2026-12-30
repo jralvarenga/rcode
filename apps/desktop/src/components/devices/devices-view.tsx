@@ -12,7 +12,6 @@ import {
 } from "@repo/ui/components/dropdown-menu"
 import { cn } from "@repo/ui/lib/utils"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { invoke, isTauri } from "@tauri-apps/api/core"
 import { openUrl } from "@tauri-apps/plugin-opener"
 import {
   ArrowLeft,
@@ -21,7 +20,10 @@ import {
   ChevronDown,
   Circle,
   House,
+  LayoutGrid,
   LoaderCircle,
+  Lock,
+  type LucideIcon,
   PanelRight,
   PictureInPicture2,
   Play,
@@ -31,21 +33,21 @@ import {
 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 
+import { AgentUsing } from "@/components/devices/agent-using"
 import { DeviceFrame } from "@/components/devices/device-frame"
 import { DeviceScreen } from "@/components/devices/device-screen"
+import { LiveSetup } from "@/components/devices/live-setup"
 import { LoadFailed } from "@/components/load-failed"
 import { FromChat } from "@/components/preview/from-chat"
 import { TopbarDrag } from "@/components/preview/topbar-drag"
 import { TopbarAction } from "@/components/topbar-action"
-import { type Platform, useDeviceSelection } from "@/lib/devices/selection"
+import { useDeviceHub } from "@/hooks/devices/use-device-hub"
+import { controlDevice, deviceKey, listDevices } from "@/lib/devices/commands"
+import { useDeviceSelection } from "@/lib/devices/selection"
 import { showError } from "@/lib/errors"
-
-type Device = {
-  id: string
-  name: string
-  runtime: string | null
-  status: "stopped" | "starting" | "running"
-}
+import { invoke } from "@/lib/host/host"
+import { isDesktopApp } from "@/lib/platform"
+import type { DeviceButton, Platform } from "@/models/device"
 
 const platforms = {
   ios: {
@@ -62,6 +64,45 @@ const platforms = {
   },
 }
 
+/** The buttons a device has that its screen doesn't show. */
+const controls: readonly {
+  button: DeviceButton
+  label: string
+  icon: LucideIcon
+  on: readonly Platform[]
+  needsLive: boolean
+}[] = [
+  {
+    button: "back",
+    label: "Back",
+    icon: ArrowLeft,
+    on: ["android"],
+    needsLive: false,
+  },
+  {
+    button: "home",
+    label: "Home",
+    icon: House,
+    on: ["android"],
+    needsLive: false,
+  },
+  { button: "home", label: "Home", icon: House, on: ["ios"], needsLive: true },
+  {
+    button: "recents",
+    label: "Open apps",
+    icon: LayoutGrid,
+    on: ["ios", "android"],
+    needsLive: true,
+  },
+  {
+    button: "lock",
+    label: "Lock",
+    icon: Lock,
+    on: ["ios", "android"],
+    needsLive: true,
+  },
+]
+
 const statusText = {
   running: "Running",
   starting: "Starting",
@@ -71,40 +112,44 @@ const statusText = {
 function useDevices(platform: Platform) {
   return useQuery({
     queryKey: ["devices", platform],
-    queryFn: () =>
-      invoke<Device[]>("list_devices", { platform, refresh: false }),
-    enabled: isTauri(),
+    queryFn: () => listDevices(platform),
+    enabled: isDesktopApp,
     retry: false,
     refetchInterval: 4000,
   })
 }
 
-const deviceKey = ({ platform, id }: { platform: Platform; id: string }) =>
-  `${platform}:${id}`
-
 export function DevicesView({
   compact = false,
-  actions,
   chatId,
+  actions,
+  fromChatId,
   onFloat,
   onMoveToTab,
   onMoveToPanel,
 }: {
   compact?: boolean
-  actions?: ReactNode
-  /** The chat the tab was opened from. */
+  /** The chat it shows beside, whose agent can open a device here. */
   chatId?: string
+  actions?: ReactNode
+  /** The chat the Devices tab was opened from. */
+  fromChatId?: string
   /** Floats the running device over its chat. */
   onFloat?: (device: { platform: Platform; id: string; name: string }) => void
   /** The header was dragged to the topbar. */
   onMoveToTab?: () => void
   onMoveToPanel?: () => void
 }) {
-  const selection = useDeviceSelection((state) => state.selection)
-  const setSelection = useDeviceSelection((state) => state.select)
+  const selection = useDeviceSelection(
+    ({ byChat, selection }) => (chatId && byChat[chatId]) || selection
+  )
+  const select = useDeviceSelection((state) => state.select)
+  const setSelection = (selection: string) => select(selection, chatId)
+  const hub = useDeviceHub()
+  const isLive = hub.data?.isInstalled === true
   const [isPicking, setPicking] = useState(false)
   const queryClient = useQueryClient()
-  const desktop = isTauri()
+  const desktop = isDesktopApp
   const ios = useDevices("ios")
   const androidDevices = useDevices("android")
   const inventories = [
@@ -175,10 +220,7 @@ export function DevicesView({
       await Promise.all(
         inventories.map(async ({ platform, devices }) => {
           try {
-            const found = await invoke<Device[]>("list_devices", {
-              platform,
-              refresh: true,
-            })
+            const found = await listDevices(platform, true)
             queryClient.setQueryData(["devices", platform], found)
           } catch {
             await devices.refetch()
@@ -188,10 +230,14 @@ export function DevicesView({
     },
   })
 
-  function key(kind: "home" | "back") {
+  function press(button: DeviceButton) {
     if (!selected) return
-    void invoke("android_input", { id: selected.id, input: { kind } }).catch(
-      (error) => showError(error, "Couldn’t send the device command")
+    const { id } = selected
+    const sent = isLive
+      ? controlDevice(platform, id, { kind: "press", button })
+      : invoke("android_input", { id, input: { kind: button } })
+    void sent.catch((error) =>
+      showError(error, "Couldn’t send the device command")
     )
   }
 
@@ -200,6 +246,10 @@ export function DevicesView({
       showError(error, "Couldn’t open the setup guide")
     )
   }
+
+  const buttons = controls.filter(
+    ({ on, needsLive }) => on.includes(platform) && (isLive || !needsLive)
+  )
 
   const openSimulator = running && !android && (
     <TopbarAction
@@ -224,7 +274,7 @@ export function DevicesView({
             }
             size="sm"
             variant="ghost"
-            className="min-w-0 justify-start gap-2 px-1.5"
+            className="min-w-0 shrink justify-start gap-2 px-1.5"
           />
         }
       >
@@ -470,7 +520,7 @@ export function DevicesView({
               </div>
             ) : (
               <div className="flex min-w-0 items-center gap-2">
-                {chatId && <FromChat chatId={chatId} />}
+                {fromChatId && <FromChat chatId={fromChatId} />}
                 {onMoveToPanel && (
                   <Button
                     className="shrink-0 text-muted-foreground"
@@ -537,32 +587,40 @@ export function DevicesView({
                 </DeviceFrame>
               </div>
             </div>
+            {selected && (
+              <AgentUsing chatId={chatId} device={deviceKey(selected)} />
+            )}
+            {running && hub.data && !isLive && (
+              <div className="flex w-full max-w-sm shrink-0 items-center gap-3 rounded-xl border bg-card py-2 pr-2 pl-3 shadow-sm">
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                  <span className="block font-medium text-foreground">
+                    Control it live, and let agents use it
+                  </span>
+                  Downloads Expo Device Hub, about 80 MB.
+                </p>
+                <LiveSetup />
+              </div>
+            )}
             <fieldset
               aria-label="Device controls"
               className="flex shrink-0 items-center gap-0.5 rounded-xl border bg-card p-0.5 shadow-sm"
             >
               {compact && openSimulator}
-              {android && (
-                <>
-                  <TopbarAction
-                    label="Back"
-                    disabled={!running || pending}
-                    onClick={() => key("back")}
-                  >
-                    <ArrowLeft />
-                  </TopbarAction>
-                  <TopbarAction
-                    label="Home"
-                    disabled={!running || pending}
-                    onClick={() => key("home")}
-                  >
-                    <House />
-                  </TopbarAction>
-                  <span
-                    aria-hidden="true"
-                    className="mx-0.5 h-4 w-px bg-border"
-                  />
-                </>
+              {buttons.map(({ button, label, icon: Icon }) => (
+                <TopbarAction
+                  key={button}
+                  label={label}
+                  disabled={!running || pending}
+                  onClick={() => press(button)}
+                >
+                  <Icon />
+                </TopbarAction>
+              ))}
+              {buttons.length > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="mx-0.5 h-4 w-px bg-border"
+                />
               )}
               <TopbarAction
                 label="Save screenshot"

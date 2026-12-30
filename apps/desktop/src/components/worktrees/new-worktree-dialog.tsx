@@ -20,6 +20,7 @@ import { type FormEvent, useId, useMemo, useState } from "react"
 import { BranchPicker } from "@/components/chat/branch-picker"
 import { CheckoutMenu } from "@/components/worktrees/checkout-menu"
 import { useBranches } from "@/hooks/chat/use-branches"
+import { useProjectSettings } from "@/hooks/projects/use-project-settings"
 import { usePreferences } from "@/lib/chat/preferences"
 import { showError } from "@/lib/errors"
 import { branchName } from "@/lib/worktrees/branch-name"
@@ -53,8 +54,8 @@ export function NewWorktreeDialog({
   const [name, setName] = useState("")
   const [start, setStart] = useState<Start>({ kind: "new" })
   const [chosenBase, setChosenBase] = useState<string>()
-  const { worktreesFolder: location, worktreeBranchPrefix: prefix } =
-    usePreferences()
+  const location = usePreferences((state) => state.worktreesFolder)
+  const prefix = useProjectSettings(folder).values.worktreeBranchPrefix
   const { data } = useBranches(folder, open).branches
   const base = chosenBase ?? data?.main ?? data?.current ?? undefined
   // A name without letters git can use gets a random one, so it's kept.

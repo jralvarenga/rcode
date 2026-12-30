@@ -19,17 +19,17 @@ function useIsHidden(): boolean {
 
 /**
  * Which frame of an animation shows now. A new animation starts from its
- * first frame. It holds still while paused and while nobody can see it, and
+ * first frame. It holds still while nobody can see it, and
  * stays on the first frame for people who'd rather not see movement: every
  * animation's first frame is a pose that says what it is.
  */
-export function useCatFrame(animation: CatAnimation, isPaused = false): number {
+export function useCatFrame(animation: CatAnimation): number {
   const isReduced = Boolean(useReducedMotion())
   const isHidden = useIsHidden()
   const [shown, setShown] = useState({ animation, index: 0 })
   const frames = catFrames(animation)
   const index = shown.animation === animation ? shown.index : 0
-  const isStill = isPaused || isReduced || isHidden || frames.length < 2
+  const isStill = isReduced || isHidden || frames.length < 2
 
   useEffect(() => {
     if (isStill) return

@@ -20,7 +20,9 @@ import {
   mcpStatusSchema,
 } from "@/models/mcp"
 
-const queryKey = ["mcp-servers"]
+/** Where rcode's own servers are cached. */
+export const mcpServersKey = ["mcp-servers"]
+const queryKey = mcpServersKey
 const statusKey = (name: string) => ["mcp-status", name]
 const signInKey = (name: string) => ["mcp-sign-in", name]
 const CHECK_FRESH_FOR_MS = 60_000

@@ -1,3 +1,4 @@
+import { hostWords, sentenceTerm } from "@/lib/pull-requests/hosts"
 import type { ReplyPart } from "@/models/chat"
 import { type WatchKind, type WatchSpec, watchSpecSchema } from "@/models/watch"
 
@@ -112,9 +113,8 @@ export function describeSubject(spec: WatchSpec): string {
         String(spec.pr).match(
           /\/(?:pull|merge_requests|pull-requests)\/(\d+)/
         )?.[1] ?? String(spec.pr).match(/^[#!]?(\d+)$/)?.[1]
-      return isMergeRequest(spec)
-        ? `Merge request !${number ?? spec.pr}`
-        : `Pull request #${number ?? spec.pr}`
+      const host = isMergeRequest(spec) ? "gitlab" : undefined
+      return `${sentenceTerm(host)} ${hostWords(host).mark}${number ?? spec.pr}`
     }
     case "checks":
       return `Checks on ${shortRef(spec.ref)}`

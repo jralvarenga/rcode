@@ -7,9 +7,11 @@ import { z } from "zod"
 import "@repo/ui/globals.css"
 
 import { PopoutView } from "@/components/preview/popout-view"
+import { applyAppearance, onSystemModeChange } from "@/lib/appearance/apply"
+import { onAppearanceChange } from "@/lib/appearance/store"
 import { popoutSchema } from "@/lib/browser/popout-query"
 import { callDesktop } from "@/lib/desktop"
-import { loadTheme, onThemeChange } from "@/lib/theme"
+import { onThemeChange } from "@/lib/theme"
 
 /**
  * The small window over other apps. It loads none of rcode's stores, since the
@@ -19,16 +21,11 @@ const { documentElement, body } = document
 documentElement.style.background = "transparent"
 body.style.background = "transparent"
 
-const dark = window.matchMedia("(prefers-color-scheme: dark)")
-function applyTheme(): void {
-  const theme = loadTheme()
-  const isDark = theme === "dark" || (theme === "system" && dark.matches)
-  documentElement.classList.toggle("dark", isDark)
-  documentElement.classList.toggle("light", !isDark)
-}
-applyTheme()
-onThemeChange(applyTheme)
-dark.addEventListener("change", applyTheme)
+// The main window's mode and color theme, which follow the person's choice.
+applyAppearance()
+onThemeChange(applyAppearance)
+onAppearanceChange(applyAppearance)
+onSystemModeChange(applyAppearance)
 
 function warn(error: unknown): void {
   console.warn("The small window couldn’t do that:", error)

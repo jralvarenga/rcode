@@ -14,6 +14,7 @@ import { stopWatches, wakeAgent } from "@/lib/chat/watches/runner"
 import { showError } from "@/lib/errors"
 import type { Choice } from "@/lib/orchestration/targets"
 import type { ChatSummary, Conversation, Workspace } from "@/models/chat"
+import type { AwayTask } from "@/models/computer"
 import type { Delegation, TaskStatus } from "@/models/orchestration"
 
 /** How many tasks a chat's agent can have going at once. */
@@ -32,7 +33,7 @@ export function startOrchestration(): void {
   if (isStarted) return
   isStarted = true
   useChatStore.subscribe((state, before) => {
-    if (state.saved !== before.saved && !before.isListed && state.isListed) {
+    if (!before.isListed && state.isListed) {
       reportCutOff()
     }
     if (state.chats === before.chats) return
@@ -152,7 +153,19 @@ export function taskResult(chat: Conversation): Record<string, unknown> {
     provider: last?.model.agent,
     model: last?.model.cliId,
     worktree: chat.worktree,
-    branch: chat.branch,
+    ...(chat.away
+      ? {
+          computer: chat.away.computer.name,
+          // Its commits, in the repository of the agent that asked.
+          branchHere: chat.branch,
+          note: chat.away.isCommitted
+            ? "The agent left changes uncommitted. rcode added them as that branch's last commit, “Work that wasn't committed”."
+            : undefined,
+          problem:
+            chat.away.problem &&
+            `Its commits couldn't be brought here: ${chat.away.problem}`,
+        }
+      : { branch: chat.branch }),
     ...(isOver(status)
       ? {
           answer: clip(finalAnswer(last)),
@@ -182,6 +195,8 @@ interface Task {
   text: string
   choice: Choice
   workspace: Workspace
+  /** The computer that does it, when that isn't this one. */
+  away?: AwayTask
 }
 
 /** Hands a task to an agent in a chat of its own. */
@@ -193,6 +208,7 @@ export function startTask({
   text,
   choice,
   workspace,
+  away,
 }: Task): string {
   const { chats, saved } = useChatStore.getState()
   const working = delegatesOf({ chats, saved }, parent.id).filter(
@@ -207,6 +223,7 @@ export function startTask({
     title,
     folder: parent.folder,
     workspace,
+    away,
     delegation: {
       parentId: parent.id,
       turnId,
@@ -230,20 +247,30 @@ export function holdReports(): void {
   isHeld = true
 }
 
-/** Marks a task as called off, so nobody is told how it ended. */
-export function dropTask(id: string): void {
-  changeDelegation(id, { isCanceled: true, isPending: false })
+/**
+ * Marks a task as called off, so nobody is told how it ended. Its parent's
+ * agent knows when it did that itself.
+ */
+export function dropTask(id: string, isByAgent = false): void {
+  changeDelegation(id, {
+    isCanceled: true,
+    canceledAt: isByAgent ? undefined : Date.now(),
+    isPending: false,
+  })
 }
 
 /** Calls a task off. Its agent stops, and nobody is told. */
-export function cancelTask(id: string): void {
+export function cancelTask(id: string, isByAgent = false): void {
   const chat = getChat(id)
   if (!chat || !isDelegate(chat) || isOver(taskStatus(chat))) return
-  dropTask(id)
-  // Or what waits would start it again.
+  dropTask(id, isByAgent)
+  // Or what waits would start it again. Its secret cards close too, since
+  // nobody would read their answers.
   useChatStore.setState(({ chats }) => {
     const chat = chats[id]
-    return chat ? { chats: { ...chats, [id]: { ...chat, queue: [] } } } : {}
+    if (!chat) return {}
+    const requests = chat.requests.filter(({ type }) => type !== "secret")
+    return { chats: { ...chats, [id]: { ...chat, queue: [], requests } } }
   })
   stopWatches(id)
   stop(id)

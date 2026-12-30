@@ -10,10 +10,16 @@ import {
 } from "@/lib/chat/delegates"
 import { openChat } from "@/lib/chat/history"
 import { listChats } from "@/lib/chat/list"
-import { usePreferences } from "@/lib/chat/preferences"
 import { sendPrompt, startChat, stop, useChatStore } from "@/lib/chat/store"
 import { fetchBranches } from "@/lib/chat/workspaces"
 import { isWriting } from "@/lib/chat/written"
+import { chooseAway, findComputer, listComputers } from "@/lib/computers/tasks"
+import { withLineComments } from "@/lib/line-comments/format"
+import { ciTools } from "@/lib/orchestration/ci-tools"
+import { deviceTools } from "@/lib/orchestration/device-tools"
+import { guideTools } from "@/lib/orchestration/guide-tools"
+import { issueTools } from "@/lib/orchestration/issue-tools"
+import { mcpTools } from "@/lib/orchestration/mcp-tools"
 import {
   cancelTask,
   changeDelegation,
@@ -32,18 +38,33 @@ import {
   saveSchedule,
   useScheduleStore,
 } from "@/lib/orchestration/schedules"
+import { secretTools } from "@/lib/orchestration/secret-tools"
 import {
   chooseAccess,
   chooseModel,
   lowestAccess,
   readProviders,
 } from "@/lib/orchestration/targets"
-import { type AgentTool, type Caller, tool } from "@/lib/orchestration/tool"
+import {
+  type AgentTool,
+  access,
+  type Caller,
+  chooseFolder,
+  findFolders,
+  id,
+  project,
+  projectOf,
+  refuseUnasked,
+  target,
+  text,
+  title,
+  tool,
+} from "@/lib/orchestration/tool"
+import { workflowTools } from "@/lib/orchestration/workflow-tools"
 import { publishPage } from "@/lib/pages/publish"
-import { findProject } from "@/lib/projects/projects"
+import { settingsFor } from "@/lib/projects/settings"
 import { useProjectStore } from "@/lib/projects/store"
 import { workFolder } from "@/lib/worktrees/workspace"
-import { agentIdSchema } from "@/models/agents/connection"
 import type { Conversation, Workspace } from "@/models/chat"
 import { type ScheduledTask, scheduleSchema } from "@/models/orchestration"
 
@@ -53,10 +74,6 @@ const MAX_NEW_CHATS = 20
 const MAX_LISTED = 50
 const MAX_SCHEDULES = 50
 
-const id = z.string().min(1).max(100)
-const title = z.string().trim().min(1).max(120)
-const text = z.string().trim().min(1).max(100_000)
-const access = z.enum(["ask", "edits", "full"])
 const waitSeconds = z
   .number()
   .int()
@@ -64,21 +81,6 @@ const waitSeconds = z
   .max(MAX_WAIT_SECONDS)
   .default(MAX_WAIT_SECONDS)
   .describe("Seconds to wait, 45 at most. The work goes on after that.")
-const target = z
-  .object({
-    provider: agentIdSchema
-      .optional()
-      .describe("`openai` is Codex and `claude` is Claude Code."),
-    model: z.string().optional().describe("A model id of that provider."),
-    effort: z.string().optional().describe("One of that model's efforts."),
-  })
-  .describe(
-    "Who does it, from orchestrator_capabilities. Your own provider and model when left out."
-  )
-const project = z
-  .string()
-  .describe("A project's name, id or folder. Yours when left out.")
-
 const pageSource = z.object({
   html: z.string().min(1).max(512_000).optional().describe("Inline HTML."),
   path: z
@@ -157,9 +159,15 @@ export const agentTools: readonly AgentTool[] = [
       target: target.optional(),
       workspace: z
         .enum(["shared", "worktree"])
-        .default("shared")
+        .optional()
         .describe(
-          "`shared` works in your folder, right for reading and reviewing. `worktree` gets a git checkout of its own on a new branch, right when both of you edit. It starts from your branch's last commit, without what you haven't committed."
+          "`shared` works in your folder, right for reading and reviewing, and is the default. `worktree` gets a git checkout of its own on a new branch, right when both of you edit. It starts from your branch's last commit, without what you haven't committed. On another computer, `worktree` is the default, and `shared` is that computer's own checkout of the project, without your commits."
+        ),
+      computer: z
+        .string()
+        .optional()
+        .describe(
+          "Another computer that does it, by its name or id from list_computers. Only when the person asks for it, or the work needs that computer. What it commits there comes back as a branch in your repository."
         ),
       mode: z
         .enum(["async", "wait"])
@@ -183,10 +191,17 @@ export const agentTools: readonly AgentTool[] = [
           ({ delegation }) => delegation.requestId === requestId
         )
       if (known) return taskResult(await readChat(known.id))
-      const choice = {
-        ...(await chooseModel(input.target ?? {}, own)),
-        access: chooseAccess(input.access, own.access),
-      }
+      const { target = {}, access } = input
+      const computer =
+        input.computer === undefined
+          ? undefined
+          : await findComputer(input.computer)
+      const choice = computer
+        ? await chooseAway(computer, chat, own, { target, access })
+        : {
+            ...(await chooseModel(target, own, chat.folder)),
+            access: chooseAccess(access, own.access),
+          }
       const taskId = startTask({
         parent: chat,
         turnId,
@@ -194,11 +209,25 @@ export const agentTools: readonly AgentTool[] = [
         title: input.title,
         text: input.task,
         choice,
-        workspace: await taskWorkspace(chat, input.workspace),
+        workspace: computer
+          ? { kind: "checkout" }
+          : await taskWorkspace(chat, input.workspace ?? "shared"),
+        away: computer && {
+          computer,
+          takesWork: Boolean(chat.folder) && input.workspace !== "shared",
+        },
       })
       if (input.mode === "async") return taskResult(await readChat(taskId))
       return follow(taskId, input.waitSeconds, { chat, turnId })
     },
+  }),
+  tool({
+    name: "list_computers",
+    description:
+      "Lists the person's other computers that rcode can hand tasks to, with the projects and the agents each has. Call it before a delegate_task with `computer`.",
+    isReadOnly: true,
+    schema: z.object({}),
+    run: async () => ({ computers: await listComputers() }),
   }),
   tool({
     name: "task_status",
@@ -220,7 +249,7 @@ export const agentTools: readonly AgentTool[] = [
     schema: z.object({ taskId: id }),
     run: async ({ taskId }, { chat }) => {
       await readTask(taskId, chat)
-      cancelTask(taskId)
+      cancelTask(taskId, true)
       return taskResult(await readChat(taskId))
     },
   }),
@@ -252,30 +281,26 @@ export const agentTools: readonly AgentTool[] = [
         .min(1)
         .max(MAX_NEW_CHATS),
     }),
-    run: async ({ chats }, { chat, own }) => {
-      // Or chats could go on starting chats, with nobody asking.
-      const asked = chat.turns.findLast(
-        ({ prompt }) => prompt && !prompt.watch
-      )?.prompt
-      if (asked?.sentBy?.kind === "chat") {
-        throw new Error(
-          "Another agent wrote to you last. Only the person can ask for new chats."
-        )
-      }
+    run: async ({ chats }, caller) => {
+      refuseUnasked(caller)
+      const { chat, own } = caller
       // All of them are checked before any starts.
       const planned = await Promise.all(
-        chats.map(async (wanted) => ({
-          wanted,
-          folder: chooseFolder(wanted.project, chat),
-          choice: {
-            ...(await chooseModel(wanted.target ?? {}, own)),
-            access: chooseAccess(wanted.access, own.access),
-          },
-        }))
+        chats.map(async (wanted) => {
+          const folder = chooseFolder(wanted.project, chat)
+          return {
+            wanted,
+            folder,
+            choice: {
+              ...(await chooseModel(wanted.target ?? {}, own, folder)),
+              access: chooseAccess(wanted.access, own.access),
+            },
+          }
+        })
       )
       return {
         chats: planned.map(({ wanted, folder, choice }) => {
-          const place = wanted.workspace ?? usePreferences.getState().newChatsIn
+          const place = wanted.workspace ?? settingsFor(folder).newChatsIn
           const chatId = startChat({
             title: wanted.title,
             folder,
@@ -333,6 +358,7 @@ export const agentTools: readonly AgentTool[] = [
           branch: found.branch,
           updatedAt: found.updatedAt.toISOString(),
           taskOf: found.delegation?.parentId,
+          sideChatOf: found.sideOf?.chatId,
           isYou: found.id === chat.id || undefined,
         })),
         more: Math.max(0, found.length - limit) || undefined,
@@ -356,7 +382,9 @@ export const agentTools: readonly AgentTool[] = [
         status: taskStatus(chat),
         messages: chat.turns.slice(-messages).map((turn) => ({
           sentAt: new Date(turn.startedAt).toISOString(),
-          message: clip(turn.prompt?.text ?? ""),
+          message: clip(
+            withLineComments(turn.prompt?.text ?? "", turn.prompt?.lineComments)
+          ),
           model: turn.model.cliId,
           status: turn.status,
           answer: clip(
@@ -379,6 +407,9 @@ export const agentTools: readonly AgentTool[] = [
       if (chatId === chat.id) throw new Error("That's this chat.")
       const other = await readChat(chatId)
       if (other.archivedAt) throw new Error("That chat is archived.")
+      if (other.movedTo) {
+        throw new Error(`That chat goes on on ${other.movedTo.name} now.`)
+      }
       const last = other.turns.findLast(({ prompt }) => prompt)?.prompt
       if (!last) throw new Error("That chat has no agent yet.")
       if (other.delegation?.parentId === chat.id) {
@@ -429,7 +460,7 @@ export const agentTools: readonly AgentTool[] = [
   tool({
     name: "schedule_task",
     description:
-      "Schedules a prompt that rcode sends to an agent once or again and again, while rcode is open. Only when the person asks for it. With `scheduleId` it changes one, leaving what you don't give as it is.",
+      "Schedules a prompt that rcode sends to an agent once or again and again, while rcode is open or its server runs. Only when the person asks for it. With `scheduleId` it changes one, leaving what you don't give as it is.",
     schema: z.object({
       scheduleId: id.optional(),
       title: title.optional(),
@@ -452,7 +483,9 @@ export const agentTools: readonly AgentTool[] = [
       access: access.optional(),
       enabled: z.boolean().optional().describe("False pauses it."),
     }),
-    run: async (input, { chat, own }) => {
+    run: async (input, caller) => {
+      refuseUnasked(caller)
+      const { chat, own } = caller
       const before = input.scheduleId
         ? findSchedule(input.scheduleId)
         : undefined
@@ -528,9 +561,10 @@ export const agentTools: readonly AgentTool[] = [
     description:
       "Runs a scheduled task now, besides its schedule. Only when the person asks.",
     schema: z.object({ scheduleId: id }),
-    run: async ({ scheduleId }, { own }) => {
+    run: async ({ scheduleId }, caller) => {
+      refuseUnasked(caller)
       const task = findSchedule(scheduleId)
-      chooseAccess(task.access, own.access)
+      chooseAccess(task.access, caller.own.access)
       return { chatId: await runSchedule(scheduleId) }
     },
   }),
@@ -545,20 +579,32 @@ export const agentTools: readonly AgentTool[] = [
       return { deleted: title }
     },
   }),
+  ...secretTools,
+  ...mcpTools,
+  ...guideTools,
+  ...issueTools,
+  ...workflowTools,
+  ...deviceTools,
+  ...ciTools,
   ...browserTools,
 ]
+
+/** The tools a task's agent gets, as `TASK_TOOLS` in tools.rs. */
+export const taskTools: ReadonlySet<string> = new Set(["request_secret"])
 
 /** Runs a tool for the chat whose agent called it. */
 export async function runTool(
   chatId: string,
   name: string,
-  input: unknown
+  input: unknown,
+  signal?: AbortSignal
 ): Promise<unknown> {
   const tool = agentTools.find((tool) => tool.name === name)
   if (!tool) throw new Error("rcode has no tool with that name.")
   const chat = await readChat(chatId)
-  // One that works on a task does it itself, so work can't multiply.
-  if (isDelegate(chat)) {
+  // One that works on a task does it itself, so work can't multiply. Rust
+  // only shows it the tools it may use, and this holds when it names others.
+  if ((isDelegate(chat) || chat.askedFrom) && !taskTools.has(name)) {
     throw new Error("You were handed a task yourself. Do the work in it.")
   }
   const last = chat.turns.findLast(({ prompt }) => prompt)
@@ -567,7 +613,11 @@ export async function runTool(
   return tool.run(input, {
     chat,
     turnId: chat.turns.at(-1)?.id,
+    askedId: chat.turns.findLast(
+      ({ prompt }) => prompt && !prompt.watch && !prompt.sentBy
+    )?.id,
     own: { model, effort, access },
+    signal,
   })
 }
 
@@ -629,36 +679,6 @@ async function taskWorkspace(
     throw new Error("Git doesn't track this folder, so use `shared`.")
   }
   return { kind: "new", base: branches.current ?? undefined, isLocal: true }
-}
-
-function projectOf(folder: string | undefined) {
-  return findProject(useProjectStore.getState().projects, folder)
-}
-
-function findFolders(wanted: string, chat: Conversation): string[] {
-  const { projects } = useProjectStore.getState()
-  const name = wanted.trim().toLowerCase()
-  const project = projects.find(
-    (project) =>
-      project.id === wanted ||
-      project.name.toLowerCase() === name ||
-      project.folders.includes(wanted)
-  )
-  if (project) return project.folders
-  if (wanted === chat.folder) return [wanted]
-  const names = projects.map(({ name }) => name).join(", ")
-  throw new Error(
-    `rcode has no project ${JSON.stringify(wanted)}. It has: ${names || "none"}.`
-  )
-}
-
-function chooseFolder(
-  wanted: string | undefined,
-  chat: Conversation
-): string | undefined {
-  if (!wanted) return chat.folder
-  const folders = findFolders(wanted, chat)
-  return folders.includes(wanted) ? wanted : folders[0]
 }
 
 function findSchedule(id: string): ScheduledTask {

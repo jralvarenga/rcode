@@ -1,7 +1,8 @@
-import { readAttachment, saveAttachment } from "@/lib/agents/session"
+import { copyFile } from "@/lib/chat/attachments"
 import { settleSubagents } from "@/lib/chat/events"
 import { useChatStore } from "@/lib/chat/store"
-import type { ChatAttachment, ChatTurn, Conversation } from "@/models/chat"
+import { settleTurn, sideContext } from "@/lib/side-chats/context"
+import type { ChatTurn, Conversation } from "@/models/chat"
 
 /** First, since the sidebar and the tabs cut off the end of a title. */
 const PREFIX = "Branch: "
@@ -22,11 +23,16 @@ export async function branchOff(
     return undefined
   }
   const id = crypto.randomUUID()
-  const turns = await Promise.all(
-    chat.turns.slice(0, index + 1).map((turn) => copyTurn(turn, id))
-  )
   const now = new Date()
+  // A side chat's own messages make no sense without the chat they're about.
+  const before = sideContext(chat, useChatStore.getState().chats)
+  const turns = await Promise.all(
+    [...before, ...chat.turns.slice(0, index + 1)].map((turn) =>
+      copyTurn(settleTurn(turn, now.getTime()), id)
+    )
+  )
   const { title, folder, worktree, branch, newWorktree } = chat
+  const { groupId, projectMoves } = chat
   const branched: Conversation = {
     id,
     title: title.startsWith(PREFIX) ? title : PREFIX + title,
@@ -34,6 +40,9 @@ export async function branchOff(
     worktree,
     branch,
     newWorktree,
+    // Its copies of replies from before a move can't be undone either.
+    projectMoves,
+    groupId,
     updatedAt: now,
     // Its branch's pull request can be merged already, which would settle it.
     unsettledAt: now,
@@ -50,7 +59,10 @@ export async function branchOff(
 }
 
 /** Copies a turn with ids of its own, since tasks and tabs find turns by id. */
-async function copyTurn(turn: ChatTurn, chatId: string): Promise<ChatTurn> {
+export async function copyTurn(
+  turn: ChatTurn,
+  chatId: string
+): Promise<ChatTurn> {
   const id = crypto.randomUUID()
   const { prompt } = turn
   return {
@@ -65,27 +77,5 @@ async function copyTurn(turn: ChatTurn, chatId: string): Promise<ChatTurn> {
         prompt.attachments.map((file) => copyFile(file, chatId))
       ),
     },
-  }
-}
-
-/** Copies a file to another chat, so deleting either one leaves the other's. */
-async function copyFile(
-  attachment: ChatAttachment,
-  chatId: string
-): Promise<ChatAttachment> {
-  const { name, size, type, kind, saved } = attachment
-  const copy = { id: crypto.randomUUID(), chatId, name, size, type, kind }
-  try {
-    const file =
-      attachment.file ??
-      (saved &&
-        new File([await readAttachment(attachment.chatId, saved)], name, {
-          type,
-        }))
-    if (!file) return copy
-    return { ...copy, saved: await saveAttachment(chatId, file) }
-  } catch {
-    // One that is gone still shows by its name, as in the first chat.
-    return copy
   }
 }

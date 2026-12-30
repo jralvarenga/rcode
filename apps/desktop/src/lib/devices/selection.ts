@@ -1,7 +1,5 @@
 import { create } from "zustand"
 
-export type Platform = "ios" | "android"
-
 const FROM_KEY = "rcode.devices.from"
 
 /** The tab is still there after a restart, so what it's from is too. */
@@ -13,15 +11,28 @@ function readFrom(): string | undefined {
   }
 }
 
-/** Keep the selected device when moving between a chat panel and the Devices tab. */
+/**
+ * Keeps the selected device when moving between a chat panel and the Devices
+ * tab. A chat whose agent opened one shows that one.
+ */
 export const useDeviceSelection = create<{
   selection?: string
-  select: (selection: string) => void
+  byChat: Record<string, string>
+  select: (selection: string, chatId?: string) => void
+  selectFor: (chatId: string, selection: string) => void
   /** The chat whose panel showed the devices last, which their tab is from. */
   chatId?: string
   comeFrom: (chatId: string) => void
 }>((set) => ({
-  select: (selection) => set({ selection }),
+  byChat: {},
+  select: (selection, chatId) =>
+    set(({ byChat }) => ({
+      selection,
+      byChat:
+        chatId && byChat[chatId] ? { ...byChat, [chatId]: selection } : byChat,
+    })),
+  selectFor: (chatId, selection) =>
+    set(({ byChat }) => ({ byChat: { ...byChat, [chatId]: selection } })),
   chatId: readFrom(),
   comeFrom: (chatId) => {
     set({ chatId })

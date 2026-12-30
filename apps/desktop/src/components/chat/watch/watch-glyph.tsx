@@ -4,6 +4,7 @@ import {
   FileText,
   GitPullRequest,
   Globe,
+  KeyRound,
   ListChecks,
   type LucideIcon,
   Microchip,
@@ -13,6 +14,8 @@ import {
   Timer,
 } from "lucide-react"
 
+import { WebLinkIcon } from "@/components/chat/reply/web-link-icon"
+import { describeWebLink } from "@/lib/chat/web-links"
 import type { WatchOrigin, WatchStatus } from "@/models/watch"
 
 export const watchIcons: Record<WatchOrigin["kind"], LucideIcon> = {
@@ -25,11 +28,14 @@ export const watchIcons: Record<WatchOrigin["kind"], LucideIcon> = {
   timer: Timer,
   invalid: CircleExclamationPoint,
   task: Split,
+  secret: KeyRound,
 }
 
 interface Props {
   kind: WatchOrigin["kind"]
   status?: WatchStatus
+  /** The page it looks at, which shows its site's icon. */
+  url?: string
   className?: string
 }
 
@@ -38,7 +44,8 @@ interface Props {
  * a dot that sends out a slow ring, like a radar. Waiting for the person
  * swaps the icon for a question shield.
  */
-export function WatchGlyph({ kind, status, className }: Props) {
+export function WatchGlyph({ kind, status, url, className }: Props) {
+  const web = url ? describeWebLink(url) : undefined
   const isWatching = status === "watching"
   const Icon = status === "approval" ? ShieldQuestionMark : watchIcons[kind]
   return (
@@ -46,12 +53,20 @@ export function WatchGlyph({ kind, status, className }: Props) {
       aria-hidden="true"
       className={cn("relative inline-flex size-4 shrink-0", className)}
     >
-      <Icon
-        className={cn(
-          "size-4",
-          status === "approval" ? "text-question" : "text-muted-foreground"
-        )}
-      />
+      {web && status !== "approval" ? (
+        <WebLinkIcon
+          className="text-muted-foreground"
+          favicon={web.favicon}
+          host={web.host}
+        />
+      ) : (
+        <Icon
+          className={cn(
+            "size-4",
+            status === "approval" ? "text-question" : "text-muted-foreground"
+          )}
+        />
+      )}
       {isWatching && (
         <WatchSignal className="absolute -right-0.5 -bottom-0.5" />
       )}

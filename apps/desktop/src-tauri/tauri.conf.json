@@ -4,14 +4,17 @@
   "version": "0.1.0",
   "identifier": "com.jralvarenga.rcode",
   "build": {
-    "beforeDevCommand": "uv run --project graphify --locked python graphify/build.py && bun run dev:web",
+    "beforeDevCommand": "bun run build:graphify && bun run build:engine && bun run dev:web",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "uv run --project graphify --locked python graphify/build.py && bun run build",
+    "beforeBuildCommand": "bun run build:graphify && bun run build:engine && bun run build:web",
+    "beforeBundleCommand": "bun run check:bundle",
     "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
+        "label": "main",
+        "create": false,
         "title": "rcode",
         "width": 1292,
         "height": 788,
@@ -34,7 +37,7 @@
   },
   "bundle": {
     "active": true,
-    "resources": ["graphify/"],
+    "resources": ["graphify/", "engine/", "web/"],
     "targets": "all",
     "icon": [
       "icons/32x32.png",
