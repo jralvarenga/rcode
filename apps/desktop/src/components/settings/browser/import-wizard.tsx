@@ -10,11 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@repo/ui/components/dialog"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@repo/ui/components/input-group"
+import { Input } from "@repo/ui/components/input"
 import {
   Select,
   SelectContent,
@@ -24,9 +20,11 @@ import {
 } from "@repo/ui/components/select"
 import { Skeleton } from "@repo/ui/components/skeleton"
 import { Spinner } from "@repo/ui/components/spinner"
-import { Search, TriangleAlert } from "lucide-react"
+import { cn } from "@repo/ui/lib/utils"
+import { CircleUserRound, Search } from "lucide-react"
 import { useEffect, useId, useRef, useState } from "react"
 
+import { projectColorClass } from "@/components/projects/project-glyph"
 import {
   useImportCookies,
   useImportSites,
@@ -36,7 +34,6 @@ import {
   blockedStep,
   blockedText,
   canRetry,
-  chosenCookies,
   cookieCount,
   filterSites,
   initialStep,
@@ -47,6 +44,7 @@ import {
 } from "@/lib/browser/import"
 import { openLink } from "@/lib/external"
 import type { ImportSource } from "@/models/browser-import"
+import { projectColors } from "@/models/project"
 
 const FULL_DISK_ACCESS =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
@@ -115,7 +113,14 @@ export function ImportWizard({ source: listed, onClose }: Props) {
       }}
       open
     >
-      <DialogContent className="sm:max-w-lg" showCloseButton={canClose}>
+      <DialogContent
+        className={cn(
+          "motion-reduce:animate-none",
+          step.step === "choose" &&
+            "gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-md"
+        )}
+        showCloseButton={canClose}
+      >
         {step.step === "quit" ? (
           <QuitStep
             name={source.name}
@@ -147,7 +152,6 @@ export function ImportWizard({ source: listed, onClose }: Props) {
           <ChooseStep
             chosen={chosen}
             onBlocked={(reason) => setStep(blockedStep(reason, false))}
-            onCancel={onClose}
             onChosenChange={setChosen}
             onImport={runImport}
             onProfileChange={(next) => {
@@ -236,7 +240,6 @@ function ChooseStep({
   onProfileChange,
   onChosenChange,
   onBlocked,
-  onCancel,
   onImport,
 }: {
   source: ImportSource
@@ -245,7 +248,6 @@ function ChooseStep({
   onProfileChange: (profile: string) => void
   onChosenChange: (chosen: ReadonlySet<string>) => void
   onBlocked: (reason: NonNullable<ImportSource["unavailable"]>) => void
-  onCancel: () => void
   onImport: () => void
 }) {
   const id = useId()
@@ -277,21 +279,54 @@ function ChooseStep({
   }
 
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>Import from {source.name}</DialogTitle>
+    <form
+      className="flex max-h-[calc(100svh-4rem)] min-w-0 flex-col"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onImport()
+      }}
+    >
+      <DialogHeader className="px-6 pt-5 pr-14 pb-4">
+        <DialogTitle className="text-base">
+          Import from {source.name}
+        </DialogTitle>
         <DialogDescription>
-          Choose the sites whose sign-ins the built-in browser gets. It’s a
-          copy: signing in or out later in {source.name} doesn’t change it.
+          Copies the sign-ins you choose to the built-in browser.
         </DialogDescription>
       </DialogHeader>
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex h-12 shrink-0 items-center gap-2.5 border-y pr-3 pl-6">
+        <Search
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+        <Input
+          aria-label="Search sites"
+          autoComplete="off"
+          autoFocus
+          className="h-full min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+          onChange={({ target }) => setQuery(target.value)}
+          onKeyDown={(event) => {
+            // Enter looks for a site here, and doesn't start the import.
+            if (event.key === "Enter") event.preventDefault()
+          }}
+          placeholder="Search sites"
+          spellCheck={false}
+          value={query}
+        />
         {source.profiles.length > 1 && (
           <Select
             onValueChange={(value) => onProfileChange(String(value))}
             value={profile}
           >
-            <SelectTrigger aria-label="Profile" className="w-full">
+            <SelectTrigger
+              aria-label="Profile"
+              className="max-w-44 border-0 bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted"
+              size="sm"
+            >
+              <CircleUserRound
+                aria-hidden="true"
+                className="text-muted-foreground"
+              />
               <SelectValue>{current?.name ?? "Choose a profile"}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -303,90 +338,98 @@ function ChooseStep({
             </SelectContent>
           </Select>
         )}
-        <InputGroup>
-          <InputGroupAddon>
-            <Search aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search sites"
-            autoComplete="off"
-            onChange={({ target }) => setQuery(target.value)}
-            placeholder="Search sites"
-            spellCheck={false}
-            value={query}
-          />
-        </InputGroup>
-        <div className="flex min-h-8 items-center gap-3 px-1">
-          <Checkbox
-            aria-label={isAll ? "Choose none" : "Choose every site shown"}
-            checked={isAll}
-            disabled={shown.length === 0}
-            onCheckedChange={toggleAll}
-          />
-          <p className="min-w-0 flex-1 truncate text-muted-foreground tabular-nums">
-            {sites.isPending
-              ? "Reading its sites…"
-              : `${found.length} ${found.length === 1 ? "site" : "sites"}`}
-          </p>
-        </div>
-        <div className="rounded-lg border">
-          <ul
-            aria-label="Sites"
-            className="flex max-h-64 scroll-fade flex-col overflow-y-auto py-1"
-          >
-            {sites.isPending
-              ? [0, 1, 2, 3].map((index) => (
-                  <li key={index} className="px-3 py-1.5">
-                    <Skeleton className="h-5 w-2/3" />
-                  </li>
-                ))
-              : shown.map(({ site, cookies }) => (
-                  <li key={site}>
-                    <label
-                      className="flex cursor-pointer items-center gap-3 px-3 py-1.5 hover:bg-muted/60"
-                      htmlFor={`${id}-${site}`}
-                    >
-                      <Checkbox
-                        checked={picked.has(site)}
-                        id={`${id}-${site}`}
-                        onCheckedChange={() => toggle(site)}
-                      />
-                      <span className="min-w-0 flex-1 truncate">{site}</span>
-                      <span className="text-muted-foreground tabular-nums">
-                        {cookieCount(cookies)}
-                      </span>
-                    </label>
-                  </li>
-                ))}
-            {!sites.isPending && shown.length === 0 && (
-              <li className="px-3 py-6 text-center text-muted-foreground">
-                {found.length
-                  ? "No sites match."
-                  : "This profile has no cookies."}
-              </li>
-            )}
-          </ul>
-        </div>
-        <p className="flex gap-2 text-muted-foreground">
-          <TriangleAlert
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0"
-          />
-          Agents that use the built-in browser will be able to act as you on
-          these sites: read what you can read, and do what you can do there.
-        </p>
       </div>
-      <DialogFooter>
-        <Button onClick={onCancel} variant="outline">
-          Cancel
-        </Button>
-        <Button disabled={picked.size === 0} onClick={onImport}>
+      <div className="max-h-80 min-h-64 scroll-fade overflow-y-auto px-3 py-2">
+        {sites.isPending ? (
+          [0, 1, 2, 3, 4, 5].map((index) => (
+            <div className="flex h-10 items-center gap-3 px-3" key={index}>
+              <Skeleton className="size-6 rounded-md" />
+              <Skeleton
+                className="h-4"
+                style={{ width: `${32 + ((index * 17) % 24)}%` }}
+              />
+            </div>
+          ))
+        ) : shown.length === 0 ? (
+          <p className="px-3 py-2 text-muted-foreground">
+            {found.length ? "No sites match." : "This profile has no cookies."}
+          </p>
+        ) : (
+          <>
+            <label className={rowClass} htmlFor={`${id}-all`}>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                {query.trim()
+                  ? "Every site shown"
+                  : found.length === 1
+                    ? "Its only site"
+                    : `All ${found.length} sites`}
+              </span>
+              <Checkbox
+                checked={isAll}
+                id={`${id}-all`}
+                onCheckedChange={toggleAll}
+              />
+            </label>
+            <ul aria-label="Sites">
+              {shown.map(({ site, cookies }) => (
+                <li key={site}>
+                  <label className={rowClass} htmlFor={`${id}-${site}`}>
+                    <SiteTile site={site} />
+                    <span className="min-w-0 truncate" title={site}>
+                      {site}
+                    </span>
+                    <span className="flex-1 shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {cookieCount(cookies)}
+                    </span>
+                    <Checkbox
+                      checked={picked.has(site)}
+                      id={`${id}-${site}`}
+                      onCheckedChange={() => toggle(site)}
+                    />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+      <footer className="flex shrink-0 items-center justify-between gap-6 border-t px-6 py-4">
+        <p className="text-xs text-balance text-muted-foreground">
+          Agents that use the built-in browser can read and act as you on these
+          sites.
+        </p>
+        <Button disabled={picked.size === 0} type="submit">
           {picked.size === 0
             ? "Import"
-            : `Import ${cookieCount(chosenCookies(found, picked))}`}
+            : `Import ${picked.size} ${picked.size === 1 ? "site" : "sites"}`}
         </Button>
-      </DialogFooter>
-    </>
+      </footer>
+    </form>
+  )
+}
+
+const rowClass =
+  "flex h-10 items-center gap-3 rounded-lg px-3 transition-colors duration-150 hover:bg-muted/60 motion-reduce:transition-none"
+
+/**
+ * A site's first letter. Its icon is never asked for: that would tell the
+ * site, or an icon service, where the person has an account.
+ */
+function SiteTile({ site }: { site: string }) {
+  const letters = [...site]
+  const sum = letters.reduce((sum, letter) => sum + letter.charCodeAt(0), 0)
+  const color = projectColors[sum % projectColors.length] ?? "gray"
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md text-xs font-medium",
+        projectColorClass[color]
+      )}
+    >
+      <span className="absolute inset-0 bg-current opacity-14" />
+      {letters[0]?.toUpperCase()}
+    </span>
   )
 }
 

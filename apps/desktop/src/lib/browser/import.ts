@@ -145,17 +145,6 @@ export function filterSites(
   return sites.filter(({ site }) => words.every((word) => site.includes(word)))
 }
 
-/** How many cookies the chosen sites have. */
-export function chosenCookies(
-  sites: readonly ImportSite[],
-  chosen: ReadonlySet<string>
-): number {
-  return sites.reduce(
-    (sum, { site, cookies }) => (chosen.has(site) ? sum + cookies : sum),
-    0
-  )
-}
-
 /** Keeps only the chosen sites the profile still has. */
 export function keepChosen(
   sites: readonly ImportSite[],

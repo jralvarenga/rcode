@@ -4,7 +4,6 @@ import {
   blockedStep,
   blockedText,
   canRetry,
-  chosenCookies,
   cookieCount,
   filterSites,
   initialStep,
@@ -103,9 +102,8 @@ describe("choosing sites", () => {
     expect(filterSites(sites, " ")).toHaveLength(3)
   })
 
-  test("counts the chosen cookies and forgets sites that are gone", () => {
+  test("forgets chosen sites that are gone", () => {
     const chosen = new Set(["github.com", "example.org", "gone.dev"])
-    expect(chosenCookies(sites, chosen)).toBe(13)
     expect([...keepChosen(sites, chosen)]).toEqual([
       "github.com",
       "example.org",
