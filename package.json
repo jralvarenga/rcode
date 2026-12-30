@@ -7,7 +7,8 @@
     "lint": "turbo run lint",
     "check-types": "turbo run check-types",
     "check": "biome check .",
-    "format": "biome check --write ."
+    "format": "biome check --write .",
+    "release:mac": "bun run --cwd apps/desktop release:mac"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

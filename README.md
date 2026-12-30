@@ -30,11 +30,11 @@ Build the release desktop app with `bun run --cwd apps/desktop build:app`.
 
 Release builds check GitHub for stable releases at startup and hourly while rcode is open (NFR-5). The sidebar’s App updates control shows download progress and lets you restart once the update is ready. Download the first updater-enabled build from GitHub.
 
-- **macOS** uses the DMG for Apple Silicon or Intel. Install it in Applications.
+- **macOS** uses the DMG for Apple Silicon or Intel. Install it in Applications. Until rcode has an Apple certificate, macOS blocks the first launch: open System Settings → Privacy & Security and choose **Open Anyway**.
 - **Windows** uses the x64 NSIS setup executable. The installer relaunches rcode after replacing it. Tauri verifies updates with the updater key. Authenticode signing is a separate Windows distribution setup.
 - **Linux** uses the x86-64 AppImage. Make it executable and launch it from a folder you can write to. In-app updates are enabled when rcode launches as an AppImage.
 
-Set these GitHub Actions repository variables before cutting the first release.
+Releases need the updater key. The Apple values are optional: with `APPLE_CERTIFICATE` set, the macOS app is signed and notarized, and then the rest of them are needed too. These are GitHub Actions repository variables:
 
 - `TAURI_UPDATER_PUBLIC_KEY` holds the contents of the public key from Tauri’s signer.
 - `APPLE_SIGNING_IDENTITY` holds the Developer ID Application signing identity.
@@ -44,7 +44,11 @@ Generate the updater key with `bun run --cwd apps/desktop tauri signer generate 
 
 Add `APPLE_CERTIFICATE` (the base64-encoded Developer ID Application .p12), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, and `APPLE_PASSWORD` (an app-specific password for notarization) as Actions secrets.
 
-Push a stable tag such as `v0.1.0` to run the release workflow. The tag sets the bundled app version. Once the workflow uploads the desktop and server builds and `latest.json`, publish the draft as the latest GitHub release. To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
+Merging a pull request into `prod` releases rcode. The release workflow picks the version, builds and signs the desktop and server packages, and publishes them with `latest.json` as the latest GitHub release, which installed copies update to. The version is the one in `apps/desktop/src-tauri/tauri.conf.json` when it's newer than the last release, and otherwise the last release's next patch, so raise it there for a minor or a major. To release, open a pull request from `main` into `prod` and merge it with a merge commit. A hotfix branches from `prod` and is merged back into `main` too. To go back, revert the change in `prod`, which releases a newer version without it.
+
+When GitHub Actions can't do it, `bun run release:mac` builds the DMG for your Mac's processor from the latest `prod`, asks, and publishes it. It uses your own `gh` account, so only an admin of the repository can. Such a release has no builds for other systems and isn't marked as the latest, so installed copies don't update to it. Add `--dry-run` to only build.
+
+To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
 
 ## Running rcode as a server
 

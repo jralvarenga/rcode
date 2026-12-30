@@ -7,7 +7,9 @@ apps/desktop/src/lib/usage/limits.ts adapts the T3 Code usage-limit pace, and
 Grok Build's limit in apps/desktop/src-tauri/src/agents/usage.rs follows the
 T3 Code Cursor usage-limit reader. Finding and starting code editors in
 apps/desktop/src-tauri/src/editors.rs, and the "Open in" control, follow the
-T3 Code editor launcher and picker. The integrated terminal in
+T3 Code editor launcher and picker. The marks of VS Code Insiders, Finder and
+File Explorer in apps/desktop/src/assets/editors (vscode-insiders.svg,
+finder.svg and file-explorer.svg) are T3 Code's. The integrated terminal in
 apps/desktop/src/components/terminal and apps/desktop/src/lib/terminal follows
 the T3 Code terminal drawer, its shortcuts and its editing keys. Keeping agents
 and the computer awake while the window is closed, in
@@ -141,7 +143,7 @@ SOFTWARE.
 
 theSVG
 
-The editor marks in apps/desktop/src/assets/editors come from
+The other editor marks in apps/desktop/src/assets/editors come from
 https://thesvg.org. The marks are trademarks of their owners and are only used
 to identify each editor.
 
