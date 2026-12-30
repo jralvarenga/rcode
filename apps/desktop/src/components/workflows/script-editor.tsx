@@ -1,5 +1,5 @@
 import { Button } from "@repo/ui/components/button"
-import { Textarea } from "@repo/ui/components/textarea"
+import { InputGroup, InputGroupTextarea } from "@repo/ui/components/input-group"
 import { useMutation } from "@tanstack/react-query"
 import { useId, useState } from "react"
 import { changeWorkflow } from "@/lib/workflows/store"
@@ -49,20 +49,22 @@ export function ScriptEditor({ workflow }: { workflow: Workflow }) {
       <label className="text-sm font-medium" htmlFor={label}>
         TypeScript
       </label>
-      <Textarea
-        autoCapitalize="off"
-        className="min-h-64 scroll-fade overflow-auto font-mono text-xs leading-5"
-        disabled={save.isPending}
-        id={label}
-        maxLength={MAX_SOURCE}
-        onChange={(event) =>
-          setEdit({ base: edit?.base ?? saved, source: event.target.value })
-        }
-        rows={14}
-        spellCheck={false}
-        value={source}
-        wrap="off"
-      />
+      <InputGroup>
+        <InputGroupTextarea
+          autoCapitalize="off"
+          className="min-h-64 scroll-fade overflow-auto font-mono text-xs leading-5"
+          disabled={save.isPending}
+          id={label}
+          maxLength={MAX_SOURCE}
+          onChange={(event) =>
+            setEdit({ base: edit?.base ?? saved, source: event.target.value })
+          }
+          rows={14}
+          spellCheck={false}
+          value={source}
+          wrap="off"
+        />
+      </InputGroup>
       <div className="flex items-center justify-end gap-2">
         <p aria-live="polite" className="mr-auto text-sm text-muted-foreground">
           {checked === source ? "No type or syntax errors" : ""}

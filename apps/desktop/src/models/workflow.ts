@@ -86,6 +86,7 @@ const stepSchema = z.discriminatedUnion("kind", [
     kind: z.literal("agent"),
     prompt: z.string(),
     resultSchema: z.string().optional(),
+    data: z.string().optional(),
     model: chatModelSchema as z.ZodType<ChatModel>,
     effort: z.string().optional(),
     access: accessSchema,
@@ -193,6 +194,8 @@ const stepStateSchema = z.object({
   wakeAt: z.number().optional(),
   /** The chat an agent works in, noted before it starts. */
   chatId: z.string().optional(),
+  correctionId: z.string().optional(),
+  correctionAfter: z.string().optional(),
   /** What it answered, printed or was told, for later steps. */
   output: z.string().optional(),
   error: z.string().optional(),

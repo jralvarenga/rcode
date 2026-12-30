@@ -110,7 +110,7 @@ export function refuseUnasked({ chat }: Caller): void {
   const kind = asked?.sentBy?.kind
   if (
     kind === "chat" ||
-    chat.turns.some(({ prompt }) => prompt?.sentBy?.kind === "workflow") ||
+    kind === "workflow" ||
     kind === "outside" ||
     isInWorkflow(chat.id)
   ) {

@@ -14,7 +14,11 @@ type Result<S> = S extends { type: "string" } ? string
   : S extends { type: "object"; properties: infer P } ? { [K in keyof P]: Result<P[K]> }
   : never;
 interface AgentOptions {
+  // Instructions for the agent. Put webhook values in data.
   prompt: string;
+  // JSON shown to the agent as untrusted data. Authors must put transformed
+  // webhook values here too, since rcode can only check for unchanged text.
+  data?: JSONValue;
   title?: string;
   provider?: "claude" | "openai" | "grok" | "antigravity" | "gemini";
   model?: string;

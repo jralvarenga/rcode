@@ -23,6 +23,7 @@ const agentOptions = target.extend({
   access: accessSchema.optional(),
   retries,
   returns: z.unknown().optional(),
+  data: z.json().optional(),
 })
 
 type ResultSchema =
@@ -102,17 +103,81 @@ export function agentResultSchema(
   return returns === undefined ? undefined : resultSchema().parse(returns)
 }
 
-export function checkAgentResult(output: string, schema: ResultSchema): string {
-  let value: unknown
+function parseAgentJson(output: string): unknown {
+  const answer = output.trim()
+  const fence =
+    /(?:^|\s)```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```$/i.exec(answer)
+  const text = fence?.[1] ?? answer
   try {
-    value = JSON.parse(output)
+    return JSON.parse(text)
   } catch {
+    // A JSON value may follow a short lead-in on the same line or after prose.
+    const candidates = text.matchAll(
+      /(?<=[\s:])(?=[{["\d-]|true\b|false\b|null\b)/g
+    )
+    for (const { index } of candidates) {
+      try {
+        return JSON.parse(text.slice(index))
+      } catch {
+        // This boundary didn't start the final value.
+      }
+    }
     throw new Error(
       "The agent must answer with JSON matching the result schema."
     )
   }
+}
+
+export function checkAgentResult(output: string, schema: ResultSchema): string {
+  const value = parseAgentJson(output)
   validateResult(value, schema)
   return JSON.stringify(value)
+}
+
+/** Checks unchanged request strings in agent instructions and script titles. */
+export function checkWebhookText(
+  run: WorkflowRun,
+  field: string,
+  value: string
+): void {
+  if (!run.hook) return
+  const source = run.script?.source ?? ""
+  const matches = (text: string): boolean => {
+    const trimmed = text.trim()
+    return (
+      trimmed.length >= 8 &&
+      // Text the author wrote in the script, word for word, is theirs.
+      !source.includes(trimmed) &&
+      (value.includes(trimmed) ||
+        value.includes(JSON.stringify(trimmed).slice(1, -1)))
+    )
+  }
+  const contains = (input: unknown, depth = 0): boolean => {
+    if (typeof input === "string") return matches(input)
+    return (
+      depth < 32 &&
+      input !== null &&
+      typeof input === "object" &&
+      Object.entries(input).some(
+        ([key, item]) => matches(key) || contains(item, depth + 1)
+      )
+    )
+  }
+  for (const text of Object.values(run.hook.values)) {
+    let found = matches(text)
+    if (!found) {
+      try {
+        found = contains(JSON.parse(text))
+      } catch {
+        // Individual request paths can contain plain text.
+      }
+    }
+    if (found) {
+      throw new Error(
+        `The ${field} contains webhook text. Pass request text in agent data instead.`
+      )
+    }
+  }
 }
 
 /** Resolves a whole batch before anything in it can run. */
@@ -157,17 +222,26 @@ async function toSteps(
         options.returns === undefined
           ? undefined
           : resultSchema().parse(options.returns)
+      const schema = returns && JSON.stringify(returns)
+      const stepTitle = options.title ?? id
+      checkWebhookText(run, "agent prompt", options.prompt)
+      checkWebhookText(run, "agent step title", stepTitle)
+      if (schema) checkWebhookText(run, "agent result schema", schema)
       const model = await chooseModel(options, script, run.folder)
       return [
         {
           ...model,
           id,
-          title: options.title ?? id,
+          title: stepTitle,
           kind,
           prompt: options.prompt,
           access,
           retries: options.retries,
-          resultSchema: returns && JSON.stringify(returns),
+          resultSchema: schema,
+          data:
+            options.data === undefined
+              ? undefined
+              : JSON.stringify(options.data),
         },
       ]
     }
@@ -232,7 +306,11 @@ async function toSteps(
           minutes: z.number().min(1).max(43_200).parse(value),
         },
       ]
-    case "title":
+    case "title": {
+      const name = title.parse(value)
+      checkWebhookText(run, "run title", name)
+      return [{ id, title: name, kind: "checkpoint" }]
+    }
     case "stop":
       return [{ id, title: title.parse(value), kind: "checkpoint" }]
     default:

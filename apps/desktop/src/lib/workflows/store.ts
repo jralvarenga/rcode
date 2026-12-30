@@ -2,7 +2,7 @@ import { z } from "zod"
 import { create } from "zustand"
 
 import { callDesktop } from "@/lib/desktop"
-import { isEnded } from "@/lib/workflows/engine"
+import { isEnded, unfinishedSteps } from "@/lib/workflows/engine"
 import {
   type Workflow,
   type WorkflowRun,
@@ -220,9 +220,13 @@ export function isInRun(isInside: (folder: string) => boolean): boolean {
     .runs.some((run) => !isEnded(run) && run.worktree && isInside(run.worktree))
 }
 
-/** Whether a chat belongs to any saved workflow run. */
+/** Whether a chat is still doing a step for a workflow. */
 export function isInWorkflow(chatId: string): boolean {
   return useWorkflowStore
     .getState()
-    .runs.some((run) => run.states.some((state) => state.chatId === chatId))
+    .runs.some(
+      (run) =>
+        !isEnded(run) &&
+        unfinishedSteps(run).some(({ state }) => state.chatId === chatId)
+    )
 }

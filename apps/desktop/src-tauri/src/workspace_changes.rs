@@ -235,9 +235,7 @@ pub async fn run_workspace_script(
         }
         let script =
             crate::history::workspace_script(&app, &project_id, &project_folder, &script_id)?;
-        if expected_command.is_some_and(|expected| expected != script) {
-            return Err("The project's script changed after the workflow read it. Start a new run to use the changed command.".into());
-        }
+        verify_script_command(&script, expected_command.as_deref())?;
         if folder != project_folder && !crate::worktrees::is_worktree_of(&project_folder, &folder) {
             return Err("This folder isn't a worktree of the project.".into());
         }
@@ -270,9 +268,23 @@ pub async fn run_workspace_script(
     .map_err(|_| "The script stopped unexpectedly.".to_owned())?
 }
 
+fn verify_script_command(command: &str, expected: Option<&str>) -> Result<(), String> {
+    if expected.is_some_and(|expected| expected != command) {
+        return Err("The project's script changed after the workflow read it. Start a new run to use the changed command.".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_approved_script_must_match_its_saved_command() {
+        assert!(verify_script_command("make test", Some("make test")).is_ok());
+        assert!(verify_script_command("make test", None).is_ok());
+        assert!(verify_script_command("make deploy", Some("make test")).is_err());
+    }
 
     fn commit(folder: &str) {
         assert!(

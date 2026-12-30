@@ -58,7 +58,7 @@ import {
   removeWorkflow,
   useWorkflowStore,
 } from "@/lib/workflows/store"
-import { frame, untrustedNote } from "@/lib/workflows/webhook"
+import { frame, makeTag, untrustedNote } from "@/lib/workflows/webhook"
 import {
   fetchOpenPullRequests,
   restoreWorktree,
@@ -578,41 +578,47 @@ function getChat(id: string): Conversation | undefined {
 // --- Agents ---
 
 function toPrompt(
-  { id, title }: WorkflowRun,
+  run: WorkflowRun,
   { model, effort, access }: AgentStep,
-  text: string
+  text: string,
+  promptId: string = crypto.randomUUID()
 ): Prompt {
   return {
-    id: crypto.randomUUID(),
+    id: promptId,
     text,
     attachments: [],
     model,
     effort,
     access,
-    sentBy: { kind: "workflow", id, title },
+    sentBy: {
+      kind: "workflow",
+      id: run.id,
+      title: run.script && run.hook ? "Workflow" : run.title,
+    },
   }
 }
 
 /** Tells an agent what waits for its answer, and how to hold it back. */
 function stepNote(run: WorkflowRun, step: AgentStep): string {
   const { title, steps } = run
-  const place = run.script
-    ? `step ${JSON.stringify(step.title)}`
-    : `step ${steps.indexOf(step) + 1} of ${steps.length}`
+  // A script's titles can come from a webhook, so its agents don't get them.
+  const showTitles = !run.script || !run.hook
+  const place = !run.script
+    ? `step ${steps.indexOf(step) + 1} of ${steps.length}`
+    : showTitles
+      ? `step ${JSON.stringify(step.title)}`
+      : "a step"
   const format = step.resultSchema
     ? ` Your last reply must be only JSON matching this schema: ${step.resultSchema}.`
     : ""
-  return `[You're ${place} of the workflow ${JSON.stringify(title)}, which goes on by itself once you finish. Do only this step. Your last message is its result, so make it complete.${format} If the step can't be done as asked, or shouldn't go on, end that message with a line that starts with "BLOCKED:" and says why, and the workflow pauses for me.]`
+  return `[You're ${place} of the workflow${showTitles ? ` ${JSON.stringify(title)}` : ""}, which goes on by itself once you finish. Do only this step. Your last message is its result, so make it complete.${format} If the step can't be done as asked, or shouldn't go on, end that message with a line that starts with "BLOCKED:" and says why, and the workflow pauses for me.]`
 }
 
 function agentBrief(run: WorkflowRun, step: AgentStep): string {
   if (!run.script) return fillIn(step.prompt, run, { isPrompt: true })
-  const tag = run.hook?.tag
-  // A script may transform webhook fields before using them. Frame the entire
-  // derived brief so transformations can't strip its untrusted provenance.
-  return tag
-    ? `${frame(step.prompt, tag)}\n\n${untrustedNote(tag)}`
-    : step.prompt
+  if (step.data === undefined) return step.prompt
+  const tag = run.hook?.tag ?? makeTag()
+  return `${step.prompt}\n\n${frame(step.data, tag)}\n\n${untrustedNote(tag, "provided as workflow data")}`
 }
 
 function launch(run: WorkflowRun, step: AgentStep, chatId: string): void {
@@ -752,7 +758,7 @@ function readOutcome(
     }
     const answer = finalAnswer(last)
     const reason = BLOCKED.exec(answer)?.[1]
-    if (reason === undefined) return { kind: "done", output: clip(answer) }
+    if (reason === undefined) return { kind: "done", output: answer }
     return {
       kind: "failed",
       error:
@@ -848,8 +854,13 @@ async function follow(
         output: checkAgentResult(outcome.output, schema),
       }
     } catch (error) {
-      outcome = { kind: "failed", error: errorMessage(error), canRetry: true }
+      const reason = errorMessage(error)
+      if (chat && (await askForCorrection(run, step, chat, reason)))
+        return false
+      outcome = { kind: "failed", error: reason, canRetry: true }
     }
+  } else if (outcome.kind === "done") {
+    outcome = { kind: "done", output: clip(outcome.output) }
   }
   const finished = outcome
   const now = Date.now()
@@ -860,6 +871,52 @@ async function follow(
       ? completeStep(run, step.id, finished.output, now, place)
       : failStep(run, step.id, { ...finished, now })
   })
+  return true
+}
+
+/** Reserves one correction for this attempt, reusing its prompt ID on recovery. */
+async function askForCorrection(
+  run: WorkflowRun,
+  step: AgentStep,
+  chat: Conversation,
+  reason: string
+): Promise<boolean> {
+  const at = stepAt(run, step.id)
+  if (at?.state.status !== "running") return false
+  const promptId = at.state.correctionId ?? crypto.randomUUID()
+  if (chat.turns.some(({ prompt }) => prompt?.id === promptId)) return false
+  if (chat.queue.some(({ id }) => id === promptId)) return true
+  const after = chat.turns.at(-1)?.id
+  if (at.state.correctionId && at.state.correctionAfter !== after) return false
+  if (!at.state.correctionId) {
+    await changeRun(run.id, (current) =>
+      current === run
+        ? {
+            ...current,
+            states: current.states.with(at.index, {
+              ...at.state,
+              correctionId: promptId,
+              correctionAfter: after,
+            }),
+          }
+        : current
+    )
+  }
+  if (!isAt(run.id, step.id)) return true
+  const current = getRun(run.id)
+  if (
+    current &&
+    stepAt(current, step.id)?.state.correctionId === promptId &&
+    getChat(chat.id)?.turns.at(-1)?.id === after
+  ) {
+    const text = `Your result could not be read. ${reason} Correct the result and reply with the JSON.\n\n${stepNote(run, step)}`
+    sendPrompt(
+      chat.id,
+      chat.folder,
+      toPrompt(run, step, text, promptId),
+      "queue"
+    )
+  }
   return true
 }
 
