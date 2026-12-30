@@ -114,8 +114,16 @@ export async function copyFile(
   attachment: ChatAttachment,
   chatId: string
 ): Promise<ChatAttachment> {
-  const { name, size, type, kind, saved } = attachment
-  const copy = { id: crypto.randomUUID(), chatId, name, size, type, kind }
+  const { name, size, type, kind, saved, capture } = attachment
+  const copy = {
+    id: crypto.randomUUID(),
+    chatId,
+    name,
+    size,
+    type,
+    kind,
+    capture,
+  }
   try {
     const file =
       attachment.file ??

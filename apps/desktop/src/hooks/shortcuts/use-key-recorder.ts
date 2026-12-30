@@ -6,6 +6,7 @@ import { setRecording } from "@/lib/shortcuts/store"
 interface Options {
   /** Whether keys are being recorded now. */
   isRecording: boolean
+  allowModifierPair?: boolean
   /** Gets the keys pressed, once a key other than a modifier is. */
   onKeys: (binding: Binding) => void
   /** Escape on its own stops without keys. */
@@ -18,6 +19,7 @@ interface Options {
  */
 export function useKeyRecorder({
   isRecording,
+  allowModifierPair = false,
   onKeys,
   onCancel,
 }: Options): void {
@@ -27,18 +29,45 @@ export function useKeyRecorder({
   useEffect(() => {
     if (!isRecording) return
     setRecording(true)
+    const held = new Set<string>()
     function onKeyDown(event: KeyboardEvent): void {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (event.repeat || event.isComposing) return
+      const modifier = /^(Shift|Control|Alt|Meta)(Left|Right)$/.exec(
+        event.code
+      )?.[1]
+      if (allowModifierPair && modifier) {
+        held.add(event.code)
+        if (
+          held.size === 2 &&
+          held.has(`${modifier}Left`) &&
+          held.has(`${modifier}Right`)
+        ) {
+          const pair = {
+            Shift: "shift",
+            Control: "control",
+            Alt: "option",
+            Meta: "command",
+          }
+          latest.current.onKeys(`pair-${pair[modifier as keyof typeof pair]}`)
+        }
+        return
+      }
       const binding = bindingOf(event)
       if (binding === "escape") latest.current.onCancel()
       else if (binding !== undefined) latest.current.onKeys(binding)
     }
+    const onKeyUp = (event: KeyboardEvent) => held.delete(event.code)
+    const onBlur = () => held.clear()
     window.addEventListener("keydown", onKeyDown, { capture: true })
+    window.addEventListener("keyup", onKeyUp)
+    window.addEventListener("blur", onBlur)
     return () => {
       setRecording(false)
       window.removeEventListener("keydown", onKeyDown, { capture: true })
+      window.removeEventListener("keyup", onKeyUp)
+      window.removeEventListener("blur", onBlur)
     }
-  }, [isRecording])
+  }, [isRecording, allowModifierPair])
 }

@@ -91,6 +91,10 @@ apps/desktop/src-tauri/src/pull_request_view/stack_rebase.rs and
 apps/desktop/src/lib/pull-requests/stack-actions.ts, adapts the T3 Code GitHub
 stack actions, its cascade rebase and its stack merge scope.
 
+Window capture in apps/desktop/src-tauri/src/window_capture and
+apps/desktop/src/lib/window-capture follows T3 Code's SnapShots, including
+its modifier-state and key-down counter approach.
+
 MIT License
 
 Copyright (c) 2026 T3 Tools Inc.

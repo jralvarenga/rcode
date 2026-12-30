@@ -251,3 +251,18 @@ test("resetting a shortcut takes its keys back from the one they moved to", () =
   )
   expect(clashes).toEqual([])
 })
+
+test("Window capture shares the keyboard rules and reserves chords across scopes", () => {
+  const shortcuts = listShortcuts("mac")
+  const capture = shortcuts.find(({ id }) => id === "capture.window")
+  const terminal = shortcuts.find(({ id }) => id === "terminal.find")
+  if (!capture || !terminal) throw new Error("Missing shortcut")
+  expect(capture.defaults).toEqual(["pair-shift"])
+  expect(refusal("pair-option", capture, "mac")).toBeUndefined()
+  expect(refusal("pair-option", terminal, "mac")).toBeDefined()
+  expect(refusal("meta+tab", capture, "mac")).toBeDefined()
+  expect(sharePlace(capture, terminal)).toBe(true)
+  expect(listShortcuts("other").some(({ id }) => id === "capture.window")).toBe(
+    false
+  )
+})

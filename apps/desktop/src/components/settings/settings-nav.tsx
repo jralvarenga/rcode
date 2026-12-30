@@ -8,13 +8,16 @@ import { Search } from "lucide-react"
 import { useState } from "react"
 
 import { useSettings } from "@/hooks/use-settings"
+import { useHost } from "@/lib/host/host"
+import { isMacTauri } from "@/lib/platform"
 import { searchSettings } from "@/lib/settings/sections"
 
 /** Settings sidebar: a search box over the grouped sections. */
 export function SettingsNav() {
   const { section: current, open } = useSettings()
   const [query, setQuery] = useState("")
-  const groups = searchSettings(query)
+  const computer = useHost((state) => state.computer)
+  const groups = searchSettings(query, isMacTauri && !computer)
 
   return (
     <nav

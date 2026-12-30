@@ -116,6 +116,12 @@ export const chatModelSchema = z.object({
   defaultEffort: z.string().nullable(),
 }) satisfies z.ZodType<ChatModel>
 
+export const windowCaptureSourceSchema = z.object({
+  app: z.string(),
+  title: z.string(),
+  text: z.string().nullish(),
+})
+
 export const attachmentSchema = z.object({
   id: z.string(),
   chatId: z.string(),
@@ -124,6 +130,7 @@ export const attachmentSchema = z.object({
   type: z.string(),
   kind: z.enum(["image", "text", "pdf", "file"]),
   saved: z.string().optional(),
+  capture: windowCaptureSourceSchema.optional(),
 }) satisfies z.ZodType<ChatAttachment>
 
 export const mentionsSchema = z

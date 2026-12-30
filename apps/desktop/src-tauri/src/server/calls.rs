@@ -449,7 +449,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 45] = [
+        const NEED_THE_WINDOW: [&str; 52] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -495,10 +495,23 @@ mod tests {
             "server::local::server_status",
             "server::local::set_server",
             "server::local::open_computer",
+            "window_capture::configure_window_capture",
+            "window_capture::window_capture_permissions",
+            "window_capture::window_capture_request",
+            "window_capture::window_capture_open_settings",
+            "window_capture::list_capture_windows",
+            "window_capture::capture_window",
+            "window_capture::play_window_capture_sound",
         ];
         let desktop = include_str!("../desktop.rs");
         let list = desktop.split("generate_handler![").nth(1).unwrap();
-        let list = list.split(']').next().unwrap();
+        let list = list.split("])").next().unwrap();
+        // Leaves out attributes, like a command only macOS has.
+        let list = list
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with("#["))
+            .collect::<String>();
         for command in list.split(',').map(str::trim).filter(|one| !one.is_empty()) {
             let is_known = COMMANDS.contains(&format!("::{command}").as_str());
             assert_ne!(

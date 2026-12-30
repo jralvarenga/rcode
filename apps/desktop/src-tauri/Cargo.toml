@@ -29,6 +29,12 @@ desktop = [
   "dep:objc2",
   "dep:objc2-app-kit",
   "dep:objc2-foundation",
+  "dep:objc2-core-foundation",
+  "dep:objc2-core-graphics",
+  "dep:objc2-application-services",
+  "dep:objc2-screen-capture-kit",
+  "dep:block2",
+  "dep:tauri-plugin-global-shortcut",
   "dep:zip",
 ]
 
@@ -76,6 +82,13 @@ zip = { version = "9.10.1", optional = true, default-features = false, features 
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", optional = true }
 objc2-foundation = { version = "0.3", optional = true }
+
+objc2-core-foundation = { version = "0.3", optional = true }
+objc2-core-graphics = { version = "0.3", optional = true, default-features = false, features = ["std", "CGEventSource", "CGEventTypes", "CGGeometry", "CGImage", "CGWindow"] }
+objc2-application-services = { version = "0.3", optional = true, default-features = false, features = ["std", "HIServices", "AXError", "AXUIElement", "AXValue", "libc"] }
+objc2-screen-capture-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "SCShareableContent", "SCScreenshotManager", "SCStream", "block2", "libc", "objc2-core-foundation", "objc2-core-graphics"] }
+block2 = { version = "0.6", optional = true }
+tauri-plugin-global-shortcut = { version = "2", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

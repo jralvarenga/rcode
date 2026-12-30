@@ -24,6 +24,7 @@ import { useState } from "react"
 import { AttachmentPreview } from "@/components/chat/attachment-preview"
 import { useAttachmentSource } from "@/hooks/chat/use-attachment-source"
 import { describeFile } from "@/lib/chat/attachments"
+import { useCaptureFeedback } from "@/lib/window-capture/capture"
 import type { ChatAttachment } from "@/models/chat"
 
 interface Props {
@@ -34,7 +35,13 @@ interface Props {
 /** Shows an attachment with an accessible preview and optional draft removal. */
 export function AttachmentTile({ attachment, onRemove }: Props) {
   const [open, setOpen] = useState(false)
-  const { kind, name } = attachment
+  const { kind, capture } = attachment
+  const caption =
+    capture && [capture.app, capture.title].filter(Boolean).join(" · ")
+  const name = caption || attachment.name
+  const feedback = useCaptureFeedback(({ recent }) =>
+    onRemove && recent?.id === attachment.id ? recent : undefined
+  )
   const [imageError, setImageError] = useState(false)
   const { url, isMissing } = useAttachmentSource(attachment, kind === "image")
   // It keeps its place while the image is read.
@@ -44,8 +51,13 @@ export function AttachmentTile({ attachment, onRemove }: Props) {
     <Attachment
       className={cn(
         "max-w-64 flex-nowrap bg-background",
+        feedback?.animate &&
+          "motion-safe:animate-in motion-safe:duration-300 motion-safe:zoom-in-95 motion-safe:fade-in",
         thumbnail
-          ? "h-16 w-24 min-w-0 overflow-hidden rounded-lg"
+          ? cn(
+              "h-16 w-24 min-w-0 overflow-hidden rounded-lg",
+              caption && "h-20 w-36 flex-col"
+            )
           : "min-w-0 gap-1.5 px-1.5 py-1 has-data-[slot=attachment-content]:px-1.5 has-data-[slot=attachment-content]:py-1"
       )}
       size="xs"
@@ -65,22 +77,48 @@ export function AttachmentTile({ attachment, onRemove }: Props) {
           {open && (
             <div className="min-h-0 scroll-fade overflow-auto">
               <AttachmentPreview attachment={attachment} />
+              {capture?.text && (
+                <details className="mt-3 rounded-lg bg-muted p-3">
+                  <summary className="cursor-pointer text-sm">App text</summary>
+                  <pre className="mt-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
+                    {capture.text}
+                  </pre>
+                </details>
+              )}
             </div>
           )}
         </DialogContent>
       </Dialog>
       {thumbnail ? (
-        url ? (
-          <img
-            alt=""
-            className="size-full object-cover"
-            draggable={false}
-            onError={() => setImageError(true)}
-            src={url}
-          />
-        ) : (
-          <Skeleton className="size-full rounded-none" />
-        )
+        <>
+          <div className="relative min-h-0 w-full flex-1">
+            {url ? (
+              <img
+                alt=""
+                className="size-full object-cover"
+                draggable={false}
+                onError={() => setImageError(true)}
+                src={url}
+              />
+            ) : (
+              <Skeleton className="size-full rounded-none" />
+            )}
+            {feedback?.flash && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 hidden bg-foreground/35 motion-safe:block motion-safe:animate-out motion-safe:duration-300 motion-safe:fill-mode-forwards motion-safe:fade-out"
+              />
+            )}
+          </div>
+          {caption && (
+            <span
+              className="w-full truncate px-1.5 py-0.5 text-xs"
+              title={caption}
+            >
+              {caption}
+            </span>
+          )}
+        </>
       ) : (
         <>
           <AttachmentMedia>

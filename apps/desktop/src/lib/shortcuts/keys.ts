@@ -21,6 +21,17 @@ type Parsed = {
   key: string
 }
 
+export const modifierPairs = {
+  "pair-shift": "Both Shift keys",
+  "pair-control": "Both Control keys",
+  "pair-option": "Both Option keys",
+  "pair-command": "Both Command keys",
+} as const
+
+export function isModifierPair(binding: string): boolean {
+  return Object.hasOwn(modifierPairs, binding)
+}
+
 const MODIFIERS = ["ctrl", "alt", "shift", "meta"] as const
 
 /** Keys with a name instead of the character they type. */
@@ -103,6 +114,7 @@ export function parseBinding(binding: string): Parsed | undefined {
 
 /** Writes a binding in its one order, or `undefined` when it isn't one. */
 export function normalizeBinding(binding: string): Binding | undefined {
+  if (isModifierPair(binding)) return binding
   const parsed = parseBinding(binding)
   if (!parsed) return undefined
   return [...MODIFIERS.filter((name) => parsed[name]), parsed.key].join("+")
@@ -161,6 +173,8 @@ function keyLabel(key: string, platform: Platform): string {
  * `Ctrl+Shift+T` elsewhere.
  */
 export function formatBinding(binding: Binding, platform: Platform): string {
+  if (isModifierPair(binding))
+    return modifierPairs[binding as keyof typeof modifierPairs]
   const parsed = parseBinding(binding)
   if (!parsed) return binding
   const key = keyLabel(parsed.key, platform)

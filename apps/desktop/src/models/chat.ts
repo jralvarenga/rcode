@@ -35,6 +35,12 @@ export type ChatModel = {
   defaultEffort: string | null
 }
 
+export type WindowCaptureSource = {
+  app: string
+  title: string
+  text?: string | null
+}
+
 export type ChatAttachment = {
   id: string
   /** The chat it was added to, which keeps a copy of it. */
@@ -44,6 +50,7 @@ export type ChatAttachment = {
   /** Its media type, or empty when it isn't known. */
   type: string
   kind: "image" | "text" | "pdf" | "file"
+  capture?: WindowCaptureSource
   /** The name of the chat's copy, once it was made. */
   saved?: string
   /** Its content. Missing after a restart, when only the copy is left. */

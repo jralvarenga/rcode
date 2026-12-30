@@ -82,6 +82,7 @@ export function KeyboardPage() {
   const current = shortcuts.find((shortcut) => shortcut.id === recording)
   useKeyRecorder({
     isRecording: current !== undefined,
+    allowModifierPair: current?.scope === "global",
     onKeys: (binding) => {
       if (current) record(current, binding)
     },

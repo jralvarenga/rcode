@@ -2,6 +2,7 @@ import { type Binding, forPlatform, type Platform } from "@/lib/shortcuts/keys"
 
 /** Where a shortcut works. */
 export type ShortcutScope =
+  | "global"
   | "everywhere"
   | "page"
   | "list"
@@ -25,6 +26,20 @@ type ScopeInfo = {
  * (⌘W closes a terminal there and a tab elsewhere).
  */
 export const shortcutScopes: Record<ShortcutScope, ScopeInfo> = {
+  global: {
+    label: "In any app",
+    typesText: true,
+    overlaps: [
+      "global",
+      "everywhere",
+      "page",
+      "list",
+      "pullRequest",
+      "composer",
+      "modelPicker",
+      "terminal",
+    ],
+  },
   everywhere: {
     label: "Everywhere",
     typesText: true,
@@ -214,6 +229,13 @@ const definitions = {
     group: "Chat",
     scope: "composer",
     keys: ["mod+enter"],
+  },
+  "capture.window": {
+    name: "Capture the front window",
+    group: "Chat",
+    scope: "global",
+    keys: ["pair-shift"],
+    isMacOnly: true,
   },
   "chat.stash": {
     name: "Stash the prompt, or bring one back",

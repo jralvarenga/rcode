@@ -86,6 +86,13 @@ const OWN_COMMANDS = new Set([
   "show_chat_window",
   "close_chat_window",
   "show_main_window",
+  "configure_window_capture",
+  "window_capture_permissions",
+  "window_capture_request",
+  "window_capture_open_settings",
+  "list_capture_windows",
+  "capture_window",
+  "play_window_capture_sound",
 ])
 /** Commands that open something of the chats' computer on this screen. */
 const SCREEN_COMMANDS = new Set([
