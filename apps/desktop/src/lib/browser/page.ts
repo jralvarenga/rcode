@@ -387,6 +387,24 @@ export class BrowserPage {
     this.change({ url })
   }
 
+  /** Refreshes state after another window takes over this live session. */
+  async syncDocument(): Promise<void> {
+    const document = await this.evaluate(
+      "({ url: location.href, title: document.title })"
+    )
+    if (
+      document &&
+      typeof document === "object" &&
+      "url" in document &&
+      "title" in document &&
+      typeof document.url === "string" &&
+      typeof document.title === "string"
+    ) {
+      this.change({ url: document.url, title: document.title })
+    }
+    await Promise.all([this.readHistory(), this.readIcon()])
+  }
+
   private async readHistory(): Promise<void> {
     const history = await this.call<{
       currentIndex: number

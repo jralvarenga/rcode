@@ -1,7 +1,7 @@
 //! The small window that keeps a browser tab or a device in view over other
 //! apps. It has its own page, `pip.html`, and only shows: the person goes back
 //! to rcode to act.
-use super::{BrowserState, POPOUT_VIEWER};
+use super::BrowserState;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 
@@ -77,7 +77,11 @@ pub fn close(app: &AppHandle) {
 pub fn handle_window(window: &Window, event: &WindowEvent) {
     if window.label() == LABEL && matches!(event, WindowEvent::Destroyed) {
         let app = window.app_handle();
-        app.state::<BrowserState>().leave(POPOUT_VIEWER);
+        if let Ok(browser) = crate::app::of(app).state::<BrowserState>().get() {
+            browser
+                .frames
+                .leave_where(|viewer| viewer.starts_with("popout-"));
+        }
         let _ = app.emit("popout-closed", ());
     }
 }

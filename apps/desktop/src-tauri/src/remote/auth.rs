@@ -60,7 +60,7 @@ impl Device {
 
     /// Whether it may show rcode's own window, which can do everything here.
     pub fn has_window(&self) -> bool {
-        self.is_computer || self.is_browser
+        self.can_operate && (self.is_computer || self.is_browser)
     }
 }
 

@@ -1,6 +1,7 @@
 //! Carries the pictures of a tab to everyone who shows it: the panel, a tab of
 //! its own, the floating player, its window and a recording.
 use super::connection::{Sender, lock};
+use crate::app::{Channel, InvokeResponseBody, async_runtime};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
@@ -8,7 +9,6 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tauri::ipc::{Channel, InvokeResponseBody};
 
 /// The browser draws the next frame only after this one is confirmed, so this
 /// keeps an animated page at about 30 a second.
@@ -149,13 +149,24 @@ impl Frames {
     }
 
     pub fn leave(&self, viewer: &str) {
+        self.leave_where(|name| name == viewer);
+    }
+
+    pub fn leave_where(&self, is_leaving: impl Fn(&str) -> bool) {
         lock(&self.streams).retain(|session, stream| {
-            if stream.viewers.remove(viewer).is_some() && !stream.is_watched() {
+            let was_watched = stream.is_watched();
+            stream.viewers.retain(|name, _| !is_leaving(name));
+            if was_watched && !stream.is_watched() {
                 self.sender.tell(session, "Page.stopScreencast", json!({}));
                 return false;
             }
             true
         });
+    }
+
+    pub fn forget_session(&self, session: &str) {
+        lock(&self.streams).remove(session);
+        lock(&self.captures).remove(session);
     }
 
     /// Sends the frames of a tab to the page that encodes them, or stops.
@@ -205,13 +216,13 @@ impl Frames {
         });
         if let Some(count) = news {
             let (frames, session) = (Arc::clone(self), session.clone());
-            tauri::async_runtime::spawn(async move {
+            async_runtime::spawn(async move {
                 tokio::time::sleep(SETTLE).await;
                 frames.settle(&session, count, width).await;
             });
         }
         let sender = Arc::clone(&self.sender);
-        tauri::async_runtime::spawn(async move {
+        async_runtime::spawn(async move {
             tokio::time::sleep(PACE).await;
             sender.tell(
                 &session,
@@ -265,7 +276,7 @@ impl Frames {
     /// up with.
     fn encode(self: &Arc<Self>, session: &str, encoder: String, data: String, width: f64) {
         let (frames, session) = (Arc::clone(self), session.to_owned());
-        tauri::async_runtime::spawn(async move {
+        async_runtime::spawn(async move {
             let mut frame = Some((data, width));
             while let Some((data, width)) = frame {
                 let params = json!({

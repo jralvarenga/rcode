@@ -4,6 +4,7 @@ import { type Preview, usePlayerStore } from "@/lib/browser/player-store"
 import { findTab, useBrowserStore } from "@/lib/browser/store"
 import type { Size } from "@/lib/browser/viewport"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
+import { useHost } from "@/lib/host/host"
 import { isDesktopApp } from "@/lib/platform"
 
 let session: string | undefined
@@ -20,7 +21,11 @@ export async function openPopout(
   if (usePlayerStore.getState().popout) await closePopout()
   const shown =
     preview.kind === "browser"
-      ? { kind: preview.kind, session: findTab(preview.tabId)?.session }
+      ? {
+          kind: preview.kind,
+          session: findTab(preview.tabId)?.session,
+          computer: useHost.getState().computer?.id,
+        }
       : { kind: preview.kind, platform: preview.platform, id: preview.id }
   if (shown.kind === "browser" && !shown.session) {
     throw new Error("The page isn’t open yet.")

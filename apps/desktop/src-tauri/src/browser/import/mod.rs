@@ -18,6 +18,10 @@ mod snapshot;
 mod sources;
 
 use super::{BrowserState, PATIENCE, connection::lock};
+use crate::{
+    app::{AppHandle, State},
+    server::local::running_server,
+};
 use cookie::{Cookie, Site, bare_host, site_of};
 use keys::{KeySource, Keys};
 use serde::Serialize;
@@ -30,7 +34,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::WebviewWindow;
 
 /// How many cookies go to the browser in one command.
 const BATCH: usize = 100;
@@ -316,6 +320,16 @@ fn check_window(window: &WebviewWindow) -> Result<(), String> {
     }
 }
 
+/// With a server, the browser runs there: this app has none to give cookies
+/// to, and can't delete a profile the server's browser is using.
+async fn check_owner(app: &AppHandle) -> Result<(), String> {
+    let app = app.clone();
+    if blocking(move || running_server(app.path())).await?.is_some() {
+        return Err("rcode’s server runs the built-in browser, so its sign-ins can’t be changed from here. Turn the server off in Settings → Remote access first.".into());
+    }
+    Ok(())
+}
+
 /// One import at a time, so two clicks can't ask for the keychain twice.
 static IMPORTING: AtomicBool = AtomicBool::new(false);
 
@@ -388,12 +402,14 @@ pub async fn browser_import_icons(
 #[tauri::command]
 pub async fn import_browser_cookies(
     window: WebviewWindow,
+    app: AppHandle,
     state: State<'_, BrowserState>,
     source: String,
     profile: String,
     sites: Vec<String>,
 ) -> Result<ImportOutcome, String> {
     check_window(&window)?;
+    check_owner(&app).await?;
     let _turn = Turn::take()?;
     let chosen: BTreeSet<String> = sites.into_iter().collect();
     if chosen.is_empty() {
@@ -448,18 +464,14 @@ pub async fn import_browser_cookies(
 #[tauri::command]
 pub async fn clear_browser_sign_ins(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
     check_window(&window)?;
+    check_owner(&app).await?;
     let _turn = Turn::take()?;
     blocking(move || {
         let state = app.state::<BrowserState>();
         // Held until it's gone, so nothing starts it in between.
         let _starting = lock(&state.starting);
         state.stop();
-        let profile = app
-            .path()
-            .app_data_dir()
-            .map_err(|error| error.to_string())?
-            .join("browser")
-            .join("profile");
+        let profile = app.path().data.join("browser").join("profile");
         remove_profile(&profile)
     })
     .await?

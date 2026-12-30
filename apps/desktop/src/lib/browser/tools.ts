@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import {
   actAsAgent,
+  browserIsMac,
   callEnd,
   closeBrowserTab,
   openPage,
@@ -13,7 +14,6 @@ import {
 } from "@/lib/browser/engine"
 import { readChord } from "@/lib/browser/keys"
 import type { Target } from "@/lib/browser/page"
-import { trimPicture } from "@/lib/browser/picture"
 import { openPlayer } from "@/lib/browser/player-store"
 import {
   addTab,
@@ -33,15 +33,12 @@ import {
 } from "@/lib/browser/viewport"
 import { usePreferences } from "@/lib/chat/preferences"
 import { callDesktop } from "@/lib/desktop"
-import { isElsewhere } from "@/lib/host/host"
 import {
   type AgentTool,
-  type Caller,
   PictureAnswer,
   refuseUnasked,
   tool,
 } from "@/lib/orchestration/tool"
-import { isDesktopApp, isMac } from "@/lib/platform"
 import { otherFolders } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { workFolder } from "@/lib/worktrees/workspace"
@@ -162,21 +159,6 @@ const actions = z.enum([
   "press",
   "scroll",
 ])
-
-/**
- * Refuses where the browser isn't this chat's to use. It runs in this app and
- * keeps the person's sign-ins, so the engine, a browser tab and a window that
- * shows another computer's chats have none. Only the person's own messages can
- * drive it, never a guest's, an outside app's, a workflow's or another agent's.
- */
-function checkAllowed(caller: Caller): void {
-  if (isElsewhere() || !isDesktopApp) {
-    throw new Error(
-      "The built-in browser only works while rcode’s desktop app on the computer you run on has this chat open. Ask the person to open it there."
-    )
-  }
-  refuseUnasked(caller)
-}
 
 /** The browser tools, with the names and inputs T3 Code gives them. */
 const tools = [
@@ -355,7 +337,11 @@ const tools = [
       if (page.state.dialog) return describe(id)
       const outline = await page.readOutline()
       const image = includeImage
-        ? await trimPicture(await page.capture("jpeg"), { type: "image/jpeg" })
+        ? await callDesktop(
+            "browser_thumbnail",
+            { session: page.session },
+            z.string()
+          )
         : undefined
       const screenshotPath = save
         ? await callDesktop(
@@ -517,7 +503,7 @@ const tools = [
 export const browserTools: readonly AgentTool[] = tools.map((one) => ({
   ...one,
   run: async (input, caller) => {
-    checkAllowed(caller)
+    refuseUnasked(caller)
     return one.run(input, caller)
   },
 }))
@@ -693,7 +679,9 @@ async function act(
         throw new Error(`${input.key} isn't a key. Use names such as Enter.`)
       }
       const held = [...new Set([...chord.modifiers, ...modifiers])]
-      await actAsAgent(id, by, (page) => page.press(chord.key, held, isMac))
+      await actAsAgent(id, by, (page) =>
+        page.press(chord.key, held, browserIsMac())
+      )
       return
     }
     case "scroll": {

@@ -151,6 +151,33 @@ export function heldModifiers(event: {
   return held
 }
 
+/** Translates the viewer's primary shortcut key for Chromium on the host. */
+export function keyForHost(
+  key: Key,
+  modifiers: Modifier[],
+  viewerIsMac: boolean,
+  hostIsMac: boolean
+): { key: Key; modifiers: Modifier[] } {
+  if (viewerIsMac === hostIsMac) return { key, modifiers }
+  const from = viewerIsMac ? "Meta" : "Control"
+  const to = hostIsMac ? "Meta" : "Control"
+  const mapped = [
+    ...new Set(
+      modifiers.map((modifier) => (modifier === from ? to : modifier))
+    ),
+  ]
+  if (key.key !== from) return { key, modifiers: mapped }
+  return {
+    key: {
+      key: to,
+      code: key.code.endsWith("Right") ? `${to}Right` : `${to}Left`,
+      windowsVirtualKeyCode:
+        to === "Control" ? 17 : key.code.endsWith("Right") ? 92 : 91,
+    },
+    modifiers: mapped,
+  }
+}
+
 /**
  * The editing commands macOS gives these keys. Chromium leaves them to the
  * system there, and a page in the built-in browser never hears from it.

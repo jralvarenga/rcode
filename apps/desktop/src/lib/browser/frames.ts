@@ -2,65 +2,128 @@ import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
 import { Channel } from "@/lib/host/channel"
+import type { Link } from "@/lib/host/link"
+import { openLink } from "@/lib/host/link"
 
-/**
- * Draws a page of the browser on a canvas as it changes, until it's stopped.
- * Frames are drawn as they arrive, not on animation frames, which a hidden
- * window doesn't get. The next one comes only after this one was drawn.
- */
+type Call = (command: string, args: Record<string, unknown>) => Promise<unknown>
+
+async function openPopoutLink(
+  computer: string | undefined,
+  onLost: () => void
+): Promise<Link | null> {
+  const address = computer
+    ? await callDesktop("open_computer", { id: computer }, z.string())
+    : await callDesktop("server_address", {}, z.string().nullable())
+  if (!address) return null
+  const url = new URL(address)
+  url.searchParams.set("preview", "true")
+  return openLink(url.href, {
+    onEvent: () => undefined,
+    onLeave: () => Promise.resolve(),
+    onLost,
+  })
+}
+
+/** Draws one frame at a time and releases the subscription when hidden. */
 export function watchFrames(
   session: string,
   canvas: HTMLCanvasElement,
   onError: (error: unknown) => void,
-  viewer: string = crypto.randomUUID()
+  popout?: { computer?: string }
 ): () => void {
-  let isWatching = true
   const context = canvas.getContext("2d", { alpha: false })
-  const frames = new Channel<ArrayBuffer>()
+  let stop: (() => void) | undefined
+  let isVisible = false
 
-  async function draw(frame: ArrayBuffer): Promise<void> {
-    const picture = await createImageBitmap(
-      new Blob([frame], { type: "image/jpeg" })
-    )
-    if (isWatching) {
-      const { width, height } = picture
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width
-        canvas.height = height
+  function start(): () => void {
+    let active = true
+    const viewer = `${popout ? "popout-" : ""}${crypto.randomUUID()}`
+    const frames = new Channel<ArrayBuffer>()
+    const connection = popout
+      ? openPopoutLink(popout.computer, () => {
+          if (active) onError(new Error("The browser host disconnected."))
+        })
+      : Promise.resolve(null)
+
+    const watched = connection.then(async (link) => {
+      if (!active) {
+        link?.close()
+        return
       }
-      context?.drawImage(picture, 0, 0)
-      canvas.dataset.drawn = ""
+      const call: Call =
+        link?.invoke ?? ((name, args) => callDesktop(name, args, z.null()))
+      frames.onmessage = async (frame) => {
+        if (!active) return
+        try {
+          const picture = await createImageBitmap(
+            new Blob([frame], { type: "image/jpeg" })
+          )
+          try {
+            if (!active) return
+            const { width, height } = picture
+            if (canvas.width !== width || canvas.height !== height) {
+              canvas.width = width
+              canvas.height = height
+            }
+            context?.drawImage(picture, 0, 0)
+            canvas.dataset.drawn = ""
+          } finally {
+            picture.close()
+          }
+        } catch {
+          // The next frame can replace a broken one.
+        } finally {
+          if (active)
+            void call("drew_browser_frame", { viewer }).catch(() => undefined)
+        }
+      }
+      try {
+        await call("watch_browser", { session, viewer, frames })
+        return { call, link }
+      } catch (error) {
+        link?.close()
+        throw error
+      }
+    })
+    watched.catch((error: unknown) => {
+      frames.dispose()
+      if (active) onError(error)
+    })
+
+    return () => {
+      active = false
+      frames.onmessage = () => undefined
+      void watched
+        .then(async (watch) => {
+          if (!watch) return
+          if (watch.link) watch.link.close()
+          else await watch.call("leave_browser", { viewer })
+        })
+        .catch(() => undefined)
+        .finally(() => frames.dispose())
+      frames.dispose()
     }
-    picture.close()
   }
 
-  frames.onmessage = (frame) => {
-    if (!isWatching) return
-    draw(frame)
-      // A broken frame is replaced by the next one.
-      .catch(() => undefined)
-      .finally(() => {
-        if (!isWatching) return
-        callDesktop("drew_browser_frame", { viewer }, z.null()).catch(
-          () => undefined
-        )
-      })
+  function followVisibility(): void {
+    if (document.hidden || !isVisible) {
+      stop?.()
+      stop = undefined
+    } else {
+      stop ??= start()
+    }
   }
 
-  const watching = callDesktop(
-    "watch_browser",
-    { session, viewer, frames },
-    z.null()
-  )
-  watching.catch((error: unknown) => {
-    if (isWatching) onError(error)
+  const observer = new IntersectionObserver(([entry]) => {
+    isVisible = Boolean(entry?.isIntersecting)
+    followVisibility()
   })
-
+  observer.observe(canvas)
+  document.addEventListener("visibilitychange", followVisibility)
+  followVisibility()
   return () => {
-    isWatching = false
-    // After it started, or it would stay behind.
-    void watching
-      .then(() => callDesktop("leave_browser", { viewer }, z.null()))
-      .catch(() => undefined)
+    observer.disconnect()
+    document.removeEventListener("visibilitychange", followVisibility)
+    stop?.()
   }
 }

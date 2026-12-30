@@ -5,6 +5,7 @@ export const popoutSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("browser"),
     session: z.string().min(1),
+    computer: z.string().optional(),
     title: z.string(),
     from: z.string().optional(),
   }),

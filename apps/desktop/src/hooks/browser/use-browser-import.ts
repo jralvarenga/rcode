@@ -8,18 +8,27 @@ import {
   fetchImportSources,
   importCookies,
 } from "@/lib/browser/import"
+import { useHost } from "@/lib/host/host"
 import { isDesktopApp } from "@/lib/platform"
 
 const SOURCES = "browser-import-sources"
 const ICONS = "browser-import-icons"
 const SITES = "browser-import-sites"
 
+/**
+ * Whether this app runs the built-in browser itself. With a server, or with
+ * another computer's chats open, it runs there and can't be given cookies.
+ */
+export function useOwnsBrowser(): boolean {
+  return useHost(({ status }) => isDesktopApp && status === "app")
+}
+
 /** The browsers on this computer cookies can be imported from. */
 export function useImportSources() {
   return useQuery({
     queryKey: [SOURCES],
     queryFn: fetchImportSources,
-    enabled: isDesktopApp,
+    enabled: useOwnsBrowser(),
     // A browser that was quit or got a profile shows the next time.
     staleTime: 0,
     meta: { errorTitle: "Couldn’t look for browsers" },

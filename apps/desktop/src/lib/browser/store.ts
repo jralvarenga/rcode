@@ -2,6 +2,8 @@ import { create } from "zustand"
 
 import type { PageState, Point } from "@/lib/browser/page"
 import { FILL, type Size } from "@/lib/browser/viewport"
+import { invoke, onLeaving } from "@/lib/host/host"
+import { sharedStorage } from "@/lib/host/shared-storage"
 import {
   type SavedBrowser,
   type SavedBrowserTab,
@@ -46,7 +48,7 @@ const MAX_RECENT = 8
 function readSaved(): SavedBrowser {
   try {
     const parsed = savedBrowserSchema.safeParse(
-      JSON.parse(localStorage.getItem(KEY) ?? "null")
+      JSON.parse(sharedStorage.getItem(KEY) ?? "null")
     )
     if (parsed.success) return parsed.data
   } catch {
@@ -62,6 +64,21 @@ export const useBrowserStore = create<BrowserState>(() => ({
 }))
 
 let saved = ""
+let isShared = false
+let writing: Promise<void> | undefined
+
+/** Reads the host's list before the window or engine resumes its chats. */
+export function reloadBrowserTabs(): void {
+  isShared = true
+  const state = readSaved()
+  saved = JSON.stringify(state)
+  useBrowserStore.setState(state)
+}
+
+onLeaving(async () => {
+  await writing
+})
+
 useBrowserStore.subscribe(({ tabs, current, recent }) => {
   const next = JSON.stringify({
     tabs: tabs.map(({ id, chatId, url, title, viewport }) => ({
@@ -80,7 +97,20 @@ useBrowserStore.subscribe(({ tabs, current, recent }) => {
   try {
     localStorage.setItem(KEY, next)
   } catch {
-    // The tabs just aren't there after a restart then.
+    // The host can still keep the list if the browser cannot store it.
+  }
+  if (isShared && !writing) {
+    writing = (async () => {
+      let written: string
+      do {
+        written = saved
+        await invoke("save_shared_storage", { key: KEY, value: written })
+      } while (saved !== written)
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        writing = undefined
+      })
   }
 })
 

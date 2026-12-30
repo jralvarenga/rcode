@@ -25,10 +25,9 @@ import { ImportWizard } from "@/components/settings/browser/import-wizard"
 import {
   useClearSignIns,
   useImportSources,
+  useOwnsBrowser,
 } from "@/hooks/browser/use-browser-import"
 import { blockedText } from "@/lib/browser/import"
-import { useHost } from "@/lib/host/host"
-import { isDesktopApp } from "@/lib/platform"
 import type { ImportSource } from "@/models/browser-import"
 
 /** What a browser's row says under its name. */
@@ -49,17 +48,17 @@ function isUnusable(source: ImportSource): boolean {
 
 /** The built-in browser's sign-ins: import them, or clear them. */
 export function BrowserPage() {
-  const computer = useHost((state) => state.computer)
+  const ownsBrowser = useOwnsBrowser()
   const sources = useImportSources()
   const clear = useClearSignIns()
   const [importing, setImporting] = useState<ImportSource>()
   const [isClearing, setIsClearing] = useState(false)
 
-  if (!isDesktopApp || computer) {
+  if (!ownsBrowser) {
     return (
       <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-        The built-in browser only works in this computer’s desktop app, with its
-        own chats open.
+        Sign-ins can only be imported or cleared in this computer’s desktop app,
+        with its own chats open and rcode’s server turned off.
       </p>
     )
   }
@@ -74,7 +73,8 @@ export function BrowserPage() {
           <p className="text-muted-foreground">
             Copy your cookies from a browser on this computer, so the sites
             you’re signed in to work in the built-in browser. Agents that use
-            the built-in browser will be able to act as you on those sites.
+            the built-in browser will be able to act as you on those sites, and
+            so will devices you let operate rcode while its server runs.
           </p>
         </header>
         {sources.isPending ? (

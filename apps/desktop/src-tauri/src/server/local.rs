@@ -66,6 +66,24 @@ pub async fn host_connection(app: AppHandle) -> Result<Option<String>, String> {
     away(move || connect(app.path())).await
 }
 
+/// The address of the server that runs the chats now, or `None` when this app
+/// does. Only looks, unlike `host_connection`: the small window asks it, and
+/// it must never start or replace the server the main window uses.
+#[tauri::command]
+pub async fn server_address(app: AppHandle) -> Result<Option<String>, String> {
+    away(move || Ok(running_server(app.path()))).await
+}
+
+/// Asks the server how it is, so never call it from the window's thread.
+pub fn running_server(paths: &Paths) -> Option<String> {
+    let own = OWN_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    if own.is_some() {
+        return None;
+    }
+    drop(own);
+    find(&paths.data).map(|(record, _)| record.address())
+}
+
 fn connect(paths: &Paths) -> Result<Option<String>, String> {
     let mut own = OWN_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     // A page that reloads stays with this app.

@@ -956,7 +956,6 @@ pub fn delete_chat_files(app: &AppHandle, chat: &str) -> Result<(), String> {
 
 /// Saves a file rcode made for a chat with its attachments, which its agent
 /// can read, and returns where it is.
-#[cfg(feature = "desktop")]
 pub fn save_chat_file(
     app: &AppHandle,
     chat: &str,
@@ -970,14 +969,12 @@ pub fn save_chat_file(
 }
 
 /// Where the chat's copy of a file is, by the name it was saved with.
-#[cfg(feature = "desktop")]
 pub fn attachment_path(app: &AppHandle, chat: &str, name: &str) -> Result<PathBuf, String> {
     saved_file(&chat_path(app, "attachments", chat)?, name)
 }
 
 /// Finds files in the folders a chat works in or among its own files, and
 /// refuses any other.
-#[cfg(feature = "desktop")]
 pub fn chat_files(
     app: &AppHandle,
     chat: &str,
