@@ -36,6 +36,9 @@ stream client and device tools.
 Comments on lines in apps/desktop/src/lib/line-comments,
 apps/desktop/src/hooks/line-comments and
 apps/desktop/src/components/line-comments adapt the T3 Code review comments.
+Showing a call by its integration's name and icon, in
+apps/desktop/src/lib/chat/integrations.ts and activity.ts, follows the T3 Code
+work log.
 Remote access in apps/desktop/src-tauri/src/remote and
 apps/desktop/src/lib/remote implements the T3 Code server protocol, following
 its contracts, so that the T3 Code apps can connect. T3 Connect in

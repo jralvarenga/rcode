@@ -9,8 +9,10 @@ import {
   ItemTitle,
 } from "@repo/ui/components/item"
 
+import { IntegrationIcon } from "@/components/chat/integration-icon"
 import { DiffView } from "@/components/chat/reply/diff-view"
 import { toolStyles, toolSubject } from "@/lib/chat/activity"
+import type { Integration } from "@/lib/chat/integrations"
 import { agentNames } from "@/lib/chat/options"
 import type {
   AgentPermission,
@@ -78,7 +80,7 @@ export function PermissionCard({
       variant="outline"
     >
       <ItemMedia className="self-start" variant="icon">
-        <Icon />
+        {integration ? <IntegrationIcon integration={integration} /> : <Icon />}
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>
