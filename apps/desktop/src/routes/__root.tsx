@@ -16,6 +16,7 @@ import { LinkIssueDialog } from "@/components/issues/link-issue-dialog"
 import { CommandPalette } from "@/components/palette/command-palette"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
+import { StackActionsDialog } from "@/components/pull-requests/stack-actions-dialog"
 import { WindowError } from "@/components/route-error"
 import { SettingsDialog } from "@/components/settings/settings-dialog"
 import { GroupDialog } from "@/components/sidebar/group-dialog"
@@ -94,6 +95,7 @@ function WindowLayout() {
       <ProjectDialogs />
       <FolderDialog />
       <LinkPullRequestDialog />
+      <StackActionsDialog />
       <LinkIssueDialog />
       <SnoozeDialog />
       <MoveChatDialog />

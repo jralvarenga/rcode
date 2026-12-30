@@ -341,18 +341,36 @@ test("lists projects and chats, and says when they change", async () => {
   ])
 })
 
-test("sends a plan as the message it is", async () => {
+test("sends a plan as T3 Code's plan card, waiting to be done", async () => {
   sendPrompt(chat, FOLDER, { ...prompt("m1"), mode: "plan" })
   await settle()
   await report({ type: "text", id: "a", delta: "# The plan" }, done)
   const thread = nextApp().follow("orchestration.subscribeThread", {
     threadId: chat,
   })
-  expect((await thread())[0]).toMatchObject({
-    projection: {
-      messages: [{ role: "user" }, { role: "assistant", text: "# The plan" }],
-    },
+  const [snapshot] = await thread()
+  const projection = (snapshot as { projection: Row }).projection
+  expect(projection).toMatchObject({
+    messages: [{ role: "user" }],
+    plans: [
+      {
+        kind: "proposed_plan",
+        status: "active",
+        markdown: "# The plan",
+        threadId: chat,
+      },
+    ],
   })
+  expect(projection.messages).toHaveLength(1)
+  const plan = (projection.plans as Row[])[0]
+  expect(projection.turnItems).toContainEqual(
+    expect.objectContaining({
+      type: "proposed_plan",
+      planId: plan?.id,
+      markdown: "# The plan",
+      streaming: false,
+    })
+  )
 })
 
 test("exposes an interactive page as readable text to remote clients", async () => {
@@ -1713,4 +1731,411 @@ test("moves a chat out of its project only from where the app saw it", async () 
   expect(await move("project-1")).toMatchObject({ _tag: "Success" })
   expect(getChat()?.folder).toBeUndefined()
   expect(getChat()?.projectMoves).toHaveLength(1)
+})
+
+const draftOf = () => useChatStore.getState().drafts[chat]
+const { isPlanning } = await import("@/lib/remote/plan-mode")
+const { modeMentions, toToken } = await import("@/lib/chat/mentions")
+const shellThread = (news: Row[]) =>
+  news
+    .map((item) => item.thread as Row | undefined)
+    .findLast((thread) => thread?.id === chat)
+
+test("plans in a chat from a device, and does the plan once asked", async () => {
+  const app = nextApp()
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  await report(done)
+  const shell = app.follow("orchestration.subscribeShell")
+  await shell()
+
+  expect(
+    await send(app, "thread.interaction-mode.set", {
+      threadId: chat,
+      interactionMode: "plan",
+    })
+  ).toMatchObject({ _tag: "Success" })
+  // The desktop composer shows it as its own Plan.
+  expect(isPlanning(draftOf())).toBe(true)
+  expect(shellThread(await shell())).toMatchObject({ interactionMode: "plan" })
+
+  await send(app, "message.dispatch", message("m2"))
+  await settle()
+  expect(getChat()?.turns.at(-1)?.prompt).toMatchObject({
+    id: "m2",
+    mode: "plan",
+  })
+  // It goes on planning until it's turned off.
+  expect(isPlanning(draftOf())).toBe(true)
+  await report({ type: "planDocument", id: "p", delta: "# Ship it" }, done)
+  expect(shellThread(await shell())).toMatchObject({
+    hasActionableProposedPlan: true,
+  })
+  const projection = (await app.ask("orchestration.getThreadProjection", {
+    threadId: chat,
+  })) as { value: { plans: Row[]; thread: Row } }
+  const [plan] = projection.value.plans
+  expect(plan).toMatchObject({ kind: "proposed_plan", status: "active" })
+  expect(projection.value.thread).toMatchObject({ interactionMode: "plan" })
+
+  await send(
+    app,
+    "message.dispatch",
+    message("m3", {
+      text: "PLEASE IMPLEMENT THIS PLAN:\n# Ship it",
+      sourcePlanRef: { threadId: chat, planId: plan?.id },
+    })
+  )
+  await settle()
+  expect(getChat()?.turns.at(-1)?.prompt?.mode).toBeUndefined()
+  expect(isPlanning(draftOf())).toBe(false)
+  const after = (await app.ask("orchestration.getThreadProjection", {
+    threadId: chat,
+  })) as { value: { plans: Row[]; thread: Row } }
+  expect(after.value.plans[0]).toMatchObject({ status: "completed" })
+  expect(after.value.thread).toMatchObject({ interactionMode: "default" })
+})
+
+test("keeps what the person wrote when plan mode turns on and off", async () => {
+  const app = nextApp()
+  sendPrompt(chat, FOLDER, prompt("m1"))
+  await settle()
+  await report(done)
+  useChatStore.setState(({ drafts }) => ({
+    drafts: {
+      ...drafts,
+      [chat]: { text: "half a thought", attachments: [], updatedAt: 1 },
+    },
+  }))
+  const shell = app.follow("orchestration.subscribeShell")
+  await shell()
+  // Picked on this computer, it shows on the device.
+  useChatStore.setState(({ drafts }) => ({
+    drafts: {
+      ...drafts,
+      [chat]: {
+        text: `${toToken(modeMentions.plan)} half a thought`,
+        mentions: [modeMentions.plan],
+        attachments: [],
+        updatedAt: 2,
+      },
+    },
+  }))
+  expect(shellThread(await shell())).toMatchObject({ interactionMode: "plan" })
+  await send(app, "thread.interaction-mode.set", {
+    threadId: chat,
+    interactionMode: "default",
+  })
+  expect(draftOf()).toMatchObject({ text: "half a thought", mentions: [] })
+  await send(app, "thread.interaction-mode.set", {
+    threadId: chat,
+    interactionMode: "plan",
+  })
+  expect(isPlanning(draftOf())).toBe(true)
+  expect(draftOf()?.text.endsWith("half a thought")).toBe(true)
+  expect(
+    await send(app, "thread.interaction-mode.set", {
+      threadId: chat,
+      interactionMode: "chaos",
+    })
+  ).toMatchObject(failure("OrchestrationV2DispatchCommandError"))
+  expect(
+    await send(nextApp(false), "thread.interaction-mode.set", {
+      threadId: chat,
+      interactionMode: "default",
+    })
+  ).toMatchObject(failure("EnvironmentAuthorizationError"))
+  expect(isPlanning(draftOf())).toBe(true)
+})
+
+test("starts a chat in plan mode, and streams its plan as it's written", async () => {
+  const app = nextApp()
+  expect(
+    await app.ask(
+      "orchestration.launchThread",
+      launch({ interactionMode: "plan" })
+    )
+  ).toMatchObject({ _tag: "Success" })
+  await settle()
+  expect(getChat()?.turns[0]?.prompt?.mode).toBe("plan")
+  expect(isPlanning(draftOf())).toBe(true)
+
+  const thread = app.follow("orchestration.subscribeThread", {
+    threadId: chat,
+  })
+  await report({ type: "planDocument", id: "p", delta: "# Step" })
+  await thread()
+  await report({ type: "planDocument", id: "p", delta: " one" })
+  const news = await thread()
+  const delta = news.find((item) => item.kind === "text-delta")
+  expect(delta).toMatchObject({
+    target: "plan",
+    offset: "# Step".length,
+    chunk: " one",
+  })
+  expect(String(delta?.id)).toStartWith("proposed:")
+  // The plan isn't sent again whole as it grows.
+  expect(
+    news.some(
+      (item) => (item.event as Row | undefined)?.type === "plan.updated"
+    )
+  ).toBe(false)
+})
+
+/** What Rust answered last for a command, and what it was asked. */
+function fakeRust(command: string, answer: (args: Row) => unknown) {
+  answers[command] = answer
+  return () =>
+    calls.filter((call) => call.command === command).map(({ args }) => args)
+}
+
+test("lists, searches and reads a checkout's files", async () => {
+  const listed = fakeRust("workspace_entries", () => ({
+    entries: [
+      { path: "src", kind: "directory" },
+      { path: ".env", kind: "file", isIgnored: true },
+    ],
+    isCut: false,
+  }))
+  const searched = fakeRust("search_workspace", () => ({
+    entries: [{ path: "src/main.rs", kind: "file" }],
+    isCut: true,
+  }))
+  const read = fakeRust("read_workspace_file", ({ request }) => {
+    const { path } = request as { path: string }
+    if (path === "logo.png") return { kind: "binary", path }
+    if (path === "gone.md") return { kind: "missing", path }
+    return { kind: "text", path, text: "hi", size: 2, isCut: false }
+  })
+  const reader = nextApp(false)
+  expect(
+    await reader.ask("projects.listEntries", { cwd: FOLDER, directoryPath: "" })
+  ).toMatchObject({
+    _tag: "Success",
+    value: {
+      entries: [
+        { path: "src", kind: "directory" },
+        { path: ".env", kind: "file", ignored: true },
+      ],
+      truncated: false,
+    },
+  })
+  expect(listed().at(-1)).toEqual({ folder: FOLDER, directory: "" })
+  expect(
+    await reader.ask("projects.searchEntries", {
+      cwd: FOLDER,
+      query: "main",
+      limit: 20,
+      imageOnly: null,
+    })
+  ).toMatchObject({
+    value: { entries: [{ path: "src/main.rs" }], truncated: true },
+  })
+  expect(searched().at(-1)).toMatchObject({
+    request: { query: "main", limit: 20, imagesOnly: false },
+  })
+  expect(
+    await reader.ask("projects.readFile", {
+      cwd: FOLDER,
+      relativePath: "src/main.rs",
+    })
+  ).toMatchObject({
+    value: { relativePath: "src/main.rs", contents: "hi", byteLength: 2 },
+  })
+  // Only a device that may use terminals reads what git ignores.
+  expect(read().at(-1)).toMatchObject({ request: { readsIgnored: false } })
+  await nextApp(true, true).ask("projects.readFile", {
+    cwd: FOLDER,
+    relativePath: ".env",
+  })
+  expect(read().at(-1)).toMatchObject({ request: { readsIgnored: true } })
+  expect(
+    await reader.ask("projects.readFile", {
+      cwd: FOLDER,
+      relativePath: "logo.png",
+    })
+  ).toMatchObject({
+    cause: [
+      {
+        error: {
+          _tag: "ProjectReadFileError",
+          failure: "binary_file",
+          cwd: FOLDER,
+          relativePath: "logo.png",
+        },
+      },
+    ],
+  })
+  expect(
+    await reader.ask("projects.readFile", {
+      cwd: FOLDER,
+      relativePath: "gone.md",
+      allowMissing: true,
+    })
+  ).toMatchObject({ value: { exists: false, contents: "" } })
+})
+
+test("keeps files to rcode's checkouts, and writes only for who may", async () => {
+  const listed = fakeRust("workspace_entries", () => ({
+    entries: [],
+    isCut: false,
+  }))
+  const read = fakeRust("read_workspace_file", () => {
+    throw "Paths can't leave the folder."
+  })
+  const written = fakeRust("write_workspace_file", ({ request }) => ({
+    kind: (request as Row).ifRevisions ? "changed" : "saved",
+    path: (request as Row).path,
+  }))
+  const app = nextApp()
+  for (const cwd of [HOME, "/etc", `${FOLDER}/../other`]) {
+    expect(await app.ask("projects.listEntries", { cwd })).toMatchObject(
+      failure("EnvironmentAuthorizationError")
+    )
+  }
+  expect(listed()).toHaveLength(0)
+  expect(
+    await app.ask("projects.readFile", {
+      cwd: FOLDER,
+      relativePath: "../secret",
+    })
+  ).toMatchObject({
+    cause: [
+      {
+        error: {
+          _tag: "ProjectReadFileError",
+          failure: "operation_failed",
+          message: "Paths can't leave the folder.",
+        },
+      },
+    ],
+  })
+  expect(read()).toHaveLength(1)
+
+  const file = { cwd: FOLDER, relativePath: "PLAN.md", contents: "# Plan" }
+  expect(await nextApp(false).ask("projects.writeFile", file)).toMatchObject({
+    cause: [
+      {
+        error: {
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: "filesystem:write",
+        },
+      },
+    ],
+  })
+  expect(written()).toHaveLength(0)
+  expect(await app.ask("projects.writeFile", file)).toMatchObject({
+    value: { relativePath: "PLAN.md" },
+  })
+  expect(written().at(-1)).toMatchObject({
+    folder: FOLDER,
+    request: { path: "PLAN.md", contents: "# Plan", isBase64: false },
+  })
+  expect(
+    await app.ask("projects.writeFile", { ...file, ifRevisions: ["1:abc"] })
+  ).toMatchObject({
+    cause: [
+      {
+        error: { _tag: "ProjectWriteFileError", failure: "changed_on_disk" },
+      },
+    ],
+  })
+})
+
+test("gives an image's address only for files a chat can show", async () => {
+  const minted = fakeRust("remote_asset", () => ({
+    relativeUrl: "/api/assets/token/a.png",
+    expiresAt: 5,
+    name: "a.png",
+  }))
+  const app = nextApp(false)
+  sendPrompt(chat, FOLDER, {
+    ...prompt("m1"),
+    attachments: [
+      {
+        id: "shot",
+        chatId: chat,
+        name: "a.png",
+        size: 3,
+        type: "image/png",
+        kind: "image",
+        saved: "copy-a.png",
+      },
+    ],
+  })
+  await settle()
+  expect(
+    await app.ask("assets.createUrl", {
+      resource: { _tag: "attachment", attachmentId: "shot" },
+    })
+  ).toMatchObject({
+    _tag: "Success",
+    value: { relativeUrl: "/api/assets/token/a.png", expiresAt: 5 },
+  })
+  // For this connection only, which Rust checks again.
+  expect(minted().at(-1)).toEqual({
+    connection,
+    source: { kind: "attachment", chatId: chat, saved: "copy-a.png" },
+  })
+
+  await app.ask("assets.createUrl", {
+    resource: {
+      _tag: "media-file",
+      threadId: chat,
+      path: `${FOLDER}/docs/shot.png`,
+    },
+  })
+  expect(minted().at(-1)).toMatchObject({
+    source: {
+      kind: "reply",
+      chatId: chat,
+      folder: FOLDER,
+      otherFolders: [],
+      path: `${FOLDER}/docs/shot.png`,
+      readsIgnored: false,
+    },
+  })
+  await app.ask("assets.createUrl", {
+    resource: { _tag: "draft-workspace-file", cwd: FOLDER, path: "a.png" },
+  })
+  expect(minted().at(-1)).toMatchObject({
+    source: {
+      kind: "workspace",
+      folder: FOLDER,
+      path: "a.png",
+      readsIgnored: false,
+    },
+  })
+
+  const count = minted().length
+  const missing = { _tag: "attachment", attachmentId: "nobody" }
+  expect(
+    await app.ask("assets.createUrl", { resource: missing })
+  ).toMatchObject({
+    cause: [
+      { error: { _tag: "AssetAttachmentNotFoundError", resource: missing } },
+    ],
+  })
+  expect(
+    await app.ask("assets.createUrl", {
+      resource: { _tag: "draft-workspace-file", cwd: "/etc", path: "x.png" },
+    })
+  ).toMatchObject(failure("EnvironmentAuthorizationError"))
+  for (const resource of [
+    { _tag: "tool-output-image", threadId: chat, itemId: "i", index: 0 },
+    { _tag: "github-media", cwd: FOLDER, url: "https://example.com/a.png" },
+  ]) {
+    expect(await app.ask("assets.createUrl", { resource })).toMatchObject({
+      cause: [{ error: { _tag: "AssetPreviewTypeValidationError", resource } }],
+    })
+  }
+  expect(minted()).toHaveLength(count)
+
+  answers.remote_asset = () => {
+    throw "This file isn't an image."
+  }
+  const resource = { _tag: "media-file", threadId: chat, path: "/x.svg" }
+  expect(await app.ask("assets.createUrl", { resource })).toMatchObject({
+    cause: [{ error: { _tag: "AssetWorkspaceAssetNotFoundError", resource } }],
+  })
 })

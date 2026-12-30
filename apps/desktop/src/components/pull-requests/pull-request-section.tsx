@@ -41,17 +41,17 @@ export function PullRequestSection({
       render={<section />}
     >
       <div className="flex min-h-8 items-center gap-2">
-        <CollapsibleTrigger className="group/section -ml-1.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors duration-100 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none">
-          <ChevronRight
-            aria-hidden="true"
-            className="size-3.5 transition-[rotate] duration-200 ease-panel group-data-open/section:rotate-90 motion-reduce:transition-none"
-          />
+        <CollapsibleTrigger className="group/section -mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-0.5 text-base font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
           {title}
           {meta !== undefined ? (
-            <span className="font-mono text-xs font-normal tabular-nums">
+            <span className="text-sm font-normal text-muted-foreground tabular-nums">
               {meta}
             </span>
           ) : null}
+          <ChevronRight
+            aria-hidden="true"
+            className="-ml-0.5 size-4 text-muted-foreground opacity-0 transition-[rotate,opacity] duration-200 ease-panel group-not-data-open/section:opacity-100 group-hover/section:opacity-100 group-focus-visible/section:opacity-100 group-data-open/section:rotate-90 motion-reduce:transition-none"
+          />
         </CollapsibleTrigger>
         {actions ? (
           <span className="ml-auto flex items-center gap-1">{actions}</span>
@@ -65,7 +65,7 @@ export function PullRequestSection({
             : "h-auto"
         )}
       >
-        <div className="pt-2 pb-1">{children}</div>
+        <div className="pt-1.5 pb-1">{children}</div>
       </CollapsibleContent>
     </Collapsible>
   )

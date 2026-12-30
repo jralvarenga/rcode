@@ -11,6 +11,7 @@ import {
   toRuntimeMode,
   toSelection,
 } from "@/lib/remote/names"
+import { hasActionablePlan } from "@/lib/remote/plans"
 import type {
   Access,
   ChatModel,
@@ -43,6 +44,8 @@ export type RemoteContext = {
   fallback: Choice
   /** The sidebar's groups, by id. */
   groups?: ReadonlyMap<string, ChatGroup>
+  /** The chats whose next message is a plan. */
+  planning: ReadonlySet<string>
 }
 
 export type Row = Record<string, unknown> & { id: string }
@@ -114,7 +117,7 @@ export function toThread(
     providerInstanceId: toDriver(model.agent),
     modelSelection: toSelection(model, effort),
     runtimeMode: toRuntimeMode(access),
-    interactionMode: "default",
+    interactionMode: context.planning.has(id) ? "plan" : "default",
     branch: chat.branch?.trim() || null,
     worktreePath: worktree ?? elsewhere,
     activeProviderThreadId: null,
@@ -179,7 +182,8 @@ export function toThreadRow(
       ? openState(chat)
       : savedState(chat, context.heads.get(chat.id))),
     latestUserMessageAt: chat.askedAt ? iso(chat.askedAt) : null,
-    hasActionableProposedPlan: false,
+    // Only a chat that was read says, which is the one a device has open.
+    hasActionableProposedPlan: "turns" in chat && hasActionablePlan(chat.turns),
   }
 }
 

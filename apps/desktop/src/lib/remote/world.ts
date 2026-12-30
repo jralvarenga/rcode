@@ -4,6 +4,7 @@ import { usePreferences } from "@/lib/chat/preferences"
 import { useChatStore } from "@/lib/chat/store"
 import { callDesktop } from "@/lib/desktop"
 import { useProjectStore } from "@/lib/projects/store"
+import { planningChats } from "@/lib/remote/plan-mode"
 import type { Choice, RemoteContext } from "@/lib/remote/threads"
 import { agentIdSchema } from "@/models/agents/connection"
 import type {
@@ -110,6 +111,7 @@ export function setChoice(
 export function getContext(): RemoteContext {
   const { projects } = useProjectStore.getState()
   const { groups: grouped } = useGroupStore.getState()
+  const planning = planningChats(useChatStore.getState().drafts)
   const { newChatDefault, model, effort, access } = usePreferences.getState()
   const start = newChatDefault ?? { model, effort }
   const fallback: Choice = {
@@ -122,6 +124,7 @@ export function getContext(): RemoteContext {
     groupsOf === grouped &&
     context.heads === heads &&
     context.choices === choices &&
+    context.planning === planning &&
     context.fallback.model.cliId === fallback.model.cliId &&
     context.fallback.effort === fallback.effort &&
     context.fallback.access === access
@@ -137,6 +140,7 @@ export function getContext(): RemoteContext {
     choices,
     fallback,
     groups,
+    planning,
   }
   return context
 }
