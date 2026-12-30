@@ -53,7 +53,12 @@ import {
 import { readTokens, type Written } from "@/lib/chat/mentions"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
-import { changeLimit, linkIssue, linkPullRequest } from "@/lib/chat/organize"
+import {
+  changeLimit,
+  linkIssue,
+  linkPullRequest,
+  unsettleChat,
+} from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
 import { sendToModels } from "@/lib/chat/send-to-models"
 import {
@@ -566,6 +571,12 @@ export function ChatPage({ chatId }: Props) {
     }
   }, [entry])
 
+  /** Its button goes away with it, so the composer takes the focus. */
+  function unsettle(): void {
+    unsettleChat(chatId)
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
   /** Keeps the choice for new chats too. */
   function changeAccess(next: Access): void {
     setAccess(next)
@@ -599,6 +610,7 @@ export function ChatPage({ chatId }: Props) {
             chat={chat}
             onEdit={handleEdit}
             onRewound={() => inputRef.current?.focus({ preventScroll: true })}
+            onUnsettle={unsettle}
             originRef={originRef}
           />
         </TasksProvider>

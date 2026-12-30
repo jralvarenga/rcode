@@ -72,7 +72,7 @@ function ProjectPicker({ chatId }: { chatId: string }) {
   const places: Place[] = projects.map((project) => ({
     id: project.id,
     name: project.name,
-    icon: <ProjectGlyph icon={project.icon} />,
+    icon: <ProjectGlyph project={project} />,
     folder: project.folders[0],
     isCurrent: project === current,
   }))

@@ -46,7 +46,7 @@ export function PublishDialog({ target, open }: Props) {
   const publish = usePublish(target)
   const runOnce = useSingleRun()
   const projects = useProjectStore((state) => state.projects)
-  const { icon } =
+  const project =
     findProject(projects, target.folder) ?? folderProject(target.folder)
   const { data: status } = useGitStatus(target.checkout, true)
   const queries = useHostStatuses()
@@ -115,8 +115,8 @@ export function PublishDialog({ target, open }: Props) {
         >
           <PublishRoute
             host={host?.id}
-            icon={icon}
             isMoving={isPending}
+            project={project}
             visibility={visibility}
           />
           <div className="flex flex-col items-center gap-1 px-5 text-center">

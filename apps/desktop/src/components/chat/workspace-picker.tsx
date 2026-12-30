@@ -115,7 +115,7 @@ interface MarkProps {
 function FolderMark({ folder, className }: MarkProps) {
   const projects = useProjectStore((state) => state.projects)
   const project = findProject(projects, folder)
-  if (project) return <ProjectGlyph className={className} icon={project.icon} />
+  if (project) return <ProjectGlyph className={className} project={project} />
   const Icon = folder ? Folder : MessageCircle
   return (
     <Icon

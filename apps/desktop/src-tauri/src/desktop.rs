@@ -236,7 +236,7 @@ pub fn run() {
             history::delete_workflow_run,
             descriptions::project_description,
             descriptions::save_project_description,
-            projects::project_icons,
+            projects::project_favicon,
             project_file::read_project_file,
             project_file::create_project_file,
             pull_requests::pull_requests,

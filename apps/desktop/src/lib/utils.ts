@@ -26,3 +26,10 @@ export function formatRelativeTime(date: Date, now: Date = new Date()): string {
   }
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
+
+/** The same inside a sentence: `just now`, `5m ago`, `on Dec 3`. */
+export function formatSince(date: Date, now: Date = new Date()): string {
+  const time = formatRelativeTime(date, now)
+  if (time === "now") return "just now"
+  return /^\d+[a-z]$/.test(time) ? `${time} ago` : `on ${time}`
+}

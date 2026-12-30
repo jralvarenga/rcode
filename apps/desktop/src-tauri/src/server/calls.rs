@@ -220,7 +220,7 @@ commands! {
     async result history::delete_workflow_run(app, state, id);
     async result descriptions::project_description(folders, path);
     async result descriptions::save_project_description(folders, path, text, expected);
-    async result projects::project_icons(folder);
+    async result projects::project_favicon(folders);
     async result project_file::read_project_file(folder);
     async result project_file::create_project_file(folder, text);
     async result pull_requests::pull_requests(folder, wanted);
