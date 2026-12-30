@@ -496,7 +496,6 @@ test("an agent can work in all of its project's folders", async () => {
         {
           id: "p",
           name: "p",
-          icon: { kind: "symbol", name: "box", color: "gray" },
           folders,
           createdAt: 0,
         },
@@ -684,7 +683,6 @@ test("a new worktree is made before its agent starts there", async () => {
   const project = {
     id: "p",
     name: "W",
-    icon: { kind: "symbol" as const, name: "box", color: "gray" as const },
     folders: ["/w", "/lib"],
     scripts: [
       { id: "s", name: "Set up", command: "bun i", runsInWorktrees: true },
@@ -745,7 +743,6 @@ test("a worktree that comes back is set up again", async () => {
   const project = {
     id: "p",
     name: "W",
-    icon: { kind: "symbol" as const, name: "box", color: "gray" as const },
     folders: ["/w"],
     scripts: [
       { id: "s", name: "Set up", command: "bun i", runsInWorktrees: true },

@@ -5,11 +5,7 @@ import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
 
-const foundIconsSchema = z.array(
-  z.object({ path: z.string(), url: z.string() })
-)
-
-export type FoundIcon = z.infer<typeof foundIconsSchema>[number]
+const iconSchema = z.string().startsWith("data:image/").nullable()
 
 /** Asks for one or more folders with the system's own dialog. */
 export async function pickFolders(): Promise<string[]> {
@@ -18,10 +14,12 @@ export async function pickFolders(): Promise<string[]> {
   return (await open({ directory: true, multiple: true, title })) ?? []
 }
 
-/** Finds the icons that are in a folder already, such as its favicon. */
-export async function findIcons(folder: string): Promise<FoundIcon[]> {
-  if (!isTauri()) return []
-  return callDesktop("project_icons", { folder }, foundIconsSchema)
+/** The favicon, or another icon, in a project's folders, or `null` without any. */
+export async function findFavicon(
+  folders: readonly string[]
+): Promise<string | null> {
+  if (!isTauri()) return null
+  return callDesktop("project_favicon", { folders }, iconSchema)
 }
 
 /** Where new folders and clones go until another place is chosen. */

@@ -19,6 +19,9 @@ MCP servers in apps/desktop/src-tauri/src/mcp, apps/desktop/src/lib/mcp and
 apps/desktop/src/components/settings/mcp follow the T3 Code MCP settings, its
 reading of the agents' own config files, its gateway, its OAuth client and its
 server icons.
+Showing a call by its integration's name and icon, in
+apps/desktop/src/lib/chat/integrations.ts and activity.ts, follows the T3 Code
+work log.
 Remote access in apps/desktop/src-tauri/src/remote and
 apps/desktop/src/lib/remote implements the T3 Code server protocol, following
 its contracts, so that the T3 Code apps can connect.
@@ -27,6 +30,10 @@ apps/desktop/src/lib/browser and apps/desktop/src/components/browser follows the
 T3 Code preview: its agent tools, its pinned browser, its recorder, its device
 sizes and pointing at an element. The floating preview in
 apps/desktop/src/components/preview follows the T3 Code mini player.
+The two letters of a project without a favicon, in
+apps/desktop/src/lib/projects/monogram.ts and
+apps/desktop/src/components/projects/project-glyph.tsx, follow the T3 Code
+project monogram.
 
 MIT License
 

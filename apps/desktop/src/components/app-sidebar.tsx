@@ -21,7 +21,6 @@ import { SettingsButton } from "@/components/sidebar/footer/settings-button"
 import { UpdatesButton } from "@/components/sidebar/footer/updates-button"
 import { UsageButton } from "@/components/sidebar/footer/usage-button"
 import { NavItem } from "@/components/sidebar/nav-item"
-import { ProjectsSection } from "@/components/sidebar/projects-section"
 import { RunningTerminals } from "@/components/sidebar/running-terminals"
 import { SettledSection } from "@/components/sidebar/settled-section"
 import { useChatList } from "@/hooks/chat/use-chat-list"
@@ -56,8 +55,8 @@ const primaryNav = [
 ]
 
 /**
- * Full-height project sidebar (FR-PR-1): primary navigation, projects with
- * their recent chats, standalone chats, the settled ones last, and Settings,
+ * Full-height project sidebar (FR-PR-1): primary navigation, the chats in
+ * progress grouped by project, the settled ones last, and Settings,
  * usage and updates pinned to the bottom.
  * It has no surface of its own; the window's vibrancy (or the body's
  * `bg-sidebar` in a browser) shows through, and the opaque workspace beside
@@ -97,11 +96,7 @@ export function AppSidebar() {
         </SidebarGroup>
         {isListed && (
           <>
-            <ProjectsSection
-              active={active.projects}
-              archived={archived.projects}
-            />
-            <ChatsSection active={active.chats} archived={archived.chats} />
+            <ChatsSection active={active} archived={archived} />
             <SettledSection chats={active.settled} />
           </>
         )}

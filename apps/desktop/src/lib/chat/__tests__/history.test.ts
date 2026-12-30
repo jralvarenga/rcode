@@ -440,7 +440,6 @@ test("projects come back after a restart, and removed ones don't", async () => {
   const project = {
     id: "p",
     name: "Shop",
-    icon: { kind: "symbol", name: "rocket", color: "blue" },
     folders: ["/w/web", "/w/api"],
     createdAt: 1,
   } as const

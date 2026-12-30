@@ -46,7 +46,7 @@ export function ChatCard({ chat }: Props) {
       <div className="flex flex-col gap-1.5 text-muted-foreground [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0">
         <p className="flex gap-2">
           {project ? (
-            <ProjectGlyph icon={project.icon} />
+            <ProjectGlyph project={project} />
           ) : (
             <Icon aria-hidden="true" />
           )}

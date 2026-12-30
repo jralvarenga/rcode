@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
-
+import { brandPaths } from "@/lib/mcp/brands"
 import { findIcon } from "@/lib/mcp/icons"
-import { brandPaths } from "@/lib/projects/brands"
 import type { McpServer } from "@/models/mcp"
 
 const http = (url: string): McpServer => ({

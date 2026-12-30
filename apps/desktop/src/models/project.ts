@@ -2,37 +2,9 @@ import { z } from "zod"
 
 import type { ListedChat } from "@/models/chat"
 
-export const projectColors = [
-  "gray",
-  "green",
-  "teal",
-  "blue",
-  "violet",
-  "pink",
-  "orange",
-  "amber",
-  "red",
-] as const
-
-export type ProjectColor = (typeof projectColors)[number]
-
-const projectIconSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("symbol"),
-    /** An id from the icon list. One it no longer has shows the default. */
-    name: z.string(),
-    color: z.enum(projectColors).catch("gray"),
-  }),
-  // The image itself, so it stays when the project's file moves.
-  z.object({ kind: z.literal("image"), url: z.string().startsWith("data:") }),
-])
-
-export type ProjectIcon = z.infer<typeof projectIconSchema>
-
 export const projectSchema = z.object({
   id: z.string(),
   name: z.string(),
-  icon: projectIconSchema,
   /** Where its chats work. A new chat starts in the first one. */
   folders: z.array(z.string()),
   /** The Markdown file that describes it, when it isn't `PROJECT.md`. */

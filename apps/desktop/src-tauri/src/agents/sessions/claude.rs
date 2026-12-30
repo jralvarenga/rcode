@@ -4,12 +4,13 @@ use super::{
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
-        Access, Answer, Event, Mode, Outcome, Permission, PlanStep, Question, QuestionOption, Segment,
-        Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
+        Access, Answer, Event, Integration, Mode, Outcome, Permission, PlanStep, Question,
+        QuestionOption, Segment, Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
     text::{clean, count, is_usage_limit, string, suggestion, with_input},
 };
+use reqwest::Url;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use tempfile::NamedTempFile;
@@ -235,7 +236,7 @@ impl Claude {
                         id: part(&event["index"]),
                         delta: String::new(),
                     }),
-                    Some("tool_use") => self.tool(block, None, out),
+                    Some("tool_use") => self.tool(block, None, None, out),
                     _ => {}
                 }
             }
@@ -252,7 +253,13 @@ impl Claude {
         }
     }
 
-    fn tool(&mut self, block: &Value, parent_id: Option<String>, out: &mut Output) {
+    fn tool(
+        &mut self,
+        block: &Value,
+        parent_id: Option<String>,
+        integration: Option<Integration>,
+        out: &mut Output,
+    ) {
         let (Some(id), Some(name)) = (string(block, "id"), string(block, "name")) else {
             return;
         };
@@ -310,6 +317,7 @@ impl Claude {
             prompt: string(input, "prompt").filter(|_| is_agent),
             agent: string(input, "subagent_type")
                 .filter(|agent| is_agent && agent != "general-purpose"),
+            integration,
             ..Tool::default()
         };
         if is_agent && input["run_in_background"] == true {
@@ -653,7 +661,10 @@ impl Adapter for Claude {
                 let blocks = body["content"].as_array().map_or(&[][..], Vec::as_slice);
                 for block in blocks {
                     match block["type"].as_str() {
-                        Some("tool_use") => self.tool(block, parent.clone(), out),
+                        Some("tool_use") => {
+                            let shown = integration(&message["tool_use_meta"], &block["id"]);
+                            self.tool(block, parent.clone(), shown, out);
+                        }
                         // A subagent's messages only come whole.
                         Some("text") if parent.is_some() => {
                             let (Some(parent_id), Some(text)) = (
@@ -807,6 +818,29 @@ impl Adapter for Claude {
     fn native_id(&self) -> Option<&str> {
         self.session.as_deref()
     }
+}
+
+/// What a message says about the MCP server and tool of one of its calls.
+fn integration(meta: &Value, id: &Value) -> Option<Integration> {
+    let shown = meta.as_array()?.iter().find(|shown| shown["id"] == *id)?;
+    Some(Integration {
+        name: string(shown, "server_display_name"),
+        action: string(shown, "display_name"),
+        site: shown["icon_url"].as_str().and_then(icon_site),
+    })
+}
+
+/// The site an icon is of. Claude links to an icon service, which rcode doesn't
+/// ask: it only takes the domain from the link.
+fn icon_site(address: &str) -> Option<String> {
+    let url = Url::parse(address).ok()?;
+    if url.host_str() != Some("www.google.com") || url.path() != "/s2/favicons" {
+        return None;
+    }
+    let (_, domain) = url.query_pairs().find(|(key, _)| key == "domain")?;
+    let site = Url::parse(&format!("https://{domain}")).ok()?;
+    let host = site.domain().filter(|host| host.contains('.'))?;
+    Some(format!("https://{host}"))
 }
 
 fn is_edit(name: &str) -> bool {

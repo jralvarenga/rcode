@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { searchIcons, symbolGroups } from "@/lib/projects/icons"
+import { toMonogram } from "@/lib/projects/monogram"
 import {
   projectPath,
   toFolderName,
@@ -55,7 +55,6 @@ test("names folders and where chats work", () => {
   const project = {
     id: "p",
     name: "Shop",
-    icon: { kind: "symbol", name: "box", color: "gray" },
     createdAt: 0,
   } as const
   const one = [{ ...project, folders: ["/w/web"] }]
@@ -65,21 +64,23 @@ test("names folders and where chats work", () => {
   expect(workplaceName(two, "/w/other")).toBe("other")
 })
 
-test("finds icons by any of their words, each with its own id", () => {
-  const ids = symbolGroups.flatMap(({ icons }) => icons.map(({ id }) => id))
-  expect(new Set(ids).size).toBe(ids.length)
-  const names = (query: string) =>
-    searchIcons(query).flatMap(({ icons }) => icons.map(({ name }) => name))
-  expect(names("launch")).toEqual(["rocket"])
-  expect(names("React")).toEqual(["brand:react"])
-  expect(names("nothing here")).toEqual([])
+test("shortens a project's name to two letters, like T3 Code", () => {
+  for (const [name, letters] of [
+    ["rcode", "RE"],
+    ["my cool-app", "MA"],
+    ["t3code", "T3"],
+    ["x", "XX"],
+    ["東京", "東"],
+    ["  ", "PR"],
+  ] as const) {
+    expect(toMonogram(name)).toBe(letters)
+  }
 })
 
 test("names a file by its place in the project, on Windows too", () => {
   const project = (...folders: string[]) => ({
     id: "p",
     name: "p",
-    icon: { kind: "symbol", name: "box", color: "gray" } as const,
     folders,
     createdAt: 0,
   })

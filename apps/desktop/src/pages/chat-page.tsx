@@ -42,7 +42,7 @@ import {
 import { readTokens } from "@/lib/chat/mentions"
 import { prefersReducedMotion, sendTiming, slideIn } from "@/lib/chat/motion"
 import { resolveEffort } from "@/lib/chat/options"
-import { changeLimit, linkPullRequest } from "@/lib/chat/organize"
+import { changeLimit, linkPullRequest, unsettleChat } from "@/lib/chat/organize"
 import { otherFollowUp, usePreferences } from "@/lib/chat/preferences"
 import {
   resendEdited,
@@ -272,6 +272,12 @@ export function ChatPage({ chatId }: Props) {
     inputRef.current?.focus({ preventScroll: true })
   }
 
+  /** Its button goes away with it, so the composer takes the focus. */
+  function unsettle(): void {
+    unsettleChat(chatId)
+    inputRef.current?.focus({ preventScroll: true })
+  }
+
   /** Goes on after a plan limit, also leaving the draft where it is. */
   function resumeAfterLimit(): void {
     if (!model) return
@@ -367,7 +373,12 @@ export function ChatPage({ chatId }: Props) {
     >
       {chat ? (
         <TasksProvider tasks={tasks}>
-          <ChatThread chat={chat} onEdit={handleEdit} originRef={originRef} />
+          <ChatThread
+            chat={chat}
+            onEdit={handleEdit}
+            onUnsettle={unsettle}
+            originRef={originRef}
+          />
         </TasksProvider>
       ) : (
         <div className="min-h-4 flex-[2]" />

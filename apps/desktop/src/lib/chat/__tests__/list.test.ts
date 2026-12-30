@@ -1,8 +1,16 @@
 import { expect, test } from "bun:test"
 
-import { findBusy, groupChats, listActive, listDraft } from "@/lib/chat/list"
+import {
+  findBusy,
+  groupChats,
+  listActive,
+  listDraft,
+  mergeChats,
+} from "@/lib/chat/list"
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
+
+const noDrafts: ReturnType<typeof draft>[] = []
 
 function draft(id: string, text: string, minute: number, folder?: string) {
   const updatedAt = at(minute).getTime()
@@ -81,7 +89,6 @@ test("a project holds the chats of all its folders, and is listed without any", 
   const project = (id: string, folders: string[], minute: number) => ({
     id,
     name: id,
-    icon: { kind: "symbol", name: "box", color: "gray" } as const,
     folders,
     createdAt: at(minute).getTime(),
   })
@@ -175,6 +182,58 @@ test("a project whose chats are all settled is still listed", () => {
     []
   )
   expect(projects.map(({ name }) => name)).toEqual(["app"])
+})
+
+test("the sidebar groups chats by project, and mixes in the loose ones", () => {
+  const chat = (id: string, minute: number, folder?: string, more = {}) => ({
+    id,
+    title: id,
+    folder,
+    updatedAt: at(minute),
+    ...more,
+  })
+  const project = {
+    id: "unused",
+    name: "unused",
+    folders: ["/w/unused"],
+    createdAt: at(50).getTime(),
+  }
+  const settledAt = at(9)
+  const merge = (chats: ReturnType<typeof chat>[], drafts = noDrafts) => {
+    const groups = groupChats(chats, drafts, [project])
+    return mergeChats(groups.projects, groups.chats).map((entry) =>
+      entry.kind === "chat"
+        ? entry.chat.id
+        : [entry.project.name, ...entry.project.recentChats.map(({ id }) => id)]
+    )
+  }
+  expect(
+    merge([
+      chat("a", 1, "/w/app"),
+      chat("b", 5, "/w/app"),
+      chat("loose", 4),
+      chat("c", 3, "/w/api"),
+      chat("pinned", 0, undefined, { isPinned: true }),
+      chat("done", 8, "/w/done", { settledAt }),
+      chat("archived", 8, "/w/old", { archivedAt: at(9) }),
+      // Its agent works again, so its project is back.
+      chat("working", 2, "/w/back", { settledAt, activity: "running" }),
+    ])
+  ).toEqual([
+    "pinned",
+    ["app", "b", "a"],
+    "loose",
+    ["api", "c"],
+    ["back", "working"],
+  ])
+  // A project pinned by one of its chats goes first too.
+  expect(
+    merge([chat("x", 9), chat("y", 1, "/w/app", { isPinned: true })])
+  ).toEqual([["app", "y"], "x"])
+  expect(merge([], [draft("d", "Idea", 1, "/w/unused")])).toEqual([
+    ["unused", "d"],
+  ])
+  expect(merge([])).toEqual([])
 })
 
 test("a task shows in the chat that handed it out, and what it needs", () => {

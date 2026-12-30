@@ -4,8 +4,8 @@ use super::{
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
-        Access, Answer, Event, MentionKind, Mode, Outcome, Permission, PlanStep, Question,
-        QuestionOption, Segment, Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
+        Access, Answer, Event, Integration, MentionKind, Mode, Outcome, Permission, PlanStep,
+        Question, QuestionOption, Segment, Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::Guard,
     text::{SUGGESTION_PROMPT, clean, count, string, suggestion, with_input},
@@ -945,6 +945,13 @@ fn tool(id: String, kind: &str, item: &Value, finished: bool) -> Option<Tool> {
                 .collect::<Vec<_>>()
                 .join(" · ");
             tool.output = string(&item["error"], "message");
+            // Its apps all go through one server, so only this names them.
+            let app = &item["appContext"];
+            tool.integration = string(app, "appName").map(|name| Integration {
+                name: Some(name),
+                action: string(app, "actionName"),
+                site: None,
+            });
         }
         "dynamicToolCall" => tool.subject = string(item, "tool")?,
         "collabAgentToolCall" => {

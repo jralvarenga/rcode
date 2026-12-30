@@ -147,6 +147,36 @@ export function groupChats(
   }
 }
 
+/** A row of the sidebar's list: a project with its chats, or a loose chat. */
+export type ChatEntry =
+  | { kind: "project"; project: ListedProject }
+  | { kind: "chat"; chat: ListedChat }
+
+/**
+ * Joins projects and chats without one in a single list, those with something
+ * pinned and then the latest first. A project without chats to show is left
+ * out, since the Projects page has them all.
+ */
+export function mergeChats(
+  projects: readonly ListedProject[],
+  chats: readonly ListedChat[]
+): ChatEntry[] {
+  const chatsOf = (entry: ChatEntry) =>
+    entry.kind === "project" ? entry.project.recentChats : [entry.chat]
+  const isPinned = (entry: ChatEntry) =>
+    chatsOf(entry).some((chat) => chat.isPinned)
+  const latest = (entry: ChatEntry) =>
+    Math.max(...chatsOf(entry).map(({ updatedAt }) => updatedAt.getTime()))
+  return [
+    ...projects
+      .filter(({ recentChats }) => recentChats.length > 0)
+      .map((project) => ({ kind: "project", project }) as const),
+    ...chats.map((chat) => ({ kind: "chat", chat }) as const),
+  ].sort(
+    (a, b) => Number(isPinned(b)) - Number(isPinned(a)) || latest(b) - latest(a)
+  )
+}
+
 /** The tasks each chat's agent handed out, by chat. */
 function groupTasks(chats: readonly ListedChat[]): Map<string, ListedChat[]> {
   const tasks = new Map<string, ListedChat[]>()

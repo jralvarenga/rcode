@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 
 import { usePreferences } from "@/lib/chat/preferences"
@@ -9,15 +9,12 @@ import {
   cloneRepository,
   createFolder,
   defaultParent,
-  type FoundIcon,
-  findIcons,
   pickFolders,
 } from "@/lib/projects/folders"
-import { suggestIcon } from "@/lib/projects/icons"
 import { findProject, toFolderName } from "@/lib/projects/projects"
 import { isRepositoryLink, parseRepository } from "@/lib/projects/repository"
 import { saveProject, useProjectStore } from "@/lib/projects/store"
-import type { ListedProject, Project, ProjectIcon } from "@/models/project"
+import type { ListedProject, Project } from "@/models/project"
 
 export type ProjectSourceKind = "new" | "folders" | "clone"
 
@@ -30,10 +27,6 @@ export function useProjectForm(
 ) {
   /** Missing until something is typed, so the folder's name shows. */
   const [typed, setName] = useState(project?.name)
-  /** Missing until one is chosen, so a favicon can take its place. */
-  const [picked, setPicked] = useState<ProjectIcon | undefined>(
-    project?.isSaved ? project.icon : undefined
-  )
   const [source, setSource] = useState<ProjectSourceKind>("folders")
   const [folders, setFolders] = useState<string[]>(project?.folders ?? [])
   const [repository, setRepository] = useState("")
@@ -49,15 +42,6 @@ export function useProjectForm(
   })
   const parent = projectsFolder ?? home.data ?? ""
 
-  const shown = source === "folders" ? folders : []
-  const found = useQueries({
-    queries: shown.map((folder) => ({
-      queryKey: ["project-icons", folder],
-      queryFn: () => findIcons(folder),
-    })),
-    combine: (results) => results.flatMap(({ data }) => data ?? []),
-  })
-
   const parsed = parseRepository(repository)
   const suggestedName =
     (source === "folders" && folders[0] && folderName(folders[0])) ||
@@ -65,7 +49,6 @@ export function useProjectForm(
     ""
   const name = typed ?? suggestedName
   const finalName = name.trim() || suggestedName
-  const icon = picked ?? toImage(found) ?? suggestIcon(suggestedName)
   const newFolder =
     source === "clone" ? (parsed?.name ?? "") : toFolderName(name)
   const isBusy = progress !== undefined
@@ -127,15 +110,9 @@ export function useProjectForm(
       setName(finalName)
       setFolders(ready)
       setSource("folders")
-      const [first] = ready
-      const cloned =
-        source === "clone" && !picked && first
-          ? toImage(await findIcons(first).catch(() => []))
-          : undefined
       const saved: Project = {
         id: project?.isSaved ? project.id : crypto.randomUUID(),
         name: finalName,
-        icon: cloned ?? icon,
         folders: ready,
         // It stays only while its folder does.
         description: ready.some((folder) =>
@@ -157,8 +134,6 @@ export function useProjectForm(
   return {
     name,
     suggestedName,
-    icon,
-    found,
     source,
     folders,
     repository,
@@ -174,7 +149,6 @@ export function useProjectForm(
         setName(undefined)
       } else setName(next)
     },
-    changeIcon: setPicked,
     changeSource,
     changeRepository,
     changeParent: async () => {
@@ -191,8 +165,4 @@ export function useProjectForm(
       if (cloneId.current) void cancelClone(cloneId.current)
     },
   }
-}
-
-function toImage(found: readonly FoundIcon[]): ProjectIcon | undefined {
-  return found[0] && { kind: "image", url: found[0].url }
 }

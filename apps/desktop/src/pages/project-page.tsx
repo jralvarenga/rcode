@@ -37,13 +37,13 @@ export function ProjectPage({ projectId }: Props) {
     )
   }
 
-  const { name, icon, folders, recentChats, settledChats } = project
+  const { name, folders, recentChats, settledChats } = project
   return (
     <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-8 pb-12">
         <header className="flex items-center gap-4">
           <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-muted/60">
-            <ProjectGlyph className="size-7" icon={icon} />
+            <ProjectGlyph className="size-7" project={project} />
           </span>
           <h1 className="min-w-0 flex-1 truncate text-xl font-medium">
             {name}

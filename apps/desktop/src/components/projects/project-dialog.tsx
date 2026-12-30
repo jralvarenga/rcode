@@ -14,7 +14,7 @@ import {
 import { useState } from "react"
 
 import { FolderList } from "@/components/projects/folder-list"
-import { IconPicker } from "@/components/projects/icon-picker"
+import { ProjectGlyph } from "@/components/projects/project-glyph"
 import { ProjectSource } from "@/components/projects/project-source"
 import { RemoveProjectDialog } from "@/components/projects/remove-project-dialog"
 import { useProjectForm } from "@/hooks/projects/use-project-form"
@@ -50,7 +50,7 @@ interface Props {
   isOpen: boolean
 }
 
-/** Creates a project, or changes its name, icon and folders. */
+/** Creates a project, or changes its name and folders. */
 function ProjectDialog({ project, isOpen }: Props) {
   const startChat = useStartChat()
   const form = useProjectForm(project, (saved) => {
@@ -94,11 +94,15 @@ function ProjectDialog({ project, isOpen }: Props) {
             </header>
             <fieldset disabled={form.isBusy} inert={form.isBusy}>
               <div className="flex flex-col items-center gap-3 pt-8 pb-9">
-                <IconPicker
-                  found={form.found}
-                  onChange={form.changeIcon}
-                  value={form.icon}
-                />
+                <span className="flex size-18 items-center justify-center rounded-2xl bg-muted/70">
+                  <ProjectGlyph
+                    className="size-10"
+                    project={{
+                      name: form.name.trim() || form.suggestedName,
+                      folders: form.source === "folders" ? form.folders : [],
+                    }}
+                  />
+                </span>
                 <Input
                   aria-label="Project name"
                   autoComplete="off"

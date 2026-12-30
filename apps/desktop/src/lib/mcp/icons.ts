@@ -1,4 +1,4 @@
-import { brandPaths } from "@/lib/projects/brands"
+import { brandPaths } from "@/lib/mcp/brands"
 import type { McpServer } from "@/models/mcp"
 
 /**

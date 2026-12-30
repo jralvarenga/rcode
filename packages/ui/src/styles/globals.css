@@ -51,7 +51,6 @@
   --color-graph-8: var(--graph-8);
   --color-graph-9: var(--graph-9);
   --color-graph-10: var(--graph-10);
-  --color-project-gray: var(--project-gray);
   --color-project-green: var(--project-green);
   --color-project-teal: var(--project-teal);
   --color-project-blue: var(--project-blue);
@@ -205,7 +204,6 @@
   --terminal-bright-magenta: oklch(0.59 0.22 325);
   --terminal-bright-cyan: oklch(0.58 0.11 210);
   --terminal-bright-white: oklch(0.36 0 0);
-  --project-gray: oklch(0.5 0 0);
   --project-green: oklch(0.58 0.15 150);
   --project-teal: oklch(0.58 0.1 185);
   --project-blue: oklch(0.55 0.18 255);
@@ -312,7 +310,6 @@
   --terminal-bright-magenta: oklch(0.82 0.12 325);
   --terminal-bright-cyan: oklch(0.86 0.09 210);
   --terminal-bright-white: oklch(0.985 0 0);
-  --project-gray: oklch(0.75 0 0);
   --project-green: oklch(0.74 0.15 152);
   --project-teal: oklch(0.74 0.1 185);
   --project-blue: oklch(0.7 0.15 255);

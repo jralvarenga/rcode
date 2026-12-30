@@ -16,6 +16,7 @@ import {
 import { cn } from "@repo/ui/lib/utils"
 import { memo, useLayoutEffect, useRef, useState } from "react"
 
+import { IntegrationIcon } from "@/components/chat/integration-icon"
 import { PieceIn } from "@/components/chat/piece-in"
 import { DiffView } from "@/components/chat/reply/diff-view"
 import { LineCount } from "@/components/chat/reply/line-count"
@@ -27,6 +28,7 @@ import {
   toolSubject,
   toolVerb,
 } from "@/lib/chat/activity"
+import { findIntegration } from "@/lib/chat/integrations"
 import type { ToolPart } from "@/models/chat"
 
 /** Quicker commands never open, so their output doesn't flash by. */
@@ -59,6 +61,7 @@ export const ToolRow = memo(function ToolRow({
   const outputRef = useRef<HTMLPreElement>(null)
   const elapsed = useElapsed(startedAt, endedAt)
   const { icon: Icon } = toolStyles[tool.kind]
+  const integration = findIntegration(tool)
   const isRunning = tool.status === "running"
   const isLongCommand =
     tool.kind === "command" && isLatest && elapsed >= OPEN_AFTER_MS
@@ -84,7 +87,7 @@ export const ToolRow = memo(function ToolRow({
       }
     >
       <TraceIcon>
-        <Icon />
+        {integration ? <IntegrationIcon integration={integration} /> : <Icon />}
       </TraceIcon>
       <TraceTitle title={tool.subject}>
         {toolVerb(tool)}{" "}

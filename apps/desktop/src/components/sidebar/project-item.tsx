@@ -60,7 +60,6 @@ export function ProjectItem({ project }: Props) {
   const [folder] = project.folders
   const { recentChats } = project
   const collapsed = useCollapsed(project.id)
-  const hasChats = recentChats.length > 0
   // What a closed project would hide.
   const busy = findBusy(recentChats)
   const isUnread = recentChats.some((chat) => chat.isUnread)
@@ -72,7 +71,7 @@ export function ProjectItem({ project }: Props) {
           <ContextMenuTrigger className="group/project-row relative pb-0.5">
             <NavButton
               className="pr-16 font-medium group-focus-within/project-row:pr-21 group-hover/project-row:pr-21"
-              glyph={<ProjectGlyph icon={project.icon} />}
+              glyph={<ProjectGlyph project={project} />}
               icon={Box}
               label={project.name}
               link={{
@@ -111,28 +110,23 @@ export function ProjectItem({ project }: Props) {
                   <SquarePen />
                 </Button>
               </div>
-              {hasChats && (
-                <CollapsibleTrigger
-                  render={
-                    <Button
-                      aria-label={`${collapsed.open ? "Hide" : "Show"} the chats of ${project.name}`}
-                      className={cn(
-                        actionClass,
-                        "aria-expanded:bg-transparent"
-                      )}
-                      size="icon-xs"
-                      variant="ghost"
-                    />
-                  }
-                >
-                  <ChevronRight
-                    className={cn(
-                      "transition-[rotate] duration-250 ease-panel motion-reduce:transition-none",
-                      collapsed.open && "rotate-90"
-                    )}
+              <CollapsibleTrigger
+                render={
+                  <Button
+                    aria-label={`${collapsed.open ? "Hide" : "Show"} the chats of ${project.name}`}
+                    className={cn(actionClass, "aria-expanded:bg-transparent")}
+                    size="icon-xs"
+                    variant="ghost"
                   />
-                </CollapsibleTrigger>
-              )}
+                }
+              >
+                <ChevronRight
+                  className={cn(
+                    "transition-[rotate] duration-250 ease-panel motion-reduce:transition-none",
+                    collapsed.open && "rotate-90"
+                  )}
+                />
+              </CollapsibleTrigger>
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="min-w-52" finalFocus="none">

@@ -182,7 +182,7 @@ pub fn run() {
             history::delete_schedule,
             descriptions::project_description,
             descriptions::save_project_description,
-            projects::project_icons,
+            projects::project_favicon,
             pull_requests::pull_requests,
             pull_request_view::pull_request_inbox,
             pull_request_view::pull_request_preview,

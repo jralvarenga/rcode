@@ -634,7 +634,7 @@ impl Acp {
                     tool.status = ToolStatus::Running;
                 }
                 let mut tool = tool.clone();
-                self.title_own(&mut tool, self.inputs.get(&id).unwrap_or(&Value::Null));
+                self.title_mcp(&mut tool, self.inputs.get(&id).unwrap_or(&Value::Null));
                 out.emit(Event::Tool { tool });
             }
             Some("subagent_spawned" | "subagent_state_update" | "subagent_update") => {
@@ -729,7 +729,7 @@ impl Acp {
             let name = mcp_name(&tool, input)?;
             tools.allows(self.settings.access, name)
         });
-        self.title_own(&mut tool, input);
+        self.title_mcp(&mut tool, input);
         // What rcode's own tools start is asked about on its own.
         let risk = risk.filter(|_| own.is_none());
         let allowed = match self.settings.access {
@@ -764,12 +764,17 @@ impl Acp {
         });
     }
 
-    /// Names a call of one of rcode's own tools the way every CLI's shows.
-    fn title_own(&self, tool: &mut Tool, input: &Value) {
-        let title = self
-            .own_tools
-            .as_ref()
-            .and_then(|tools| tools.title(mcp_name(tool, input)?));
+    /// Names a call of an MCP server's tool the way every CLI's shows.
+    fn title_mcp(&self, tool: &mut Tool, input: &Value) {
+        let Some(name) = mcp_name(tool, input) else {
+            return;
+        };
+        let own = self.own_tools.as_ref().and_then(|tools| tools.title(name));
+        let title = own.or_else(|| {
+            let name = name.strip_prefix("mcp__").unwrap_or(name);
+            let (server, action) = name.split_once("__")?;
+            Some(format!("{server} · {action}"))
+        });
         if let Some(title) = title {
             tool.subject = title;
         }

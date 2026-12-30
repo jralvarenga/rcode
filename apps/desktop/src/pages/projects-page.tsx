@@ -43,7 +43,7 @@ export function ProjectsPage() {
               className="size-8 text-muted-foreground"
             />
             <p className="max-w-xs text-muted-foreground">
-              Choose a folder and its name and icon fill in by themselves.
+              Choose a folder and its name fills in by itself.
             </p>
             <Button onClick={() => openProjectDialog()}>New project</Button>
           </div>
@@ -54,7 +54,7 @@ export function ProjectsPage() {
 }
 
 function ProjectRow({ project }: { project: ListedProject }) {
-  const { id, name, icon, folders, recentChats, settledChats } = project
+  const { id, name, folders, recentChats, settledChats } = project
   const [first, ...others] = folders
   const count = recentChats.length
   return (
@@ -65,7 +65,7 @@ function ProjectRow({ project }: { project: ListedProject }) {
         to="/projects/$projectId"
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted/60">
-          <ProjectGlyph className="size-5" icon={icon} />
+          <ProjectGlyph className="size-5" project={project} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium">{name}</span>

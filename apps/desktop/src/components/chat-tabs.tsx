@@ -1125,7 +1125,7 @@ function useTabView(
     return {
       title: project?.name ?? "Project",
       icon: project ? (
-        <ProjectGlyph className="size-3.5" icon={project.icon} />
+        <ProjectGlyph className="size-3.5" project={project} />
       ) : (
         <Box aria-hidden="true" className="size-3.5 shrink-0" />
       ),
