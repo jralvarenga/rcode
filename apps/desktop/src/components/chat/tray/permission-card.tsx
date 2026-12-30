@@ -56,6 +56,8 @@ function describe({ kind, subject }: AgentPermission): string {
 interface Props {
   chatId: string
   request: AgentPermission
+  /** The integration it would use, whose icon it shows. */
+  integration: Integration | undefined
   agent: AgentId
   folder: string | undefined
   onAnswer: (answer: SessionAnswer) => void
@@ -63,6 +65,7 @@ interface Props {
 
 /** Asks before the agent does something, showing exactly what it is. */
 export function PermissionCard({
+  integration,
   chatId,
   request,
   agent,

@@ -10,6 +10,7 @@ import { TrayItem } from "@/components/chat/tray/tray-item"
 import { WatchTray } from "@/components/chat/tray/watch-tray"
 import { useChatShare } from "@/hooks/guests/use-guest-shares"
 import { isOver, type TaskRow } from "@/lib/chat/delegates"
+import { findRequested } from "@/lib/chat/integrations"
 import {
   answer,
   editQueued,
@@ -114,6 +115,7 @@ export function ChatTray({ chat, tasks }: Props) {
               agent={last.model.agent}
               chatId={chat.id}
               folder={workFolder(chat)}
+              integration={findRequested(request, last)}
               onAnswer={respond}
               request={request}
             />
