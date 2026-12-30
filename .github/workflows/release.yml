@@ -90,6 +90,8 @@ jobs:
         working-directory: apps/desktop
         shell: bash
         env:
+          # Tauri leaves the window of the DMG plain on CI without this.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
           TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.version.outputs.version }}
           BUNDLES: ${{ matrix.bundles }}

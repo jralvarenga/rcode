@@ -19,6 +19,7 @@ The design system is implemented in [packages/ui/src/styles/globals.css](package
 - **Crash screen** ([unplugged-cat.tsx](apps/desktop/src/components/mascot/unplugged-cat.tsx)): the same sprite at half size beside the cord she pulled out. She waits while the plug leans toward the socket, cheers when it's in, and naps when the page crashes again.
 - **Empty pages:** Page not found shows her searching at 128px, and a missing chat shows her looking around at 96px.
 - **App icon and favicon:** the cat from the chest up, rising from the bottom edge of a tile in the dark theme's `background`, with a faint light hairline. The same in both themes. [build-icon.ts](apps/desktop/mascot/build-icon.ts) draws every size from her frames and the tokens, so never edit those files by hand.
+- **DMG window:** she walks from rcode to the Applications folder and leaves paw prints, so it needs no text. The background is `cat-sage` at a lightness where Finder's icon names read in black and in white. [build-dmg.ts](apps/desktop/mascot/build-dmg.ts) draws it around the icon places in `tauri.macos.conf.json`, so run it again after moving them.
 - **Remote pairing:** the QR tile uses the cat’s stepped ears and an amber collar.
 - Her colors are the `cat-*` tokens, the same in light and dark.
 - Can be turned off in Settings → Appearance (`showCat`). When it's off, the UI still communicates every state through text and icons.
