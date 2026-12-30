@@ -35,6 +35,7 @@ import {
   toAccess,
   toAgent,
 } from "@/lib/remote/names"
+import { planningChats, setPlanning } from "@/lib/remote/plan-mode"
 import { questionId } from "@/lib/remote/records"
 import {
   chatChoice,
@@ -101,8 +102,8 @@ export async function runCommand(command: RemoteCommand): Promise<void> {
     case "thread.metadata.update":
       return updateChat(command)
     case "thread.interaction-mode.set":
-      if (command.interactionMode === "default") return
-      throw new Error("rcode has no plan mode. Ask for a plan in the message.")
+      requireChat(threadId)
+      return setPlanning(threadId, toPlanning(command.interactionMode))
     case "queued-run.cancel":
       await findQueued(threadId, command.runId)
       return removeQueued(threadId, fromRunId(command.runId))
@@ -222,6 +223,9 @@ async function dispatchMessage(
     ? await chooseModel(command.modelSelection, chat)
     : await currentChoice(chat)
   const { access } = chatChoice(chat, getContext())
+  // Doing a plan is plain work, and the chat stops planning.
+  const isPlan = !command.sourcePlanRef && planningChats().has(threadId)
+  if (command.sourcePlanRef) setPlanning(threadId, false)
   const { deliveryIntent: intent, dispatchMode } = command
   const followUp =
     dispatchMode.type === "queue_after_active"
@@ -245,6 +249,7 @@ async function dispatchMessage(
         attachments.map(({ id }) => id)
       ),
       access,
+      ...(isPlan && { mode: "plan" as const }),
     },
     followUp
   )
@@ -273,7 +278,10 @@ export async function launchChat(input: LaunchInput): Promise<string> {
     throw new Error("rcode starts a chat with its first message. Write one.")
   }
   const { messageId = crypto.randomUUID(), text, attachments } = initialMessage
+  const isPlan = toPlanning(input.interactionMode ?? "default")
   if (chats[threadId] || saved[threadId]) {
+    // Older apps don't say, and leave the chat as it is.
+    if (input.interactionMode !== undefined) setPlanning(threadId, isPlan)
     await dispatchMessage({
       type: "message.dispatch",
       commandId: input.commandId,
@@ -290,7 +298,7 @@ export async function launchChat(input: LaunchInput): Promise<string> {
   const place = await choosePlace(folder, input)
   const choice = await chooseModel(input.modelSelection)
   const access = toAccess(input.runtimeMode)
-  return startChat({
+  const chatId = await startChat({
     chatId: threadId,
     // rcode names it after its first message, like any other chat.
     title: input.generateTitle ? undefined : input.title,
@@ -305,8 +313,18 @@ export async function launchChat(input: LaunchInput): Promise<string> {
         attachments.map(({ id }) => id)
       ),
       access,
+      ...(isPlan && { mode: "plan" as const }),
     },
   })
+  // It goes on planning, as in T3 Code, until it's turned off.
+  if (isPlan) setPlanning(chatId, true)
+  return chatId
+}
+
+/** Reads T3 Code's interaction mode. A mode rcode doesn't have is refused. */
+function toPlanning(mode: string): boolean {
+  if (mode === "plan" || mode === "default") return mode === "plan"
+  throw new Error("rcode only has plan mode and the default one.")
 }
 
 /** The folder of a project apps list. Only those rcode knows can be used. */

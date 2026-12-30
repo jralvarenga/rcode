@@ -92,7 +92,8 @@ function toProvider({
       "auto-accept-edits",
       "full-access",
     ],
-    showInteractionModeToggle: false,
+    // Plan is rcode's own, so every agent has it.
+    showInteractionModeToggle: true,
     supportsConversationRollback: false,
     models: models.map(toModel),
     slashCommands: [],

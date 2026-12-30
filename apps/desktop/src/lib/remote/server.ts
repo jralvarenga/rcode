@@ -98,6 +98,7 @@ function connect(
   const { send, close } = createOutbox(id)
   const peer: Peer = createPeer(
     createHandlers({
+      connection: id,
       canOperate,
       canUseTerminals,
       touch: () => {
