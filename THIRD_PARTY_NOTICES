@@ -90,6 +90,11 @@ apps/desktop/src-tauri/src/browser/import, apps/desktop/src/lib/browser/import.t
 and apps/desktop/src/components/settings/browser, adapts the T3 Code browser
 import: its sources and profile discovery, its Chromium, Firefox and Safari
 cookie readers and key derivation, its lock checks and its import wizard.
+Merging and rebasing a stack of pull requests, in
+apps/desktop/src-tauri/src/pull_request_view/github/stack.rs,
+apps/desktop/src-tauri/src/pull_request_view/stack_rebase.rs and
+apps/desktop/src/lib/pull-requests/stack-actions.ts, adapts the T3 Code GitHub
+stack actions, its cascade rebase and its stack merge scope.
 
 MIT License
 

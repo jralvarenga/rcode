@@ -229,6 +229,10 @@ commands! {
     async result pull_request_view::pull_request_choices(url);
     async result pull_request_view::pull_request_edit(url, change);
     async result pull_request_view::pull_request_check_logs(url, check, lines);
+    async result pull_request_view::pull_request_stack_plan(url);
+    async result pull_request_view::pull_request_stack_merge(url, method, commit, bypass, base);
+    async result pull_request_view::pull_request_stack_merge_native(url, method, heads, bypass);
+    async result pull_request_view::pull_request_stack_rebase(url, heads, progress);
     async result issues::issue_trackers(app);
     async result issues::connect_issue_tracker(app, tracker, form);
     async result issues::disconnect_issue_tracker(app, tracker);

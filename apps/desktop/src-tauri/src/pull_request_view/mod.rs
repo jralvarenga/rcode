@@ -8,9 +8,10 @@ mod github;
 mod gitlab;
 mod link;
 mod origin;
+mod stack_rebase;
 
 use crate::accounts;
-use crate::app::AppHandle;
+use crate::app::{AppHandle, Channel};
 use crate::cli::{environment, process};
 pub(crate) use link::Link;
 use regex::Regex;
@@ -687,6 +688,80 @@ const LOG_LINES: usize = 200;
 const MAX_LOG_CHARS: usize = 32_000;
 /// The most error lines from before a log's end that are kept.
 const MAX_LOG_ERRORS: usize = 20;
+
+/// Only one stack is merged or rebased at a time, so two never race.
+static STACK_WORK: Mutex<()> = Mutex::new(());
+
+fn github_link(url: &str) -> Result<github::Link, String> {
+    match Link::parse(url)? {
+        Link::Github(link) => Ok(link),
+        _ => Err("Stacks can only be merged or rebased on GitHub.".into()),
+    }
+}
+
+async fn stack_work<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    run_blocking(Host::Github, move || {
+        let Ok(_guard) = STACK_WORK.try_lock() else {
+            return Err("Another stack is being merged or rebased. Wait for it to finish.".into());
+        };
+        work()
+    })
+    .await
+}
+
+/// The whole stack a GitHub pull request is in, as it stands now, for the
+/// person to confirm before it's merged or rebased.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn pull_request_stack_plan(url: String) -> Result<github::StackPlan, String> {
+    let link = github_link(&url)?;
+    run_blocking(Host::Github, move || github::stack_plan(&link)).await
+}
+
+/// Merges one pull request of a stack whose lower ones were merged, with the
+/// head the person saw. `base` is where it goes when that's not its base yet.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn pull_request_stack_merge(
+    url: String,
+    method: Method,
+    commit: String,
+    bypass: bool,
+    base: Option<String>,
+) -> Result<(), String> {
+    let link = github_link(&url)?;
+    stack_work(move || github::stack_merge(&link, method, &commit, bypass, base.as_deref())).await
+}
+
+/// Merges GitHub's own stack up to `url`, every layer at the head the person
+/// saw. Returns whether it went into the merge queue.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn pull_request_stack_merge_native(
+    url: String,
+    method: Method,
+    heads: Vec<github::SeenHead>,
+    bypass: bool,
+) -> Result<bool, String> {
+    let link = github_link(&url)?;
+    stack_work(move || github::stack_merge_native(&link, method, &heads, bypass)).await
+}
+
+/// Rebases every pull request of the stack onto the one below it, pushing
+/// only over the heads the person saw. How it goes arrives in `progress`.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn pull_request_stack_rebase(
+    url: String,
+    heads: Vec<github::SeenHead>,
+    progress: Channel<github::RebaseProgress>,
+) -> Result<github::RebaseReport, String> {
+    let link = github_link(&url)?;
+    stack_work(move || {
+        github::stack_rebase(&link, &heads, |step| {
+            let _ = progress.send(step);
+        })
+    })
+    .await
+}
 
 /// The logs of the failed checks of its head, or of the one named, cut to
 /// their failed steps, their error lines and their last `lines` lines. Logs
