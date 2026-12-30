@@ -597,7 +597,7 @@ Every merge into `prod` is a release (NFR-5): [release.yml](.github/workflows/re
 
 - **Branches:** work is merged into `main`, and `main` into `prod` through a pull request with a merge commit. Never push to `prod`: a ruleset protects it, and it needs what [ci.yml](.github/workflows/ci.yml) checks. A hotfix branches from `prod` and is merged back into `main`.
 - **Version:** [next-version.sh](.github/scripts/next-version.sh) takes the one in `tauri.conf.json` when it's newer than the last release, and otherwise the last release's next patch. Raise it there for a minor or a major.
-- **Signing** keys are GitHub Actions secrets and variables, listed in the [README](README.md#desktop-releases-and-updates). Losing the updater key leaves installed copies without updates.
+- **Signing** keys are GitHub Actions secrets and variables, listed in the [README](README.md#desktop-releases-and-updates). Losing the updater key leaves installed copies without updates. Without an Apple certificate the macOS app is only signed ad hoc, so macOS asks the person to allow it.
 
 ## Rules
 

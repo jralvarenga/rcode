@@ -30,11 +30,11 @@ Build the release desktop app with `bun run --cwd apps/desktop build:app`.
 
 Release builds check GitHub for stable releases at startup and hourly while rcode is open (NFR-5). The sidebar’s App updates control shows download progress and lets you restart once the update is ready. Download the first updater-enabled build from GitHub.
 
-- **macOS** uses the DMG for Apple Silicon or Intel. Install it in Applications.
+- **macOS** uses the DMG for Apple Silicon or Intel. Install it in Applications. Until rcode has an Apple certificate, macOS blocks the first launch: open System Settings → Privacy & Security and choose **Open Anyway**.
 - **Windows** uses the x64 NSIS setup executable. The installer relaunches rcode after replacing it. Tauri verifies updates with the updater key. Authenticode signing is a separate Windows distribution setup.
 - **Linux** uses the x86-64 AppImage. Make it executable and launch it from a folder you can write to. In-app updates are enabled when rcode launches as an AppImage.
 
-Set these GitHub Actions repository variables before cutting the first release.
+Releases need the updater key. The Apple values are optional: with `APPLE_CERTIFICATE` set, the macOS app is signed and notarized, and then the rest of them are needed too. These are GitHub Actions repository variables:
 
 - `TAURI_UPDATER_PUBLIC_KEY` holds the contents of the public key from Tauri’s signer.
 - `APPLE_SIGNING_IDENTITY` holds the Developer ID Application signing identity.
