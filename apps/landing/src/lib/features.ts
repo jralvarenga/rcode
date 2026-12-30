@@ -108,7 +108,7 @@ export const featureGroups: readonly FeatureGroup[] = [
       },
       {
         name: "Your phone",
-        text: "Pair T3 Code’s mobile app and answer your agents from the couch.",
+        text: "Pair T3 Code’s mobile app and answer your agents from your phone.",
       },
       {
         name: "Other computers",
