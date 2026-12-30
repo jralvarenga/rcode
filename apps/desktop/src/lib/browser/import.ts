@@ -52,12 +52,15 @@ export async function importCookies(
   profile: string,
   sites: readonly string[]
 ): Promise<ImportOutcome> {
-  return withBrowser(() =>
-    callDesktop(
-      "import_browser_cookies",
-      { source, profile, sites },
-      importOutcomeSchema
-    )
+  return withBrowser(
+    () =>
+      callDesktop(
+        "import_browser_cookies",
+        { source, profile, sites },
+        importOutcomeSchema
+      ),
+    // They'd be gone before the person opens a page to use them.
+    (outcome) => outcome.kind === "imported" && outcome.temporary > 0
   )
 }
 
@@ -74,6 +77,7 @@ export type WizardStep =
   | {
       step: "done"
       imported: number
+      temporary: number
       skipped: number
       skippedSites: string[]
     }
@@ -104,8 +108,8 @@ export function blockedStep(
 
 export function outcomeStep(outcome: ImportOutcome): WizardStep {
   if (outcome.kind === "blocked") return blockedStep(outcome.reason, true)
-  const { imported, skipped, skippedSites } = outcome
-  return { step: "done", imported, skipped, skippedSites }
+  const { imported, temporary, skipped, skippedSites } = outcome
+  return { step: "done", imported, temporary, skipped, skippedSites }
 }
 
 /** Whether trying again can work without the person changing anything. */

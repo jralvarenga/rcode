@@ -65,6 +65,8 @@ export const importOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("imported"),
     imported: z.number().int().nonnegative(),
+    /** Those of them that end when the built-in browser closes. */
+    temporary: z.number().int().nonnegative(),
     /** Cookies that couldn't be read, or that the browser refused. */
     skipped: z.number().int().nonnegative(),
     skippedSites: z.array(z.string()),

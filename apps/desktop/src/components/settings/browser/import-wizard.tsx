@@ -457,12 +457,14 @@ function ImportingStep({ name }: { name: string }) {
 function DoneStep({
   name,
   imported,
+  temporary,
   skipped,
   skippedSites,
   onClose,
 }: {
   name: string
   imported: number
+  temporary: number
   skipped: number
   skippedSites: string[]
   onClose: () => void
@@ -481,6 +483,16 @@ function DoneStep({
             : `None of the chosen cookies could be imported from ${name}.`}
         </DialogDescription>
       </DialogHeader>
+      {temporary > 0 && (
+        <p className="text-muted-foreground">
+          {temporary === imported
+            ? "They"
+            : `${temporary.toLocaleString()} of them`}{" "}
+          {temporary === 1 && temporary !== imported ? "lasts" : "last"} until
+          the built-in browser closes, a minute after its last page. Some sites
+          never keep a sign-in longer.
+        </p>
+      )}
       {skipped > 0 && (
         <p className="text-muted-foreground" role="status">
           {cookieCount(skipped)} couldn’t be read or weren’t accepted

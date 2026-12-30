@@ -335,14 +335,21 @@ function endWhenIdle(): void {
 /**
  * Runs `task` while the browser runs, starting it if it must, and lets it end
  * afterwards when no tab needs it. For what goes into the browser itself,
- * like imported sign-ins.
+ * like imported sign-ins. With `staysOpen` it waits for a tab instead, and
+ * ends after that one closes.
  */
-export async function withBrowser<T>(task: () => Promise<T>): Promise<T> {
+export async function withBrowser<T>(
+  task: () => Promise<T>,
+  staysOpen: (result: T) => boolean = () => false
+): Promise<T> {
   await connect()
+  let isNeeded = false
   try {
-    return await task()
+    const result = await task()
+    isNeeded = staysOpen(result)
+    return result
   } finally {
-    endWhenIdle()
+    if (!isNeeded) endWhenIdle()
   }
 }
 

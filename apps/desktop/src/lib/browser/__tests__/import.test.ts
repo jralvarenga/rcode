@@ -62,12 +62,14 @@ describe("the import's steps", () => {
       outcomeStep({
         kind: "imported",
         imported: 4,
+        temporary: 1,
         skipped: 1,
         skippedSites: ["a.com"],
       })
     ).toEqual({
       step: "done",
       imported: 4,
+      temporary: 1,
       skipped: 1,
       skippedSites: ["a.com"],
     })

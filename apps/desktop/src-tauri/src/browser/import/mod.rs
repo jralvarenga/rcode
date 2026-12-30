@@ -131,6 +131,8 @@ pub enum SitesOutcome {
 pub enum ImportOutcome {
     Imported {
         imported: usize,
+        /// Those that end when the browser closes, among the imported.
+        temporary: usize,
         skipped: usize,
         skipped_sites: Vec<String>,
     },
@@ -272,6 +274,7 @@ where
     Fut: Future<Output = Result<(), String>>,
 {
     let mut imported = 0;
+    let mut temporary = 0;
     let mut skipped = read.skipped;
     let mut sites: BTreeSet<String> = read
         .skipped_hosts
@@ -282,11 +285,13 @@ where
         let params: Vec<Value> = batch.iter().map(Cookie::to_param).collect();
         if set(params.clone()).await.is_ok() {
             imported += batch.len();
+            temporary += batch.iter().filter(|one| one.expires.is_none()).count();
             continue;
         }
         for (cookie, param) in batch.iter().zip(params) {
             if set(vec![param]).await.is_ok() {
                 imported += 1;
+                temporary += usize::from(cookie.expires.is_none());
             } else {
                 skipped += 1;
                 sites.insert(cookie.site());
@@ -295,6 +300,7 @@ where
     }
     ImportOutcome::Imported {
         imported,
+        temporary,
         skipped,
         skipped_sites: sites.into_iter().take(NAMED_SITES).collect(),
     }
@@ -701,6 +707,7 @@ mod tests {
             read.cookies
                 .push(cookie::cookie(".ok.com", &format!("c{index}")));
         }
+        read.cookies[0].expires = Some(1_900_000_000.0);
         read.cookies.push(cookie::cookie("sub.refused.com", "bad"));
         let calls = Arc::new(Mutex::new(Vec::new()));
         let outcome = write(read, |batch: Vec<Value>| {
@@ -719,6 +726,7 @@ mod tests {
             outcome,
             ImportOutcome::Imported {
                 imported: 150,
+                temporary: 149,
                 skipped: 2,
                 skipped_sites: vec!["locked.dev".into(), "refused.com".into()],
             }
@@ -768,12 +776,16 @@ mod tests {
     fn the_window_only_hears_names_and_counts() {
         let outcome = ImportOutcome::Imported {
             imported: 3,
+            temporary: 2,
             skipped: 1,
             skipped_sites: vec!["a.com".into()],
         };
         assert_eq!(
             serde_json::to_value(outcome).unwrap(),
-            json!({ "kind": "imported", "imported": 3, "skipped": 1, "skippedSites": ["a.com"] })
+            json!({
+                "kind": "imported", "imported": 3, "temporary": 2, "skipped": 1,
+                "skippedSites": ["a.com"],
+            })
         );
         let blocked = SitesOutcome::Blocked {
             reason: Blocked::NeedsFullDiskAccess,
