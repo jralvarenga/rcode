@@ -247,7 +247,7 @@ pub(super) fn plan(gh: &impl Gh, link: &Link) -> Result<StackPlan, String> {
                 }
             }
         }
-        if found.len() >= MAX_MEMBERS {
+        if found.len() > MAX_MEMBERS {
             return Err("That stack is too tall for rcode to merge or rebase.".into());
         }
     }
@@ -346,7 +346,9 @@ fn order(found: &[Value], default_branch: &str) -> Vec<StackMember> {
 }
 
 /// The pull request the bottom one sat on, when that was merged: its base is
-/// still that branch, or was moved off it when it was merged.
+/// still that branch, or was moved off it when it was merged. A branch that
+/// goes on after its merge, like a `develop` released into `main`, is a base of
+/// its own: taking the stack off it would merge what it hasn't released.
 fn merged_below(
     gh: &impl Gh,
     link: &Link,
@@ -384,9 +386,12 @@ fn merged_below(
         fields.push(format!(
             "m{index}: pullRequests(headRefName: $m{index}, states: MERGED, first: 5, \
              orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ number headRefOid \
-             baseRefName isCrossRepository }} }}"
+             baseRefName isCrossRepository }} }} \
+             t{index}: ref(qualifiedName: $t{index}) {{ target {{ oid }} }}"
         ));
+        declared.push(format!("$t{index}: String!"));
         variables.push(("-f", format!("m{index}={name}")));
+        variables.push(("-f", format!("t{index}=refs/heads/{name}")));
     }
     let answer = graphql(
         gh,
@@ -399,14 +404,22 @@ fn merged_below(
     )?;
     let repository = &answer["data"]["repository"];
     Ok((0..names.len()).find_map(|index| {
-        nodes(&repository[format!("m{index}").as_str()])
+        let merged: Vec<&Value> = nodes(&repository[format!("m{index}").as_str()])
             .iter()
-            .find(|pr| pr["isCrossRepository"] != true && is_commit(&text(&pr["headRefOid"])))
-            .map(|pr| MergedBelow {
-                number: number(pr),
-                head_sha: text(&pr["headRefOid"]),
-                base_ref: text(&pr["baseRefName"]),
-            })
+            .filter(|pr| pr["isCrossRepository"] != true && is_commit(&text(&pr["headRefOid"])))
+            .collect();
+        let last = *merged.first()?;
+        let head_sha = text(&last["headRefOid"]);
+        let branch = &repository[format!("t{index}").as_str()];
+        // One that is still there was only a layer when nothing came after its
+        // merge, and it was merged just once.
+        let is_done = branch.is_null()
+            || (merged.len() == 1 && same_commit(&text(&branch["target"]["oid"]), &head_sha));
+        is_done.then(|| MergedBelow {
+            number: number(last),
+            head_sha,
+            base_ref: text(&last["baseRefName"]),
+        })
     }))
 }
 
@@ -750,8 +763,21 @@ pub(super) fn rebase(
     let outcomes = match result {
         Ok(outcomes) => outcomes,
         Err(failure) => {
+            // One repository can take its push while another refuses.
+            let pushed = match &failure {
+                Failure::Push { pushed, .. } => pushed.clone(),
+                _ => Vec::new(),
+            };
             return Ok(RebaseReport {
-                layers: Vec::new(),
+                layers: pushed
+                    .into_iter()
+                    .map(|number| RebasedLayer {
+                        number,
+                        pushed: true,
+                        left_out: 0,
+                        retargeted: None,
+                    })
+                    .collect(),
                 failure: Some(describe(failure, &plan)),
             });
         }

@@ -154,6 +154,37 @@ fn finds_the_squash_merged_pull_request_below() {
 }
 
 #[test]
+fn a_base_that_goes_on_after_its_merge_keeps_its_stack() {
+    const RELEASED: &str = "1111111111111111111111111111111111111111";
+    let below = |merged: &[u32], tip: Option<&str>| {
+        let seed = SEED.replace("\"baseRefName\": \"models\"", "\"baseRefName\": \"develop\"");
+        let merged: Vec<_> = merged
+            .iter()
+            .map(|number| {
+                json!({ "number": number, "headRefOid": RELEASED, "baseRefName": "main",
+                    "isCrossRepository": false })
+            })
+            .collect();
+        let answer = json!({ "data": { "repository": {
+            "m0": { "nodes": merged },
+            "t0": tip.map(|oid| json!({ "target": { "oid": oid } })),
+        } } });
+        let gh = Fake::new()
+            .answer(seed)
+            .answer(r#"{"data":{"repository":{"up":{"nodes":[]},"d0":{"nodes":[]}}}}"#)
+            .answer(answer.to_string())
+            .not_found();
+        let plan = plan(&gh, &link(12)).unwrap();
+        assert!(gh.calls()[2].contains(&"t0=refs/heads/develop".to_owned()));
+        plan.members[0].merged_below.as_ref().map(|merged| merged.number)
+    };
+    assert_eq!(below(&[9], Some(HEAD)), None, "it has work that wasn't released");
+    assert_eq!(below(&[9, 7], Some(RELEASED)), None, "it's released again and again");
+    assert_eq!(below(&[9], Some(RELEASED)), Some(9), "a layer whose branch stayed");
+    assert_eq!(below(&[9, 7], None), Some(9), "a layer whose branch is gone");
+}
+
+#[test]
 fn reads_githubs_own_stack() {
     let stack = parse_native(STACKS).unwrap();
     assert_eq!(stack.number, 3);
@@ -480,6 +511,59 @@ mod with_git {
                 (Some(12), "retargeted"),
             ]
         );
+    }
+
+    #[test]
+    fn says_what_was_pushed_when_a_fork_refuses() {
+        let world = World::new();
+        world.git(&["checkout", "--quiet", "-b", "api"], "work");
+        world.commit("api.txt", "API");
+        world.git(&["push", "--quiet", "origin", "HEAD:api"], "work");
+        world.git(&["clone", "--quiet", "--bare", &world.url(), "fork.git"], "");
+        world.git(&["checkout", "--quiet", "-b", "screen"], "work");
+        world.commit("screen.txt", "Screen");
+        let fork = world.url().replace("app.git", "fork.git");
+        world.git(&["push", "--quiet", &fork, "HEAD:screen"], "work");
+        world.git(&["config", "receive.denyNonFastForwards", "true"], "fork.git");
+        world.git(&["checkout", "--quiet", "main"], "work");
+        world.commit("main.txt", "Main moved");
+        world.git(&["push", "--quiet", "origin", "HEAD:main"], "work");
+        let api = world.head("api");
+        let screen = world.git(&["rev-parse", "screen"], "fork.git");
+
+        let mut top = member(13, "screen", "api", &screen, json!([]));
+        top["isCrossRepository"] = json!(true);
+        top["maintainerCanModify"] = json!(true);
+        let seed = json!({ "data": { "repository": {
+            "nameWithOwner": "acme/app", "viewerPermission": "WRITE",
+            "mergeCommitAllowed": true, "squashMergeAllowed": false, "rebaseMergeAllowed": false,
+            "viewerDefaultMergeMethod": "MERGE", "defaultBranchRef": { "name": "main" },
+            "seed": member(12, "api", "main", &api, json!([]))
+        } } });
+        let gh = Fake::new()
+            .answer(seed.to_string())
+            .answer(json!({ "data": { "repository": { "d0": { "nodes": [top] } } } }).to_string())
+            .not_found()
+            .answer(
+                r#"{"data":{"repository":{"pullRequest":{"headRepository":{"nameWithOwner":"sam/app"}}}}}"#,
+            );
+        let folder = tempfile::tempdir().unwrap();
+        let git_folder = folder.path().to_owned();
+        let env = world.env();
+        let url = world.url();
+        let report = rebase(
+            &gh,
+            move || Ok((folder, stack_rebase::Git::new(&git_folder, "file", Vec::new(), env)?)),
+            move |name| if name == "sam/app" { fork.clone() } else { url.clone() },
+            &link(12),
+            &[seen(12, &api), seen(13, &screen)],
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.failure.unwrap().number, Some(13));
+        assert_ne!(world.head("api"), api);
+        let pushed: Vec<_> = report.layers.iter().map(|layer| (layer.number, layer.pushed)).collect();
+        assert_eq!(pushed, [(12, true)]);
     }
 
     #[test]
