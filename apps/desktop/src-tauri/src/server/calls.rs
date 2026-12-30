@@ -251,7 +251,7 @@ commands! {
     sync plain projects::cancel_clone(state, id);
     async result workspace_changes::workspace_changes(folder, pull_request_base, patch);
     async plain workspace_changes::workspace_machine();
-    async result workspace_changes::run_workspace_script(app, project_id, project_folder, folder, script_id);
+    async result workspace_changes::run_workspace_script(app, project_id, project_folder, folder, script_id, expected_command);
     async result workspace_files::workspace_files(folder);
     async result workspaces::workspace_branches(folder);
     async result workspaces::workspace_branch_at(folder, at);

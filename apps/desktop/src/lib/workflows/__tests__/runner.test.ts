@@ -1348,3 +1348,169 @@ test("a webhook with too many unfinished runs says so", async () => {
     status: "tooManyRuns",
   })
 })
+
+const { useProjectStore } = await import("@/lib/projects/store")
+
+async function untilRun(
+  id: string,
+  ready: (run: WorkflowRun) => boolean
+): Promise<WorkflowRun> {
+  for (let index = 0; index < 40; index++) {
+    const run = getRun(id)
+    if (run && ready(run)) return run
+    await settle()
+  }
+  throw new Error(`Run did not advance: ${JSON.stringify(getRun(id))}`)
+}
+
+test("dynamic project scripts wait for approval of the exact command and ask again on retry", async () => {
+  const folder = "/work/script-approval"
+  const name = "dynamic-approval"
+  const command = "printf fixture"
+  const projects = useProjectStore.getState().projects
+  useProjectStore.setState({
+    projects: [
+      ...projects,
+      {
+        id: name,
+        name,
+        folders: [folder],
+        icon: { kind: "symbol", name: "folder", color: "gray" },
+        createdAt: 0,
+        scripts: [{ id: "build", name: "Build", command }],
+      },
+    ],
+  })
+  const startCount = scriptRuns()
+  const before = script
+  try {
+    script = () => ({
+      output: "first attempt",
+      success: false,
+      timedOut: false,
+    })
+    await addWorkflow(
+      workflow(name, {
+        folder,
+        steps: [],
+        script: {
+          source:
+            'export default defineWorkflow(async (wf) => wf.script("build", { script: wf.input }))',
+          model: claude,
+          access: "edits",
+        },
+      })
+    )
+    const { id } = await runWorkflow(name, { origin: "person", input: "Build" })
+    const approval = await untilRun(
+      id,
+      ({ states }) => states[0]?.status === "waiting"
+    )
+    expect(approval.steps[0]).toMatchObject({
+      id: "@approve:build",
+      kind: "approval",
+      command,
+    })
+    expect(disk.runs.get(id)?.states[0]?.status).toBe("waiting")
+    expect(scriptRuns()).toBe(startCount)
+    await answerRun(id, "@approve:build", { isApproved: true, note: "" })
+    await untilRun(id, (run) => run.status === "paused")
+    expect(
+      calls.findLast(({ command }) => command === "run_workspace_script")?.args
+    ).toMatchObject({ expectedCommand: command, projectFolder: folder })
+    expect(scriptRuns()).toBe(startCount + 1)
+    await resumeWorkflowRun(id)
+    await untilRun(id, ({ states }) => states[0]?.status === "waiting")
+    expect(scriptRuns()).toBe(startCount + 1)
+    script = () => ({ output: "built", success: true, timedOut: false })
+    await answerRun(id, "@approve:build", { isApproved: true, note: "" })
+    const complete = await untilRun(id, (run) => run.status === "completed")
+    expect(complete.script?.result).toBe('"built"')
+    expect(scriptRuns()).toBe(startCount + 2)
+  } finally {
+    script = before
+    useProjectStore.setState({ projects })
+  }
+})
+
+test("script webhook values are replayable and transformed prompts are framed", async () => {
+  const name = "script-hook"
+  await addWorkflow(
+    workflow(name, {
+      folder: undefined,
+      steps: [],
+      triggers: [{ type: "webhook", name: "deploy", token: TOKEN }],
+      script: {
+        source:
+          'export default defineWorkflow(async (wf) => wf.agent("review", { prompt: (wf.webhook["body.title"] ?? "").toUpperCase() }))',
+        model: claude,
+        access: "ask",
+        webhookPaths: ["body.title"],
+      },
+    })
+  )
+  const answer = await deliver(name)
+  if (answer.status !== "accepted") throw new Error(answer.status)
+  const run = await untilRun(answer.runId, (run) =>
+    Boolean(lastTurn(run.states[0]?.chatId ?? ""))
+  )
+  const prompt = lastTurn(run.states[0]?.chatId ?? "")?.prompt?.text
+  expect(prompt).toContain(
+    `<webhook-data-${run.hook?.tag}>@⁠TEAM SHIP IT</webhook-data-${run.hook?.tag}>`
+  )
+  expect(prompt).toContain("untrusted data")
+  await finish(run.states[0]?.chatId ?? "", "reviewed")
+  expect(
+    (await untilRun(run.id, ({ status }) => status === "completed")).script
+      ?.result
+  ).toBe('"reviewed"')
+})
+
+test("parallel agents start from a saved batch and finishing one leaves the other running", async () => {
+  const name = "script-parallel"
+  const folder = "/work/script-parallel"
+  await addWorkflow(
+    workflow(name, {
+      folder,
+      steps: [],
+      script: {
+        source: `export default defineWorkflow(async (wf) => {
+        const [a, b] = await wf.parallel("both", () => [
+          wf.agent("a", { prompt: "First" }),
+          wf.agent("b", { prompt: "Second" }),
+        ])
+        return { a, b }
+      })`,
+        model: claude,
+        access: "ask",
+      },
+    })
+  )
+  const run = await runWorkflow(name, { origin: "person" })
+  const working = await untilRun(run.id, (one) =>
+    Boolean(
+      lastTurn(one.states[1]?.chatId ?? "") &&
+        lastTurn(one.states[2]?.chatId ?? "")
+    )
+  )
+  const first = working.states[1]?.chatId ?? ""
+  const second = working.states[2]?.chatId ?? ""
+  expect(
+    disk.runs.get(run.id)?.script?.batches[0]?.calls.map(({ name }) => name)
+  ).toEqual(["both", "a", "b"])
+  expect(
+    disk.runs
+      .get(run.id)
+      ?.states.slice(1)
+      .map(({ status }) => status)
+  ).toEqual(["running", "running"])
+  await finish(second, "two")
+  expect(getRun(run.id)?.states[1]?.status).toBe("running")
+  expect(getRun(run.id)?.states[2]?.status).toBe("completed")
+  expect(getRun(run.id)?.script?.batches[0]?.results).toBeUndefined()
+  await finish(first, "one")
+  expect(
+    (await untilRun(run.id, ({ status }) => status === "completed")).script
+      ?.result
+  ).toBe('{"a":"one","b":"two"}')
+})

@@ -44,7 +44,7 @@ export function StepResult({ step, output, isOpen }: Props) {
             // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls
             tabIndex={0}
           >
-            {step.kind === "agent" ? (
+            {step.kind === "agent" && !step.resultSchema ? (
               <Markdown isStreaming={false} look="quiet" text={output} />
             ) : (
               <pre className="font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">

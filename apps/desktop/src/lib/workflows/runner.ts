@@ -43,6 +43,8 @@ import {
   resumeRun,
   retryStep,
   startRun,
+  stepAt,
+  unfinishedSteps,
 } from "@/lib/workflows/engine"
 import {
   addRun,
@@ -56,6 +58,7 @@ import {
   removeWorkflow,
   useWorkflowStore,
 } from "@/lib/workflows/store"
+import { frame, untrustedNote } from "@/lib/workflows/webhook"
 import {
   fetchOpenPullRequests,
   restoreWorktree,
@@ -92,9 +95,12 @@ const again = new Set<string>()
 /** Chats this launch started or read, so how they end is news. */
 const followed = new Set<string>()
 /** Scripts at work, by run. */
-const scripts = new Set<string>()
+const scripts = new Map<string, string>()
 /** What scripts ended with, until it's saved. */
 const results = new Map<string, (run: WorkflowRun) => WorkflowRun>()
+const scriptKey = (runId: string, stepId: string) =>
+  JSON.stringify([runId, stepId])
+const scriptWorks = (id: string) => [...scripts.values()].includes(id)
 /** Runs whose problem was told, so a look every few seconds stays quiet. */
 const told = new Set<string>()
 /** Triggers being handled, so a slow one isn't taken for none. */
@@ -122,8 +128,11 @@ export async function startWorkflows(): Promise<void> {
     if (state.chats === before.chats) return
     for (const run of useWorkflowStore.getState().runs) {
       if (run.status !== "running") continue
-      const chatId = currentStep(run)?.state.chatId
-      if (!chatId || state.chats[chatId] === before.chats[chatId]) continue
+      const changed = unfinishedSteps(run).some(
+        ({ state: { chatId } }) =>
+          chatId && state.chats[chatId] !== before.chats[chatId]
+      )
+      if (!changed) continue
       // What ends a reply also sends what waited, so look once that is done.
       setTimeout(() => void drive(run.id), 0)
     }
@@ -190,6 +199,7 @@ interface Launch {
   title?: string
   input?: string
   hook?: WorkflowRun["hook"]
+  access?: NonNullable<WorkflowRun["script"]>["access"]
 }
 
 /** Starts a workflow, or finds the run that the same key started before. */
@@ -207,7 +217,7 @@ export function runWorkflow(
 
 async function start(
   id: string,
-  { origin, key, title, input, hook }: Launch & { key: string }
+  { origin, key, title, input, hook, access }: Launch & { key: string }
 ): Promise<WorkflowRun> {
   const workflow = getWorkflow(id)
   if (!workflow) throw new Error("This workflow was deleted.")
@@ -230,6 +240,7 @@ async function start(
     title,
     input,
     hook,
+    access,
     now,
   })
   saving.set(id, (saving.get(id) ?? 0) + 1)
@@ -243,7 +254,14 @@ async function start(
 }
 
 /** Lets runs that wait for another one of their workflow begin. */
+let starts = Promise.resolve()
+
 function startNext(workflowId: string): Promise<void> {
+  starts = starts.then(() => startQueued(workflowId))
+  return starts
+}
+
+function startQueued(workflowId: string): Promise<void> {
   const title = `Couldn’t start “${getWorkflow(workflowId)?.title}”`
   return attempt(`next:${workflowId}`, title, async () => {
     for (;;) {
@@ -251,7 +269,7 @@ function startNext(workflowId: string): Promise<void> {
         useWorkflowStore.getState().runs,
         workflowId,
         // A cancelled run's script still works in the folder.
-        ({ id }) => scripts.has(id)
+        ({ id }) => scriptWorks(id)
       )
       if (!next || isHeld) return
       await changeRun(next.id, startRun)
@@ -404,6 +422,9 @@ export async function drive(id: string): Promise<void> {
 /** Makes room for the next run after one is over. */
 async function release({ workflowId, title }: WorkflowRun): Promise<void> {
   await startNext(workflowId)
+  for (const { id } of useWorkflowStore.getState().workflows) {
+    if (id !== workflowId) await startNext(id)
+  }
   await attempt(`prune:${workflowId}`, `Couldn’t tidy up “${title}”`, () =>
     pruneRuns(workflowId)
   )
@@ -411,17 +432,62 @@ async function release({ workflowId, title }: WorkflowRun): Promise<void> {
 
 /** Does the next thing of a run. Returns whether there may be more. */
 async function moveOn(id: string): Promise<boolean> {
-  const result = results.get(id)
-  if (result) {
+  for (const [key, running] of scripts) {
+    if (running !== id) continue
+    const result = results.get(key)
+    if (!result) continue
     await changeRun(id, result)
-    results.delete(id)
-    endScript(id)
+    results.delete(key)
+    endScript(key)
     return true
   }
   const run = getRun(id)
   if (isHeld || run?.status !== "running") return false
+  if (run.script) {
+    const { progressScript } = await import("@/lib/workflows/script/progress")
+    const next = await progressScript(run, Date.now())
+    if (next !== run) {
+      await changeRun(id, (current) =>
+        current === run && !isHeld ? next : current
+      )
+      return !isHeld
+    }
+    const unfinished = unfinishedSteps(run)
+    for (const at of unfinished) {
+      if (at.step.kind === "checkpoint") continue
+      if (
+        at.step.kind === "script" &&
+        at.step.approvalId &&
+        stepAt(run, at.step.approvalId)?.state.status !== "completed"
+      )
+        continue
+      if (
+        run.workspace === "worktree" &&
+        !run.worktree &&
+        at.state.status === "pending"
+      ) {
+        const settingUp = unfinished.some(
+          ({ step, state }) =>
+            step.kind === "agent" &&
+            (state.status === "running" ||
+              (at.step.kind === "script" && state.status === "pending"))
+        )
+        if (
+          settingUp &&
+          (at.step.kind === "agent" || at.step.kind === "script")
+        )
+          continue
+      }
+      if (await moveStep(run, at)) return true
+    }
+    return false
+  }
   const at = currentStep(run)
-  if (!at) return false
+  return at ? moveStep(run, at) : false
+}
+
+async function moveStep(run: WorkflowRun, at: CurrentStep): Promise<boolean> {
+  const { id } = run
   const { step, state } = at
   const isDue = state.wakeAt !== undefined && state.wakeAt <= Date.now()
   switch (state.status) {
@@ -437,7 +503,7 @@ async function moveOn(id: string): Promise<boolean> {
       return true
     case "running":
       if (step.kind === "agent") return follow(run, step, state.chatId)
-      if (scripts.has(id)) return false
+      if (scripts.has(scriptKey(id, step.id))) return false
       await changeRun(id, (run) =>
         failStep(run, step.id, {
           error: CUT_OFF,
@@ -454,7 +520,12 @@ async function moveOn(id: string): Promise<boolean> {
 /** Whether a run is still in the middle of a step, after waiting for a save. */
 function isAt(id: string, stepId: string): boolean {
   const run = getRun(id)
-  const at = run?.status === "running" ? currentStep(run) : undefined
+  const at =
+    run?.status === "running"
+      ? run.script
+        ? stepAt(run, stepId)
+        : currentStep(run)
+      : undefined
   return !isHeld && at?.step.id === stepId && at.state.status === "running"
 }
 
@@ -483,17 +554,18 @@ async function begin(
     return true
   }
   if (step.kind === "script") {
-    scripts.add(id)
+    const key = scriptKey(id, step.id)
+    scripts.set(key, id)
     countScripts()
     try {
       await changeRun(id, (run) => beginStep(run, step.id, Date.now()))
     } catch (error) {
-      endScript(id)
+      endScript(key)
       throw error
     }
     if (isAt(id, step.id)) void execute(run, step)
-    else endScript(id)
-    return false
+    else endScript(key)
+    return Boolean(run.script)
   }
   await changeRun(id, (run) => beginStep(run, step.id, Date.now()))
   return true
@@ -522,9 +594,25 @@ function toPrompt(
 }
 
 /** Tells an agent what waits for its answer, and how to hold it back. */
-function stepNote({ title, steps }: WorkflowRun, step: AgentStep): string {
-  const place = `step ${steps.indexOf(step) + 1} of ${steps.length}`
-  return `[You're ${place} of the workflow ${JSON.stringify(title)}, which goes on by itself once you finish. Do only this step. Your last message is its result, so make it complete. If the step can't be done as asked, or shouldn't go on, end that message with a line that starts with "BLOCKED:" and says why, and the workflow pauses for me.]`
+function stepNote(run: WorkflowRun, step: AgentStep): string {
+  const { title, steps } = run
+  const place = run.script
+    ? `step ${JSON.stringify(step.title)}`
+    : `step ${steps.indexOf(step) + 1} of ${steps.length}`
+  const format = step.resultSchema
+    ? ` Your last reply must be only JSON matching this schema: ${step.resultSchema}.`
+    : ""
+  return `[You're ${place} of the workflow ${JSON.stringify(title)}, which goes on by itself once you finish. Do only this step. Your last message is its result, so make it complete.${format} If the step can't be done as asked, or shouldn't go on, end that message with a line that starts with "BLOCKED:" and says why, and the workflow pauses for me.]`
+}
+
+function agentBrief(run: WorkflowRun, step: AgentStep): string {
+  if (!run.script) return fillIn(step.prompt, run, { isPrompt: true })
+  const tag = run.hook?.tag
+  // A script may transform webhook fields before using them. Frame the entire
+  // derived brief so transformations can't strip its untrusted provenance.
+  return tag
+    ? `${frame(step.prompt, tag)}\n\n${untrustedNote(tag)}`
+    : step.prompt
 }
 
 function launch(run: WorkflowRun, step: AgentStep, chatId: string): void {
@@ -542,7 +630,7 @@ function launch(run: WorkflowRun, step: AgentStep, chatId: string): void {
     prompt: toPrompt(
       run,
       step,
-      `${fillIn(step.prompt, run, { isPrompt: true })}\n\n${stepNote(run, step)}`
+      `${agentBrief(run, step)}\n\n${stepNote(run, step)}`
     ),
   })
 }
@@ -729,7 +817,7 @@ async function follow(
     return true
   }
   const chat = getChat(chatId)
-  const outcome: Outcome | undefined = chat
+  let outcome: Outcome | undefined = chat
     ? readOutcome(run, chat)
     : { kind: "failed", error: "Its chat was deleted.", canRetry: false }
   const place = { worktree: chat?.worktree, branch: chat?.branch }
@@ -748,13 +836,29 @@ async function follow(
     }
     return false
   }
+  if (outcome.kind === "done" && step.resultSchema) {
+    const { agentResultSchema, checkAgentResult } = await import(
+      "@/lib/workflows/script/calls"
+    )
+    try {
+      const schema = agentResultSchema(run, step.id)
+      if (!schema) throw new Error("The agent's result schema is missing.")
+      outcome = {
+        kind: "done",
+        output: checkAgentResult(outcome.output, schema),
+      }
+    } catch (error) {
+      outcome = { kind: "failed", error: errorMessage(error), canRetry: true }
+    }
+  }
+  const finished = outcome
   const now = Date.now()
   await changeRun(id, (run) => {
     // Paused or cancelled meanwhile, along with its agent.
     if (run.status !== "running") return run
-    return outcome.kind === "done"
-      ? completeStep(run, step.id, outcome.output, now, place)
-      : failStep(run, step.id, { ...outcome, now })
+    return finished.kind === "done"
+      ? completeStep(run, step.id, finished.output, now, place)
+      : failStep(run, step.id, { ...finished, now })
   })
   return true
 }
@@ -778,7 +882,7 @@ async function execute(run: WorkflowRun, step: ScriptStep): Promise<void> {
   const now = Date.now()
   // The end of what it printed says how it went.
   const output = ended.output.trim().slice(-MAX_ANSWER)
-  results.set(run.id, (run) =>
+  results.set(scriptKey(run.id, step.id), (run) =>
     ended.error === undefined
       ? completeStep(run, step.id, output, now)
       : failStep(run, step.id, {
@@ -792,18 +896,22 @@ async function execute(run: WorkflowRun, step: ScriptStep): Promise<void> {
 }
 
 async function runIn(
-  { folder, workspace, worktree, branch }: WorkflowRun,
-  { projectId, scriptId }: ScriptStep
+  run: WorkflowRun,
+  { id, projectId, scriptId, expectedCommand }: ScriptStep
 ): Promise<{ output: string; error?: string }> {
+  const { folder, workspace, worktree, branch } = run
   if (!folder) throw new Error("It has no project folder to run in.")
   if (workspace === "worktree") {
     // Never in the project's own checkout instead.
     if (!worktree) throw new Error("Its worktree isn’t there.")
     await restoreWorktree(folder, worktree, branch)
   }
+  if (run.script && !isAt(run.id, id))
+    return { output: "", error: "The run stopped before its command started." }
   const { output, success, timedOut } = await runScript({
     projectId,
     scriptId,
+    expectedCommand,
     projectFolder: folder,
     folder: worktree ?? folder,
   })
@@ -820,9 +928,12 @@ async function runIn(
 export async function answerRun(
   id: string,
   stepId: string,
-  answer: { isApproved: boolean; note: string }
+  answer: { isApproved: boolean; note: string; choice?: string }
 ): Promise<void> {
-  await changeRun(id, (run) => answerApproval(run, stepId, answer, Date.now()))
+  const after = await changeRun(id, (run) =>
+    answerApproval(run, stepId, answer, Date.now())
+  )
+  if (after?.script && after.status === "stopped") stopRunAgents(after)
   await drive(id)
 }
 
@@ -837,9 +948,16 @@ export async function cancelWorkflowRun(id: string): Promise<void> {
   const before = getRun(id)
   const after = await changeRun(id, (run) => cancelRun(run, Date.now()))
   if (!before || !after || isEnded(before)) return
-  const chatId = currentStep(after)?.state.chatId
-  const working = chatId ? getChat(chatId) : undefined
-  if (chatId && working) {
+  stopRunAgents(after)
+  await release(after)
+}
+
+function stopRunAgents(run: WorkflowRun): void {
+  for (const {
+    state: { chatId },
+  } of unfinishedSteps(run)) {
+    const working = chatId ? getChat(chatId) : undefined
+    if (!chatId || !working) continue
     // Or what waits would start it again. Its reply can be over while the
     // tasks it handed out aren't.
     useChatStore.setState(({ chats }) => {
@@ -854,7 +972,6 @@ export async function cancelWorkflowRun(id: string): Promise<void> {
     stopWork(chatId)
     changeLimit(chatId, { resumes: false })
   }
-  await release(after)
 }
 
 /** Pauses every run, along with their agents, which Stop Everything ends. */
@@ -864,8 +981,12 @@ export function pauseWorkflows(): void {
     void attempt(`pause:${run.id}`, `Couldn’t pause “${run.title}”`, () =>
       changeRun(run.id, pauseRun).then((paused) => {
         // Or it would go on by itself once its plan limit resets.
-        const chatId = paused && currentStep(paused)?.state.chatId
-        if (chatId) changeLimit(chatId, { resumes: false })
+        if (!paused) return
+        for (const {
+          state: { chatId },
+        } of unfinishedSteps(paused)) {
+          if (chatId) changeLimit(chatId, { resumes: false })
+        }
       })
     )
   }

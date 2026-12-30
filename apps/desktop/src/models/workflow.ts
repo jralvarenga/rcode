@@ -85,6 +85,7 @@ const stepSchema = z.discriminatedUnion("kind", [
     ...stepBase,
     kind: z.literal("agent"),
     prompt: z.string(),
+    resultSchema: z.string().optional(),
     model: chatModelSchema as z.ZodType<ChatModel>,
     effort: z.string().optional(),
     access: accessSchema,
@@ -96,12 +97,20 @@ const stepSchema = z.discriminatedUnion("kind", [
     projectId: z.string(),
     /** One saved in the project. Its command is read when it runs. */
     scriptId: z.string(),
+    expectedCommand: z.string().optional(),
+    approvalId: z.string().optional(),
     retries,
   }),
   z.object({
     ...stepBase,
     kind: z.literal("approval"),
     message: z.string().optional(),
+    choices: z.array(z.string()).optional(),
+    command: z.string().optional(),
+  }),
+  z.object({
+    ...stepBase,
+    kind: z.literal("checkpoint"),
   }),
   z.object({
     ...stepBase,
@@ -117,20 +126,56 @@ export type ScriptStep = Extract<WorkflowStep, { kind: "script" }>
 
 const workspaceSchema = z.enum(["checkout", "worktree"])
 
-/** Steps that run one after the other, for the person or on a trigger (FR-OR-8). */
-export const workflowSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  steps: z.array(stepSchema).min(1),
-  triggers: z.array(triggerSchema),
-  /** The project's folder it works in. */
-  folder: z.string().optional(),
-  /** Its folder as it is, or one new worktree for all the steps of a run. */
-  workspace: workspaceSchema,
-  /** Whether its triggers start it. The person always can. */
-  isEnabled: z.boolean(),
-  createdAt: z.number(),
+export const MAX_SOURCE = 24_000
+
+export const callSchema = z.object({
+  name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/),
+  kind: z.enum([
+    "agent",
+    "script",
+    "approve",
+    "ask",
+    "wait",
+    "parallel",
+    "step",
+    "title",
+    "stop",
+  ]),
+  args: z.string().max(24_000),
 })
+export type ScriptCall = z.infer<typeof callSchema>
+const batchSchema = z.object({
+  calls: z.array(callSchema).min(1).max(12),
+  results: z.array(z.string()).optional(),
+})
+export type ScriptBatch = z.infer<typeof batchSchema>
+
+const scriptDefinitionSchema = z.object({
+  source: z.string().min(1).max(MAX_SOURCE),
+  access: accessSchema,
+  model: chatModelSchema as z.ZodType<ChatModel>,
+  effort: z.string().optional(),
+  webhookPaths: z.array(z.string()).max(20).optional(),
+})
+/** An ordered list of steps or a TypeScript definition (FR-OR-8). */
+export const workflowSchema = z
+  .object({
+    id: z.string(),
+    title: z.string(),
+    steps: z.array(stepSchema),
+    script: scriptDefinitionSchema.optional(),
+    triggers: z.array(triggerSchema),
+    /** The project's folder it works in. */
+    folder: z.string().optional(),
+    /** Its folder as it is, or one new worktree for all the steps of a run. */
+    workspace: workspaceSchema,
+    /** Whether its triggers start it. The person always can. */
+    isEnabled: z.boolean(),
+    createdAt: z.number(),
+  })
+  .refine(({ steps, script }) =>
+    script ? steps.length === 0 : steps.length > 0
+  )
 
 export type Workflow = z.infer<typeof workflowSchema>
 
@@ -190,8 +235,17 @@ export const workflowRunSchema = z
     input: z.string().optional(),
     /** For a run a webhook started. Its text is untrusted. */
     hook: runHookSchema.optional(),
-    /** As they were when it started: later edits are for later runs. */
-    steps: z.array(stepSchema).min(1),
+    /** A snapshot of ordered steps, or the calls recorded so far for a script. */
+    steps: z.array(stepSchema),
+    script: scriptDefinitionSchema
+      .extend({
+        batches: z.array(batchSchema).max(80),
+        error: z.string().optional(),
+        result: z.string().optional(),
+        stopped: z.boolean().optional(),
+        held: z.boolean().optional(),
+      })
+      .optional(),
     /** One for each step, in the same order. */
     states: z.array(stepStateSchema),
     folder: z.string().optional(),
@@ -215,6 +269,9 @@ export const workflowRunSchema = z
     updatedAt: z.number(),
     endedAt: z.number().optional(),
   })
-  .refine(({ steps, states }) => steps.length === states.length)
+  .refine(
+    ({ steps, states, script }) =>
+      steps.length === states.length && (Boolean(script) || steps.length > 0)
+  )
 
 export type WorkflowRun = z.infer<typeof workflowRunSchema>

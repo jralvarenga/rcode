@@ -17,6 +17,7 @@ export type ScriptResult = z.infer<typeof scriptResult>
 interface ScriptRun {
   projectId: string
   scriptId: string
+  expectedCommand?: string
   /** The project's folder. */
   projectFolder: string
   /** Where it runs: that folder, or the same place in a worktree of it. */

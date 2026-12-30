@@ -24,17 +24,21 @@ interface Start {
   /** What a webhook's request brought in. */
   hook?: WorkflowRun["hook"]
   now: number
+  access?: NonNullable<Workflow["script"]>["access"]
 }
 
 export function createRun(
-  { id: workflowId, title, steps, folder, workspace }: Workflow,
-  { now, title: subject, ...start }: Start
+  { id: workflowId, title, steps, folder, workspace, script }: Workflow,
+  { now, title: subject, access, ...start }: Start
 ): WorkflowRun {
   return {
     ...start,
     workflowId,
     title: subject ? `${title}: ${subject}` : title,
     steps,
+    ...(script && {
+      script: { ...script, access: access ?? script.access, batches: [] },
+    }),
     states: steps.map(() => ({ status: "pending", attempts: 0 })),
     folder,
     workspace,
@@ -54,34 +58,64 @@ export type CurrentStep = {
   state: StepState
 }
 
-/** The step a run is at: the first one that isn't done. */
-export function currentStep(run: WorkflowRun): CurrentStep | undefined {
-  const index = run.states.findIndex(({ status }) => status !== "completed")
+/** Finds a saved step, including one alongside another call in a script. */
+export function stepAt(run: WorkflowRun, id: string): CurrentStep | undefined {
+  const index = run.steps.findIndex((step) => step.id === id)
   const step = run.steps[index]
   const state = run.states[index]
   return step && state ? { index, step, state } : undefined
 }
 
-/** Whether a run can't go on without the person. */
-export function needsPerson(run: WorkflowRun): boolean {
-  if (run.status === "paused") return true
-  const at = currentStep(run)
-  return (
-    run.status === "running" &&
-    at?.step.kind === "approval" &&
-    at.state.status === "waiting"
+export function unfinishedSteps(run: WorkflowRun): CurrentStep[] {
+  return run.steps.flatMap((step, index) => {
+    const state = run.states[index]
+    return state && state.status !== "completed" ? [{ index, step, state }] : []
+  })
+}
+
+function approvalStep(run: WorkflowRun): CurrentStep | undefined {
+  if (run.status !== "running") return undefined
+  return unfinishedSteps(run).find(
+    ({ step, state }) => step.kind === "approval" && state.status === "waiting"
   )
 }
 
-/**
- * Whether a run goes on in a moment, or as soon as the person approves. Its
- * agents and scripts count by themselves. Waits and new tries are saved, and
- * go on when rcode opens again.
- */
+/** A run's current step for display. Script runs can have several. */
+export function currentStep(run: WorkflowRun): CurrentStep | undefined {
+  const unfinished = unfinishedSteps(run)
+  if (!run.script) return unfinished[0]
+  return (
+    (run.status === "paused"
+      ? unfinished.find(({ state }) => state.status === "failed")
+      : approvalStep(run)) ?? unfinished[0]
+  )
+}
+
+function effectStep(run: WorkflowRun, id: string): CurrentStep | undefined {
+  return run.script ? stepAt(run, id) : currentStep(run)
+}
+
+export function needsPerson(run: WorkflowRun): boolean {
+  return run.status === "paused" || Boolean(approvalStep(run))
+}
+
+/** Waits and retries can resume when rcode opens again. */
 export function holdsOpen(run: WorkflowRun): boolean {
-  const at = currentStep(run)
-  if (run.status !== "running" || !at) return false
-  return at.state.status === "pending" || needsPerson(run)
+  if (run.status !== "running") return false
+  if (!run.script)
+    return currentStep(run)?.state.status === "pending" || needsPerson(run)
+  const batch = run.script.batches.at(-1)
+  if (!batch || batch.results) return true
+  return (
+    needsPerson(run) ||
+    unfinishedSteps(run).some(
+      ({ step, state }) =>
+        state.status === "pending" &&
+        (step.kind !== "script" ||
+          !step.approvalId ||
+          stepAt(run, step.approvalId)?.state.status === "completed")
+    )
+  )
 }
 
 /**
@@ -94,7 +128,7 @@ function changeStep(
   from: readonly StepState["status"][],
   change: (state: StepState) => StepState
 ): WorkflowRun {
-  const at = currentStep(run)
+  const at = effectStep(run, stepId)
   if (isEnded(run) || at?.step.id !== stepId) return run
   if (!from.includes(at.state.status)) return run
   return { ...run, states: run.states.with(at.index, change(at.state)) }
@@ -112,10 +146,22 @@ export function pickNext(
     .filter(({ status }) => status === "queued")
     .toSorted((a, b) => a.startedAt - b.startedAt)
   if (!next) return undefined
-  const active = own.filter(
+  const active = runs.filter(
     (run) => run.status !== "queued" && (!isEnded(run) || isAtWork(run))
   )
-  return active.length < MAX_ACTIVE[next.workspace] ? next : undefined
+  const ownActive = active.filter((run) => run.workflowId === workflowId)
+  if (ownActive.length >= MAX_ACTIVE[next.workspace]) return undefined
+  const inFolder = next.folder
+    ? active.filter(
+        (run) => run.folder === next.folder && run.workspace === next.workspace
+      )
+    : []
+  if (
+    (next.script || inFolder.some((run) => run.script)) &&
+    inFolder.length >= MAX_ACTIVE[next.workspace]
+  )
+    return undefined
+  return next
 }
 
 export function startRun(run: WorkflowRun): WorkflowRun {
@@ -130,7 +176,7 @@ export function beginStep(
   chatId?: string
 ): WorkflowRun {
   if (run.status !== "running") return run
-  const step = currentStep(run)?.step
+  const step = effectStep(run, stepId)?.step
   return changeStep(run, stepId, ["pending"], (state) => ({
     status:
       step?.kind === "approval" || step?.kind === "wait"
@@ -166,7 +212,7 @@ export function completeStep(
     worktree: place.worktree ?? run.worktree,
     branch: place.branch ?? run.branch,
   }
-  return currentStep(next)
+  return next.script || currentStep(next)
     ? placed
     : { ...placed, status: "completed", endedAt: now }
 }
@@ -186,7 +232,7 @@ export function failStep(
   stepId: string,
   { error, output, canRetry, now }: Failure
 ): WorkflowRun {
-  const step = currentStep(run)?.step
+  const step = effectStep(run, stepId)?.step
   const retries = step && "retries" in step ? step.retries : 0
   let wakeAt: number | undefined
   const next = changeStep(run, stepId, ["pending", "running"], (state) => {
@@ -219,6 +265,30 @@ export function retryStep(run: WorkflowRun, stepId: string): WorkflowRun {
  */
 export function resumeRun(run: WorkflowRun): WorkflowRun {
   if (run.status !== "paused") return run
+  if (run.script) {
+    const renew = new Set(
+      unfinishedSteps(run).flatMap(({ step, state }) =>
+        step.kind === "script" && step.approvalId && state.status === "failed"
+          ? [step.approvalId]
+          : []
+      )
+    )
+    return {
+      ...run,
+      script: { ...run.script, error: undefined, held: undefined },
+      status: "running",
+      states: run.states.map((state, index) => {
+        const step = run.steps[index]
+        return state.status === "failed" ||
+          (run.script?.held &&
+            step?.kind === "agent" &&
+            state.status === "running") ||
+          (step && renew.has(step.id))
+          ? restart(state)
+          : state
+      }),
+    }
+  }
   const at = currentStep(run)
   if (!at) return { ...run, status: "running" }
   const next = changeStep(
@@ -232,22 +302,49 @@ export function resumeRun(run: WorkflowRun): WorkflowRun {
 
 /** Holds a run at the step it's at. One waiting for the person already is. */
 export function pauseRun(run: WorkflowRun): WorkflowRun {
-  if (run.status !== "running" || needsPerson(run)) return run
-  return { ...run, status: "paused" }
+  if (run.status !== "running") return run
+  if (!run.script && needsPerson(run)) return run
+  if (
+    run.script &&
+    needsPerson(run) &&
+    !unfinishedSteps(run).some(
+      ({ step, state }) => step.kind === "agent" && state.status === "running"
+    )
+  )
+    return run
+  return {
+    ...run,
+    status: "paused",
+    ...(run.script && { script: { ...run.script, held: true } }),
+  }
 }
 
 /** Goes on after an approval, or ends the run when it was turned down. */
 export function answerApproval(
   run: WorkflowRun,
   stepId: string,
-  { isApproved, note }: { isApproved: boolean; note: string },
+  {
+    isApproved,
+    note,
+    choice,
+  }: { isApproved: boolean; note: string; choice?: string },
   now: number
 ): WorkflowRun {
-  const at = currentStep(run)
+  const at = effectStep(run, stepId)
   if (at?.step.kind !== "approval" || run.status !== "running") return run
   const said = note.trim()
   if (isApproved) {
-    const output = said ? `Approved: ${said}` : "Approved"
+    if (
+      at.step.choices &&
+      (choice === undefined || !at.step.choices.includes(choice))
+    )
+      return run
+    const output =
+      at.step.choices && choice !== undefined
+        ? choice
+        : said
+          ? `Approved: ${said}`
+          : "Approved"
     return completeStep(run, stepId, output, now)
   }
   const next = changeStep(run, stepId, ["waiting"], (state) => ({

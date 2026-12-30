@@ -225,6 +225,7 @@ pub async fn run_workspace_script(
     project_folder: String,
     folder: String,
     script_id: String,
+    expected_command: Option<String>,
 ) -> Result<ScriptResult, String> {
     crate::app::async_runtime::spawn_blocking(move || {
         use crate::cli::{environment, process};
@@ -234,6 +235,9 @@ pub async fn run_workspace_script(
         }
         let script =
             crate::history::workspace_script(&app, &project_id, &project_folder, &script_id)?;
+        if expected_command.is_some_and(|expected| expected != script) {
+            return Err("The project's script changed after the workflow read it. Start a new run to use the changed command.".into());
+        }
         if folder != project_folder && !crate::worktrees::is_worktree_of(&project_folder, &folder) {
             return Err("This folder isn't a worktree of the project.".into());
         }

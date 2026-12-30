@@ -2,7 +2,11 @@ import { z } from "zod"
 
 import { clip } from "@/lib/chat/delegates"
 import { fetchBranches } from "@/lib/chat/workspaces"
-import { chooseAccess, chooseModel } from "@/lib/orchestration/targets"
+import {
+  chooseAccess,
+  chooseModel,
+  lowestAccess,
+} from "@/lib/orchestration/targets"
 import {
   type AgentTool,
   access,
@@ -30,6 +34,7 @@ import {
   deleteWorkflow,
   runWorkflow,
 } from "@/lib/workflows/runner"
+import { SCRIPT_API, SCRIPT_TEMPLATE } from "@/lib/workflows/script/api"
 import {
   addWorkflow,
   changeWorkflow,
@@ -42,6 +47,7 @@ import { scheduleSchema } from "@/models/orchestration"
 import {
   HOOK_NAME,
   MAX_RETRIES,
+  MAX_SOURCE,
   MAX_STEPS,
   type Workflow,
   type WorkflowRun,
@@ -165,11 +171,26 @@ export const workflowTools: readonly AgentTool[] = [
   tool({
     name: "save_workflow",
     description:
-      "Saves a workflow: steps that run one after the other, each saved so a restart goes on where it was. Steps are agents, scripts saved in the project, approvals of the person and waits. Only when the person asks for one. With `workflowId` it changes one for its next runs, leaving what you don't give as it is. For a single prompt on a timer, use schedule_task.",
+      "Saves a durable workflow as ordered steps or an async TypeScript script. Read workflow_script_api and use check_workflow_script for TypeScript. Only when the person asks. With workflowId, edits apply to future runs. For a single prompt on a timer, use schedule_task.",
     schema: z.object({
       workflowId: id.optional(),
       title: title.optional(),
       steps: z.array(stepInput).min(1).max(MAX_STEPS).optional(),
+      source: z
+        .string()
+        .min(1)
+        .max(MAX_SOURCE)
+        .optional()
+        .describe(
+          "TypeScript with an export default defineWorkflow(async (workflow) => { ... }). Give source or steps."
+        ),
+      webhookPaths: z
+        .array(z.string().max(200).regex(REQUEST_PLACE))
+        .max(20)
+        .optional()
+        .describe(
+          "Request paths to keep for a script, in addition to its redacted request input."
+        ),
       triggers: z
         .array(triggerInput)
         .max(MAX_TRIGGERS)
@@ -204,16 +225,35 @@ export const workflowTools: readonly AgentTool[] = [
         input.project || !before
           ? chooseFolder(input.project, chat)
           : before.folder
-      if (before && folder !== before.folder && !input.steps) {
-        throw new Error("Give its steps too when you move it to a project.")
+      if (input.source && input.steps) {
+        throw new Error("Give either source or steps.")
       }
-      const steps = input.steps
-        ? await Promise.all(
-            input.steps.map((step) => toStep(step, folder, caller))
-          )
-        : before?.steps
+      if (before && folder !== before.folder && !input.steps && !input.source) {
+        throw new Error(
+          "Give its definition too when you move it to a project."
+        )
+      }
+      const source =
+        input.source ?? (input.steps ? undefined : before?.script?.source)
+      if (!source && input.webhookPaths)
+        throw new Error("Webhook paths require a TypeScript workflow.")
+      if (input.source) {
+        const { compileWorkflow } = await import(
+          "@/lib/workflows/script/compile"
+        )
+        compileWorkflow(input.source)
+      }
+      const steps = source
+        ? []
+        : input.steps
+          ? await Promise.all(
+              input.steps.map((step) => toStep(step, folder, caller))
+            )
+          : before?.steps
       if (!name || !steps) {
-        throw new Error("A new one needs a title and steps.")
+        throw new Error(
+          "A new workflow needs a title and steps or TypeScript source."
+        )
       }
       const workspace = input.workspace ?? before?.workspace ?? "checkout"
       checkSteps(steps, workspace)
@@ -223,6 +263,23 @@ export const workflowTools: readonly AgentTool[] = [
       const onlyTurnsOff =
         before && enabled === false && !Object.values(changes).some(Boolean)
       if (!onlyTurnsOff) checkAccess(steps, own.access)
+      const script = source
+        ? {
+            source,
+            model: before?.script?.model ?? own.model,
+            effort: before?.script ? before.script.effort : own.effort,
+            access:
+              onlyTurnsOff && before.script
+                ? before.script.access
+                : input.source
+                  ? own.access
+                  : lowestAccess(
+                      before?.script?.access ?? own.access,
+                      own.access
+                    ),
+            webhookPaths: input.webhookPaths ?? before?.script?.webhookPaths,
+          }
+        : undefined
       if (workspace === "worktree") await checkRepository(folder)
       const wanted = (current: Workflow | undefined) =>
         input.triggers
@@ -246,6 +303,7 @@ export const workflowTools: readonly AgentTool[] = [
       const change = {
         title: name,
         steps,
+        script,
         folder,
         workspace,
         isEnabled,
@@ -260,15 +318,54 @@ export const workflowTools: readonly AgentTool[] = [
         await addWorkflow(workflow)
         return describeWorkflow(workflow)
       }
-      const saved = await changeWorkflow(before.id, (now) => ({
-        ...now,
-        ...change,
-        // A trigger can have gone on, or a webhook changed its address, while
-        // this was worked out.
-        triggers: toSaved(now),
-      }))
+      const saved = await changeWorkflow(before.id, (now) => {
+        if (onlyTurnsOff) return { ...now, isEnabled: false }
+        if (now.steps !== before.steps || now.script !== before.script) {
+          throw new Error(
+            "The workflow definition changed meanwhile. Read it again before saving."
+          )
+        }
+        return {
+          ...now,
+          ...change,
+          // A trigger can have gone on, or a webhook changed its address, while
+          // this was worked out.
+          triggers: toSaved(now),
+        }
+      })
       if (!saved) throw new Error("It was deleted meanwhile.")
       return describeWorkflow(saved)
+    },
+  }),
+  tool({
+    name: "workflow_script_api",
+    description:
+      "Reads the TypeScript workflow API declarations and authoring rules.",
+    isReadOnly: true,
+    schema: z.object({}),
+    run: async () => ({
+      declarations: SCRIPT_API,
+      example: SCRIPT_TEMPLATE,
+      rules: [
+        "Await every call. Use stable names unique within a run, including in loops.",
+        "Use parallel with a callback that returns a tuple of call promises. Its results advance together in registration order.",
+        "Return JSON values. A pure step takes a synchronous callback and cannot make workflow calls.",
+        "Imports and ambient access are unavailable. Use workflow.now and workflow.random() for deterministic time and randomness.",
+        "An agent defaults to Ask access. A project script at limited access asks the person to approve its exact command.",
+        "Webhook input and declared webhook paths contain redacted request text. Prompts generated from webhook runs are framed as untrusted data.",
+      ],
+    }),
+  }),
+  tool({
+    name: "check_workflow_script",
+    description:
+      "Checks TypeScript workflow syntax and types without running it. See workflow_script_api.",
+    isReadOnly: true,
+    schema: z.object({ source: z.string().min(1).max(MAX_SOURCE) }),
+    run: async ({ source }) => {
+      const { compileWorkflow } = await import("@/lib/workflows/script/compile")
+      compileWorkflow(source)
+      return { valid: true }
     },
   }),
   tool({
@@ -303,13 +400,16 @@ export const workflowTools: readonly AgentTool[] = [
       refuseUnasked(caller)
       const workflow = findWorkflow(workflowId)
       checkAccess(workflow.steps, caller.own.access)
-      if (usesInput(workflow) && !input) {
+      if (!workflow.script && usesInput(workflow) && !input) {
         throw new Error("Its steps use {{input}}, so give an `input`.")
       }
       const run = await runWorkflow(workflowId, {
         origin: "agent",
         key: requestId && `request:${caller.chat.id}:${requestId}`,
         input,
+        access:
+          workflow.script &&
+          lowestAccess(workflow.script.access, caller.own.access),
       })
       return summarizeRun(run)
     },
@@ -327,6 +427,8 @@ export const workflowTools: readonly AgentTool[] = [
         input: run.input,
         worktree: run.worktree,
         branch: run.branch,
+        scriptResult: run.script?.result,
+        scriptError: run.script?.error,
         steps: run.steps.map(({ id, kind, title }, index) => {
           const state = run.states[index]
           return {
@@ -534,7 +636,10 @@ function describeWorkflow(workflow: Workflow): Record<string, unknown> {
     webhooks: triggers.some(({ type }) => type === "webhook")
       ? HOOK_ADDRESS_NOTE
       : undefined,
-    needsInput: usesInput(workflow),
+    needsInput: !workflow.script && usesInput(workflow),
+    source: workflow.script?.source,
+    webhookPaths: workflow.script?.webhookPaths,
+    access: workflow.script?.access,
     steps: steps.map((step) =>
       step.kind === "agent"
         ? {
@@ -558,7 +663,7 @@ function summarizeRun(run: WorkflowRun): Record<string, unknown> {
     status,
     now: describeRun(run),
     step: at?.step.id,
-    error: at?.state.error,
+    error: run.script?.error ?? at?.state.error,
     startedAt: new Date(startedAt).toISOString(),
     endedAt: endedAt && new Date(endedAt).toISOString(),
   }

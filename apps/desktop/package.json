@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@codemirror/language": "6.13.1",
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
     "@lexical/rich-text": "0.48.0",
     "@lezer/highlight": "1.2.5",
     "@mdxeditor/editor": "4.6.5",
@@ -44,6 +45,7 @@
     "lexical": "0.48.0",
     "lucide-react": "1.94.0",
     "motion": "15.0.3",
+    "quickjs-emscripten-core": "0.32.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "3.8.0",
@@ -55,6 +57,7 @@
     "tldts-icann": "7.6.10",
     "torph": "0.2.0",
     "unified": "11.0.5",
+    "workflow-typescript": "npm:typescript@5.9.3",
     "yaml": "2.9.1",
     "zod": "4.6.7",
     "zustand": "5.1.0"

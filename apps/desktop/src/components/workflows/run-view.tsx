@@ -93,6 +93,14 @@ export function RunView({ run }: Props) {
               )
             })}
           </ol>
+          {run.script?.result && run.script.result !== "null" && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-medium">Result</h2>
+              <pre className="max-h-64 scroll-fade overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
+                {run.script.result}
+              </pre>
+            </section>
+          )}
         </div>
       </div>
       <RunDock run={run} />

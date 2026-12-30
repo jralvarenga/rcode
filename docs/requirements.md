@@ -256,13 +256,14 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 ### FR-OR-8 Durable workflows
 
-- When I ask, an agent saves a workflow: steps that run one after the other. A step is an agent with its own model and access, a script saved in the project, an approval of mine, or a wait.
+- When I ask, an agent saves a workflow as ordered steps or async TypeScript. A step can run an agent with its own model and access, run a script saved in the project, ask for my approval or wait. A TypeScript workflow also supports branches, loops, parallel calls, questions with choices, typed agent results and pure checkpoints.
+- I can edit and check a TypeScript definition on its workflow page. The run keeps the source it started with. It replays completed calls by stable name and pauses when the replay differs. The script runs in a bounded interpreter with deterministic time and randomness. All external effects use saved workflow steps, and approvals for project scripts show the exact command.
 - It starts when I run it, on a schedule, on each new pull request that isn't from a fork, or on each request to one of its webhooks. A webhook's address is only shown to me, on the workflow's page, where I copy it or give it a new one. It works through T3 Connect from anywhere, or on remote access's port where that can be reached. A webhook can filter requests and say which ones are the same delivery, so a sender's retry starts one run. Its steps get the request with credentials in its headers, query and form fields left out, and an agent is told that what came from it is untrusted.
 - Every step is saved before it starts and when it ends. After a restart, a run goes on from there: steps that ended aren't done again, and an agent goes on in its own chat.
 - Something that failed is only tried again by itself when its step says that's safe. Otherwise the run pauses, and I resume or cancel it.
 - Only I approve a step. No agent can approve or resume a run, and none gets more access through a workflow than it has.
 - The Workflows page lists what waits for me first, then what is in progress, my workflows with everything their steps do, and the last runs with each step's result.
-- They run while rcode is open, or all the time with a server (FR-RM-2). A script that is running when the app opens or closes on a server pauses its run.
+- They run while rcode is open, or all the time with a server (FR-RM-2). An interrupted project script pauses its run unless automatic retries are enabled.
 
 ### FR-OR-9 Outside agents
 

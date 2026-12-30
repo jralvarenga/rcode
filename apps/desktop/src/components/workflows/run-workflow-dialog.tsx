@@ -31,7 +31,7 @@ export function RunWorkflowDialog({
 
   function submit(event: FormEvent): void {
     event.preventDefault()
-    if (input.trim() && !isPending) onRun(input.trim())
+    if ((workflow.script || input.trim()) && !isPending) onRun(input.trim())
   }
 
   return (
@@ -43,7 +43,9 @@ export function RunWorkflowDialog({
               Run “{workflow.title}”
             </DialogTitle>
             <DialogDescription>
-              Its steps use what you write here.
+              {workflow.script
+                ? "You can give the script an input."
+                : "Its steps use what you write here."}
             </DialogDescription>
           </header>
           <div className="flex flex-col gap-2">
@@ -66,7 +68,10 @@ export function RunWorkflowDialog({
             >
               Cancel
             </Button>
-            <Button disabled={!input.trim() || isPending} type="submit">
+            <Button
+              disabled={(!workflow.script && !input.trim()) || isPending}
+              type="submit"
+            >
               Run
             </Button>
           </div>

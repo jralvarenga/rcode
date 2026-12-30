@@ -10,12 +10,13 @@ import type { WorkflowRun } from "@/models/workflow"
 
 interface Props {
   run: WorkflowRun
-  at: CurrentStep
+  at?: CurrentStep
 }
 
 /** Where a run paused and why, with a way to go on. */
 export function RunPaused({ run, at }: Props) {
   const isSettled = useSettled()
+  const error = run.script?.error ?? at?.state.error
   const resume = useMutation({
     mutationFn: () => resumeWorkflowRun(run.id),
     meta: { errorTitle: `Couldn’t go on with “${run.title}”` },
@@ -26,11 +27,15 @@ export function RunPaused({ run, at }: Props) {
         aria-hidden="true"
         className="size-4 shrink-0 text-warning"
       />
-      <p className="min-w-0 flex-1 truncate">Paused at “{at.step.title}”</p>
-      {at.state.error && (
+      <p className="min-w-0 flex-1 truncate">
+        {at && !run.script?.error
+          ? `Paused at “${at.step.title}”`
+          : "Workflow paused"}
+      </p>
+      {error && (
         <ErrorDetails
-          message={at.state.error}
-          title={`“${at.step.title}” stopped`}
+          message={error}
+          title={`“${at?.step.title ?? run.title}” paused`}
         />
       )}
       <Button
