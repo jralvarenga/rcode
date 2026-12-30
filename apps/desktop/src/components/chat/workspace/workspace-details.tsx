@@ -121,7 +121,7 @@ export function WorkspaceDetails({
             title={folder}
           >
             {project ? (
-              <ProjectGlyph className="size-4 shrink-0" icon={project.icon} />
+              <ProjectGlyph className="size-4 shrink-0" project={project} />
             ) : (
               <Folder
                 aria-hidden="true"

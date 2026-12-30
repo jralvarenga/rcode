@@ -206,6 +206,8 @@ commands! {
     async result history::delete_draft(app, state, chat_id);
     async result history::save_project(app, state, project);
     async result history::delete_project(app, state, id);
+    async result history::save_chat_group(app, state, group);
+    async result history::delete_chat_group(app, state, id);
     async result history::load_schedules(app, state);
     async result history::save_schedule(app, state, id, data);
     async result history::delete_schedule(app, state, id);
@@ -218,7 +220,7 @@ commands! {
     async result history::delete_workflow_run(app, state, id);
     async result descriptions::project_description(folders, path);
     async result descriptions::save_project_description(folders, path, text, expected);
-    async result projects::project_icons(folder);
+    async result projects::project_favicon(folders);
     async result project_file::read_project_file(folder);
     async result project_file::create_project_file(folder, text);
     async result pull_requests::pull_requests(folder, wanted);
@@ -292,6 +294,11 @@ commands! {
     async result checkouts::actions::checkout_pull_request_context(folder, base);
     async result checkouts::actions::checkout_open_pull_request(folder, title, body, base, head);
     async result checkouts::review::review_diffs(folder, request);
+    async result checkouts::files::workspace_entries(folder, directory);
+    async result checkouts::files::search_workspace(folder, request);
+    async result checkouts::files::read_workspace_file(folder, request);
+    async result checkouts::files::write_workspace_file(folder, request);
+    async result remote::assets::remote_asset(app, state, connection, source);
     async result checkouts::review::review_commits(folder, base);
     async result checkouts::review::review_file(folder, request);
     async result terminals::open_terminal(app, id, scope, folder, command, cols, rows, on_event);
@@ -449,7 +456,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 46] = [
+        const NEED_THE_WINDOW: [&str; 51] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -470,6 +477,11 @@ mod tests {
             "browser::save_browser_picture",
             "browser::browser_upload_files",
             "browser::browser_chat_files",
+            "browser::import::browser_import_sources",
+            "browser::import::browser_import_sites",
+            "browser::import::browser_import_icons",
+            "browser::import::import_browser_cookies",
+            "browser::import::clear_browser_sign_ins",
             "browser::popout::open_popout",
             "browser::popout::close_popout",
             "browser::popout::leave_popout",

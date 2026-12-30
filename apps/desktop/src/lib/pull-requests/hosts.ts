@@ -1,3 +1,4 @@
+import { contextFor } from "@/lib/accounts/self-hosted"
 import { readPullRequestUrl } from "@/lib/chat/pull-request-links"
 import type { HostId } from "@/models/accounts/connection"
 
@@ -36,12 +37,33 @@ const words: Record<HostId, HostWords> = {
     short: "PR",
     mark: "#",
   },
+  forgejo: {
+    name: "Forgejo / Gitea",
+    cli: "gt",
+    term: "pull request",
+    short: "PR",
+    mark: "#",
+  },
+  bitbucketDataCenter: {
+    name: "Bitbucket Data Center",
+    cli: "bkt",
+    term: "pull request",
+    short: "PR",
+    mark: "#",
+  },
   origin: {
     name: "Origin",
     cli: "origin",
     term: "pull request",
     short: "PR",
     mark: "#",
+  },
+  azure: {
+    name: "Azure DevOps",
+    cli: "az",
+    term: "pull request",
+    short: "PR",
+    mark: "!",
   },
 }
 
@@ -133,6 +155,42 @@ export function hostCommands(pr: {
       diff: `bkt pr diff ${n} ${repo}`,
       checks: `bkt pr checks ${n} ${repo}`,
       comments: `\`bkt pr comments ${n} --state unresolved ${repo}\``,
+    }
+  }
+  if (host === "forgejo" && address) {
+    const base = address.server
+    const api = `gt api --host ${quote(base ?? "")}`
+    const repo = `${base}/api/v1/repos/${repository}`
+    const pull = `${repo}/pulls/${n}`
+    return {
+      view: `${api} ${quote(pull)}`,
+      diff: `${api} ${quote(`${pull}.diff`)}`,
+      checks: `${api} ${quote(`${repo}/commits/${encodeURIComponent(pr.headRef)}/status`)}`,
+      comments: `\`${api} ${quote(`${pull}/reviews`)}\` and \`${api} ${quote(`${repo}/issues/${n}/comments`)}\``,
+    }
+  }
+  if (host === "bitbucketDataCenter") {
+    const [project, slug] = repository.split("/")
+    // bkt picks the active context without one, which may be another server's.
+    const context = contextFor(address?.server)
+    const repo = `--project ${quote(project ?? "")} --repo ${quote(slug ?? "")}${context ? ` --context ${quote(context)}` : ""}`
+    return {
+      view: `bkt pr view ${n} ${repo}`,
+      diff: `bkt pr diff ${n} ${repo}`,
+      checks: `bkt pr checks ${n} ${repo}`,
+      comments: `\`bkt pr comments ${n} ${repo}\``,
+    }
+  }
+  if (host === "azure") {
+    // Its numbers are the organization's, so `--id` alone finds one.
+    const organization = `--organization https://dev.azure.com/${repository.split("/")[0]}`
+    const id = `--id ${n} ${organization} --detect false`
+    return {
+      view: `az repos pr show ${id}`,
+      // Azure keeps no patch: the branch against the one it merges into.
+      diff: `git fetch origin && git diff origin/$(az repos pr show ${id} --query targetRefName -o tsv | sed 's#^refs/heads/##')...origin/${quote(pr.headRef)}`,
+      checks: `az repos pr policy list ${id}`,
+      comments: `\`az devops invoke --area git --resource pullRequestThreads ${organization} --route-parameters project=<project> repositoryId=<repository> pullRequestId=${n}\` (the ids are in \`az repos pr show\`)`,
     }
   }
   if (host === "origin") {

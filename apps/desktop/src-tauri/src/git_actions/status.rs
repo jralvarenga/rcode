@@ -95,7 +95,10 @@ pub fn read_status(folder: &str) -> Result<Option<GitStatus>, String> {
     let host = url
         .as_deref()
         .and_then(parse_remote)
-        .map(|(hostname, path)| guess(&hostname, &path));
+        .map(|(hostname, path)| {
+            crate::pull_request_view::self_hosted::remote(&hostname, &path)
+                .map_or_else(|| guess(&hostname, &path), |repo| repo.host().into())
+        });
     let tracking = match (&remote, &branch) {
         (Some(remote), Some(branch)) => Some(format!("refs/remotes/{remote}/{branch}")),
         _ => None,

@@ -18,7 +18,7 @@ const url = z
   .string()
   .max(2000)
   .describe(
-    "A pull request's link on GitHub, GitLab, Bitbucket Cloud or Origin. The chat's own pull request when left out."
+    "A pull request's link on GitHub, GitLab, Bitbucket Cloud, Origin or Azure DevOps. The chat's own pull request when left out."
   )
 
 /** The pull request a call is about, or the chat's own. */

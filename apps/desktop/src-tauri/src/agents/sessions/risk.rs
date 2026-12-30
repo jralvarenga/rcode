@@ -249,10 +249,31 @@ const PRIVATE: &[&str] = &[
     "Library/Mail",
     "Library/Cookies",
     "Library/Safari",
+    // Every browser cookies can be imported from (see browser/import).
     "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/Vivaldi",
+    "Library/Application Support/com.operasoftware.Opera",
+    "Library/Application Support/net.imput.helium",
     "Library/Application Support/Firefox",
+    "Library/Application Support/zen",
     "Library/Application Support/BraveSoftware",
     "Library/Application Support/Arc",
+    "Library/Containers/com.apple.Safari",
+    "Library/WebKit",
+    ".config/google-chrome",
+    ".config/chromium",
+    ".config/microsoft-edge",
+    ".config/BraveSoftware",
+    ".config/vivaldi",
+    ".config/opera",
+    ".config/net.imput.helium",
+    ".config/zen",
+    ".mozilla",
+    ".zen",
+    "snap/firefox",
+    ".var/app/app.zen_browser.zen",
     "Library/Application Support/AddressBook",
     "Library/Application Support/1Password",
     "Library/Group Containers",
@@ -617,6 +638,8 @@ impl Guard {
             "defaults" if matches!(action, "write" | "delete" | "import") => return Some(PERSONAL),
             "kill" if has(&["-1"]) => return Some(SYSTEM),
             "security" if !matches!(action, "" | "help" | "find-identity") => return Some(SECRETS),
+            // Reads a Linux keyring, where browsers keep their cookie keys.
+            "secret-tool" if action != "" => return Some(SECRETS),
             "osascript" => return Some(CONTROLS_APPS),
             "curl" | "http" | "https" | "xh"
                 if args.iter().any(|arg| {
@@ -985,7 +1008,9 @@ fn adb(args: &[String]) -> Option<Reason> {
     let mut words = args.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
-            "-e" => emulator = true,
+            // `-e` means any device over TCP/IP, a phone paired over Wi-Fi
+            // included, and adb goes by `-s` when both are given.
+            "-e" => {}
             // Another serial, a transport or a variable can be a phone.
             "-s" => emulator = words.next().is_some_and(|serial| is_emulator(serial)),
             "-d" | "-t" | "--one-device" => return Some(PHONE),
@@ -1240,7 +1265,8 @@ mod tests {
             "adb version",
             "adb start-server",
             "adb",
-            "adb -e install app.apk",
+            "adb -s emulator-5554 -e install app.apk",
+            "adb -e -s emulator-5554 logcat -d",
             "adb -s emulator-5554 logcat -d",
             "adb -semulator-5554 logcat -d",
             "ANDROID_SERIAL=R5CT adb -s emulator-5554 shell input tap 1 1",
@@ -1405,9 +1431,26 @@ mod tests {
                 SECRETS,
             ),
             ("security find-generic-password -w -s a", SECRETS),
+            ("secret-tool lookup application chrome", SECRETS),
+            (
+                "sqlite3 ~/.config/google-chrome/Default/Cookies 'select * from cookies'",
+                SECRETS,
+            ),
+            ("cat ~/.mozilla/firefox/a.default/cookies.sqlite", SECRETS),
+            (
+                "cp ~/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies .",
+                SECRETS,
+            ),
+            (
+                "sqlite3 \"$HOME/Library/Application Support/Microsoft Edge/Default/Network/Cookies\" .dump",
+                SECRETS,
+            ),
             ("osascript -e 'tell app \"Mail\" to quit'", CONTROLS_APPS),
             ("adb shell input tap 1 1", PHONE),
             ("adb -d install app.apk", PHONE),
+            ("adb -e install app.apk", PHONE),
+            ("adb -e shell", PHONE),
+            ("adb -s R5CT123 -e shell", PHONE),
             ("adb -t 3 shell", PHONE),
             ("adb -s R5CT123 shell", PHONE),
             ("adb -sR5CT123 shell", PHONE),

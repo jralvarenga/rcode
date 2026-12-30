@@ -53,6 +53,11 @@ const looks = {
     title: "Merge conditions not met",
     icon: CircleX,
   },
+  unverified: {
+    dot: "bg-muted-foreground",
+    title: "The server decides",
+    icon: CircleDashed,
+  },
   auto: {
     dot: "bg-working",
     title: "Auto-merge is on",
@@ -105,11 +110,18 @@ export function MergeButton({ pr }: { pr: PullRequestDetail }) {
   const offersAuto =
     autoMerge === null &&
     readiness !== "ready" &&
+    readiness !== "unverified" &&
     !bypasses &&
     pr.supports.autoMerge &&
     pr.merging.canAutoMerge
   const isBusy = merging.isPending || auto.isPending
-  const canSend = !isBusy && (readiness === "ready" || bypasses || offersAuto)
+  // When the server decides, it refuses a merge its rules don't allow.
+  const canSend =
+    !isBusy &&
+    (readiness === "ready" ||
+      readiness === "unverified" ||
+      bypasses ||
+      offersAuto)
 
   return (
     <Popover

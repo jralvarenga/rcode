@@ -95,6 +95,45 @@ def snapshot(db_path):
     return projects, chats, turns, prs
 
 
+def chat_places(chat, turns):
+    """
+    Each place a chat worked in, with its turns there. A chat moved to another
+    project keeps the turns from before each move with the folder it left.
+    """
+    current = dict(chat)
+    moves = sorted(
+        (
+            move
+            for move in read_json(current.get("data"), {}).get("projectMoves", [])
+            if isinstance(move, dict)
+            and isinstance(move.get("at"), (int, float))
+            and not isinstance(move.get("at"), bool)
+        ),
+        key=lambda move: move["at"],
+    )
+    if not moves:
+        return [(current, turns)]
+    here = (current["folder"], current.get("worktree"))
+    places = {here: []}
+    for turn in turns:
+        started = turn.get("startedAt", 0)
+        if not isinstance(started, (int, float)):
+            started = 0
+        left = next((move for move in moves if started < move["at"]), None)
+        place = here
+        if left is not None:
+            folder, worktree = left.get("from"), left.get("fromWorktree")
+            place = (
+                folder if isinstance(folder, str) else None,
+                worktree if isinstance(worktree, str) else None,
+            )
+        places.setdefault(place, []).append(turn)
+    return [
+        ({**current, "folder": folder, "worktree": worktree}, place_turns)
+        for (folder, worktree), place_turns in places.items()
+    ]
+
+
 def scopes(projects, chats):
     owners, maps = {}, {}
     for project in projects:
@@ -772,14 +811,26 @@ def run(app_data):
     base = app_data / "context"
     base.mkdir(mode=0o700, exist_ok=True)
     projects, chats, turns, prs = snapshot(app_data / "rcode.db")
-    maps, owners = scopes(projects, chats)
-    scoped_chats = {scope: [] for scope in maps}
-    for chat in chats:
-        if scope := owners.get(chat["folder"]):
-            scoped_chats[scope].append(chat)
     chat_turns = {}
     for row in turns:
         chat_turns.setdefault(row["chat_id"], []).append(read_json(row["data"], {}))
+    placed = [
+        place
+        for chat in chats
+        for place in chat_places(chat, chat_turns.get(chat["id"], []))
+    ]
+    maps, owners = scopes(projects, [chat for chat, _ in placed])
+    scoped_chats = {scope: [] for scope in maps}
+    scoped_turns = {scope: {} for scope in maps}
+    for chat, place_turns in placed:
+        if not (scope := owners.get(chat["folder"])):
+            continue
+        # A chat that came back to a project it left is one chat there.
+        if chat["id"] in scoped_turns[scope]:
+            scoped_turns[scope][chat["id"]].extend(place_turns)
+            continue
+        scoped_chats[scope].append(chat)
+        scoped_turns[scope][chat["id"]] = place_turns
     pull_requests = {
         url: read_json(row["data"], {}) for row in prs if (url := link_key(row["url"]))
     }
@@ -813,7 +864,7 @@ def run(app_data):
                     scope,
                     source,
                     scoped_chats[scope],
-                    chat_turns,
+                    scoped_turns[scope],
                     pull_requests,
                     repositories_by_folder,
                 )

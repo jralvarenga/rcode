@@ -1,6 +1,7 @@
 //! Opens a pull request on the host the branch was pushed to, through that
-//! host's own CLI: `gh`, `glab`, `bkt` or `origin`. Each request names the
-//! repository itself, sends its text as a JSON body, and never prompts.
+//! host's own CLI: `gh`, `glab`, `bkt`, `origin` or `az`. Each request names
+//! the repository itself, sends its text as a JSON body or a file, and never
+//! prompts.
 use super::status::{GitStatus, read_status};
 use super::{read, run_command};
 use crate::accounts;
@@ -49,6 +50,11 @@ pub fn create(
     let root = status.root.as_str();
     let remote = status.remote.as_deref().unwrap_or_default();
     let url = read(root, &["remote", "get-url", "--push", remote])?;
+    if let Some((host, path)) = parse_remote(url.trim())
+        && let Some(repo) = crate::pull_request_view::self_hosted::remote(&host, &path)
+    {
+        return crate::pull_request_view::self_hosted::create(&repo, &branch, request);
+    }
     let place = locate(url.trim())?;
     let run = |call: &Call| run_call(root, call);
     match place.host {
@@ -62,6 +68,10 @@ pub fn create(
         }
         Host::Bitbucket => bitbucket::create(&place, &branch, request, run),
         Host::Origin => origin::create(&place, &branch, request, run),
+        Host::Forgejo | Host::BitbucketDataCenter => {
+            Err("Connect this server in Settings → Accounts.".into())
+        }
+        Host::Azure => azure::create(&place, &branch, request),
     }
 }
 
@@ -145,11 +155,29 @@ pub fn is_name(part: &str) -> bool {
 pub fn locate(url: &str) -> Result<Place, String> {
     let (hostname, path) =
         parse_remote(url).ok_or("rcode can't tell which host this remote is on.")?;
+    if let Some(repo) = crate::pull_request_view::self_hosted::remote(&hostname, &path) {
+        return Ok(Place {
+            host: repo.host().into(),
+            hostname: repo.base.clone(),
+            path: repo.name(),
+        });
+    }
     let host = guess(&hostname, &path);
+    if host == Host::Azure {
+        // Azure's names can have spaces, and its paths have a shape of their own.
+        return crate::cli::azure::Repo::from_remote(&hostname, &path)
+            .map(|_| Place {
+                host,
+                hostname: hostname.clone(),
+                path: path.clone(),
+            })
+            .ok_or_else(|| format!("rcode can't tell the Azure DevOps repository at {hostname}."));
+    }
     let is_known = match host {
         Host::Github => hostname == "github.com",
         Host::Bitbucket => hostname == "bitbucket.org",
-        Host::Gitlab | Host::Origin => true,
+        Host::Gitlab | Host::Origin | Host::Forgejo | Host::BitbucketDataCenter => true,
+        Host::Azure => unreachable!("read above"),
     };
     let parts: Vec<&str> = path.split('/').collect();
     let has_shape = match host {
@@ -158,7 +186,7 @@ pub fn locate(url: &str) -> Result<Place, String> {
     };
     if !is_known || !has_shape || !parts.iter().all(|part| is_name(part)) {
         return Err(format!(
-            "rcode opens pull requests on GitHub, GitLab, Bitbucket Cloud and Origin, and can't tell the repository at {hostname}."
+            "rcode opens pull requests on GitHub, GitLab, Bitbucket Cloud, Origin and Azure DevOps, and can't tell the repository at {hostname}."
         ));
     }
     Ok(Place {
@@ -477,6 +505,106 @@ pub mod gitlab {
         link(&made["web_url"])
             .map(|url| (url, false))
             .ok_or_else(|| "GitLab didn't say where the merge request is.".into())
+    }
+}
+
+/// Azure DevOps, through `az repos pr`, after T3 Code's `createPullRequest`
+/// (MIT, see THIRD_PARTY_NOTICES).
+pub mod azure {
+    use super::*;
+    use crate::cli::azure::{self as az, Repo};
+
+    /// The arguments every call names the repository with. Names were checked
+    /// when the remote was read, and go joined to their option, so none reads
+    /// as a file or an option.
+    fn scope(repo: &Repo) -> Vec<String> {
+        vec![
+            "--detect".into(),
+            "false".into(),
+            format!("--project={}", repo.project),
+            format!("--repository={}", repo.name),
+            format!(
+                "--organization={}",
+                az::organization_url(&repo.organization)
+            ),
+        ]
+    }
+
+    pub fn open(repo: &Repo, branch: &str) -> Vec<String> {
+        let mut args: Vec<String> = ["repos", "pr", "list"].map(str::to_owned).into();
+        args.extend(scope(repo));
+        // A whole ref, so a branch named `@…` never reads as a file.
+        args.extend([
+            format!("--source-branch=refs/heads/{branch}"),
+            "--status=active".into(),
+            "--top=5".into(),
+        ]);
+        args
+    }
+
+    /// The title and description go in files: `az` reads `@path` as one, so
+    /// text that starts with `@` would read a file of this computer.
+    pub fn make(
+        repo: &Repo,
+        branch: &str,
+        request: &Request,
+        title: &std::path::Path,
+        body: &std::path::Path,
+    ) -> Vec<String> {
+        let mut args: Vec<String> = ["repos", "pr", "create"].map(str::to_owned).into();
+        args.extend(scope(repo));
+        args.extend([
+            format!("--source-branch=refs/heads/{branch}"),
+            format!("--target-branch=refs/heads/{}", request.base),
+            format!("--title=@{}", title.display()),
+            format!("--description=@{}", body.display()),
+        ]);
+        if request.draft {
+            args.push("--draft=true".into());
+        }
+        args
+    }
+
+    /// The link of a pull request `az` answered with, in its own repository.
+    pub fn link(repo: &Repo, pr: &Value) -> Option<String> {
+        let number = pr["pullRequestId"].as_u64().filter(|number| *number > 0)?;
+        let same = Repo {
+            organization: repo.organization.clone(),
+            project: pr["repository"]["project"]["name"].as_str()?.to_owned(),
+            name: pr["repository"]["name"].as_str()?.to_owned(),
+        };
+        same.is(repo)
+            .then(|| format!("{}/pullrequest/{number}", repo.web_url()))
+    }
+
+    pub fn create(
+        place: &Place,
+        branch: &str,
+        request: &Request,
+    ) -> Result<(String, bool), String> {
+        let repo = Repo::from_remote(&place.hostname, &place.path)
+            .ok_or("rcode can't tell the Azure DevOps repository.")?;
+        let open = az::read(&open(&repo, branch))?;
+        if let Some(url) = open
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|pr| link(&repo, pr))
+        {
+            return Ok((url, true));
+        }
+        let folder = az::scratch()?;
+        let (title, body) = (
+            folder.path().join("title.txt"),
+            folder.path().join("description.md"),
+        );
+        std::fs::write(&title, &request.title)
+            .and_then(|()| std::fs::write(&body, &request.body))
+            .map_err(|_| "rcode couldn't write the pull request's text.".to_owned())?;
+        let made = az::write(&make(&repo, branch, request, &title, &body))?;
+        link(&repo, &made)
+            .map(|url| (url, false))
+            .ok_or_else(|| "Azure DevOps didn't say where the pull request is.".into())
     }
 }
 

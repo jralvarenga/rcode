@@ -89,3 +89,25 @@ test("a block GitHub doesn't explain, and a draft, are still blocked", () => {
   expect(mergeReadiness(blocked)).toBe("blocked")
   expect(mergeReadiness(pullRequest({ state: "draft" }))).toBe("blocked")
 })
+
+test("a server whose rules rcode can't read decides, and isn't called ready", () => {
+  const pr = pullRequest({
+    mergeable: null,
+    merging: { status: "unverified", canBypass: false },
+  })
+  expect(mergeReadiness(pr)).toBe("unverified")
+  expect(labels(pr)).toEqual(["The server checks its own rules when you merge"])
+  // What rcode does know still blocks it.
+  const draft = pullRequest({
+    state: "draft",
+    mergeable: null,
+    merging: { status: "unverified", canBypass: false },
+  })
+  expect(mergeReadiness(draft)).toBe("blocked")
+  const changes = pullRequest({
+    reviewDecision: "changes_requested",
+    mergeable: null,
+    merging: { status: "unverified", canBypass: false },
+  })
+  expect(mergeReadiness(changes)).toBe("blocked")
+})

@@ -5,7 +5,8 @@ import { pullRequestTabs, pullRequestUrlOf } from "@/lib/pull-requests/links"
 import { PullRequestPage } from "@/pages/pull-request-page"
 
 /**
- * A pull request of GitLab, Bitbucket or Origin, in a tab of its own. Its
+ * A pull request of GitLab, Bitbucket, Origin or Azure DevOps, in a tab of
+ * its own. Its
  * address is its link without `https://`.
  */
 export const Route = createFileRoute("/pull-requests/$")({

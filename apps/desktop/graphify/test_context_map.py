@@ -188,6 +188,80 @@ class ContextMapTest(unittest.TestCase):
             self.assertIn("fix · **Fix the composer**", index)
             self.assertEqual(index.count("](changes/"), 4)
 
+    def test_a_moved_chat_keeps_its_earlier_turns_where_they_worked(self):
+        moves = [
+            {"at": 20, "from": "/work/old", "fromWorktree": "/trees/old/a", "to": "/work/new"},
+            {"at": 40, "from": "/work/new", "to": None},
+        ]
+        chat = {"id": "chat", "folder": None, "worktree": None,
+                "data": json.dumps({"projectMoves": moves})}
+        turns = [{"id": "c", "startedAt": 50}, {"id": "b", "startedAt": 30},
+                 {"id": "a", "startedAt": 10}]
+
+        places = {
+            (place["folder"], place["worktree"]): [turn["id"] for turn in kept]
+            for place, kept in context_map.chat_places(chat, turns)
+        }
+
+        self.assertEqual(
+            places,
+            {(None, None): ["c"], ("/work/new", None): ["b"],
+             ("/work/old", "/trees/old/a"): ["a"]},
+        )
+        # Without moves, or with broken ones, the chat is one place.
+        plain = {"id": "chat", "folder": "/work/app", "data": "{"}
+        self.assertEqual(context_map.chat_places(plain, turns), [(plain, turns)])
+
+    def test_a_moved_chats_earlier_changes_stay_in_the_project_it_left(self):
+        with TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            data = base / "data"
+            data.mkdir()
+            old, new = base / "old", base / "new"
+            for folder in (old, new):
+                folder.mkdir()
+            with closing(sqlite3.connect(data / "rcode.db")) as db, db:
+                db.executescript("""
+                    CREATE TABLE projects (id TEXT, data TEXT);
+                    CREATE TABLE chats (id TEXT, folder TEXT, pull_requests TEXT,
+                        data TEXT, updated_at INTEGER DEFAULT 0);
+                    CREATE TABLE turns (chat_id TEXT, position INTEGER, data TEXT);
+                    CREATE TABLE context_pull_requests (url TEXT, data TEXT);
+                """)
+                for name, folder in (("old", old), ("new", new)):
+                    db.execute(
+                        "INSERT INTO projects VALUES (?, ?)",
+                        (name, json.dumps({"name": name, "folders": [str(folder)]})),
+                    )
+                moves = [{"at": 20, "from": str(old), "to": str(new)}]
+                db.execute(
+                    "INSERT INTO chats (id, folder, pull_requests, data) VALUES (?, ?, '[]', ?)",
+                    ("chat", str(new), json.dumps({"projectMoves": moves})),
+                )
+                for position, started in enumerate((10, 30)):
+                    turn = {
+                        "id": f"turn-{started}",
+                        "startedAt": started,
+                        "prompt": {"text": "Change"},
+                        "status": "completed",
+                        "changes": [{"path": f"file-{started}.py"}],
+                    }
+                    db.execute(
+                        "INSERT INTO turns VALUES ('chat', ?, ?)",
+                        (position, json.dumps(turn)),
+                    )
+
+            self.assertEqual(context_map.run(data), 0)
+
+            maps = json.loads((data / "context" / "index.json").read_text())
+            by_name = {entry["name"]: entry for entry in maps}
+            self.assertEqual(by_name["old"]["changes"], 1)
+            self.assertEqual(by_name["new"]["changes"], 1)
+            self.assertEqual(
+                [ref["turnId"] for ref in by_name["old"]["pendingSummaries"]],
+                ["turn-10"],
+            )
+
     def test_description_keeps_prose_and_checks_filenames_only_in_labels(self):
         record = {
             "kind": "change",

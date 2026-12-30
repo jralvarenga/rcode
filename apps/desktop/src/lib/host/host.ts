@@ -48,7 +48,7 @@ export const useHost = create<HostState>()(() => ({
 }))
 
 /** Commands of the app itself, whoever runs the chats. */
-const OWN_COMMANDS = new Set([
+export const OWN_COMMANDS: ReadonlySet<string> = new Set([
   "can_update_app",
   "list_devices",
   "start_device",
@@ -75,6 +75,11 @@ const OWN_COMMANDS = new Set([
   "save_browser_picture",
   "browser_upload_files",
   "browser_chat_files",
+  "browser_import_sources",
+  "browser_import_sites",
+  "browser_import_icons",
+  "import_browser_cookies",
+  "clear_browser_sign_ins",
   "open_popout",
   "close_popout",
   "leave_popout",

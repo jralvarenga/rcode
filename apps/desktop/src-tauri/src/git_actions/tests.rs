@@ -577,6 +577,44 @@ fn locates_the_host_of_a_push_url() {
 }
 
 #[test]
+fn azure_opens_a_pull_request_with_its_text_in_files() {
+    use crate::cli::azure::Repo;
+    let found = place("https://acme@dev.azure.com/acme/My%20Platform/_git/web%20app");
+    assert_eq!(found.host, Host::Azure);
+    assert_eq!(
+        place("git@ssh.dev.azure.com:v3/acme/My%20Platform/web").host,
+        Host::Azure
+    );
+    assert!(hosts::locate("https://dev.azure.com/acme/_git").is_err());
+    let repo = Repo::from_remote(&found.hostname, &found.path).unwrap();
+    let open = hosts::azure::open(&repo, "feat/a");
+    assert!(open.contains(&"--source-branch=refs/heads/feat/a".to_owned()));
+    assert!(open.contains(&"--project=My Platform".to_owned()));
+    assert!(open.contains(&"--organization=https://dev.azure.com/acme".to_owned()));
+    let args = hosts::azure::make(
+        &repo,
+        "feat/a",
+        &request("@etc/passwd", true),
+        Path::new("/tmp/t.txt"),
+        Path::new("/tmp/d.md"),
+    );
+    // The title and body never reach an argument, where `@` reads a file.
+    assert!(args.contains(&"--title=@/tmp/t.txt".to_owned()));
+    assert!(args.contains(&"--description=@/tmp/d.md".to_owned()));
+    assert!(args.contains(&"--target-branch=refs/heads/main".to_owned()));
+    assert!(args.contains(&"--draft=true".to_owned()));
+    assert!(!args.iter().any(|arg| arg.contains("passwd")));
+    let made = json!({ "pullRequestId": 9, "repository": { "name": "web app", "project": { "name": "My Platform" } } });
+    assert_eq!(
+        hosts::azure::link(&repo, &made).as_deref(),
+        Some("https://dev.azure.com/acme/My%20Platform/_git/web%20app/pullrequest/9")
+    );
+    let other = json!({ "pullRequestId": 9, "repository": { "name": "other", "project": { "name": "My Platform" } } });
+    assert_eq!(hosts::azure::link(&repo, &other), None);
+    assert!(publish::check_place(Host::Azure, "dev.azure.com", "acme/app").is_err());
+}
+
+#[test]
 fn github_opens_a_pull_request_with_its_text_in_the_body() {
     let place = place("git@github.com:me/app.git");
     let (run, calls) = fake(vec![
