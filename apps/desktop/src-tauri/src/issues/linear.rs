@@ -8,8 +8,12 @@ use super::{
     Permissions, Person, Place, Reaction, Schedule, Source, State, Template, TemplateFormat,
     Tracker, all_of, check_unchanged, color, count_reactions, encode, link, list, optional, text,
 };
+use crate::pictures::{self, Picture};
 use crate::pull_request_view::Job;
-use reqwest::Method;
+use reqwest::{
+    Method,
+    header::{CACHE_CONTROL, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
+};
 use serde_json::{Value, json};
 
 const HOST: &str = "linear.app";
@@ -49,6 +53,7 @@ const ROW: &str = "identifier title url createdAt updatedAt completedAt canceled
 
 pub(super) struct Linear {
     http: Http,
+    token: String,
     login: String,
     id: String,
 }
@@ -82,6 +87,7 @@ impl Linear {
                 "https://api.linear.app/graphql".into(),
                 Auth::Key(connection.token.clone()),
             )?,
+            token: connection.token.clone(),
             login: connection.login.clone(),
             id: connection.id.clone(),
         })
@@ -94,6 +100,42 @@ impl Linear {
             Some(error) => Err(error),
             None => Ok(answer["data"].take()),
         }
+    }
+
+    /// Reads a picture people sent to Linear, which wants the same key.
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, String> {
+        Http::new(
+            "Linear",
+            "https://uploads.linear.app".into(),
+            Auth::Key(self.token.clone()),
+        )?
+        .read_bytes(path)
+    }
+
+    /// Asks Linear for a place to put a picture, and puts it there. Only the
+    /// headers Linear names go along, never the key.
+    fn send_file(&self, picture: &Picture) -> Result<String, String> {
+        let mut answer = self.ask(
+            "mutation($contentType: String!, $filename: String!, $size: Int!) { \
+             fileUpload(contentType: $contentType, filename: $filename, size: $size) { \
+             uploadFile { uploadUrl assetUrl headers { key value } } } }",
+            json!({
+                "contentType": picture.content_type,
+                "filename": picture.name,
+                "size": picture.bytes.len(),
+            }),
+        )?;
+        let file = answer["fileUpload"]["uploadFile"].take();
+        let (Some(url), Some(asset)) = (file["uploadUrl"].as_str(), file["assetUrl"].as_str())
+        else {
+            return Err("Linear didn't say where the picture goes.".into());
+        };
+        pictures::put(
+            url,
+            upload_headers(&file, picture.content_type),
+            &picture.bytes,
+        )?;
+        Ok(asset.to_owned())
     }
 
     /// Runs one mutation, which says whether it was applied.
@@ -168,7 +210,34 @@ impl Linear {
     }
 }
 
+/// What Linear's storage checks a file against: the headers it signed, and
+/// the two its docs ask for.
+fn upload_headers(file: &Value, content_type: &'static str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    headers.insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000"),
+    );
+    for header in list(&file["headers"]) {
+        let name = text(&header["key"]).parse::<HeaderName>();
+        let value = text(&header["value"]).parse::<HeaderValue>();
+        if let (Ok(name), Ok(value)) = (name, value) {
+            headers.insert(name, value);
+        }
+    }
+    headers
+}
+
 impl Source for Linear {
+    fn read_picture(&self, path: &str) -> Result<Vec<u8>, String> {
+        self.read_file(path)
+    }
+
+    fn send_picture(&self, picture: &Picture) -> Result<String, String> {
+        self.send_file(picture)
+    }
+
     fn inbox(&self, _repositories: &[String]) -> Result<IssueInbox, String> {
         let me = json!({"isMe": {"eq": true}});
         let open = json!({"type": {"nin": CLOSED}});
@@ -751,6 +820,22 @@ mod tests {
             at: 0,
         });
         assert_eq!(new_issue(&issue)["dueDate"], "2026-05-04");
+    }
+
+    #[test]
+    fn a_picture_goes_with_the_headers_linear_signed() {
+        let headers = upload_headers(
+            &json!({"headers": [
+                {"key": "x-goog-content-length-range", "value": "1,2"},
+                {"key": "cache-control", "value": "no-store"},
+                {"key": "bad header", "value": "x"},
+            ]}),
+            "image/png",
+        );
+        assert_eq!(headers.len(), 3);
+        assert_eq!(headers["content-type"], "image/png");
+        assert_eq!(headers["cache-control"], "no-store");
+        assert_eq!(headers["x-goog-content-length-range"], "1,2");
     }
 
     #[test]

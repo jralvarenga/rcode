@@ -1,6 +1,6 @@
 //! Calls to the trackers that have no CLI. Each client only talks to one
 //! address and follows no redirect, so a key can't end up anywhere else.
-use crate::pull_request_view::SENSITIVE_TEXT;
+use crate::{pictures::read_whole, pull_request_view::SENSITIVE_TEXT};
 use reqwest::{
     Method,
     blocking::{Client, RequestBuilder},
@@ -88,6 +88,20 @@ impl Http {
             };
         }
         Err(refusal(name, status, answer.as_ref()))
+    }
+
+    /// Reads a file, such as a picture.
+    pub(super) fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let name = self.name;
+        let response = self
+            .authorized(self.client.get(format!("{}{path}", self.base)))
+            .send()
+            .map_err(|_| format!("{name} couldn't be reached. Check your connection."))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(refusal(name, status.as_u16(), None));
+        }
+        read_whole(response)
     }
 
     fn authorized(&self, request: RequestBuilder) -> RequestBuilder {

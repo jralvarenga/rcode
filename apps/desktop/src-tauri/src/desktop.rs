@@ -284,6 +284,8 @@ pub fn run() {
             issues::issue_edit,
             issues::issue_places,
             issues::create_issue,
+            pictures::read_picture,
+            pictures::send_picture,
             github_activity::github_activity,
             projects::check_folder,
             projects::create_project_folder,

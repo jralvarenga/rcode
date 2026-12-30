@@ -486,3 +486,46 @@
     }
   }
 }
+
+/* Pictures stand where they'll be in the text, at the size it shows them. */
+.rcode-editor .rcode-editor-page [data-editor-block-type="image"] {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+
+  img {
+    display: block;
+    max-width: 100%;
+    max-height: 35rem;
+    border-radius: var(--radius-sm);
+    outline: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
+  }
+
+  img[class*="_focusedImage_"] {
+    outline: 2px solid var(--ring);
+  }
+
+  /* One that can't be read here keeps its place, and stays in the text. */
+  img[src^="data:image/gif"] {
+    width: 10rem;
+    height: 6rem;
+    background: var(--muted);
+  }
+
+  .rcode-editor-picture-remove {
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+
+  &:hover .rcode-editor-picture-remove,
+  .rcode-editor-picture-remove:focus-visible {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .rcode-editor-picture-remove {
+      opacity: 1;
+    }
+  }
+}

@@ -14,6 +14,9 @@ import { Markdown } from "@/components/chat/reply/markdown"
 import { LineCommentEditor } from "@/components/line-comments/line-comment-editor"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { cleanBody } from "@/components/pull-requests/pull-request-discussion"
+import { dropPictures, settlePictures } from "@/lib/pictures/pending"
+import { pageTakesPictures } from "@/lib/pictures/sites"
+import { clearStrip, dropStrip, readStrip } from "@/lib/pictures/strips"
 import { changePullRequest } from "@/lib/pull-requests/queries"
 import { formatRelativeTime } from "@/lib/utils"
 import type { ReviewThread } from "@/models/pull-request"
@@ -40,12 +43,21 @@ export function ReviewThreadCard({ thread, url, onAddToChat }: Props) {
     setOpen(false)
   }
   const isOpen = !thread.resolved || opened
-  const [isReplying, setReplying] = useState(replies.has(thread.id))
+  const [isReplying, setReplying] = useState(
+    replies.has(thread.id) || readStrip(`reply:${thread.id}`).length > 0
+  )
+  const field = `reply:${thread.id}`
   const text = useRef(replies.get(thread.id) ?? "")
   const replying = useMutation({
-    mutationFn: (body: string) =>
-      changePullRequest(url, { kind: "reply", thread: thread.id, body }),
-    onSuccess: () => stopReplying(),
+    mutationFn: async (written: string) => {
+      const body = await settlePictures({ page: url }, written)
+      await changePullRequest(url, { kind: "reply", thread: thread.id, body })
+    },
+    onSuccess: (_, written) => {
+      clearStrip(field)
+      dropPictures(written)
+      stopReplying()
+    },
     meta: { errorTitle: "Couldn’t send the reply" },
   })
   const resolving = useMutation({
@@ -59,6 +71,7 @@ export function ReviewThreadCard({ thread, url, onAddToChat }: Props) {
   })
 
   function stopReplying(): void {
+    dropStrip(field)
     replies.delete(thread.id)
     text.current = ""
     setReplying(false)
@@ -156,6 +169,7 @@ export function ReviewThreadCard({ thread, url, onAddToChat }: Props) {
                   label={`Reply on ${thread.path}`}
                   onCancel={stopReplying}
                   onSubmit={(body) => replying.mutate(body)}
+                  pictureField={pageTakesPictures(url) ? field : undefined}
                   placeholder="Write a reply…"
                   submitLabel="Reply"
                   text={text}

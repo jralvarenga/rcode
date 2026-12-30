@@ -25,6 +25,8 @@ interface Props {
   /** Git shows the text as it's written, so it goes without escapes. */
   isPlain?: boolean
   isLoading?: boolean
+  /** Whether the body can have pictures, which go out with it. */
+  canAddPictures?: boolean
   /** The chat's model is writing it. */
   isWriting: boolean
 }
@@ -38,6 +40,7 @@ export function MessageEditor({
   countsTitle,
   isPlain,
   isLoading,
+  canAddPictures,
   isWriting,
 }: Props) {
   const box = useRef<HTMLDivElement>(null)
@@ -87,6 +90,7 @@ export function MessageEditor({
           key={draft.opened.key}
           layout="pane"
           onChange={draft.setBody}
+          pictures={canAddPictures ? { canAdd: true } : undefined}
           placeholder={bodyPlaceholder}
           value={draft.opened.body}
         />

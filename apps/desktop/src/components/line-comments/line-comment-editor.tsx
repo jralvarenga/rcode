@@ -9,6 +9,11 @@ import {
   useState,
 } from "react"
 
+import { AttachPictureButton } from "@/components/pictures/attach-picture-button"
+import { PictureDrop } from "@/components/pictures/picture-drop"
+import { PictureStrip } from "@/components/pictures/picture-strip"
+import { usePictureField } from "@/hooks/pictures/use-picture-field"
+import { withPictures } from "@/lib/pictures/pending"
 import { hasModifier, isMac } from "@/lib/platform"
 
 interface Props {
@@ -16,6 +21,8 @@ interface Props {
   label: string
   /** Keeps what is written while the editor is out of view. */
   text: RefObject<string>
+  /** What its pictures are kept by, where they can be sent. */
+  pictureField?: string
   placeholder?: string
   submitLabel: string
   onSubmit: (text: string) => void
@@ -40,10 +47,16 @@ export function LineCommentEditor({
   other,
   isPending = false,
   onCancel,
+  pictureField,
 }: Props) {
   const [draft, setDraft] = useState(text.current)
   const input = useRef<HTMLTextAreaElement>(null)
   const written = draft.trim()
+  const { pictures, isDragging, add, remove, boxProps } = usePictureField(
+    pictureField,
+    isPending
+  )
+  const hasContent = Boolean(written) || pictures.length > 0
 
   // The diff puts its row in place first, or focusing would scroll it.
   useLayoutEffect(() => {
@@ -56,7 +69,7 @@ export function LineCommentEditor({
   }, [])
 
   function submit(): void {
-    if (written && !isPending) onSubmit(written)
+    if (hasContent && !isPending) onSubmit(withPictures(written, pictures))
   }
 
   function handleKeyDown(event: KeyboardEvent): void {
@@ -80,11 +93,12 @@ export function LineCommentEditor({
     // The diff hides carets and selections, and takes pointers for its lines.
     // biome-ignore lint/a11y/useSemanticElements: a fieldset can't be its box
     <div
-      className="flex flex-col rounded-xl border border-ring/40 bg-card font-sans whitespace-normal text-card-foreground caret-foreground shadow-xs selection:bg-link/25"
+      className="relative flex flex-col rounded-xl border border-ring/40 bg-card font-sans whitespace-normal text-card-foreground caret-foreground shadow-xs selection:bg-link/25"
       contentEditable={false}
       onKeyDown={handleKeyDown}
       onPointerDown={(event) => event.stopPropagation()}
       role="group"
+      {...boxProps}
     >
       <Textarea
         aria-label={label}
@@ -99,7 +113,20 @@ export function LineCommentEditor({
         ref={input}
         value={draft}
       />
+      <PictureStrip
+        className="px-2 pt-0 pb-1.5"
+        onRemove={isPending ? undefined : remove}
+        pictures={pictures}
+      />
       <div className="flex flex-wrap items-center justify-end gap-1 p-1.5 pt-0">
+        {pictureField && (
+          <AttachPictureButton
+            className="text-muted-foreground"
+            disabled={isPending}
+            onAdd={add}
+            size="icon-xs"
+          />
+        )}
         <span className="mr-auto pl-1.5 text-xs text-muted-foreground">
           {isMac ? "⌘↵" : "Ctrl+Enter"} to {submitLabel.toLowerCase()}
         </span>
@@ -116,11 +143,12 @@ export function LineCommentEditor({
             {other.label}
           </Button>
         )}
-        <Button disabled={!written || isPending} onClick={submit} size="xs">
+        <Button disabled={!hasContent || isPending} onClick={submit} size="xs">
           {isPending && <Spinner />}
           {submitLabel}
         </Button>
       </div>
+      {isDragging && <PictureDrop />}
     </div>
   )
 }
