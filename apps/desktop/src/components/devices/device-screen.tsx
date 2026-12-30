@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { LiveScreen } from "@/components/devices/live-screen"
 import { useDeviceHub } from "@/hooks/devices/use-device-hub"
+import { keyInput } from "@/lib/devices/input"
+import { KeyQueue } from "@/lib/devices/key-queue"
 import { canDecode } from "@/lib/devices/stream"
 import { showError } from "@/lib/errors"
 import { invoke } from "@/lib/host/host"
@@ -71,9 +73,29 @@ function StillScreen({ platform, id, name, onSize }: Props) {
     structuralSharing: false,
   })
   const [src, setSrc] = useState<string>()
-  const gesture = useRef<{ pointer: number; point: Point } | undefined>(
+  // One queue per screen: the component is keyed by device, so a new device
+  // gets its own, and what waits is dropped when this one goes.
+  const [keys] = useState(
+    () =>
+      new KeyQueue(
+        async (input) => {
+          await invoke("android_input", { id, input })
+          void frame.refetch()
+        },
+        (error) => showError(error, "Couldn’t send keyboard input")
+      )
+  )
+  useEffect(() => () => keys.clear(), [keys])
+  // A device that went away takes what was waiting for it along.
+  useEffect(() => {
+    if (frame.isError) keys.clear()
+  }, [frame.isError, keys])
+  const screenSize = useRef<{ width: number; height: number } | undefined>(
     undefined
   )
+  const gesture = useRef<
+    { pointer: number; point: Point; width: number; height: number } | undefined
+  >(undefined)
 
   useEffect(() => {
     if (!frame.data) return
@@ -85,17 +107,27 @@ function StillScreen({ platform, id, name, onSize }: Props) {
   }, [frame.data])
 
   function startGesture(event: PointerEvent<HTMLImageElement>) {
-    if (!event.isPrimary || event.button !== 0) return
+    if (!event.isPrimary || event.button !== 0 || frame.isError) return
     const point = screenPoint(event, false)
     if (!point) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    gesture.current = { point, pointer: event.pointerId }
+    gesture.current = {
+      point,
+      pointer: event.pointerId,
+      width: event.currentTarget.naturalWidth,
+      height: event.currentTarget.naturalHeight,
+    }
   }
 
   function endGesture(event: PointerEvent<HTMLImageElement>) {
     const start = gesture.current
-    if (start?.pointer !== event.pointerId) return
+    if (start?.pointer !== event.pointerId || frame.isError) return
     gesture.current = undefined
+    if (
+      start.width !== event.currentTarget.naturalWidth ||
+      start.height !== event.currentTarget.naturalHeight
+    )
+      return
     const point = screenPoint(event, true)
     if (!point) return
     const { x, y } = start.point
@@ -108,7 +140,10 @@ function StillScreen({ platform, id, name, onSize }: Props) {
       .catch((error) => showError(error, "Couldn’t send touch input"))
   }
 
-  if (!src) {
+  if (
+    !src ||
+    (platform === "android" && id.startsWith("physical:") && frame.isError)
+  ) {
     return (
       <div
         className="grid size-full place-items-center px-4 text-center text-xs text-muted-foreground"
@@ -122,19 +157,61 @@ function StillScreen({ platform, id, name, onSize }: Props) {
   }
 
   const android = platform === "android"
+  const physical = android && id.startsWith("physical:")
+
+  function sendKey(input: ReturnType<typeof keyInput>) {
+    if (!input || frame.isError) return
+    if (input.kind === "text" || input.kind === "press") keys.push(input)
+  }
   return (
     <div className="relative size-full bg-card">
       {/** The original dimensions also map pointer input to Android screen coordinates. */}
       <img
         alt={`${name} screen`}
-        className={`size-full object-contain select-none ${android ? "touch-none" : ""}`}
+        className={`size-full object-contain select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${android ? "touch-none" : ""}`}
+        tabIndex={physical ? 0 : undefined}
+        onKeyDown={
+          physical
+            ? (event) => {
+                const input = keyInput({
+                  key: event.key,
+                  ctrlKey: event.ctrlKey,
+                  metaKey: event.metaKey,
+                  isComposing: event.nativeEvent.isComposing,
+                })
+                if (!input) return
+                event.preventDefault()
+                event.stopPropagation()
+                sendKey(input)
+              }
+            : undefined
+        }
+        onPaste={
+          physical
+            ? (event) => {
+                const text = event.clipboardData.getData("text/plain")
+                if (!text) return
+                event.preventDefault()
+                sendKey({ kind: "text", text })
+              }
+            : undefined
+        }
         draggable={false}
-        onLoad={({ currentTarget }) =>
-          onSize?.({
+        onLoad={({ currentTarget }) => {
+          const size = {
             width: currentTarget.naturalWidth,
             height: currentTarget.naturalHeight,
-          })
-        }
+          }
+          const before = screenSize.current
+          // A turned or resized screen isn't where those keys were aimed.
+          if (
+            before &&
+            (before.width !== size.width || before.height !== size.height)
+          )
+            keys.clear()
+          screenSize.current = size
+          onSize?.(size)
+        }}
         onPointerDown={android ? startGesture : undefined}
         onPointerUp={android ? endGesture : undefined}
         onPointerCancel={() => {

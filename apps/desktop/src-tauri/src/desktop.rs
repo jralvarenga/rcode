@@ -303,6 +303,7 @@ pub fn run() {
             devices::device_frame,
             devices::save_device_screenshot,
             devices::android_input,
+            devices::physical::android_wireless,
             devices::hub::device_hub_status,
             devices::hub::install_device_hub,
             devices::stream::open_device_stream,

@@ -1,8 +1,8 @@
-//! iOS simulators and Android emulators on this computer (FR-PR-3, FR-OR-6).
-//! Never a real phone: only simulators and emulators are listed or touched.
+//! iOS simulators, Android emulators and physical Android devices (FR-PR-3, FR-OR-6).
 pub mod control;
 pub mod hub;
 mod input;
+pub mod physical;
 pub mod stream;
 mod tree;
 
@@ -31,6 +31,8 @@ enum Status {
     Stopped,
     Starting,
     Running,
+    Unauthorized,
+    Offline,
 }
 
 #[derive(Serialize)]
@@ -39,6 +41,7 @@ pub struct Device {
     name: String,
     runtime: Option<String>,
     status: Status,
+    physical: bool,
 }
 
 static ANDROID_STARTS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
@@ -152,6 +155,7 @@ fn ios_devices(env: &environment::Environment) -> Result<Vec<Device>, String> {
                 id: device.udid,
                 name: device.name,
                 runtime: Some(runtime.clone()),
+                physical: false,
                 status: match device.state.as_str() {
                     "Booted" => Status::Running,
                     "Booting" => Status::Starting,
@@ -184,27 +188,36 @@ fn avd_name(env: &environment::Environment, serial: &str) -> Result<String, Stri
 }
 
 fn running_avds(env: &environment::Environment) -> Result<HashMap<String, String>, String> {
-    let mut command = adb(env)?;
-    command.arg("devices");
-    let output = run(command)?.text();
-    Ok(output
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            let serial = fields.next()?;
-            if !emulator_serial(serial) || fields.next() != Some("device") {
-                return None;
-            }
-            Some((avd_name(env, serial).ok()?, serial.to_owned()))
-        })
-        .collect())
+    let inventory = physical::inventory(env)?;
+    Ok(avds_from_inventory(env, &inventory))
+}
+
+fn avds_from_inventory(env: &environment::Environment, inventory: &str) -> HashMap<String, String> {
+    physical::transports(inventory)
+        .filter(|device| emulator_serial(device.serial) && device.state == "device")
+        .filter_map(|device| Some((avd_name(env, device.serial).ok()?, device.serial.to_owned())))
+        .collect()
 }
 
 fn android_devices(env: &environment::Environment) -> Result<Vec<Device>, String> {
+    let inventory = physical::inventory(env);
+    let avds = android_avds(env, inventory.as_deref().unwrap_or_default());
+    match (inventory, avds) {
+        (Ok(inventory), avds) => Ok(avds
+            .unwrap_or_default()
+            .into_iter()
+            .chain(physical::devices(env, &inventory))
+            .collect()),
+        (Err(_), Ok(avds)) if !avds.is_empty() => Ok(avds),
+        (Err(error), _) => Err(error),
+    }
+}
+
+fn android_avds(env: &environment::Environment, inventory: &str) -> Result<Vec<Device>, String> {
     let mut command = emulator(env)?;
     command.arg("-list-avds");
     let output = run(command)?.text();
-    let running = running_avds(env)?;
+    let running = avds_from_inventory(env, inventory);
     let starts = ANDROID_STARTS.lock().unwrap();
     Ok(output
         .lines()
@@ -214,6 +227,7 @@ fn android_devices(env: &environment::Environment) -> Result<Vec<Device>, String
             id: name.to_owned(),
             name: name.replace('_', " "),
             runtime: None,
+            physical: false,
             status: if running.contains_key(name) {
                 Status::Running
             } else if starts.contains(name) {
@@ -279,8 +293,12 @@ fn start_android(
     id: String,
     show_window: bool,
 ) -> Result<(), String> {
+    if physical::serial(&id).is_some() {
+        return Err("Physical Android devices are started on the device itself.".into());
+    }
     let mut command = emulator(env)?;
-    let devices = android_devices(env)?;
+    let inventory = physical::inventory(env).unwrap_or_default();
+    let devices = android_avds(env, &inventory)?;
     let device = devices
         .iter()
         .find(|device| device.id == id)
@@ -344,6 +362,9 @@ fn forget_android_start(id: &str) {
 }
 
 fn android_target_serial(env: &environment::Environment, id: &str) -> Result<String, String> {
+    if let Some(serial) = physical::serial(id) {
+        return physical::ready_serial(env, serial);
+    }
     running_avds(env)?
         .remove(id)
         .ok_or_else(|| "This Android emulator is not ready.".into())
@@ -376,7 +397,7 @@ fn screenshot(platform: Platform, id: &str) -> Result<Vec<u8>, String> {
         }
     };
     if !png.starts_with(b"\x89PNG\r\n\x1a\n") || !png.ends_with(b"IEND\xaeB\x60\x82") {
-        return Err("The emulator did not return a complete screenshot.".into());
+        return Err("The device did not return a complete screenshot.".into());
     }
     Ok(png)
 }
@@ -484,6 +505,9 @@ pub async fn stop_device(platform: Platform, id: String) -> Result<(), String> {
         let command = match platform {
             Platform::Ios => sim_command(&env, "shutdown", &id)?,
             Platform::Android => {
+                if physical::serial(&id).is_some() {
+                    return Err("Physical Android devices cannot be shut down here.".into());
+                }
                 let mut command = android_target(&env, &id)?;
                 command.args(["emu", "kill"]);
                 command
@@ -511,7 +535,7 @@ pub async fn save_device_screenshot(
             .dialog()
             .file()
             .add_filter("PNG image", &["png"])
-            .set_file_name("simulator-screenshot.png")
+            .set_file_name("device-screenshot.png")
             .blocking_save_file()
         else {
             return Ok(());
@@ -527,6 +551,13 @@ pub async fn save_device_screenshot(
 pub enum AndroidInput {
     Home,
     Back,
+    Wake,
+    Press {
+        button: input::Button,
+    },
+    Text {
+        text: String,
+    },
     Tap {
         x: u16,
         y: u16,
@@ -543,9 +574,34 @@ pub enum AndroidInput {
 pub async fn android_input(id: String, input: AndroidInput) -> Result<(), String> {
     blocking(move || {
         let env = environment::get(false);
+        if physical::serial(&id).is_some() {
+            match input {
+                AndroidInput::Press { button } => {
+                    return physical::key_or_text(&id, control::Action::Press { button });
+                }
+                AndroidInput::Text { text } => {
+                    return physical::key_or_text(
+                        &id,
+                        control::Action::Type {
+                            text,
+                            submit: false,
+                        },
+                    );
+                }
+                AndroidInput::Wake => {
+                    let mut command = android_target(&env, &id)?;
+                    command.args(["shell", "input", "keyevent", "KEYCODE_WAKEUP"]);
+                    return physical::run_input(command);
+                }
+                _ => {}
+            }
+        }
         let mut command = android_target(&env, &id)?;
         command.args(["shell", "input"]);
         match input {
+            AndroidInput::Wake | AndroidInput::Press { .. } | AndroidInput::Text { .. } => {
+                return Err("This input needs live control for emulators.".into());
+            }
             AndroidInput::Home => command.args(["keyevent", "KEYCODE_HOME"]),
             AndroidInput::Back => command.args(["keyevent", "KEYCODE_BACK"]),
             AndroidInput::Tap { x, y } => command.args(["tap", &x.to_string(), &y.to_string()]),
@@ -558,7 +614,11 @@ pub async fn android_input(id: String, input: AndroidInput) -> Result<(), String
                 "300",
             ]),
         };
-        run(command).map(|_| ())
+        if physical::serial(&id).is_some() {
+            physical::run_input(command)
+        } else {
+            run(command).map(|_| ())
+        }
     })
     .await
 }
@@ -570,7 +630,10 @@ async fn running_for_test() -> Vec<(Platform, String)> {
         let env = environment::get(false);
         let is_running = |device: &Device| matches!(device.status, Status::Running);
         let simulators = ios_devices(&env).unwrap_or_default().into_iter();
-        let emulators = android_devices(&env).unwrap_or_default().into_iter();
+        let inventory = physical::inventory(&env).unwrap_or_default();
+        let emulators = android_avds(&env, &inventory)
+            .unwrap_or_default()
+            .into_iter();
         let simulators = simulators
             .filter(is_running)
             .map(|device| (Platform::Ios, device.id));

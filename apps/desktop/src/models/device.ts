@@ -7,7 +7,8 @@ export const deviceSchema = z.object({
   id: z.string(),
   name: z.string(),
   runtime: z.string().nullable(),
-  status: z.enum(["stopped", "starting", "running"]),
+  status: z.enum(["stopped", "starting", "running", "unauthorized", "offline"]),
+  physical: z.boolean().default(false),
 })
 export type Device = z.infer<typeof deviceSchema>
 

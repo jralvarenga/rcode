@@ -34,6 +34,7 @@ const SYSTEM: Reason = "This changes how this computer works.";
 const PERSONAL: Reason = "This changes personal files or settings.";
 const SECRETS: Reason = "This opens passwords, keys or other private data.";
 const CONTROLS_APPS: Reason = "This controls other apps on this computer.";
+const PHONE: Reason = "This can reach a physical Android device, which holds personal data.";
 const ACTS_FOR_YOU: Reason = "This deletes, sends or resets something through a connected tool.";
 
 const MAX_DEPTH: usize = 6;
@@ -591,6 +592,7 @@ impl Guard {
             }
 
             "git" => return git(args),
+            "adb" => return adb(args),
             "gh" if action == "pr" && has(&["merge"]) => return Some(CHANGES_MAIN),
             "docker" | "podman" | "docker-compose" => {
                 let clears = (has(&["volume", "system"]) && has(&["rm", "prune", "remove"]))
@@ -994,6 +996,47 @@ fn git(args: &[String]) -> Option<Reason> {
     }
 }
 
+/// Whether an `adb` command could act on a real phone. Only one aimed at an
+/// emulator by name, or one that touches no device, goes on without asking.
+fn adb(args: &[String]) -> Option<Reason> {
+    let is_emulator = |serial: &str| {
+        serial
+            .strip_prefix("emulator-")
+            .is_some_and(|port| !port.is_empty() && is_number(port))
+    };
+    let mut emulator = false;
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            // `-e` means any device over TCP/IP, a phone paired over Wi-Fi
+            // included, and adb goes by `-s` when both are given.
+            "-e" => {}
+            // Another serial, a transport or a variable can be a phone.
+            "-s" => emulator = words.next().is_some_and(|serial| is_emulator(serial)),
+            "-d" | "-t" | "--one-device" => return Some(PHONE),
+            "-H" | "-P" | "-L" => {
+                words.next();
+            }
+            // adb also takes the serial in the same word.
+            _ if word.starts_with("-s") => emulator = is_emulator(&word[2..]),
+            _ if word.starts_with("-t") || word.starts_with("--one-device=") => {
+                return Some(PHONE);
+            }
+            _ if word.starts_with('-') => {}
+            command => {
+                return match command {
+                    "devices" | "version" | "help" | "start-server" => None,
+                    "pair" | "connect" => Some(PHONE),
+                    _ if emulator => None,
+                    _ => Some(PHONE),
+                };
+            }
+        }
+    }
+    // `adb` alone only prints its help.
+    None
+}
+
 /// Whether a project's task or a database tool throws away what a database has.
 fn resets_database(program: &str, args: &[String]) -> bool {
     let words: Vec<_> = args
@@ -1218,6 +1261,15 @@ mod tests {
     #[test]
     fn everyday_work_never_asks() {
         for command in [
+            "adb devices -l",
+            "adb version",
+            "adb start-server",
+            "adb",
+            "adb -s emulator-5554 -e install app.apk",
+            "adb -e -s emulator-5554 logcat -d",
+            "adb -s emulator-5554 logcat -d",
+            "adb -semulator-5554 logcat -d",
+            "ANDROID_SERIAL=R5CT adb -s emulator-5554 shell input tap 1 1",
             "ls -la && git status",
             "bun install && bun run build",
             "bun test src/db",
@@ -1394,6 +1446,30 @@ mod tests {
                 SECRETS,
             ),
             ("osascript -e 'tell app \"Mail\" to quit'", CONTROLS_APPS),
+            ("adb shell input tap 1 1", PHONE),
+            ("adb -d install app.apk", PHONE),
+            ("adb -e install app.apk", PHONE),
+            ("adb -e shell", PHONE),
+            ("adb -s R5CT123 -e shell", PHONE),
+            ("adb -t 3 shell", PHONE),
+            ("adb -s R5CT123 shell", PHONE),
+            ("adb -sR5CT123 shell", PHONE),
+            ("adb -e -sR5CT123 shell", PHONE),
+            ("adb -s 192.168.1.4:5555 shell", PHONE),
+            ("adb -s \"$SERIAL\" shell", PHONE),
+            ("adb -s emulator-$PORT shell", PHONE),
+            ("ANDROID_SERIAL=R5CT adb shell", PHONE),
+            ("adb pair 192.168.1.4:37000 123456", PHONE),
+            ("adb -e connect 192.168.1.4:5555", PHONE),
+            ("adb kill-server", PHONE),
+            ("/opt/android/platform-tools/adb logcat", PHONE),
+            ("env ANDROID_SERIAL=R5CT adb shell", PHONE),
+            ("nice adb install a.apk", PHONE),
+            ("sh -c 'adb shell rm -rf /sdcard/a'", PHONE),
+            ("bash -lc \"cd a && adb reboot\"", PHONE),
+            ("timeout 5 adb shell", PHONE),
+            ("echo a | xargs bash -c 'adb shell'", PHONE),
+            ("sudo adb shell", ADMINISTRATOR),
             ("$(echo rm) -rf a", UNREADABLE),
             ("echo 'a", UNREADABLE),
         ] {
