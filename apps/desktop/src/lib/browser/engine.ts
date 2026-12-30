@@ -46,7 +46,12 @@ const PERSON_PATIENCE_MS = 15_000
 /** How long a call of an agent may take in all, since CLIs give up after a minute. */
 const CALL_MS = 50_000
 
-const bindingSchema = z.object({ target: z.string(), session: z.string() })
+const bindingSchema = z.object({
+  target: z.string(),
+  session: z.string(),
+  /** The dialog open in it when the last page let go. */
+  dialog: z.record(z.string(), z.unknown()).optional(),
+})
 type Binding = z.infer<typeof bindingSchema>
 const bindings = new Map<string, Binding>()
 let running: Promise<void> | undefined
@@ -276,6 +281,15 @@ async function attach(
   )
   pages.set(id, page)
   if (existing) {
+    // A dialog that was open before is never said again.
+    if (existing.dialog) {
+      page.receive({
+        method: "Page.javascriptDialogOpening",
+        params: existing.dialog,
+      })
+      // The page follows it from here.
+      bindings.set(id, { ...existing, dialog: undefined })
+    }
     void page.syncDocument().catch(() => undefined)
   } else {
     const binding = { target, session: sessionId }

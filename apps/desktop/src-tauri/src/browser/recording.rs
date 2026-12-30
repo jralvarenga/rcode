@@ -84,7 +84,7 @@ async fn collect(browser: &Arc<Connection>, encoder: &Encoder) -> Result<Option<
     }))
 }
 
-async fn close(browser: &Arc<Connection>, encoder: &Encoder) {
+pub(super) async fn close(browser: &Arc<Connection>, encoder: &Encoder) {
     let target = json!({ "targetId": encoder.target });
     let _ = browser
         .call(None, "Target.closeTarget", target, PATIENCE)

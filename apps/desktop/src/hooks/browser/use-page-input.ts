@@ -11,9 +11,14 @@ import {
   useRef,
 } from "react"
 
-import { getPage, reloadTab, touch } from "@/lib/browser/engine"
+import { browserIsMac, getPage, reloadTab, touch } from "@/lib/browser/engine"
 import { createInputQueue } from "@/lib/browser/input-queue"
-import { heldModifiers, readKey } from "@/lib/browser/keys"
+import {
+  heldModifiers,
+  type Key,
+  keyForHost,
+  readKey,
+} from "@/lib/browser/keys"
 import type { BrowserPage, MouseButton, Point } from "@/lib/browser/page"
 import type { BrowserTab } from "@/lib/browser/store"
 import { showError } from "@/lib/errors"
@@ -194,6 +199,19 @@ export function usePageInput(
       send((page) => page.mouse("up", point, options))
     }
 
+    function hostKey(key: Key, event: KeyboardEvent<HTMLTextAreaElement>) {
+      const hostIsMac = browserIsMac()
+      return {
+        ...keyForHost(
+          { ...key, code: event.code || key.code },
+          heldModifiers(event),
+          isMac,
+          hostIsMac
+        ),
+        hostIsMac,
+      }
+    }
+
     function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
       const { nativeEvent } = event
       // The input method has it.
@@ -231,12 +249,23 @@ export function usePageInput(
           const copied = copy(page)
           copied.catch((error: unknown) => showError(error, "Couldn’t copy"))
           const key = readKey(name)
+          const pressed = key && hostKey(key, event)
           // Cutting waits, or there would be nothing left to copy.
           send(async (page) => {
             await copied
-            if (key && name === "x") {
-              await page.key("down", key, heldModifiers(event), isMac)
-              await page.key("up", key, heldModifiers(event), isMac)
+            if (pressed && name === "x") {
+              await page.key(
+                "down",
+                pressed.key,
+                pressed.modifiers,
+                pressed.hostIsMac
+              )
+              await page.key(
+                "up",
+                pressed.key,
+                pressed.modifiers,
+                pressed.hostIsMac
+              )
             }
           })
           return
@@ -249,13 +278,12 @@ export function usePageInput(
       const key = readKey(event.key)
       if (!key) return
       take()
-      const modifiers = heldModifiers(event)
+      const { key: pressed, modifiers, hostIsMac } = hostKey(key, event)
       const { repeat } = event
-      const pressed = { ...key, code: event.code || key.code }
-      send((page) => page.key("down", pressed, modifiers, isMac, repeat))
+      send((page) => page.key("down", pressed, modifiers, hostIsMac, repeat))
       // macOS never says ⌘ shortcuts were released.
       if (event.metaKey && name !== "meta") {
-        send((page) => page.key("up", pressed, modifiers, isMac))
+        send((page) => page.key("up", pressed, modifiers, hostIsMac))
       }
     }
 
@@ -263,9 +291,8 @@ export function usePageInput(
       const key = readKey(event.key)
       if (!key || event.nativeEvent.isComposing || event.metaKey) return
       event.stopPropagation()
-      const modifiers = heldModifiers(event)
-      const released = { ...key, code: event.code || key.code }
-      send((page) => page.key("up", released, modifiers, isMac))
+      const { key: released, modifiers, hostIsMac } = hostKey(key, event)
+      send((page) => page.key("up", released, modifiers, hostIsMac))
     }
 
     return {

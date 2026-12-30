@@ -473,9 +473,11 @@ mod tests {
             home: folder.path().to_owned(),
             resources: folder.path().to_owned(),
         };
+        let seat = Arc::new(Seat::default());
+        let events = Arc::clone(&seat);
         let app = app::builder(paths)
-            .manage(Server::new(Arc::new(Seat::default()), TOKEN.into()))
-            .build(|_, _| Ok(()));
+            .manage(Server::new(seat, TOKEN.into()))
+            .build(move |event, payload| events.emit(event, &payload));
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let host = listener.local_addr().unwrap().to_string();
         let router = router(app.clone());
@@ -697,6 +699,48 @@ mod tests {
                 .await
                 .is_err()
         );
+        // A recording the page never stops is closed by the next one.
+        send(
+            &mut main,
+            14,
+            "start_browser_recording",
+            json!({ "session": session }),
+        )
+        .await;
+        let encoder = answer(&mut main, 14).await["ok"]["target"].clone();
+        assert!(encoder.is_string());
+        send(
+            &mut main,
+            10,
+            "browser_call",
+            json!({
+                "session": session, "method": "Page.enable", "params": {}
+            }),
+        )
+        .await;
+        assert_eq!(answer(&mut main, 10).await["ok"], json!({}));
+        send(
+            &mut main,
+            11,
+            "browser_call",
+            json!({
+                "session": session, "method": "Runtime.evaluate",
+                "params": { "expression": "confirm('Keep this open?')" }
+            }),
+        )
+        .await;
+        timeout(Duration::from_secs(2), async {
+            loop {
+                if let tungstenite::Message::Text(message) = main.next().await.unwrap().unwrap() {
+                    let value: Value = serde_json::from_str(&message).unwrap();
+                    if value["payload"]["method"] == "Page.javascriptDialogOpening" {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
         main.close(None).await.unwrap();
         drop(main);
         let mut seat = app.state::<Server>().seat.changes();
@@ -709,10 +753,36 @@ mod tests {
             .await
             .unwrap();
         send(&mut engine, 6, "start_browser", json!({})).await;
-        assert_eq!(
-            answer(&mut engine, 6).await["ok"]["tabs"]["tab"]["session"],
-            session
+        let tabs = answer(&mut engine, 6).await;
+        assert_eq!(tabs["ok"]["tabs"]["tab"]["session"], session);
+        send(
+            &mut engine,
+            15,
+            "browser_call",
+            json!({ "method": "Target.getTargets", "params": {} }),
+        )
+        .await;
+        let targets = answer(&mut engine, 15).await["ok"]["targetInfos"].clone();
+        assert!(
+            targets
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|one| one["targetId"] != encoder)
         );
+        send(
+            &mut engine,
+            12,
+            "browser_call",
+            json!({
+                "session": session, "method": "Page.handleJavaScriptDialog",
+                "params": { "accept": true }
+            }),
+        )
+        .await;
+        assert_eq!(answer(&mut engine, 12).await["ok"], json!({}));
+        send(&mut engine, 13, "start_browser", json!({})).await;
+        assert!(answer(&mut engine, 13).await["ok"]["tabs"]["tab"]["dialog"].is_null());
         send(&mut engine, 7, "browser_call", json!({
             "session": session, "method": "Runtime.evaluate",
             "params": { "expression": "document.querySelector('h1').textContent", "returnByValue": true }
@@ -737,6 +807,10 @@ mod tests {
         popout.close(None).await.unwrap();
         engine.close(None).await.unwrap();
         crate::browser::shutdown(&app);
+        assert_eq!(
+            tabs["ok"]["tabs"]["tab"]["dialog"]["message"],
+            "Keep this open?"
+        );
     }
 
     #[tokio::test]

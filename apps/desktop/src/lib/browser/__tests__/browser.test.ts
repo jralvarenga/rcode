@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
-import { editingCommands, modifierBits, readChord } from "@/lib/browser/keys"
+import {
+  editingCommands,
+  keyForHost,
+  modifierBits,
+  readChord,
+  readKey,
+} from "@/lib/browser/keys"
 import { type AxNode, writeOutline } from "@/lib/browser/outline"
 import { addressOrSearch, pageName, readAddress } from "@/lib/browser/url"
 import { fitPage, pageSize } from "@/lib/browser/viewport"
@@ -84,6 +90,32 @@ describe("keys", () => {
     expect(readChord("F12")?.key.windowsVirtualKeyCode).toBe(123)
     expect(readChord("Enter+a")).toBeUndefined()
     expect(readChord("Nonsense")).toBeUndefined()
+  })
+
+  test("the primary shortcut follows the host and same-platform keys stay unchanged", () => {
+    const letter = readKey("a") ?? {
+      key: "a",
+      code: "KeyA",
+      windowsVirtualKeyCode: 65,
+    }
+    const toMac = keyForHost(letter, ["Control"], false, true)
+    expect(editingCommands(toMac.key.key, toMac.modifiers, true)).toEqual([
+      "selectAll",
+    ])
+    expect(
+      keyForHost(letter, ["Meta", "Shift"], true, false).modifiers
+    ).toEqual(["Control", "Shift"])
+    expect(keyForHost(letter, ["Control"], true, true).modifiers).toEqual([
+      "Control",
+    ])
+    expect(keyForHost(letter, ["Control"], false, false).modifiers).toEqual([
+      "Control",
+    ])
+    const meta = { key: "Meta", code: "MetaRight", windowsVirtualKeyCode: 92 }
+    expect(keyForHost(meta, ["Meta"], true, false)).toEqual({
+      key: { key: "Control", code: "ControlRight", windowsVirtualKeyCode: 17 },
+      modifiers: ["Control"],
+    })
   })
 
   test("macOS edits with commands", () => {

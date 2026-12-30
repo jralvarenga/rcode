@@ -33,6 +33,8 @@ const PATIENCE: Duration = Duration::from_secs(90);
 pub struct BrowserState {
     running: Mutex<Option<Arc<Connection>>>,
     tabs: Mutex<HashMap<String, Binding>>,
+    /// Recordings going on, by the session of the page they record.
+    recordings: Mutex<HashMap<String, Encoder>>,
     /// Held while it starts, so two starts can't download it twice.
     starting: Mutex<()>,
 }
@@ -58,6 +60,7 @@ impl BrowserState {
         let ended = lock(&self.running).take_if(|browser| browser.has_ended());
         if ended.is_some() {
             lock(&self.tabs).clear();
+            lock(&self.recordings).clear();
         }
         drop(ended);
     }
@@ -75,6 +78,35 @@ impl BrowserState {
 pub struct Binding {
     target: String,
     session: String,
+    /// The JavaScript dialog open in it, so the next page can show it. Only
+    /// the browser's own events set it.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    dialog: Option<Value>,
+}
+
+/// Keeps each bound session's open dialog from the events that say so.
+fn follow_dialogs(tabs: &mut HashMap<String, Binding>, event: &Value) {
+    let Some(session) = event["sessionId"].as_str() else {
+        return;
+    };
+    let dialog = match event["method"].as_str() {
+        Some("Page.javascriptDialogOpening") => {
+            let params = &event["params"];
+            Some(json!({
+                "type": params["type"],
+                "message": params["message"],
+                "defaultPrompt": params["defaultPrompt"],
+            }))
+        }
+        Some("Page.javascriptDialogClosed") => None,
+        _ => return,
+    };
+    for binding in tabs
+        .values_mut()
+        .filter(|binding| binding.session == session)
+    {
+        binding.dialog.clone_from(&dialog);
+    }
 }
 
 #[derive(Serialize)]
@@ -92,7 +124,21 @@ pub fn shutdown(app: &AppHandle) {
 /// from the previous window or engine.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn start_browser(app: AppHandle) -> Result<LiveBrowser, String> {
-    start(app, None).await
+    let live = start(app.clone(), None).await?;
+    end_left_recordings(&app).await;
+    Ok(live)
+}
+
+/// Closes the hidden pages of recordings a page that went without stopping
+/// them left, since a page that starts the browser has none of its own yet.
+async fn end_left_recordings(app: &AppHandle) {
+    let state = app.state::<BrowserState>();
+    let left = std::mem::take(&mut *lock(&state.recordings));
+    let Ok(browser) = state.get() else { return };
+    for (session, encoder) in left {
+        browser.frames.record(&session, None);
+        recording::close(&browser, &encoder).await;
+    }
 }
 
 pub(crate) async fn start(app: AppHandle, program: Option<PathBuf>) -> Result<LiveBrowser, String> {
@@ -108,6 +154,7 @@ pub(crate) async fn start(app: AppHandle, program: Option<PathBuf>) -> Result<Li
         }
         state.stop();
         lock(&state.tabs).clear();
+        lock(&state.recordings).clear();
         let program = program.map(Ok).unwrap_or_else(|| {
             install::ensure(&path.join("chrome"), |received, total| {
                 let params = json!({ "received": received, "total": total });
@@ -123,6 +170,7 @@ pub(crate) async fn start(app: AppHandle, program: Option<PathBuf>) -> Result<Li
             &path.join("profile"),
             move |event| {
                 if let Some(event) = event {
+                    follow_dialogs(&mut lock(&handle.state::<BrowserState>().tabs), &event);
                     if event["method"] == "Target.targetDestroyed"
                         && let Some(target) = event["params"]["targetId"].as_str()
                     {
@@ -259,7 +307,9 @@ pub async fn start_browser_recording(
     state: State<'_, BrowserState>,
     session: String,
 ) -> Result<Encoder, String> {
-    recording::start(&state.get()?, &session).await
+    let encoder = recording::start(&state.get()?, &session).await?;
+    lock(&state.recordings).insert(session, encoder.clone());
+    Ok(encoder)
 }
 
 #[derive(Serialize)]
@@ -282,6 +332,7 @@ pub async fn stop_browser_recording(
         session: encoder_session,
         target: encoder_target,
     };
+    lock(&state.recordings).retain(|_, going| *going != encoder);
     let video = recording::stop(&state.get()?, &session, &encoder)
         .await?
         .ok_or("Nothing was recorded.")?;
@@ -379,6 +430,38 @@ mod tests {
     use super::*;
     use crate::app::{Channel, InvokeResponseBody};
     use std::sync::mpsc;
+
+    #[test]
+    fn keeps_the_dialog_of_its_session_until_it_closes() {
+        let binding = |session: &str| Binding {
+            target: "t".into(),
+            session: session.into(),
+            dialog: None,
+        };
+        let mut tabs = HashMap::from([("a".into(), binding("s")), ("b".into(), binding("o"))]);
+        let opening = json!({
+            "method": "Page.javascriptDialogOpening",
+            "sessionId": "s",
+            "params": { "type": "confirm", "message": "Sure?", "url": "http://x.test/" },
+        });
+        follow_dialogs(&mut tabs, &opening);
+        assert_eq!(tabs["a"].dialog.as_ref().unwrap()["message"], "Sure?");
+        assert_eq!(tabs["a"].dialog.as_ref().unwrap()["url"], Value::Null);
+        assert!(tabs["b"].dialog.is_none());
+        follow_dialogs(
+            &mut tabs,
+            &json!({ "method": "Page.loadEventFired", "sessionId": "s" }),
+        );
+        assert!(tabs["a"].dialog.is_some());
+        follow_dialogs(
+            &mut tabs,
+            &json!({ "method": "Page.javascriptDialogClosed", "sessionId": "s", "params": {} }),
+        );
+        assert!(tabs["a"].dialog.is_none());
+        let sent: Binding =
+            serde_json::from_value(json!({ "target": "t", "session": "s", "dialog": {} })).unwrap();
+        assert!(sent.dialog.is_none());
+    }
 
     /// Set `RCODE_BROWSER` to a headless shell, or it downloads one.
     #[tokio::test(flavor = "multi_thread")]
