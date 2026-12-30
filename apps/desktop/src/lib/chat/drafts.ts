@@ -9,7 +9,7 @@ import { isSamePullRequest } from "@/lib/chat/pull-request-links"
 import { keepFile, useChatStore } from "@/lib/chat/store"
 import { showError } from "@/lib/errors"
 import { isSameIssue } from "@/lib/issues/links"
-import type { ChatAttachment, Draft } from "@/models/chat"
+import type { ChatAttachment, Draft, WindowCaptureSource } from "@/models/chat"
 import type { LineComment } from "@/models/line-comment"
 
 /** Returns whether a draft holds anything worth keeping. */
@@ -98,8 +98,9 @@ function isSameFile(known: File | undefined, file: File): boolean {
 export function addDraftFiles(
   chatId: string,
   files: readonly File[],
-  hasFolder = false
-): void {
+  hasFolder = false,
+  capture?: WindowCaptureSource
+): ChatAttachment | undefined {
   const next = [...getFiles(chatId)]
   const added: ChatAttachment[] = []
   const issues = new Set<string>()
@@ -114,7 +115,7 @@ export function addDraftFiles(
       issues.add("You can attach up to 10 files per message.")
       break
     }
-    const attachment = createAttachment(chatId, file)
+    const attachment = { ...createAttachment(chatId, file), capture }
     next.push(attachment)
     added.push(attachment)
   }
@@ -122,6 +123,7 @@ export function addDraftFiles(
   // Sending tries again, and says so when it fails there too.
   for (const attachment of added) keepFile(attachment).catch(() => undefined)
   if (issues.size) showError([...issues].join(" "))
+  return added[0]
 }
 
 export function removeDraftFile(chatId: string, id: string): void {

@@ -14,6 +14,7 @@ import {
   type LucideIcon,
   Palette,
   Plug,
+  ScanLine,
   Settings2,
   Smartphone,
   Sparkles,
@@ -26,6 +27,7 @@ export const settingsSectionIds = [
   "accounts",
   "appearance",
   "keyboard",
+  "windowCapture",
   "sync",
   "worktrees",
   "archived",
@@ -97,6 +99,14 @@ export const settingsGroups: readonly SettingsGroup[] = [
         icon: Keyboard,
         keywords:
           "shortcuts shortcut keys keyboard bindings keybindings hotkeys record reset menu",
+      },
+      {
+        id: "windowCapture",
+        title: "Window capture",
+        description: "Attach a picture of a window to your chat draft.",
+        icon: ScanLine,
+        keywords:
+          "capture screenshot snapshot screen recording accessibility shift shortcut picture",
       },
       {
         id: "sync",
@@ -247,14 +257,16 @@ export function settingsSection(id: SettingsSectionId): SettingsSection {
 }
 
 /** Keeps the groups and sections whose title or keywords have every word. */
-export function searchSettings(query: string): SettingsGroup[] {
+export function searchSettings(
+  query: string,
+  showWindowCapture = true
+): SettingsGroup[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return [...settingsGroups]
-
   return settingsGroups
     .map((group) => ({
       ...group,
-      sections: group.sections.filter(({ title, keywords }) => {
+      sections: group.sections.filter(({ id, title, keywords }) => {
+        if (id === "windowCapture" && !showWindowCapture) return false
         const text = `${title} ${keywords}`.toLowerCase()
         return words.every((word) => text.includes(word))
       }),

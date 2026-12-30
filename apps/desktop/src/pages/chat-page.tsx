@@ -94,6 +94,10 @@ import { pastedSecrets, sendPastedSecrets } from "@/lib/secrets/pasted"
 import { readSideQuestion } from "@/lib/side-chats/context"
 import { askSideChat, startSideChat } from "@/lib/side-chats/store"
 import { stashOrRestore } from "@/lib/stash/stash"
+import {
+  chooseCaptureWindow,
+  useCanCapture,
+} from "@/lib/window-capture/capture"
 import { placeOf } from "@/lib/worktrees/workspace"
 import type { Access, ChatModel, Prompt } from "@/models/chat"
 import type { SentFile } from "@/models/computer"
@@ -138,6 +142,7 @@ export function ChatPage({ chatId }: Props) {
   /** Whether Home's composer was sent on its way here, still to be sent. */
   const sendsOnArrival = useRef(entry?.send ?? false)
   const agents = useAgentModels()
+  const canCaptureWindow = useCanCapture()
   const choice = draft?.model
     ? draft
     : (lastPrompt ??
@@ -897,6 +902,11 @@ export function ChatPage({ chatId }: Props) {
                 agents={agents}
                 enterFrom={entry?.metrics}
                 attachments={draft?.attachments ?? []}
+                onCaptureWindow={
+                  canCaptureWindow
+                    ? () => void chooseCaptureWindow(chatId)
+                    : undefined
+                }
                 lineComments={draft?.lineComments}
                 docked={docked}
                 effort={effort}

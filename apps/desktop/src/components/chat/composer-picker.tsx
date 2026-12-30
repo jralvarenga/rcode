@@ -12,6 +12,7 @@ import {
   MessagesSquare,
   Paperclip,
   type Plus,
+  ScanLine,
   Search,
   Terminal,
 } from "lucide-react"
@@ -45,7 +46,13 @@ import type { AgentId, Mention } from "@/models/chat"
 export type PickerView =
   "menu" | "files" | "skills" | "commands" | "servers" | "plugins"
 export type PickerAction =
-  "attach" | "secret" | "model" | "archive" | "newChat" | "sideChat"
+  | "attach"
+  | "captureWindow"
+  | "secret"
+  | "model"
+  | "archive"
+  | "newChat"
+  | "sideChat"
 export type PickerRow = {
   key: string
   label: string
@@ -138,6 +145,7 @@ interface Options {
   canArchive: boolean
   /** Whether the plus menu offers to add a secret. */
   canAddSecret?: boolean
+  canCaptureWindow?: boolean
   /** Whether `/btw` opens a side chat, which needs a sent message. */
   canSideChat?: boolean
   chats: { id: string; title: string }[]
@@ -152,6 +160,7 @@ export function useComposerRows({
   query,
   canArchive,
   canAddSecret = false,
+  canCaptureWindow = false,
   canSideChat = false,
   chats,
 }: Options) {
@@ -298,6 +307,16 @@ export function useComposerRows({
     menu: [
       ...availableModes,
       ...entries,
+      ...(canCaptureWindow
+        ? [
+            {
+              key: "captureWindow",
+              label: "Capture a window",
+              icon: ScanLine,
+              action: "captureWindow" as const,
+            },
+          ]
+        : []),
       ...(canAddSecret ? [secretEntry] : []),
       ...plugins,
       ...(query.trim()

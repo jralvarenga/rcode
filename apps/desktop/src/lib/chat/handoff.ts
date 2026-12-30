@@ -2,6 +2,7 @@ import { toolSubject, toolVerb } from "@/lib/chat/activity"
 import { agentNames } from "@/lib/chat/options"
 import { relativePath } from "@/lib/chat/workspaces"
 import { withLineComments } from "@/lib/line-comments/format"
+import { captureNote } from "@/lib/window-capture/note"
 import type { FileDiff } from "@/models/agents/session"
 import type { ChatAttachment, ChatTurn, ReplyPart } from "@/models/chat"
 
@@ -98,5 +99,9 @@ function describeDiffs(
 
 function nameFiles(files: readonly ChatAttachment[]): string {
   if (!files.length) return ""
-  return `\n[Attached: ${files.map(({ name }) => name).join(", ")}]`
+  const captures = files.flatMap((file) => captureNote(file) ?? [])
+  return [
+    `\n[Attached: ${files.map(({ name }) => name).join(", ")}]`,
+    ...captures,
+  ].join("\n")
 }

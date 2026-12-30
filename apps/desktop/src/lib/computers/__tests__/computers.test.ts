@@ -459,7 +459,21 @@ test("a project chat sent to another computer starts once across retries", async
   const request = {
     chatId: "balanced",
     place: { repository: "github.com/me/app", folderName: "app" },
-    prompt: { ...prompt("Do the work here"), sentBy: undefined },
+    prompt: {
+      ...prompt("Do the work here"),
+      sentBy: undefined,
+      attachments: [
+        {
+          id: "shot",
+          chatId: "balanced",
+          name: "window.png",
+          size: 5,
+          type: "image/png",
+          kind: "image",
+          capture: { app: "Safari", title: "Docs" },
+        },
+      ],
+    },
     files: [],
   }
   const start = () => answerComputer("startProjectChat", request)
@@ -469,6 +483,9 @@ test("a project chat sent to another computer starts once across retries", async
   expect(getChat("balanced")?.folder).toBe("/work/app")
   expect(getChat("balanced")?.askedFrom).toBeUndefined()
   expect(getChat("balanced")?.turns).toHaveLength(1)
+  // What a captured window is comes along.
+  const [file] = getChat("balanced")?.turns[0]?.prompt?.attachments ?? []
+  expect(file?.capture).toMatchObject({ app: "Safari", title: "Docs" })
 })
 
 test("a chat that load balancing sent gets a worktree from the remote's latest", async () => {

@@ -537,6 +537,37 @@ test("a draft and its files come back until they are sent", async () => {
   expect(chats.get("a")?.turns[0]).toContain("2-notes.txt")
 })
 
+test("what a captured window is comes back with its picture", async () => {
+  const capture = { app: "Safari", title: "Docs", text: "Read this" }
+  const attachment = {
+    id: "shot",
+    chatId: "a",
+    name: "window.png",
+    size: 5,
+    type: "image/png",
+    kind: "image" as const,
+    saved: "1-window.png",
+    capture,
+  }
+  let app = await launch()
+  app.sendPrompt("a", undefined, {
+    ...prompt("Look"),
+    attachments: [attachment],
+  })
+  app.changeDraft("shot", {
+    attachments: [{ ...attachment, chatId: "shot" }],
+  })
+  await until(() => Boolean(drafts.get("shot")?.includes("Safari")))
+
+  app = await launch()
+  await app.openChat("a")
+  const { drafts: kept } = app.useChatStore.getState()
+  expect(kept.shot?.attachments[0]?.capture).toEqual(capture)
+  const sent = getChat(app)?.turns[0]?.prompt?.attachments[0]
+  expect(sent?.capture).toEqual(capture)
+  drafts.delete("shot")
+})
+
 test("New chat leaves what was written as a draft", async () => {
   const app = await launch()
   const { draftId } = app.useChatStore.getState()

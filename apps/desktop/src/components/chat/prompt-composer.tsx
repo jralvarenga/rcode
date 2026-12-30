@@ -102,6 +102,7 @@ interface Props {
   /** Lets several models be chosen at once, in New chat only. */
   several?: SeveralModels
   onAdd: (files: File[]) => void
+  onCaptureWindow?: () => void
   onRemove: (id: string) => void
   onRemoveLineComment: (id: string) => void
   /**
@@ -181,6 +182,7 @@ export function PromptComposer({
   onEffortChange,
   several,
   onAdd,
+  onCaptureWindow,
   onRemove,
   onRemoveLineComment,
   onSend,
@@ -224,6 +226,7 @@ export function PromptComposer({
     query: picker.query,
     canArchive: Boolean(onArchive),
     canAddSecret: Boolean(secretsDraft),
+    canCaptureWindow: Boolean(onCaptureWindow),
     canSideChat: Boolean(onSideChat),
   })
   const active = picker.activeIndex(rows)
@@ -238,6 +241,7 @@ export function PromptComposer({
 
   function runAction(action: PickerAction): void {
     if (action === "attach") pickerRef.current?.click()
+    if (action === "captureWindow") onCaptureWindow?.()
     if (action === "secret") setAddingSecret(true)
     if (action === "model") setModelRequest((request) => request + 1)
     if (action === "archive") onArchive?.()

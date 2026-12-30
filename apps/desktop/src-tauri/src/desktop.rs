@@ -83,7 +83,7 @@ pub fn run() {
     let builder = builder.menu(menu::build).on_menu_event(menu::handle);
     // An update starts rcode again.
     let mut restarts = false;
-    builder
+    let builder = builder
         .on_menu_event(background::handle_menu)
         .on_window_event(|window, event| {
             background::handle_window(window, event);
@@ -102,7 +102,12 @@ pub fn run() {
                 // close of its own when it reloads or goes to another computer.
                 chat_windows::close_all(webview.app_handle());
             }
-        })
+        });
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(window_capture::StateData::default());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -124,6 +129,20 @@ pub fn run() {
         .manage(browser::BrowserState::default())
         .invoke_handler(tauri::generate_handler![
             greet,
+            #[cfg(target_os = "macos")]
+            window_capture::configure_window_capture,
+            #[cfg(target_os = "macos")]
+            window_capture::window_capture_permissions,
+            #[cfg(target_os = "macos")]
+            window_capture::window_capture_request,
+            #[cfg(target_os = "macos")]
+            window_capture::window_capture_open_settings,
+            #[cfg(target_os = "macos")]
+            window_capture::list_capture_windows,
+            #[cfg(target_os = "macos")]
+            window_capture::capture_window,
+            #[cfg(target_os = "macos")]
+            window_capture::play_window_capture_sound,
             can_update_app,
             set_menu_keys,
             chat_windows::allow_chat_window,

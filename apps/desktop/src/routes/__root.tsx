@@ -1,11 +1,12 @@
 import { SidebarInset, SidebarProvider } from "@repo/ui/components/sidebar"
-import { createRootRoute, Outlet } from "@tanstack/react-router"
-import { type CSSProperties, useRef } from "react"
+import { createRootRoute, Outlet, useRouter } from "@tanstack/react-router"
+import { type CSSProperties, useEffect, useRef } from "react"
 import { z } from "zod"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { MoveProjectDialog } from "@/components/chat/move-project-dialog"
 import { SnoozeDialog } from "@/components/chat/snooze-dialog"
+import { WindowCapturePicker } from "@/components/chat/window-capture-picker"
 import { WorkspaceFrame } from "@/components/chat/workspace-frame"
 import { ChatWindowsHost } from "@/components/chat-windows/chat-windows-host"
 import { MoveChatDialog } from "@/components/computers/move-chat-dialog"
@@ -35,6 +36,10 @@ import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
 import { useSidebarResize } from "@/hooks/use-sidebar-resize"
 import { settingsSectionIds } from "@/lib/settings/sections"
 import { matchesShortcut } from "@/lib/shortcuts/store"
+import {
+  mainCaptureChat,
+  startWindowCapture,
+} from "@/lib/window-capture/capture"
 
 export const Route = createRootRoute({
   // Settings and Usage open over the current page.
@@ -70,6 +75,8 @@ function WindowLayout() {
   usePreloadInbox()
   useBlockFileDrops()
   useBlockPageMenu()
+  const router = useRouter()
+  useEffect(() => startWindowCapture(() => mainCaptureChat(router)), [router])
   const layoutRef = useRef<HTMLDivElement>(null)
   const { width, handlers } = useSidebarResize(layoutRef)
 
@@ -90,6 +97,7 @@ function WindowLayout() {
       </SidebarInset>
       <ResizeHandle width={width} handlers={handlers} />
       <CommandPalette />
+      <WindowCapturePicker />
       <SettingsDialog />
       <UsageDialog />
       <ProjectDialogs />

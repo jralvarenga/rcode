@@ -520,7 +520,7 @@ function stringify(value: unknown): string {
   return JSON.stringify(value, (key, item: unknown) =>
     key === "attachments" && Array.isArray(item)
       ? item.map(
-          ({ id, chatId, name, size, type, kind, saved }: ChatAttachment) => ({
+          ({
             id,
             chatId,
             name,
@@ -528,6 +528,16 @@ function stringify(value: unknown): string {
             type,
             kind,
             saved,
+            capture,
+          }: ChatAttachment) => ({
+            id,
+            chatId,
+            name,
+            size,
+            type,
+            kind,
+            saved,
+            capture,
           })
         )
       : item

@@ -1289,10 +1289,13 @@ test("agents can read, check, save and run a TypeScript workflow at their own ac
   const run = await call(parent, "run_workflow", {
     workflowId: saved.workflowId,
   })
-  await settle()
-  expect(
-    await call(parent, "read_workflow_run", { runId: run.runId })
-  ).toMatchObject({
+  // Compiling and starting the interpreter can take a while.
+  const read = () => call(parent, "read_workflow_run", { runId: run.runId })
+  for (let tries = 0; (await read()).status === "running" && tries < 150; ) {
+    tries += 1
+    await settle()
+  }
+  expect(await read()).toMatchObject({
     status: "paused",
     steps: [],
   })

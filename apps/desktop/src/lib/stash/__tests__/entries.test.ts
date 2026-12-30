@@ -73,6 +73,13 @@ describe("readStash", () => {
     expect(read[0]?.lineComments?.[0]?.id).toBe("c1")
   })
 
+  test("keeps a captured window's details", () => {
+    const capture = { app: "Safari", title: "Docs", text: "Sign in" }
+    const picture = { ...file("shot.png"), kind: "image" as const, capture }
+    const read = readStash(writeStash([entry({ attachments: [picture] })]))
+    expect(read[0]?.attachments[0]?.capture).toEqual(capture)
+  })
+
   test("leaves out one entry it can't read, never the rest", () => {
     const raw = JSON.stringify({ entries: [{ id: 3 }, entry()] })
     expect(readStash(raw).map(({ id }) => id)).toEqual(["1"])
