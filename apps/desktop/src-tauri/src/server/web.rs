@@ -279,10 +279,10 @@ mod tests {
         remote::{self, CodeFor},
         server::{Seat, Server},
     };
-    use futures_util::StreamExt;
+    use futures_util::{SinkExt, StreamExt};
     use reqwest::{Client, RequestBuilder};
     use serde_json::Value;
-    use tokio_tungstenite::connect_async;
+    use tokio_tungstenite::{connect_async, tungstenite::Message};
 
     struct Fixture {
         app: AppHandle,
@@ -387,6 +387,21 @@ mod tests {
         let (mut page, _) = connect_async(&address).await.unwrap();
         let hello = page.next().await.unwrap().unwrap().into_text().unwrap();
         assert!(hello.contains("ready"), "{hello}");
+        page.send(Message::Text(
+            json!({
+                "id": 1, "command": "watch_browser",
+                "arguments": { "session": "absent", "viewer": "test", "frames": { "channel": 1 } }
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+        let reply = page.next().await.unwrap().unwrap().into_text().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&reply).unwrap()["error"],
+            "The browser isn't running."
+        );
         // The ticket was used, and its page has the window.
         assert!(connect_async(&address).await.is_err());
         let status = remote::remote_status(fixture.app.clone(), fixture.app.state()).await;
@@ -500,6 +515,48 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(refused.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_device_cannot_open_browser_streams() {
+        let fixture = serve().await;
+        let code = fixture.code(CodeFor::Computer).await;
+        let form = format!(
+            "grant_type={}&subject_token={code}&subject_token_type={}&scope=orchestration%3Aread+rcode%3Acomputer",
+            remote::TOKEN_EXCHANGE,
+            remote::PAIRING_CODE
+        );
+        let paired: Value = fixture
+            .post("/oauth/token")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(form)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let token = paired["access_token"].as_str().unwrap();
+        for suffix in ["", "&preview=true"] {
+            let ticket: Value = fixture
+                .post("/api/auth/websocket-ticket/rpc")
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let ticket = ticket["ticket"].as_str().unwrap();
+            let refused = connect_async(format!(
+                "ws://{}/rcode/host?wsTicket={ticket}{suffix}",
+                fixture.host
+            ))
+            .await;
+            assert!(
+                matches!(refused, Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 401)
+            );
+        }
     }
 
     #[tokio::test]

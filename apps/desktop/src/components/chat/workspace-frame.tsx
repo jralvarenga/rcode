@@ -65,8 +65,6 @@ import {
 } from "@/lib/chat/workspace-panel"
 import { useOwnChatWindow } from "@/lib/chat-windows/context"
 import { useChatWindow } from "@/lib/chat-windows/windows"
-import { useHost } from "@/lib/host/host"
-import { isDesktopApp } from "@/lib/platform"
 import { useProjectStore } from "@/lib/projects/store"
 import { APP_SCOPE, projectScope } from "@/lib/terminal/store"
 import { findUsed } from "@/lib/worktrees/describe"
@@ -184,10 +182,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     withDevice.includes(id)
   )
   const { showInTab } = usePreviewPlace()
-  // The browser runs in this app, and shows in its main window only, like
-  // the player over the chat.
-  const isAnotherComputer = useHost(({ computer }) => Boolean(computer))
-  const hasBrowser = isDesktopApp && !isAnotherComputer && !own
+  const hasBrowser = !own
 
   const body = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)

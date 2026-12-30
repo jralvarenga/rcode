@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     app::{AppHandle, async_runtime},
+    browser::BrowserState,
     remote::{
         self, CodeFor,
         connect::{self, ConnectStatus, SignIn},
@@ -28,7 +29,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
@@ -175,6 +176,8 @@ struct OwnQuery {
     token: String,
     #[serde(default)]
     engine: bool,
+    #[serde(default)]
+    preview: bool,
 }
 
 async fn own_page(
@@ -185,16 +188,21 @@ async fn own_page(
     if !is_own(&app, &query.token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    if query.preview {
+        return accept(app, upgrade, None, None);
+    }
     let kind = if query.engine {
         Kind::Engine
     } else {
         Kind::Window
     };
-    accept(app, upgrade, kind, None)
+    accept(app, upgrade, Some(kind), None)
 }
 
 #[derive(Deserialize)]
 struct DeviceQuery {
+    #[serde(default)]
+    preview: bool,
     #[serde(rename = "wsTicket", default)]
     ticket: String,
 }
@@ -208,7 +216,10 @@ async fn device_page(
 ) -> Response {
     let device = remote::take_window_ticket(&app, &query.ticket).await;
     match device {
-        Some(device) => accept(app, upgrade, Kind::Window, Some(device)),
+        Some(device) => {
+            let kind = (!query.preview).then_some(Kind::Window);
+            accept(app, upgrade, kind, Some(device))
+        }
         None => StatusCode::UNAUTHORIZED.into_response(),
     }
 }
@@ -216,7 +227,7 @@ async fn device_page(
 fn accept(
     app: AppHandle,
     upgrade: WebSocketUpgrade,
-    kind: Kind,
+    kind: Option<Kind>,
     device: Option<String>,
 ) -> Response {
     upgrade
@@ -236,30 +247,108 @@ struct Request {
     headers: HashMap<String, String>,
 }
 
-/// Runs a page's commands until it leaves or another one takes its place.
-async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option<String>) {
-    let (outgoing, mut waiting) = unbounded_channel();
-    let candidate = Candidate {
-        kind,
-        device: device.clone(),
-        outgoing: outgoing.clone(),
-    };
-    let server = app.state::<Server>();
-    let id = match server.seat.take(candidate).await {
-        Ok(id) => id,
-        Err(reason) => {
-            let refusal = json!({"refused": reason}).to_string();
-            let _ = timeout(SLOWEST_WRITE, socket.send(Message::Text(refusal.into()))).await;
-            return;
+/// Gives each connection its own viewer names and releases them even if the
+/// client closes without saying it left.
+struct Viewers {
+    app: AppHandle,
+    prefix: String,
+    active: HashSet<String>,
+}
+
+impl Viewers {
+    fn scope(&self, command: &str, arguments: &mut Map<String, Value>) -> Result<String, String> {
+        let viewer = arguments.get_mut("viewer").ok_or("A viewer is required.")?;
+        let name = viewer
+            .as_str()
+            .filter(|name| !name.is_empty() && name.len() <= 100)
+            .ok_or("The viewer name is invalid.")?;
+        let name = format!("{}:{name}", self.prefix);
+        if command == "watch_browser" {
+            if self.active.len() >= 16 && !self.active.contains(&name) {
+                return Err("Too many browser views are open.".into());
+            }
+            self.app.state::<BrowserState>().leave(&name);
         }
+        *viewer = name.clone().into();
+        Ok(name)
+    }
+}
+
+impl Drop for Viewers {
+    fn drop(&mut self) {
+        let browser = self.app.state::<BrowserState>();
+        for viewer in &self.active {
+            browser.leave(viewer);
+        }
+    }
+}
+
+fn is_view_command(command: &str) -> bool {
+    matches!(
+        command,
+        "watch_browser" | "drew_browser_frame" | "leave_browser"
+    )
+}
+
+/// Runs a page's commands until it leaves or another one takes its place.
+/// The local popout can watch frames without taking over the chats.
+async fn serve(app: AppHandle, mut socket: WebSocket, kind: Option<Kind>, device: Option<String>) {
+    let (outgoing, mut waiting) = unbounded_channel();
+    let server = app.state::<Server>();
+    let seat = if let Some(kind) = kind {
+        let candidate = Candidate {
+            kind,
+            device: device.clone(),
+            outgoing: outgoing.clone(),
+        };
+        match server.seat.take(candidate).await {
+            Ok(id) => Some(id),
+            Err(reason) => {
+                let refusal = json!({"refused": reason}).to_string();
+                let _ = timeout(SLOWEST_WRITE, socket.send(Message::Text(refusal.into()))).await;
+                return;
+            }
+        }
+    } else {
+        None
     };
     // Its computer can be removed while it waits for the seat.
     if let Some(device) = &device
         && !remote::may_have_window(&app, device).await
     {
-        server.seat.remove(id);
+        if let Some(id) = seat {
+            server.seat.remove(id);
+        }
         return;
     }
+    // A paired popout belongs to the window that opened it. Losing that
+    // seat or revoking its device also ends the frame-only connection.
+    let seat_changes = server.seat.changes();
+    let mut seat_changed = seat_changes.clone();
+    let owner = seat.or_else(|| seat_changes.borrow().map(|(id, _)| id));
+    let may_show = || {
+        if seat.is_none() && device.is_none() {
+            return true;
+        }
+        owner.is_some_and(|id| seat_changes.borrow().is_some_and(|(now, _)| now == id))
+            && device
+                .as_ref()
+                .is_none_or(|device| server.seat.device().as_ref() == Some(device))
+    };
+    if !may_show() {
+        return;
+    }
+    let Ok(prefix) = super::place::random_token() else {
+        if let Some(id) = seat {
+            server.seat.remove(id);
+        }
+        return;
+    };
+    let mut viewers = Viewers {
+        app: app.clone(),
+        prefix,
+        active: HashSet::new(),
+    };
     let hello = json!({"ready": {"protocol": PROTOCOL, "version": env!("CARGO_PKG_VERSION")}});
     let _ = outgoing.send(Outgoing::Text(hello.to_string()));
     let pass: calls::Pass = {
@@ -275,7 +364,11 @@ async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option
     loop {
         tokio::select! {
             () = sleep_until(heard + SILENCE) => break,
+            _ = seat_changed.changed() => {
+                if !may_show() { break; }
+            }
             message = waiting.recv() => {
+                if !may_show() { break; }
                 let message = match message {
                     Some(Outgoing::Text(text)) => Message::Text(text.into()),
                     Some(Outgoing::Bytes(bytes)) => Message::Binary(bytes.into()),
@@ -287,6 +380,7 @@ async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option
             }
             message = socket.recv() => {
                 let Some(Ok(message)) = message else { break };
+                if !may_show() { break; }
                 heard = Instant::now();
                 let request = match &message {
                     Message::Text(text) if text.as_str() == "ping" => {
@@ -300,7 +394,7 @@ async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option
                     Message::Close(_) => break,
                     Message::Ping(_) | Message::Pong(_) => continue,
                 };
-                let Some((id, call)) = request.map(|(request, bytes)| (request.id, Call {
+                let Some((id, mut call)) = request.map(|(request, bytes)| (request.id, Call {
                     app: app.clone(),
                     command: request.command,
                     arguments: request.arguments,
@@ -311,20 +405,48 @@ async fn serve(app: AppHandle, mut socket: WebSocket, kind: Kind, device: Option
                     eprintln!("rcode left out a request it can't read.");
                     continue;
                 };
-                let outgoing = outgoing.clone();
-                // It goes on when the page leaves, so what it saves is saved.
-                async_runtime::spawn(async move {
-                    let answer = match calls::run(call).await {
-                        Ok(body) => frame(&format!("\"id\":{id}"), body),
-                        Err(error) => Outgoing::Text(json!({"id": id, "error": error}).to_string()),
+                if is_view_command(&call.command) {
+                    // These commands are synchronous. Preserve their order and
+                    // finish them before disconnect cleanup can run.
+                    let watch = call.command == "watch_browser";
+                    let leave = call.command == "leave_browser";
+                    let result = match viewers.scope(&call.command, &mut call.arguments) {
+                        Ok(viewer) => {
+                            let result = calls::run(call).await;
+                            if watch && result.is_ok() {
+                                viewers.active.insert(viewer);
+                            } else if watch || leave {
+                                viewers.active.remove(&viewer);
+                            }
+                            result
+                        }
+                        Err(error) => Err(error),
                     };
-                    let _ = outgoing.send(answer);
-                });
+                    let _ = outgoing.send(reply(id, result));
+                } else if seat.is_some() {
+                    let outgoing = outgoing.clone();
+                    // It goes on when the page leaves, so what it saves is saved.
+                    async_runtime::spawn(async move {
+                        let _ = outgoing.send(reply(id, calls::run(call).await));
+                    });
+                } else {
+                    let _ = outgoing.send(reply(id, Err("This connection only shows browser frames.".into())));
+                }
             }
         }
     }
-    server.seat.remove(id);
+    drop(viewers);
+    if let Some(id) = seat {
+        server.seat.remove(id);
+    }
     let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(None))).await;
+}
+
+fn reply(id: u64, result: Result<crate::app::InvokeResponseBody, String>) -> Outgoing {
+    match result {
+        Ok(body) => frame(&format!("\"id\":{id}"), body),
+        Err(error) => Outgoing::Text(json!({"id": id, "error": error}).to_string()),
+    }
 }
 
 fn read(header: &[u8], bytes: Option<&[u8]>) -> Option<(Request, Option<Vec<u8>>)> {
@@ -337,7 +459,7 @@ mod tests {
     use super::super::seat::Seat;
     use super::*;
     use crate::app::{self, Paths};
-    use futures_util::StreamExt;
+    use futures_util::{SinkExt, StreamExt};
     use std::net::Ipv4Addr;
     use tokio::net::TcpListener;
     use tokio_tungstenite::{connect_async, tungstenite};
@@ -438,6 +560,183 @@ mod tests {
             .unwrap();
         let hello = page.next().await.unwrap().unwrap().into_text().unwrap();
         assert!(hello.contains("ready"), "{hello}");
+    }
+
+    type Client = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
+
+    async fn send(page: &mut Client, id: u64, command: &str, arguments: Value) {
+        page.send(tungstenite::Message::Text(
+            json!({ "id": id, "command": command, "arguments": arguments })
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    }
+
+    async fn answer(page: &mut Client, id: u64) -> Value {
+        timeout(Duration::from_secs(10), async {
+            loop {
+                if let tungstenite::Message::Text(message) = page.next().await.unwrap().unwrap() {
+                    let value: Value = serde_json::from_str(&message).unwrap();
+                    if value["id"] == id {
+                        return value;
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_popout_can_only_watch_with_the_local_token() {
+        let (app, host, _folder) = listen().await;
+        let address = format!("ws://{host}/rcode/host");
+        assert!(
+            connect_async(format!("{address}?preview=true"))
+                .await
+                .is_err()
+        );
+        let (mut popout, _) = connect_async(format!("{address}?preview=true&token={TOKEN}"))
+            .await
+            .unwrap();
+        send(
+            &mut popout,
+            1,
+            "browser_call",
+            json!({ "method": "Runtime.evaluate" }),
+        )
+        .await;
+        assert_eq!(
+            answer(&mut popout, 1).await["error"],
+            "This connection only shows browser frames."
+        );
+        send(
+            &mut popout,
+            2,
+            "watch_browser",
+            json!({ "session": "missing", "viewer": "view", "frames": { "channel": 2 } }),
+        )
+        .await;
+        assert_eq!(
+            answer(&mut popout, 2).await["error"],
+            "The browser isn't running."
+        );
+        assert!(app.state::<Server>().seat.changes().borrow().is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires RCODE_BROWSER to point to a headless shell"]
+    async fn live_host_streams_frames_and_keeps_a_page_during_handover() {
+        let (app, host, _folder) = listen().await;
+        let program = std::env::var_os("RCODE_BROWSER").expect("set RCODE_BROWSER");
+        crate::browser::start(app.clone(), Some(program.into()))
+            .await
+            .unwrap();
+        let address = format!("ws://{host}/rcode/host?token={TOKEN}");
+        let (mut main, _) = connect_async(&address).await.unwrap();
+        send(&mut main, 1, "browser_call", json!({
+            "method": "Target.createTarget",
+            "params": { "url": "data:text/html,<h1>Page</h1><script>setInterval(()=>document.querySelector('h1').textContent=Date.now(),30)</script>" }
+        })).await;
+        let made = answer(&mut main, 1).await;
+        let target = made["ok"]["targetId"].as_str().unwrap();
+        send(&mut main, 2, "browser_call", json!({ "method": "Target.attachToTarget", "params": { "targetId": target, "flatten": true } })).await;
+        let attached = answer(&mut main, 2).await;
+        let session = attached["ok"]["sessionId"].as_str().unwrap();
+        send(
+            &mut main,
+            3,
+            "browser_bind_tab",
+            json!({ "id": "tab", "binding": { "target": target, "session": session } }),
+        )
+        .await;
+        assert_eq!(answer(&mut main, 3).await, json!({ "id": 3, "ok": null }));
+
+        let (mut popout, _) = connect_async(format!("{address}&preview=true"))
+            .await
+            .unwrap();
+        let watch =
+            json!({ "session": session, "viewer": "same-name", "frames": { "channel": 99 } });
+        send(&mut main, 4, "watch_browser", watch.clone()).await;
+        send(&mut popout, 4, "watch_browser", watch).await;
+        async fn picture(page: &mut Client) {
+            timeout(Duration::from_secs(10), async {
+                loop {
+                    if let tungstenite::Message::Binary(bytes) = page.next().await.unwrap().unwrap()
+                    {
+                        let (header, image) = parts(&bytes).unwrap();
+                        assert_eq!(
+                            serde_json::from_slice::<Value>(header).unwrap(),
+                            json!({ "channel": 99 })
+                        );
+                        assert_eq!(image[..2], [0xff, 0xd8]);
+                        return;
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        }
+        picture(&mut main).await;
+        picture(&mut popout).await;
+        // The main view never acknowledges, but the second view still can.
+        send(
+            &mut popout,
+            5,
+            "drew_browser_frame",
+            json!({ "viewer": "same-name" }),
+        )
+        .await;
+        picture(&mut popout).await;
+        assert!(
+            timeout(Duration::from_millis(100), picture(&mut main))
+                .await
+                .is_err()
+        );
+        main.close(None).await.unwrap();
+        drop(main);
+        let mut seat = app.state::<Server>().seat.changes();
+        timeout(Duration::from_secs(2), seat.wait_for(Option::is_none))
+            .await
+            .unwrap()
+            .unwrap();
+
+        let (mut engine, _) = connect_async(format!("{address}&engine=true"))
+            .await
+            .unwrap();
+        send(&mut engine, 6, "start_browser", json!({})).await;
+        assert_eq!(
+            answer(&mut engine, 6).await["ok"]["tabs"]["tab"]["session"],
+            session
+        );
+        send(&mut engine, 7, "browser_call", json!({
+            "session": session, "method": "Runtime.evaluate",
+            "params": { "expression": "document.querySelector('h1').textContent", "returnByValue": true }
+        })).await;
+        let document = answer(&mut engine, 7).await;
+        assert!(
+            document["ok"]["result"]["value"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .is_ok()
+        );
+        send(
+            &mut engine,
+            8,
+            "browser_thumbnail",
+            json!({ "session": session }),
+        )
+        .await;
+        let thumb = answer(&mut engine, 8).await;
+        assert!(thumb["ok"].as_str().unwrap().starts_with("/9j/"));
+        popout.close(None).await.unwrap();
+        engine.close(None).await.unwrap();
+        crate::browser::shutdown(&app);
     }
 
     #[tokio::test]

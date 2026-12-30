@@ -80,9 +80,15 @@ test("work the person didn't ask for can't drive the browser", async () => {
   }
 })
 
-test("a window that shows another computer's chats has no browser", async () => {
+test("a window showing another computer uses the same chat ownership rules", async () => {
   useHost.setState({ computer: { id: "vps", name: "vps" } })
-  await expect(run("preview_status", {}, caller("chat-a"))).rejects.toThrow(
-    "desktop app"
-  )
+  const mine = addTab("chat-a", "https://a.dev/")
+  const theirs = addTab("chat-b", "https://b.dev/")
+  expect(await run("preview_status", {}, caller("chat-a"))).toMatchObject({
+    currentTabId: mine,
+    tabs: [{ tabId: mine, url: "https://a.dev/" }],
+  })
+  await expect(
+    run("preview_close", { tabId: theirs }, caller("chat-a"))
+  ).rejects.toThrow("no browser tab with that id")
 })

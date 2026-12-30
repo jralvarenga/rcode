@@ -18,21 +18,21 @@ const storageSchema = z.record(z.string(), z.string())
  * Like `localStorage`, and kept with the chats too, so the engine follows the
  * same preferences as the window (FR-RM-2).
  */
-export const sharedStorage: StateStorage = {
-  getItem: (key) => {
+export const sharedStorage = {
+  getItem: (key: string) => {
     sharedKeys.add(key)
     return localStorage.getItem(key)
   },
-  setItem: (key, value) => {
+  setItem: (key: string, value: string) => {
     localStorage.setItem(key, value)
     // Until it's loaded, what is there may be newer.
     if (isLoaded) push(key, value)
   },
-  removeItem: (key) => {
+  removeItem: (key: string) => {
     localStorage.removeItem(key)
     if (isLoaded) push(key, null)
   },
-}
+} satisfies StateStorage
 
 function push(key: string, value: string | null): void {
   invoke("save_shared_storage", { key, value }).catch((error: unknown) =>

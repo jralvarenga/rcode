@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react"
-
 import { BrowserStatus } from "@/components/browser/browser-status"
 import { PagePrompt } from "@/components/browser/page-prompt"
 import { PageSurface } from "@/components/browser/page-surface"
@@ -41,6 +40,7 @@ import {
 } from "@/lib/chat/workspace-panel"
 import { useDeviceSelection } from "@/lib/devices/selection"
 import { showError } from "@/lib/errors"
+import { isDesktopApp } from "@/lib/platform"
 
 const EDGES: { direction: Direction; className: string }[] = [
   { direction: "n", className: "inset-x-0 -top-1 h-2 cursor-ns-resize" },
@@ -302,24 +302,26 @@ function Shell({
               >
                 <PanelRight />
               </TopbarAction>
-              <TopbarAction
-                className="size-6"
-                label="Keep over other apps"
-                onClick={() => {
-                  const { width, height } = frame
-                  openPopout(
-                    chatId,
-                    preview,
-                    { title, from },
-                    { width, height }
-                  ).catch((error: unknown) =>
-                    showError(error, "Couldn’t open the small window")
-                  )
-                }}
-                {...keepPress}
-              >
-                <PictureInPicture2 />
-              </TopbarAction>
+              {isDesktopApp && (
+                <TopbarAction
+                  className="size-6"
+                  label="Keep over other apps"
+                  onClick={() => {
+                    const { width, height } = frame
+                    openPopout(
+                      chatId,
+                      preview,
+                      { title, from },
+                      { width, height }
+                    ).catch((error: unknown) =>
+                      showError(error, "Couldn’t open the small window")
+                    )
+                  }}
+                  {...keepPress}
+                >
+                  <PictureInPicture2 />
+                </TopbarAction>
+              )}
               <TopbarAction
                 className="size-6"
                 label="Close floating preview"

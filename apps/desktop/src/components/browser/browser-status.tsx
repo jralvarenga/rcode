@@ -1,10 +1,12 @@
 import { Button } from "@repo/ui/components/button"
 import { Progress } from "@repo/ui/components/progress"
 import { Unplug } from "lucide-react"
+import { useEffect } from "react"
 
 import { reloadTab } from "@/lib/browser/engine"
 import type { BrowserTab, BrowserStatus as Status } from "@/lib/browser/store"
 import { shortAddress } from "@/lib/browser/url"
+import { showError } from "@/lib/errors"
 
 interface Props {
   tab: BrowserTab
@@ -23,6 +25,13 @@ const REASONS: Record<string, string> = {
 export function BrowserStatus({ tab, status }: Props) {
   const { id, url, page } = tab
   const failure = page?.failure ?? tab.failure
+  useEffect(() => {
+    if (failure) {
+      showError(REASONS[failure] ?? failure, "Couldn’t open the page", {
+        id: `browser-page:${id}`,
+      })
+    }
+  }, [id, failure])
   if (failure) {
     return (
       <div
@@ -30,14 +39,9 @@ export function BrowserStatus({ tab, status }: Props) {
         role="status"
       >
         <Unplug aria-hidden="true" className="size-6 text-muted-foreground" />
-        <div className="flex max-w-sm flex-col gap-1">
-          <p className="font-medium break-words">
-            {shortAddress(url) || "The browser"} isn’t available
-          </p>
-          <p className="text-sm break-words text-muted-foreground">
-            {REASONS[failure] ?? failure}
-          </p>
-        </div>
+        <p className="max-w-sm text-sm break-words text-muted-foreground">
+          {shortAddress(url) || "The browser"} isn’t available
+        </p>
         <Button
           onClick={() => {
             // It says why again when that fails too.

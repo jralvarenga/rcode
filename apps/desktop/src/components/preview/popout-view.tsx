@@ -21,8 +21,8 @@ export function PopoutView({ shown, onReturn, onClose }: Props) {
         <BrowserCanvas
           className="object-contain"
           label={title}
+          popout={{ computer: shown.computer }}
           session={shown.session}
-          viewer="popout"
         />
       ) : (
         <DeviceScreen id={shown.id} name={title} platform={shown.platform} />

@@ -185,6 +185,7 @@ async fn end(app: &AppHandle) {
     let handle = app.clone();
     let _ = app::async_runtime::spawn_blocking(move || {
         terminals::shutdown(&handle);
+        crate::browser::shutdown(&handle);
         agents::shutdown();
         hold_awake(&handle.state::<Server>(), false);
     })

@@ -120,7 +120,6 @@ pub fn run() {
         .manage(chat_windows::ChatWindows::default())
         .manage(devices::hub::Hub::default())
         .manage(devices::stream::Streams::default())
-        .manage(browser::BrowserState::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             can_update_app,
@@ -182,11 +181,14 @@ pub fn run() {
             background::set_background_work,
             browser::start_browser,
             browser::browser_call,
+            browser::browser_bind_tab,
+            browser::browser_close_tab,
             browser::watch_browser,
             browser::drew_browser_frame,
             browser::leave_browser,
             browser::start_browser_recording,
             browser::stop_browser_recording,
+            browser::browser_thumbnail,
             browser::save_browser_picture,
             browser::browser_upload_files,
             browser::browser_chat_files,
@@ -408,7 +410,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 // First, because this reads the processes with a command of its own.
                 terminals::shutdown(&app::of(app));
-                browser::shutdown(app);
+                browser::shutdown(&app::of(app));
                 agents::shutdown();
                 // The person sees it closed while T3 is told.
                 for window in tauri::Manager::webview_windows(app).values() {

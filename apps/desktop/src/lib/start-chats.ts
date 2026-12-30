@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core"
 
 import { startPhoneActivity } from "@/lib/background/phone"
 import { startBackground } from "@/lib/background/runner"
+import { reloadBrowserTabs } from "@/lib/browser/store"
 import { startHistory } from "@/lib/chat/history"
 import { usePreferences } from "@/lib/chat/preferences"
 import { startWatches } from "@/lib/chat/watches/runner"
@@ -45,6 +46,7 @@ export async function startChats(
         void persist.rehydrate()
       }
       reloadStash()
+      reloadBrowserTabs()
     }).catch((error: unknown) =>
       showError(error, "Couldn’t read your preferences")
     )

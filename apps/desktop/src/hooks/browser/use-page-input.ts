@@ -68,6 +68,9 @@ export function usePageInput(
     let held: MouseButton | undefined
     let click = { at: 0, x: 0, y: 0, count: 0 }
     let wheel = { x: 0, y: 0 }
+    let finger:
+      | { id: number; start: Point; last: Point; scrolling: boolean }
+      | undefined
     let isComposing = false
 
     const place = (event: {
@@ -83,6 +86,22 @@ export function usePageInput(
       }
     }
 
+    function scroll(
+      point: Point,
+      deltaX: number,
+      deltaY: number,
+      modifiers = [] as ReturnType<typeof heldModifiers>
+    ): void {
+      wheel.x += deltaX
+      wheel.y += deltaY
+      touch(id)
+      send((page) => {
+        const { x, y } = wheel
+        wheel = { x: 0, y: 0 }
+        return page.wheel(point, x, y, modifiers)
+      }, "wheel")
+    }
+
     function press(event: PointerEvent<HTMLDivElement>): void {
       if (event.button > 2) {
         send((page) => page.go(event.button === 3 ? -1 : 1))
@@ -90,9 +109,20 @@ export function usePageInput(
       }
       event.preventDefault()
       event.currentTarget.setPointerCapture(event.pointerId)
-      event.currentTarget.querySelector("textarea")?.focus()
       touch(id)
       const point = place(event)
+      if (event.pointerType === "touch") {
+        if (event.isPrimary) {
+          finger = {
+            id: event.pointerId,
+            start: point,
+            last: point,
+            scrolling: false,
+          }
+        }
+        return
+      }
+      event.currentTarget.querySelector("textarea")?.focus()
       const isRight = isMac && event.button === 0 && event.ctrlKey
       const button = isRight ? "right" : (BUTTONS[event.button] ?? "left")
       const isAgain =
@@ -114,6 +144,19 @@ export function usePageInput(
 
     function move(event: PointerEvent<HTMLDivElement>): void {
       const point = place(event)
+      if (event.pointerType === "touch") {
+        if (finger?.id !== event.pointerId) return
+        if (
+          !finger.scrolling &&
+          Math.hypot(point.x - finger.start.x, point.y - finger.start.y) <
+            CLICK_SLOP
+        )
+          return
+        finger.scrolling = true
+        scroll(finger.start, finger.last.x - point.x, finger.last.y - point.y)
+        finger.last = point
+        return
+      }
       const options = {
         button: held,
         isHeld: held !== undefined,
@@ -124,6 +167,21 @@ export function usePageInput(
     }
 
     function release(event: PointerEvent<HTMLDivElement>): void {
+      if (event.pointerType === "touch") {
+        if (finger?.id !== event.pointerId) return
+        const { scrolling } = finger
+        finger = undefined
+        if (scrolling || event.type === "pointercancel") return
+        event.currentTarget.querySelector("textarea")?.focus()
+        touch(id)
+        const point = place(event)
+        const options = { button: "left" as const, clickCount: 1 }
+        send(async (page) => {
+          await page.mouse("down", point, options)
+          await page.mouse("up", point, options)
+        })
+        return
+      }
       if (!held) return
       const button = held
       held = undefined
@@ -222,18 +280,12 @@ export function usePageInput(
         },
         onWheel: (event) => {
           const lines = event.deltaMode === 1 ? 16 : 1
-          wheel = {
-            x: wheel.x + event.deltaX * lines,
-            y: wheel.y + event.deltaY * lines,
-          }
-          touch(id)
-          const point = place(event)
-          const modifiers = heldModifiers(event)
-          send((page) => {
-            const { x, y } = wheel
-            wheel = { x: 0, y: 0 }
-            return page.wheel(point, x, y, modifiers)
-          }, "wheel")
+          scroll(
+            place(event),
+            event.deltaX * lines,
+            event.deltaY * lines,
+            heldModifiers(event)
+          )
         },
       },
       keyboard: {

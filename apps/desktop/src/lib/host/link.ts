@@ -155,6 +155,7 @@ export function openLink(
           if (!(value instanceof Channel)) return [name, value]
           const channel = next++
           channels.set(channel, value)
+          value.setCleanup(() => channels.delete(channel))
           return [name, { channel }]
         })
         const request = { id, command, arguments: Object.fromEntries(sent) }

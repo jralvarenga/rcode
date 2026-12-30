@@ -4,7 +4,7 @@
 use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
-    carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
+    browser, carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
     github_activity, history, issues, mcp, mole, project_file, projects, pull_request_view,
     pull_requests, remote, secrets, settings_sync, shared_storage, skills, storage, terminals,
     usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
@@ -135,6 +135,19 @@ macro_rules! commands {
 }
 
 commands! {
+    async result browser::start_browser(app);
+    async result browser::browser_call(state, session, method, params);
+    sync plain browser::browser_bind_tab(state, id, binding);
+    async result browser::browser_close_tab(state, id);
+    sync result browser::watch_browser(state, session, viewer, frames);
+    sync plain browser::drew_browser_frame(state, viewer);
+    sync plain browser::leave_browser(state, viewer);
+    async result browser::start_browser_recording(state, session);
+    async result browser::stop_browser_recording(app, state, chat_id, session, encoder_session, encoder_target);
+    async result browser::browser_thumbnail(state, session);
+    async result browser::save_browser_picture(app, chat_id, data);
+    async result browser::browser_upload_files(app, chat_id, folder, other_folders, paths);
+    async result browser::browser_chat_files(app, chat_id, names);
     async result accounts::account_status(id, refresh_env);
     async result accounts::switch_account(id, key);
     async result accounts::sign_out_account(id, key);
@@ -449,7 +462,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 45] = [
+        const NEED_THE_WINDOW: [&str; 35] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -460,16 +473,6 @@ mod tests {
             "agents::sessions::show_file",
             "agents::sessions::video_file",
             "background::set_background_work",
-            "browser::start_browser",
-            "browser::browser_call",
-            "browser::watch_browser",
-            "browser::drew_browser_frame",
-            "browser::leave_browser",
-            "browser::start_browser_recording",
-            "browser::stop_browser_recording",
-            "browser::save_browser_picture",
-            "browser::browser_upload_files",
-            "browser::browser_chat_files",
             "browser::popout::open_popout",
             "browser::popout::close_popout",
             "browser::popout::leave_popout",

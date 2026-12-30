@@ -120,6 +120,7 @@ impl Sender {
 
 /// A running browser. It ends when this is dropped.
 pub struct Connection {
+    pub program: std::path::PathBuf,
     sender: Arc<Sender>,
     pub frames: Arc<Frames>,
     /// Closed once the browser is gone.
@@ -189,6 +190,7 @@ impl Connection {
             drop(ending);
         });
         Ok(Self {
+            program: program.to_owned(),
             sender,
             frames,
             ended: Mutex::new(ended),
@@ -204,6 +206,33 @@ impl Connection {
     ) -> Result<Self, String> {
         Err("The built-in browser isn't available on this system yet.".into())
     }
+}
+
+pub(super) fn startup_error(program: &Path) -> String {
+    if cfg!(target_os = "linux") {
+        if let Ok(output) = Command::new("ldd").arg(program).output() {
+            let libraries = String::from_utf8_lossy(&output.stdout);
+            let missing: Vec<_> = libraries
+                .lines()
+                .filter_map(|line| {
+                    let name = line.trim().strip_suffix(" => not found")?;
+                    name.bytes()
+                        .all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')
+                        })
+                        .then_some(name)
+                })
+                .collect();
+            if !missing.is_empty() {
+                return format!(
+                    "Chromium needs these system libraries on the host: {}.",
+                    missing.join(", ")
+                );
+            }
+        }
+        return "Chromium could not start on the host. Install the Chromium system libraries, check that the sandbox can use unprivileged user namespaces, and run rcode as a regular user.".into();
+    }
+    "Chromium could not start on the host.".into()
 }
 
 fn command(program: &Path, profile: &Path) -> Command {
@@ -295,6 +324,27 @@ fn read(pipe: impl Read, sender: &Sender, frames: &Arc<Frames>, on_event: &impl 
             .as_str()
             .is_some_and(|method| EVENTS.contains(&method))
         {
+            // A failed-request summary needs neither credentials nor bodies.
+            match message["method"].as_str() {
+                Some("Network.requestWillBeSent") => {
+                    let params = &mut message["params"];
+                    *params = json!({
+                        "requestId": params["requestId"].take(),
+                        "request": {
+                            "url": params["request"]["url"].take(),
+                            "method": params["request"]["method"].take(),
+                        },
+                    });
+                }
+                Some("Network.responseReceived") => {
+                    let params = &mut message["params"];
+                    *params = json!({
+                        "requestId": params["requestId"].take(),
+                        "response": { "status": params["response"]["status"].take() },
+                    });
+                }
+                _ => {}
+            }
             on_event(Some(message));
         }
     }
@@ -328,6 +378,22 @@ mod tests {
             "Page.loadEventFired"
         );
         assert!(heard.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_network_summary_only_passes_the_fields_the_page_uses() {
+        let sender = Arc::new(Sender::new(std::io::sink()));
+        let frames = Arc::new(Frames::new(Arc::clone(&sender)));
+        let (events, heard) = mpsc::channel();
+        let request = br#"{"method":"Network.requestWillBeSent","sessionId":"s","params":{"requestId":"r","request":{"url":"http://example.test/","method":"POST","headers":{"Cookie":"fixture"},"postData":"fixture"}}}"#;
+        read(&request[..], &sender, &frames, &|event| {
+            events.send(event).unwrap()
+        });
+        let request = heard.try_recv().unwrap().unwrap();
+        assert_eq!(
+            request["params"]["request"],
+            json!({ "url": "http://example.test/", "method": "POST" })
+        );
     }
 
     #[test]

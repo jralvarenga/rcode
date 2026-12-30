@@ -23,9 +23,9 @@ import {
   type Size,
   type Viewport,
 } from "@/lib/browser/viewport"
-import { callDesktop } from "@/lib/desktop"
+import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import { errorMessage } from "@/lib/errors"
-import { Channel } from "@/lib/host/channel"
+import { onLeaving } from "@/lib/host/host"
 import {
   encoderSchema,
   type RecordingFile,
@@ -46,7 +46,11 @@ const PERSON_PATIENCE_MS = 15_000
 /** How long a call of an agent may take in all, since CLIs give up after a minute. */
 const CALL_MS = 50_000
 
+const bindingSchema = z.object({ target: z.string(), session: z.string() })
+type Binding = z.infer<typeof bindingSchema>
+const bindings = new Map<string, Binding>()
 let running: Promise<void> | undefined
+let isMacHost = false
 let idle: ReturnType<typeof setTimeout> | undefined
 /** The page of each tab, being opened or open. */
 const opening = new Map<string, Promise<BrowserPage>>()
@@ -81,27 +85,48 @@ function connect(): Promise<void> {
 
 async function start(): Promise<void> {
   useBrowserStore.setState({ status: { kind: "starting" } })
-  const events = new Channel<BrowserEvent>()
-  let isCurrent = true
-  events.onmessage = (event) => {
-    if (!isCurrent) return
-    if (event.method === "rcode.closed") {
-      isCurrent = false
-      forgetPages()
-    } else receive(event)
+  const events = onDesktopEvent(
+    "browser-event",
+    z.custom<BrowserEvent>(
+      (event) =>
+        typeof event === "object" && event !== null && "method" in event
+    ),
+    (event) => {
+      if (event.method === "rcode.closed") {
+        events.stop()
+        forgetPages()
+      } else receive(event)
+    }
+  )
+  try {
+    await events.ready
+    const { tabs, isMac } = await callDesktop(
+      "start_browser",
+      {},
+      z.object({
+        tabs: z.record(z.string(), bindingSchema),
+        isMac: z.boolean(),
+      })
+    )
+    isMacHost = isMac
+    bindings.clear()
+    for (const [id, binding] of Object.entries(tabs)) bindings.set(id, binding)
+    await Promise.all([
+      call("Browser.setDownloadBehavior", { behavior: "deny" }),
+      call("Target.setDiscoverTargets", { discover: true }),
+    ])
+  } catch (error) {
+    events.stop()
+    throw error
   }
-  await callDesktop("start_browser", { events }, z.null())
   useBrowserStore.setState({ status: { kind: "running" } })
-  await Promise.all([
-    call("Browser.setDownloadBehavior", { behavior: "deny" }),
-    call("Target.setDiscoverTargets", { discover: true }),
-  ])
 }
 
 /** The browser ended, so every tab opens again when it's looked at. */
 function forgetPages(): void {
   running = undefined
   opening.clear()
+  bindings.clear()
   encoders.clear()
   for (const page of pages.values()) page.end()
   pages.clear()
@@ -148,11 +173,12 @@ function receive(event: BrowserEvent): void {
     targetInfo?: TargetInfo
     targetId?: string
   }
-  const id = [...pages].find(([, page]) => page.target === targetId)?.[0]
+  const id = [...bindings].find(([, page]) => page.target === targetId)?.[0]
   if (method === "Target.targetCreated" && targetInfo) {
     adopt(targetInfo)
   } else if (method === "Target.targetDestroyed" && id) {
     // The page closed itself.
+    bindings.delete(id)
     release(id)
     dropTab(id)
   } else if (method === "Target.targetCrashed" && id) {
@@ -164,8 +190,13 @@ function receive(event: BrowserEvent): void {
 
 /** Gives a window a page opened a tab of its own, from the same chat. */
 function adopt({ type, targetId, openerId, url }: TargetInfo): void {
-  if (type !== "page" || !openerId) return
-  const from = [...pages].find(([, page]) => page.target === openerId)?.[0]
+  if (
+    type !== "page" ||
+    !openerId ||
+    [...bindings.values()].some((page) => page.target === targetId)
+  )
+    return
+  const from = [...bindings].find(([, page]) => page.target === openerId)?.[0]
   const opener = findTab(from)
   if (!opener) return
   const { chatId, viewport } = opener
@@ -207,12 +238,17 @@ function follow(id: string, page: PageState): void {
 async function attach(
   id: string,
   target: string,
-  url?: string
+  url?: string,
+  existing?: Binding
 ): Promise<BrowserPage> {
-  const { sessionId } = await call<{ sessionId: string }>(
-    "Target.attachToTarget",
-    { targetId: target, flatten: true }
-  )
+  const sessionId =
+    existing?.session ??
+    (
+      await call<{ sessionId: string }>("Target.attachToTarget", {
+        targetId: target,
+        flatten: true,
+      })
+    ).sessionId
   const page = new BrowserPage(
     call,
     target,
@@ -239,7 +275,22 @@ async function attach(
     url
   )
   pages.set(id, page)
-  await page.start()
+  if (existing) {
+    void page.syncDocument().catch(() => undefined)
+  } else {
+    const binding = { target, session: sessionId }
+    try {
+      await page.start()
+      await callDesktop("browser_bind_tab", { id, binding }, z.null())
+      bindings.set(id, binding)
+    } catch (error) {
+      pages.delete(id)
+      void call("Target.closeTarget", { targetId: target }).catch(
+        () => undefined
+      )
+      throw error
+    }
+  }
   await fit(id, page)
   const { colorScheme } = findTab(id) ?? {}
   if (colorScheme) await page.setColorScheme(colorScheme)
@@ -248,13 +299,28 @@ async function attach(
 }
 
 /** The page of a tab, opened with the address it had when it isn't open. */
-export function openPage(id: string): Promise<BrowserPage> {
+export function openPage(
+  id: string,
+  requestedUrl?: string
+): Promise<BrowserPage> {
   const known = opening.get(id)
   if (known) return known
   changeTab(id, { failure: undefined })
   return keepOpening(
     id,
     connect().then(async () => {
+      const existing = bindings.get(id)
+      if (existing) {
+        const page = await attach(
+          id,
+          existing.target,
+          findTab(id)?.url,
+          existing
+        )
+        if (requestedUrl)
+          void page.navigate(requestedUrl, "none").catch(() => undefined)
+        return page
+      }
       const { targetId } = await call<{ targetId: string }>(
         "Target.createTarget",
         { url: "about:blank" }
@@ -280,8 +346,13 @@ export async function visit(id: string, url: string): Promise<void> {
   } else {
     // It opens with this address, and shows it while the browser starts.
     changeTab(id, { url, title: "" })
-    await openPage(id)
+    await openPage(id, url)
   }
+}
+
+/** Whether Chromium runs on macOS, which uses different key commands. */
+export function browserIsMac(): boolean {
+  return isMacHost
 }
 
 /** The page of a tab, if the browser has it open. */
@@ -306,7 +377,9 @@ function release(id: string): void {
 
 /** Closes a tab, its recording included. */
 export function closeBrowserTab(id: string): void {
+  const tab = findTab(id)
   const page = pages.get(id)
+  const binding = bindings.get(id)
   const encoder = encoders.get(id)
   const pending = opening.get(id)
   release(id)
@@ -314,10 +387,29 @@ export function closeBrowserTab(id: string): void {
   dropTab(id)
   const close = (targetId: string) =>
     call("Target.closeTarget", { targetId }).catch(() => undefined)
-  if (page) void close(page.target)
-  // One that was still opening would stay behind.
-  else void pending?.then(({ target }) => close(target)).catch(() => undefined)
-  if (encoder) void close(encoder.target)
+  if (pending) {
+    // A target being attached can register itself just before this closes it.
+    void pending.then(({ target }) => close(target)).catch(() => undefined)
+  } else if (binding) {
+    void close(binding.target)
+  } else {
+    // The window may have just taken over from an engine with this tab open.
+    void callDesktop("browser_close_tab", { id }, z.null()).catch(
+      () => undefined
+    )
+  }
+  if (encoder && page && tab) {
+    void callDesktop(
+      "stop_browser_recording",
+      {
+        chatId: tab.chatId,
+        session: page.session,
+        encoderSession: encoder.session,
+        encoderTarget: encoder.target,
+      },
+      recordingFileSchema
+    ).catch(() => close(encoder.target))
+  }
   if (useBrowserStore.getState().tabs.length > 0) return
   clearTimeout(idle)
   idle = setTimeout(() => {
@@ -473,6 +565,10 @@ export async function stopRecording(id: string): Promise<RecordingFile> {
     recordingFileSchema
   )
 }
+
+onLeaving(async () => {
+  await Promise.allSettled([...encoders.keys()].map((id) => stopRecording(id)))
+})
 
 /** Opens an empty tab for the person, ready for an address. */
 export function openInNewTab(chatId: string): string {
