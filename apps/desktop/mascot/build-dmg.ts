@@ -24,12 +24,6 @@ const SCALE = 2
 const UNIT = 2
 /** Tauri draws the icons this big. */
 const ICON = 128
-/**
- * Finder writes the icons' names in black or in white, by the person's theme.
- * Both read at this lightness.
- */
-const BETWEEN = 0.57
-
 const floor = appPosition.y + ICON / 2
 const cat = {
   x: applicationFolderPosition.x - ICON / 2 - 8 - CAT_UNITS * UNIT,
@@ -57,8 +51,10 @@ const steps = [0, 1, 2]
 
 // Tauri only draws squares, so the window is the middle of one.
 const top = (height - width) / 2
+// Finder writes the icons' names in black in both themes, so it's the light
+// background: they can't be read on the dark one.
 const scene = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${top} ${width} ${width}" shape-rendering="crispEdges">
-<rect y="${top}" width="${width}" height="${width}" fill="${token("cat-sage", ":root", BETWEEN)}"/>
+<rect y="${top}" width="${width}" height="${width}" fill="${token("background", ":root")}"/>
 <g fill="${token("cat-shade", ":root")}">${steps}</g>
 <g transform="translate(${cat.x + CAT_UNITS * UNIT} ${cat.y}) scale(${-UNIT} ${UNIT})">${walking}</g>
 </svg>

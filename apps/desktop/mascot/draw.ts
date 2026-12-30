@@ -9,26 +9,18 @@ const theme = readFileSync(
   "utf8"
 )
 
-/**
- * A token of the theme as a hex color, since the icon tools don't read oklch.
- * `asLight` takes the same color to another lightness.
- */
-export function token(
-  name: string,
-  scope: ":root" | ".dark",
-  asLight?: number
-): string {
+/** A token of the theme as a hex color, since the icon tools don't read oklch. */
+export function token(name: string, scope: ":root" | ".dark"): string {
   const block = theme.slice(theme.indexOf(`\n${scope} {`))
   const value = block.match(
     new RegExp(`--${name}: oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`)
   )
   if (!value) throw new Error(`There is no oklch color --${name} in ${scope}`)
-  const [ownLightness, chroma, hue] = value.slice(1).map(Number) as [
+  const [lightness, chroma, hue] = value.slice(1).map(Number) as [
     number,
     number,
     number,
   ]
-  const lightness = asLight ?? ownLightness
   const a = chroma * Math.cos((hue * Math.PI) / 180)
   const b = chroma * Math.sin((hue * Math.PI) / 180)
   const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
