@@ -4,13 +4,12 @@ import { useState } from "react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { PieceIn } from "@/components/chat/piece-in"
+import { useChatBusy } from "@/contexts/chat/busy-context"
 import type { ChatModel } from "@/models/chat"
 
 interface Props {
   /** The model that takes over from here. */
   model: ChatModel
-  /** Whether the agent is working, so the chat can't change under it. */
-  isBusy: boolean
   /** Left out where the chat can't change. */
   onRestore: (() => void) | undefined
 }
@@ -19,7 +18,9 @@ interface Props {
  * Marks where another model took over the chat. Restoring goes back to that
  * moment, which can't be undone, so it asks first.
  */
-export function ModelCheckpoint({ model, isBusy, onRestore }: Props) {
+export function ModelCheckpoint({ model, onRestore }: Props) {
+  // Whether the agent is working, so the chat can't change under it.
+  const isBusy = useChatBusy()
   // False after a cancel, when the button that asked takes the focus back.
   const [isAsking, setIsAsking] = useState<boolean>()
   if (isBusy && isAsking !== undefined) setIsAsking(undefined)

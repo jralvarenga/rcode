@@ -8,6 +8,7 @@ import { useMemo, useState } from "react"
 import { PieceIn } from "@/components/chat/piece-in"
 import { ChangedFile } from "@/components/chat/reply/changed-file"
 import { LineCount } from "@/components/chat/reply/line-count"
+import { useChatBusy } from "@/contexts/chat/busy-context"
 import { useWorkspace } from "@/contexts/chat/workspace-context"
 import { isWhole, joinEdits, listEdits } from "@/lib/chat/changes"
 import type { FileDiff } from "@/models/agents/session"
@@ -19,8 +20,6 @@ const MAX_FILES = 5
 interface Props {
   turn: ChatTurn
   folder: string | undefined
-  /** Whether the agent is working, so files can't change under it. */
-  isBusy: boolean
   /** Left out when the files are on another computer. */
   onUndo: ((turnId: string) => Promise<void>) | undefined
   /** Asks to go back to before the message. Left out when there is none. */
@@ -32,14 +31,10 @@ interface Props {
  * Undoing asks first, since it can't be taken back. Rewinding also takes back
  * the message, and what came after it.
  */
-export function ReplyChanges({
-  turn,
-  folder,
-  isBusy,
-  onUndo,
-  onRewind,
-}: Props) {
+export function ReplyChanges({ turn, folder, onUndo, onRewind }: Props) {
   const workspace = useWorkspace()
+  // Whether the agent is working, so files can't change under it.
+  const isBusy = useChatBusy()
   const [showsAll, setShowsAll] = useState(false)
   // False after an answer, when the button that asked takes the focus back.
   const [isAsking, setIsAsking] = useState<boolean>()

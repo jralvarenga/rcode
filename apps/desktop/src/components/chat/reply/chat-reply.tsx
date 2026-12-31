@@ -37,8 +37,6 @@ interface Props {
   isBlocked: boolean
   /** What is being done before the agent can start. */
   preparing?: string
-  /** Whether the chat's agent is working, on this or on a later message. */
-  isBusy: boolean
   /** Whether a plan limit ended it, and the chat still waits for it. */
   isLimited: boolean
   /** Both are left out where the chat can't change. */
@@ -57,7 +55,6 @@ export const ChatReply = memo(function ChatReply({
   isLast,
   isBlocked,
   preparing,
-  isBusy,
   isLimited,
   onRetry,
   onUndo,
@@ -174,7 +171,6 @@ export const ChatReply = memo(function ChatReply({
       <ReplySources turn={turn} />
       <ReplyChanges
         folder={folder}
-        isBusy={isBusy}
         onRewind={onRewind}
         onUndo={onUndo}
         turn={turn}
