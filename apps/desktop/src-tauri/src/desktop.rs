@@ -17,6 +17,7 @@ fn manage(handle: &tauri::AppHandle) -> tauri::Result<()> {
             .map_err(|error| error.to_string())
     });
     computers::capacity::track(&app);
+    agents::keys::set_up(&app);
     handle.manage(app);
     Ok(())
 }
@@ -159,6 +160,9 @@ pub fn run() {
             agents::agent_models,
             agents::agent_servers,
             agents::agent_usage,
+            agents::keys::agent_keys,
+            agents::keys::save_agent_key,
+            agents::keys::remove_agent_key,
             agents::import::importable_sessions,
             agents::import::read_importable_session,
             usage::token_usage,

@@ -16,7 +16,6 @@ export function ProvidersPage() {
     <ConnectionPage
       label="Providers"
       noun="providers"
-      columns={5}
       items={agentProviders}
       statuses={statuses}
       isRefreshing={isRefreshing}

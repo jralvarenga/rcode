@@ -2,9 +2,11 @@ import { z } from "zod"
 
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import {
+  type AgentKey,
   type AgentStatus,
   type AgentTask,
   type AgentTaskKind,
+  agentKeySchema,
   agentModelSchema,
   agentStatusSchema,
   agentTaskSchema,
@@ -47,6 +49,36 @@ export function fetchAgentUsage(id: AgentId): Promise<UsageLimit[] | null> {
     "agent_usage",
     { id },
     z.array(usageLimitSchema).nullable()
+  )
+}
+
+/** Lists the API keys a provider's CLI takes, and which ones are saved. */
+export function fetchAgentKeys(id: AgentId): Promise<AgentKey[]> {
+  return callDesktop("agent_keys", { id }, z.array(agentKeySchema))
+}
+
+/** Keeps an API key on this computer, for the provider's CLI only (FR-AG-3). */
+export function saveAgentKey(
+  id: AgentId,
+  variable: string,
+  value: string
+): Promise<AgentKey[]> {
+  return callDesktop(
+    "save_agent_key",
+    { id, variable, value },
+    z.array(agentKeySchema)
+  )
+}
+
+/** Forgets a saved API key, so the CLI goes back to its own sign-in. */
+export function removeAgentKey(
+  id: AgentId,
+  variable: string
+): Promise<AgentKey[]> {
+  return callDesktop(
+    "remove_agent_key",
+    { id, variable },
+    z.array(agentKeySchema)
   )
 }
 

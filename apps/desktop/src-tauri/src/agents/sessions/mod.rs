@@ -8,6 +8,7 @@ pub(super) mod event;
 pub(super) use event::CommandOption;
 mod host;
 mod journal;
+mod pi;
 pub(super) mod replay;
 pub(crate) mod risk;
 mod servers;
@@ -17,14 +18,14 @@ mod text;
 mod undo;
 
 use super::{
-    ProviderId, environment,
+    ProviderId, keys,
     locate::locate,
-    probe::run,
+    probe::{self, run},
     tools::{AgentTools, TOKEN_VARIABLE, ToolAccess, ToolSet},
 };
 use crate::app::{AppHandle, Channel, Response, State, Upload};
 use crate::{
-    cli::environment::Environment,
+    cli::environment::{self, Environment},
     mcp::{ServerAccess, found},
     workspaces,
 };
@@ -56,6 +57,9 @@ struct Session {
     /// The last message its agent got.
     last_turn: Option<String>,
 }
+
+/// Settings OpenCode reads from its environment.
+const OPENCODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
 
 #[derive(Default)]
 pub struct SessionState(Mutex<HashMap<String, Session>>);
@@ -225,7 +229,7 @@ pub async fn open_session(
             suggest,
             tools.as_ref(),
             servers.as_ref(),
-            &environment::get(false),
+            &keys::environment(provider, false),
         )
     });
     let journal = Arc::new(Journal::new(events));
@@ -748,7 +752,10 @@ pub(crate) fn reply_image(
     let found = find_media(&folders, path, &IMAGE)?;
     let real = inside(&folders, &found.to_string_lossy())?;
     folders.pop();
-    if saved.canonicalize().is_ok_and(|saved| real.starts_with(saved)) {
+    if saved
+        .canonicalize()
+        .is_ok_and(|saved| real.starts_with(saved))
+    {
         folders.clear();
     }
     Ok((real, folders))
@@ -1046,12 +1053,25 @@ fn prepare(
         command.env(TOKEN_VARIABLE, token);
     }
     let (launches, left_out) = servers
-        .map(|servers| (servers.servers(env), servers.left_out()))
+        // Without the keys saved for this agent, which aren't the servers' to use.
+        .map(|servers| {
+            let shell = environment::get(false);
+            let mut launches = servers.servers(&shell);
+            // Codex has no key in its environment to pass on.
+            if provider != ProviderId::Openai {
+                servers::without_keys(&mut launches, env, &shell);
+            }
+            (launches, servers.left_out())
+        })
         .unwrap_or_default();
     let adapter: Box<dyn adapter::Adapter> = match provider {
         ProviderId::Openai => {
+            command.args(probe::codex_flags(provider, env));
             command.args(cli.handshake(provider));
             let mut codex = codex::Codex::new(names(), resume);
+            if let Some(key) = env.key(keys::CODEX_KEY) {
+                codex = codex.with_key(key.to_owned());
+            }
             if let Some(tools) = tools {
                 codex = codex.with_tools(tools.clone());
             }
@@ -1088,24 +1108,55 @@ fn prepare(
                 Box::new(claude)
             }
         }
-        ProviderId::Grok | ProviderId::Antigravity | ProviderId::Gemini => {
+        ProviderId::Pi => {
+            let file = pi::extension()
+                .map_err(|error| format!("Pi couldn't be made to ask first. {error}"))?;
+            command
+                .args(cli.handshake(provider))
+                .arg("-e")
+                .arg(file.path());
+            if let Some(session) = &resume {
+                command.arg("--session").arg(session);
+            }
+            command.env(pi::SERVERS_VARIABLE, pi::servers(&launches, tools, token));
+            let mut pi = pi::Pi::new(names(), uploads, settings.clone(), resume, file);
+            if let Some(tools) = tools {
+                pi = pi.with_tools(tools.clone());
+            }
+            Box::new(pi)
+        }
+        _ => {
             let flag = acp::folder_flag(provider);
             // An older version that doesn't know the flag wouldn't start.
-            let is_known = !others.is_empty()
-                && run(env, &cli.path, flag.help, &AtomicBool::new(false))
-                    .is_some_and(|output| output.combined().contains(flag.name));
+            let flag = flag.filter(|flag| {
+                !others.is_empty()
+                    && run(env, &cli.path, flag.help, &AtomicBool::new(false))
+                        .is_some_and(|output| output.combined().contains(flag.name))
+            });
             let handshake = acp::arguments(cli.flavor, cli.handshake(provider), settings);
-            let (first, last) = if flag.goes_first {
+            let (first, last) = if flag.as_ref().is_none_or(|flag| flag.goes_first) {
                 (&[][..], &handshake[..])
             } else {
                 (&handshake[..], &[][..])
             };
             command.args(first);
-            for folder in others.iter().filter(|_| is_known) {
-                command.arg(flag.name).arg(folder);
+            if let Some(flag) = flag {
+                for folder in others {
+                    command.arg(flag.name).arg(folder);
+                }
+            }
+            if provider == ProviderId::Opencode {
+                let own = env.var(OPENCODE_CONFIG);
+                let agents = probe::opencode_agents(env, &cli, cwd);
+                let config = acp::opencode_config(own.as_deref(), tools, &agents);
+                let config = config.ok_or(
+                    "rcode couldn't make OpenCode ask before it acts. Update it, then try again.",
+                )?;
+                command.env(OPENCODE_CONFIG, config);
             }
             command.args(last);
-            let mut acp = acp::Acp::new(provider, cli.flavor, names(), settings.clone(), resume);
+            let mut acp = acp::Acp::new(provider, cli.flavor, names(), settings.clone(), resume)
+                .signing_in(probe::key_method(provider, env));
             if let Some(tools) = tools {
                 acp = acp.with_tools(tools.clone());
             }
@@ -1159,5 +1210,7 @@ fn knows_flag(env: &Environment, cli: &Path, flag: &str) -> bool {
     known
 }
 
+#[cfg(test)]
+mod new_agents_tests;
 #[cfg(test)]
 mod tests;

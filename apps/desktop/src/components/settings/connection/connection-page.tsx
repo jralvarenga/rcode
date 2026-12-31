@@ -14,7 +14,6 @@ interface Props<Item extends Connectable, Status> {
   label: string
   /** What these are called in a sentence. */
   noun: string
-  columns: 4 | 5 | 6
   items: readonly Item[]
   /** The status of each item, in the same order. */
   statuses: readonly UseQueryResult<Status>[]
@@ -38,7 +37,6 @@ interface Props<Item extends Connectable, Status> {
 export function ConnectionPage<Item extends Connectable, Status>({
   label,
   noun,
-  columns,
   items,
   statuses,
   isRefreshing,
@@ -66,7 +64,7 @@ export function ConnectionPage<Item extends Connectable, Status>({
       onValueChange={(value) => setSelected(String(value))}
       className="gap-8"
     >
-      <TileList label={label} columns={columns}>
+      <TileList label={label}>
         {items.map((item, index) => (
           <Fragment key={item.id}>
             {renderTile(

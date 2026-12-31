@@ -2,6 +2,7 @@
 use super::{
     Auth, ProviderId, Source,
     environment::{self, Environment, executable},
+    keys,
     locate::{Cli, Flavor, locate, source},
     probe, process, sessions,
 };
@@ -90,6 +91,7 @@ pub async fn start_agent_task(
 
 fn start(id: ProviderId, kind: Kind, app: AppHandle) -> Result<AgentTask, String> {
     let provider = id.definition();
+    // Without the keys saved here, so signing in is always the person's own.
     let env = environment::get(false);
     let cli = locate(id, &env, &AtomicBool::new(false));
     let command = match kind {
@@ -207,16 +209,19 @@ fn execute(
     cli: Option<&Cli>,
     cancel: Arc<AtomicBool>,
 ) {
-    if task.id == ProviderId::Gemini && task.kind == Kind::SignIn {
-        let result = handoff(&env, cli.map(|cli| cli.path.as_path()), &cancel);
+    if task.kind == Kind::SignIn && task.id.definition().login_asks {
+        let args = task.id.definition().login;
+        let result = handoff(&env, cli.map(|cli| cli.path.as_path()), args, &cancel);
         task.status = if result {
             Status::HandedOff
         } else {
             Status::Failed
         };
         if !result {
-            task.message =
-                Some("Could not open Terminal. Run gemini in your terminal to sign in.".into());
+            task.message = Some(format!(
+                "Could not open Terminal. Run {} in your terminal to sign in.",
+                task.command
+            ));
         }
         publish(&app, &task);
         return;
@@ -241,12 +246,16 @@ fn execute(
     } else if capture.as_ref().is_some_and(process::Capture::success) {
         let verification = match task.kind {
             Kind::SignIn => verify_sign_in(probe::status_cancellable(task.id, &env, &cancel).auth),
-            Kind::Install if locate(task.id, &environment::get(true), &cancel).is_none() => Err(
-                "The installer finished, but rcode can't find the CLI. Open a new terminal to check it, then refresh.",
-            ),
+            Kind::Install
+                if locate(task.id, &keys::environment(task.id, true), &cancel).is_none() =>
+            {
+                Err(
+                    "The installer finished, but rcode can't find the CLI. Open a new terminal to check it, then refresh.",
+                )
+            }
             Kind::Update
                 if cli.is_some_and(|cli| cli.flavor != Flavor::Current)
-                    && locate(task.id, &environment::get(true), &cancel)
+                    && locate(task.id, &keys::environment(task.id, true), &cancel)
                         .is_none_or(|cli| cli.flavor != Flavor::Current) =>
             {
                 Err(
@@ -291,8 +300,10 @@ fn verify_sign_in(auth: Auth) -> Result<(), &'static str> {
     }
 }
 
+/// Opens a CLI in Terminal to sign in there. The script it runs never holds a
+/// key: the terminal has the person's own environment.
 #[cfg(target_os = "macos")]
-fn handoff(env: &Environment, path: Option<&Path>, cancel: &AtomicBool) -> bool {
+fn handoff(env: &Environment, path: Option<&Path>, args: &[&str], cancel: &AtomicBool) -> bool {
     use std::{fs::OpenOptions, io::Write, os::unix::fs::OpenOptionsExt};
     let Some(path) = path else { return false };
     let mut random = [0; 16];
@@ -300,7 +311,7 @@ fn handoff(env: &Environment, path: Option<&Path>, cancel: &AtomicBool) -> bool 
         return false;
     }
     let script = std::env::temp_dir().join(format!(
-        "rcode-gemini-{:032x}.command",
+        "rcode-sign-in-{:032x}.command",
         u128::from_ne_bytes(random)
     ));
     let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
@@ -314,8 +325,9 @@ fn handoff(env: &Environment, path: Option<&Path>, cancel: &AtomicBool) -> bool 
     };
     if writeln!(
         file,
-        "#!/bin/sh\nrm -f \"$0\"\n{}\n",
-        quote(&path.to_string_lossy())
+        "#!/bin/sh\nrm -f \"$0\"\n{} {}\n",
+        quote(&path.to_string_lossy()),
+        args.join(" ")
     )
     .is_err()
     {
@@ -336,7 +348,7 @@ fn handoff(env: &Environment, path: Option<&Path>, cancel: &AtomicBool) -> bool 
 }
 
 #[cfg(not(target_os = "macos"))]
-fn handoff(_: &Environment, _: Option<&Path>, _: &AtomicBool) -> bool {
+fn handoff(_: &Environment, _: Option<&Path>, _: &[&str], _: &AtomicBool) -> bool {
     false
 }
 

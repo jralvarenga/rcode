@@ -12,6 +12,12 @@ const agents: Record<string, { id: AgentId; name: string }> = {
   grok: { id: "grok", name: "Grok Build" },
   "cursor-agent": { id: "grok", name: "Grok Build" },
   gemini: { id: "gemini", name: "Gemini" },
+  opencode: { id: "opencode", name: "OpenCode" },
+  copilot: { id: "copilot", name: "GitHub Copilot" },
+  pi: { id: "pi", name: "Pi" },
+  "kiro-cli": { id: "kiro", name: "Kiro" },
+  fx: { id: "fx", name: "fx" },
+  muse: { id: "muse", name: "Muse" },
   agy: { id: "antigravity", name: "Antigravity" },
 }
 

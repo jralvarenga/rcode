@@ -8,18 +8,15 @@ import { agents } from "@/lib/agents"
 <div class="relative flex flex-col gap-8 border-b pb-10">
   <PettedCat animation="terminal" className="right-0 bottom-0 max-md:hidden" client:visible size={128} />
   <p class="max-w-2xl text-lg leading-relaxed text-pretty">
-    rcode runs the real CLIs, signed in the way you already are. There’s no
-    API key to paste and no extra bill.
+    rcode runs the real CLIs, signed in the way you already are. Rather use an
+    API key? Every one of them takes one, and it stays on your computer.
   </p>
   <ul class="flex flex-wrap gap-x-10 gap-y-5">
     {
-      agents.map(({ id, name, isEarly }) => (
+      agents.map(({ id, name }) => (
         <li class="flex items-center gap-3 text-lg">
           <AgentIcon agent={id} className="size-6" />
           {name}
-          {isEarly && (
-            <span class="text-base text-muted-foreground">early</span>
-          )}
         </li>
       ))
     }

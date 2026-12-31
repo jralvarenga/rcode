@@ -211,7 +211,20 @@ fn package_name(path: &str) -> Option<&str> {
 }
 
 /// Agent CLIs open ports to talk to themselves, which serve nobody else.
-const AGENTS: [&str; 6] = ["claude", "codex", "grok", "cursor-agent", "gemini", "agy"];
+const AGENTS: [&str; 12] = [
+    "claude",
+    "codex",
+    "grok",
+    "cursor-agent",
+    "gemini",
+    "agy",
+    "opencode",
+    "copilot",
+    "pi",
+    "kiro-cli",
+    "fx",
+    "muse",
+];
 
 /// Whether a command is an agent's CLI.
 pub fn is_agent(command: &str, program: Option<&str>) -> bool {

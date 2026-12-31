@@ -244,6 +244,20 @@ const PRIVATE: &[&str] = &[
     ".config/gcloud",
     ".codex/auth.json",
     ".claude/.credentials.json",
+    ".grok/auth.json",
+    ".local/share/opencode/auth.json",
+    ".copilot/config.json",
+    ".pi/agent/auth.json",
+    ".fx/auth.json",
+    ".fx/chatgpt-auth.json",
+    ".fx/google-auth.json",
+    ".fx/grok-auth.json",
+    ".config/muse/auth.json",
+    ".local/share/muse/auth.json",
+    ".local/share/kiro-cli/data.sqlite3",
+    "Library/Application Support/kiro-cli/data.sqlite3",
+    ".gemini/oauth_creds.json",
+    ".gemini/gemini-credentials.json",
     "Library/Keychains",
     "Library/Messages",
     "Library/Mail",
@@ -781,7 +795,10 @@ impl Guard {
     }
 
     fn place(&self, path: &str, cwd: Option<&Path>) -> Place {
-        let Some(path) = locate(path, cwd) else {
+        let home = path.strip_prefix('~');
+        let home = home.filter(|rest| rest.is_empty() || rest.starts_with('/'));
+        let expanded = home.map(|rest| format!("{}{rest}", self.home.display()));
+        let Some(path) = locate(expanded.as_deref().unwrap_or(path), cwd) else {
             return Place::Unknown;
         };
         // A link can lead out of the folder.
@@ -884,7 +901,7 @@ impl Guard {
     }
 
     fn is_private(&self, path: &Path) -> bool {
-        self.is_under_home(path, PRIVATE) || is_own_browser(path)
+        self.is_under_home(path, PRIVATE) || is_own_secret(path)
     }
 
     fn is_under_home(&self, path: &Path, places: &[&str]) -> bool {
@@ -893,13 +910,28 @@ impl Guard {
     }
 }
 
-/// Whether a path is in the built-in browser's folder, whose profile keeps the
-/// person's sign-ins. The rest of rcode's data has files agents are given.
-fn is_own_browser(path: &Path) -> bool {
+/// In rcode's data folder: the built-in browser, whose profile keeps the
+/// person's sign-ins, and the files with keys and tokens. The rest has files
+/// agents are given.
+const OWN_SECRETS: &[&str] = &[
+    "browser",
+    "agent-keys.json",
+    "mcp.json",
+    "server.json",
+    "computers.json",
+    "remote.json",
+    "guests.json",
+    "outside-agents.json",
+    "t3-connect.json",
+];
+
+fn is_own_secret(path: &Path) -> bool {
     let mut parts = path.iter().map(|part| part.to_string_lossy());
     // A build for testing adds to the name.
     parts.any(|part| part.starts_with("com.jralvarenga.rcode"))
-        && parts.next().is_some_and(|part| part == "browser")
+        && parts
+            .next()
+            .is_some_and(|part| OWN_SECRETS.contains(&&*part))
 }
 
 const DELETERS: &[&str] = &["rm", "rmdir", "unlink", "shred", "srm", "trash", "grm"];
@@ -1495,6 +1527,15 @@ mod tests {
             guard.read(&format!("{data}/browser/profile/Default/Cookies")),
             Some(SECRETS)
         );
+        for file in ["agent-keys.json", "mcp.json", "server.json"] {
+            let file = format!("{data}/{file}");
+            assert_eq!(guard.read(&file), Some(SECRETS), "{file}");
+            let command = format!("cat '{file}'");
+            assert_eq!(guard.command(&command, None), Some(SECRETS), "{file}");
+        }
+        for file in [".pi/agent/auth.json", ".local/share/opencode/auth.json"] {
+            assert_eq!(guard.read(&format!("/home/me/{file}")), Some(SECRETS));
+        }
         assert_eq!(guard.read(&format!("{data}/attachments/a/b.png")), None);
         assert_eq!(guard.delete("src/a.ts"), None);
         assert_eq!(guard.delete("/home/me/a"), Some(DELETES_OUTSIDE));

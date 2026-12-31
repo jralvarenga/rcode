@@ -11,6 +11,7 @@ const OWN_KEYS = [
   "rcode-seen-issues",
   "rcode-disk-warning",
   "rcode-mcp-revision",
+  "rcode-key-revisions",
   "rcode-prompt-stash",
 ]
 /** What it read there, which is read again anyway. */

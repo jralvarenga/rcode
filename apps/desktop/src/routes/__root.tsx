@@ -26,6 +26,7 @@ import { ResizeHandle } from "@/components/sidebar/resize-handle"
 import { TopbarNav } from "@/components/topbar-nav"
 import { UsageDialog } from "@/components/usage/usage-dialog"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
+import { useAccountChanges } from "@/hooks/agents/use-account-changes"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
 import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
@@ -69,6 +70,7 @@ function isSidebarKey(event: KeyboardEvent): boolean {
 
 function WindowLayout() {
   useAgentTaskEvents()
+  useAccountChanges()
   useAccountTaskEvents()
   useChatTabs()
   useChatErrorToasts()

@@ -4,6 +4,12 @@ export const agentIdSchema = z.enum([
   "openai",
   "claude",
   "grok",
+  "opencode",
+  "copilot",
+  "pi",
+  "kiro",
+  "fx",
+  "muse",
   "antigravity",
   "gemini",
 ])
@@ -28,6 +34,14 @@ export const agentStatusSchema = z.object({
   /** Whether it edits files even when told to ask first. */
   editsWithoutAsking: z.boolean(),
   message: z.string().nullable(),
+})
+
+/** An API key a provider's CLI takes. Its value never reaches the page. */
+export const agentKeySchema = z.object({
+  /** The environment variable the CLI documents for it. */
+  variable: z.string(),
+  label: z.string(),
+  isSaved: z.boolean(),
 })
 
 export const agentTaskSchema = z.object({
@@ -63,6 +77,7 @@ export const connectionTestSchema = z.object({
 })
 
 export type AgentStatus = z.infer<typeof agentStatusSchema>
+export type AgentKey = z.infer<typeof agentKeySchema>
 export type AgentTask = z.infer<typeof agentTaskSchema>
 export type AgentTaskKind = AgentTask["kind"]
 export type ConnectionTest = z.infer<typeof connectionTestSchema>

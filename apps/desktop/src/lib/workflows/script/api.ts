@@ -20,7 +20,7 @@ interface AgentOptions {
   // webhook values here too, since rcode can only check for unchanged text.
   data?: JSONValue;
   title?: string;
-  provider?: "claude" | "openai" | "grok" | "antigravity" | "gemini";
+  provider?: "claude" | "openai" | "grok" | "opencode" | "copilot" | "pi" | "kiro" | "fx" | "muse" | "antigravity" | "gemini";
   model?: string;
   effort?: string;
   access?: Access;

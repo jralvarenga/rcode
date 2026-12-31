@@ -26,7 +26,6 @@ export function AccountsPage() {
     <ConnectionPage
       label="Accounts"
       noun="accounts"
-      columns={5}
       items={accountHosts}
       statuses={statuses}
       isRefreshing={isRefreshing}
