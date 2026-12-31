@@ -31,6 +31,8 @@ export type ChatItem = {
   from?: string
   at: string
   text: string
+  /** Whether more of it is still to come. */
+  isRunning?: boolean
 }
 
 export type ChatPage = {
@@ -86,7 +88,7 @@ function listTurn(
   const add = (
     place: number | string,
     at: number,
-    item: Pick<ChatItem, "type" | "text" | "from">
+    item: Omit<ChatItem, "item" | "at">
   ) =>
     items.push({
       item: `${index}.${place}`,
@@ -104,10 +106,21 @@ function listTurn(
     const described = describePart(part, folder)
     if (!described) continue
     const from = described.type === "answer" ? model.name : undefined
-    add(place + 1, part.startedAt, { ...described, from })
+    const isRunning =
+      part.type === "tool"
+        ? part.tool.status === "running"
+        : turn.status === "running" && part.endedAt === undefined
+    add(place + 1, part.startedAt, {
+      ...described,
+      from,
+      isRunning: isRunning || undefined,
+    })
   }
-  // These close a reply, so nothing comes after the last item someone read.
-  if (turn.status === "running") return items
+  // These close a reply, so nothing comes after the last item someone read. A
+  // subagent can go on after its reply ended.
+  if (turn.status === "running" || items.some(({ isRunning }) => isRunning)) {
+    return items
+  }
   const edits = listEdits(turn)
   if (edits.length) {
     const files = edits.map(({ path, change, added, removed, lines }) =>

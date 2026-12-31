@@ -49,6 +49,8 @@ import type { AgentId, Mention } from "@/models/chat"
 
 /** Most chats offered for what is written. */
 const MAX_CHATS = 5
+/** Most files offered before them. */
+const MAX_NAMED_FILES = 5
 
 export type PickerView =
   "menu" | "files" | "skills" | "commands" | "servers" | "plugins"
@@ -333,6 +335,20 @@ export function useComposerRows({
         ),
     ] satisfies PickerRow[]
   ).sort((a, b) => a.label.localeCompare(b.label))
+  const fileRows = found.map((path): PickerRow => {
+    const parts = path.replace(/\/$/, "").split("/")
+    const label = parts.pop() ?? path
+    return {
+      key: path,
+      label,
+      detail: parts.join("/"),
+      mention: { kind: "file", id: path, name: path },
+    }
+  })
+  const start = deferredQuery.toLowerCase().trim()
+  const namedFiles = fileRows
+    .slice(0, MAX_NAMED_FILES)
+    .filter(({ label }) => label.toLowerCase().startsWith(start)).length
   const rowsForView = {
     menu: [
       ...availableModes,
@@ -363,19 +379,11 @@ export function useComposerRows({
         mention: { kind: "server", id: name, name, agent },
       })
     ),
-    // Only a few, so the files stay in sight.
+    // The files named like it first, so a chat is never picked in their place.
     files: [
+      ...fileRows.slice(0, namedFiles),
       ...chatRows,
-      ...found.map((path): PickerRow => {
-        const parts = path.replace(/\/$/, "").split("/")
-        const label = parts.pop() ?? path
-        return {
-          key: path,
-          label,
-          detail: parts.join("/"),
-          mention: { kind: "file", id: path, name: path },
-        }
-      }),
+      ...fileRows.slice(namedFiles),
     ],
   }
   const filtered = view ? rowsForView[view] : []

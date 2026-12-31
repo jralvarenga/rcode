@@ -109,6 +109,24 @@ test("activity adds what was done, without thoughts", () => {
   ])
 })
 
+test("says what isn't finished, and closes a reply only once all of it is", () => {
+  const { endedAt: _, ...writing } = text("So far")
+  const reply = turn("One", [writing as ReplyPart], { status: "running" })
+  expect(listItems(chat(reply), "messages").at(-1)).toMatchObject({
+    item: "0.1",
+    isRunning: true,
+  })
+  const subagent = structuredClone(command) as typeof command
+  if (subagent.type === "tool") subagent.tool.status = "running"
+  const failed = { status: "failed", error: "Lost" }
+  const types = (part: ReplyPart) =>
+    listItems(chat(turn("One", [part], failed)), "activity").map(
+      ({ type }) => type
+    )
+  expect(types(subagent)).toEqual(["message", "tool"])
+  expect(types(command)).toEqual(["message", "tool", "error"])
+})
+
 test("a text that was cut can be read to its end", () => {
   const whole = `${"a".repeat(99)}🐈${"b".repeat(30_000)}`
   const long = chat(turn("One", [text(whole)]))

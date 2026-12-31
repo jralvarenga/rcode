@@ -14,6 +14,7 @@ import {
   type ToolSet,
   undoChanges,
 } from "@/lib/agents/session"
+import { RESUME_TEXT } from "@/lib/chat/asked"
 import {
   copyAttachment,
   copyFile,
@@ -541,8 +542,6 @@ function connect(
         // Its chat's agent is often at work in the same folder, and following
         // both would make neither's changes sure.
         followsChanges: !getChat(chatId)?.sideOf,
-        // One that was handed a task does it itself, and can only ask the
-        // person for a secret it needs.
         tools: toolsOf(getChat(chatId)),
         hasServers: true,
         onEvents: receiveFrom(chatId, connection),
@@ -804,8 +803,6 @@ export function startChat({
   start(chatId, prompt)
   return chatId
 }
-
-const RESUME_TEXT = "Resume work from where you left off."
 
 /** Going on never turns a message that asked for no changes into work. */
 function resumeMode(chat: Conversation): Prompt["mode"] {

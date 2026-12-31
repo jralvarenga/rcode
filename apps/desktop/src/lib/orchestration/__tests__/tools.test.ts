@@ -525,6 +525,23 @@ test("an agent finds another chat and reads what was said in it", async () => {
   expect(byText.chats).toMatchObject([
     { chatId: other, turn: 0, snippet: "A cookie" },
   ])
+  // Only the link or the number of a pull request names its chat.
+  useChatStore.setState(({ chats }) => ({
+    chats: {
+      ...chats,
+      [other]: {
+        ...(chats[other] as Conversation),
+        pullRequests: [{ url: "https://github.com/a/b/pull/12" }],
+      } as Conversation,
+    },
+  }))
+  const named = async (query: string) =>
+    (await call(parent, "search_chats", { query, limit: 1 })).chats
+  expect(await named("b#12")).toEqual([
+    expect.not.objectContaining({ turn: 0 }),
+  ])
+  expect(await named("#2")).toMatchObject([{ turn: 0 }])
+  expect(await named("github")).toMatchObject([{ turn: 0 }])
   // The chat that asks is never one of those it finds.
   const search = calls.findLast(({ command }) => command === "search_messages")
   expect(search?.args.chatIds).toEqual([other])
@@ -563,12 +580,33 @@ test("a guest's message reads no other chat, not even through a task", async () 
       ["read_chat", { chatId: other }],
       ["search_chats", { query: "go" }],
       ["list_chats", {}],
+      ...(from === parent
+        ? ([["wait_for_chat", { chatId: other }]] as const)
+        : []),
     ] as const) {
-      expect(call(from, tool, input)).rejects.toThrow("guest")
+      await expect(call(from, tool, input)).rejects.toThrow("guest")
     }
   }
+  // Going on with that work, or the person writing after it, opens nothing.
+  const say = (id: string, text: string) =>
+    useChatStore.setState(({ chats }) => {
+      const chat = chats[id] as Conversation
+      const last = chat.turns.at(-1) as Conversation["turns"][number]
+      const prompt = { ...(last.prompt as Prompt), text, guest: undefined }
+      const turns = [...chat.turns, { ...last, id: text, prompt }]
+      return { chats: { ...chats, [id]: { ...chat, turns } } }
+    })
+  say(parent, "Resume work from where you left off.")
+  await expect(call(parent, "read_chat", { chatId: other })).rejects.toThrow(
+    "guest"
+  )
+  say(parent, "Thanks")
+  await call(parent, "read_chat", { chatId: other })
+  await expect(call(taskId, "read_chat", { chatId: other })).rejects.toThrow(
+    "guest"
+  )
   expect(await call(parent, "read_chat", { chatId: parent })).toMatchObject({
-    items: [{ from: "guest (Ana)" }],
+    items: [{ from: "guest (Ana)" }, {}, { text: "Thanks" }],
   })
 })
 
