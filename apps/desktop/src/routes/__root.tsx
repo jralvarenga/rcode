@@ -14,17 +14,14 @@ import { ShareDialog } from "@/components/guests/share-dialog"
 import { FolderDialog } from "@/components/host/folder-dialog"
 import { HostNotice } from "@/components/host/host-notice"
 import { LinkIssueDialog } from "@/components/issues/link-issue-dialog"
-import { CommandPalette } from "@/components/palette/command-palette"
 import { PictureViewer } from "@/components/pictures/picture-viewer"
 import { ProjectDialogs } from "@/components/projects/project-dialog"
 import { LinkPullRequestDialog } from "@/components/pull-requests/link-pull-request-dialog"
 import { StackActionsDialog } from "@/components/pull-requests/stack-actions-dialog"
 import { WindowError } from "@/components/route-error"
-import { SettingsDialog } from "@/components/settings/settings-dialog"
 import { GroupDialog } from "@/components/sidebar/group-dialog"
 import { ResizeHandle } from "@/components/sidebar/resize-handle"
 import { TopbarNav } from "@/components/topbar-nav"
-import { UsageDialog } from "@/components/usage/usage-dialog"
 import { useAccountTaskEvents } from "@/hooks/accounts/use-account-tasks"
 import { useAccountChanges } from "@/hooks/agents/use-account-changes"
 import { useAgentTaskEvents } from "@/hooks/agents/use-agent-tasks"
@@ -32,16 +29,23 @@ import { useChatErrorToasts } from "@/hooks/chat/use-chat-error-toasts"
 import { useChatTabs } from "@/hooks/chat/use-chat-tabs"
 import { useHostNotice } from "@/hooks/host/use-host-notice"
 import { useSignInToasts } from "@/hooks/outside/use-sign-in-toasts"
+import { usePaletteShortcut } from "@/hooks/palette/use-palette-shortcut"
 import { usePreloadInbox } from "@/hooks/pull-requests/use-preload"
+import { useUsageDialog } from "@/hooks/usage/use-usage-dialog"
 import { useBlockFileDrops } from "@/hooks/use-block-file-drops"
 import { useBlockPageMenu } from "@/hooks/use-block-page-menu"
+import { useLazyPart } from "@/hooks/use-lazy-part"
+import { useSettings } from "@/hooks/use-settings"
 import { useSidebarResize } from "@/hooks/use-sidebar-resize"
+import { whenIdle } from "@/lib/lazy-part"
+import { usePalette } from "@/lib/palette/store"
 import { settingsSectionIds } from "@/lib/settings/sections"
 import { matchesShortcut } from "@/lib/shortcuts/store"
 import {
   mainCaptureChat,
   startWindowCapture,
 } from "@/lib/window-capture/capture"
+import { palettePart, settingsPart, usagePart } from "@/lib/window-parts"
 
 export const Route = createRootRoute({
   // Settings and Usage open over the current page.
@@ -80,8 +84,33 @@ function WindowLayout() {
   useBlockPageMenu()
   const router = useRouter()
   useEffect(() => startWindowCapture(() => mainCaptureChat(router)), [router])
+  // Pages load apart from the start, and all of them once the window is idle,
+  // so the first visit to one doesn't wait. One that fails loads again then.
+  useEffect(
+    () =>
+      whenIdle(() => {
+        for (const route of Object.values(router.routesById)) {
+          void router.loadRouteChunk(route)?.catch(() => undefined)
+        }
+      }),
+    [router]
+  )
   const layoutRef = useRef<HTMLDivElement>(null)
   const { width, handlers } = useSidebarResize(layoutRef)
+  usePaletteShortcut()
+  // Loaded apart, and mounted closed once loaded, so they open without a flash.
+  const CommandPalette = useLazyPart(palettePart, {
+    isWanted: usePalette((state) => state.isOpen),
+    errorTitle: "Couldn’t open the command palette",
+  })
+  const SettingsDialog = useLazyPart(settingsPart, {
+    isWanted: useSettings().section !== undefined,
+    errorTitle: "Couldn’t open Settings",
+  })
+  const UsageDialog = useLazyPart(usagePart, {
+    isWanted: useUsageDialog().isOpen,
+    errorTitle: "Couldn’t open Usage",
+  })
 
   return (
     <SidebarProvider
@@ -99,10 +128,10 @@ function WindowLayout() {
         </WorkspaceFrame>
       </SidebarInset>
       <ResizeHandle width={width} handlers={handlers} />
-      <CommandPalette />
+      {CommandPalette && <CommandPalette />}
       <WindowCapturePicker />
-      <SettingsDialog />
-      <UsageDialog />
+      {SettingsDialog && <SettingsDialog />}
+      {UsageDialog && <UsageDialog />}
       <ProjectDialogs />
       <FolderDialog />
       <PictureViewer />

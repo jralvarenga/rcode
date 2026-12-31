@@ -1,35 +1,40 @@
-import "katex/dist/katex.min.css"
-// Copies a selected formula as LaTeX, not as loose symbols.
-import "katex/contrib/copy-tex"
-
 import { cn } from "@repo/ui/lib/utils"
-import katex from "katex"
-import { useMemo } from "react"
+import { useEffect, useMemo, useSyncExternalStore } from "react"
 import type { ExtraProps } from "streamdown"
 
 import { useIsNew } from "@/contexts/chat/arrival-context"
+import { showError } from "@/lib/errors"
+import { lazyValue } from "@/lib/lazy-part"
+
+/** KaTeX is big, so it loads with the first formula. */
+const math = lazyValue(() =>
+  import("@/lib/chat/katex").then(({ renderMath }) => renderMath)
+)
 
 type Props = Record<string, unknown> & ExtraProps
 
-/** Draws a formula. One that LaTeX can't read shows as it was written. */
+/**
+ * Draws a formula. One that LaTeX can't read shows as it was written, and so
+ * does the first one while KaTeX loads.
+ */
 export function MarkdownMath({ children, display }: Props) {
   const isNew = useIsNew()
   const isBlock = display === "block"
   const formula = String(children ?? "").trim()
-  const html = useMemo(() => {
-    try {
-      return katex.renderToString(formula, {
-        displayMode: isBlock,
-        // Agents are looser than LaTeX, for example with accented text.
-        strict: "ignore",
-        // Formulas can't add links, images or styles to the page.
-        trust: false,
-        maxSize: 20,
-      })
-    } catch {
-      return undefined
-    }
-  }, [formula, isBlock])
+  const renderMath = useSyncExternalStore(math.subscribe, math.read)
+  const html = useMemo(
+    () => renderMath?.(formula, isBlock),
+    [renderMath, formula, isBlock]
+  )
+
+  useEffect(() => {
+    if (renderMath) return
+    math
+      .preload()
+      .catch((error: unknown) =>
+        showError(error, "Couldn’t draw formulas", { id: "math" })
+      )
+  }, [renderMath])
 
   if (html === undefined) {
     return (
