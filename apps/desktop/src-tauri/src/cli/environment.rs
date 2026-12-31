@@ -189,6 +189,10 @@ impl Environment {
         self.keys.get(name).map(String::as_str)
     }
 
+    pub fn key_names(&self) -> impl Iterator<Item = &'static str> {
+        self.keys.keys().copied()
+    }
+
     pub fn has_keys(&self) -> bool {
         !self.keys.is_empty()
     }

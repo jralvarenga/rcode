@@ -752,7 +752,10 @@ pub(crate) fn reply_image(
     let found = find_media(&folders, path, &IMAGE)?;
     let real = inside(&folders, &found.to_string_lossy())?;
     folders.pop();
-    if saved.canonicalize().is_ok_and(|saved| real.starts_with(saved)) {
+    if saved
+        .canonicalize()
+        .is_ok_and(|saved| real.starts_with(saved))
+    {
         folders.clear();
     }
     Ok((real, folders))
@@ -1053,7 +1056,12 @@ fn prepare(
         // Without the keys saved for this agent, which aren't the servers' to use.
         .map(|servers| {
             let shell = environment::get(false);
-            (servers.servers(&shell), servers.left_out())
+            let mut launches = servers.servers(&shell);
+            // Codex has no key in its environment to pass on.
+            if provider != ProviderId::Openai {
+                servers::without_keys(&mut launches, env, &shell);
+            }
+            (launches, servers.left_out())
         })
         .unwrap_or_default();
     let adapter: Box<dyn adapter::Adapter> = match provider {

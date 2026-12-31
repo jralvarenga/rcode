@@ -334,8 +334,10 @@ impl Pi {
         else {
             return;
         };
-        // An update repeats what it was given, and the end leaves it out.
-        let known = self.tools.remove(&id);
+        // An update repeats what it was given, and the end leaves it out. Some
+        // models use the same id again for another call.
+        let is_start = message["type"] == "tool_execution_start";
+        let known = self.tools.remove(&id).filter(|_| !is_start);
         let mut tool = known.unwrap_or_else(|| self.tool(&id, &name, &message["args"]));
         let is_end = message["type"] == "tool_execution_end";
         let result = if is_end {
@@ -438,8 +440,8 @@ impl Pi {
         let name = call["name"].as_str().unwrap_or_default();
         let input = &call["input"];
         let tool_id = string(call, "id").unwrap_or_default();
-        let known = self.tools.get(&tool_id).cloned();
-        let tool = known.unwrap_or_else(|| self.tool(&tool_id, name, input));
+        // Never what is known by its id, which can be an earlier call's.
+        let tool = self.tool(&tool_id, name, input);
         self.requests
             .insert(id.clone(), Asked::Tool(tool_id.clone()));
         // Neither a plan nor an answer changes files.
@@ -670,6 +672,12 @@ impl Adapter for Pi {
 
     fn needs_restart(&self, _settings: &Settings) -> bool {
         self.broken
+    }
+
+    /// Once it opened, a failure is about the message: a wrong key, or being
+    /// offline.
+    fn keeps_conversation(&self) -> bool {
+        self.open
     }
 
     fn is_busy(&self) -> bool {

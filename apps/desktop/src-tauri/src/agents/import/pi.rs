@@ -189,8 +189,12 @@ fn tool(call: &Value, results: &HashMap<&str, &Value>) -> Value {
     if name == "write" {
         content.push(diff(&Value::Null, &input["content"]));
     }
-    for edit in input["edits"].as_array().into_iter().flatten() {
-        content.push(diff(&edit["oldText"], &edit["newText"]));
+    if name == "edit" {
+        // Older versions made one change per call.
+        let edits = input["edits"].as_array();
+        for edit in edits.map_or(std::slice::from_ref(input), Vec::as_slice) {
+            content.push(diff(&edit["oldText"], &edit["newText"]));
+        }
     }
     if let Some(result) = result.filter(|_| kind != "edit") {
         let text = text_of(&result["content"]);

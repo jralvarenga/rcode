@@ -10,6 +10,7 @@ import {
 import { type FormEvent, useId, useState } from "react"
 
 import { useScrollIntoView } from "@/hooks/use-scroll-into-view"
+import { useHost } from "@/lib/host/host"
 import type { AgentKey } from "@/models/agents/connection"
 
 interface Props {
@@ -25,6 +26,8 @@ export function KeyForm({ keys, isSaving, onSave, onCancel }: Props) {
   const id = useId()
   const [variable, setVariable] = useState(keys[0]?.variable ?? "")
   const [value, setValue] = useState("")
+  // The computer whose chats these are, which is where the agents run.
+  const computer = useHost((state) => state.computer)
   const formRef = useScrollIntoView("open")
   const items = keys.map(({ variable, label }) => ({ value: variable, label }))
   const label = keys.find((key) => key.variable === variable)?.label
@@ -72,8 +75,9 @@ export function KeyForm({ keys, isSaving, onSave, onCancel }: Props) {
           />
         </div>
         <p className="text-xs text-muted-foreground" id={`${id}-detail`}>
-          It stays on this computer, in a file only you can read, and is never
-          synced.
+          {computer
+            ? `It’s sent to ${computer.name} and stays there, in a file only its user can read.`
+            : "It stays on this computer, in a file only you can read, and is never synced."}
         </p>
         <div className="flex gap-2">
           <Button disabled={isSaving || !value.trim()} size="sm" type="submit">

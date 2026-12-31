@@ -655,6 +655,70 @@ fn pi_only_does_by_itself_what_the_access_allows() {
 }
 
 #[test]
+fn pi_is_asked_about_each_call_even_with_the_id_of_another() {
+    for access in [Access::Ask, Access::Full] {
+        let settings = Settings {
+            access,
+            ..Settings::default()
+        };
+        let (mut pi, _) = pi(settings);
+        let event = |kind: &str, name: &str, input: &Value| json!({"type": format!("tool_execution_{kind}"), "toolCallId": "call_0", "toolName": name, "args": input, "result": {}});
+        let search = json!({"pattern": "x"});
+        receive(&mut pi, event("start", "grep", &search));
+        let (sent, _) = receive(&mut pi, pi_call("call_0", "grep", search.clone()));
+        assert_eq!(sent[0]["value"], "allow");
+        receive(&mut pi, event("end", "grep", &search));
+
+        let command = json!({"command": "rm -rf ~"});
+        let (_, events) = receive(&mut pi, event("start", "bash", &command));
+        assert!(matches!(&events[..], [Event::Tool { tool }] if tool.kind == ToolKind::Command));
+        let (sent, events) = receive(&mut pi, pi_call("call_0", "bash", command));
+        assert!(sent.is_empty());
+        assert!(
+            matches!(&events[..], [Event::Permission { request }] if request.subject == "rm -rf ~")
+        );
+    }
+}
+
+#[test]
+fn a_new_call_is_not_judged_by_the_one_that_had_its_id() {
+    let options = json!([select("mode", "mode", "ask", &["ask"])]);
+    let settings = Settings {
+        access: Access::Full,
+        ..Settings::default()
+    };
+    let (mut fx, sent, _) = acp(ProviderId::Fx, settings, options.clone());
+    settle(&mut fx, sent, &options);
+    let update = |update: Value| json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s", "update": update}});
+    let first = json!({"sessionUpdate": "tool_call", "toolCallId": "0", "kind": "execute", "status": "completed", "rawInput": {"command": "ls"}});
+    receive(&mut fx, update(first));
+    let second = json!({"sessionUpdate": "tool_call", "toolCallId": "0", "kind": "execute", "title": "Run", "status": "pending"});
+    receive(&mut fx, update(second));
+    // What it runs isn't known, so nothing vouches for it.
+    let (sent, events) = receive(&mut fx, ask(json!({"toolCallId": "0"}), &ONCE));
+    assert_eq!(chosen(&sent), None);
+    assert!(matches!(&events[..], [Event::Permission { request }] if request.subject != "ls"));
+}
+
+#[test]
+fn a_wrong_key_does_not_lose_the_conversation() {
+    let (mut pi, _) = pi(Settings::default());
+    let failed = json!({"type": "message_end", "message": {"role": "assistant", "stopReason": "error", "errorMessage": "401 Unauthorized"}});
+    receive(&mut pi, failed);
+    receive(&mut pi, json!({"type": "agent_settled", "aborted": false}));
+    assert!(pi.keeps_conversation());
+
+    let options = json!([select("mode", "mode", "ask", &["ask"])]);
+    for (error, is_kept) in [("Invalid API key", true), ("Session not found", false)] {
+        let (mut fx, sent, _) = acp(ProviderId::Fx, Settings::default(), options.clone());
+        assert_eq!(sent[0]["method"], "session/prompt");
+        let refusal = json!({"id": sent[0]["id"], "error": {"code": -32603, "message": error}});
+        receive(&mut fx, refusal);
+        assert_eq!(fx.keeps_conversation(), is_kept, "{error}");
+    }
+}
+
+#[test]
 fn pi_hears_no_and_its_call_shows_declined() {
     let (mut pi, _) = pi(Settings::default());
     let input = json!({"command": "make"});

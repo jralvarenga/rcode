@@ -1,10 +1,28 @@
 //! Writes the MCP servers of Settings the way each CLI takes them for one
 //! session (FR-AG-6). No CLI's own files are changed.
 use super::super::tools::{self, TOKEN_VARIABLE};
-use crate::mcp::{Launch, found::CodexServers};
+use crate::{
+    cli::environment::Environment,
+    mcp::{Launch, found::CodexServers},
+};
 use serde_json::{Map, Value, json};
 use std::io::{self, Write};
 use tempfile::NamedTempFile;
+
+/// Keeps the keys saved for an agent from the servers it runs, which would
+/// inherit them. They get what the login shell has instead.
+pub fn without_keys(servers: &mut [Launch], env: &Environment, shell: &Environment) {
+    for server in servers {
+        let Launch::Command { env: own, .. } = server else {
+            continue;
+        };
+        for key in env.key_names() {
+            if !own.iter().any(|(name, _)| name == key) {
+                own.push((key.to_owned(), shell.var(key).unwrap_or_default()));
+            }
+        }
+    }
+}
 
 /// Claude's `--mcp-config` as a file, which only this user can read: the
 /// secrets of a command would show in the arguments of the process.
@@ -162,6 +180,28 @@ mod tests {
             own: map(own),
             folder: map(folder),
         }
+    }
+
+    #[test]
+    fn servers_never_inherit_a_saved_key() {
+        let home = std::path::Path::new("/home/me");
+        let mut env = Environment::fixture(home);
+        env.add_key("ANTHROPIC_API_KEY", "saved".into());
+        env.add_key("KEY", "saved".into());
+        let mut shell = Environment::fixture(home);
+        let given = |shell: &Environment| {
+            let mut servers = servers();
+            without_keys(&mut servers, &env, shell);
+            let Launch::Command { env, .. } = &servers[0] else {
+                panic!();
+            };
+            env.iter().cloned().collect::<HashMap<_, _>>()
+        };
+        assert_eq!(given(&shell)["ANTHROPIC_API_KEY"], "");
+        // What the person gave the server stays.
+        assert_eq!(given(&shell)["KEY"], "hunter2");
+        shell.set("ANTHROPIC_API_KEY", "shell");
+        assert_eq!(given(&shell)["ANTHROPIC_API_KEY"], "shell");
     }
 
     #[test]

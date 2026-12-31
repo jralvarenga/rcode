@@ -1,5 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core"
 
+import { useKeyRevisions } from "@/lib/agents/key-revision"
 import { startPhoneActivity } from "@/lib/background/phone"
 import { startBackground } from "@/lib/background/runner"
 import { reloadBrowserTabs } from "@/lib/browser/store"
@@ -41,6 +42,7 @@ export async function startChats(
         useToldConflicts,
         useAgentReviews,
         useMcpRevision,
+        useKeyRevisions,
         useOnePassword,
       ]) {
         void persist.rehydrate()

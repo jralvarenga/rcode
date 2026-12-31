@@ -6,14 +6,16 @@ interface Props {
   children: ReactNode
 }
 
-/** Lays tiles out four to a row. */
+/** Lays tiles out four to a row, or two on a phone. */
 export function TileList({ label, children }: Props) {
   return (
-    <TabsList
-      aria-label={label}
-      className="grid w-full grid-cols-4 gap-2 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
-    >
-      {children}
-    </TabsList>
+    <div className="@container">
+      <TabsList
+        aria-label={label}
+        className="grid w-full grid-cols-2 gap-2 bg-transparent p-0 group-data-horizontal/tabs:h-auto @sm:grid-cols-4"
+      >
+        {children}
+      </TabsList>
+    </div>
   )
 }

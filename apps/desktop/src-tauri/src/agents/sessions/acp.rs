@@ -714,7 +714,12 @@ impl Acp {
                 }
             }
             _ if Some(id) == self.prompt => match (error, result["stopReason"].as_str()) {
-                (Some(error), _) => self.end(Outcome::Failed, Some(error), out),
+                (Some(error), _) => {
+                    // It opened, so this is about the message, such as a wrong
+                    // key, unless it says that it's the conversation.
+                    self.keeps_conversation = !error.to_lowercase().contains("session");
+                    self.end(Outcome::Failed, Some(error), out);
+                }
                 (None, Some("cancelled")) => self.end(Outcome::Interrupted, None, out),
                 (None, Some("refusal")) => {
                     let message = "The model declined to answer.".to_owned();
@@ -849,6 +854,7 @@ impl Acp {
                         self.calls.insert(child, id.clone());
                     }
                 }
+                self.start_over(&id, update);
                 // Its permission requests are read the same as the agent's.
                 self.note_paths(&id, update);
                 if !update["rawInput"].is_null() {
@@ -917,6 +923,7 @@ impl Acp {
                 let Some(id) = string(update, "toolCallId") else {
                     return;
                 };
+                self.start_over(&id, update);
                 self.note_paths(&id, update);
                 if !update["rawInput"].is_null() {
                     self.inputs.insert(id.clone(), update["rawInput"].clone());
@@ -1220,6 +1227,18 @@ impl Acp {
             // An address or a task says nothing about what is at risk.
             ToolKind::Web | ToolKind::Agent => None,
             ToolKind::Other => self.guard.tool(&tool.subject, input),
+        }
+    }
+
+    /// Forgets a call that ended when another starts with its id, as some
+    /// models number them, so it's never judged by what the first one did.
+    fn start_over(&mut self, id: &str, update: &Value) {
+        let has_ended = |tool: &Tool| tool.status != ToolStatus::Running;
+        if update["sessionUpdate"] == "tool_call" && self.tools.get(id).is_some_and(has_ended) {
+            self.tools.remove(id);
+            self.inputs.remove(id);
+            self.paths.remove(id);
+            self.approved.remove(id);
         }
     }
 

@@ -273,6 +273,7 @@ fn lists_and_reads_pi_conversations() {
                 {"type": "thinking", "thinking": "Hm"},
                 {"type": "toolCall", "id": "a", "name": "edit", "arguments": {"path": "/a.ts", "edits": [{"oldText": "a", "newText": "b"}]}},
                 {"type": "toolCall", "id": "b", "name": "bash", "arguments": {"command": "ls"}},
+                {"type": "toolCall", "id": "c", "name": "edit", "arguments": {"path": "/b.ts", "oldText": "a", "newText": "b"}},
             ]}),
         ),
         message(
@@ -321,6 +322,8 @@ fn lists_and_reads_pi_conversations() {
     assert_eq!(tools[0]["diffs"][0]["path"], "/a.ts");
     assert_eq!(tools[1]["kind"], "command");
     assert_eq!(tools[1]["status"], "failed");
+    assert_eq!(tools[2]["diffs"][0]["path"], "/b.ts");
+    assert_eq!(tools[2]["diffs"][0]["lines"], tools[0]["diffs"][0]["lines"]);
 }
 
 /// A CLI that answers like one that has two pages of conversations.

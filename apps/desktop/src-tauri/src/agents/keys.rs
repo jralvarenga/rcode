@@ -121,9 +121,28 @@ fn apply(
     if env.has_keys() {
         let folder = folder.join(HOMES).join(id.definition().binary);
         if fs::create_dir_all(&folder).is_ok() {
+            if id == ProviderId::Gemini {
+                link_skills(env.home(), &folder);
+            }
             env.set(home, folder);
         }
     }
+}
+
+/// Gemini looks for the person's skills in the home it's given.
+fn link_skills(from: &Path, home: &Path) {
+    #[cfg(unix)]
+    for place in [".agents/skills", ".gemini/skills"] {
+        let link = home.join(place);
+        // Without them it still works, and it may have made its own.
+        if let Some(parent) = link.parent().filter(|_| link.symlink_metadata().is_err())
+            && fs::create_dir_all(parent).is_ok()
+        {
+            let _ = std::os::unix::fs::symlink(from.join(place), link);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (from, home);
 }
 
 fn list(id: ProviderId, saved: &Saved) -> Vec<KeyStatus> {
@@ -249,7 +268,13 @@ mod tests {
         assert_eq!(codex.key(CODEX_KEY), Some("secret"));
         // These two leave the person's own sign-in alone.
         let gemini = env(ProviderId::Gemini, "GEMINI_API_KEY");
-        assert!(gemini.var("GEMINI_CLI_HOME").unwrap().ends_with("gemini"));
+        let home = gemini.var("GEMINI_CLI_HOME").unwrap();
+        assert!(home.ends_with("gemini"));
+        // And still find the person's skills.
+        assert_eq!(
+            fs::read_link(Path::new(&home).join(".agents/skills")).unwrap(),
+            folder.path().join(".agents/skills")
+        );
         let agy = env(ProviderId::Antigravity, "GEMINI_API_KEY");
         assert!(agy.var("GEMINI_HOME").unwrap().ends_with("agy"));
         // One the CLI doesn't take isn't passed on.
