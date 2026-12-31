@@ -254,8 +254,7 @@ pub(super) fn trim(candidate: &Candidate) -> Option<Trimmed> {
         .get("changes")
         .is_some_and(|changes| !changes.is_null());
     let parts = fields.get_mut("parts")?.as_array_mut()?;
-    // The last call ends what `finalAnswer` reads as the agent's answer.
-    let last_tool = parts.iter().rposition(|part| kind_of(part) == Some("tool"));
+    let answer_edge = call_before_answer(parts);
     let mut deleted = 0;
     let mut quieted = false;
     let mut index = 0;
@@ -264,7 +263,7 @@ pub(super) fn trim(candidate: &Candidate) -> Option<Trimmed> {
             part,
             candidate.is_old,
             has_changes,
-            Some(index) == last_tool,
+            Some(index) == answer_edge,
         );
         index += 1;
         match fate {
@@ -313,7 +312,22 @@ fn kind_of(part: &Value) -> Option<&str> {
     part.get("type").and_then(Value::as_str)
 }
 
-fn fate(part: &Value, is_old: bool, has_changes: bool, is_last_tool: bool) -> Fate {
+/// The call `finalAnswer` stops at: the last one before the reply's last text.
+/// Without it, the answer would take in what was said before the work.
+fn call_before_answer(parts: &[Value]) -> Option<usize> {
+    let answer = parts.iter().rposition(|part| {
+        matches!(kind_of(part), Some("text" | "planDocument" | "html"))
+            && part
+                .get("text")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty())
+    })?;
+    parts[..answer]
+        .iter()
+        .rposition(|part| kind_of(part) == Some("tool"))
+}
+
+fn fate(part: &Value, is_old: bool, has_changes: bool, is_before_answer: bool) -> Fate {
     match kind_of(part) {
         Some("subagentText") => Fate::Delete,
         Some("thinking") if is_old => Fate::Delete,
@@ -325,13 +339,13 @@ fn fate(part: &Value, is_old: bool, has_changes: bool, is_last_tool: bool) -> Fa
             if !is_old && !is_subagent_step {
                 return Fate::Keep;
             }
-            tool_fate(tool, has_changes, is_last_tool)
+            tool_fate(tool, has_changes, is_before_answer)
         }
         _ => Fate::Keep,
     }
 }
 
-fn tool_fate(tool: &Map<String, Value>, has_changes: bool, is_last_tool: bool) -> Fate {
+fn tool_fate(tool: &Map<String, Value>, has_changes: bool, is_before_answer: bool) -> Fate {
     let text = |key: &str| tool.get(key).and_then(Value::as_str).unwrap_or("");
     // Failures are told to the next agent, and running ones aren't over.
     if text("status") != "done" {
@@ -360,7 +374,7 @@ fn tool_fate(tool: &Map<String, Value>, has_changes: bool, is_last_tool: bool) -
         .and_then(Value::as_array)
         .is_some_and(|diffs| !diffs.is_empty());
     // Changes and undo read these, and Sources reads the pages.
-    if (has_diffs && !has_changes) || text("kind") == "web" || is_last_tool {
+    if (has_diffs && !has_changes) || text("kind") == "web" || is_before_answer {
         return Fate::Quiet;
     }
     Fate::Delete
@@ -602,6 +616,23 @@ mod tests {
         assert_eq!(output("recording"), "printed");
         assert_eq!(output("task"), "printed");
         assert_eq!(turn["mystery"], json!({ "kept": true }));
+    }
+
+    #[test]
+    fn the_answer_stays_the_same_when_a_call_comes_after_it() {
+        let mut db = memory();
+        let reply = turn(vec![
+            part("text", "intro"),
+            tool("first", "read", "done", None),
+            tool("before", "command", "done", None),
+            part("text", "answer"),
+            tool("after", "other", "done", None),
+        ]);
+        quiet_chat(&mut db, "a", old(), &[reply]);
+
+        assert_eq!(pass(&mut db, &[]), 2);
+
+        assert_eq!(part_ids(&saved(&db, "a", 0)), ["intro", "before", "answer"]);
     }
 
     #[test]
