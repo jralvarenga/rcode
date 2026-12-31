@@ -1,9 +1,10 @@
 ---
 import { buttonVariants } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
-import { ArrowUpRight } from "lucide-react"
 
 import { AppFrame } from "@/components/app-frame"
+import BrandMark from "@/components/brand-mark.astro"
+import MacDownload from "@/components/mac-download.astro"
 import { PettedCat } from "@/components/petted-cat"
 import Rooftops from "@/components/rooftops.astro"
 import { REPOSITORY } from "@/lib/links"
@@ -24,13 +25,7 @@ import { REPOSITORY } from "@/lib/links"
         Run Claude Code, Codex, OpenCode, Copilot and seven more side by side in
         one desktop app, on the plans you already pay for.
       </p>
-      <div class="flex flex-wrap items-center gap-3">
-        <a
-          class={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}
-          href="#install"
-        >
-          Install rcode
-        </a>
+      <MacDownload>
         <a
           class={cn(
             buttonVariants({ size: "lg", variant: "ghost" }),
@@ -38,10 +33,10 @@ import { REPOSITORY } from "@/lib/links"
           )}
           href={REPOSITORY}
         >
+          <BrandMark name="github" />
           View on GitHub
-          <ArrowUpRight />
         </a>
-      </div>
+      </MacDownload>
     </div>
   </div>
   <div class="relative z-10 mx-auto -mt-60 max-w-[84.75rem] px-3 sm:px-8">

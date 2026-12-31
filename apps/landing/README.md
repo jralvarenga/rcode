@@ -7,9 +7,14 @@ Run from the repo root:
 ```bash
 bun run --cwd apps/landing dev       # http://localhost:4321
 bun run --cwd apps/landing build     # type-check + static build in dist/
+bun run --cwd apps/landing test      # unit tests
 bun run --cwd apps/landing preview   # serves dist/
 bunx shadcn@latest add <component> -c apps/landing   # adds to packages/ui
 ```
+
+## Downloads
+
+The download buttons ask GitHub for the latest published release when the page opens, and link to its `_aarch64.dmg` and `_x64.dmg`. While there is no release, or GitHub doesn't answer, they open the releases page. A new release needs no change or deploy here.
 
 ## Using components
 

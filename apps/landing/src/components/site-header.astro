@@ -1,12 +1,15 @@
 ---
+import { buttonVariants } from "@repo/ui/components/button"
+import { cn } from "@repo/ui/lib/utils"
 import { Star } from "lucide-react"
 
+import BrandMark from "@/components/brand-mark.astro"
+import DiskImageLink from "@/components/disk-image-link.astro"
 import { REPOSITORY } from "@/lib/links"
 
 const links = [
   { href: "#features", label: "Features" },
   { href: "#more", label: "Everything else" },
-  { href: "#install", label: "Install" },
 ]
 const linkClass =
   "rounded-md text-sm text-foreground/70 transition-colors hover:text-foreground"
@@ -43,6 +46,13 @@ const linkClass =
           <span class="font-medium text-foreground">Star</span> on GitHub
         </span>
       </a>
+      <DiskImageLink
+        chip="appleSilicon"
+        class={cn(buttonVariants({ size: "sm" }), "max-sm:hidden")}
+      >
+        <BrandMark class="-mt-0.5" name="apple" />
+        Download
+      </DiskImageLink>
     </nav>
   </div>
 </header>
