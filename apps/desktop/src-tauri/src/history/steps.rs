@@ -133,7 +133,7 @@ pub(super) struct Trimmed {
 }
 
 /// Reads the next messages of chats quiet long enough, or `None` when the
-/// pass is over or the history is too small to bother.
+/// pass is over or the history is too small to start one.
 pub(super) fn read_batch(
     db: &Connection,
     cursor: Option<&StepCursor>,
@@ -141,7 +141,9 @@ pub(super) fn read_batch(
     skip: &[String],
     min_used_bytes: i64,
 ) -> rusqlite::Result<Option<(Vec<Candidate>, StepCursor)>> {
-    if used_bytes(db)? < min_used_bytes {
+    // Only a pass that starts looks at the size: one that stopped as soon as the
+    // history got small would clean some chats and not others.
+    if cursor.is_none() && used_bytes(db)? < min_used_bytes {
         return Ok(None);
     }
     let started = Instant::now();
@@ -790,6 +792,18 @@ mod tests {
 
         assert!(read_batch(&db, None, NOW, &[], used + 1).unwrap().is_none());
         assert!(read_batch(&db, None, NOW, &[], used).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_pass_that_started_goes_on_once_the_history_is_small() {
+        let mut db = memory();
+        let turns: Vec<_> = (0..=BATCH_TURNS).map(|_| every_kind()).collect();
+        quiet_chat(&mut db, "a", old(), &turns);
+        let (_, cursor) = read_batch(&db, None, NOW, &[], 0).unwrap().unwrap();
+
+        let rest = read_batch(&db, Some(&cursor), NOW, &[], i64::MAX).unwrap();
+
+        assert_eq!(rest.unwrap().0.len(), 1);
     }
 
     #[test]

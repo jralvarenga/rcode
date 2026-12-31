@@ -111,7 +111,8 @@ function followAccounts(look: () => void): void {
 /**
  * Does what chats need without being asked, once they're listed: settles the
  * ones that are done, has conflicts resolved, goes on after limits, and deletes
- * worktrees, old secrets and, when chosen, old steps. The window and the engine both run it (FR-RM-2).
+ * worktrees, old secrets and, when chosen, old steps. The window and the engine
+ * both run it (FR-RM-2).
  */
 export function startUpkeep(): void {
   if (isStarted || !isTauri()) return
