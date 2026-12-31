@@ -1,5 +1,12 @@
 import { afterEach, expect, test } from "bun:test"
-import { QueryClient, QueryObserver } from "@tanstack/react-query"
+import {
+  environmentManager,
+  QueryClient,
+  QueryObserver,
+} from "@tanstack/react-query"
+
+// Without a window it takes this for a server, which never polls.
+environmentManager.setIsServer(() => false)
 
 let focused = true
 Object.assign(globalThis, { document: { hasFocus: () => focused } })
@@ -30,12 +37,13 @@ function fakeFocus() {
 }
 
 /** Watches a query that counts its reads, the way a mounted component does. */
-function watch(client: QueryClient, refetchInterval: unknown) {
+function watch(client: QueryClient, refetchInterval: unknown, staleTime = 0) {
   let reads = 0
   const observer = new QueryObserver(client, {
     queryKey: ["read", String(Math.random())],
     queryFn: () => ++reads,
     refetchInterval: refetchInterval as number,
+    staleTime,
     refetchOnWindowFocus: false,
   })
   stops.push(observer.subscribe(() => {}))
@@ -78,6 +86,23 @@ test("only reads polled while focused are read again on focus", async () => {
   const [onScreenQuery, backgroundQuery] = client.getQueryCache().getAll()
   expect(onScreenQuery && isReadOnScreen(onScreenQuery)).toBe(true)
   expect(backgroundQuery && isReadOnScreen(backgroundQuery)).toBe(false)
+})
+
+test("what is still fresh isn't read on focus, and is polled again", async () => {
+  const client = new QueryClient()
+  const { reads } = watch(client, whileFocused(300), 60_000)
+  const focus = fakeFocus()
+  stops.push(startOnScreenReads(client, focus))
+  focus.change(false)
+  // The poll that was due is the last one while away.
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  const whileAway = reads()
+
+  focus.change(true)
+  await settle()
+  expect(reads()).toBe(whileAway)
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  expect(reads()).toBeGreaterThan(whileAway)
 })
 
 test("moving between rcode's windows isn't coming back", async () => {
