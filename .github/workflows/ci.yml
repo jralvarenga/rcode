@@ -70,6 +70,7 @@ jobs:
           bun-version: "1.2.23"
       - run: bun install --frozen-lockfile
       - run: bun run --cwd apps/desktop test
+      - run: bun run --cwd apps/landing test
 
   rust:
     name: Rust tests

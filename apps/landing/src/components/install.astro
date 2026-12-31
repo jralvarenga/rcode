@@ -1,5 +1,6 @@
 ---
 import { CopyCommands } from "@/components/copy-commands"
+import MacDownload from "@/components/mac-download.astro"
 import Nightfall from "@/components/nightfall.astro"
 import Rooftops from "@/components/rooftops.astro"
 import { REPOSITORY } from "@/lib/links"
@@ -13,7 +14,7 @@ const commands = [
 
 <div class="mt-20" id="nightfall"><Nightfall /></div>
 {/* Always night here, whatever the theme. */}
-<section class="dark bg-background text-foreground" id="install">
+<section class="dark bg-background text-foreground" id="download">
   <div class="relative pb-96">
     <Rooftops isContinued seed={23} sun={136} />
     <div
@@ -32,11 +33,11 @@ const commands = [
   </div>
   <div class="relative mx-auto max-w-6xl px-5 sm:px-8">
     <div class="relative flex flex-col gap-4 lg:max-w-2xl">
-      <CopyCommands client:visible commands={commands} />
-      <p class="text-muted-foreground">
-        There’s no installer yet, so you build it yourself on a Mac. You need Bun,
-        Rust and uv.
+      <MacDownload />
+      <p class="pt-6 text-muted-foreground">
+        Or build it yourself on a Mac. You need Bun, Rust and uv.
       </p>
+      <CopyCommands client:visible commands={commands} />
     </div>
   </div>
 </section>

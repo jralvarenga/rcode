@@ -131,7 +131,7 @@ function setTheStage(): void {
     pointer.style.cssText =
       "position:fixed;top:-2px;left:-3px;z-index:9999;pointer-events:none"
     document.body.append(pointer)
-    addEventListener(
+    window.addEventListener(
       "pointermove",
       ({ clientX, clientY }) => {
         pointer.style.transform = `translate(${clientX}px, ${clientY}px)`
