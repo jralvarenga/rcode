@@ -3,6 +3,7 @@ import { Message, MessageContent } from "@repo/ui/components/message"
 import { Pencil, UserRound } from "lucide-react"
 import { memo, useRef, useState } from "react"
 import { AttachmentTile } from "@/components/chat/attachment-tile"
+import { ChatReference } from "@/components/chat/chat-reference"
 import { ReferenceIcon } from "@/components/chat/composer-reference"
 import {
   CopyAction,
@@ -106,7 +107,12 @@ export const UserMessage = memo(function UserMessage({
               )}
               {splitReferences(text, mentions).map(
                 ({ text, mention, offset }) =>
-                  mention ? (
+                  mention?.kind === "chat" ? (
+                    <ChatReference
+                      key={`${offset}-${mention.id}`}
+                      mention={mention}
+                    />
+                  ) : mention ? (
                     <span
                       className="inline-flex max-w-full items-center gap-1 align-middle text-link"
                       key={`${offset}-${mention.id}`}

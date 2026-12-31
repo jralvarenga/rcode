@@ -45,8 +45,9 @@ interface OpenOptions {
   /** Whether to predict what the person writes after each reply. */
   suggests?: boolean
   /**
-   * Which of rcode's own tools it gets: all of them for a chat's agent, only
-   * `request_secret` for a task's, and none for a session outside a chat.
+   * Which of rcode's own tools it gets: all of them for a chat's agent, asking
+   * for secrets and reading chats for a task's, only the first for a task from
+   * another computer, and none for a session outside a chat.
    */
   tools?: ToolSet
   /** Whether it gets the MCP servers of Settings. */
@@ -71,7 +72,7 @@ export function parseEvents(batch: unknown): SessionEvent[] {
 }
 
 /** Starts the agent of a chat, replacing the one it had. */
-export type ToolSet = "none" | "secrets" | "all"
+export type ToolSet = "none" | "secrets" | "task" | "all"
 
 export async function openSession({
   chatId,

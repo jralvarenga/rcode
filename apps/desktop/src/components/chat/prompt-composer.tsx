@@ -84,7 +84,6 @@ interface Props {
   mentions?: Mention[]
   folder?: string
   commands?: AgentCommand[]
-  chats?: { id: string; title: string }[]
   /**
    * The draft whose pasted keys this composer holds out of the text. Without
    * it, keys are pasted as they are.
@@ -92,6 +91,8 @@ interface Props {
   secretsDraft?: string
   /** Whether nothing can be typed, while its keys are being kept. */
   isLocked?: boolean
+  /** The chat it writes in, which can't be named in its own messages. */
+  chatId?: string
   onTextChange: (text: string, mentions?: Mention[]) => void
   onArchive?: () => void
   onNewChat?: () => void
@@ -171,9 +172,9 @@ export function PromptComposer({
   mentions = [],
   folder,
   commands,
-  chats = [],
   secretsDraft,
   isLocked = false,
+  chatId,
   onTextChange,
   onArchive,
   onNewChat,
@@ -221,7 +222,8 @@ export function PromptComposer({
     agent: model?.agent,
     folder,
     commands,
-    chats,
+    chatId,
+    isTyped: !picker.menu,
     view: picker.view,
     query: picker.query,
     canArchive: Boolean(onArchive),

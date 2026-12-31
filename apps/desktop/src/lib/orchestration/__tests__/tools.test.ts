@@ -87,6 +87,15 @@ const stubs = {
         const saved = { name: args.name, isEnabled: true, isSignedIn: false }
         return { servers: [{ ...saved, server }], agentServersOff: [] }
       }
+      if (command === "search_messages") {
+        const [chatId] = args.chatIds as string[]
+        const snippet = [
+          { text: "A ", isMatch: false },
+          { text: "cookie", isMatch: true },
+        ]
+        const match = { chatId, turnId: "t", position: 0, snippet }
+        return [{ ...match, source: "agent", sentAt: 0, hits: 1 }]
+      }
       if (command === "list_worktrees") return []
       if (command === "load_pull_request_guide") {
         return args.url === "https://github.com/a/b/pull/7"
@@ -296,13 +305,13 @@ test("a task runs with another provider and its answer wakes the agent once", as
     access: "edits",
     sentBy: { kind: "chat", id: parent, title: "Parent" },
   })
-  // Tasks only get request_secret, so work can't multiply.
+  // Tasks only read chats and ask for secrets, so work can't multiply.
   const opened = (id: string) =>
     calls.findLast(
       ({ command, args }) => command === "open_session" && args.chatId === id
     )?.args.tools
   expect(opened(parent)).toBe("all")
-  expect(opened(taskId)).toBe("secrets")
+  expect(opened(taskId)).toBe("task")
 
   await report(taskId, say("Two bugs in a.ts"), end())
   // It never interrupts what the agent is doing.
@@ -473,7 +482,7 @@ test("a provider or model that isn't there is an error, not a swap", async () =>
   expect(Object.keys(useChatStore.getState().chats)).toEqual([parent])
 })
 
-test("a task can't use the tools, nor touch another chat's tasks", async () => {
+test("a task can't hand out others, nor touch another chat's tasks", async () => {
   const { taskId } = await call(parent, "delegate_task", { task: "One" })
   expect(call(taskId, "delegate_task", { task: "Two" })).rejects.toThrow(
     "handed a task yourself"
@@ -482,6 +491,123 @@ test("a task can't use the tools, nor touch another chat's tasks", async () => {
   expect(call(stranger, "task_cancel", { taskId })).rejects.toThrow(
     "isn't a task you handed out"
   )
+})
+
+test("a task can read chats, but not write in them", async () => {
+  await report(parent, say("Use blue"))
+  const { taskId } = await call(parent, "delegate_task", { task: "One" })
+  await settle()
+  expect(await call(taskId, "read_chat", { chatId: parent })).toMatchObject({
+    items: [{ text: "Go" }, { text: "Use blue" }],
+  })
+  expect(
+    call(taskId, "send_to_chat", { chatId: parent, text: "Hi" })
+  ).rejects.toThrow("handed a task yourself")
+})
+
+test("an agent finds another chat and reads what was said in it", async () => {
+  const other = startParent()
+  await settle()
+  await report(other, say("A cookie expires"), end())
+  useChatStore.setState(({ chats }) => ({
+    chats: {
+      ...chats,
+      [other]: { ...(chats[other] as Conversation), title: "La Sesión" },
+    },
+  }))
+
+  const byTitle = await call(parent, "search_chats", {
+    query: "sesion la",
+    limit: 1,
+  })
+  expect(byTitle.chats).toMatchObject([{ chatId: other }])
+  const byText = await call(parent, "search_chats", { query: "cookie" })
+  expect(byText.chats).toMatchObject([
+    { chatId: other, turn: 0, snippet: "A cookie" },
+  ])
+  // Only the link or the number of a pull request names its chat.
+  useChatStore.setState(({ chats }) => ({
+    chats: {
+      ...chats,
+      [other]: {
+        ...(chats[other] as Conversation),
+        pullRequests: [{ url: "https://github.com/a/b/pull/12" }],
+      } as Conversation,
+    },
+  }))
+  const named = async (query: string) =>
+    (await call(parent, "search_chats", { query, limit: 1 })).chats
+  expect(await named("b#12")).toEqual([
+    expect.not.objectContaining({ turn: 0 }),
+  ])
+  expect(await named("#2")).toMatchObject([{ turn: 0 }])
+  expect(await named("github")).toMatchObject([{ turn: 0 }])
+  // The chat that asks is never one of those it finds.
+  const search = calls.findLast(({ command }) => command === "search_messages")
+  expect(search?.args.chatIds).toEqual([other])
+
+  expect(
+    await call(parent, "read_chat", { chatId: other, turn: 0 })
+  ).toMatchObject({
+    title: "La Sesión",
+    items: [
+      { item: "0.0", type: "message", from: "person", text: "Go" },
+      { item: "0.1", type: "answer", from: "Opus", text: "A cookie expires" },
+    ],
+  })
+  expect(call(parent, "read_chat", { chatId: "gone" })).rejects.toThrow(
+    "no chat with that id"
+  )
+})
+
+test("a guest's message reads no other chat, not even through a task", async () => {
+  const other = startParent()
+  const { taskId } = await call(parent, "delegate_task", { task: "One" })
+  await settle()
+  useChatStore.setState(({ chats }) => {
+    const chat = chats[parent] as Conversation
+    const turns = chat.turns.map((turn) => ({
+      ...turn,
+      prompt: turn.prompt && {
+        ...turn.prompt,
+        guest: { name: "Ana", shareId: "s" },
+      },
+    }))
+    return { chats: { ...chats, [parent]: { ...chat, turns } } }
+  })
+  for (const from of [parent, taskId]) {
+    for (const [tool, input] of [
+      ["read_chat", { chatId: other }],
+      ["search_chats", { query: "go" }],
+      ["list_chats", {}],
+      ...(from === parent
+        ? ([["wait_for_chat", { chatId: other }]] as const)
+        : []),
+    ] as const) {
+      await expect(call(from, tool, input)).rejects.toThrow("guest")
+    }
+  }
+  // Going on with that work, or the person writing after it, opens nothing.
+  const say = (id: string, text: string) =>
+    useChatStore.setState(({ chats }) => {
+      const chat = chats[id] as Conversation
+      const last = chat.turns.at(-1) as Conversation["turns"][number]
+      const prompt = { ...(last.prompt as Prompt), text, guest: undefined }
+      const turns = [...chat.turns, { ...last, id: text, prompt }]
+      return { chats: { ...chats, [id]: { ...chat, turns } } }
+    })
+  say(parent, "Resume work from where you left off.")
+  await expect(call(parent, "read_chat", { chatId: other })).rejects.toThrow(
+    "guest"
+  )
+  say(parent, "Thanks")
+  await call(parent, "read_chat", { chatId: other })
+  await expect(call(taskId, "read_chat", { chatId: other })).rejects.toThrow(
+    "guest"
+  )
+  expect(await call(parent, "read_chat", { chatId: parent })).toMatchObject({
+    items: [{ from: "guest (Ana)" }, {}, { text: "Thanks" }],
+  })
 })
 
 test("new chats are the person's own", async () => {
@@ -570,6 +696,7 @@ test("every tool is described, and only the ones that read say so", () => {
     "list_computers",
     "task_status",
     "list_chats",
+    "search_chats",
     "read_chat",
     "wait_for_chat",
     "list_scheduled_tasks",
@@ -1235,10 +1362,12 @@ test("only Full access the person asked for changes MCP servers", async () => {
   })
 })
 
-test("a task can ask for a secret, and nothing else of rcode's", async () => {
+test("a task can ask for a secret, but not control rcode", async () => {
   const { taskId } = await call(parent, "delegate_task", { task: "Deploy" })
   await settle()
-  expect(call(taskId, "list_chats")).rejects.toThrow("handed a task yourself")
+  expect(call(taskId, "list_computers")).rejects.toThrow(
+    "handed a task yourself"
+  )
   const asked = call(taskId, "request_secret", {
     label: "Deploy key",
     reason: "To deploy",

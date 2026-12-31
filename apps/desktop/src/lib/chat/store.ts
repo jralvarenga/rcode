@@ -11,8 +11,10 @@ import {
   type OpenSessions,
   openSession,
   sendTurn,
+  type ToolSet,
   undoChanges,
 } from "@/lib/agents/session"
+import { RESUME_TEXT } from "@/lib/chat/asked"
 import {
   copyAttachment,
   copyFile,
@@ -540,9 +542,7 @@ function connect(
         // Its chat's agent is often at work in the same folder, and following
         // both would make neither's changes sure.
         followsChanges: !getChat(chatId)?.sideOf,
-        // One that was handed a task does it itself, and can only ask the
-        // person for a secret it needs.
-        tools: isHandedTask(getChat(chatId)) ? "secrets" : "all",
+        tools: toolsOf(getChat(chatId)),
         hasServers: true,
         onEvents: receiveFrom(chatId, connection),
       })
@@ -742,6 +742,13 @@ export function sendPrompt(
   else startChat({ chatId, folder, prompt, workspace })
 }
 
+/** Which of rcode's tools the agent of a chat gets. */
+function toolsOf(chat: Conversation | undefined): ToolSet {
+  // Another computer can't say who asked for it there, so it reads no chats.
+  if (chat?.askedFrom) return "secrets"
+  return chat?.delegation ? "task" : "all"
+}
+
 /** Whether a chat's agent works on what another agent handed it. */
 function isHandedTask(chat: Conversation | undefined): boolean {
   return Boolean(chat?.delegation || chat?.askedFrom)
@@ -796,8 +803,6 @@ export function startChat({
   start(chatId, prompt)
   return chatId
 }
-
-const RESUME_TEXT = "Resume work from where you left off."
 
 /** Going on never turns a message that asked for no changes into work. */
 function resumeMode(chat: Conversation): Prompt["mode"] {

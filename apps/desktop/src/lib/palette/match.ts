@@ -85,6 +85,11 @@ function isLetter(character: string | undefined): boolean {
   return character !== undefined && /[\p{L}\p{N}]/u.test(character)
 }
 
+/** A text without accents or capitals, to compare it. */
+export function foldText(text: string): string {
+  return fold(text).text
+}
+
 /** A text without accents or capitals, and where each letter came from. */
 function fold(text: string): { text: string; origin: number[] } {
   let folded = ""

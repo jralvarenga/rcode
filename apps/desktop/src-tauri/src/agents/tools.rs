@@ -52,21 +52,28 @@ pub enum ToolSet {
     /// Only the servers of Settings, as a session outside a chat.
     #[default]
     None,
-    /// What a task handed to another agent may use: asking for a secret.
+    /// What a task from another computer may use: asking for a secret.
     Secrets,
+    /// What a task handed to another agent may use: reading chats too.
+    Task,
     /// Every tool, as a chat's own agent.
     All,
 }
 
-/// The tools a task gets, since it controls nothing of rcode.
-const TASK_TOOLS: [&str; 1] = [PATIENT_TOOL];
+/// The tools a task from another computer gets. `awayTools` in tools.ts has the
+/// same.
+const AWAY_TOOLS: [&str; 1] = [PATIENT_TOOL];
+/// The tools a task gets, since it controls nothing of rcode. `taskTools` in
+/// tools.ts has the same.
+const TASK_TOOLS: [&str; 4] = [PATIENT_TOOL, "list_chats", "search_chats", "read_chat"];
 
 impl ToolSet {
     /// Whether an agent with these tools may see and call this one.
     fn has(self, tool: &str) -> bool {
         match self {
             Self::None => false,
-            Self::Secrets => TASK_TOOLS.contains(&tool),
+            Self::Secrets => AWAY_TOOLS.contains(&tool),
+            Self::Task => TASK_TOOLS.contains(&tool),
             Self::All => true,
         }
     }
@@ -838,12 +845,12 @@ pub mod tests {
     }
 
     #[test]
-    fn a_task_only_lists_and_calls_the_secret_tool() {
+    fn a_task_only_lists_and_calls_its_own_tools() {
         let shared = Arc::new(Shared::default());
         *shared.offer.write().unwrap() = Offer {
             instructions: "Hand out tasks.".into(),
             task_instructions: "Ask for secrets.".into(),
-            tools: ["delegate_task", PATIENT_TOOL]
+            tools: ["delegate_task", "send_to_chat", "read_chat", PATIENT_TOOL]
                 .map(|name| json!({"name": name}))
                 .into(),
         };
@@ -858,7 +865,7 @@ pub mod tests {
         });
         let relay = Arc::new(|_: &str, request| refuse(request, 404));
         let port = serve(Arc::clone(&shared), handler, relay).unwrap();
-        let access = shared.admit(port, "task", ToolSet::Secrets).unwrap();
+        let access = shared.admit(port, "task", ToolSet::Task).unwrap();
         let token = access.token.clone();
 
         let start = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}});
@@ -866,16 +873,26 @@ pub mod tests {
         assert_eq!(started["result"]["instructions"], "Ask for secrets.");
         let list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
         let (_, listed) = post(&access, &token, &list);
-        assert_eq!(listed["result"]["tools"], json!([{"name": PATIENT_TOOL}]));
+        assert_eq!(
+            listed["result"]["tools"],
+            json!([{"name": "read_chat"}, {"name": PATIENT_TOOL}])
+        );
 
         let call = |name: &str| {
             json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                 "params": {"name": name, "arguments": {}}})
         };
-        let (_, refused) = post(&access, &token, &call("delegate_task"));
-        assert_eq!(refused["error"]["code"], -32602);
+        for name in ["delegate_task", "send_to_chat"] {
+            let (_, refused) = post(&access, &token, &call(name));
+            assert_eq!(refused["error"]["code"], -32602);
+        }
         let (_, asked) = post(&access, &token, &call(PATIENT_TOOL));
         assert_eq!(asked["result"]["content"][0]["text"], "saved");
+        let away = shared.admit(port, "away", ToolSet::Secrets).unwrap();
+        let (_, listed) = post(&away, &away.token, &list);
+        assert_eq!(listed["result"]["tools"], json!([{"name": PATIENT_TOOL}]));
+        let (_, refused) = post(&away, &away.token, &call("read_chat"));
+        assert_eq!(refused["error"]["code"], -32602);
         assert_eq!(called.try_iter().collect::<Vec<_>>(), [PATIENT_TOOL]);
         assert_eq!(
             access.allows(Access::Ask, "mcp__rcode__delegate_task"),

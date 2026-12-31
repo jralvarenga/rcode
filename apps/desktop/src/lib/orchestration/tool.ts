@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { lastAsked } from "@/lib/chat/asked"
 import type { Choice } from "@/lib/orchestration/targets"
 import { findProject } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
@@ -104,9 +105,7 @@ export function chooseFolder(
  * each other by themselves, from a step of a workflow too.
  */
 export function refuseUnasked({ chat }: Caller): void {
-  const asked = chat.turns.findLast(
-    ({ prompt }) => prompt && !prompt.watch
-  )?.prompt
+  const asked = lastAsked(chat.turns)
   const kind = asked?.sentBy?.kind
   if (
     kind === "chat" ||

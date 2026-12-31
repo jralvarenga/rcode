@@ -202,7 +202,7 @@ commands! {
     async result history::load_history(app, state);
     async result history::load_chat(app, state, chat_id);
     async result history::chat_heads(app, state);
-    async result history::search::search_messages(app, state, query, limit);
+    async result history::search::search_messages(app, state, query, chat_ids, limit);
     async result history::search::chat_preview(app, state, chat_id, turn_id);
     async result history::chat_storage(app, chat_id);
     async result storage::disk_space(app, folders);

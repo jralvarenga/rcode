@@ -24,7 +24,7 @@ function replyOf({ parts }: ChatTurn): string {
 export function searchMessages(query: string): Match[] {
   const wanted = query.toLowerCase()
   return chats.flatMap(({ id, turns }) => {
-    const found = turns.flatMap((turn): Omit<Match, "hits">[] =>
+    const found = turns.flatMap((turn, position): Omit<Match, "hits">[] =>
       (
         [
           ["user", turn.prompt?.text ?? ""],
@@ -38,6 +38,7 @@ export function searchMessages(query: string): Match[] {
           {
             chatId: id,
             turnId: turn.id,
+            position,
             source,
             sentAt: turn.startedAt,
             snippet: [
