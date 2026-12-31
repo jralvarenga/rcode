@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
-import { useSyncExternalStore } from "react"
 import { z } from "zod"
 
-import { onAnyWindowFocus } from "@/lib/chat-windows/focus"
-import { isAnyWindowFocused } from "@/lib/chat-windows/windows"
 import { callDesktop } from "@/lib/desktop"
+import { CHECKOUT_READ_MS } from "@/lib/git/checkout-reads"
+import { whileFocused } from "@/lib/on-screen"
 
 const changesSchema = z.object({
   base: z.string(),
@@ -15,7 +14,12 @@ const changesSchema = z.object({
   truncated: z.boolean(),
 })
 
-/** Reads checkout counts while open, adding the patch only for the Changes view. */
+/**
+ * Reads checkout counts while open, adding the patch only for the Changes
+ * view. It walks the whole checkout, so it's read when the view opens, on
+ * focus, when a reply ends, shortly after an agent edits or runs something,
+ * after rcode's own git actions, and otherwise every minute while focused.
+ */
 export function useWorkspaceChanges(
   folder: string | undefined,
   branch: string | null | undefined,
@@ -23,7 +27,6 @@ export function useWorkspaceChanges(
   view: "details" | "changes" | undefined
 ) {
   const patch = view === "changes"
-  const focused = useSyncExternalStore(onAnyWindowFocus, isAnyWindowFocused)
   return useQuery({
     enabled: Boolean(view) && Boolean(folder) && isTauri(),
     queryKey: [
@@ -40,7 +43,7 @@ export function useWorkspaceChanges(
         changesSchema.nullable()
       ),
     meta: { errorTitle: "Couldn’t read the changes", reportsRefresh: true },
-    refetchInterval: view && focused ? 15_000 : false,
+    refetchInterval: whileFocused(CHECKOUT_READ_MS),
     refetchOnWindowFocus: "always",
   })
 }
