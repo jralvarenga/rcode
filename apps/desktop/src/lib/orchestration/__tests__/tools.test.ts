@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-
+import { settle } from "@/lib/testing/settle"
 import type { SessionEvent } from "@/models/agents/session"
 import type {
   Access,
@@ -207,7 +207,6 @@ const codex = {
   name: "Sol",
 } as ChatModel
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 const getChat = (id: string) => useChatStore.getState().chats[id]
 const received = new Map<number, number>()
 

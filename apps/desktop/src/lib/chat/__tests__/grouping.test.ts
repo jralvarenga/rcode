@@ -1,15 +1,21 @@
 import { expect, test } from "bun:test"
 
-import {
+import type { ListedChat } from "@/models/chat"
+import type { ChatGroup } from "@/models/chat-group"
+
+// What it imports listens to the window.
+Object.assign(globalThis, {
+  window: globalThis,
+  addEventListener: () => undefined,
+})
+const {
   arrangeChats,
   canJoinGroup,
   entryChats,
   groupName,
   nextOrder,
   reorderGroups,
-} from "@/lib/chat/grouping"
-import type { ListedChat } from "@/models/chat"
-import type { ChatGroup } from "@/models/chat-group"
+} = await import("@/lib/chat/grouping")
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
 

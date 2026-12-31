@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-
+import { settle } from "@/lib/testing/settle"
 import type { SessionEvent } from "@/models/agents/session"
 import type { ChatModel, Conversation, Prompt } from "@/models/chat"
 import type { Watch } from "@/models/watch"
@@ -143,7 +143,6 @@ function prompt(id: string, model = claude): Prompt {
   }
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 /** What was sent, without the note every new agent gets about videos. */
 const sent = () =>
   calls

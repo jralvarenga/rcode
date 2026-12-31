@@ -571,7 +571,7 @@ bun run format                       # biome: apply formatting, import order, Ta
 bun run --cwd apps/desktop build:app # release desktop bundle (tauri build)
 bun run release:mac --dry-run        # builds the DMG of a release by hand; without the flag it publishes it, so never run that unasked
 bunx shadcn@latest add <component> -c apps/desktop   # adds to packages/ui/src/components
-bun run --cwd apps/desktop test      # frontend unit tests (bun test)
+bun run --cwd apps/desktop test      # frontend unit tests, each file in a process of its own; add words (`test chat/list`) for only the files whose path has one
 bun run --cwd apps/desktop schema    # writes schemas/rcode.schema.json from the zod schema of rcode.json
 bun run --cwd apps/desktop build:engine   # the page without a window that `rcode serve` runs
 bun run --cwd apps/desktop build:web      # the page `rcode serve` gives to browsers
@@ -605,7 +605,7 @@ cd apps/desktop/src-tauri && cargo test chat_tools_of_rcode -- --ignored --nocap
 
 ## Testing
 
-Rust unit tests run with `cargo test`. Pure frontend logic is tested with `bun test`, in a `__tests__` folder next to the code. There is no component test setup yet. Agents only run in the native Tauri window, so verify chats there: first-send docking, streaming, permissions, stop, follow-ups, file drop and keyboard submit. Follow the testing skill when adding a runner.
+Rust unit tests run with `cargo test`. Pure frontend logic is tested with `bun test`, in a `__tests__` folder next to the code. [test.ts](apps/desktop/scripts/test.ts) runs each file in a process of its own, since they put stand-ins on `globalThis` and modules keep state. So a file must set up everything it needs itself, `window` included, before it imports what uses it. Wait with `until` or `settle` of [settle.ts](apps/desktop/src/lib/testing/settle.ts), never a fixed sleep, which a busy computer uses up. There is no component test setup yet. Agents only run in the native Tauri window, so verify chats there: first-send docking, streaming, permissions, stop, follow-ups, file drop and keyboard submit. Follow the testing skill when adding a runner.
 
 ## Deployment
 

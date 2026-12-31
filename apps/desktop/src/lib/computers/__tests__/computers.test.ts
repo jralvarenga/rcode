@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-
+import { settle, until } from "@/lib/testing/settle"
 import type { SessionEvent } from "@/models/agents/session"
 import type { ChatModel, Conversation, Prompt } from "@/models/chat"
 
@@ -130,7 +130,6 @@ const claude: ChatModel = {
   efforts: [{ id: "high", label: "High", modelId: null }],
 }
 const studio = { id: "studio", name: "Studio" }
-const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
 const getChat = (id: string) => useChatStore.getState().chats[id]
 const received = new Map<number, number>()
 
@@ -268,7 +267,7 @@ test("a task on another computer comes back as a branch and wakes the agent", as
   expect(getChat(parent)?.queue).toEqual([])
 
   isDone = true
-  await settle(800)
+  await until(() => Boolean(getChat(parent)?.queue.length))
   expect(getChat(taskId)).toMatchObject({
     branch: "feat/a",
     away: { collectedTurnId: getChat(taskId)?.turns[0]?.id, isCommitted: true },
@@ -290,13 +289,13 @@ test("a task goes on when its computer can't be reached for a while", async () =
   const { taskId } = await delegate(parent)
   await settle()
   isAway = true
-  await settle(800)
+  await until(() => getChat(taskId)?.preparing !== undefined)
   expect(getChat(taskId)).toMatchObject({
     preparing: "Can’t reach Studio",
     turns: [{ status: "running" }],
   })
   isAway = false
-  await settle(2800)
+  await until(() => getChat(taskId)?.preparing === undefined)
   expect(getChat(taskId)?.preparing).toBeUndefined()
   expect(getChat(taskId)?.turns.at(-1)?.status).toBe("running")
 })
@@ -605,11 +604,12 @@ test("a chat that can't move goes on here", async () => {
     if (method === "receiveChat") throw new Error("Studio stopped answering.")
     return method === "callOffMove" ? { chatId: null } : {}
   }
-  const moved = moveChat(parent, studio)
+  // Listened to from the start, since it can fail while this waits.
+  const failure = moveChat(parent, studio).then(() => "", String)
   await settle()
   await report(parent, end("interrupted"))
-  await expect(moved).rejects.toThrow("stopped answering")
-  await settle()
+  expect(await failure).toContain("stopped answering")
+  await until(() => getChat(parent)?.turns.length === 2)
   expect(getChat(parent)?.movedTo).toBeUndefined()
   expect(getChat(parent)?.turns.at(-1)).toMatchObject({
     status: "running",
@@ -622,10 +622,11 @@ test("a chat that may have got there doesn't go on here too", async () => {
     if (method === "prepare") return {}
     throw new Error("Studio stopped answering.")
   }
-  const moved = moveChat(parent, studio)
+  // Listened to from the start, since it can fail while this waits.
+  const failure = moveChat(parent, studio).then(() => "", String)
   await settle()
   await report(parent, end("interrupted"))
-  await expect(moved).rejects.toThrow("may be there already")
+  expect(await failure).toContain("may be there already")
   await settle()
   expect(getChat(parent)?.turns.at(-1)?.status).toBe("interrupted")
 })

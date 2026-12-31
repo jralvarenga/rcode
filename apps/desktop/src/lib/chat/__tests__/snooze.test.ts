@@ -73,8 +73,9 @@ test("says when it comes back as briefly as the day allows", () => {
   const now = new Date(2026, 11, 29, 14, 20)
   expect(formatSnooze(new Date(2026, 11, 29, 18, 0), now)).toBe("6:00 PM")
   expect(formatSnooze(new Date(2026, 11, 30, 9, 0), now)).toBe("Wed 9:00 AM")
-  expect(formatSnooze(new Date(2027, 0, 12, 9, 0), now)).toBe(
-    "Jan 12 at 9:00 AM"
+  expect(formatSnooze(new Date(2027, 0, 12, 9, 0), now)).toMatch(
+    // Systems put the day and the time together in their own way.
+    /^Jan 12(,| at) 9:00 AM$/
   )
 })
 
