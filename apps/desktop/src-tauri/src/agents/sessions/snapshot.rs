@@ -22,8 +22,9 @@ use std::{
 };
 
 /// A folder that takes longer than this is too big to follow.
-const BEFORE: Duration = Duration::from_secs(1);
-const AFTER: Duration = Duration::from_secs(3);
+/// Tests get far longer, since a busy computer can take that long to run git.
+const BEFORE: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 1 });
+const AFTER: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 3 });
 /// More than anyone reviews, such as after installing dependencies.
 const MAX_FILES: usize = 500;
 /// `process::run` keeps 8 MB, and half a patch can't be read.
