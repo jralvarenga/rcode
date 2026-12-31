@@ -4,8 +4,8 @@
 //! of a message, with a trigram index over it: it finds any part of a word of
 //! three letters or more, whatever its case or accents, without reading every
 //! chat. What tools read and printed isn't in it.
-use super::{HistoryState, with};
-use crate::app::{AppHandle, State};
+use super::reading;
+use crate::app::AppHandle;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params, params_from_iter};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::json;
@@ -62,25 +62,24 @@ pub struct ChatPreview {
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn search_messages(
     app: AppHandle,
-    state: State<'_, HistoryState>,
     query: String,
     chat_ids: Option<Vec<String>>,
     limit: usize,
 ) -> Result<Vec<MessageMatch>, String> {
-    with(&app, &state, |db| {
+    reading(app, move |db| {
         search(db, &query, chat_ids.as_deref(), limit)
     })
+    .await
 }
 
 /// Reads a message of a chat and its answer, the last one by default.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chat_preview(
     app: AppHandle,
-    state: State<'_, HistoryState>,
     chat_id: String,
     turn_id: Option<String>,
 ) -> Result<ChatPreview, String> {
-    with(&app, &state, |db| preview(db, &chat_id, turn_id.as_deref()))
+    reading(app, move |db| preview(db, &chat_id, turn_id.as_deref())).await
 }
 
 /// Makes the index and fills it with the messages saved before it.

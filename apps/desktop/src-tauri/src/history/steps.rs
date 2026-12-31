@@ -895,7 +895,7 @@ mod tests {
             after_bytes / 1_000_000
         );
 
-        let state = HistoryState(std::sync::Mutex::new(Some(db)));
+        let state = HistoryState::with_open(db);
         let started = Instant::now();
         let longest = std::sync::Mutex::new(Duration::ZERO);
         let mut reclaimed = 0;
@@ -910,7 +910,7 @@ mod tests {
             }
             reclaimed += pages;
         }
-        let db = state.0.into_inner().unwrap().unwrap();
+        let db = state.db.into_inner().unwrap().unwrap();
         db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
             .unwrap();
         eprintln!(
