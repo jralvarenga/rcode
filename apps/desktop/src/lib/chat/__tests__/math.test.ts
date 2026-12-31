@@ -104,4 +104,12 @@ describe("prepareMath", () => {
     expect(done("\\[x\n> 0\\]")).toBe("$$\nx\n> 0\n$$")
     expect(done("> \\[x\n> > 0\\]")).toBe("> $$\n> x\n> > 0\n> $$")
   })
+
+  test("reads a long line of code spans in time that grows with its length", () => {
+    const line = "use `foo` and `bar` ".repeat(20_000)
+    const started = performance.now()
+    expect(streaming(`${line}then \\(x\\)`)).toBe(`${line}then $$x$$`)
+    // Copying the rest of the text for every span took over a second here.
+    expect(performance.now() - started).toBeLessThan(500)
+  })
 })
