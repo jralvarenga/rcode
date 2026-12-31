@@ -1,3 +1,4 @@
+import { isAnyWindowFocused } from "@/lib/chat-windows/windows"
 import { queryClient } from "@/lib/query-client"
 import type { SessionEvent } from "@/models/agents/session"
 
@@ -10,8 +11,12 @@ export const CHECKOUT_READ_MS = 60_000
 
 /** How long an agent's edits have to settle before the checkout is read. */
 const QUIET_MS = 2000
-/** The longest a read waits while an agent keeps editing. */
-const MOST_MS = 10_000
+/**
+ * The longest a read waits while an agent keeps editing, and the shortest time
+ * between two of them. An agent can run a command every few seconds, and each
+ * read costs over a second of CPU in a large repository.
+ */
+const GAP_MS = 15_000
 
 /** When events from an agent make its checkout worth reading again. */
 export function checkoutChange(
@@ -30,19 +35,23 @@ export function checkoutChange(
 interface Reader {
   /** Reads a checkout again. */
   read: (folder: string) => void
+  /** Whether rcode is in front. It reads on focus, so edits can wait for it. */
+  isFocused: () => boolean
   quietMs?: number
-  mostMs?: number
+  gapMs?: number
   now?: () => number
 }
 
 /**
  * Reads a checkout again when its agent's events say it changed: at once
- * when a reply ends, and once edits and commands settle otherwise.
+ * when a reply ends, and otherwise once edits and commands settle, no more
+ * than once every `gapMs` and only while rcode is in front.
  */
 export function checkoutReader({
   read,
+  isFocused,
   quietMs = QUIET_MS,
-  mostMs = MOST_MS,
+  gapMs = GAP_MS,
   now = Date.now,
 }: Reader): (
   folder: string | undefined,
@@ -52,23 +61,31 @@ export function checkoutReader({
     string,
     { timer: ReturnType<typeof setTimeout>; since: number }
   >()
-  const readNow = (folder: string) => {
+  const lastRead = new Map<string, number>()
+  const stopWaiting = (folder: string) => {
     clearTimeout(waiting.get(folder)?.timer)
     waiting.delete(folder)
+  }
+  const readNow = (folder: string) => {
+    stopWaiting(folder)
+    lastRead.set(folder, now())
     read(folder)
   }
   return (folder, events) => {
     if (!folder) return
     const change = checkoutChange(events)
     if (change === "now") return readNow(folder)
-    if (change !== "soon") return
-    const since = waiting.get(folder)?.since ?? now()
-    clearTimeout(waiting.get(folder)?.timer)
-    const wait = Math.max(0, Math.min(quietMs, since + mostMs - now()))
-    waiting.set(folder, {
-      timer: setTimeout(() => readNow(folder), wait),
-      since,
-    })
+    if (change !== "soon" || !isFocused()) return
+    const at = now()
+    const since = waiting.get(folder)?.since ?? at
+    stopWaiting(folder)
+    const settled = Math.min(at + quietMs, since + gapMs)
+    const allowed = (lastRead.get(folder) ?? Number.NEGATIVE_INFINITY) + gapMs
+    const timer = setTimeout(
+      () => (isFocused() ? readNow(folder) : stopWaiting(folder)),
+      Math.max(0, settled - at, allowed - at)
+    )
+    waiting.set(folder, { timer, since })
   }
 }
 
@@ -81,4 +98,7 @@ function readCheckoutAgain(folder: string): void {
 }
 
 /** Reads an agent's checkout again after what it did there. */
-export const noteCheckoutWork = checkoutReader({ read: readCheckoutAgain })
+export const noteCheckoutWork = checkoutReader({
+  read: readCheckoutAgain,
+  isFocused: isAnyWindowFocused,
+})
