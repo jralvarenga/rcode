@@ -20,7 +20,9 @@ pub async fn workspace_changes(
     patch: bool,
 ) -> Result<Option<Changes>, String> {
     crate::app::async_runtime::spawn_blocking(move || {
-        changes(&folder, pull_request_base.as_deref(), patch)
+        crate::checkout_scans::one_at_a_time(&folder, || {
+            changes(&folder, pull_request_base.as_deref(), patch)
+        })
     })
     .await
     .map_err(|_| "Git didn't answer. Try again.".to_owned())?

@@ -54,7 +54,7 @@ fn with_open<T>(
     work: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
 ) -> Option<rusqlite::Result<T>> {
     let mut slot = state
-        .0
+        .db
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     slot.as_mut().map(work)
@@ -199,7 +199,7 @@ mod tests {
     }
 
     fn state_of(db: Connection) -> HistoryState {
-        HistoryState(Mutex::new(Some(db)))
+        HistoryState::with_open(db)
     }
 
     fn free(state: &HistoryState) -> u64 {
@@ -223,7 +223,7 @@ mod tests {
         let reclaimed = reclaim(&state, |_| ()).unwrap();
         assert_eq!(reclaimed + 16, before);
         assert_eq!(free(&state), 0);
-        let db = state.0.into_inner().unwrap().unwrap();
+        let db = state.db.into_inner().unwrap().unwrap();
         db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
             .unwrap();
         assert!(file_size(&db) < 1 << 20);
@@ -253,7 +253,7 @@ mod tests {
         with_open(&state, super::super::compact_db)
             .unwrap()
             .unwrap();
-        let db = state.0.into_inner().unwrap().unwrap();
+        let db = state.db.into_inner().unwrap().unwrap();
         assert!(layout(&db).unwrap().is_incremental);
         let compacted = file_size(&db);
         freed(&db);
@@ -269,7 +269,7 @@ mod tests {
         let state = HistoryState::default();
 
         assert_eq!(reclaim(&state, |_| ()).unwrap(), 0);
-        assert!(state.0.lock().unwrap().is_none());
+        assert!(state.db.lock().unwrap().is_none());
     }
 
     #[test]

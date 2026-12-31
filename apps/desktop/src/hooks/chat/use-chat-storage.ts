@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { whileFocused } from "@/lib/on-screen"
 
 const chatStorageSchema = z.object({
   historyBytes: z.number().int().nonnegative(),
@@ -17,6 +18,6 @@ export function useChatStorage(chatId: string) {
     queryFn: () => callDesktop("chat_storage", { chatId }, chatStorageSchema),
     enabled: isTauri(),
     staleTime: 5000,
-    refetchInterval: 10_000,
+    refetchInterval: whileFocused(10_000),
   })
 }

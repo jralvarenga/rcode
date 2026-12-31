@@ -30,7 +30,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// reads: no lock is taken and nothing is fetched.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_status(folder: String) -> Result<Option<GitStatus>, String> {
-    blocking(move || status::read_status(&folder)).await
+    blocking(move || crate::checkout_scans::one_at_a_time(&folder, || status::read_status(&folder)))
+        .await
 }
 
 #[derive(Debug, Serialize)]

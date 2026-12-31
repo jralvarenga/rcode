@@ -516,6 +516,8 @@ const commands: Record<string, Command> = {
 
   // Terminals.
   list_terminals: listTerminals,
+  list_own_terminals: () =>
+    listTerminals().filter(({ kind }) => kind === "own"),
   open_terminal: ({ id, scope, folder, onEvent }) => {
     shells.set(id, new Shell(folder ?? HOME, scope, onEvent))
     return null

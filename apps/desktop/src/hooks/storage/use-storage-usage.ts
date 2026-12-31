@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { whileFocused } from "@/lib/on-screen"
 
 const bytes = z.number().int().nonnegative()
 
@@ -35,7 +36,7 @@ export function useStorageUsage() {
     queryFn: () => callDesktop("storage_usage", {}, storageUsageSchema),
     enabled: isTauri(),
     // Chat folders can hold whole dependency trees, so this walks them rarely.
-    refetchInterval: 30_000,
+    refetchInterval: whileFocused(30_000),
     staleTime: 10_000,
   })
 }

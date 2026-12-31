@@ -10,7 +10,7 @@ interface Props {
 
 /** How many terminals run something now, at the end of the sidebar's row. */
 export function RunningTerminals({ isFolded }: Props) {
-  const count = countRunning(useTerminals("slow").terminals)
+  const count = countRunning(useTerminals("count").terminals)
   if (count === 0) return null
   return (
     <>

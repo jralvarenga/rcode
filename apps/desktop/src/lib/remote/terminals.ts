@@ -10,7 +10,7 @@ import { type RemoteStream, RpcFailure } from "@/lib/remote/rpc"
 import { allChats, getHost } from "@/lib/remote/world"
 import { findGroup, type Pane } from "@/lib/terminal/groups"
 import {
-  fetchTerminals,
+  fetchOwnTerminals,
   lastListed,
   refreshSoon,
   terminalsQuery,
@@ -517,7 +517,9 @@ export function terminalListStream(): RemoteStream {
   return {
     start: (touch) => {
       const look = () => {
-        if (listForApps().length) void fetchTerminals().catch(() => undefined)
+        if (listForApps().length) {
+          void fetchOwnTerminals().catch(() => undefined)
+        }
       }
       const timer = setInterval(look, LOOK_EVERY_MS)
       look()

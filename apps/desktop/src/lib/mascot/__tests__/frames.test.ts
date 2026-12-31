@@ -4,10 +4,12 @@ import {
   CAT_FLOOR,
   CAT_UNITS,
   type CatAnimation,
+  type CatFrame,
   catCycleMs,
   catFrames,
   catLift,
   decodeRects,
+  nextChange,
 } from "@repo/ui/lib/mascot/frames"
 import data from "@repo/ui/lib/mascot/frames.json"
 
@@ -55,4 +57,54 @@ test("lying poses are raised onto the floor, and moving tails aren't", () => {
   expect(catLift("nap")).toBe(4)
   // Her tail drapes below the floor in some frames only.
   expect(catLift("awaiting-approval")).toBe(0)
+})
+
+/** A made-up frame that draws `d` for `ms`. */
+function frame(d: string, ms: number): CatFrame {
+  return { ms, paths: [{ color: "ink", d }] }
+}
+
+test("frames that look like the one before only add their time", () => {
+  const frames = [
+    frame("a", 100),
+    frame("a", 50),
+    frame("b", 30),
+    frame("a", 20),
+  ]
+  expect(nextChange(frames, 0)).toEqual({ index: 2, ms: 150 })
+  expect(nextChange(frames, 2)).toEqual({ index: 3, ms: 30 })
+  // The last frame looks like the first ones, so it goes on to the third.
+  expect(nextChange(frames, 3)).toEqual({ index: 2, ms: 170 })
+})
+
+test("an animation whose frames all look the same never wakes", () => {
+  expect(nextChange([frame("a", 100)], 0)).toBeNull()
+  expect(nextChange([frame("a", 100), frame("a", 100)], 1)).toBeNull()
+  expect(nextChange([], 0)).toBeNull()
+})
+
+test("every animation goes through all of its pictures, and wakes less", () => {
+  for (const animation of animations) {
+    const frames = catFrames(animation)
+    const seen = new Set<number>([0])
+    let index = 0
+    let ms = 0
+    let wakes = 0
+    while (ms < catCycleMs(animation)) {
+      const next = nextChange(frames, index)
+      if (!next) break
+      ms += next.ms
+      index = next.index
+      seen.add(index)
+      wakes++
+    }
+    const pictures = new Set(frames.map(({ paths }) => JSON.stringify(paths)))
+    expect(
+      new Set([...seen].map((at) => JSON.stringify(frames[at]?.paths))).size
+    ).toBe(pictures.size)
+    expect(wakes).toBeLessThanOrEqual(frames.length)
+  }
+  // Her idle blink holds its open eyes over several frames.
+  const idle = catFrames("idle")
+  expect(nextChange(idle, 0)?.ms).toBeGreaterThan(idle[0]?.ms ?? 0)
 })

@@ -734,6 +734,7 @@ function openShell() {
   }
   Object.assign(answers, {
     list_terminals: () => [],
+    list_own_terminals: () => [],
     start_terminal: ({ id }: Row) => {
       const isNew = !shell.isOpen
       if (isNew) Object.assign(shell, { id, text: "$ ", exitCode: null })

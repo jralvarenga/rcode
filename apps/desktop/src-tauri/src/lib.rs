@@ -7,6 +7,7 @@ mod browser;
 mod carry;
 #[cfg(feature = "desktop")]
 mod chat_windows;
+mod checkout_scans;
 mod checkouts;
 mod checkpoints;
 mod cli;

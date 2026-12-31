@@ -34,7 +34,7 @@ import {
  * one opens in a tab.
  */
 export function TerminalsPage() {
-  const { terminals, isPending, isError, refetch } = useTerminals("live")
+  const { terminals, isPending, isError, refetch } = useTerminals("computer")
   const { open } = useTerminalActions()
   const [query, setQuery] = useState("")
   // What was read before shows at once; only a first read comes in.
