@@ -13,6 +13,7 @@ import { startAppUpdates } from "@/lib/app-updates"
 import { applyAppearance } from "@/lib/appearance/apply"
 import { startPopout } from "@/lib/browser/popout"
 import { showChatWindow } from "@/lib/chat-windows/store"
+import { startOnScreenReads } from "@/lib/on-screen"
 import { isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import { startSettingsSync } from "@/lib/settings/sync"
@@ -48,6 +49,7 @@ startPopout((chatId) => {
 startSettingsSync()
 startSkills()
 startMenuKeys()
+startOnScreenReads(queryClient)
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
 void startAppUpdates().catch((error: unknown) => {
