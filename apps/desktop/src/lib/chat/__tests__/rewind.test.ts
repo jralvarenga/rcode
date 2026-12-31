@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-
+import { settle } from "@/lib/testing/settle"
 import type { SessionEvent } from "@/models/agents/session"
 import type { ChatModel, ChatTurn, Prompt } from "@/models/chat"
 
@@ -76,7 +76,6 @@ function prompt(id: string, rest: Partial<Prompt> = {}): Prompt {
   return { id, text: id, attachments: [], model, access: "ask", ...rest }
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 const called = (name: string) =>
   calls.filter(({ command }) => command === name).map(({ args }) => args)
 const getChat = () => useChatStore.getState().chats[chat]

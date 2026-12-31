@@ -282,7 +282,14 @@ export async function replayScript(input: ReplayInput): Promise<Replay> {
     }
     throw error
   } finally {
-    vm.dispose()
-    runtime.dispose()
+    // QuickJS can abort while it cleans up after a script it was made to stop.
+    // That may not hide how the script ended, and the next one gets a new
+    // engine, since what an abort leaves behind can't be trusted.
+    try {
+      vm.dispose()
+      runtime.dispose()
+    } catch {
+      loading = undefined
+    }
   }
 }

@@ -13,6 +13,8 @@ const stubs = {
         asked.push(args.source)
         if (String(args.source).includes("gone")) throw new Error("Not found")
       }
+      // This window has the chats itself, without a server.
+      if (command === "host_connection") return null
       return { skills: [], found: [], agents: [] }
     },
   },

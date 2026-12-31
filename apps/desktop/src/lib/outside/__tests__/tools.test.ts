@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-
+import { settle } from "@/lib/testing/settle"
 import type { ChatModel } from "@/models/chat"
 
 /** Stands in for the Rust side, the only part that isn't ours to run here. */
@@ -61,7 +61,6 @@ const claude = {
   efforts: [{ id: "high", label: "High", modelId: null }],
 } as unknown as ChatModel
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 const getChat = (id: string) => useChatStore.getState().chats[id]
 
 const reader = { id: "g1", name: "Claude Code", level: "read" } as const
