@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-
+import { settle } from "@/lib/testing/settle"
 import type { SessionEvent } from "@/models/agents/session"
 import type { ChatModel, ChatTurn, Conversation } from "@/models/chat"
 
@@ -58,7 +58,6 @@ const model = {
   efforts: [],
 } as unknown as ChatModel
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 const commands = (name: string) =>
   calls.filter(({ command }) => command === name)
 

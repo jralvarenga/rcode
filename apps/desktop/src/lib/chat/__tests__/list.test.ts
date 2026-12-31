@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 
-import {
+// What it imports listens to the window.
+Object.assign(globalThis, {
+  window: globalThis,
+  addEventListener: () => undefined,
+})
+const {
   findBusy,
   flattenChats,
   groupAtWork,
@@ -10,7 +15,7 @@ import {
   orderChats,
   searchChats,
   splitAway,
-} from "@/lib/chat/list"
+} = await import("@/lib/chat/list")
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
 

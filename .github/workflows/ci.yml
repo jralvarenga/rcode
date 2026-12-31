@@ -58,7 +58,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
 
-  # In one piece: some tests need what the files before them set up.
   test:
     name: Frontend tests
     runs-on: ubuntu-latest

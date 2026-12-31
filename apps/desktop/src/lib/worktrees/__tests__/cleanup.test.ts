@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-
+import { settle } from "@/lib/testing/settle"
 import type { ChatSummary, Draft } from "@/models/chat"
 import type { Project } from "@/models/project"
 
@@ -48,7 +48,7 @@ afterAll(async () => {
   useChatStore.setState({ chats: {}, saved: {}, drafts: {} })
   useProjectStore.setState({ projects: [] })
   // What that saves may not go on once the stand-ins are gone.
-  await wait()
+  await settle()
   for (const [name, original] of originals) {
     if (original) Object.defineProperty(globalThis, name, original)
     else Reflect.deleteProperty(globalThis, name)
@@ -62,7 +62,6 @@ const { useProjectStore } = await import("@/lib/projects/store")
 const { cleanWorktrees } = await import("@/lib/worktrees/cleanup")
 const { restoreWorktree } = await import("@/lib/worktrees/commands")
 
-const wait = () => new Promise((resolve) => setTimeout(resolve, 20))
 const called = (name: string) =>
   calls.filter(({ command }) => command === name).map(({ args }) => args)
 
@@ -119,7 +118,7 @@ test("settling a chat deletes its worktree, by hand or on its own", async () => 
     calls.length = 0
     list(chat("a"), chat("other", { worktree: "/trees/w/a-2" }))
     put(["a"])
-    await wait()
+    await settle()
     expect(called("clean_worktree")).toMatchObject([
       { folder: "/w", worktree: path, branches: ["rcode/a"], force: false },
     ])
@@ -129,7 +128,7 @@ test("settling a chat deletes its worktree, by hand or on its own", async () => 
 test("a chat without a branch keeps the one to come back on", async () => {
   list(chat("a", { branch: undefined }))
   settleChats(["a"])
-  await wait()
+  await settle()
   expect(useChatStore.getState().saved.a?.branch).toBe("rcode/a")
 })
 
@@ -137,7 +136,7 @@ test("a chat put away until its plan limit resets keeps its worktree", async () 
   const resetsAt = Date.now() + 60_000
   list(chat("a", { limit: { resetsAt } }))
   snoozeChat("a")
-  await wait()
+  await settle()
   expect(useChatStore.getState().saved.a?.settledAt).toBeDefined()
   await cleanWorktrees()
   expect(called("clean_worktree")).toEqual([])
@@ -145,7 +144,7 @@ test("a chat put away until its plan limit resets keeps its worktree", async () 
   // Settled by hand instead, nothing goes on there.
   list(chat("a", { limit: { resetsAt } }))
   settleChats(["a"])
-  await wait()
+  await settle()
   expect(called("clean_worktree")).toHaveLength(1)
 })
 
@@ -216,7 +215,7 @@ test("the last chat to settle takes a shared worktree with it", async () => {
     chat("c", { archivedAt: new Date(1), branch: "rcode/b" })
   )
   settleChats(["b"])
-  await wait()
+  await settle()
   expect(called("clean_worktree")).toMatchObject([
     { branches: ["rcode/a", "rcode/b"] },
   ])
@@ -236,7 +235,7 @@ test("a task settles with the chat that handed it out, once it's told", async ()
   // It works next to its parent.
   list(chat("a"), task(true))
   settleChats(["a"])
-  await wait()
+  await settle()
   expect(called("clean_worktree")).toEqual([])
   list(chat("a", { settledAt: new Date(1) }), task(false))
   await cleanWorktrees()
@@ -249,7 +248,7 @@ test("a task settles with the chat that handed it out, once it's told", async ()
   await cleanWorktrees()
   expect(called("clean_worktree")).toEqual([])
   settleChats(["a"])
-  await wait()
+  await settle()
   expect(called("clean_worktree")).toHaveLength(1)
 })
 
@@ -272,9 +271,9 @@ test("a chat written in meanwhile waits, then gets its worktree back", async () 
   })
   list(chat("a"))
   settleChats(["a"])
-  await wait()
+  await settle()
   const restored = restoreWorktree("/w", path, "rcode/a")
-  await wait()
+  await settle()
   expect(called("restore_worktree")).toEqual([])
   finish(removed)
   expect(await restored).toBe(true)

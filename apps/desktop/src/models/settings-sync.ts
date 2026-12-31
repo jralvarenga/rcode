@@ -23,6 +23,7 @@ export const syncedSettingsSchema = z.object({
    */
   themes: z.record(z.string(), z.unknown()),
   showCat: z.boolean(),
+  sidebarChats: z.enum(["projects", "list"]),
   showBrowser: z.boolean(),
   followUps: z.enum(["steer", "queue"]),
   suggestions: z.boolean(),

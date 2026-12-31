@@ -1,15 +1,22 @@
 import { SidebarMenuButton } from "@repo/ui/components/sidebar"
+import { cn } from "@repo/ui/lib/utils"
 import { ChevronDown } from "lucide-react"
 import { AnimatePresence } from "motion/react"
 import { type ReactNode, useState } from "react"
 
 import { ChatActivity } from "@/components/sidebar/chat-activity"
 import { ChatGroupRow } from "@/components/sidebar/chat-group"
-import { ChatRow } from "@/components/sidebar/chat-row"
+import { ChatRow, groupedClass } from "@/components/sidebar/chat-row"
 import { UnreadDot } from "@/components/sidebar/chat-status"
+import { ProjectChats } from "@/components/sidebar/project-chats"
 import { ProjectHeading } from "@/components/sidebar/project-heading"
 import { SidebarRow } from "@/components/sidebar/sidebar-row"
-import { arrangeChats, type ChatEntry, entryChats } from "@/lib/chat/grouping"
+import {
+  arrangeByProject,
+  arrangeChats,
+  type ChatEntry,
+  entryChats,
+} from "@/lib/chat/grouping"
 import { findBusy } from "@/lib/chat/list"
 import type { ListedChat } from "@/models/chat"
 import type { ChatGroup } from "@/models/chat-group"
@@ -30,6 +37,10 @@ interface Props {
   empty?: ReactNode
   /** The groups to show their chats in, when the list has them. */
   groups?: readonly ChatGroup[]
+  /** The projects to list the chats under, each with a limit of its own. */
+  projects?: readonly ListedProject[]
+  /** Sets every chat in under the project they're all in. */
+  isGrouped?: boolean
 }
 
 /**
@@ -43,13 +54,19 @@ export function ChatRows({
   groupOf,
   empty,
   groups,
+  projects,
+  isGrouped = false,
 }: Props) {
   const [shown, setShown] = useState(limit)
-  const entries: ChatEntry[] = groups?.length
-    ? arrangeChats(chats, groups)
-    : chats.map((chat) => ({ kind: "chat", chat }))
-  const visible = firstEntries(entries, shown)
-  const listed = entryChats(visible)
+  const entries: ChatEntry[] = projects
+    ? arrangeByProject(chats, groups ?? [], projects)
+    : groups?.length
+      ? arrangeChats(chats, groups)
+      : chats.map((chat) => ({ kind: "chat", chat }))
+  // Each project cuts its own chats, so none is ever hidden whole.
+  const visible = projects ? entries : firstEntries(entries, shown)
+  // Those of a project are listed there, where some can be hidden.
+  const listed = entryChats(visible.filter(({ kind }) => kind !== "project"))
   const hidden = entryChats(entries.slice(visible.length))
   const busy = findBusy(hidden)
   const below = (chat: ListedChat) => listed.slice(listed.indexOf(chat) + 1)
@@ -65,6 +82,16 @@ export function ChatRows({
               chats={entry.chats}
               group={entry.group}
               key={`group:${entry.group.id}`}
+            />
+          )
+        }
+        if (entry.kind === "project") {
+          const { project, chats } = entry
+          return (
+            <ProjectChats
+              chats={chats}
+              key={`project:${project?.id ?? ""}`}
+              project={project}
             />
           )
         }
@@ -91,13 +118,13 @@ export function ChatRows({
             below={below(chat)}
             chat={chat}
             isCompact={isCompact}
-            isGrouped={Boolean(project)}
+            isGrouped={isGrouped || Boolean(project)}
           />,
         ]
       })}
       {hidden.length > 0 && (
         <SidebarRow key="show-more">
-          <div className="pb-0.5">
+          <div className={cn("pb-0.5", isGrouped && groupedClass)}>
             <SidebarMenuButton
               className="rounded-lg text-sidebar-foreground/70 transition-colors duration-100 hover:bg-sidebar-accent/60 motion-reduce:transition-none"
               onClick={() => setShown(shown + STEP)}

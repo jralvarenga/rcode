@@ -18,7 +18,7 @@
     "release:mac": "bun scripts/release-mac.ts",
     "schema": "bun scripts/write-schema.ts",
     "tauri": "tauri",
-    "test": "bun test src"
+    "test": "bun scripts/test.ts"
   },
   "dependencies": {
     "@codemirror/language": "6.13.1",
