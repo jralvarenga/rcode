@@ -68,6 +68,26 @@ describe("deriveTokens", () => {
     expect(tinted).toHaveLength(9)
   })
 
+  test("selects text in terminals with the accent, see-through", () => {
+    for (const mode of modes) {
+      const selection = deriveTokens(theme[mode], mode, false)[
+        "terminal-selection"
+      ]
+      expect(selection.slice(0, 7)).toBe(theme[mode].accent)
+      expect(selection).toHaveLength(9)
+    }
+  })
+
+  test("starts a copy of rcode's own with links that don't look like text", () => {
+    const [rcode] = builtInThemes
+    if (!rcode) throw new Error("rcode's own theme is missing")
+    for (const mode of modes) {
+      const tokens = deriveTokens(rcode[mode], mode, false)
+      expect(contrast(tokens.link, tokens.foreground)).toBeGreaterThan(2)
+      expect(tokens.link).not.toBe(tokens.primary)
+    }
+  })
+
   test("keeps buttons black or white in every built-in theme", () => {
     for (const item of builtInThemes) {
       const light = deriveTokens(item.light, "light", false)

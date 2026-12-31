@@ -9,7 +9,8 @@ interface Props {
 
 /**
  * A tiny window in a theme's colors: the sidebar, two lines of text and the
- * accent, as links have it. Its colors are the theme's own, which is what it shows.
+ * accent, as links have it. Its colors are the theme's own, which is what it
+ * shows.
  */
 export function ThemePreview({ palette, mode }: Props) {
   const tokens = deriveTokens(palette, mode, false)
