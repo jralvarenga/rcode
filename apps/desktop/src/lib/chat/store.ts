@@ -11,6 +11,7 @@ import {
   type OpenSessions,
   openSession,
   sendTurn,
+  type ToolSet,
   undoChanges,
 } from "@/lib/agents/session"
 import {
@@ -542,7 +543,7 @@ function connect(
         followsChanges: !getChat(chatId)?.sideOf,
         // One that was handed a task does it itself, and can only ask the
         // person for a secret it needs.
-        tools: isHandedTask(getChat(chatId)) ? "secrets" : "all",
+        tools: toolsOf(getChat(chatId)),
         hasServers: true,
         onEvents: receiveFrom(chatId, connection),
       })
@@ -740,6 +741,13 @@ export function sendPrompt(
   for (const { id } of chat?.queue ?? []) steering.delete(id)
   if (chat) start(chatId, prompt)
   else startChat({ chatId, folder, prompt, workspace })
+}
+
+/** Which of rcode's tools the agent of a chat gets. */
+function toolsOf(chat: Conversation | undefined): ToolSet {
+  // Another computer can't say who asked for it there, so it reads no chats.
+  if (chat?.askedFrom) return "secrets"
+  return chat?.delegation ? "task" : "all"
 }
 
 /** Whether a chat's agent works on what another agent handed it. */

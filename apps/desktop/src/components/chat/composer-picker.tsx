@@ -38,10 +38,17 @@ import {
   searchWorkspaceFiles,
   useWorkspaceFiles,
 } from "@/hooks/chat/use-workspace-files"
+import { findByTitle, listReadable } from "@/lib/chat/find-chats"
 import { modeMentions } from "@/lib/chat/mentions"
 import { agentNames } from "@/lib/chat/options"
+import { foldText } from "@/lib/palette/match"
+import { findProject } from "@/lib/projects/projects"
+import { useProjectStore } from "@/lib/projects/store"
 import type { AgentCommand } from "@/models/agents/extras"
 import type { AgentId, Mention } from "@/models/chat"
+
+/** Most chats offered for what is written. */
+const MAX_CHATS = 5
 
 export type PickerView =
   "menu" | "files" | "skills" | "commands" | "servers" | "plugins"
@@ -148,7 +155,10 @@ interface Options {
   canCaptureWindow?: boolean
   /** Whether `/btw` opens a side chat, which needs a sent message. */
   canSideChat?: boolean
-  chats: { id: string; title: string }[]
+  /** The chat being written in, which isn't offered. */
+  chatId?: string
+  /** Whether `@` was typed, which finds chats along with files. */
+  isTyped: boolean
 }
 
 /** Resolves picker rows from the selected CLI and checkout. */
@@ -162,8 +172,10 @@ export function useComposerRows({
   canAddSecret = false,
   canCaptureWindow = false,
   canSideChat = false,
-  chats,
+  chatId,
+  isTyped,
 }: Options) {
+  const projects = useProjectStore((state) => state.projects)
   const extras = useAgentExtras(
     agent,
     folder,
@@ -178,6 +190,24 @@ export function useComposerRows({
         ? searchWorkspaceFiles(files.data ?? [], deferredQuery)
         : [],
     [view, files.data, deferredQuery]
+  )
+  const offersChats = view === "menu" || (view === "files" && isTyped)
+  const chats = useMemo(
+    () =>
+      offersChats
+        ? findByTitle(listReadable(chatId), deferredQuery).slice(0, MAX_CHATS)
+        : [],
+    [offersChats, chatId, deferredQuery]
+  )
+  const chatRows = chats.map(
+    ({ id, title, folder }): PickerRow => ({
+      key: `chat:${id}`,
+      label: title,
+      detail: findProject(projects, folder)?.name,
+      source: "Chat",
+      group: "Chats",
+      mention: { kind: "chat", id, name: title },
+    })
   )
   const skills = (extras.data?.skills ?? []).map(
     ({ name, path, description }): PickerRow => {
@@ -319,19 +349,7 @@ export function useComposerRows({
         : []),
       ...(canAddSecret ? [secretEntry] : []),
       ...plugins,
-      ...(query.trim()
-        ? [
-            ...skills,
-            ...chats.map(
-              ({ id, title }): PickerRow => ({
-                key: `chat:${id}`,
-                label: title,
-                group: "Chats",
-                mention: { kind: "chat", id, name: title },
-              })
-            ),
-          ]
-        : []),
+      ...(query.trim() ? [...skills, ...chatRows] : []),
     ],
     skills,
     plugins,
@@ -345,19 +363,23 @@ export function useComposerRows({
         mention: { kind: "server", id: name, name, agent },
       })
     ),
-    files: found.map((path): PickerRow => {
-      const parts = path.replace(/\/$/, "").split("/")
-      const label = parts.pop() ?? path
-      return {
-        key: path,
-        label,
-        detail: parts.join("/"),
-        mention: { kind: "file", id: path, name: path },
-      }
-    }),
+    // Only a few, so the files stay in sight.
+    files: [
+      ...chatRows,
+      ...found.map((path): PickerRow => {
+        const parts = path.replace(/\/$/, "").split("/")
+        const label = parts.pop() ?? path
+        return {
+          key: path,
+          label,
+          detail: parts.join("/"),
+          mention: { kind: "file", id: path, name: path },
+        }
+      }),
+    ],
   }
   const filtered = view ? rowsForView[view] : []
-  const normalized = query.toLowerCase().trim()
+  const normalized = foldText(query).trim()
   const words = normalized.split(/\s+/)
   const rows =
     view === "files" || !normalized
@@ -370,8 +392,8 @@ export function useComposerRows({
               row.source?.replace(/^\//, ""),
             ]
               .filter((name) => name !== undefined)
-              .map((name) => name.toLowerCase())
-            const searchable = [...names, row.detail?.toLowerCase()].join(" ")
+              .map(foldText)
+            const searchable = [...names, foldText(row.detail ?? "")].join(" ")
             if (!words.every((word) => searchable.includes(word)))
               return undefined
             const rank = names.includes(normalized)

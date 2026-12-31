@@ -185,7 +185,6 @@ export function ChatPage({ chatId }: Props) {
   const { snooze, archive } = useChatActions()
   const openNewChat = useOpenNewChat()
   const { openInTab } = useTabActions()
-  const saved = useChatStore((state) => state.saved)
   useMarkRead(chatId)
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -917,9 +916,7 @@ export function ChatPage({ chatId }: Props) {
                 folder={worktree ?? folder}
                 commands={commands}
                 mentions={draft?.mentions}
-                chats={Object.values(saved).filter(
-                  (item) => item.id !== chatId && !item.archivedAt
-                )}
+                chatId={chatId}
                 onArchive={chat ? () => void archive([chatId]) : undefined}
                 onNewChat={() => openNewChat(folder)}
                 onSideChat={

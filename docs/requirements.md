@@ -261,6 +261,7 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - Every chat's agent gets rcode's own tools over a local MCP server. With them it hands tasks to agents of any provider, starts chats, and reads, messages and stops other chats.
 - A task runs in a chat of its own, in the same folder or in a worktree. When it ends, its answer goes back to the agent that asked, which never has to poll.
+- An agent finds other chats by title or by what was said in them, and reads any of them whole, a page at a time: the messages, or also the commands and file changes. I can name a chat with `@` in a message, and open it from there. The agent of a task can read chats too, but not one another computer handed over, nor any agent at a guest's request.
 - An agent can't give more access than it has, a task can't hand out other tasks, and a provider or model that isn't available is an error.
 - The server only listens on this computer, and each session has its own token, which is never saved.
 - Agents can open an iOS simulator or Android emulator, read its screen, take screenshots, tap, swipe, type, press buttons and open apps and links, while I watch it live beside the chat. Only one working agent has a device at a time, I can take it back at any moment, and a setting turns it off.
