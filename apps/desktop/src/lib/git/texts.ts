@@ -4,7 +4,7 @@ import { askOnce } from "@/lib/agents/ask-once"
 import { useChatStore } from "@/lib/chat/store"
 import { readModels } from "@/lib/remote/config"
 import { getContext } from "@/lib/remote/world"
-import { redactSecrets } from "@/models/change-record"
+import { redactSecrets } from "@/lib/secrets/redact"
 import type { ChatModel } from "@/models/chat"
 
 const commitSchema = z.object({

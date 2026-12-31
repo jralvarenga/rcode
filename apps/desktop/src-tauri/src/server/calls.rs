@@ -4,7 +4,7 @@
 use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
-    browser, carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
+    browser, carry, checkouts, checkpoints, computers, descriptions, git_actions,
     github_activity, history, issues, mcp, mole, pictures, project_file, projects,
     pull_request_view, pull_requests, remote, secrets, settings_sync, shared_storage, skills,
     storage, terminals, usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
@@ -199,11 +199,6 @@ commands! {
     async result mcp::sign_out_mcp_server(app, name);
     async result mcp::found_mcp_servers(folders);
     async result mcp::leave_out_agent_server(app, name, is_off);
-    sync result context_maps::context_index(app, state);
-    async result context_maps::context_graph(app, id);
-    async result context_maps::context_note(app, id, node_id);
-    async result context_maps::context_for_folder(app, folder);
-    sync result context_maps::refresh_context(app);
     async result history::load_history(app, state);
     async result history::load_chat(app, state, chat_id);
     async result history::chat_heads(app, state);
@@ -240,9 +235,9 @@ commands! {
     async result project_file::read_project_file(folder);
     async result project_file::create_project_file(folder, text);
     async result pull_requests::pull_requests(folder, wanted);
-    async result pull_request_view::pull_request_inbox(app, host, hostname);
-    async result pull_request_view::pull_request_preview(app, url);
-    async result pull_request_view::pull_request_detail(app, url);
+    async result pull_request_view::pull_request_inbox(host, hostname);
+    async result pull_request_view::pull_request_preview(url);
+    async result pull_request_view::pull_request_detail(url);
     async result pull_request_view::pull_request_diff(url);
     async result pull_request_view::pull_request_choices(url);
     async result pull_request_view::pull_request_edit(url, change);
@@ -477,7 +472,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 49] = [
+        const NEED_THE_WINDOW: [&str; 48] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -496,7 +491,6 @@ mod tests {
             "browser::popout::open_popout",
             "browser::popout::close_popout",
             "browser::popout::leave_popout",
-            "context_maps::reveal_context",
             "editors::workspace_editors",
             "editors::open_workspace",
             "devices::list_devices",

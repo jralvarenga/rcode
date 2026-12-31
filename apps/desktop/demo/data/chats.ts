@@ -1,5 +1,4 @@
 import type { AgentTool, FileDiff } from "@/models/agents/session"
-import type { ChangeRecord } from "@/models/change-record"
 import type { ChatModel, ChatTurn, ReplyPart } from "@/models/chat"
 
 import { emailReceipt, emailTheme, inside, weeklyNaps } from "./diffs"
@@ -72,8 +71,6 @@ function turn(
     model,
     parts,
     status: "completed",
-    // Nothing in the demo is summarized for the knowledge map.
-    record: { skip: true } satisfies ChangeRecord,
     ...more,
   }
 }

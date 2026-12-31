@@ -40,10 +40,10 @@ Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over AC
 | -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Desktop shell  | **Tauri 2**                                                                        | macOS first, then Windows and Linux                                                                                                |
 | Frontend       | **React 19 + TanStack Router + TanStack Query**                                    | TanStack Start in **SPA mode only**: Tauri serves static assets, so there is no SSR or server functions in the desktop app         |
-| Agent host     | **TypeScript sidecar** (Bun-compiled binary)                                       | Runs the agent CLIs, the orchestrator, memory and indexing. It can later run headless for remote access, the same way T3 Code does. Sessions run in Rust until then |
+| Agent host     | **TypeScript sidecar** (Bun-compiled binary)                                       | Runs the agent CLIs, the orchestrator and memory. It can later run headless for remote access, the same way T3 Code does. Sessions run in Rust until then |
 | Native bits    | Rust (Tauri commands)                                                              | PTY, file watching, keychain, sidecar lifecycle, shell environment, window lifecycle and tray (FR-AG-5)                            |
 | Agent protocol | **Agent Client Protocol (ACP)** first, native adapters as fallback                 | One protocol for every agent where possible                                                                                        |
-| Storage        | SQLite (app state) + plain Markdown files (docs and memory) + git (knowledge repo) |                                                                                                                                    |
+| Storage        | SQLite (app state) + plain Markdown files (docs and memory)                        |                                                                                                                                    |
 | Editor         | Monaco or CodeMirror 6                                                             | CodeMirror 6 is preferred for the Markdown/Obsidian features                                                                       |
 | Terminal       | xterm.js + portable-pty                                                            |                                                                                                                                    |
 | Search         | SQLite FTS5 + local embeddings (sqlite-vec)                                        |                                                                                                                                    |
@@ -90,7 +90,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 ### FR-AG-5 Background execution
 
-- If I close the window while there's running work, rcode keeps the sidecar and agents alive in the background until the work and any follow-up memory pass or knowledge indexing it triggers finish (FR-ME-2, FR-KN-1, FR-KN-2), then quits. Running work means an active agent turn, an agent waiting for approval, or an unfinished orchestrated task. An idle orchestrator session (FR-OR-1) doesn't count.
+- If I close the window while there's running work, rcode keeps the sidecar and agents alive in the background until the work and any follow-up memory pass it triggers finish (FR-ME-2), then quits. Running work means an active agent turn, an agent waiting for approval, or an unfinished orchestrated task. An idle orchestrator session (FR-OR-1) doesn't count.
 - While rcode runs in the background, a menu bar (tray) icon shows how many agents and tasks count as running work and lets me reopen the window or select "Stop everything", which triggers the global stop (FR-OR-5).
 - A system notification tells me when the background work finishes or fails, and when an agent is waiting for my approval, since that agent can't finish without me. With "Notifications on your phone" on, my phone says so too (FR-RM-1).
 - If I quit explicitly (⌘Q / Ctrl+Q, or Quit from the tray) while there's running work, rcode asks me to confirm before stopping it.
@@ -122,7 +122,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Settings lists the conversations my agents had outside of rcode, from every provider: Claude Code, Codex, Grok Build, Antigravity and Gemini. I can search them, filter them by agent and choose several.
 - An imported one becomes a chat with its messages, tools and edits, in its project and its worktree. My next message goes on with the same conversation of its CLI.
 - One that is a chat already says so and opens it. It's never imported twice.
-- The CLI's own files are never changed, and what was said before rcode never goes to the knowledge repo.
+- The CLI's own files are never changed.
 - A provider added to rcode comes with its import.
 
 ## 5. Projects and repositories
@@ -130,10 +130,10 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 ### FR-PR-1 Projects
 
 - Create a project from a local folder, an existing git repo, a cloned remote, or an empty template.
-- Each project has: repos (one or more), chats, an orchestrator, a docs vault, project memory, settings and knowledge.
+- Each project has: repos (one or more), chats, an orchestrator, a docs vault, project memory and settings.
 - A sidebar lists the chats of every project in one list, each with its project and agent: the pinned first, then those at work, grouped by project, then the rest. Only snoozed and settled chats have sections of their own, closed by default, and its search finds them by project. Projects have a page of their own.
 - Chats can be put in named groups, with an optional color, from a chat's menu, a dialog that picks several, or by dragging them in the sidebar. Groups go above the chats in none, in an order I choose, and each opens and closes. A group with a pinned chat goes with the pinned, and snoozed and settled chats keep their own sections. Groups can be renamed and deleted, and deleting one keeps its chats. They're kept on this computer, and T3 Code's apps show and change them.
-- A chat can be moved to another project or to no project, once its work is over. It goes on in that project's main checkout, and its agent is told where its earlier messages worked. Files are never moved or deleted: the folder and worktree it left keep its work, uncommitted files included, and its earlier replies can't be undone from the new project. It keeps its pull requests, issues, group and terminals, its side chats and scheduled tasks follow it, and its watches that read the folder end. Its earlier changes stay in the knowledge of the project they were made in.
+- A chat can be moved to another project or to no project, once its work is over. It goes on in that project's main checkout, and its agent is told where its earlier messages worked. Files are never moved or deleted: the folder and worktree it left keep its work, uncommitted files included, and its earlier replies can't be undone from the new project. It keeps its pull requests, issues, group and terminals, its side chats and scheduled tasks follow it, and its watches that read the folder end.
 - A project has a description: a plain Markdown file in its first folder (`PROJECT.md`), or one it already has, such as a README or a spec. An agent can read all of the folders and write it, and later bring it up to date. The person reviews a new version before it replaces the old one, and can edit the file in the app. New chats are pointed to it.
 
 ### FR-PR-2 Connect any repo
@@ -319,14 +319,12 @@ Each project has a persistent orchestrator session that knows the project's memo
 
 - `[[wikilinks]]`, backlinks, a graph view, tags, YAML frontmatter, embeds (`![[note]]`), callouts, and daily notes.
 - Live preview editing (CodeMirror 6), plus a command palette and quick switcher.
-- The project knowledge graph shows features grouped by product area. A feature joins one chat's change records with its pull requests, and a pull request without a chat is a feature of its own. Markdown records contain file references and link their pull requests.
 - Keep `.obsidian/` config untouched, and never break files that Obsidian can open.
 
 ### FR-DO-3 Agent access
 
 - Agents can read and write docs. Agent edits show up as reviewable diffs.
 - The orchestrator can write specs, ADRs and summaries into the vault.
-- New sessions read the project knowledge index before exploring history and open relevant records as needed.
 
 ## 10. Memory
 
@@ -351,23 +349,9 @@ Each project has a persistent orchestrator session that knows the project's memo
 - Pause memory per project or globally, use "forget this", and run sessions in an incognito mode that writes no memory.
 - Secrets (keys, tokens, `.env` values) are never written to memory.
 
-## 11. Knowledge repo
+## 11. Knowledge repo (removed)
 
-### FR-KN-1 Storage
-
-- A git-backed knowledge repo for each user, with one folder per project. It is local by default and can push to a private remote (GitHub, for example).
-- The project change log publishes a compact index and one Markdown record per change to `.knowledge/` in the applicable folders. Each summary explains what changed and why. The index groups change records into features with their pull requests. Raw chat history, attachments and diffs stay local.
-- An isolated background session summarizes new eligible turns. People can request or stop a backfill of past turns in Docs. Unsummarized changes have title-only records.
-
-### FR-KN-2 Indexing and search
-
-- Full-text and semantic search across the knowledge repo, the docs, the chats and the connected repos.
-- Agents and the orchestrator can query it as a tool. The Docs graph searches change titles, product areas and summaries.
-
-### FR-KN-3 Rules
-
-- File-type and size limits, with an ignore list (`.rcodeignore`).
-- Secret scanning before commit. Anything flagged is blocked and I'm warned.
+Removed from rcode: the knowledge graph, the change records in `.knowledge/` and their summaries. The number stays so the sections after it keep theirs.
 
 ## 12. Later (post-v1)
 
@@ -472,7 +456,6 @@ Each project has a persistent orchestrator session that knows the project's memo
 - **Chat**: id, projectId?, agent, model, mode (chat | orchestrator), messages[]
 - **Task**: id, projectId, parentTaskId?, brief, agent, model, effort, worktree, branch, status, result, cost
 - **MemoryEntry**: file, scope (project | me), sourceRef, createdAt
-- **KnowledgeItem**: path, projectId, sourceRef, hash, indexedAt
 - **Skill**: name, version, source, installedTargets[], enabled scopes
 
 ## 16. Milestones
@@ -480,14 +463,13 @@ Each project has a persistent orchestrator session that knows the project's memo
 1. **M1 Shell:** Tauri + Router app, sidecar, Claude Code over ACP streaming into a chat, permissions, saved chats.
 2. **M2 Projects:** projects, repo connection, worktrees, diff view, terminal, all five agents with health checks.
 3. **M3 rstack + Docs:** skills auto-install and toggles, Obsidian-compatible vault.
-4. **M4 Memory + Knowledge:** memory pass, knowledge repo, search.
+4. **M4 Memory:** memory pass, search.
 5. **M5 Orchestrator:** planning, routing table, parallel tasks, task board.
 6. **M6 Polish:** cat mascot, themes, signing, auto-update, public release.
 
 ## 17. Open questions
 
 - Which domain: `code.` or `work.`?
-- Should the knowledge repo include whole connected repos, or only attachments, docs and transcripts?
 - Should the memory pass run on a cheap model (for example, Haiku) or on the project's own agent?
 - Should orchestrator approvals be per task or per plan?
 - License: MIT or Apache 2.0?

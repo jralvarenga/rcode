@@ -130,7 +130,7 @@ pub struct StorageUsage {
     attachment_bytes: u64,
     /// Where agents work in chats without a project.
     chat_folder_bytes: u64,
-    /// Context maps and the model price list, both made again when needed.
+    /// The model price list, made again when needed.
     cache_bytes: u64,
 }
 
@@ -154,13 +154,14 @@ pub async fn storage_usage(app: AppHandle) -> Result<StorageUsage, String> {
     .map_err(|_| "Storage couldn't be read.".to_owned())?
 }
 
-/// The folders in rcode's data that it can always make again.
+/// The folders in rcode's data that it can do without. `context` is what an
+/// earlier version left behind.
 const CACHES: [&str; 2] = ["context", "usage"];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Clear {
-    /// Context maps and the price list. Maps are built again right away.
+    /// The price list, and what earlier versions left behind.
     Caches,
     /// Gives deleted chats' space in the database back to the disk.
     History,
@@ -171,8 +172,7 @@ pub async fn clear_storage(app: AppHandle, target: Clear) -> Result<(), String> 
     crate::app::async_runtime::spawn_blocking(move || match target {
         Clear::Caches => {
             let data = data_dir(&app)?;
-            crate::context_maps::clear(&app, &data.join("context"))?;
-            remove(&data.join("usage"))
+            CACHES.iter().try_for_each(|name| remove(&data.join(name)))
         }
         Clear::History => crate::history::compact(&app),
     })
@@ -180,7 +180,7 @@ pub async fn clear_storage(app: AppHandle, target: Clear) -> Result<(), String> 
     .map_err(|_| "Storage couldn't be cleared.".to_owned())?
 }
 
-pub(crate) fn remove(path: &Path) -> Result<(), String> {
+fn remove(path: &Path) -> Result<(), String> {
     match fs::remove_dir_all(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
             Err(format!("Some files couldn't be deleted. {error}"))

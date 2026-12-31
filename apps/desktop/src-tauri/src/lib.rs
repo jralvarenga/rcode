@@ -11,7 +11,6 @@ mod checkouts;
 mod checkpoints;
 mod cli;
 mod computers;
-mod context_maps;
 mod descriptions;
 #[cfg(feature = "desktop")]
 mod devices;

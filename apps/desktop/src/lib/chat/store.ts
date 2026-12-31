@@ -1,4 +1,3 @@
-import { z } from "zod"
 import { create } from "zustand"
 import { connectedReviewServers } from "@/lib/accounts/self-hosted"
 import { keyRevision } from "@/lib/agents/key-revision"
@@ -42,7 +41,6 @@ import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
 import { keepTab } from "@/lib/chat/tabs"
 import { type Branches, fetchBranches } from "@/lib/chat/workspaces"
 import { awayAgent } from "@/lib/computers/away"
-import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
 import { mcpRevision } from "@/lib/mcp/revision"
 import { findDescription } from "@/lib/projects/description"
@@ -145,7 +143,6 @@ type Connection = {
   otherFolders: string[]
   /** Whether it was told about its project. */
   knowsProject?: boolean
-  contextMap?: string
   /** Whether it predicts the next message after each reply. */
   suggests: boolean
   /** The MCP servers it started with. */
@@ -913,14 +910,7 @@ function start(chatId: string, prompt: Prompt): void {
         ? chat.context
         : undefined,
     updatedAt: new Date(now),
-    turns: [
-      ...chat.turns,
-      {
-        ...startTurn(prompt.model, now, prompt),
-        // Side questions stay out of the project's knowledge.
-        ...(chat.sideOf ? { record: { skip: true } } : {}),
-      },
-    ],
+    turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
   }))
   dispatch(chatId, prompt)
 }
@@ -1050,7 +1040,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     ? (findProject(useProjectStore.getState().projects, chat.folder) ??
       folderProject(chat.folder))
     : undefined
-  const [names, description, context, branches] = await Promise.all([
+  const [names, description, branches] = await Promise.all([
     Promise.all(
       [
         // An earlier file that was never copied is gone after a restart.
@@ -1068,13 +1058,6 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     // Without it the message still goes out.
     project && !connection.knowsProject
       ? findDescription(project).catch(() => undefined)
-      : undefined,
-    chat.folder
-      ? callDesktop(
-          "context_for_folder",
-          { folder: chat.folder },
-          z.string().nullable()
-        ).catch(() => undefined)
       : undefined,
     chat.folder
       ? fetchBranches(workFolder(chat) ?? chat.folder).catch(() => null)
@@ -1157,16 +1140,6 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       `[This project is described in ${description}. Read it for context before you start.]`
     )
   }
-  if (chat.folder && isNew) {
-    notes.push(
-      "[Before exploring project history, read .knowledge/INDEX.md if it exists, then open only the relevant change records.]"
-    )
-  }
-  if (context && context !== connection.contextMap) {
-    notes.push(
-      `[The local context map is at ${JSON.stringify(context)}. Use it to find relevant prior work records across the project.]`
-    )
-  }
   notes.push(...outgoing.notes)
   connection.knowsProject = true
   connection.hasUndone = false
@@ -1182,7 +1155,6 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   )
   setupNotes.delete(chatId)
   if (connections.get(chatId) === connection) {
-    if (context) connection.contextMap = context
     connection.watchInstructions = true
     rememberAgent(chatId, connection)
   }

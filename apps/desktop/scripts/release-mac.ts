@@ -48,12 +48,20 @@ if (!isDryRun) {
   if ((await $`git status --porcelain`.text()).trim()) {
     stop("There are uncommitted changes. A release only has what is in prod.")
   }
+  const changesets = await $`bash .github/scripts/check-changesets.sh prod`
+    .nothrow()
+    .quiet()
+  if (changesets.exitCode !== 0) {
+    stop(changesets.stdout.toString().trim().replace("::error::", ""))
+  }
 }
 
 const next = await $`bash .github/scripts/next-version.sh`.nothrow().quiet()
 if (next.exitCode !== 0) stop(next.stderr.toString().trim())
 const version = next.text().trim().replace("version=", "")
 const tag = `v${version}`
+const notes = await $`bash .github/scripts/release-notes.sh`.text()
+console.log(notes.trim() || "The changelog has nothing new.")
 
 if (!isDryRun && !confirm(`Build and publish ${tag} on GitHub?`)) {
   stop("Nothing was released.")
@@ -94,4 +102,4 @@ if (isDryRun) {
 
 // It has no `latest.json`, so as the latest release it would break the update
 // check of the copies people have.
-await $`gh release create ${tag} ${dmg} -R ${REPOSITORY} --target ${head} --title ${tag} --generate-notes --latest=false`
+await $`gh release create ${tag} ${dmg} -R ${REPOSITORY} --target ${head} --title ${tag} --notes ${notes} --generate-notes --latest=false`

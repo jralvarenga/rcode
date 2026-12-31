@@ -23,7 +23,7 @@ use crate::{
         tools::AgentTools,
     },
     app::{self, AppHandle, Paths, State},
-    context_maps, remote, terminals,
+    remote, terminals,
 };
 use place::{Lock, Record};
 use seat::Seat;
@@ -215,7 +215,7 @@ async fn tidy(app: AppHandle) {
 /// Whether ending the server now would cut something off.
 pub fn is_busy(app: &AppHandle) -> bool {
     let work = *lock(&app.state::<Server>().work);
-    work.working + work.waiting > 0 || work.is_finishing || context_maps::is_running(app)
+    work.working + work.waiting > 0 || work.is_finishing
 }
 
 /// Says what is going on, which decides whether the computer stays awake.

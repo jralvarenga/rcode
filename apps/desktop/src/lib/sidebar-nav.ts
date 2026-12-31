@@ -1,5 +1,4 @@
 import {
-  BookOpen,
   CircleDot,
   Folders,
   GitPullRequest,
@@ -9,7 +8,6 @@ import {
   Workflow,
 } from "lucide-react"
 
-import { DOCS_TAB } from "@/lib/chat/tabs"
 import { type RouteInfo, routes } from "@/lib/routes"
 
 export interface NavEntry {
@@ -31,12 +29,6 @@ export const navEntries: readonly NavEntry[] = [
     iconClassName: "text-nav-projects",
     // A project has no row of its own.
     hasPages: true,
-  },
-  {
-    route: routes.docs,
-    icon: BookOpen,
-    iconClassName: "text-nav-docs",
-    tab: DOCS_TAB,
   },
   {
     route: routes.workflows,

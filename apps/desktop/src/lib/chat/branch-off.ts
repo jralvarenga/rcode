@@ -68,8 +68,6 @@ export async function copyTurn(
   return {
     ...turn,
     id,
-    // The work is in the project's knowledge already, from the first chat.
-    record: { skip: true },
     prompt: prompt && {
       ...prompt,
       id,

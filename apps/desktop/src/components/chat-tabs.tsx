@@ -24,7 +24,6 @@ import { cn } from "@repo/ui/lib/utils"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 import {
-  BookOpen,
   Bot,
   Box,
   ChevronDown,
@@ -1066,8 +1065,7 @@ function useTabTitles(
   const titles = new Map<string, string>()
   ids.forEach((id, index) => {
     const page = readPageTab(id)
-    if (page?.kind === "docs") titles.set(id, "Knowledge")
-    else if (page?.kind === "devices") titles.set(id, "Devices")
+    if (page?.kind === "devices") titles.set(id, "Devices")
     else if (page?.kind === "browser") {
       const tab = pages.find((one) => one.id === page.tabId)
       titles.set(id, tab ? pageName(tab) : "Page")
@@ -1190,17 +1188,6 @@ function useTabView(
         />
       ),
       from,
-    }
-  }
-  if (page?.kind === "docs") {
-    return {
-      title: "Knowledge",
-      icon: (
-        <BookOpen
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-nav-docs"
-        />
-      ),
     }
   }
   if (page?.kind === "project") {

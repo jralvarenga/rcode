@@ -241,7 +241,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
         title: "Memory",
         description: "What rcode remembers between chats.",
         icon: Brain,
-        keywords: "knowledge",
+        keywords: "",
       },
     ],
   },

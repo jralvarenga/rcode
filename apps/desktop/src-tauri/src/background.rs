@@ -6,7 +6,7 @@
 //! has to work without the page is here: the menu bar icon, the notifications
 //! and quitting.
 
-use crate::{agents::sessions, browser::popout, context_maps};
+use crate::{agents::sessions, browser::popout};
 use serde::Deserialize;
 use std::{
     fs::File,
@@ -231,11 +231,10 @@ pub fn handle_window(window: &Window, event: &WindowEvent) {
         return;
     }
     let app = window.app_handle();
-    let indexes = context_maps::is_running(&crate::app::of(app));
     let state = app.state::<Background>();
     let (hides, pending) = {
         let mut status = lock(&state.status);
-        let has_work = status.work.agents() > 0 || status.work.is_finishing || indexes;
+        let has_work = status.work.agents() > 0 || status.work.is_finishing;
         if status.is_quitting || !has_work {
             // Left open, it would keep rcode from quitting.
             popout::close(app);
@@ -372,7 +371,6 @@ fn quit_when_done(app: &AppHandle, hides: u64) {
     let mut quiet = Quiet::default();
     loop {
         thread::sleep(TICK);
-        let indexes = context_maps::is_running(&crate::app::of(app));
         let mut status = lock(&state.status);
         if !status.is_hidden || status.hides != hides {
             return;
@@ -380,7 +378,7 @@ fn quit_when_done(app: &AppHandle, hides: u64) {
         let Status {
             work, is_asking, ..
         } = *status;
-        if quiet.tick(work.agents() > 0 || work.is_finishing || indexes || is_asking) {
+        if quiet.tick(work.agents() > 0 || work.is_finishing || is_asking) {
             status.is_quitting = true;
             drop(status);
             app.exit(0);

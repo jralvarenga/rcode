@@ -45,9 +45,9 @@ Generate the updater key with `bun run --cwd apps/desktop tauri signer generate 
 
 Add `APPLE_CERTIFICATE` (the base64-encoded Developer ID Application .p12), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, and `APPLE_PASSWORD` (an app-specific password for notarization) as Actions secrets.
 
-Merging a pull request into `prod` releases rcode. The release workflow picks the version, builds and signs the desktop and server packages, and publishes them with `latest.json` as the latest GitHub release, which installed copies update to. The version is the one in `apps/desktop/src-tauri/tauri.conf.json` when it's newer than the last release, and otherwise the last release's next patch, so raise it there for a minor or a major. To release, open a pull request from `main` into `prod` and merge it with a merge commit. A hotfix branches from `prod` and is merged back into `main` too. To go back, revert the change in `prod`, which releases a newer version without it.
+Merging a pull request into `prod` releases rcode. The release workflow picks the version, builds and signs the desktop and server packages, and publishes them with `latest.json` as the latest GitHub release, which installed copies update to. The version is the one in `apps/desktop/src-tauri/tauri.conf.json` when it's newer than the last release, and otherwise the last release's next patch, so `bun run version` raises it: it turns the changesets of the merged pull requests into `apps/desktop/CHANGELOG.md` and the next version. The release’s notes are what the changelog has since the last one, followed by GitHub’s list of pull requests. A release stops while a changeset is left. To release, run `bun run version` on a branch, merge that into `main`, then open a pull request from `main` into `prod` and merge it with a merge commit. A hotfix branches from `prod` and is merged back into `main` too. To go back, revert the change in `prod`, which releases a newer version without it.
 
-When GitHub Actions can't do it, `bun run release:mac` builds the DMG for your Mac's processor from the latest `prod`, asks, and publishes it. It uses your own `gh` account, so only an admin of the repository can. Such a release has no builds for other systems and isn't marked as the latest, so installed copies don't update to it. Add `--dry-run` to only build.
+When GitHub Actions can't do it, `bun run release:mac` builds the DMG for your Mac's processor from the latest `prod`, shows the same notes from the changelog, asks, and publishes it. It uses your own `gh` account, so only an admin of the repository can. Such a release has no builds for other systems and isn't marked as the latest, so installed copies don't update to it. Add `--dry-run` to only build.
 
 To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
 
@@ -80,11 +80,10 @@ Paired devices connect over plain HTTP, so use Tailscale or a network you trust.
 
 In Settings → Remote access → Add computer → SSH, enter a host or alias from your SSH config. Verify the host key in your terminal first and use an SSH key or agent. rcode finds or starts a server on that computer, or installs the published release of its own version, and pairs through a forward. Leaving the app ends the forward. The remote server keeps running. SSH computers work from macOS and Linux.
 
-If there is no published build for the host, use an installed rcode on its SSH login shell’s `PATH` and run `rcode serve`. To build the server on the host, install Bun, uv, stable Rust and a C toolchain. On Linux, install the OpenSSL development headers and pkg-config. Run the following commands from the source checkout.
+If there is no published build for the host, use an installed rcode on its SSH login shell’s `PATH` and run `rcode serve`. To build the server on the host, install Bun, stable Rust and a C toolchain. On Linux, install the OpenSSL development headers and pkg-config. Run the following commands from the source checkout.
 
 ```bash
 bun install --frozen-lockfile
-bun run --cwd apps/desktop build:graphify
 bun run --cwd apps/desktop build:engine
 bun run --cwd apps/desktop build:web
 cargo build --no-default-features --manifest-path apps/desktop/src-tauri/Cargo.toml
