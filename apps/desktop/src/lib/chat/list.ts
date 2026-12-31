@@ -79,6 +79,47 @@ export function listDraft(id: string, draft: Draft): ListedChat | undefined {
   }
 }
 
+type DraftListing = {
+  /** Whether a chat was sent, open or only listed. */
+  isSent: (id: string) => boolean
+  /** The draft left out, the one being written in New chat. */
+  hiddenId?: string
+  /** The chat open now, whose draft keeps its place while it's written. */
+  openId?: string
+  /**
+   * When each open draft was last left, by chat. It's read and written here,
+   * so a draft only moves up once the person leaves it.
+   */
+  heldAt: Map<string, number>
+}
+
+/**
+ * Lists the drafts for the sidebar. A sent chat's draft only says it has one,
+ * and the open one keeps the time it had when it was opened, so typing changes
+ * neither the order nor the list's key until the person leaves.
+ */
+export function listDrafts(
+  drafts: Readonly<Record<string, Draft>>,
+  { isSent, hiddenId, openId, heldAt }: DraftListing
+): ListedChat[] {
+  for (const id of heldAt.keys()) if (id !== openId) heldAt.delete(id)
+  return Object.entries(drafts).flatMap(([id, draft]): ListedChat[] => {
+    if (id === hiddenId || !isWritten(draft)) return []
+    if (isSent(id)) {
+      return [{ id, title: "", updatedAt: new Date(0), folder: undefined }]
+    }
+    if (id !== openId) return listed(listDraft(id, draft))
+    const updatedAt = heldAt.get(id) ?? draft.updatedAt
+    heldAt.set(id, updatedAt)
+    return listed(listDraft(id, { ...draft, updatedAt }))
+  })
+}
+
+/** A list of the chat, or an empty one when there's none. */
+function listed(chat: ListedChat | undefined): ListedChat[] {
+  return chat ? [chat] : []
+}
+
 /**
  * Sorts chats for the sidebar, the pinned and then the latest first: those of
  * each project under it, and the rest on their own. A chat that was never sent
