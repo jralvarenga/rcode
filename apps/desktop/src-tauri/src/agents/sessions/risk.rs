@@ -916,6 +916,8 @@ impl Guard {
 const OWN_SECRETS: &[&str] = &[
     "browser",
     "agent-keys.json",
+    "issue-trackers.json",
+    "secret-refs",
     "mcp.json",
     "server.json",
     "computers.json",
@@ -924,14 +926,22 @@ const OWN_SECRETS: &[&str] = &[
     "outside-agents.json",
     "t3-connect.json",
 ];
+/// Where Gemini and Antigravity work while a key is saved for them. Only their
+/// sign-ins are private there: they also read their own skills and notes.
+const AGENT_HOMES: &str = "agent-homes";
+const AGENT_SIGN_INS: &[&str] = &["oauth_creds.json", "gemini-credentials.json"];
 
 fn is_own_secret(path: &Path) -> bool {
     let mut parts = path.iter().map(|part| part.to_string_lossy());
     // A build for testing adds to the name.
-    parts.any(|part| part.starts_with("com.jralvarenga.rcode"))
-        && parts
-            .next()
-            .is_some_and(|part| OWN_SECRETS.contains(&&*part))
+    if !parts.any(|part| part.starts_with("com.jralvarenga.rcode")) {
+        return false;
+    }
+    match parts.next().as_deref() {
+        Some(AGENT_HOMES) => parts.any(|part| AGENT_SIGN_INS.contains(&&*part)),
+        Some(part) => OWN_SECRETS.contains(&part),
+        None => false,
+    }
 }
 
 const DELETERS: &[&str] = &["rm", "rmdir", "unlink", "shred", "srm", "trash", "grm"];
@@ -1527,7 +1537,15 @@ mod tests {
             guard.read(&format!("{data}/browser/profile/Default/Cookies")),
             Some(SECRETS)
         );
-        for file in ["agent-keys.json", "mcp.json", "server.json"] {
+        for file in [
+            "agent-keys.json",
+            "issue-trackers.json",
+            "secret-refs/sr_abc",
+            "agent-homes/gemini/.gemini/oauth_creds.json",
+            "agent-homes/gemini/.gemini/gemini-credentials.json",
+            "mcp.json",
+            "server.json",
+        ] {
             let file = format!("{data}/{file}");
             assert_eq!(guard.read(&file), Some(SECRETS), "{file}");
             let command = format!("cat '{file}'");
@@ -1536,7 +1554,14 @@ mod tests {
         for file in [".pi/agent/auth.json", ".local/share/opencode/auth.json"] {
             assert_eq!(guard.read(&format!("/home/me/{file}")), Some(SECRETS));
         }
-        assert_eq!(guard.read(&format!("{data}/attachments/a/b.png")), None);
+        for file in [
+            "attachments/a/b.png",
+            // Agents are given these to read.
+            "secrets/a/b",
+            "agent-homes/gemini/.gemini/skills/a/SKILL.md",
+        ] {
+            assert_eq!(guard.read(&format!("{data}/{file}")), None, "{file}");
+        }
         assert_eq!(guard.delete("src/a.ts"), None);
         assert_eq!(guard.delete("/home/me/a"), Some(DELETES_OUTSIDE));
     }
