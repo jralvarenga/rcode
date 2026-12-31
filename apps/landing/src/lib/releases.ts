@@ -17,7 +17,6 @@ interface ReleaseAsset {
 
 /** The parts of GitHub's answer the page uses. */
 export interface Release {
-  tag_name: string
   assets: ReleaseAsset[]
 }
 
@@ -43,9 +42,8 @@ export async function fetchLatestRelease(): Promise<Release> {
   if (!response.ok) {
     throw new Error(`GitHub answered ${response.status}`)
   }
-  const { tag_name, assets }: Release = await response.json()
+  const { assets }: Release = await response.json()
   const release = {
-    tag_name,
     assets: assets.map(({ name, browser_download_url }) => ({
       name,
       browser_download_url,

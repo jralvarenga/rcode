@@ -3,53 +3,21 @@ import { buttonVariants } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
 
 import BrandMark from "@/components/brand-mark.astro"
-import { LATEST_RELEASE } from "@/lib/links"
+import DiskImageLink from "@/components/disk-image-link.astro"
 ---
 
-{
-  /* The links open GitHub's release page until the script below finds the disk images. */
-}
-<div class="flex flex-col items-start gap-3">
-  <div class="flex flex-wrap items-center gap-3">
-    <a
+<div class="flex flex-wrap items-start gap-3">
+  <div class="flex flex-col items-start gap-3">
+    <DiskImageLink
+      chip="appleSilicon"
       class={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}
-      data-disk-image="appleSilicon"
-      href={LATEST_RELEASE}
     >
       <BrandMark class="-mt-0.5" name="apple" />
       Download for macOS
-    </a>
-    <slot />
+    </DiskImageLink>
+    <DiskImageLink chip="intel" class="underline underline-offset-4">
+      Get the Intel version
+    </DiskImageLink>
   </div>
-  <a
-    class="underline underline-offset-4"
-    data-disk-image="intel"
-    href={LATEST_RELEASE}
-  >
-    Get the Intel version
-  </a>
+  <slot />
 </div>
-
-<script>
-  import { fetchLatestRelease, findDiskImage } from "@/lib/releases"
-
-  /**
-   * Points each download link at the latest release's disk image. Browsers
-   * don't tell an Intel Mac from an Apple Silicon one, so there's a link each.
-   */
-  async function linkDiskImages(): Promise<void> {
-    const release = await fetchLatestRelease().catch(() => null)
-    if (!release) {
-      return
-    }
-    const links =
-      document.querySelectorAll<HTMLAnchorElement>("a[data-disk-image]")
-    for (const link of links) {
-      const chip =
-        link.dataset.diskImage === "intel" ? "intel" : "appleSilicon"
-      link.href = findDiskImage(release, chip) ?? link.href
-    }
-  }
-
-  void linkDiskImages()
-</script>

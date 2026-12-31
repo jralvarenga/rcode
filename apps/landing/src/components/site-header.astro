@@ -4,7 +4,8 @@ import { cn } from "@repo/ui/lib/utils"
 import { Star } from "lucide-react"
 
 import BrandMark from "@/components/brand-mark.astro"
-import { LATEST_RELEASE, REPOSITORY } from "@/lib/links"
+import DiskImageLink from "@/components/disk-image-link.astro"
+import { REPOSITORY } from "@/lib/links"
 
 const links = [
   { href: "#features", label: "Features" },
@@ -45,15 +46,13 @@ const linkClass =
           <span class="font-medium text-foreground">Star</span> on GitHub
         </span>
       </a>
-      {/* The script in mac-download.astro points it at the disk image. */}
-      <a
+      <DiskImageLink
+        chip="appleSilicon"
         class={cn(buttonVariants({ size: "sm" }), "max-sm:hidden")}
-        data-disk-image="appleSilicon"
-        href={LATEST_RELEASE}
       >
         <BrandMark class="-mt-0.5" name="apple" />
         Download
-      </a>
+      </DiskImageLink>
     </nav>
   </div>
 </header>

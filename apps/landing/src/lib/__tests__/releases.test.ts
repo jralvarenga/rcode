@@ -10,7 +10,6 @@ const realStorage = Object.getOwnPropertyDescriptor(
 
 function buildRelease(names: string[]): Release {
   return {
-    tag_name: "v0.1.0",
     assets: names.map((name) => ({
       name,
       browser_download_url: `https://example.com/${name}`,
