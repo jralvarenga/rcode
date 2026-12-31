@@ -18,6 +18,7 @@ import {
 } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import {
+  memo,
   type RefObject,
   useDeferredValue,
   useLayoutEffect,
@@ -38,6 +39,7 @@ import {
   searchWorkspaceFiles,
   useWorkspaceFiles,
 } from "@/hooks/chat/use-workspace-files"
+import { useHandler } from "@/hooks/use-handler"
 import { findByTitle, listReadable } from "@/lib/chat/find-chats"
 import { modeMentions } from "@/lib/chat/mentions"
 import { agentNames } from "@/lib/chat/options"
@@ -201,223 +203,248 @@ export function useComposerRows({
         : [],
     [offersChats, chatId, deferredQuery]
   )
-  const chatRows = chats.map(
-    ({ id, title, folder }): PickerRow => ({
-      key: `chat:${id}`,
-      label: title,
-      detail: findProject(projects, folder)?.name,
-      source: "Chat",
-      group: "Chats",
-      mention: { kind: "chat", id, name: title },
-    })
-  )
-  const skills = (extras.data?.skills ?? []).map(
-    ({ name, path, description }): PickerRow => {
-      const source = name.includes(":")
-        ? name.split(":")[0]
-        : path?.match(/\/plugins\/cache\/[^/]+\/([^/]+)/)?.[1]
-      return {
-        key: `skill:${path ?? name}`,
-        label: referenceLabel(name),
+  // Made only when what they show changes, so moving through them or typing
+  // in the composer doesn't make hundreds of rows again.
+  const serverList = servers.data
+  const extrasData = extras.data
+  const rows = useMemo(() => {
+    const chatRows = chats.map(
+      ({ id, title, folder }): PickerRow => ({
+        key: `chat:${id}`,
+        label: title,
+        detail: findProject(projects, folder)?.name,
+        source: "Chat",
+        group: "Chats",
+        mention: { kind: "chat", id, name: title },
+      })
+    )
+    const skills = (extrasData?.skills ?? []).map(
+      ({ name, path, description }): PickerRow => {
+        const source = name.includes(":")
+          ? name.split(":")[0]
+          : path?.match(/\/plugins\/cache\/[^/]+\/([^/]+)/)?.[1]
+        return {
+          key: `skill:${path ?? name}`,
+          label: referenceLabel(name),
+          detail: description,
+          source: source ? `From ${referenceLabel(source)}` : "Local skill",
+          mention: {
+            kind: "skill",
+            id: path ?? name,
+            name,
+            agent,
+            path: path ?? undefined,
+          },
+          group: "Skills",
+        }
+      }
+    )
+    const plugins = (extrasData?.plugins ?? []).map(
+      ({ id, name, description, icon, iconDark }): PickerRow => ({
+        key: `plugin:${id}`,
+        label: name,
         detail: description,
-        source: source ? `From ${referenceLabel(source)}` : "Local skill",
+        group: "Plugins",
         mention: {
-          kind: "skill",
-          id: path ?? name,
+          kind: "plugin",
+          id,
           name,
           agent,
-          path: path ?? undefined,
+          icon: icon ?? undefined,
+          iconDark: iconDark ?? undefined,
         },
-        group: "Skills",
-      }
-    }
-  )
-  const plugins = (extras.data?.plugins ?? []).map(
-    ({ id, name, description, icon, iconDark }): PickerRow => ({
-      key: `plugin:${id}`,
-      label: name,
-      detail: description,
-      group: "Plugins",
-      mention: {
-        kind: "plugin",
-        id,
-        name,
-        agent,
-        icon: icon ?? undefined,
-        iconDark: iconDark ?? undefined,
-      },
-    })
-  )
-  const availableModes = modes.filter(
-    ({ key }) =>
-      key !== "goal" ||
-      agent === "openai" ||
-      agent === "claude" ||
-      commands?.some(({ name }) => name.replace(/^\//, "") === "goal")
-  )
-  const nativeCommands = new Map(
-    [
-      ...(extras.data?.commands ?? []),
-      ...(commands ?? []),
-      ...(agent === "openai" && canArchive
-        ? [{ name: "compact", description: "Compact this chat’s context" }]
-        : []),
-    ].map(
-      ({ name, description }) => [name.replace(/^\//, ""), description] as const
-    )
-  )
-  const slash = (
-    [
-      ...(canArchive
-        ? [
-            {
-              key: "archive",
-              label: "Archive",
-              detail: "Archive this chat",
-              action: "archive" as const,
-              icon: Archive,
-            },
-          ]
-        : []),
-      ...availableModes,
-      mcpEntry,
-      {
-        key: "model",
-        label: "Model",
-        detail: "Choose a model",
-        action: "model",
-        icon: ChevronRight,
-      },
-      ...(canSideChat
-        ? [
-            {
-              key: "btw",
-              label: "Side chat",
-              detail: "Ask about this chat without interrupting it",
-              source: "/btw",
-              action: "sideChat" as const,
-              icon: MessageCircleQuestion,
-            },
-          ]
-        : []),
-      {
-        key: "new",
-        label: "New chat",
-        detail: "Open a chat in this workspace",
-        action: "newChat",
-        icon: MessagesSquare,
-      },
-      ...Array.from(nativeCommands)
-        .filter(
-          ([name]) =>
-            ![
-              "plan",
-              "ask",
-              "archive",
-              "goal",
-              "mcp",
-              "model",
-              "new",
-              "help",
-              // rcode's own side chat, never sent to the agent.
-              "btw",
-            ].includes(name)
-        )
-        .map(
-          ([name, description]): PickerRow => ({
-            key: `command:${name}`,
-            label: referenceLabel(name),
-            detail: description,
-            source: `/${name}`,
-            mention: { kind: "command", id: name, name, agent },
-            icon: Terminal,
-          })
-        ),
-    ] satisfies PickerRow[]
-  ).sort((a, b) => a.label.localeCompare(b.label))
-  const fileRows = found.map((path): PickerRow => {
-    const parts = path.replace(/\/$/, "").split("/")
-    const label = parts.pop() ?? path
-    return {
-      key: path,
-      label,
-      detail: parts.join("/"),
-      mention: { kind: "file", id: path, name: path },
-    }
-  })
-  const start = deferredQuery.toLowerCase().trim()
-  const namedFiles = fileRows
-    .slice(0, MAX_NAMED_FILES)
-    .filter(({ label }) => label.toLowerCase().startsWith(start)).length
-  const rowsForView = {
-    menu: [
-      ...availableModes,
-      ...entries,
-      ...(canCaptureWindow
-        ? [
-            {
-              key: "captureWindow",
-              label: "Capture a window",
-              icon: ScanLine,
-              action: "captureWindow" as const,
-            },
-          ]
-        : []),
-      ...(canAddSecret ? [secretEntry] : []),
-      ...plugins,
-      ...(query.trim() ? [...skills, ...chatRows] : []),
-    ],
-    skills,
-    plugins,
-    commands: slash,
-    servers: (servers.data ?? []).map(
-      ({ name, status, host }): PickerRow => ({
-        key: `server:${name}`,
-        label: name,
-        detail: host,
-        source: serverLabels[status],
-        mention: { kind: "server", id: name, name, agent },
       })
-    ),
-    // The files named like it first, so a chat is never picked in their place.
-    files: [
-      ...fileRows.slice(0, namedFiles),
-      ...chatRows,
-      ...fileRows.slice(namedFiles),
-    ],
-  }
-  const filtered = view ? rowsForView[view] : []
-  const normalized = foldText(query).trim()
-  const words = normalized.split(/\s+/)
-  const rows =
-    view === "files" || !normalized
-      ? filtered
-      : filtered
-          .map((row) => {
-            const names = [
-              row.label,
-              row.mention?.name,
-              row.source?.replace(/^\//, ""),
+    )
+    const availableModes = modes.filter(
+      ({ key }) =>
+        key !== "goal" ||
+        agent === "openai" ||
+        agent === "claude" ||
+        commands?.some(({ name }) => name.replace(/^\//, "") === "goal")
+    )
+    const nativeCommands = new Map(
+      [
+        ...(extrasData?.commands ?? []),
+        ...(commands ?? []),
+        ...(agent === "openai" && canArchive
+          ? [{ name: "compact", description: "Compact this chat’s context" }]
+          : []),
+      ].map(
+        ({ name, description }) =>
+          [name.replace(/^\//, ""), description] as const
+      )
+    )
+    const slash = (
+      [
+        ...(canArchive
+          ? [
+              {
+                key: "archive",
+                label: "Archive",
+                detail: "Archive this chat",
+                action: "archive" as const,
+                icon: Archive,
+              },
             ]
-              .filter((name) => name !== undefined)
-              .map(foldText)
-            const searchable = [...names, foldText(row.detail ?? "")].join(" ")
-            if (!words.every((word) => searchable.includes(word)))
-              return undefined
-            const rank = names.includes(normalized)
-              ? 0
-              : names.some((name) => name.startsWith(normalized))
-                ? 1
-                : words.every((word) =>
-                      names.some((name) => name.includes(word))
-                    )
-                  ? 2
-                  : 3
-            return { row, rank }
-          })
-          .filter((match) => match !== undefined)
-          .sort((a, b) => a.rank - b.rank)
-          .map(({ row }) => row)
+          : []),
+        ...availableModes,
+        mcpEntry,
+        {
+          key: "model",
+          label: "Model",
+          detail: "Choose a model",
+          action: "model",
+          icon: ChevronRight,
+        },
+        ...(canSideChat
+          ? [
+              {
+                key: "btw",
+                label: "Side chat",
+                detail: "Ask about this chat without interrupting it",
+                source: "/btw",
+                action: "sideChat" as const,
+                icon: MessageCircleQuestion,
+              },
+            ]
+          : []),
+        {
+          key: "new",
+          label: "New chat",
+          detail: "Open a chat in this workspace",
+          action: "newChat",
+          icon: MessagesSquare,
+        },
+        ...Array.from(nativeCommands)
+          .filter(
+            ([name]) =>
+              ![
+                "plan",
+                "ask",
+                "archive",
+                "goal",
+                "mcp",
+                "model",
+                "new",
+                "help",
+                // rcode's own side chat, never sent to the agent.
+                "btw",
+              ].includes(name)
+          )
+          .map(
+            ([name, description]): PickerRow => ({
+              key: `command:${name}`,
+              label: referenceLabel(name),
+              detail: description,
+              source: `/${name}`,
+              mention: { kind: "command", id: name, name, agent },
+              icon: Terminal,
+            })
+          ),
+      ] satisfies PickerRow[]
+    ).sort((a, b) => a.label.localeCompare(b.label))
+    const fileRows = found.map((path): PickerRow => {
+      const parts = path.replace(/\/$/, "").split("/")
+      const label = parts.pop() ?? path
+      return {
+        key: path,
+        label,
+        detail: parts.join("/"),
+        mention: { kind: "file", id: path, name: path },
+      }
+    })
+    const start = deferredQuery.toLowerCase().trim()
+    const namedFiles = fileRows
+      .slice(0, MAX_NAMED_FILES)
+      .filter(({ label }) => label.toLowerCase().startsWith(start)).length
+    const rowsForView = {
+      menu: [
+        ...availableModes,
+        ...entries,
+        ...(canCaptureWindow
+          ? [
+              {
+                key: "captureWindow",
+                label: "Capture a window",
+                icon: ScanLine,
+                action: "captureWindow" as const,
+              },
+            ]
+          : []),
+        ...(canAddSecret ? [secretEntry] : []),
+        ...plugins,
+        ...(query.trim() ? [...skills, ...chatRows] : []),
+      ],
+      skills,
+      plugins,
+      commands: slash,
+      servers: (serverList ?? []).map(
+        ({ name, status, host }): PickerRow => ({
+          key: `server:${name}`,
+          label: name,
+          detail: host,
+          source: serverLabels[status],
+          mention: { kind: "server", id: name, name, agent },
+        })
+      ),
+      // The files named like it first, so a chat is never picked in their place.
+      files: [
+        ...fileRows.slice(0, namedFiles),
+        ...chatRows,
+        ...fileRows.slice(namedFiles),
+      ],
+    }
+    const filtered = view ? rowsForView[view] : []
+    const normalized = foldText(query).trim()
+    const words = normalized.split(/\s+/)
+    const ranked =
+      view === "files" || !normalized
+        ? filtered
+        : filtered
+            .map((row) => {
+              const names = [
+                row.label,
+                row.mention?.name,
+                row.source?.replace(/^\//, ""),
+              ]
+                .filter((name) => name !== undefined)
+                .map(foldText)
+              const searchable = [...names, foldText(row.detail ?? "")].join(
+                " "
+              )
+              if (!words.every((word) => searchable.includes(word)))
+                return undefined
+              const rank = names.includes(normalized)
+                ? 0
+                : names.some((name) => name.startsWith(normalized))
+                  ? 1
+                  : words.every((word) =>
+                        names.some((name) => name.includes(word))
+                      )
+                    ? 2
+                    : 3
+              return { row, rank }
+            })
+            .filter((match) => match !== undefined)
+            .sort((a, b) => a.rank - b.rank)
+            .map(({ row }) => row)
+    return ranked
+  }, [
+    agent,
+    canAddSecret,
+    canArchive,
+    canCaptureWindow,
+    canSideChat,
+    chats,
+    commands,
+    deferredQuery,
+    extrasData,
+    found,
+    projects,
+    query,
+    serverList,
+    view,
+  ])
   const request =
     view === "files" ? files : view === "servers" ? servers : extras
   const empty =
@@ -500,7 +527,9 @@ export function ComposerPicker({
   )
   const activeId = rows[active] ? `${id}-${active}` : undefined
   const activeKey = rows[active]?.key
-  const ease = [0.32, 0.72, 0, 1] as const
+  // Kept the same, so a row only renders again when it changes.
+  const pick = useHandler(onPick)
+  const hover = useHandler(onHover)
 
   useLayoutEffect(() => {
     const node = anchor.current
@@ -634,79 +663,24 @@ export function ComposerPicker({
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.19, ease }}
           >
-            {rows.map((row, index) => {
-              const Icon = row.icon
-              return (
-                <motion.div
-                  key={row.key}
-                  layout={reduceMotion || index >= 12 ? false : "position"}
-                  role="presentation"
-                  initial={
-                    reduceMotion || !query || index >= 12
-                      ? false
-                      : { opacity: 0.55 }
-                  }
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.17, ease }}
-                >
-                  {row.group &&
-                    view === "menu" &&
-                    row.group !== rows[index - 1]?.group && (
-                      <div className="px-2.5 pt-2 pb-0.5 text-xs text-muted-foreground">
-                        {row.group}
-                      </div>
-                    )}
-                  <button
-                    aria-selected={index === active}
-                    className={cn(
-                      "flex h-8 w-full cursor-default items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors duration-150 ease-panel motion-reduce:transition-none",
-                      index === active && "bg-accent text-accent-foreground"
-                    )}
-                    data-active={index === active}
-                    id={`${id}-${index}`}
-                    onClick={() => onPick(row)}
-                    onMouseMove={() => onHover(index)}
-                    onPointerDown={(event) => event.preventDefault()}
-                    role="option"
-                    tabIndex={-1}
-                    type="button"
-                  >
-                    {row.mention ? (
-                      <ReferenceIcon mention={row.mention} />
-                    ) : (
-                      Icon && (
-                        <Icon
-                          aria-hidden="true"
-                          className={cn(
-                            "size-4 shrink-0",
-                            row.iconColor ?? "text-muted-foreground"
-                          )}
-                        />
-                      )
-                    )}
-                    <span className="max-w-[60%] shrink-0 truncate">
-                      {row.label}
-                    </span>
-                    {row.detail && (
-                      <span className="min-w-0 truncate text-muted-foreground">
-                        {row.detail}
-                      </span>
-                    )}
-                    {row.source && (
-                      <span className="ml-auto max-w-[32%] shrink-0 truncate pl-2 text-xs text-muted-foreground">
-                        {row.source}
-                      </span>
-                    )}
-                    {(row.view || row.action === "model") && (
-                      <ChevronRight
-                        aria-hidden="true"
-                        className="ml-auto size-3.5 shrink-0 text-muted-foreground"
-                      />
-                    )}
-                  </button>
-                </motion.div>
-              )
-            })}
+            {rows.map((row, index) => (
+              <PickerOption
+                animates={!reduceMotion && index < 12}
+                fadesIn={!reduceMotion && Boolean(query) && index < 12}
+                id={`${id}-${index}`}
+                index={index}
+                isActive={index === active}
+                key={row.key}
+                onHover={hover}
+                onPick={pick}
+                row={row}
+                showsGroup={
+                  Boolean(row.group) &&
+                  view === "menu" &&
+                  row.group !== rows[index - 1]?.group
+                }
+              />
+            ))}
             {rows.length === 0 && (
               <div
                 className="px-3 py-2 text-sm text-muted-foreground"
@@ -730,3 +704,95 @@ export function ComposerPicker({
     </Popover>
   )
 }
+
+const ease = [0.32, 0.72, 0, 1] as const
+
+interface OptionProps {
+  row: PickerRow
+  index: number
+  id: string
+  isActive: boolean
+  showsGroup: boolean
+  /** Whether it slides to its place when the rows above it change. */
+  animates: boolean
+  /** Whether it fades in when it appears. */
+  fadesIn: boolean
+  onHover: (index: number) => void
+  onPick: (row: PickerRow) => void
+}
+
+/** One row of the picker, which renders again only when it changes. */
+const PickerOption = memo(function PickerOption({
+  row,
+  index,
+  id,
+  isActive,
+  showsGroup,
+  animates,
+  fadesIn,
+  onHover,
+  onPick,
+}: OptionProps) {
+  const Icon = row.icon
+  return (
+    <motion.div
+      layout={animates ? "position" : false}
+      role="presentation"
+      initial={fadesIn ? { opacity: 0.55 } : false}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.17, ease }}
+    >
+      {showsGroup && (
+        <div className="px-2.5 pt-2 pb-0.5 text-xs text-muted-foreground">
+          {row.group}
+        </div>
+      )}
+      <button
+        aria-selected={isActive}
+        className={cn(
+          "flex h-8 w-full cursor-default items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors duration-150 ease-panel motion-reduce:transition-none",
+          isActive && "bg-accent text-accent-foreground"
+        )}
+        data-active={isActive}
+        id={id}
+        onClick={() => onPick(row)}
+        onMouseMove={() => onHover(index)}
+        onPointerDown={(event) => event.preventDefault()}
+        role="option"
+        tabIndex={-1}
+        type="button"
+      >
+        {row.mention ? (
+          <ReferenceIcon mention={row.mention} />
+        ) : (
+          Icon && (
+            <Icon
+              aria-hidden="true"
+              className={cn(
+                "size-4 shrink-0",
+                row.iconColor ?? "text-muted-foreground"
+              )}
+            />
+          )
+        )}
+        <span className="max-w-[60%] shrink-0 truncate">{row.label}</span>
+        {row.detail && (
+          <span className="min-w-0 truncate text-muted-foreground">
+            {row.detail}
+          </span>
+        )}
+        {row.source && (
+          <span className="ml-auto max-w-[32%] shrink-0 truncate pl-2 text-xs text-muted-foreground">
+            {row.source}
+          </span>
+        )}
+        {(row.view || row.action === "model") && (
+          <ChevronRight
+            aria-hidden="true"
+            className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+          />
+        )}
+      </button>
+    </motion.div>
+  )
+})

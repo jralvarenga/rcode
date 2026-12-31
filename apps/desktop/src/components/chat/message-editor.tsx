@@ -10,6 +10,7 @@ import {
 } from "react"
 
 import { SecretChip } from "@/components/chat/secret-chip"
+import { useChatBusy } from "@/contexts/chat/busy-context"
 import { morphTiming, prefersReducedMotion } from "@/lib/chat/motion"
 import { showError } from "@/lib/errors"
 import { detectSecrets } from "@/lib/secrets/detect"
@@ -26,8 +27,6 @@ interface Props {
   from: { width: number; height: number } | undefined
   /** Whether it can be sent without any text, for its files. */
   allowsEmpty: boolean
-  /** Whether the agent works, so what it's doing can't be replaced. */
-  isBusy: boolean
   /** Where its pasted keys are held, apart from the composer's. */
   secretsDraft: string
   onSend: (text: string) => void
@@ -42,11 +41,12 @@ export function MessageEditor({
   text,
   from,
   allowsEmpty,
-  isBusy,
   secretsDraft,
   onSend,
   onCancel,
 }: Props) {
+  // Whether the agent works, so what it's doing can't be replaced.
+  const isBusy = useChatBusy()
   const [draft, setDraft] = useState(text)
   const [isSaving, setSaving] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)

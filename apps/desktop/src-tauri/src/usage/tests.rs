@@ -24,7 +24,7 @@ fn codex_counts_requests_and_ignores_repeated_snapshots() {
     );
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].session.as_deref(), Some("one"));
-    assert_eq!(records[0].model, "gpt-test");
+    assert_eq!(&*records[0].model, "gpt-test");
     assert!(matches!(records[0].speed, Speed::Fast));
     assert_eq!(
         records[0].tokens,
@@ -231,4 +231,276 @@ fn codex_reconciles_anonymous_ledger_and_does_not_rebill_snapshots() {
             .collect::<Vec<_>>(),
         [10, 15, 20, 30]
     );
+}
+
+/// Made-up transcripts of each provider, one line at a time.
+fn transcript(provider: Provider, session: usize, lines: usize) -> Vec<String> {
+    let at = |line: usize| {
+        format!(
+            "2026-12-{:02}T{:02}:{:02}:00Z",
+            1 + line % 20,
+            line % 24,
+            line % 60
+        )
+    };
+    match provider {
+        Provider::Openai => {
+            let mut out = vec![
+                format!(r#"{{"type":"session_meta","timestamp":"{}","payload":{{"id":"codex-{session}","source":"cli"}}}}"#, at(0)),
+            ];
+            let mut total = [0u64; 4];
+            for line in 1..lines {
+                if line % 7 == 1 {
+                    out.push(format!(r#"{{"type":"turn_context","timestamp":"{}","payload":{{"model":"gpt-{}"}}}}"#, at(line), line % 3));
+                    continue;
+                }
+                let last = [10 + line as u64, line as u64 % 5, line as u64 % 3, 4 + line as u64 % 9];
+                for (sum, add) in total.iter_mut().zip(last) {
+                    *sum += add;
+                }
+                let usage = |[input, cached, created, output]: [u64; 4]| {
+                    format!(r#"{{"input_tokens":{},"cached_input_tokens":{cached},"cache_write_input_tokens":{created},"output_tokens":{output},"reasoning_output_tokens":{}}}"#, input + cached + created, output / 2)
+                };
+                out.push(format!(
+                    r#"{{"type":"event_msg","timestamp":"{}","payload":{{"type":"token_count","info":{{"last_token_usage":{},"total_token_usage":{}}}}}}}"#,
+                    at(line),
+                    usage(last),
+                    usage(total)
+                ));
+            }
+            out
+        }
+        Provider::Claude => (0..lines)
+            .map(|line| {
+                // Every third message is also in the next session's file.
+                let message = if line % 3 == 0 { format!("shared-{line}") } else { format!("{session}-{line}") };
+                let named = if line % 5 == 0 { String::new() } else { format!(r#""sessionId":"claude-{session}","#) };
+                format!(
+                    r#"{{"type":"assistant",{named}"requestId":"r-{message}","timestamp":"{}","message":{{"id":"{message}","model":"claude-{}","usage":{{"input_tokens":{},"cache_read_input_tokens":{},"output_tokens":{}}}}}}}"#,
+                    at(line),
+                    line % 2,
+                    3 + line % 4 + session,
+                    line % 11,
+                    1 + line % 6
+                )
+            })
+            .collect(),
+        Provider::Grok => (0..lines)
+            .map(|line| {
+                format!(
+                    r#"{{"timestamp":1796083200,"params":{{"sessionId":"grok-{session}","_meta":{{"agentTimestampMs":{}}},"update":{{"sessionUpdate":"turn_completed","prompt_id":"{line}","usage":{{"costUsdTicks":{},"modelUsage":{{"grok-one":{{"inputTokens":{},"outputTokens":2}},"grok-two":{{"inputTokens":1,"outputTokens":{}}}}}}}}}}}}}"#,
+                    1_796_083_200_000 + line as u64 * 60_000,
+                    line * 1000,
+                    5 + line,
+                    1 + line % 3
+                )
+            })
+            .collect(),
+    }
+}
+
+fn wide_window() -> UsageWindow {
+    UsageWindow {
+        since: time("2026-11-01T00:00:00Z"),
+        until: time("2027-01-01T00:00:00Z"),
+        resolution: Resolution::Day,
+        time_zone: chrono_tz::UTC,
+    }
+}
+
+fn folders(root: &Path) -> Roots {
+    let roots = [
+        (Provider::Openai, root.join("codex")),
+        (Provider::Claude, root.join("claude")),
+        (Provider::Grok, root.join("grok")),
+    ];
+    for (_, folder) in &roots {
+        fs::create_dir_all(folder).unwrap();
+    }
+    roots
+}
+
+fn file_of(roots: &Roots, provider: Provider, session: usize) -> PathBuf {
+    let (_, folder) = roots.iter().find(|(each, _)| *each == provider).unwrap();
+    match provider {
+        Provider::Grok => {
+            let folder = folder.join(session.to_string());
+            fs::create_dir_all(&folder).unwrap();
+            folder.join("updates.jsonl")
+        }
+        _ => folder.join(format!("{session}.jsonl")),
+    }
+}
+
+/// What a scanner that never read these files finds, in an order that doesn't
+/// depend on the order files were listed.
+fn sorted(records: Vec<(Provider, Record)>) -> Vec<String> {
+    let mut records: Vec<_> = records.iter().map(|record| format!("{record:?}")).collect();
+    records.sort();
+    records
+}
+
+fn full_scan(roots: &Roots) -> Vec<String> {
+    sorted(Scanner::default().gather(&wide_window(), roots))
+}
+
+fn append(path: &Path, bytes: &[u8]) {
+    use std::io::Write;
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap()
+        .write_all(bytes)
+        .unwrap();
+}
+
+#[test]
+fn growing_transcripts_add_up_as_a_full_scan_would() {
+    let folder = tempfile::tempdir().unwrap();
+    let roots = folders(folder.path());
+    let mut scanner = Scanner::default();
+    let mut texts = Vec::new();
+    for provider in [Provider::Openai, Provider::Claude, Provider::Grok] {
+        for session in 0..2 {
+            let text = transcript(provider, session, 60).join("\n") + "\n";
+            texts.push((file_of(&roots, provider, session), text.into_bytes(), 0));
+        }
+    }
+    // Pieces of every size, most of them ending in the middle of a line.
+    let mut seed = 7u64;
+    let mut scans = 0;
+    while texts.iter().any(|(_, text, written)| written < &text.len()) {
+        for (path, text, written) in &mut texts {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let piece = (seed >> 33) as usize % 900 + 1;
+            let end = (*written + piece).min(text.len());
+            append(path, &text[*written..end]);
+            *written = end;
+        }
+        let records = sorted(scanner.gather(&wide_window(), &roots));
+        assert_eq!(records, full_scan(&roots));
+        scans += 1;
+    }
+    assert!(scans > 5);
+    assert!(!full_scan(&roots).is_empty());
+    // Read from where it stopped, not from the start.
+    let read: u64 = scanner.files.values().map(|file| file.offset).sum();
+    let total: usize = texts.iter().map(|(_, text, _)| text.len()).sum();
+    assert_eq!(read, total as u64);
+}
+
+#[test]
+fn a_transcript_that_shrank_or_was_replaced_is_read_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let roots = folders(folder.path());
+    let mut scanner = Scanner::default();
+    let path = file_of(&roots, Provider::Openai, 0);
+    let lines = transcript(Provider::Openai, 0, 40);
+    fs::write(&path, lines.join("\n") + "\n").unwrap();
+    scanner.gather(&wide_window(), &roots);
+
+    // Cut in the middle of a line.
+    let cut = lines[..20].join("\n") + "\n" + &lines[20][..30];
+    fs::write(&path, &cut).unwrap();
+    assert_eq!(
+        sorted(scanner.gather(&wide_window(), &roots)),
+        full_scan(&roots)
+    );
+
+    // Written anew, longer, by another session.
+    let other = transcript(Provider::Openai, 9, 50).join("\n") + "\n";
+    let replacement = folder.path().join("replacement");
+    fs::write(&replacement, &other).unwrap();
+    fs::rename(&replacement, &path).unwrap();
+    let records = sorted(scanner.gather(&wide_window(), &roots));
+    assert_eq!(records, full_scan(&roots));
+    assert!(records.iter().all(|record| record.contains("codex-9")));
+
+    // Changed in place at its start, and then grew.
+    let mut changed = other.replace("codex-9", "codex-8");
+    changed.push_str(&lines[5]);
+    changed.push('\n');
+    fs::write(&path, &changed).unwrap();
+    let records = sorted(scanner.gather(&wide_window(), &roots));
+    assert_eq!(records, full_scan(&roots));
+    assert!(records.iter().all(|record| !record.contains("codex-9")));
+}
+
+#[test]
+fn transcripts_that_are_gone_are_forgotten_with_their_names() {
+    let folder = tempfile::tempdir().unwrap();
+    let roots = folders(folder.path());
+    let mut scanner = Scanner::default();
+    let path = file_of(&roots, Provider::Claude, 0);
+    fs::write(&path, transcript(Provider::Claude, 0, 30).join("\n")).unwrap();
+    let records = scanner.gather(&wide_window(), &roots);
+    assert!(!records.is_empty());
+    let first = &records[0].1;
+    let same_model = records
+        .iter()
+        .find(|(_, record)| record.model == first.model && !std::ptr::eq(record, first));
+    assert!(Arc::ptr_eq(&first.model, &same_model.unwrap().1.model));
+    drop(records);
+    assert!(scanner.strings.len() > 0);
+
+    fs::remove_file(&path).unwrap();
+    assert!(scanner.gather(&wide_window(), &roots).is_empty());
+    assert!(scanner.files.is_empty());
+    assert_eq!(scanner.strings.len(), 0);
+}
+
+/// `cargo test --lib bench_usage_growth -- --ignored --nocapture`: how long a
+/// scan takes after made-up transcripts grow, against reading them whole.
+#[test]
+#[ignore]
+fn bench_usage_growth() {
+    let folder = tempfile::tempdir().unwrap();
+    let roots = folders(folder.path());
+    let mut paths = Vec::new();
+    for provider in [Provider::Openai, Provider::Claude, Provider::Grok] {
+        for session in 0..4 {
+            let path = file_of(&roots, provider, session);
+            fs::write(
+                &path,
+                transcript(provider, session, 20_000).join("\n") + "\n",
+            )
+            .unwrap();
+            paths.push((path, transcript(provider, session + 10, 50)));
+        }
+    }
+    let bytes: u64 = paths
+        .iter()
+        .map(|(path, _)| fs::metadata(path).unwrap().len())
+        .sum();
+    let mut scanner = Scanner::default();
+    let started = std::time::Instant::now();
+    let records = scanner.gather(&wide_window(), &roots);
+    println!(
+        "first scan of {} MB: {:?}, {} records",
+        bytes / 1_000_000,
+        started.elapsed(),
+        records.len()
+    );
+    let owned: usize = scanner
+        .files
+        .values()
+        .flat_map(|file| file.records())
+        .map(|record| record.model.len() + record.session.as_deref().map_or(0, str::len) + 2 * 16)
+        .sum();
+    println!(
+        "names as one string per record: {} KB, shared: {} names",
+        owned / 1000,
+        scanner.strings.len()
+    );
+    for (path, more) in &paths {
+        append(path, (more.join("\n") + "\n").as_bytes());
+    }
+    let started = std::time::Instant::now();
+    let grown = scanner.gather(&wide_window(), &roots);
+    println!("scan after growing: {:?}", started.elapsed());
+    let started = std::time::Instant::now();
+    let whole = Scanner::default().gather(&wide_window(), &roots);
+    println!("reading them whole, as before: {:?}", started.elapsed());
+    assert_eq!(sorted(grown), sorted(whole));
 }

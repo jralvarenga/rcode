@@ -7,7 +7,7 @@ import {
   CommandList,
 } from "@repo/ui/components/command"
 import { X } from "lucide-react"
-import { type KeyboardEvent, useState } from "react"
+import { type KeyboardEvent, useMemo, useState } from "react"
 
 import { PaletteFooter } from "@/components/palette/palette-footer"
 import { PalettePreview } from "@/components/palette/palette-preview"
@@ -15,7 +15,13 @@ import { PaletteResult } from "@/components/palette/palette-result"
 import { PaletteTabs } from "@/components/palette/palette-tabs"
 import { useOpenItem } from "@/hooks/palette/use-open-item"
 import { usePaletteGroups } from "@/hooks/palette/use-palette-groups"
-import { nextTab, type PaletteTab, readQuery } from "@/lib/palette/items"
+import { useHandler } from "@/hooks/use-handler"
+import {
+  nextTab,
+  type PaletteItem,
+  type PaletteTab,
+  readQuery,
+} from "@/lib/palette/items"
 import { searchWords } from "@/lib/palette/match"
 import { closePalette } from "@/lib/palette/store"
 
@@ -32,11 +38,16 @@ export function PaletteSearch() {
 
   const { query, isActionsOnly } = readQuery(typed)
   const tab = isActionsOnly ? "actions" : chosenTab
-  const words = searchWords(query)
+  const words = useMemo(() => searchWords(query), [query])
   const { groups, isSearching } = usePaletteGroups(tab, query)
   const items = groups.flatMap(({ items }) => items)
   // Messages come a moment later, so the first row is worked out each time.
   const highlighted = items.find(({ id }) => id === moved) ?? items[0]
+  // Rows keep the item they rendered with, and actions are made again on every
+  // render, so the one opened is the latest with its id.
+  const openLatest = useHandler((item: PaletteItem, event: Event) =>
+    openItem(items.find(({ id }) => id === item.id) ?? item, event)
+  )
 
   const changeTab = (next: PaletteTab) => {
     setChosenTab(next)
@@ -97,7 +108,7 @@ export function PaletteSearch() {
                 <PaletteResult
                   item={item}
                   key={item.id}
-                  onOpen={openItem}
+                  onOpen={openLatest}
                   words={words}
                 />
               ))}

@@ -1,4 +1,8 @@
-import { toolSubject, toolVerb } from "@/lib/chat/activity"
+import {
+  describeDeletedSteps,
+  toolSubject,
+  toolVerb,
+} from "@/lib/chat/activity"
 import { listEdits } from "@/lib/chat/changes"
 import { relativePath } from "@/lib/chat/workspaces"
 import { withLineComments } from "@/lib/line-comments/format"
@@ -84,6 +88,7 @@ function listTurn(
   folder: string | undefined
 ): ChatItem[] {
   const { prompt, parts, model, startedAt, endedAt, error, isUndone } = turn
+  const { deletedSteps } = turn
   const items: ChatItem[] = []
   const add = (
     place: number | string,
@@ -120,6 +125,12 @@ function listTurn(
   // subagent can go on after its reply ended.
   if (turn.status === "running" || items.some(({ isRunning }) => isRunning)) {
     return items
+  }
+  if (deletedSteps) {
+    add("deleted", endedAt ?? startedAt, {
+      type: "notice",
+      text: `[${describeDeletedSteps(deletedSteps)}. What this reply thought and ran before isn't kept.]`,
+    })
   }
   const edits = listEdits(turn)
   if (edits.length) {

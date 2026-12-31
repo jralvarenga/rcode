@@ -9,6 +9,7 @@ import { KeyQueue } from "@/lib/devices/key-queue"
 import { canDecode } from "@/lib/devices/stream"
 import { showError } from "@/lib/errors"
 import { invoke } from "@/lib/host/host"
+import { whileFocused } from "@/lib/on-screen"
 import type { Platform } from "@/models/device"
 
 type Point = { x: number; y: number }
@@ -41,12 +42,17 @@ function screenPoint(
 
 type Size = { width: number; height: number }
 
+/** How often a screenshot is taken, without a live stream. */
+const FRAME_MS = 1200
+
 interface Props {
   platform: Platform
   id: string
   name: string
   /** Hears the screen's own size, once it's known and when it changes. */
   onSize?: (size: Size) => void
+  /** Shown over other apps, so it keeps updating without rcode's focus. */
+  isOverApps?: boolean
 }
 
 /** A running device's screen, live once that is set up. */
@@ -63,11 +69,11 @@ export function DeviceScreen(props: Props) {
 }
 
 /** The screen as a new screenshot every moment. */
-function StillScreen({ platform, id, name, onSize }: Props) {
+function StillScreen({ platform, id, name, onSize, isOverApps }: Props) {
   const frame = useQuery({
     queryKey: ["device-frame", platform, id],
     queryFn: () => invoke<ArrayBuffer>("device_frame", { platform, id }),
-    refetchInterval: 1200,
+    refetchInterval: isOverApps ? FRAME_MS : whileFocused(FRAME_MS),
     retry: false,
     gcTime: 0,
     structuralSharing: false,

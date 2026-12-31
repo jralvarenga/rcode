@@ -44,6 +44,7 @@ import { keepTab } from "@/lib/chat/tabs"
 import { type Branches, fetchBranches } from "@/lib/chat/workspaces"
 import { awayAgent } from "@/lib/computers/away"
 import { showError } from "@/lib/errors"
+import { noteCheckoutWork } from "@/lib/git/checkout-reads"
 import { mcpRevision } from "@/lib/mcp/revision"
 import { findDescription } from "@/lib/projects/description"
 import {
@@ -243,6 +244,8 @@ function flush(): void {
     if (events.some(({ type }) => type === "closed"))
       clearSessionCommands(chatId)
     update(chatId, (chat) => applyEvents(chat, events, now))
+    const changed = getChat(chatId)
+    noteCheckoutWork(changed && workFolder(changed), events)
     if (events.some(({ type }) => type === "turnStarted")) {
       clearSuggestion(chatId)
     }

@@ -1,8 +1,8 @@
 //! Keeps the review guides agents wrote for pull requests (FR-PR-5), one per
 //! pull request, so they come back after a restart. The page owns their shape
 //! and sends them as JSON. Only the latest ones are kept.
-use super::{HistoryState, with};
-use crate::app::{AppHandle, State};
+use super::blocking;
+use crate::app::AppHandle;
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// The most guides kept. Saving one more forgets the one saved longest ago.
@@ -18,21 +18,19 @@ pub(super) const CREATE: &str = "CREATE TABLE IF NOT EXISTS pull_request_guides 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn load_pull_request_guide(
     app: AppHandle,
-    state: State<'_, HistoryState>,
     url: String,
 ) -> Result<Option<String>, String> {
-    with(&app, &state, |db| read_guide(db, &url))
+    blocking(app, move |db| read_guide(db, &url)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_pull_request_guide(
     app: AppHandle,
-    state: State<'_, HistoryState>,
     url: String,
     data: String,
 ) -> Result<(), String> {
     check(&url, &data)?;
-    with(&app, &state, |db| write_guide(db, &url, &data, now()))
+    blocking(app, move |db| write_guide(db, &url, &data, now())).await
 }
 
 fn check(url: &str, data: &str) -> Result<(), String> {

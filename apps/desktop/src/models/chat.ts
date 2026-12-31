@@ -181,6 +181,8 @@ export type ChatTurn = Timed & {
   changes?: FileDiff[]
   /** Whether its file changes were taken back. */
   isUndone?: boolean
+  /** How many of its steps were deleted to save space. */
+  deletedSteps?: number
 }
 
 /** Something the agent waits for. */

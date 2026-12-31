@@ -66,6 +66,12 @@ type Preferences = {
   /** Whether a chat settles once its pull requests are merged or closed. */
   settleOnMerge: boolean
   setSettleOnMerge: (settles: boolean) => void
+  /**
+   * Whether old steps of replies are deleted once the history is large. Off
+   * unless chosen, since it can't be undone.
+   */
+  deleteOldSteps: boolean
+  setDeleteOldSteps: (deletes: boolean) => void
   /** Whether the computer stays awake while agents work. */
   keepAwake: boolean
   setKeepAwake: (keepAwake: boolean) => void
@@ -137,6 +143,7 @@ export const usePreferences = create<Preferences>()(
       worktreesFromRemote: false,
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
+      deleteOldSteps: false,
       keepAwake: true,
       agentsUseDevices: true,
       resolveConflicts: true,
@@ -185,6 +192,7 @@ export const usePreferences = create<Preferences>()(
         set({ worktreeBranchPrefix }),
       setSettleAfterDays: (settleAfterDays) => set({ settleAfterDays }),
       setSettleOnMerge: (settleOnMerge) => set({ settleOnMerge }),
+      setDeleteOldSteps: (deleteOldSteps) => set({ deleteOldSteps }),
       setKeepAwake: (keepAwake) => set({ keepAwake }),
       setAgentsUseDevices: (agentsUseDevices) => set({ agentsUseDevices }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),

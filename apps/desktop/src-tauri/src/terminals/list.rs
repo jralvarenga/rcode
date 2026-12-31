@@ -904,6 +904,50 @@ mod tests {
     }
 
     #[test]
+    fn own_terminals_read_from_their_processes_alone_are_the_same() {
+        let processes = [
+            process(APP, 1, None, 0, "/x/rcode"),
+            // rcode's own, running Turborepo, which opens a terminal of its own.
+            process(200, APP, Some("ttys001"), 210, "-zsh"),
+            process(210, 200, Some("ttys001"), 210, "turbo run dev"),
+            process(220, 210, Some("ttys009"), 220, "bun run dev"),
+            process(221, 220, Some("ttys009"), 220, "node vite"),
+            // Another of rcode's, at its prompt.
+            process(300, APP, Some("ttys002"), 300, "-zsh"),
+            // One outside, and a server an agent started.
+            process(60, 50, Some("ttys003"), 61, "-zsh"),
+            process(61, 60, Some("ttys003"), 61, "python -m http.server"),
+            process(80, APP, None, 0, "claude"),
+            process(81, 80, None, 0, "node server.js"),
+        ];
+        let listeners = [listener(221, 5173), listener(61, 8000), listener(81, 3000)];
+        let own = [own("a", 200), own("b", 300)];
+        let mine = with_children(&processes, vec![200, 300]);
+        let subset: Vec<Process> = processes
+            .iter()
+            .filter(|one| mine.contains(&one.pid))
+            .cloned()
+            .collect();
+        let near: Vec<Listener> = listeners
+            .iter()
+            .filter(|one| mine.contains(&one.pid))
+            .cloned()
+            .collect();
+
+        let whole: Vec<_> = read(&own, &processes, &listeners)
+            .into_iter()
+            .filter(|one| one.kind == Kind::Own)
+            .collect();
+        let alone = read(&own, &subset, &near);
+
+        assert_eq!(alone.len(), 2);
+        assert!(alone.iter().all(|one| one.kind == Kind::Own));
+        let json = |list: &[Listed]| serde_json::to_value(list).unwrap();
+        assert_eq!(json(&alone), json(&whole));
+        assert_eq!(alone[0].servers[0].port, 5173);
+    }
+
+    #[test]
     fn a_pipeline_is_not_started_again() {
         let member = |pid, command| Process {
             group: 210,

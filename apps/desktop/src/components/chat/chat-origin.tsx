@@ -4,7 +4,6 @@ import type { ReactNode } from "react"
 import { SideChatMenu } from "@/components/side-chats/side-chat-menu"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatStore } from "@/lib/chat/store"
-import type { Conversation } from "@/models/chat"
 
 interface RowProps {
   chatId: string
@@ -54,7 +53,10 @@ export function OriginRow({ chatId, label, title, children }: RowProps) {
 }
 
 /** The chat this one came from: as a task, a side chat or a branch. */
-export function ChatOrigin({ chat }: { chat: Conversation }) {
+export function ChatOrigin({ chatId }: { chatId: string }) {
+  // It reads the chat itself, since the page doesn't render for every reply.
+  const chat = useChatStore(({ chats }) => chats[chatId])
+  if (!chat) return null
   const { delegation, sideOf, branchedFrom } = chat
   if (delegation) {
     return <OriginRow chatId={delegation.parentId} label="Task from" />

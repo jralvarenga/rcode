@@ -24,6 +24,7 @@ import {
   pullRequestAccounts,
 } from "@/lib/pull-requests/accounts"
 import { queryClient } from "@/lib/query-client"
+import { startOldStepCleanup } from "@/lib/storage/old-steps"
 import { cleanWorktrees } from "@/lib/worktrees/cleanup"
 
 const CLEAN_EVERY_MS = 60 * 60 * 1000
@@ -51,6 +52,12 @@ const jobs: Job[] = [
   { read: () => [], start: startSnoozeWakes },
   { read: () => [], start: startWorktreeCleanup },
   { read: () => [], start: startSecretSweep },
+  // Turning it off stops a pass before its next batch.
+  {
+    read: () =>
+      usePreferences.getState().deleteOldSteps === true ? [] : undefined,
+    start: startOldStepCleanup,
+  },
 ]
 
 /** Whether this computer or any project has conflicts resolved. */
@@ -104,7 +111,8 @@ function followAccounts(look: () => void): void {
 /**
  * Does what chats need without being asked, once they're listed: settles the
  * ones that are done, has conflicts resolved, goes on after limits, and deletes
- * worktrees and old secrets. The window and the engine both run it (FR-RM-2).
+ * worktrees, old secrets and, when chosen, old steps. The window and the engine
+ * both run it (FR-RM-2).
  */
 export function startUpkeep(): void {
   if (isStarted || !isTauri()) return

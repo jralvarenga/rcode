@@ -18,6 +18,7 @@ fn manage(handle: &tauri::AppHandle) -> tauri::Result<()> {
     });
     computers::capacity::track(&app);
     agents::keys::set_up(&app);
+    history::reclaim::set_up(&app);
     handle.manage(app);
     Ok(())
 }
@@ -230,6 +231,7 @@ pub fn run() {
             history::search::search_messages,
             history::search::chat_preview,
             history::chat_storage,
+            history::steps::delete_old_steps,
             storage::disk_space,
             storage::storage_usage,
             storage::clear_storage,
@@ -369,6 +371,7 @@ pub fn run() {
             terminals::resize_terminal,
             terminals::close_terminal,
             terminals::list_terminals,
+            terminals::list_own_terminals,
             terminals::show_terminal_app,
             terminals::plan_takeover,
             terminals::stop_terminal,

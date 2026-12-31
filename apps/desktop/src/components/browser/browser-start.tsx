@@ -9,7 +9,7 @@ import { serverAddress } from "@/lib/terminal/describe"
 
 /** What a new page offers: the servers on this computer and recent pages. */
 export function BrowserStart({ tabId }: { tabId: string }) {
-  const { terminals } = useTerminals("live")
+  const { terminals } = useTerminals("servers")
   const recent = useBrowserStore((state) => state.recent)
   const servers = new Map(
     terminals

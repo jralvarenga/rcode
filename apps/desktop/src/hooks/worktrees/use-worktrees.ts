@@ -2,6 +2,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
 
 import { useGithubAccountKey } from "@/hooks/pull-requests/use-pull-request-inbox"
+import { whileFocused } from "@/lib/on-screen"
 import {
   fetchOpenPullRequests,
   fetchWorktreeBranches,
@@ -18,7 +19,7 @@ export function worktreesOptions(folder: string | undefined, isShown = true) {
     queryFn: () => fetchWorktrees(folder ?? ""),
     enabled: isShown && Boolean(folder) && isTauri(),
     refetchOnWindowFocus: "always",
-    refetchInterval: REFRESH_MS,
+    refetchInterval: whileFocused(REFRESH_MS),
     meta: { errorTitle: "Couldn’t read the worktrees" },
   })
 }
@@ -35,7 +36,7 @@ export function useWorktreeStatus(folder: string | undefined) {
     queryFn: () => fetchWorktreeStatus(folder ?? ""),
     enabled: Boolean(folder) && isTauri(),
     refetchOnWindowFocus: "always",
-    refetchInterval: REFRESH_MS,
+    refetchInterval: whileFocused(REFRESH_MS),
   })
 }
 
@@ -46,7 +47,7 @@ export function useWorktreeBranches(folder: string | undefined) {
     queryFn: () => fetchWorktreeBranches(folder ?? ""),
     enabled: Boolean(folder) && isTauri(),
     refetchOnWindowFocus: "always",
-    refetchInterval: REFRESH_MS,
+    refetchInterval: whileFocused(REFRESH_MS),
     meta: { errorTitle: "Couldn’t read the branches" },
   })
 }

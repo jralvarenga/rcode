@@ -39,7 +39,7 @@ pub struct Status {
 /// How a folder's checkout stands, or `None` when git doesn't track it.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn checkout_status(folder: String) -> Result<Option<Status>, String> {
-    blocking(move || status(&folder)).await
+    blocking(move || crate::checkout_scans::one_at_a_time(&folder, || status(&folder))).await
 }
 
 /// What `git status --porcelain=v2 --branch -z` says.

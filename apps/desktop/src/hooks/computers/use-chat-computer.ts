@@ -13,6 +13,7 @@ import { placeOfFolder } from "@/lib/computers/place"
 import type { Payload } from "@/lib/computers/requests"
 import { fetchGitStatus } from "@/lib/git/commands"
 import { useHost } from "@/lib/host/host"
+import { whileFocused } from "@/lib/on-screen"
 import { useProjectStore } from "@/lib/projects/store"
 import type { Computer, ProjectPlace } from "@/models/computer"
 
@@ -81,7 +82,7 @@ export function useChatComputer({
       canCheck && (picksItself || Boolean(selection && selection !== HERE)),
     queryFn: () => fetchGitStatus(folder ?? ""),
     staleTime: SAMPLE_EVERY,
-    refetchInterval: SAMPLE_EVERY,
+    refetchInterval: whileFocused(SAMPLE_EVERY),
     retry: false,
   })
   const known = canCheck ? (computers ?? []) : []
@@ -95,7 +96,7 @@ export function useChatComputer({
         return checkProjectComputer(id, place, target)
       },
       staleTime: SAMPLE_EVERY,
-      refetchInterval: SAMPLE_EVERY,
+      refetchInterval: whileFocused(SAMPLE_EVERY),
       retry: false,
     })),
   })
@@ -103,7 +104,7 @@ export function useChatComputer({
     queryKey: ["chat-routing", "local"],
     enabled: canCheck && picksItself,
     queryFn: fetchCapacity,
-    refetchInterval: SAMPLE_EVERY,
+    refetchInterval: whileFocused(SAMPLE_EVERY),
     staleTime: SAMPLE_EVERY,
     retry: false,
   })

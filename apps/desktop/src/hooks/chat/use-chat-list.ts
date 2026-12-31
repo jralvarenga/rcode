@@ -1,10 +1,10 @@
 import { useMatchRoute } from "@tanstack/react-router"
 import { useMemo, useRef } from "react"
 
-import { groupChats, listDraft, listOpenChat } from "@/lib/chat/list"
+import { groupChats, listDrafts, listOpenChat } from "@/lib/chat/list"
 import { useChatStore } from "@/lib/chat/store"
 import { useProjectStore } from "@/lib/projects/store"
-import type { ChatView, Conversation, Draft, ListedChat } from "@/models/chat"
+import type { ChatView, Conversation, ListedChat } from "@/models/chat"
 import type { ListedProject } from "@/models/project"
 
 type ChatList = {
@@ -28,15 +28,21 @@ export function useChatList(): Record<ChatView, ChatList> {
   const isNewChat = Boolean(
     matchRoute({ to: "/new" }) || matchRoute({ to: "/" })
   )
+  const opened = matchRoute({ to: "/chats/$chatId" })
+  const openId = opened ? opened.chatId : undefined
+  const heldAt = useRef(new Map<string, number>())
   const saved = useChatStore((state) => state.saved)
   const projects = useProjectStore((state) => state.projects)
   const pickOpen = useSameRows(({ chats }) =>
     Object.values<Conversation>(chats).map(listOpenChat)
   )
-  const pickDrafts = useSameRows(({ drafts, draftId }) =>
-    Object.entries<Draft>(drafts).flatMap(([id, draft]) =>
-      isNewChat && id === draftId ? [] : (listDraft(id, draft) ?? [])
-    )
+  const pickDrafts = useSameRows(({ drafts, draftId, chats, saved }) =>
+    listDrafts(drafts, {
+      isSent: (id) => id in chats || id in saved,
+      hiddenId: isNewChat ? draftId : undefined,
+      openId,
+      heldAt: heldAt.current,
+    })
   )
   const open = useChatStore(pickOpen)
   const drafts = useChatStore(pickDrafts)

@@ -233,6 +233,7 @@ export const turnSchema = z.object({
   error: z.string().optional(),
   changes: z.array(diffSchema).optional(),
   isUndone: z.boolean().optional(),
+  deletedSteps: z.number().int().positive().optional().catch(undefined),
 }) satisfies z.ZodType<ChatTurn>
 
 const newWorktree = {

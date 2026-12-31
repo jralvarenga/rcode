@@ -25,7 +25,12 @@ export function PopoutView({ shown, onReturn, onClose }: Props) {
           session={shown.session}
         />
       ) : (
-        <DeviceScreen id={shown.id} name={title} platform={shown.platform} />
+        <DeviceScreen
+          id={shown.id}
+          isOverApps
+          name={title}
+          platform={shown.platform}
+        />
       )}
       <div className="absolute inset-0 cursor-grab" data-tauri-drag-region />
       <div className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-border ring-inset" />

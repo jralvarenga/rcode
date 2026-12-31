@@ -4,12 +4,18 @@ import { useMemo } from "react"
 import { z } from "zod"
 
 import { callDesktop } from "@/lib/desktop"
+import { whileFocused } from "@/lib/on-screen"
 import { useProjectStore } from "@/lib/projects/store"
 import { type DiskSpace, summarizeDisk, volumeSchema } from "@/lib/storage/disk"
 
+/** How often it's read while another app is in front. */
+const AWAY_MS = 5 * 60_000
+
 /**
  * How full the disks under rcode's data and the projects' folders are, read
- * every half minute and when the window comes back.
+ * every half minute while a window of rcode's has the focus, every five
+ * minutes otherwise, since the warning that a disk is full needs it too, and
+ * when the window comes back.
  */
 export function useDiskSpace() {
   const queryClient = useQueryClient()
@@ -33,7 +39,7 @@ export function useDiskSpace() {
       return summarizeDisk(previous ?? "ok", volumes)
     },
     enabled: isTauri(),
-    refetchInterval: 30_000,
+    refetchInterval: whileFocused(30_000, AWAY_MS),
     staleTime: 10_000,
   })
 }

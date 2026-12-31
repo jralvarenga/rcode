@@ -161,3 +161,14 @@ test("an item that isn't there is an error", () => {
   expect(() => readItem(short, "9.0", 0)).toThrow("no item")
   expect(() => readItem(short, "0.0", 50)).toThrow("ends at 3")
 })
+
+test("a reply whose steps were deleted says so when activity is read", () => {
+  const cleaned = chat(turn("Fix it", [text("Fixed")], { deletedSteps: 3 }))
+
+  expect(listItems(cleaned, "activity").map(({ text }) => text)).toContain(
+    "[Deleted 3 steps to save space. What this reply thought and ran before isn't kept.]"
+  )
+  expect(
+    listItems(cleaned, "messages").some(({ type }) => type === "notice")
+  ).toBe(false)
+})

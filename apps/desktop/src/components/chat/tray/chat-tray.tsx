@@ -17,6 +17,7 @@ import {
   finishQueued,
   removeQueued,
   steer,
+  useChatStore,
 } from "@/lib/chat/store"
 import { runningSubagents } from "@/lib/chat/subagents"
 import { allowWatch, checkNow, stopWatch } from "@/lib/chat/watches/runner"
@@ -24,10 +25,9 @@ import { activeWatches } from "@/lib/chat/watches/state"
 import { answerSecret } from "@/lib/orchestration/secrets"
 import { workFolder } from "@/lib/worktrees/workspace"
 import type { SessionAnswer } from "@/models/agents/session"
-import type { Conversation } from "@/models/chat"
 
 interface Props {
-  chat: Conversation
+  chatId: string
   /** What its agent handed to other agents. */
   tasks: readonly TaskRow[]
 }
@@ -38,15 +38,18 @@ interface Props {
  * follow-ups, and whatever the agent needs an answer to. It shows one request
  * of each kind at a time, and is always in view.
  */
-export function ChatTray({ chat, tasks }: Props) {
-  const { id: chatId, queue, requests, turns } = chat
+export function ChatTray({ chatId, tasks }: Props) {
+  // It reads the chat itself, so only the tray renders as a reply streams.
+  const chat = useChatStore(({ chats }) => chats[chatId])
+  const subagents = useMemo(() => (chat ? runningSubagents(chat) : []), [chat])
+  const share = useChatShare(chatId)
+  if (!chat) return null
+  const { queue, requests, turns } = chat
   // A card for a secret can stay open while the agent goes on and asks more.
   const secret = requests.find((request) => request.type === "secret")
   const request = requests.find((request) => request.type !== "secret")
   const last = turns.at(-1)
   const isRunning = last?.status === "running"
-  const subagents = useMemo(() => runningSubagents(chat), [chat])
-  const share = useChatShare(chatId)
 
   const working = tasks.filter(({ status }) => !isOver(status))
   const watches = activeWatches(chat)

@@ -1,8 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
-import { useEffect, useState } from "react"
 
 import { PullRequestIcon } from "@/components/sidebar/pull-request-icon"
 import { useChatPullRequests } from "@/hooks/chat/use-pull-request"
+import { useMinute } from "@/hooks/use-minute"
 import { formatWait, isLimited } from "@/lib/chat/limits"
 import { formatSnooze, isSnoozed } from "@/lib/chat/snooze"
 import { hasConflicts } from "@/lib/pull-requests/conflicts"
@@ -94,16 +94,6 @@ export function ChatStatus({ chat, isActive }: Props) {
       </AnimatePresence>
     </span>
   )
-}
-
-/** The time now, for what says how long ago something was. */
-export function useMinute(): Date {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  return now
 }
 
 export function UnreadDot() {
