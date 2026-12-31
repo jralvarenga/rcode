@@ -442,6 +442,26 @@ test("another page still shows what the agent asked", async () => {
   expect(getChat(app)?.requests).toMatchObject([{ type: "question", id: "r" }])
 })
 
+test("what the agent asks in the middle of a reply is saved at once", async () => {
+  const app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  await settle()
+  await report({ type: "turnStarted" }, { type: "text", id: "t", delta: "On" })
+  await until(() => Boolean(chats.get("a")?.turns[0]?.includes("On")))
+  saves.length = 0
+  const questions = [
+    { id: "q", header: "", text: "Which?", options: [], multiple: false },
+  ]
+  await report(
+    { type: "text", id: "t", delta: "ce" },
+    { type: "question", id: "r", questions }
+  )
+  // Well before a reply being written is saved again.
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(chats.get("a")?.turns[0]).toContain("Once")
+  expect(getChat(app)?.turns[0]?.status).toBe("running")
+})
+
 test("a message that was on its way arrives once from the next page", async () => {
   let app = await launch()
   isUnreachable = true
