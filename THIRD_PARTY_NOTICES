@@ -118,6 +118,13 @@ Window capture in apps/desktop/src-tauri/src/window_capture and
 apps/desktop/src/lib/window-capture follows T3 Code's SnapShots, including
 its modifier-state and key-down counter approach.
 
+Running OpenCode, GitHub Copilot, Pi, Kiro, fx and Muse, in
+apps/desktop/src-tauri/src/agents, follows the T3 Code provider drivers: how
+each is made to ask first, Kiro's models and efforts, and the extension that
+asks for Pi. Their marks in apps/desktop/src/assets/agents and
+apps/landing/public/agents come from T3 Code too. The marks are trademarks of
+their owners and are only used to identify each agent.
+
 MIT License
 
 Copyright (c) 2026 T3 Tools Inc.

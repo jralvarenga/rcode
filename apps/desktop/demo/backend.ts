@@ -3,7 +3,10 @@ import { emit } from "@tauri-apps/api/event"
 import type { z } from "zod"
 
 import type { hostStatusSchema } from "@/models/accounts/connection"
-import type { agentStatusSchema } from "@/models/agents/connection"
+import type {
+  agentKeySchema,
+  agentStatusSchema,
+} from "@/models/agents/connection"
 import type { SessionAnswer } from "@/models/agents/session"
 import type { AgentId } from "@/models/chat"
 import type { listedTerminalsSchema } from "@/models/terminal"
@@ -92,6 +95,46 @@ const versions: Partial<Record<AgentId, [string, string]>> = {
   claude: ["2.4.1", "Max"],
   openai: ["0.98.0", "Plus"],
   grok: ["2.3.0", "Pro"],
+  opencode: ["2.7.0", "Anthropic"],
+  copilot: ["1.0.129", "Pro"],
+}
+
+/** The keys each agent takes. What is typed here is never kept. */
+const keys: Partial<Record<AgentId, z.input<typeof agentKeySchema>[]>> = {
+  claude: [
+    {
+      variable: "ANTHROPIC_API_KEY",
+      label: "Anthropic API key",
+      isSaved: false,
+    },
+  ],
+  openai: [
+    { variable: "OPENAI_API_KEY", label: "OpenAI API key", isSaved: false },
+  ],
+  grok: [
+    { variable: "XAI_API_KEY", label: "xAI API key", isSaved: false },
+    { variable: "CURSOR_API_KEY", label: "Cursor API key", isSaved: false },
+  ],
+  copilot: [
+    {
+      variable: "COPILOT_GITHUB_TOKEN",
+      label: "GitHub token",
+      isSaved: false,
+    },
+  ],
+  opencode: [
+    {
+      variable: "ANTHROPIC_API_KEY",
+      label: "Anthropic API key",
+      isSaved: true,
+    },
+    {
+      variable: "OPENROUTER_API_KEY",
+      label: "OpenRouter API key",
+      isSaved: false,
+    },
+  ],
+  kiro: [{ variable: "KIRO_API_KEY", label: "Kiro API key", isSaved: false }],
 }
 
 function agentStatus(id: AgentId): z.input<typeof agentStatusSchema> {
@@ -283,6 +326,7 @@ const commands: Record<string, Command> = {
   // Agents.
   agent_status: ({ id }) => agentStatus(id),
   agent_models: ({ id }) => cliModels[id as AgentId],
+  agent_keys: ({ id }) => keys[id as AgentId] ?? [],
   agent_usage: ({ id }) => limits[id as AgentId] ?? null,
   agent_tasks: none,
   agent_extras: () => ({

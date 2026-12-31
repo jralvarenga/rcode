@@ -12,7 +12,7 @@ domain: code.jralvarenga.com
 
 ## 1. Summary
 
-rcode is a desktop workspace for running all of my coding agents in one place. I can chat, write code, manage projects and coordinate several agents from a single app. It runs the CLIs I already pay for (Codex, Claude Code, Grok Build, Antigravity and Gemini) instead of building its own agent loop. Each project has an orchestrator that plans the work and sends it to the right agent. Projects also get an Obsidian-style docs vault and memory that updates on its own. My rstack skills are installed and preloaded automatically.
+rcode is a desktop workspace for running all of my coding agents in one place. I can chat, write code, manage projects and coordinate several agents from a single app. It runs the CLIs I already pay for (Codex, Claude Code, Grok Build, OpenCode, GitHub Copilot, Pi, Kiro, fx, Muse, Antigravity and Gemini) instead of building its own agent loop. Each project has an orchestrator that plans the work and sends it to the right agent. Projects also get an Obsidian-style docs vault and memory that updates on its own. My rstack skills are installed and preloaded automatically.
 
 Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over ACP) and **T3 Code** (pingdotgg, MIT; Node WebSocket server wrapping agent CLIs). Code can be borrowed from both, with attribution.
 
@@ -57,6 +57,12 @@ Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over AC
 | Claude Code | ACP adapter (or the Claude Agent SDK as a fallback)          |
 | Codex       | ACP adapter, or `codex app-server` (JSON-RPC over stdio)     |
 | Grok Build  | Unified Grok and Cursor CLI, over ACP                       |
+| OpenCode    | OpenCode (`opencode acp`, ACP)                               |
+| Copilot     | GitHub Copilot CLI (`copilot --acp`, ACP)                    |
+| Pi          | Pi (`pi --mode rpc`, with rcode's extension that asks)       |
+| Kiro        | Kiro CLI (`kiro-cli acp`, ACP)                               |
+| fx          | fx (`fx acp`, ACP)                                           |
+| Muse        | Muse (`muse acp`, ACP)                                       |
 | Antigravity | Antigravity CLI (`agy acp`, ACP)                             |
 | Gemini      | Gemini CLI (built-in ACP mode)                               |
 
@@ -69,7 +75,8 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - On launch, find which CLIs are installed, their versions and whether they're logged in.
 - Read the user's **login shell environment**. macOS apps launched from the Dock don't inherit the shell PATH, so the CLIs otherwise aren't found.
 - Show the status of each agent: installed, signed in, out of date, or missing. Offer a one-click install or update with the official command.
-- Never handle the CLIs' credentials. rcode uses each CLI's own login. One exception: Grok Build reports its plan's usage only from Cursor's dashboard, so rcode reads that CLI's access token from the login keychain for that one read-only request, and never keeps, logs or sends it anywhere else.
+- A person can save an API key for any agent, to use it without an account. It stays on this computer, in a file only the user can read, never returns to the UI, never syncs, and only that agent's CLI gets it, never in its arguments.
+- Never read the CLIs' own credentials. rcode uses each CLI's own login. One exception: Grok Build reports its plan's usage only from Cursor's dashboard, so rcode reads that CLI's access token from the login keychain for that one read-only request, and never keeps, logs or sends it anywhere else.
 
 ### FR-AG-4 Session controls
 

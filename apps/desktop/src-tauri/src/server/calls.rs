@@ -159,6 +159,9 @@ commands! {
     async result agents::agent_models(id);
     async result agents::agent_servers(id, folder);
     async result agents::agent_usage(id);
+    async result agents::keys::agent_keys(id);
+    async result agents::keys::save_agent_key(id, variable, value);
+    async result agents::keys::remove_agent_key(id, variable);
     async result agents::import::importable_sessions(app, id);
     async result agents::import::read_importable_session(id, session, folder);
     async result usage::token_usage(app, state, window);

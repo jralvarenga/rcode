@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { create } from "zustand"
 import { connectedReviewServers } from "@/lib/accounts/self-hosted"
+import { keyRevision } from "@/lib/agents/key-revision"
 import {
   answerRequest,
   attachSession,
@@ -149,6 +150,8 @@ type Connection = {
   suggests: boolean
   /** The MCP servers it started with. */
   mcpRevision: number
+  /** Counts the changes of its API keys, which it reads when it starts. */
+  keyRevision: number
   opened: Promise<void>
   isOpen?: boolean
   /** The id the agent's CLI gave the conversation. */
@@ -496,14 +499,15 @@ function connect(
     isSame &&
     current.otherFolders.join("\n") === others.join("\n") &&
     current.suggests === suggests &&
-    current.mcpRevision === mcpRevision()
+    current.mcpRevision === mcpRevision() &&
+    current.keyRevision === keyRevision(agent)
   ) {
     return current
   }
   // One at a time, or the agent that opens last could be the one left behind.
   const before = current ? current.opened.catch(() => undefined) : ready
-  // The same agent goes on when only its project's folders, its MCP servers or
-  // suggestions changed.
+  // The same agent goes on when only its project's folders, its MCP servers,
+  // its API keys or suggestions changed.
   const thread = !current || isSame ? getChat(chatId)?.thread : undefined
   const known = thread?.agent === agent ? thread : undefined
   const connection: Connection = {
@@ -515,6 +519,7 @@ function connect(
     otherFolders: others,
     suggests,
     mcpRevision: mcpRevision(),
+    keyRevision: keyRevision(agent),
     nativeId: known?.id,
     informed: Boolean(known),
     watchInstructions: known?.watchInstructions,

@@ -354,7 +354,13 @@ impl Host {
             Event::TurnEnded { outcome, .. } => {
                 self.stop_at = None;
                 // Resuming it again would only fail again.
-                if std::mem::take(&mut self.resuming) && *outcome == Outcome::Failed {
+                let is_kept = self
+                    .running
+                    .as_ref()
+                    .is_some_and(|running| running.adapter.keeps_conversation());
+                if is_kept {
+                    self.resuming = *outcome == Outcome::Failed;
+                } else if std::mem::take(&mut self.resuming) && *outcome == Outcome::Failed {
                     self.pending.push(Event::Forgotten);
                 }
             }

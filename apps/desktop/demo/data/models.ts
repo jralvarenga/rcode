@@ -11,8 +11,13 @@ const efforts = ["low", "medium", "high"].map((id) => ({
   modelId: null,
 }))
 
-function model(id: string, name: string, isDefault = false): CliModel {
-  return { id, name, note: null, isDefault, efforts, defaultEffort: "high" }
+function model(
+  id: string,
+  name: string,
+  isDefault = false,
+  note: string | null = null
+): CliModel {
+  return { id, name, note, isDefault, efforts, defaultEffort: "high" }
 }
 
 /** What each CLI lists. */
@@ -27,6 +32,20 @@ export const cliModels: Record<AgentId, CliModel[]> = {
     model("gpt-6.1-sol", "GPT-6.1 Sol"),
   ],
   grok: [model("grok-4.7", "Grok 4.7", true)],
+  opencode: [
+    model(
+      "anthropic/claude-sonnet-5-6",
+      "Claude Sonnet 5.6",
+      true,
+      "Anthropic"
+    ),
+    model("opencode/big-pickle", "Big Pickle", false, "OpenCode Zen"),
+  ],
+  copilot: [model("auto", "Auto", true), model("gpt-6.1-sol", "GPT-6.1 Sol")],
+  pi: [],
+  kiro: [],
+  fx: [],
+  muse: [],
   antigravity: [],
   gemini: [],
 }

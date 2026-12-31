@@ -107,6 +107,9 @@ export function ModelPicker({
   const emptyLabel = agents.some(({ state }) => state === "loading")
     ? "Loading models"
     : "Choose a model"
+  // The ones that aren't on this computer are only offered in Settings.
+  const installed = agents.filter(({ state }) => state !== "notInstalled")
+  const listed = installed.length > 0 ? installed : agents
   const effortLabel = model?.efforts.find(({ id }) => id === effort)?.label
   const triggerLabel = chosen
     ? `${countModels(chosen.length)}: ${chosen.map((choice) => choice.model.name).join(", ")}`
@@ -231,7 +234,7 @@ export function ModelPicker({
               <Star className={cn(filter === "favorites" && "fill-current")} />
             </Button>
             <Separator className="my-1 data-horizontal:w-5" />
-            {agents.map(({ id: agent }) => (
+            {listed.map(({ id: agent }) => (
               <Button
                 aria-label={agentNames[agent]}
                 aria-pressed={filter === agent}

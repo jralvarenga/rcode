@@ -87,6 +87,12 @@ impl ToolAccess {
         format!("{}{RELAY}", self.url.trim_end_matches(TOOLS))
     }
 
+    /// The tools that change nothing.
+    pub fn reading(&self) -> impl Iterator<Item = &str> {
+        let reads = self.tools.iter().filter(|(_, reads)| **reads);
+        reads.map(|(name, _)| name.as_str())
+    }
+
     /// Whether a call can go ahead without asking, or `None` when it isn't one
     /// of these tools. Whatever an agent starts gets no more access than it
     /// has, and asks for the rest itself.

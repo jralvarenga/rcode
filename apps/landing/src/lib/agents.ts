@@ -1,4 +1,15 @@
-export type AgentId = "claude" | "openai" | "grok" | "antigravity" | "gemini"
+export type AgentId =
+  | "claude"
+  | "openai"
+  | "grok"
+  | "opencode"
+  | "copilot"
+  | "pi"
+  | "kiro"
+  | "fx"
+  | "muse"
+  | "antigravity"
+  | "gemini"
 
 interface Agent {
   id: AgentId
@@ -7,8 +18,6 @@ interface Agent {
   icon: string
   /** Drawn in the text's color. */
   isMonochrome?: boolean
-  /** Not tried much with the real CLI yet. */
-  isEarly?: boolean
 }
 
 /** The CLIs rcode runs, with the artwork the app uses. */
@@ -27,16 +36,40 @@ export const agents: readonly Agent[] = [
     isMonochrome: true,
   },
   {
+    id: "opencode",
+    name: "OpenCode",
+    icon: "/agents/opencode.svg",
+    isMonochrome: true,
+  },
+  {
+    id: "copilot",
+    name: "GitHub Copilot",
+    icon: "/agents/copilot.svg",
+    isMonochrome: true,
+  },
+  {
+    id: "pi",
+    name: "Pi",
+    icon: "/agents/pi.svg",
+    isMonochrome: true,
+  },
+  { id: "kiro", name: "Kiro", icon: "/agents/kiro.svg" },
+  {
+    id: "fx",
+    name: "fx",
+    icon: "/agents/fx.svg",
+    isMonochrome: true,
+  },
+  { id: "muse", name: "Muse", icon: "/agents/muse.svg" },
+  {
     id: "antigravity",
     name: "Antigravity",
     icon: "/agents/antigravity.svg",
-    isEarly: true,
   },
   {
     id: "gemini",
     name: "Gemini CLI",
     icon: "/agents/gemini.png",
-    isEarly: true,
   },
 ]
 

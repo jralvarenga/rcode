@@ -2,6 +2,7 @@ import { ConnectSteps } from "@/components/settings/connection/connect-steps"
 import { Panel } from "@/components/settings/connection/panel"
 import { ConnectionTest } from "@/components/settings/providers/connection-test"
 import { ProviderAccount } from "@/components/settings/providers/provider-account"
+import { ProviderKeys } from "@/components/settings/providers/provider-keys"
 import { ProviderTask } from "@/components/settings/providers/provider-task"
 import { ProviderVersion } from "@/components/settings/providers/provider-version"
 import { useAgentTask, useStartAgentTask } from "@/hooks/agents/use-agent-tasks"
@@ -67,6 +68,7 @@ export function ProviderPanel({ provider, status }: Props) {
               onSignIn={() => start.mutate("signIn")}
             />
           ) : null}
+          <ProviderKeys key={provider.id} provider={provider} />
           <ConnectionTest provider={provider} />
           <ProviderVersion
             provider={provider}

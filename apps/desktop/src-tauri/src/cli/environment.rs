@@ -20,6 +20,8 @@ pub struct Environment {
     vars: HashMap<OsString, OsString>,
     home: PathBuf,
     dirs: Vec<PathBuf>,
+    /// API keys saved in rcode, by the variable each CLI knows it as.
+    keys: HashMap<&'static str, String>,
     /// The login shell couldn't be read, so `PATH` may be incomplete.
     pub shell_failed: bool,
 }
@@ -70,6 +72,7 @@ impl Environment {
             vars: HashMap::from([("PATH".into(), std::env::join_paths(&dirs).unwrap())]),
             home: home.to_owned(),
             dirs,
+            keys: HashMap::new(),
             shell_failed: false,
         }
     }
@@ -133,6 +136,7 @@ impl Environment {
             "/opt/homebrew/bin".into(),
             "/usr/local/bin".into(),
             home.join(".bun/bin"),
+            home.join(".opencode/bin"),
             home.join(".npm-global/bin"),
             home.join(".volta/bin"),
         ]);
@@ -143,6 +147,7 @@ impl Environment {
             vars,
             home,
             dirs,
+            keys: HashMap::new(),
             shell_failed,
         }
     }
@@ -163,6 +168,29 @@ impl Environment {
     /// A variable of the login shell.
     pub fn var(&self, name: &str) -> Option<String> {
         Some(self.vars.get(OsStr::new(name))?.to_str()?.to_owned())
+    }
+
+    pub fn set(&mut self, name: &str, value: impl Into<OsString>) {
+        self.vars.insert(name.into(), value.into());
+    }
+
+    pub fn unset(&mut self, name: &str) {
+        self.vars.remove(OsStr::new(name));
+    }
+
+    /// Notes a key saved in rcode, which the commands started here don't get
+    /// unless it's `set` too.
+    pub fn add_key(&mut self, name: &'static str, value: String) {
+        self.keys.insert(name, value);
+    }
+
+    /// A key saved in rcode, never one from the login shell.
+    pub fn key(&self, name: &str) -> Option<&str> {
+        self.keys.get(name).map(String::as_str)
+    }
+
+    pub fn has_keys(&self) -> bool {
+        !self.keys.is_empty()
     }
 
     pub fn home(&self) -> &Path {

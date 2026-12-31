@@ -4,6 +4,12 @@ export const agentNames: Record<AgentId, string> = {
   claude: "Claude Code",
   openai: "Codex",
   grok: "Grok Build",
+  opencode: "OpenCode",
+  copilot: "GitHub Copilot",
+  pi: "Pi",
+  kiro: "Kiro",
+  fx: "fx",
+  muse: "Muse",
   gemini: "Gemini",
   antigravity: "Antigravity",
 }

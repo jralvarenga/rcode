@@ -115,6 +115,7 @@ async fn serve(paths: Paths, is_remote: bool, _lock: &Lock) -> Result<(), String
         .manage(Server::new(Arc::clone(&seat), token.clone()))
         .build(move |event, payload| events.emit(event, &payload));
     crate::computers::capacity::track(&app);
+    crate::agents::keys::set_up(&app);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|error| format!("rcode can't listen on this computer: {error}"))?;

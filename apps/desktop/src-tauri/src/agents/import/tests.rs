@@ -2,6 +2,7 @@ use super::{
     super::{PROVIDERS, sessions::replay::Step},
     *,
 };
+use serde_json::json;
 use std::fs;
 
 const ID: &str = "0199a213-81c0-7800-8aa1-bbab2a035a53";
@@ -254,6 +255,74 @@ fn lists_and_reads_gemini_conversations() {
     }));
 }
 
+#[test]
+fn lists_and_reads_pi_conversations() {
+    let home = Home::new();
+    let folder = home.folder("work");
+    let header = |id: &str| json!({"type": "session", "version": 3, "id": id, "cwd": folder});
+    let message = |id: &str, parent: Option<&str>, message: Value| json!({"type": "message", "id": id, "parentId": parent, "message": message});
+    let user = |text: &str| json!({"role": "user", "content": [{"type": "text", "text": text}], "timestamp": 5});
+    let lines = [
+        header("s1"),
+        message("0", None, json!({"role": "system", "content": "You are"})),
+        message("1", Some("0"), user("Fix it")),
+        message(
+            "2",
+            Some("1"),
+            json!({"role": "assistant", "provider": "mock", "model": "large", "content": [
+                {"type": "thinking", "thinking": "Hm"},
+                {"type": "toolCall", "id": "a", "name": "edit", "arguments": {"path": "/a.ts", "edits": [{"oldText": "a", "newText": "b"}]}},
+                {"type": "toolCall", "id": "b", "name": "bash", "arguments": {"command": "ls"}},
+            ]}),
+        ),
+        message(
+            "3",
+            Some("2"),
+            json!({"role": "toolResult", "toolCallId": "a", "content": [], "isError": false}),
+        ),
+        message(
+            "4",
+            Some("3"),
+            json!({"role": "toolResult", "toolCallId": "b", "content": [{"type": "text", "text": "no"}], "isError": true}),
+        ),
+        message("5", Some("4"), user("Left behind")),
+        message("6", Some("4"), user("Thanks")),
+        json!({"type": "session_info", "id": "7", "parentId": "6", "name": "A small fix"}),
+    ];
+    let lines: Vec<_> = lines.iter().map(Value::to_string).collect();
+    home.write(".pi/agent/sessions/--work--/1_s1.jsonl", &lines.join("\n"));
+    // One from before there were branches, and one nobody wrote in.
+    let old = json!({"type": "message", "message": {"role": "user", "content": "Old"}});
+    home.write(
+        ".pi/agent/sessions/--work--/2_s2.jsonl",
+        &format!("{}\n{old}", header("s2")),
+    );
+    home.write(
+        ".pi/agent/sessions/--work--/3_s3.jsonl",
+        &header("s3").to_string(),
+    );
+    let found = list(ProviderId::Pi, &home.env()).unwrap();
+    let mut titles: Vec<_> = found
+        .sessions
+        .iter()
+        .map(|session| (session.id.as_str(), session.title.as_deref().unwrap()))
+        .collect();
+    titles.sort_unstable();
+    assert_eq!(titles, [("s1", "A small fix"), ("s2", "Old")]);
+    let transcript = read(ProviderId::Pi, &home.env(), "s1", &folder).unwrap();
+    assert_eq!(prompts(&transcript), ["Fix it", "Thanks"]);
+    assert_eq!(transcript.model.as_deref(), Some("mock/large"));
+    let tools: Vec<_> = transcript
+        .steps
+        .iter()
+        .map(|step| serde_json::to_value(step).unwrap()["event"]["tool"].clone())
+        .filter(Value::is_object)
+        .collect();
+    assert_eq!(tools[0]["diffs"][0]["path"], "/a.ts");
+    assert_eq!(tools[1]["kind"], "command");
+    assert_eq!(tools[1]["status"], "failed");
+}
+
 /// A CLI that answers like one that has two pages of conversations.
 #[cfg(unix)]
 #[test]
@@ -344,7 +413,7 @@ fn what_rcode_started_isnt_offered() {
 #[test]
 #[ignore = "reads the conversations on this computer"]
 fn live_conversations_are_read() {
-    let env = environment::get(false);
+    let env = crate::cli::environment::get(false);
     for provider in &PROVIDERS {
         let started = std::time::Instant::now();
         let found = list(provider.id, &env);

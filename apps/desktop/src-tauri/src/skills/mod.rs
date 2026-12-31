@@ -1,7 +1,7 @@
 //! Skills every agent of this computer gets (FR-RS-1), for Settings → Skills.
 //!
-//! rcode keeps one copy of each in `~/.agents/skills`, which Codex, Grok Build,
-//! Antigravity and Gemini read, and links it for the agents that don't.
+//! rcode keeps one copy of each in `~/.agents/skills`, which most agents read,
+//! and links it for Claude, which doesn't.
 //! `skills.json` lists what rcode added, so it only ever changes or removes its
 //! own. Skills added on another computer wait there until the person allows
 //! them here, since agents follow whatever a skill says.

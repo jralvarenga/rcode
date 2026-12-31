@@ -1,22 +1,20 @@
 //! Reads the models each CLI offers, from the CLI itself.
 use super::{
     ProviderId,
-    environment::{self, Environment},
+    environment::Environment,
+    keys,
     locate::{Cli, Flavor, locate},
     probe,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{
-    path::Path,
-    sync::atomic::AtomicBool,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Effort ids from lightest to heaviest, with the label the picker shows.
-const EFFORTS: [(&str, &str); 9] = [
+const EFFORTS: [(&str, &str); 10] = [
+    ("off", "Off"),
     ("none", "None"),
     ("minimal", "Minimal"),
     ("low", "Low"),
@@ -365,6 +363,304 @@ fn listed(env: &Environment, path: &Path) -> Vec<Model> {
         .unwrap_or_default()
 }
 
+fn json(env: &Environment, path: &Path, args: &[&str]) -> Option<Value> {
+    let output = probe::run(env, path, args, &AtomicBool::new(false))?;
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+fn simple(id: String, name: String) -> Model {
+    Model {
+        id,
+        name,
+        note: None,
+        is_default: false,
+        efforts: Vec::new(),
+        default_effort: None,
+    }
+}
+
+fn efforts<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<Effort> {
+    let mut levels: Vec<_> = ids.into_iter().map(effort).collect();
+    levels.sort_by_key(|level| rank(&level.id));
+    levels
+}
+
+/// Joins the efforts of models that come one per effort, as `models` lists
+/// them.
+fn join(models: Vec<Model>) -> Vec<Model> {
+    let rows: Vec<_> = models
+        .iter()
+        .map(|model| {
+            let mark = if model.is_default { " (default)" } else { "" };
+            format!("{} - {}{mark}", model.id, model.name)
+        })
+        .collect();
+    parse_list(&rows.join("\n"))
+}
+
+/// The choices of one of an ACP session's options, whether or not they come in
+/// groups.
+pub(super) fn choices(option: &Value) -> impl Iterator<Item = &Value> {
+    option["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|item| match item["options"].as_array() {
+            Some(group) => group.iter().collect::<Vec<_>>(),
+            None => vec![item],
+        })
+}
+
+/// One of an ACP session's options, by its id or else by what it's for.
+pub(super) fn option<'a>(reply: &'a Value, id: &str, category: &str) -> Option<&'a Value> {
+    let options = reply["configOptions"].as_array()?;
+    options
+        .iter()
+        .find(|option| option["id"] == id)
+        .or_else(|| options.iter().find(|option| option["category"] == category))
+}
+
+/// Names a model by itself, and who serves it apart.
+fn parse_opencode(reply: &Value) -> Vec<Model> {
+    let Some(option) = option(reply, "model", "model") else {
+        return Vec::new();
+    };
+    choices(option)
+        .filter_map(|choice| {
+            let id = text(choice, "value")?;
+            let label = text(choice, "name").unwrap_or_else(|| id.clone());
+            let (note, name) = match label.split_once(" / ") {
+                Some((provider, name)) => (Some(provider.to_owned()), name.to_owned()),
+                None => (None, label),
+            };
+            Some(Model {
+                note,
+                is_default: option["currentValue"] == *id,
+                ..simple(id, name)
+            })
+        })
+        .collect()
+}
+
+/// OpenCode only says which efforts a model has while it's the one in use, and
+/// changing it takes a few milliseconds. It keeps the session otherwise.
+fn opencode(env: &Environment, cli: &Cli, cancel: &AtomicBool) -> Vec<Model> {
+    let mut models = Vec::new();
+    let mut session = Value::Null;
+    let mut index = None;
+    probe::open_acp(ProviderId::Opencode, env, cli, TIMEOUT, cancel, |reply| {
+        let next = match index {
+            None if reply.is_null() => return None,
+            None => {
+                session = reply["sessionId"].clone();
+                models = parse_opencode(reply);
+                0
+            }
+            Some(index) => {
+                let Some(model): Option<&mut Model> = models.get_mut(index) else {
+                    // The session is deleted.
+                    return None;
+                };
+                if let Some(option) = option(reply, "effort", "thought_level") {
+                    let ids = choices(option).filter_map(|choice| choice["value"].as_str());
+                    model.efforts = efforts(ids.filter(|id| *id != "default"));
+                }
+                index + 1
+            }
+        };
+        index = Some(next);
+        Some(match models.get(next) {
+            Some(model) => (
+                "session/set_config_option",
+                json!({"sessionId": session, "configId": "model", "value": model.id}),
+            ),
+            None => ("session/delete", json!({"sessionId": session})),
+        })
+    });
+    models
+}
+
+fn parse_copilot(value: &Value) -> Vec<Model> {
+    let listed = value["models"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut models: Vec<_> = listed
+        .iter()
+        .filter(|model| model["policy"]["state"] != "disabled")
+        .filter_map(|model| {
+            let id = text(model, "id")?;
+            let name = text(model, "name").unwrap_or_else(|| id.clone());
+            let levels = model["supportedReasoningEfforts"].as_array();
+            Some(Model {
+                efforts: efforts(levels.into_iter().flatten().filter_map(Value::as_str)),
+                default_effort: text(model, "defaultReasoningEffort"),
+                ..simple(id, name)
+            })
+        })
+        .collect();
+    // Its sessions always offer it, though this list can leave it out.
+    if !models.is_empty() && !models.iter().any(|model| model.id == "auto") {
+        models.insert(0, simple("auto".into(), "Auto".into()));
+    }
+    for model in &mut models {
+        model.is_default = model.id == "auto";
+    }
+    models
+}
+
+/// Pi's levels: the extra ones only when the model names them, and the rest
+/// unless it says it doesn't have them.
+fn parse_pi(value: &Value) -> Vec<Model> {
+    let models = value["models"].as_array().map_or(&[][..], Vec::as_slice);
+    models
+        .iter()
+        .filter_map(|model| {
+            let (provider, id) = (text(model, "provider")?, text(model, "id")?);
+            let name = text(model, "name").unwrap_or_else(|| id.clone());
+            let levels = &model["thinkingLevelMap"];
+            let has = |level: &&str| match *level {
+                "xhigh" | "max" => levels[*level].is_string(),
+                _ => !levels.get(*level).is_some_and(Value::is_null),
+            };
+            let all = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+            let levels = all.into_iter().filter(|_| model["reasoning"] == true);
+            Some(Model {
+                note: Some(provider.clone()),
+                efforts: levels.filter(has).map(effort).collect(),
+                ..simple(format!("{provider}/{id}"), name)
+            })
+        })
+        .collect()
+}
+
+fn parse_muse(value: &Value) -> Vec<Model> {
+    let models = value["models"].as_array().map_or(&[][..], Vec::as_slice);
+    models
+        .iter()
+        .filter_map(|model| {
+            let id = text(model, "modelId")?;
+            let name = text(model, "displayLabel").unwrap_or_else(|| id.clone());
+            let variants = model["variants"].as_array().into_iter().flatten();
+            let ids = variants.filter_map(|variant| {
+                let named = ["reasoningEffort", "id", "name"];
+                variant
+                    .as_str()
+                    .or_else(|| named.iter().find_map(|key| variant[*key].as_str()))
+            });
+            // A variant can be something other than an effort.
+            let known = |id: &&str| EFFORTS.iter().any(|(effort, _)| effort == id);
+            Some(Model {
+                is_default: model["isDefault"] == true,
+                efforts: efforts(ids.filter(known)),
+                default_effort: text(model, "defaultReasoningEffort"),
+                ..simple(id, name)
+            })
+        })
+        .collect()
+}
+
+/// The efforts of Kiro's models, which it only tells an open session.
+/// Adapted from T3 Code, Copyright (c) 2026 T3 Tools Inc.
+/// SPDX-License-Identifier: MIT. See THIRD_PARTY_NOTICES.
+fn kiro_efforts(id: &str) -> (&'static [&'static str], Option<&'static str>) {
+    const ALL: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+    match id {
+        "claude-opus-5.5" => (ALL, Some("medium")),
+        "claude-opus-4.7" => (ALL, Some("xhigh")),
+        "claude-fable-5.1" | "claude-opus-5" | "claude-opus-4.8" | "claude-sonnet-5.5"
+        | "claude-sonnet-5" => (ALL, Some("high")),
+        "claude-opus-4.6" | "claude-sonnet-4.6" => {
+            (&["low", "medium", "high", "max"], Some("high"))
+        }
+        "gpt-5.6-sol" | "gpt-5.6-terra" | "gpt-5.6-luna" => (
+            &["none", "low", "medium", "high", "xhigh", "max"],
+            Some("high"),
+        ),
+        "kimi-k3" => (&["low", "high", "max"], Some("max")),
+        _ => (&[], None),
+    }
+}
+
+fn parse_kiro(value: &Value) -> Vec<Model> {
+    let models = value["models"].as_array().map_or(&[][..], Vec::as_slice);
+    models
+        .iter()
+        .filter_map(|model| {
+            let id = text(model, "model_id")?;
+            let (levels, default) = kiro_efforts(&id);
+            Some(Model {
+                is_default: value["default_model"] == *id,
+                efforts: efforts(levels.iter().copied()),
+                default_effort: default.map(str::to_owned),
+                ..simple(
+                    id.clone(),
+                    text(model, "model_name").unwrap_or_else(|| id.clone()),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Who serves fx's models. A model's id starts with one, which its sessions
+/// take apart.
+const FX_SOURCES: [(&str, &str); 4] = [
+    ("gateway", "Vercel AI Gateway"),
+    ("google", "Google"),
+    ("codex", "ChatGPT"),
+    ("grok", "Grok"),
+];
+
+fn parse_fx(source: &str, label: &str, value: &Value) -> Vec<Model> {
+    let models = value["models"].as_array().map_or(&[][..], Vec::as_slice);
+    models
+        .iter()
+        .filter_map(|model| {
+            let id = text(model, "id")?;
+            let levels = model["efforts"].as_array().into_iter().flatten();
+            Some(Model {
+                note: Some(label.to_owned()),
+                efforts: efforts(levels.filter_map(Value::as_str).filter(|id| *id != "auto")),
+                ..simple(
+                    format!("{source}:{id}"),
+                    text(model, "name").unwrap_or_else(|| id.clone()),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Lists the models of each source fx is signed in to, all at the same time.
+fn fx(env: &Environment, path: &Path) -> Vec<Model> {
+    std::thread::scope(|scope| {
+        let sources = FX_SOURCES.map(|(source, label)| {
+            let mut env = env.clone();
+            env.set("FX_PROVIDER", source);
+            env.set("FX_MODEL", "default");
+            scope.spawn(move || {
+                let status = json(&env, path, &["status", "--json"])?;
+                if status["auth"].as_str().is_none_or(|auth| auth == "missing") {
+                    return None;
+                }
+                let mut models = parse_fx(source, label, &json(&env, path, &["models", "--json"])?);
+                let default = format!("{source}:{}", status["model"].as_str().unwrap_or_default());
+                for model in &mut models {
+                    model.is_default = model.id == default;
+                }
+                Some(models)
+            })
+        });
+        let mut models: Vec<Model> = sources
+            .into_iter()
+            .filter_map(|source| source.join().ok().flatten())
+            .flatten()
+            .collect();
+        // Each source has its own, and only one can be the CLI's.
+        let mut has_default = false;
+        for model in &mut models {
+            model.is_default = model.is_default && !std::mem::replace(&mut has_default, true);
+        }
+        models
+    })
+}
+
 fn read(id: ProviderId, env: &Environment, cli: &Cli) -> Result<Vec<Model>, String> {
     let cancel = AtomicBool::new(false);
     let ask = |follow_up| probe::exchange(id, env, cli, follow_up, TIMEOUT, &cancel);
@@ -386,32 +682,44 @@ fn read(id: ProviderId, env: &Environment, cli: &Cli) -> Result<Vec<Model>, Stri
                 models
             }
         }
-        ProviderId::Antigravity => listed(env, &cli.path),
-        // Gemini CLI only names its models once a session is open. An empty
-        // folder keeps it from scanning any files.
-        ProviderId::Gemini => {
-            let nonce = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            let folder = std::env::temp_dir().join(format!("rcode-models-{nonce}"));
-            std::fs::create_dir(&folder)
-                .map_err(|error| format!("Could not create a temporary folder: {error}"))?;
-            let models = ask(Some((
-                "session/new",
-                json!({"cwd": folder, "mcpServers": []}),
-            )))
-            .map(|value| parse_acp(&value["models"]))
-            .unwrap_or_default();
-            let _ = std::fs::remove_dir_all(folder);
-            models
+        ProviderId::Antigravity if !env.has_keys() => listed(env, &cli.path),
+        // They only name them once a session is open. `agy models` doesn't take
+        // a key.
+        ProviderId::Gemini | ProviderId::Antigravity => {
+            let mut models = Vec::new();
+            probe::open_acp(id, env, cli, TIMEOUT, &cancel, |reply| {
+                models = parse_acp(&reply["models"]);
+                None
+            });
+            if id == ProviderId::Antigravity {
+                join(models)
+            } else {
+                models
+            }
         }
+        ProviderId::Opencode => opencode(env, cli, &cancel),
+        ProviderId::Copilot => probe::ask_copilot(env, &cli.path, "models.list", TIMEOUT, &cancel)
+            .map(|value| parse_copilot(&value))
+            .unwrap_or_default(),
+        ProviderId::Pi => probe::pi_models(env, &cli.path, TIMEOUT, &cancel)
+            .map(|value| parse_pi(&value))
+            .unwrap_or_default(),
+        ProviderId::Muse => probe::muse_models(env, &cli.path, TIMEOUT, &cancel)
+            .map(|value| parse_muse(&value))
+            .unwrap_or_default(),
+        ProviderId::Kiro => {
+            let args = ["chat", "--list-models", "--format", "json"];
+            json(env, &cli.path, &args)
+                .map(|value| parse_kiro(&value))
+                .unwrap_or_default()
+        }
+        ProviderId::Fx => fx(env, &cli.path),
     };
     Ok(models)
 }
 
 pub(super) fn list(id: ProviderId) -> Result<Vec<Model>, String> {
-    let env = environment::get(false);
+    let env = keys::environment(id, false);
     let cli = locate(id, &env, &AtomicBool::new(false)).ok_or("The CLI isn't installed.")?;
     let models = read(id, &env, &cli)?;
     if models.is_empty() {
@@ -540,6 +848,84 @@ mod tests {
         assert_eq!(acp[0].efforts[0].id, "low");
         assert_eq!(acp[0].default_effort.as_deref(), Some("high"));
         assert!(parse_acp(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn reads_the_models_of_the_newer_agents() {
+        let levels = |model: &Model| -> Vec<String> {
+            model
+                .efforts
+                .iter()
+                .map(|effort| effort.id.clone())
+                .collect()
+        };
+        let opencode = parse_opencode(&json!({"configOptions": [
+            {"id": "mode", "category": "mode", "options": []},
+            {"id": "model", "category": "model", "currentValue": "opencode/big-pickle", "options": [
+                {"value": "opencode/big-pickle", "name": "OpenCode Zen / Big Pickle"},
+                {"name": "Anthropic", "options": [
+                    {"value": "anthropic/x", "name": "Anthropic / Claude X"}]}]}
+        ]}));
+        assert_eq!(opencode.len(), 2);
+        assert!(opencode[0].is_default);
+        assert_eq!(opencode[1].name, "Claude X");
+        assert_eq!(opencode[1].note.as_deref(), Some("Anthropic"));
+
+        let copilot = parse_copilot(&json!({"models": [
+            {"id": "claude-x", "name": "Claude X", "supportedReasoningEfforts": ["high", "low"],
+             "defaultReasoningEffort": "high"},
+            {"id": "off", "name": "Off", "policy": {"state": "disabled"}}
+        ]}));
+        assert_eq!(copilot.len(), 2);
+        assert!(copilot[0].is_default && copilot[0].id == "auto");
+        assert_eq!(levels(&copilot[1]), ["low", "high"]);
+        assert!(parse_copilot(&Value::Null).is_empty());
+
+        let pi = parse_pi(&json!({"models": [
+            {"id": "claude-x", "name": "Claude X", "provider": "anthropic", "reasoning": true,
+             "thinkingLevelMap": {"off": null, "xhigh": "xhigh"}},
+            {"id": "plain", "provider": "ollama", "reasoning": false}
+        ]}));
+        assert_eq!(pi[0].id, "anthropic/claude-x");
+        assert_eq!(
+            levels(&pi[0]),
+            ["minimal", "low", "medium", "high", "xhigh"]
+        );
+        assert!(pi[1].efforts.is_empty());
+
+        let muse = parse_muse(&json!({"models": [
+            {"modelId": "muse-x", "displayLabel": "Muse X", "isDefault": true,
+             "variants": ["high", "low"], "defaultReasoningEffort": "high"}]}));
+        assert!(muse[0].is_default);
+        assert_eq!(levels(&muse[0]), ["low", "high"]);
+
+        let kiro = parse_kiro(&json!({"default_model": "claude-opus-5.5", "models": [
+            {"model_id": "claude-opus-5.5", "model_name": "Claude Opus 5.5"},
+            {"model_id": "new", "model_name": "New"}]}));
+        assert!(kiro[0].is_default);
+        assert_eq!(kiro[0].default_effort.as_deref(), Some("medium"));
+        assert!(kiro[1].efforts.is_empty());
+
+        let fx = parse_fx(
+            "codex",
+            "ChatGPT",
+            &json!({"ids": ["gpt-x"], "models": [
+                {"id": "gpt-x", "name": "GPT X", "efforts": ["auto", "low", "high"]}]}),
+        );
+        assert_eq!(fx[0].id, "codex:gpt-x");
+        assert_eq!(levels(&fx[0]), ["low", "high"]);
+    }
+
+    #[test]
+    fn joins_the_models_antigravity_lists_in_a_session() {
+        let models = join(parse_acp(
+            &json!({"currentModelId": "gemini-4-neon-high", "availableModels": [
+            {"modelId": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)"},
+            {"modelId": "gemini-4-neon-low", "name": "Gemini 4 Neon (Low)"}]}),
+        ));
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].name, "Gemini 4 Neon");
+        assert_eq!(ids(&models[0])[1], ("high", Some("gemini-4-neon-high")));
     }
 
     #[test]

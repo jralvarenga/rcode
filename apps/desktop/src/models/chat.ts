@@ -20,7 +20,18 @@ import type { Delegation, Sender } from "@/models/orchestration"
 import type { SecretRequest } from "@/models/secret"
 import type { Watch, WatchOrigin } from "@/models/watch"
 
-export type AgentId = "claude" | "openai" | "grok" | "gemini" | "antigravity"
+export type AgentId =
+  | "claude"
+  | "openai"
+  | "grok"
+  | "opencode"
+  | "copilot"
+  | "pi"
+  | "kiro"
+  | "fx"
+  | "muse"
+  | "gemini"
+  | "antigravity"
 
 export type Effort = {
   id: string

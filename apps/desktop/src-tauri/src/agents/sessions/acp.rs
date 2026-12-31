@@ -1,15 +1,16 @@
-//! The Agent Client Protocol, for Grok Build, Antigravity and Gemini.
+//! The Agent Client Protocol, for every agent but Codex, Claude and Pi.
 use super::{
     super::{
         ProviderId,
         locate::Flavor,
+        models::{choices, option as session_option},
         tools::{self, ToolAccess},
     },
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
-        Access, Answer, Event, Mode, Outcome, Permission, PlanStep, Segment, Settings, StepStatus,
-        Tool, ToolKind, ToolStatus, Turn,
+        Access, Answer, Event, Mode, Outcome, Permission, PlanStep, Question, QuestionOption,
+        Segment, Settings, StepStatus, Tool, ToolKind, ToolStatus, Turn,
     },
     risk::{Guard, Reason},
     servers::{acp_servers, http_server},
@@ -20,12 +21,14 @@ use serde_json::{Value, json};
 pub mod replay;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet, VecDeque},
     path::{Component, Path, PathBuf},
 };
 
 const INITIALIZE: u64 = 1;
 const OPEN_SESSION: u64 = 2;
+/// Past any id a session counts up to.
+const AUTHENTICATE: u64 = 1_000_000_000;
 const AUTH_REQUIRED: i64 = -32000;
 
 /// How a CLI is told which model to run.
@@ -35,15 +38,51 @@ enum ModelSwitch {
     Launch,
     Method,
     ConfigOption,
+    /// Through the session's own options, each confirmed before the message
+    /// goes out, along with the one that makes it ask first.
+    Options,
+}
+
+/// One of the session's options to change before a message.
+#[derive(Clone)]
+struct Step {
+    kind: StepKind,
+    id: &'static str,
+    category: &'static str,
+    /// `None` puts back the option's own default.
+    value: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StepKind {
+    /// Makes it ask before it acts. No message goes out without it.
+    Safety,
+    /// Who serves the model, for a CLI with several.
+    Source,
+    Model,
+    Effort,
 }
 
 pub struct Acp {
+    provider: ProviderId,
     /// Where it may work. It starts in the first.
     folders: Vec<String>,
     guard: Guard,
     switch: ModelSwitch,
     settings: Settings,
     applied: (Option<String>, Option<String>),
+    /// The session's options, as its last answer listed them.
+    options: Value,
+    steps: VecDeque<Step>,
+    /// The change that waits for its answer.
+    step: Option<(u64, Step)>,
+    /// The message that goes out after the steps.
+    waiting: Option<Turn>,
+    /// The sign-in it's told to use, and what opens the session after it.
+    sign_in: Option<&'static str>,
+    opening: Option<Value>,
+    /// The calls of this turn that were allowed.
+    approved: HashSet<String>,
     /// The session's own modes, and the one it's in.
     modes: Vec<String>,
     native_mode: Option<String>,
@@ -53,6 +92,8 @@ pub struct Acp {
     resume: bool,
     open: bool,
     broken: bool,
+    /// Whether what failed says nothing about the conversation it resumed.
+    keeps_conversation: bool,
     queued: Option<Turn>,
     prompt: Option<u64>,
     model_request: Option<u64>,
@@ -94,8 +135,8 @@ pub struct FolderFlag {
     pub goes_first: bool,
 }
 
-pub fn folder_flag(provider: ProviderId) -> FolderFlag {
-    match provider {
+pub fn folder_flag(provider: ProviderId) -> Option<FolderFlag> {
+    let flag = match provider {
         ProviderId::Antigravity => FolderFlag {
             name: "--add-dir",
             help: &["acp", "--help"],
@@ -106,12 +147,84 @@ pub fn folder_flag(provider: ProviderId) -> FolderFlag {
             help: &["--help"],
             goes_first: true,
         },
-        _ => FolderFlag {
+        ProviderId::Grok | ProviderId::Copilot => FolderFlag {
             name: "--add-dir",
             help: &["--help"],
             goes_first: true,
         },
+        // They ask before they leave the first.
+        _ => return None,
+    };
+    Some(flag)
+}
+
+/// OpenCode's settings for one session. It runs everything without asking
+/// unless it's told to, so the person's own settings only get that changed.
+/// rcode's tools that change nothing don't ask.
+///
+/// An agent's own rules win over the general ones, and a project's files can
+/// bring agents, so each of `agents` (what `opencode debug agents` lists) gets
+/// its rules again with every "allow" as "ask". `None` when they can't be read.
+pub fn opencode_config(
+    own: Option<&str>,
+    tools: Option<&ToolAccess>,
+    agents: &Value,
+) -> Option<String> {
+    let mut config = own
+        .and_then(|own| serde_json::from_str::<Value>(own).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    let with_tools = |mut rules: Value| {
+        for name in tools.into_iter().flat_map(ToolAccess::reading) {
+            rules[format!("{}_{name}", tools::SERVER)] = json!("allow");
+        }
+        rules
+    };
+    config["permission"] = with_tools(json!({"*": "ask"}));
+    let agents = agents.as_array().filter(|agents| !agents.is_empty())?;
+    for agent in agents {
+        let id = agent["id"].as_str()?;
+        let rules = with_tools(asking_rules(agent["permissions"].as_array()?)?);
+        if !config["agent"].is_object() {
+            config["agent"] = json!({});
+        }
+        if !config["agent"][id].is_object() {
+            config["agent"][id] = json!({});
+        }
+        config["agent"][id]["permission"] = rules;
     }
+    // The newer names of the same settings, which would go against these.
+    if let Some(config) = config.as_object_mut() {
+        config.remove("permissions");
+        config.remove("agents");
+    }
+    Some(config.to_string())
+}
+
+/// An OpenCode agent's rules, where the last that fits decides, with nothing
+/// allowed but asking the person a question.
+fn asking_rules(rules: &[Value]) -> Option<Value> {
+    let mut asking = json!({"*": "ask"});
+    for rule in rules {
+        let (action, resource) = (rule["action"].as_str()?, rule["resource"].as_str()?);
+        let effect = match rule["effect"].as_str()? {
+            "deny" => "deny",
+            "allow" if action == "question" => "allow",
+            _ => "ask",
+        };
+        if resource != "*" {
+            if !asking[action].is_object() {
+                let general = asking[action].as_str().or(asking["*"].as_str());
+                asking[action] = json!({"*": general.unwrap_or("ask")});
+            }
+            asking[action][resource] = json!(effect);
+        } else if action == "*" {
+            asking = json!({"*": effect});
+        } else {
+            asking[action] = json!(effect);
+        }
+    }
+    Some(asking)
 }
 
 /// The CLI's arguments, with the model for the one that needs it up front.
@@ -135,15 +248,24 @@ impl Acp {
         resume: Option<String>,
     ) -> Self {
         Self {
+            provider,
             guard: Guard::new(&folders),
             folders,
             switch: match (provider, flavor) {
                 (_, Flavor::LegacyAgent) => ModelSwitch::Launch,
                 (ProviderId::Antigravity, _) => ModelSwitch::ConfigOption,
-                _ => ModelSwitch::Method,
+                (ProviderId::Grok | ProviderId::Gemini, _) => ModelSwitch::Method,
+                _ => ModelSwitch::Options,
             },
             settings,
             applied: (None, None),
+            options: Value::Null,
+            steps: VecDeque::new(),
+            step: None,
+            waiting: None,
+            sign_in: None,
+            opening: None,
+            approved: HashSet::new(),
             modes: Vec::new(),
             native_mode: None,
             plans: Vec::new(),
@@ -151,6 +273,7 @@ impl Acp {
             session: resume,
             open: false,
             broken: false,
+            keeps_conversation: false,
             queued: None,
             prompt: None,
             model_request: None,
@@ -180,6 +303,12 @@ impl Acp {
     /// Connects its session to the MCP servers of Settings.
     pub fn with_servers(mut self, servers: Vec<Launch>, token: String) -> Self {
         self.servers = (servers, token);
+        self
+    }
+
+    /// Has it sign in this way before it opens its session.
+    pub fn signing_in(mut self, method: Option<&'static str>) -> Self {
+        self.sign_in = method;
         self
     }
 
@@ -225,6 +354,140 @@ impl Acp {
         self.next_id
     }
 
+    /// What has to be set for these settings, the safest first.
+    fn plan_steps(&self, settings: &Settings) -> VecDeque<Step> {
+        let step = |kind, id, category, value: Option<&str>| Step {
+            kind,
+            id,
+            category,
+            value: value.map(str::to_owned),
+        };
+        let safety = match self.provider {
+            ProviderId::Fx => Some(("mode", "mode", "ask")),
+            ProviderId::Muse => Some(("mode", "mode", "promptUnmatched")),
+            ProviderId::Kiro => Some(("autopilot", "autopilot", "off")),
+            ProviderId::Copilot => Some(("allow_all", "permissions", "off")),
+            _ => None,
+        };
+        let mut steps: VecDeque<_> = safety
+            .map(|(id, category, value)| step(StepKind::Safety, id, category, Some(value)))
+            .into_iter()
+            .collect();
+        if let Some(model) = settings.model.as_deref() {
+            let model = match model.split_once(':') {
+                Some((source, model)) if self.provider == ProviderId::Fx => {
+                    steps.push_back(step(StepKind::Source, "provider", "provider", Some(source)));
+                    model
+                }
+                _ => model,
+            };
+            steps.push_back(step(StepKind::Model, "model", "model", Some(model)));
+            let effort = settings.effort.as_deref();
+            let id = if self.provider == ProviderId::Kiro {
+                "effortLevel"
+            } else {
+                "effort"
+            };
+            steps.push_back(step(StepKind::Effort, id, "thought_level", effort));
+        }
+        steps
+    }
+
+    /// Makes the next change that is needed, or sends the message when none is.
+    /// Each waits for the one before: a model decides which efforts there are.
+    fn advance(&mut self, out: &mut Output) {
+        if self.step.is_some() {
+            return;
+        }
+        while let Some(step) = self.steps.pop_front() {
+            let option = session_option(&self.options, step.id, step.category);
+            let wanted = step.value.as_deref();
+            let is_offered = |value: &str| {
+                option.is_some_and(|option| choices(option).any(|choice| choice["value"] == value))
+            };
+            let current = option.and_then(|option| option["currentValue"].as_str());
+            let value = match step.kind {
+                StepKind::Safety if option.is_none() && self.provider == ProviderId::Copilot => {
+                    // It asks unless it's told otherwise.
+                    continue;
+                }
+                StepKind::Safety if wanted.is_none_or(|value| !is_offered(value)) => {
+                    self.refuse(None, out);
+                    return;
+                }
+                StepKind::Source if option.is_none() => continue,
+                StepKind::Source | StepKind::Model
+                    if wanted.is_some_and(|value| !is_offered(value)) =>
+                {
+                    let model = wanted.unwrap_or_default();
+                    out.emit(Event::Notice {
+                        message: format!("{model} isn't available, so it kept its model."),
+                    });
+                    continue;
+                }
+                // Without an effort it goes back to the model's own.
+                StepKind::Effort => match wanted.unwrap_or("default") {
+                    value if is_offered(value) => value.to_owned(),
+                    _ => continue,
+                },
+                _ => match wanted {
+                    Some(value) => value.to_owned(),
+                    None => continue,
+                },
+            };
+            if current == Some(&value) {
+                continue;
+            }
+            let id = option.map_or(json!(step.id), |option| option["id"].clone());
+            let params = json!({"sessionId": self.session, "configId": id, "value": value});
+            let request = self.request("session/set_config_option", params, out);
+            self.step = Some((request, step));
+            return;
+        }
+        if let Some(turn) = self.waiting.take() {
+            self.select_mode(turn.settings.mode, out);
+            self.prompt(&turn, out);
+        }
+    }
+
+    /// Fails the message, since the CLI would act without asking.
+    fn refuse(&mut self, error: Option<String>, out: &mut Output) {
+        self.steps.clear();
+        self.keeps_conversation = true;
+        if self.waiting.is_some() {
+            let error = error.map_or(String::new(), |error| format!(" {error}"));
+            let message = format!(
+                "rcode couldn't make this CLI ask before it acts, so your message wasn't sent. Update it, then try again.{error}"
+            );
+            self.end(Outcome::Failed, Some(message), out);
+        }
+    }
+
+    fn stepped(&mut self, step: &Step, error: Option<String>, result: &Value, out: &mut Output) {
+        if result["configOptions"].is_array() {
+            self.options = json!({"configOptions": result["configOptions"]});
+        }
+        match (error, step.kind) {
+            (Some(error), StepKind::Safety) => return self.refuse(Some(error), out),
+            (Some(error), _) => {
+                let value = step.value.as_deref().unwrap_or("its default");
+                out.emit(Event::Notice {
+                    message: format!("Couldn't switch to {value}. {error}"),
+                });
+            }
+            // It can take the change and stay as it was.
+            (None, StepKind::Safety) => {
+                let option = session_option(&self.options, step.id, step.category);
+                let current = option.and_then(|option| option["currentValue"].as_str());
+                if current != step.value.as_deref() && result["configOptions"].is_array() {
+                    return self.refuse(None, out);
+                }
+            }
+            _ => {}
+        }
+        self.advance(out);
+    }
+
     fn select_model(&mut self, settings: &Settings, out: &mut Output) {
         let wanted = (settings.model.clone(), settings.effort.clone());
         self.settings = settings.clone();
@@ -249,15 +512,23 @@ impl Acp {
     /// Puts the session in the CLI's own mode for the message, when it has
     /// one, and back in its first for work.
     fn select_mode(&mut self, mode: Option<Mode>, out: &mut Output) {
+        // Theirs say how much they ask, which rcode set already.
+        if matches!(self.provider, ProviderId::Fx | ProviderId::Muse) {
+            return;
+        }
+        // Copilot's are addresses that end in the name.
+        let name = |id: &str| id.rsplit('#').next().unwrap_or(id).to_owned();
+        let find = |wanted: &str| self.modes.iter().find(|id| name(id) == wanted);
         let wanted = match mode {
-            Some(Mode::Plan) => self.modes.iter().find(|id| *id == "plan"),
-            Some(Mode::Ask) => self.modes.iter().find(|id| *id == "ask"),
+            Some(Mode::Plan) => find("plan"),
+            Some(Mode::Ask) => find("ask"),
             None => None,
         };
         // Only what rcode changed is put back.
-        let is_changed = matches!(self.native_mode.as_deref(), Some("plan" | "ask"));
+        let native = self.native_mode.as_deref().map(name);
+        let is_changed = matches!(native.as_deref(), Some("plan" | "ask"));
         let wanted = wanted.or_else(|| {
-            let is_work = |id: &&String| !matches!(id.as_str(), "plan" | "ask");
+            let is_work = |id: &&String| !matches!(name(id).as_str(), "plan" | "ask");
             self.modes.iter().find(is_work).filter(|_| is_changed)
         });
         let Some(wanted) = wanted
@@ -295,9 +566,20 @@ impl Acp {
         }
     }
 
-    fn start(&mut self, turn: &Turn, out: &mut Output) {
+    fn start(&mut self, turn: Turn, out: &mut Output) {
+        if self.switch == ModelSwitch::Options {
+            self.settings = turn.settings.clone();
+            self.steps = self.plan_steps(&turn.settings);
+            self.waiting = Some(turn);
+            self.advance(out);
+            return;
+        }
         self.select_model(&turn.settings, out);
         self.select_mode(turn.settings.mode, out);
+        self.prompt(&turn, out);
+    }
+
+    fn prompt(&mut self, turn: &Turn, out: &mut Output) {
         let mut prompt: Vec<_> = turn
             .attachments
             .iter()
@@ -327,6 +609,9 @@ impl Acp {
     fn end(&mut self, outcome: Outcome, message: Option<String>, out: &mut Output) {
         self.prompt = None;
         self.queued = None;
+        self.waiting = None;
+        self.steps.clear();
+        self.approved.clear();
         self.requests.clear();
         self.tools.clear();
         self.inputs.clear();
@@ -374,9 +659,24 @@ impl Acp {
                 } else {
                     "session/new"
                 };
-                out.send(json!({
+                let open = json!({
                     "jsonrpc": "2.0", "id": OPEN_SESSION, "method": method, "params": params,
-                }));
+                });
+                match self.sign_in {
+                    Some(sign_in) => {
+                        out.send(json!({
+                            "jsonrpc": "2.0", "id": AUTHENTICATE, "method": "authenticate",
+                            "params": {"methodId": sign_in},
+                        }));
+                        self.opening = Some(open);
+                    }
+                    None => out.send(open),
+                }
+            }
+            AUTHENTICATE if error.is_none() => {
+                if let Some(open) = self.opening.take() {
+                    out.send(open);
+                }
             }
             OPEN_SESSION if error.is_none() => {
                 self.open = true;
@@ -391,16 +691,24 @@ impl Acp {
                     .filter_map(|mode| string(mode, "id"))
                     .collect();
                 self.native_mode = string(modes, "currentModeId");
+                self.options = json!({"configOptions": result["configOptions"]});
                 if let Some(native_id) = self.session.clone() {
                     out.emit(Event::Ready { native_id });
                 }
                 match self.queued.take() {
-                    Some(turn) => self.start(&turn, out),
+                    Some(turn) => self.start(turn, out),
+                    // Ready before the first message.
+                    None if self.switch == ModelSwitch::Options => {
+                        self.steps = self.plan_steps(&self.settings);
+                        self.advance(out);
+                    }
                     None => self.select_model(&self.settings.clone(), out),
                 }
             }
-            INITIALIZE | OPEN_SESSION => {
+            INITIALIZE | AUTHENTICATE | OPEN_SESSION => {
                 self.broken = true;
+                self.keeps_conversation =
+                    id == AUTHENTICATE || message["error"]["code"] == AUTH_REQUIRED;
                 if self.queued.is_some() {
                     self.end(Outcome::Failed, error, out);
                 }
@@ -414,6 +722,11 @@ impl Acp {
                 }
                 _ => self.end(Outcome::Completed, None, out),
             },
+            _ if self.step.as_ref().is_some_and(|(step, _)| *step == id) => {
+                if let Some((_, step)) = self.step.take() {
+                    self.stepped(&step, error, result, out);
+                }
+            }
             _ if Some(id) == self.model_request => {
                 if let Some(error) = error {
                     let model = self.applied.0.take().unwrap_or_default();
@@ -675,7 +988,26 @@ impl Acp {
         }
     }
 
+    /// Shows a form as questions. One that only has an address to open isn't
+    /// supported, and is declined so the agent goes on.
+    fn question(&mut self, message: &Value, out: &mut Output) {
+        let id = message["id"].to_string();
+        let questions = questions(&message["params"]);
+        if questions.is_empty() {
+            out.send(json!({
+                "jsonrpc": "2.0", "id": message["id"], "result": {"action": "decline"},
+            }));
+            return;
+        }
+        self.requests.insert(id.clone(), message.clone());
+        out.emit(Event::Question { id, questions });
+    }
+
     fn ask(&mut self, message: &Value, out: &mut Output) {
+        if message["method"] == "elicitation/create" {
+            self.question(message, out);
+            return;
+        }
         if message["method"] != "session/request_permission" {
             if matches!(
                 message["method"].as_str(),
@@ -715,6 +1047,30 @@ impl Acp {
         {
             tool.subject = command.to_owned();
         }
+        // Kiro shows every file it changed again once it's done.
+        let review = &params["_meta"]["kiro"];
+        if review["type"] == "turn_approval" {
+            let files = review["files"].as_array().map_or(&[][..], Vec::as_slice);
+            let is_known = |file: &Value| {
+                let id = file["toolCallId"].as_str();
+                id.is_some_and(|id| self.approved.contains(id))
+            };
+            if !files.is_empty() && files.iter().all(is_known) {
+                let id = message["id"].to_string();
+                self.requests.insert(id.clone(), message.clone());
+                self.answer(&id, &["allow_once"], out);
+                return;
+            }
+            let paths: Vec<_> = files
+                .iter()
+                .filter_map(|file| string(file, "path"))
+                .collect();
+            tool.kind = ToolKind::Edit;
+            tool.subject = paths.join("\n");
+            if let Some(id) = &tool_id {
+                self.paths.insert(id.clone(), paths);
+            }
+        }
         let in_folders = tool_id.as_ref().is_some_and(|id| self.stays_in_folders(id));
         let id = message["id"].to_string();
         self.requests.insert(id.clone(), message.clone());
@@ -725,23 +1081,25 @@ impl Acp {
         }
         let is_full = self.settings.access == Access::Full;
         let risk = is_full
-            .then(|| self.risk(&tool, tool_id.as_deref(), input))
+            .then(|| self.risk(&tool, tool_id.as_deref(), call, input))
             .flatten();
         let own = self.own_tools.as_ref().and_then(|tools| {
             let name = mcp_name(&tool, input)?;
             tools.allows(self.settings.access, name)
         });
+        let reads = self.only_reads(&tool, tool_id.as_deref(), input);
         self.title_mcp(&mut tool, input);
         // What rcode's own tools start is asked about on its own.
         let risk = risk.filter(|_| own.is_none());
         let allowed = match self.settings.access {
             _ if own == Some(true) => true,
             Access::Full => risk.is_none(),
+            _ if reads => true,
             Access::Edits => tool.kind == ToolKind::Edit && in_folders,
             Access::Ask => false,
         };
         if allowed {
-            let kinds: &[&str] = if is_full {
+            let kinds: &[&str] = if is_full || !self.remembers() {
                 &["allow_once"]
             } else {
                 &["allow_once", "allow_always"]
@@ -761,9 +1119,50 @@ impl Acp {
                 subject,
                 reason: risk.map(str::to_owned),
                 diffs: tool.diffs,
-                can_always_allow: !is_full && option(params, "allow_always").is_some(),
+                can_always_allow: !is_full
+                    && self.remembers()
+                    && option(params, "allow_always").is_some(),
             },
         });
+    }
+
+    /// Whether "always" only lasts for the session. For the rest it's saved for
+    /// the whole project, or it isn't known.
+    fn remembers(&self) -> bool {
+        self.switch != ModelSwitch::Options
+    }
+
+    /// Whether a call only looks at the chat's own folders. These CLIs are told
+    /// to ask about everything, reading included. Copilot says a server's tools
+    /// read too, whatever they do.
+    fn only_reads(&self, tool: &Tool, id: Option<&str>, input: &Value) -> bool {
+        if self.switch != ModelSwitch::Options || self.provider == ProviderId::Copilot {
+            return false;
+        }
+        let has_paths = id
+            .and_then(|id| self.paths.get(id))
+            .is_some_and(|paths| !paths.is_empty());
+        let stays = !has_paths || id.is_some_and(|id| self.stays_in_folders(id));
+        match tool.kind {
+            ToolKind::Read => has_paths && stays,
+            // It searches where it works, unless anything it was given leads
+            // elsewhere. Each CLI has its own name for the folder.
+            ToolKind::Search => {
+                let mut given = input
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|input| input.values());
+                stays
+                    && (has_paths || input["pattern"].is_string())
+                    && given.all(|value| match value {
+                        Value::String(text) if text.starts_with(['/', '~']) => self.is_inside(text),
+                        Value::String(text) => !text.contains(".."),
+                        Value::Array(_) | Value::Object(_) => false,
+                        _ => true,
+                    })
+            }
+            _ => false,
+        }
     }
 
     /// Names a call of an MCP server's tool the way every CLI's shows.
@@ -783,7 +1182,7 @@ impl Acp {
     }
 
     /// Why a call needs an answer even with full access.
-    fn risk(&self, tool: &Tool, id: Option<&str>, input: &Value) -> Option<Reason> {
+    fn risk(&self, tool: &Tool, id: Option<&str>, call: &Value, input: &Value) -> Option<Reason> {
         let paths = id.and_then(|id| self.paths.get(id));
         let paths = paths.map_or(&[][..], Vec::as_slice);
         let deletes = ["Delete ", "Move "]
@@ -806,6 +1205,12 @@ impl Acp {
                 .filter(|diff| diff.change == Change::Deleted)
                 .find_map(|diff| self.guard.delete(&diff.path))
                 .or_else(|| paths.iter().find_map(|path| self.guard.write(path))),
+            // It says every server's tool reads, even with a path to delete.
+            ToolKind::Read if self.provider == ProviderId::Copilot => {
+                let title = call["title"].as_str().unwrap_or(&tool.subject);
+                let reads = || paths.iter().find_map(|path| self.guard.read(path));
+                self.guard.tool(title, input).or_else(reads)
+            }
             ToolKind::Read | ToolKind::Search => {
                 paths.iter().find_map(|path| self.guard.read(path))
             }
@@ -824,7 +1229,8 @@ impl Acp {
             .iter()
             .chain(list("content"))
             .chain([&update["rawInput"]])
-            .filter_map(|value| string(value, "path"));
+            .filter_map(|value| string(value, "path"))
+            .map(|path| plain_path(&path).to_owned());
         self.paths.entry(id.to_owned()).or_default().extend(paths);
     }
 
@@ -833,14 +1239,42 @@ impl Acp {
         let Some(paths) = self.paths.get(id) else {
             return false;
         };
-        let cwd = Path::new(&self.folders[0]);
-        let folders = self.folders.iter().map(Path::new);
-        let folders: Vec<_> = folders.filter_map(real_path).collect();
-        !paths.is_empty()
-            && paths.iter().all(|path| {
-                real_path(&cwd.join(path))
-                    .is_some_and(|path| folders.iter().any(|folder| path.starts_with(folder)))
-            })
+        !paths.is_empty() && paths.iter().all(|path| self.is_inside(path))
+    }
+
+    fn is_inside(&self, path: &str) -> bool {
+        // Whether a CLI reads this as the home folder is its own choice.
+        if path.starts_with('~') {
+            return false;
+        }
+        real_path(&Path::new(&self.folders[0]).join(path)).is_some_and(|path| {
+            let folders = self.folders.iter().map(Path::new);
+            folders
+                .filter_map(real_path)
+                .any(|folder| path.starts_with(folder))
+        })
+    }
+
+    /// Answers a form, or declines it. Returns whether the request was one.
+    fn fill_in(
+        &mut self,
+        id: &str,
+        answers: Option<&HashMap<String, Vec<String>>>,
+        out: &mut Output,
+    ) -> bool {
+        let is_form = |message: &&Value| message["method"] == "elicitation/create";
+        let Some(message) = self.requests.get(id).filter(is_form) else {
+            return false;
+        };
+        let result = match answers {
+            Some(answers) => {
+                json!({"action": "accept", "content": form(&message["params"], answers)})
+            }
+            None => json!({"action": "decline"}),
+        };
+        out.send(json!({"jsonrpc": "2.0", "id": message["id"], "result": result}));
+        self.requests.remove(id);
+        true
     }
 
     /// Picks the first of these kinds of option the CLI offers.
@@ -851,6 +1285,12 @@ impl Acp {
         let choice = kinds
             .iter()
             .find_map(|kind| option(&message["params"], kind));
+        if choice.is_some()
+            && kinds.first().is_some_and(|kind| kind.starts_with("allow"))
+            && let Some(call) = string(&message["params"]["toolCall"], "toolCallId")
+        {
+            self.approved.insert(call);
+        }
         let outcome = choice.map_or_else(
             || json!({"outcome": "cancelled"}),
             |id| json!({"outcome": "selected", "optionId": id}),
@@ -859,6 +1299,112 @@ impl Acp {
             "jsonrpc": "2.0", "id": message["id"], "result": {"outcome": outcome},
         }));
     }
+}
+
+/// A file's path, from CLIs that write some as addresses.
+fn plain_path(path: &str) -> &str {
+    path.strip_prefix("file://").unwrap_or(path)
+}
+
+/// The fields of a form, as the questions they are. Text typed for a choice
+/// has a field of its own, named after it.
+fn questions(params: &Value) -> Vec<Question> {
+    let Some(fields) = params["requestedSchema"]["properties"].as_object() else {
+        return Vec::new();
+    };
+    let message = string(params, "message").unwrap_or_default();
+    fields
+        .iter()
+        .filter(|(id, _)| typed_for(id).is_none_or(|choice| !fields.contains_key(choice)))
+        .map(|(id, field)| {
+            let multiple = field["type"] == "array";
+            let from = if multiple { &field["items"] } else { field };
+            let mut options: Vec<_> = ["oneOf", "anyOf"]
+                .iter()
+                .filter_map(|key| from[*key].as_array())
+                .flatten()
+                .filter_map(|choice| {
+                    let value = string(choice, "const")?;
+                    Some(QuestionOption {
+                        label: string(choice, "title").unwrap_or(value),
+                        description: string(choice, "description").unwrap_or_default(),
+                    })
+                })
+                .collect();
+            let plain = |label: &str| QuestionOption {
+                label: label.to_owned(),
+                description: String::new(),
+            };
+            let named = from["enum"].as_array().into_iter().flatten();
+            options.extend(named.filter_map(Value::as_str).map(plain));
+            if field["type"] == "boolean" {
+                options.extend(["Yes", "No"].map(plain));
+            }
+            let header = string(field, "title").unwrap_or_default();
+            let text = string(field, "description")
+                .or_else(|| (!message.is_empty()).then(|| message.clone()))
+                .unwrap_or_else(|| header.clone());
+            Question {
+                id: id.clone(),
+                header,
+                text,
+                options,
+                multiple,
+            }
+        })
+        .collect()
+}
+
+fn typed_for(id: &str) -> Option<&str> {
+    id.strip_suffix("_custom")
+}
+
+/// Fills in a form with the labels the person picked or the text they typed.
+fn form(params: &Value, answers: &HashMap<String, Vec<String>>) -> Value {
+    let fields = &params["requestedSchema"]["properties"];
+    let mut content = json!({});
+    for (id, given) in answers {
+        let field = &fields[id];
+        if field.is_null() || given.is_empty() {
+            continue;
+        }
+        let from = if field["type"] == "array" {
+            &field["items"]
+        } else {
+            field
+        };
+        let choices: Vec<_> = ["oneOf", "anyOf"]
+            .iter()
+            .filter_map(|key| from[*key].as_array())
+            .flatten()
+            .collect();
+        let value = |label: &String| {
+            let choice = choices
+                .iter()
+                .find(|choice| choice["title"] == **label || choice["const"] == **label);
+            choice.map(|choice| choice["const"].clone())
+        };
+        let typed = format!("{id}_custom");
+        match field["type"].as_str() {
+            Some("array") => {
+                let picked = |label| value(label).unwrap_or_else(|| json!(label));
+                content[id] = given.iter().map(picked).collect();
+            }
+            Some("boolean") => content[id] = json!(given[0] == "Yes"),
+            Some("integer" | "number") => {
+                let number = serde_json::from_str::<Value>(&given[0]).ok();
+                content[id] = number.filter(Value::is_number).unwrap_or(json!(given[0]));
+            }
+            _ => match value(&given[0]) {
+                Some(value) => content[id] = value,
+                None if !choices.is_empty() && !fields[&typed].is_null() => {
+                    content[typed] = json!(given[0]);
+                }
+                None => content[id] = json!(given[0]),
+            },
+        }
+    }
+    content
 }
 
 /// Where a path leads once its links are followed, even if its end doesn't
@@ -886,6 +1432,9 @@ fn option(params: &Value, kind: &str) -> Option<String> {
 impl Adapter for Acp {
     fn open(&mut self, out: &mut Output) {
         let mut capabilities = json!({"subagents": {}, "_meta": {"subagents": true}});
+        if self.switch == ModelSwitch::Options {
+            capabilities["elicitation"] = json!({"form": {}});
+        }
         if self.suggests {
             capabilities["session"] = json!({"promptSuggestions": {}});
         }
@@ -916,6 +1465,12 @@ impl Adapter for Acp {
                         }
                     }
                     Some(session)
+                        if update["sessionUpdate"] == "config_option_update"
+                            && self.session.as_deref() == Some(session) =>
+                    {
+                        self.options = json!({"configOptions": update["configOptions"]});
+                    }
+                    Some(session)
                         if update["sessionUpdate"] == "available_commands_update"
                             && self.session.as_deref().is_none_or(|id| id == session) =>
                     {
@@ -935,15 +1490,16 @@ impl Adapter for Acp {
     }
 
     fn send_turn(&mut self, turn: Turn, out: &mut Output) {
+        self.keeps_conversation = false;
         if self.open {
-            self.start(&turn, out);
+            self.start(turn, out);
         } else {
             self.queued = Some(turn);
         }
     }
 
     fn interrupt(&mut self, out: &mut Output) {
-        if self.queued.is_some() {
+        if self.queued.is_some() || self.waiting.is_some() {
             self.end(Outcome::Interrupted, None, out);
         } else if self.prompt.is_some() {
             out.send(json!({
@@ -952,14 +1508,25 @@ impl Adapter for Acp {
             }));
             // The protocol wants every open request answered as cancelled.
             for id in self.requests.keys().cloned().collect::<Vec<_>>() {
-                self.answer(&id, &[], out);
+                if !self.fill_in(&id, None, out) {
+                    self.answer(&id, &[], out);
+                }
                 out.emit(Event::RequestClosed { id });
             }
         }
     }
 
     fn respond(&mut self, id: &str, answer: Answer, out: &mut Output) {
+        let answers = match &answer {
+            Answer::Answers { answers } => Some(answers),
+            _ => None,
+        };
+        if self.fill_in(id, answers, out) {
+            out.emit(Event::RequestClosed { id: id.to_owned() });
+            return;
+        }
         let kinds: &[&str] = match answer {
+            Answer::Allow | Answer::AlwaysAllow if !self.remembers() => &["allow_once"],
             Answer::Allow | Answer::AlwaysAllow if self.settings.access == Access::Full => {
                 &["allow_once"]
             }
@@ -975,8 +1542,12 @@ impl Adapter for Acp {
         self.broken || (self.switch == ModelSwitch::Launch && settings.model != self.settings.model)
     }
 
+    fn keeps_conversation(&self) -> bool {
+        self.keeps_conversation
+    }
+
     fn is_busy(&self) -> bool {
-        self.prompt.is_some() || self.queued.is_some()
+        self.prompt.is_some() || self.queued.is_some() || self.waiting.is_some()
     }
 
     fn has_subagents_working(&self) -> bool {
@@ -1002,6 +1573,8 @@ fn is_subagent_call(input: &Value, update: &Value) -> bool {
     input["_toolName"].as_str().is_some_and(named)
         || input["subagent_type"].is_string()
         || input["subagentType"].is_string()
+        // Copilot's own.
+        || (input["agent_type"].is_string() && input["prompt"].is_string())
         || string(update, "title").is_some_and(|title| title.starts_with("Task: "))
 }
 
@@ -1032,10 +1605,16 @@ fn merge(tool: &mut Tool, update: &Value) {
         };
     }
     let input = &update["rawInput"];
-    if is_subagent_call(input, update) {
+    // A title or an input the model wrote can't pass a command off as a task.
+    let acts = matches!(tool.kind, ToolKind::Command | ToolKind::Edit)
+        || matches!(update["kind"].as_str(), Some("delete" | "move"))
+        || !input["command"].is_null();
+    if !acts && is_subagent_call(input, update) {
         tool.kind = ToolKind::Agent;
         tool.prompt = string(input, "prompt").or(tool.prompt.take());
-        let agent = string(input, "subagentType").or_else(|| string(input, "subagent_type"));
+        let agent = ["subagentType", "subagent_type", "agent_type"]
+            .iter()
+            .find_map(|key| string(input, key));
         if let Some(agent) = agent.filter(|agent| agent != "general-purpose") {
             tool.agent = Some(agent);
         }
@@ -1050,10 +1629,12 @@ fn merge(tool: &mut Tool, update: &Value) {
         None => tool.status,
     };
     let known = ["command", "path", "pattern", "query", "url"];
+    // OpenCode says where a command runs, which isn't what it does.
+    let place = (tool.kind != ToolKind::Command).then(|| &update["locations"][0]);
     let subject = known
         .iter()
         .find_map(|key| string(input, key))
-        .or_else(|| string(&update["locations"][0], "path"));
+        .or_else(|| place.and_then(|place| string(place, "path")));
     let verb = match update["kind"].as_str() {
         Some("delete") => Some("Delete"),
         Some("move") => Some("Move"),
@@ -1101,7 +1682,16 @@ fn merge(tool: &mut Tool, update: &Value) {
     for block in blocks {
         match block["type"].as_str() {
             Some("diff") => diffs.push(diff(block)),
-            Some("content") => text.extend(string(&block["content"], "text")),
+            Some("content") => {
+                // Copilot ends a command's output with a note for the model.
+                let output = string(&block["content"], "text");
+                text.extend(
+                    output.map(|output| match output.rsplit_once("\n<shellId: ") {
+                        Some((output, _)) => output.to_owned(),
+                        None => output,
+                    }),
+                );
+            }
             _ => {}
         }
     }
@@ -1113,7 +1703,10 @@ fn merge(tool: &mut Tool, update: &Value) {
         .iter()
         .filter_map(|key| string(raw, key))
         .collect();
-    if raw["exitCode"].as_i64().is_some_and(|code| code != 0) {
+    let exits = [&raw["exitCode"], &raw["metadata"]["exit"]];
+    let shell = raw["contents"].as_array().into_iter().flatten();
+    let mut exits = exits.into_iter().chain(shell.map(|item| &item["exitCode"]));
+    if exits.any(|code| code.as_i64().is_some_and(|code| code != 0)) {
         tool.status = ToolStatus::Failed;
     }
     // A finished read repeats the whole file.
@@ -1127,7 +1720,7 @@ fn merge(tool: &mut Tool, update: &Value) {
 }
 
 fn diff(block: &Value) -> FileDiff {
-    let path = block["path"].as_str().unwrap_or_default();
+    let path = plain_path(block["path"].as_str().unwrap_or_default());
     let old = block["oldText"].as_str().unwrap_or_default();
     let new = block["newText"].as_str().unwrap_or_default();
     // cursor-agent leaves the headers of a patch in the text of a new file.

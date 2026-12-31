@@ -781,7 +781,10 @@ impl Guard {
     }
 
     fn place(&self, path: &str, cwd: Option<&Path>) -> Place {
-        let Some(path) = locate(path, cwd) else {
+        let home = path.strip_prefix('~');
+        let home = home.filter(|rest| rest.is_empty() || rest.starts_with('/'));
+        let expanded = home.map(|rest| format!("{}{rest}", self.home.display()));
+        let Some(path) = locate(expanded.as_deref().unwrap_or(path), cwd) else {
             return Place::Unknown;
         };
         // A link can lead out of the folder.
