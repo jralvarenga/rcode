@@ -1,6 +1,6 @@
 # Design
 
-The design system is implemented in [packages/ui/src/styles/globals.css](packages/ui/src/styles/globals.css) (tokens and theme), [packages/ui/src/components](packages/ui/src/components) (shadcn components) and [apps/desktop/src/components/theme-provider.tsx](apps/desktop/src/components/theme-provider.tsx) (light/dark switching). Color themes replace the tokens inline on `<html>` ([lib/appearance](apps/desktop/src/lib/appearance)); rcode's own theme changes none of them. The current tokens are the shadcn `neutral` defaults from the template; the direction below is where they need to go (spec §13, [docs/requirements.md](docs/requirements.md)).
+The design system is implemented in [packages/ui/src/styles/globals.css](packages/ui/src/styles/globals.css) (tokens and theme), [packages/ui/src/components](packages/ui/src/components) (shadcn components) and [apps/desktop/src/components/theme-provider.tsx](apps/desktop/src/components/theme-provider.tsx) (light/dark switching). Color themes replace the tokens inline on `<html>` ([lib/appearance](apps/desktop/src/lib/appearance)); rcode's own theme changes none of them. A theme's accent colors `link` and `terminal-selection` only: `primary` stays near-black (near-white in dark) in every theme, so buttons look the same in all of them. The current tokens are the shadcn `neutral` defaults from the template; the direction below is where they need to go (spec §13, [docs/requirements.md](docs/requirements.md)).
 
 ## Direction
 

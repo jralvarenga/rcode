@@ -9,7 +9,8 @@ interface Props {
 
 /**
  * A tiny window in a theme's colors: the sidebar, two lines of text and the
- * accent. Its colors are the theme's own, which is what it shows.
+ * accent, as links have it. Its colors are the theme's own, which is what it
+ * shows.
  */
 export function ThemePreview({ palette, mode }: Props) {
   const tokens = deriveTokens(palette, mode, false)
@@ -34,10 +35,7 @@ export function ThemePreview({ palette, mode }: Props) {
           className="h-1 w-3/5 rounded-full"
           style={color("muted-foreground")}
         />
-        <span
-          className="mt-auto h-2 w-1/2 rounded-sm"
-          style={color("primary")}
-        />
+        <span className="mt-auto h-2 w-1/2 rounded-sm" style={color("link")} />
       </div>
     </div>
   )
