@@ -543,7 +543,7 @@ Planned, per spec §3 and §4:
 ## Project structure
 
 - [apps/desktop](apps/desktop): the Tauri app. `src/` is the React SPA (`@/` aliases `src/`), `src-tauri/` is the Rust crate, config and capabilities.
-- [apps/landing](apps/landing): the landing page, a static Astro site with React, Tailwind and `@repo/ui`. `@/` aliases its `src/`. Components render to static HTML unless they have a `client:*` directive, and compound ones (dialog, tabs) have to be hydrated together from one `.tsx` file. Its look is in [DESIGN.md → Landing page](DESIGN.md#landing-page). What it says about rcode is written by hand, so update it when a feature it names changes, and its install section once there is a release to download.
+- [apps/landing](apps/landing): the landing page, a static Astro site with React, Tailwind and `@repo/ui`. `@/` aliases its `src/`. Components render to static HTML unless they have a `client:*` directive, and compound ones (dialog, tabs) have to be hydrated together from one `.tsx` file. Its look is in [DESIGN.md → Landing page](DESIGN.md#landing-page). What it says about rcode is written by hand, so update it when a feature it names changes. Its download buttons ([mac-download.astro](apps/landing/src/components/mac-download.astro)) find the latest GitHub release's disk images by the end of their names ([releases.ts](apps/landing/src/lib/releases.ts)), so change both when the release workflow names them differently, and open the releases page when there is none.
 - [apps/desktop/demo](apps/desktop/demo): the real app without Rust, for the landing page's hero. `setup.ts` puts Tauri's mock IPC, storage in memory and the preferences in place before the app loads, [backend.ts](apps/desktop/demo/backend.ts) answers its commands with what is in `data/`, and [scripts.ts](apps/desktop/demo/scripts.ts) has what its made-up agents do, as the same events real sessions send. A command that isn't in `backend.ts` says the demo doesn't have it, so **add there any new command that runs without a click**. `vite.demo.config.ts` builds it into `apps/landing/public/demo`, which git ignores and the landing's `dev` and `build` make first.
 - [packages/ui](packages/ui): shared shadcn/ui components, hooks, `cn` utility and the Tailwind theme (`globals.css`). Imported as `@repo/ui/components/*`, `@repo/ui/lib/*`, `@repo/ui/hooks/*`, `@repo/ui/globals.css`.
 - [packages/typescript-config](packages/typescript-config): shared tsconfig bases.
@@ -558,6 +558,7 @@ bun install
 bun dev                              # turbo → the desktop app (Vite on :1420, compiles Rust, opens the window) and the landing page (:4321)
 bun run --cwd apps/desktop dev       # only the desktop app
 bun run --cwd apps/landing dev       # only the landing page, after building the app's demo for it
+bun run --cwd apps/landing test      # the landing page's unit tests
 bun run --cwd apps/landing demo      # builds the demo again, after changing the desktop app
 bun run --cwd apps/landing record    # records the landing page's films from the running page (Chrome or CHROME=<path>, and ffmpeg)
 bun run --cwd apps/desktop dev:demo  # the demo on its own, with hot reload, at :1430/demo/demo/index.html

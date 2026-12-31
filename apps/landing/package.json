@@ -10,6 +10,7 @@
     "preview": "astro preview",
     "record": "bun scripts/record-features.ts",
     "lint": "biome lint --error-on-warnings .",
+    "test": "bun test src",
     "check-types": "astro sync && tsc --noEmit --runExternalCode",
     "astro": "astro"
   },
@@ -24,6 +25,7 @@
   "devDependencies": {
     "@astrojs/ts-content-mapper": "0.2.1",
     "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "1.2.23",
     "@types/node": "26.4.1",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",

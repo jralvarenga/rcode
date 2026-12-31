@@ -1,12 +1,14 @@
 ---
+import { buttonVariants } from "@repo/ui/components/button"
+import { cn } from "@repo/ui/lib/utils"
 import { Star } from "lucide-react"
 
-import { REPOSITORY } from "@/lib/links"
+import BrandMark from "@/components/brand-mark.astro"
+import { LATEST_RELEASE, REPOSITORY } from "@/lib/links"
 
 const links = [
   { href: "#features", label: "Features" },
   { href: "#more", label: "Everything else" },
-  { href: "#install", label: "Install" },
 ]
 const linkClass =
   "rounded-md text-sm text-foreground/70 transition-colors hover:text-foreground"
@@ -42,6 +44,15 @@ const linkClass =
         <span>
           <span class="font-medium text-foreground">Star</span> on GitHub
         </span>
+      </a>
+      {/* The script in mac-download.astro points it at the disk image. */}
+      <a
+        class={cn(buttonVariants({ size: "sm" }), "max-sm:hidden")}
+        data-disk-image="appleSilicon"
+        href={LATEST_RELEASE}
+      >
+        <BrandMark class="-mt-0.5" name="apple" />
+        Download
       </a>
     </nav>
   </div>
