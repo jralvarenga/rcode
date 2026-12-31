@@ -1,5 +1,6 @@
 import { useQueries } from "@tanstack/react-query"
 import { isTauri } from "@tauri-apps/api/core"
+import { useRef } from "react"
 
 import {
   agentStatusOptions,
@@ -52,18 +53,40 @@ export function useAgentModels(): AgentModels[] {
     }),
   })
 
-  return agentProviders.map(({ id }, index) => {
+  const agents = agentProviders.map(({ id }, index): AgentModels => {
     const status = statuses[index]
     const result = results[index]
-    if (!enabled || status?.isError) return { id, state: "failed", models: [] }
-    if (!status?.data) return { id, state: "loading", models: [] }
-    if (!status.data.installed) return { id, state: "notInstalled", models: [] }
+    if (!enabled || status?.isError)
+      return { id, state: "failed", models: NONE }
+    if (!status?.data) return { id, state: "loading", models: NONE }
+    if (!status.data.installed) {
+      return { id, state: "notInstalled", models: NONE }
+    }
     if (status.data.auth === "signedOut") {
-      return { id, state: "signedOut", models: [] }
+      return { id, state: "signedOut", models: NONE }
     }
     if (result?.data) return { id, state: "ready", models: result.data }
-    return { id, state: result?.isError ? "failed" : "loading", models: [] }
+    return { id, state: result?.isError ? "failed" : "loading", models: NONE }
   })
+  // The same list while it says the same, so what it's given to can skip.
+  const last = useRef(agents)
+  if (!isSameAgents(last.current, agents)) last.current = agents
+  return last.current
+}
+
+const NONE: ChatModel[] = []
+
+/** Whether two lists of providers say the same, model lists by identity. */
+function isSameAgents(a: AgentModels[], b: AgentModels[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (agent, index) =>
+        agent.id === b[index]?.id &&
+        agent.state === b[index]?.state &&
+        agent.models === b[index]?.models
+    )
+  )
 }
 
 /**

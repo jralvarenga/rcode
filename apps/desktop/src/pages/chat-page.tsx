@@ -3,13 +3,7 @@ import { toast } from "@repo/ui/components/toast"
 import { cn } from "@repo/ui/lib/utils"
 import { useNavigate } from "@tanstack/react-router"
 import { Play } from "lucide-react"
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { AccessPicker } from "@/components/chat/access-picker"
 import { ChatContext } from "@/components/chat/chat-context"
@@ -18,8 +12,8 @@ import { ChatOrigin } from "@/components/chat/chat-origin"
 import { ChatThread } from "@/components/chat/chat-thread"
 import { ComparisonNotice } from "@/components/chat/comparison-notice"
 import { ComparisonRow } from "@/components/chat/comparison-row"
+import { DraftComposer } from "@/components/chat/draft-composer"
 import { LimitNotice } from "@/components/chat/limit-notice"
-import { PromptComposer } from "@/components/chat/prompt-composer"
 import { StashMenu } from "@/components/chat/stash-menu"
 import { ChatTray } from "@/components/chat/tray/chat-tray"
 import { TrayItem } from "@/components/chat/tray/tray-item"
@@ -34,8 +28,10 @@ import {
   useAgentModels,
 } from "@/hooks/agents/use-agent-models"
 import { useChatActions } from "@/hooks/chat/use-chat-actions"
+import { useChatHead } from "@/hooks/chat/use-chat-head"
 import { useTabActions } from "@/hooks/chat/use-chat-tabs"
 import { useChatTasks } from "@/hooks/chat/use-chat-tasks"
+import { useDraftHead } from "@/hooks/chat/use-draft-head"
 import { useFileDrop } from "@/hooks/chat/use-file-drop"
 import { useMarkRead } from "@/hooks/chat/use-mark-read"
 import { useOpenNewChat } from "@/hooks/chat/use-new-chat"
@@ -44,8 +40,9 @@ import {
   useChatComputer,
 } from "@/hooks/computers/use-chat-computer"
 import { useProjectSettings } from "@/hooks/projects/use-project-settings"
+import { useHandler } from "@/hooks/use-handler"
 import { useWorkspaceChoice } from "@/hooks/worktrees/use-workspace-choice"
-import { comparedModels } from "@/lib/chat/comparison"
+import { comparedModels, type SeveralModels } from "@/lib/chat/comparison"
 import { takeEntry } from "@/lib/chat/composer-entry"
 import { onFocusComposer } from "@/lib/chat/composer-focus"
 import {
@@ -76,11 +73,7 @@ import {
   useSessionCommands,
   warmUp,
 } from "@/lib/chat/store"
-import {
-  clearSuggestion,
-  offeredSuggestion,
-  useSuggestions,
-} from "@/lib/chat/suggestions"
+import { clearSuggestion } from "@/lib/chat/suggestions"
 import { checkoutLeftHere, HERE } from "@/lib/computers/balance"
 import {
   bringDraftBack,
@@ -99,10 +92,11 @@ import {
   useCanCapture,
 } from "@/lib/window-capture/capture"
 import { placeOf } from "@/lib/worktrees/workspace"
-import type { Access, ChatModel, Prompt } from "@/models/chat"
+import type { Access, ChatAttachment, ChatModel, Prompt } from "@/models/chat"
 import type { SentFile } from "@/models/computer"
 
 const NO_GOAL = "This provider hasn’t advertised a native Goal command."
+const NO_FILES: ChatAttachment[] = []
 const triggerClass =
   "h-6 min-w-0 gap-1 px-2 text-xs font-normal text-muted-foreground"
 
@@ -116,7 +110,8 @@ interface Props {
  */
 export function ChatPage({ chatId }: Props) {
   const navigate = useNavigate()
-  const chat = useChatStore(({ chats }) => chats[chatId])
+  // Only what the page shows of the chat, not every word an agent streams.
+  const chat = useChatHead(chatId)
   const sideOf = chat?.sideOf
   /** Until it has messages, a side chat makes the choices of its chat. */
   const sidePrompt = useChatStore(
@@ -124,17 +119,16 @@ export function ChatPage({ chatId }: Props) {
       sideOf &&
       chats[sideOf.chatId]?.turns.findLast(({ prompt }) => prompt)?.prompt
   )
-  const lastPrompt =
-    chat?.turns.findLast(({ prompt }) => prompt)?.prompt ?? sidePrompt
+  const lastPrompt = chat?.lastPrompt ?? sidePrompt
   const preferences = usePreferences()
-  const draft = useChatStore(({ drafts }) => drafts[chatId])
+  // Its text is read by the composer, so typing doesn't render the page.
+  const draft = useDraftHead(chatId)
   const folder = chat ? chat.folder : (draft ?? preferences).folder
   const { workspace, choose } = useWorkspaceChoice(chatId, folder)
   const settings = useProjectSettings(folder).values
   const isNewWorktree = !chat && workspace.kind === "new"
   const { worktree, branch } = chat ?? placeOf(workspace)
 
-  const text = draft?.text ?? ""
   /** Where Home's composer was, when this chat was started there. */
   const [entry] = useState(() => (chat ? undefined : takeEntry(chatId)))
   /** Whether something was written here, instead of a while ago. */
@@ -213,13 +207,9 @@ export function ChatPage({ chatId }: Props) {
       if (!useChatStore.getState().chats[chatId]) focus()
     })
   }, [chatId])
-  const status = chat?.turns.at(-1)?.status
+  const status = chat?.status
   const isBusy = status === "running"
-  const hasDraft = isWriting && isWritten(draft)
-  const offered = useSuggestions((suggestions) => suggestions[chatId])
-  const suggestion = preferences.suggestions
-    ? offeredSuggestion(offered, chat, text)
-    : undefined
+  const hasDraft = isWriting && Boolean(draft?.isWritten)
 
   // Starting the agent takes about as long as writing a message, so by the
   // time it's sent there is nothing left to wait for.
@@ -315,11 +305,14 @@ export function ChatPage({ chatId }: Props) {
 
   function send(isAlternate = false): void {
     if (sendingRemote.current || draft?.remoteStart) return
+    // What is typed doesn't render the page, so it's read as it is now.
+    const typed = useChatStore.getState().drafts[chatId]
+    const text = typed?.text ?? ""
     // `/btw` is rcode's own: it never reaches this chat's agent.
     const side = chat ? readSideQuestion(text) : undefined
     // In an empty side chat, it's already where the question goes.
-    const isAside = side !== undefined && Boolean(chat?.turns.length)
-    const written = readTokens(side ?? text, draft?.mentions)
+    const isAside = side !== undefined && Boolean(chat?.turnCount)
+    const written = readTokens(side ?? text, typed?.mentions)
     const hasSecrets = pastedSecrets(chatId).length > 0
     if (isAside) {
       const isEmpty =
@@ -339,7 +332,7 @@ export function ChatPage({ chatId }: Props) {
     const input = inputRef.current
     if (
       !input ||
-      (!isWritten(draft) && !hasSecrets) ||
+      (!isWritten(typed) && !hasSecrets) ||
       (!written.text &&
         !draft?.attachments.length &&
         !draft?.lineComments?.length &&
@@ -541,7 +534,7 @@ export function ChatPage({ chatId }: Props) {
     const join = (text: string) =>
       [text.trimEnd(), references].filter(Boolean).join("\n")
     const latestText = latest?.text ?? ""
-    const side = chat?.turns.length ? readSideQuestion(latestText) : undefined
+    const side = chat?.turnCount ? readSideQuestion(latestText) : undefined
     const read = readTokens(side ?? latestText, latest?.mentions)
     const written = { ...read, text: join(read.text) }
     const isSent =
@@ -674,7 +667,9 @@ export function ChatPage({ chatId }: Props) {
       showError("Connect a provider in Settings to choose a model.")
       return
     }
-    const sent = chat?.turns.find(({ id }) => id === turnId)?.prompt
+    const sent = useChatStore
+      .getState()
+      .chats[chatId]?.turns.find(({ id }) => id === turnId)?.prompt
     if (sent?.mode === "goal" && !canTakeGoal(model)) {
       showError(NO_GOAL)
       return
@@ -685,12 +680,7 @@ export function ChatPage({ chatId }: Props) {
     resendEdited(chatId, turnId, next, { model, effort, access })
     inputRef.current?.focus({ preventScroll: true })
   }
-  const editRef = useRef(edit)
-  editRef.current = edit
-  const handleEdit = useCallback(
-    (turnId: string, next: string) => editRef.current(turnId, next),
-    []
-  )
+  const handleEdit = useHandler(edit)
 
   /** Sends a continuation while leaving the draft in the composer. */
   function resume(): void {
@@ -789,6 +779,46 @@ export function ChatPage({ chatId }: Props) {
     preferences.setAccess(next)
   }
 
+  // The composer and the thread only render again when what they show changes,
+  // so what they're given stays the same between renders.
+  const focusComposer = useHandler(() =>
+    inputRef.current?.focus({ preventScroll: true })
+  )
+  const handleUnsettle = useHandler(unsettle)
+  const captureWindow = useHandler(() => void chooseCaptureWindow(chatId))
+  const archiveChat = useHandler(() => void archive([chatId]))
+  const newChat = useHandler(() => openNewChat(folder))
+  const sideChat = useHandler(() => showSide(startSideChat(sideParent)))
+  const handleAdd = useHandler(addFiles)
+  const changeEffort = useHandler((effort: string) =>
+    changeDraft(chatId, { model, effort })
+  )
+  const changeModel = useHandler((next: ChatModel) =>
+    changeDraft(chatId, {
+      model: next,
+      effort: next.id === model?.id ? effort : undefined,
+    })
+  )
+  const severalModels = useMemo<SeveralModels | undefined>(
+    () =>
+      docked
+        ? undefined
+        : {
+            models: several,
+            onChange: (models) => changeDraft(chatId, { models }),
+          },
+    [docked, several, chatId]
+  )
+  const removeFile = useHandler((id: string) => removeDraftFile(chatId, id))
+  const removeComment = useHandler((id: string) =>
+    removeLineComment(chatId, id)
+  )
+  const handleSend = useHandler(send)
+  const stop = useHandler(() => stopWork(chatId))
+  const stash = useHandler(() => void stashOrRestore(chatId).then(focusEnd))
+  const dismissSuggestion = useHandler(() => clearSuggestion(chatId))
+  const markWriting = useHandler(() => setWriting(true))
+
   return (
     <div
       className={cn(
@@ -799,11 +829,11 @@ export function ChatPage({ chatId }: Props) {
       ref={pageRef}
       {...dropEvents}
     >
-      {chat && <ChatOrigin chat={chat} />}
+      {chat && <ChatOrigin chatId={chatId} />}
       {chat?.comparison && (
         <ComparisonRow chatId={chatId} comparison={chat.comparison} />
       )}
-      {sideOf && !chat.turns.length ? (
+      {sideOf && !chat.turnCount ? (
         <div className="mx-auto flex min-h-0 w-full max-w-[688px] flex-1 flex-col justify-end gap-1 px-10 pb-4">
           <h1 className="text-sm font-medium">Ask about this chat</h1>
           <p className="text-sm text-muted-foreground">
@@ -813,10 +843,10 @@ export function ChatPage({ chatId }: Props) {
       ) : chat ? (
         <TasksProvider tasks={tasks}>
           <ChatThread
-            chat={chat}
+            chatId={chatId}
             onEdit={handleEdit}
-            onRewound={() => inputRef.current?.focus({ preventScroll: true })}
-            onUnsettle={unsettle}
+            onRewound={focusComposer}
+            onUnsettle={handleUnsettle}
             originRef={originRef}
           />
         </TasksProvider>
@@ -878,10 +908,10 @@ export function ChatPage({ chatId }: Props) {
             <div className="relative">
               <ComposerCat
                 chatId={chatId}
-                isWriting={Boolean(text.trim())}
+                isWriting={Boolean(draft?.hasText)}
                 key={chatId}
               />
-              {chat && <ChatTray chat={chat} tasks={tasks} />}
+              {chat && <ChatTray chatId={chatId} tasks={tasks} />}
               {chat?.away && (
                 <TrayItem key="away">
                   <AwayNotice away={chat.away} chatId={chatId} />
@@ -897,15 +927,11 @@ export function ChatPage({ chatId }: Props) {
                   onSnooze={() => void snooze(chatId)}
                 />
               )}
-              <PromptComposer
+              <DraftComposer
                 agents={agents}
                 enterFrom={entry?.metrics}
-                attachments={draft?.attachments ?? []}
-                onCaptureWindow={
-                  canCaptureWindow
-                    ? () => void chooseCaptureWindow(chatId)
-                    : undefined
-                }
+                attachments={draft?.attachments ?? NO_FILES}
+                onCaptureWindow={canCaptureWindow ? captureWindow : undefined}
                 lineComments={draft?.lineComments}
                 docked={docked}
                 effort={effort}
@@ -915,52 +941,27 @@ export function ChatPage({ chatId }: Props) {
                 model={model}
                 folder={worktree ?? folder}
                 commands={commands}
-                mentions={draft?.mentions}
                 chatId={chatId}
-                onArchive={chat ? () => void archive([chatId]) : undefined}
-                onNewChat={() => openNewChat(folder)}
-                onSideChat={
-                  chat?.turns.length
-                    ? () => showSide(startSideChat(sideParent))
-                    : undefined
-                }
-                onAdd={addFiles}
-                onEffortChange={(effort) =>
-                  changeDraft(chatId, { model, effort })
-                }
-                onModelChange={(next) =>
-                  changeDraft(chatId, {
-                    model: next,
-                    effort: next.id === model?.id ? effort : undefined,
-                  })
-                }
-                several={
-                  chat
-                    ? undefined
-                    : {
-                        models: several,
-                        onChange: (models) => changeDraft(chatId, { models }),
-                      }
-                }
-                onRemove={(id) => removeDraftFile(chatId, id)}
-                onRemoveLineComment={(id) => removeLineComment(chatId, id)}
-                onSend={send}
-                onStop={() => stopWork(chatId)}
-                onStash={() => void stashOrRestore(chatId).then(focusEnd)}
-                onSuggestionDismiss={() => clearSuggestion(chatId)}
+                onArchive={chat ? archiveChat : undefined}
+                onNewChat={newChat}
+                onSideChat={chat?.turnCount ? sideChat : undefined}
+                onAdd={handleAdd}
+                onEffortChange={changeEffort}
+                onModelChange={changeModel}
+                several={severalModels}
+                onRemove={removeFile}
+                onRemoveLineComment={removeComment}
+                onSend={handleSend}
+                onStop={stop}
+                onStash={stash}
+                onSuggestionDismiss={dismissSuggestion}
                 placeholder={
-                  sideOf && !chat.turns.length
-                    ? "Ask a side question"
-                    : undefined
+                  sideOf && !chat.turnCount ? "Ask a side question" : undefined
                 }
-                suggestion={suggestion}
-                onTextChange={(text, mentions) => {
-                  setWriting(true)
-                  changeDraft(chatId, { text, mentions })
-                }}
+                showsSuggestion={preferences.suggestions}
+                onWrite={markWriting}
                 isLocked={isLocked || isRouting}
                 secretsDraft={chatId}
-                text={text}
               />
             </div>
             {routing.computer &&
@@ -1010,9 +1011,7 @@ export function ChatPage({ chatId }: Props) {
                 />
                 <UsageControl
                   context={
-                    chat?.turns.at(-1)?.model.agent === model?.agent
-                      ? chat?.context
-                      : undefined
+                    chat?.lastAgent === model?.agent ? chat?.context : undefined
                   }
                   model={model}
                 />

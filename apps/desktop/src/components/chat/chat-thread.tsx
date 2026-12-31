@@ -7,7 +7,7 @@ import {
   MessageScrollerViewport,
 } from "@repo/ui/components/message-scroller"
 import { cn } from "@repo/ui/lib/utils"
-import { Fragment, type RefObject, useCallback, useState } from "react"
+import { Fragment, memo, type RefObject, useCallback, useState } from "react"
 import { BranchMarker } from "@/components/chat/branch-marker"
 import { ChatOutline } from "@/components/chat/chat-outline"
 import { FoundMessage } from "@/components/chat/found-message"
@@ -24,13 +24,12 @@ import { useSendMotion } from "@/hooks/chat/use-send-motion"
 import { isSettled, listOpenChat } from "@/lib/chat/list"
 import { isBeforeMove, movesAfter } from "@/lib/chat/moves"
 import { findAsked, isAsked } from "@/lib/chat/rewind"
-import { restore, retry, undoTurn } from "@/lib/chat/store"
+import { restore, retry, undoTurn, useChatStore } from "@/lib/chat/store"
 import { folderChatOf } from "@/lib/side-chats/context"
 import { workFolder } from "@/lib/worktrees/workspace"
-import type { Conversation } from "@/models/chat"
 
 interface Props {
-  chat: Conversation
+  chatId: string
   /** The top of the draft in the viewport when it was sent. */
   originRef: RefObject<number | undefined>
   /** Sends a message again with another text. It must stay the same function. */
@@ -44,18 +43,21 @@ interface Props {
 /**
  * The messages of a chat. A new one settles near the top and its reply grows
  * below it, so nothing moves while reading. Past the bottom edge the view
- * follows the reply, until the reader scrolls away.
+ * follows the reply, until the reader scrolls away. It reads the chat itself
+ * and only renders again when the chat changes, so give it functions that stay
+ * the same.
  */
-export function ChatThread({
-  chat,
+export const ChatThread = memo(function ChatThread({
+  chatId,
   originRef,
   onEdit,
   onRewound,
   onUnsettle,
 }: Props) {
+  const chat = useChatStore(({ chats }) => chats[chatId])
   // The first message is sent just before this mounts.
   const [openedAt] = useState(() => Date.now() - 1000)
-  const { id: chatId, turns } = chat
+  const turns = chat?.turns ?? []
   const last = turns.at(-1)
   const isNew = Boolean(last && last.startedAt >= openedAt)
   const { contentRef, onScroll } = useSendMotion({
@@ -65,7 +67,7 @@ export function ChatThread({
   })
   const isBusy = last?.status === "running"
   // Its agent and files are on another computer.
-  const isFixed = Boolean(chat.away || chat.movedTo)
+  const isFixed = Boolean(chat?.away || chat?.movedTo)
   const handleRetry = useCallback(() => retry(chatId), [chatId])
   const handleUndo = useCallback(
     (turnId: string) => undoTurn(chatId, turnId),
@@ -75,6 +77,7 @@ export function ChatThread({
   const [rewinding, setRewinding] = useState<string>()
   const firstAsked = turns.findIndex(({ prompt }) => isAsked(prompt))
   const handleRewind = useCallback((turnId: string) => setRewinding(turnId), [])
+  if (!chat) return null
 
   return (
     <WorkspaceProvider
@@ -225,4 +228,4 @@ export function ChatThread({
       />
     </WorkspaceProvider>
   )
-}
+})

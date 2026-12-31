@@ -13,6 +13,7 @@ import {
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
+  memo,
   type Ref,
   useId,
   useLayoutEffect,
@@ -157,8 +158,13 @@ function assignRef(
   else ref.current = node
 }
 
-/** Composes shadcn’s prompt-input pattern around the local chat draft. */
-export function PromptComposer({
+/**
+ * Composes shadcn’s prompt-input pattern around the local chat draft. It only
+ * renders again when its props change, so give it functions that stay the same.
+ */
+export const PromptComposer = memo(PromptComposerContent)
+
+function PromptComposerContent({
   docked,
   isBusy,
   agents,
