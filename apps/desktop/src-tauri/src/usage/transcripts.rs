@@ -4,7 +4,36 @@
 use super::{Provider, Record, Speed, Tokens};
 use chrono::DateTime;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+/// One copy of each model name and session id, shared by every record that
+/// has it, instead of a copy per record.
+#[derive(Default)]
+pub struct Strings(HashSet<Arc<str>>);
+
+impl Strings {
+    pub fn get(&mut self, text: &str) -> Arc<str> {
+        if let Some(known) = self.0.get(text) {
+            return Arc::clone(known);
+        }
+        let shared: Arc<str> = text.into();
+        self.0.insert(Arc::clone(&shared));
+        shared
+    }
+
+    /// Forgets what no record has anymore.
+    pub fn forget_unused(&mut self) {
+        self.0.retain(|text| Arc::strong_count(text) > 1);
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+}
 
 fn timestamp(value: &str) -> Option<i64> {
     DateTime::parse_from_rfc3339(value)
@@ -12,12 +41,40 @@ fn timestamp(value: &str) -> Option<i64> {
         .map(|time| time.timestamp_millis())
 }
 
-/// Serde skips every field outside these usage projections, including message bodies.
+/// Reads a whole transcript at once.
+#[cfg(test)]
 pub fn read(provider: Provider, lines: impl Iterator<Item = String>) -> Vec<Record> {
-    let mut codex = CodexState::default();
+    let mut reader = Reader::new(provider);
+    let mut strings = Strings::default();
     let mut records = Vec::new();
     for line in lines {
-        match provider {
+        reader.line(&line, &mut strings, &mut records);
+    }
+    records
+}
+
+/// Turns a transcript's lines into records one at a time, keeping what it
+/// learned from earlier lines, so a file that grows is read from where it was
+/// left instead of from the start.
+#[derive(Clone)]
+pub struct Reader {
+    provider: Provider,
+    codex: CodexState,
+}
+
+impl Reader {
+    pub fn new(provider: Provider) -> Self {
+        Self {
+            provider,
+            codex: CodexState::default(),
+        }
+    }
+
+    /// Serde skips every field outside these usage projections, including
+    /// message bodies.
+    pub fn line(&mut self, line: &str, strings: &mut Strings, records: &mut Vec<Record>) {
+        let codex = &mut self.codex;
+        match self.provider {
             Provider::Openai
                 if [
                     "\"token_count\"",
@@ -29,24 +86,23 @@ pub fn read(provider: Provider, lines: impl Iterator<Item = String>) -> Vec<Reco
                 .iter()
                 .any(|marker| line.contains(marker)) =>
             {
-                if let Ok(event) = serde_json::from_str(&line) {
-                    codex.read(event, &mut records);
+                if let Ok(event) = serde_json::from_str(line) {
+                    codex.read(event, strings, records);
                 }
             }
             Provider::Claude if line.contains("\"usage\"") => {
-                if let Ok(event) = serde_json::from_str::<ClaudeEvent>(&line) {
-                    records.extend(event.records());
+                if let Ok(event) = serde_json::from_str::<ClaudeEvent>(line) {
+                    records.extend(event.records(strings));
                 }
             }
             Provider::Grok if line.contains("\"turn_completed\"") => {
-                if let Ok(event) = serde_json::from_str::<GrokEvent>(&line) {
-                    records.extend(event.records());
+                if let Ok(event) = serde_json::from_str::<GrokEvent>(line) {
+                    records.extend(event.records(strings));
                 }
             }
             _ => {}
         }
     }
-    records
 }
 
 #[derive(Default, Clone, Copy, Deserialize, PartialEq)]
@@ -147,11 +203,11 @@ struct CodexInfo {
     total_token_usage: Option<CodexTokens>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct CodexState {
-    session: Option<String>,
+    session: Option<Arc<str>>,
     saw_meta: bool,
-    model: String,
+    model: Arc<str>,
     speed: Speed,
     snapshot: Option<(i64, Tokens)>,
     last: Option<Tokens>,
@@ -162,7 +218,7 @@ struct CodexState {
 }
 
 impl CodexState {
-    fn read(&mut self, event: CodexEvent, records: &mut Vec<Record>) {
+    fn read(&mut self, event: CodexEvent, strings: &mut Strings, records: &mut Vec<Record>) {
         let Some(time) = timestamp(&event.timestamp) else {
             return;
         };
@@ -171,7 +227,10 @@ impl CodexState {
             "session_meta" => {
                 if !self.saw_meta {
                     self.saw_meta = true;
-                    self.session = payload.id.or(payload.session_id);
+                    self.session = payload
+                        .id
+                        .or(payload.session_id)
+                        .map(|session| strings.get(&session));
                     let spawned = matches!(
                         payload.source,
                         Some(CodexSource::Object {
@@ -191,7 +250,7 @@ impl CodexState {
             "turn_context" => {
                 self.has_request_ledger = false;
                 if let Some(model) = payload.model {
-                    self.model = model;
+                    self.model = strings.get(&model);
                 }
                 if let Some(tier) = payload.service_tier.as_deref() {
                     self.speed = Speed::from_tier(tier);
@@ -440,7 +499,7 @@ impl ClaudeUsage {
 }
 
 impl ClaudeEvent {
-    fn records(self) -> Vec<Record> {
+    fn records(self, strings: &mut Strings) -> Vec<Record> {
         let Some(time) = timestamp(&self.timestamp) else {
             return Vec::new();
         };
@@ -459,8 +518,8 @@ impl ClaudeEvent {
         let speed = Speed::from_tier(usage.speed.as_deref().unwrap_or_default());
         let mut executor = Record {
             time,
-            model: self.message.model,
-            session: self.session_id,
+            model: strings.get(&self.message.model),
+            session: self.session_id.map(|session| strings.get(&session)),
             dedupe,
             speed,
             reported: self.cost,
@@ -474,7 +533,7 @@ impl ClaudeEvent {
             }
             if let Some(model) = iteration.model.filter(|model| claude_model(model)) {
                 let mut advisor = Record {
-                    model,
+                    model: strings.get(&model),
                     dedupe: executor
                         .dedupe
                         .as_ref()
@@ -567,7 +626,7 @@ impl GrokTotals {
 }
 
 impl GrokEvent {
-    fn records(self) -> Vec<Record> {
+    fn records(self, strings: &mut Strings) -> Vec<Record> {
         let update = self.params.update;
         if update.kind != "turn_completed" {
             return Vec::new();
@@ -601,6 +660,11 @@ impl GrokEvent {
             models.insert("grok".into(), usage.total);
         }
         let single_model = models.len() == 1;
+        let session = self
+            .params
+            .session_id
+            .as_deref()
+            .map(|session| strings.get(session));
         models
             .into_iter()
             .map(|(model, totals)| {
@@ -618,8 +682,8 @@ impl GrokEvent {
                 });
                 Record {
                     time,
-                    model,
-                    session: self.params.session_id.clone(),
+                    model: strings.get(&model),
+                    session: session.clone(),
                     tokens,
                     reported,
                     calls: if totals.model_calls == 0 && single_model {
