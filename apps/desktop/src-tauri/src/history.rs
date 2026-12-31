@@ -9,7 +9,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::HashMap, fs, path::Path, sync::Mutex, time::Duration};
 
 pub mod guides;
+pub mod reclaim;
 pub mod search;
+pub mod steps;
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
 const VERSION: i64 = 18;
@@ -491,11 +493,16 @@ pub fn reclaimable_bytes(app: &AppHandle) -> Result<u64, String> {
 
 /// Rewrites the database without its free pages, then empties the journal.
 pub fn compact(app: &AppHandle) -> Result<(), String> {
-    with(app, &app.state::<HistoryState>(), |db| {
-        db.execute_batch("VACUUM")?;
-        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-    })
-    .map_err(|error| format!("Chat history couldn't be compacted. {error}"))
+    with(app, &app.state::<HistoryState>(), compact_db)
+        .map_err(|error| format!("Chat history couldn't be compacted. {error}"))
+}
+
+/// Only a VACUUM turns incremental auto_vacuum on for a history made before
+/// it, so from this one on its free pages go back to the disk by themselves.
+fn compact_db(db: &mut Connection) -> rusqlite::Result<()> {
+    db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+    db.execute_batch("VACUUM")?;
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
 }
 
 fn with<T>(
@@ -596,6 +603,12 @@ fn open(path: &Path) -> Result<Connection, String> {
 fn migrate(db: &mut Connection) -> Result<(), String> {
     let setup = |db: &mut Connection| -> rusqlite::Result<i64> {
         db.busy_timeout(Duration::from_secs(5))?;
+        // Before the journal and the first table, or it can't be set without
+        // a VACUUM. Older histories get it from their next Compact.
+        let pages: i64 = db.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+        if pages == 0 {
+            db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+        }
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "foreign_keys", true)?;
         let step = db.transaction()?;

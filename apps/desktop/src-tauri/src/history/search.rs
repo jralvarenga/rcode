@@ -289,7 +289,7 @@ fn words(query: &str) -> Vec<String> {
     words
 }
 
-fn search(
+pub(super) fn search(
     db: &Connection,
     query: &str,
     chat_ids: Option<&[String]>,

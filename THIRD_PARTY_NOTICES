@@ -113,6 +113,11 @@ apps/desktop/src-tauri/src/pull_request_view/github/stack.rs,
 apps/desktop/src-tauri/src/pull_request_view/stack_rebase.rs and
 apps/desktop/src/lib/pull-requests/stack-actions.ts, adapts the T3 Code GitHub
 stack actions, its cascade rebase and its stack merge scope.
+Deleting old steps of replies, in apps/desktop/src-tauri/src/history/steps.rs
+and apps/desktop/src/lib/storage/old-steps.ts, follows the T3 Code step
+retention: what goes, the size it starts at and how old a chat must be. Giving
+free pages back to the disk, in apps/desktop/src-tauri/src/history/reclaim.rs,
+adapts its database reclaim pass: its batch sizes, rests, limits and cache.
 
 Window capture in apps/desktop/src-tauri/src/window_capture and
 apps/desktop/src/lib/window-capture follows T3 Code's SnapShots, including

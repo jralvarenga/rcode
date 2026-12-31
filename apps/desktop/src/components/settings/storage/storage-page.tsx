@@ -2,6 +2,7 @@ import { Skeleton } from "@repo/ui/components/skeleton"
 import { isTauri } from "@tauri-apps/api/core"
 
 import { CleanUp } from "@/components/settings/storage/clean-up"
+import { DeleteOldSteps } from "@/components/settings/storage/delete-old-steps"
 import { DiskMap } from "@/components/settings/storage/disk-map"
 import { DiskVolume } from "@/components/settings/storage/disk-volume"
 import { StorageItems } from "@/components/settings/storage/storage-items"
@@ -60,6 +61,7 @@ export function StoragePage() {
       </section>
       {isHostMac && <CleanUp freeSpace={main && formatBytes(main.freeBytes)} />}
       <StorageItems />
+      <DeleteOldSteps />
     </div>
   )
 }

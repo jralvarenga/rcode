@@ -14,7 +14,12 @@ import { ReplyText } from "@/components/chat/reply/reply-text"
 import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
 import { TaskBranch } from "@/components/chat/reply/task-branch"
 import { TurnOutcome } from "@/components/chat/reply/turn-outcome"
-import { type ReplyBlock, toBlocks, waitBlock } from "@/lib/chat/activity"
+import {
+  describeDeletedSteps,
+  type ReplyBlock,
+  toBlocks,
+  waitBlock,
+} from "@/lib/chat/activity"
 import { toPlan } from "@/lib/chat/plans"
 import type { ChatTurn } from "@/models/chat"
 
@@ -155,6 +160,11 @@ export const ChatReply = memo(function ChatReply({
           </PieceIn>
         )
       )}
+      {turn.deletedSteps ? (
+        <p className="text-xs text-muted-foreground">
+          {describeDeletedSteps(turn.deletedSteps)}
+        </p>
+      ) : null}
       <TaskBranch turnId={turn.id} />
       <TurnOutcome
         isLimited={isLimited}

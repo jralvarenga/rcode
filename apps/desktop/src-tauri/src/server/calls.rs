@@ -205,6 +205,7 @@ commands! {
     async result history::search::search_messages(app, state, query, chat_ids, limit);
     async result history::search::chat_preview(app, state, chat_id, turn_id);
     async result history::chat_storage(app, chat_id);
+    async result history::steps::delete_old_steps(app, cursor, skip);
     async result storage::disk_space(app, folders);
     async result storage::storage_usage(app);
     async result storage::clear_storage(app, target);

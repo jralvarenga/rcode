@@ -317,6 +317,8 @@ const commands: Record<string, Command> = {
     attachmentBytes: 0,
   }),
   chat_heads: none,
+  // The demo's history is small, so a pass ends at once.
+  delete_old_steps: () => ({ cursor: null, deleted: 0, busyMs: 0 }),
   search_messages: ({ query }) => searchMessages(query),
   chat_preview: ({ chatId, turnId }) => previewOf(chatId, turnId),
   save_chat_group: nothing,
