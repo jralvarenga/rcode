@@ -4,7 +4,7 @@ import type { SessionEvent } from "@/models/agents/session"
 
 // The query client listens to the window.
 Object.assign(globalThis, { window: globalThis })
-const { checkoutChange, checkoutReader } = await import(
+const { checkoutChange, checkoutReader, noteCheckoutWork } = await import(
   "@/lib/git/checkout-reads"
 )
 
@@ -137,4 +137,9 @@ test("edits wait for the focus, and the end of a reply doesn't", async () => {
   expect(reads).toEqual([])
   note("/a", [ended])
   expect(reads).toEqual(["/a"])
+})
+
+test("without a window, as in the engine, edits are left alone", () => {
+  expect(typeof document).toBe("undefined")
+  expect(() => noteCheckoutWork("/a", [tool("edit", "done")])).not.toThrow()
 })

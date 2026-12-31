@@ -100,5 +100,6 @@ function readCheckoutAgain(folder: string): void {
 /** Reads an agent's checkout again after what it did there. */
 export const noteCheckoutWork = checkoutReader({
   read: readCheckoutAgain,
-  isFocused: isAnyWindowFocused,
+  // The engine runs agents without a window, and shows no checkout.
+  isFocused: () => typeof document !== "undefined" && isAnyWindowFocused(),
 })
