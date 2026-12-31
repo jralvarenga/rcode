@@ -147,3 +147,39 @@ export function catCycleMs(animation: CatAnimation): number {
     0
   )
 }
+
+export type CatStep = {
+  /** The next frame that looks different. */
+  index: number
+  /** How long until it shows. */
+  ms: number
+}
+
+/** Whether two frames draw the same picture. */
+function looksSame(one: CatFrame, other: CatFrame): boolean {
+  return (
+    one.paths.length === other.paths.length &&
+    one.paths.every(
+      ({ color, d }, at) =>
+        other.paths[at]?.color === color && other.paths[at]?.d === d
+    )
+  )
+}
+
+/**
+ * When the picture changes after frame `index`, going round from the last
+ * frame to the first: frames after it that look the same only add their time,
+ * so nothing has to wake to show them. Null when every frame looks the same.
+ */
+export function nextChange(frames: CatFrame[], index: number): CatStep | null {
+  const shown = frames[index]
+  if (!shown) return null
+  let ms = shown.ms
+  for (let step = 1; step < frames.length; step++) {
+    const at = (index + step) % frames.length
+    const frame = frames[at] as CatFrame
+    if (!looksSame(frame, shown)) return { index: at, ms }
+    ms += frame.ms
+  }
+  return null
+}

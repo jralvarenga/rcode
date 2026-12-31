@@ -7,14 +7,18 @@ import { createRoot } from "react-dom/client"
 
 import "@repo/ui/globals.css"
 
+import { holdCatWhileAway } from "@repo/ui/hooks/mascot/use-cat-frame"
+
 import { MainToaster } from "@/components/chat-windows/chat-windows-host"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 import { startAppUpdates } from "@/lib/app-updates"
 import { applyAppearance } from "@/lib/appearance/apply"
 import { startPopout } from "@/lib/browser/popout"
+import { onAnyWindowFocus } from "@/lib/chat-windows/focus"
 import { showChatWindow } from "@/lib/chat-windows/store"
+import { isAnyWindowFocused } from "@/lib/chat-windows/windows"
 import { startOnScreenReads } from "@/lib/on-screen"
-import { isMacTauri } from "@/lib/platform"
+import { isDesktopApp, isMacTauri } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import { startSettingsSync } from "@/lib/settings/sync"
 import { startMenuKeys } from "@/lib/shortcuts/menu"
@@ -50,6 +54,14 @@ startSettingsSync()
 startSkills()
 startMenuKeys()
 startOnScreenReads(queryClient)
+// A window stays in sight behind other apps, where nobody watches her. A
+// browser tab is left to move while it shows.
+if (isDesktopApp) {
+  holdCatWhileAway({
+    subscribe: onAnyWindowFocus,
+    isFocused: isAnyWindowFocused,
+  })
+}
 // The Terminals page says so when they can't be read.
 restoreTerminals().catch(() => undefined)
 void startAppUpdates().catch((error: unknown) => {
