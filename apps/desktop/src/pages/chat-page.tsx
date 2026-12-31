@@ -83,7 +83,11 @@ import {
 import { errorMessage, showError } from "@/lib/errors"
 import { fetchGitStatus } from "@/lib/git/commands"
 import { cancelTasksFrom, stopWork } from "@/lib/orchestration/runner"
-import { pastedSecrets, sendPastedSecrets } from "@/lib/secrets/pasted"
+import {
+  pastedSecrets,
+  sendPastedSecrets,
+  useDraftSecrets,
+} from "@/lib/secrets/pasted"
 import { readSideQuestion } from "@/lib/side-chats/context"
 import { askSideChat, startSideChat } from "@/lib/side-chats/store"
 import { stashOrRestore } from "@/lib/stash/stash"
@@ -150,6 +154,7 @@ export function ChatPage({ chatId }: Props) {
   const several = chat ? undefined : draft?.models
 
   const target = model && { provider: model.agent, model: model.cliId, effort }
+  const draftSecrets = useDraftSecrets(chatId)
   const routing = useChatComputer({
     folder,
     target,
@@ -158,7 +163,7 @@ export function ChatPage({ chatId }: Props) {
       draft?.workspace ||
         draft?.lineComments?.length ||
         draft?.attachments.length ||
-        pastedSecrets(chatId).length
+        draftSecrets.length
     ),
     selection: draft?.computerId,
   })
