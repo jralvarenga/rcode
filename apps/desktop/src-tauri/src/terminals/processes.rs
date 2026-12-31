@@ -58,18 +58,137 @@ pub fn open_files(pid: u32) -> Vec<String> {
         .collect()
 }
 
+/// What `ps` says of each process.
+const COLUMNS: &str = "pid=,ppid=,pgid=,tpgid=,tty=,etime=,command=";
+
 /// Every process, with the terminal it's in.
 pub fn read_processes() -> Result<Vec<Process>, String> {
     let mut command = Command::new("/bin/ps");
-    command.args([
-        "-axww",
-        "-o",
-        "pid=,ppid=,pgid=,tpgid=,tty=,etime=,command=",
-    ]);
+    command.args(["-axww", "-o", COLUMNS]);
     run(command)
         .filter(|capture| capture.success())
         .map(|capture| parse_processes(&capture.text()))
         .ok_or_else(|| "The running processes couldn’t be read.".into())
+}
+
+/// Only these processes, the ones still running.
+pub fn read_these(pids: &[u32]) -> Vec<Process> {
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    let mut command = Command::new("/bin/ps");
+    command.args(["-ww", "-o", COLUMNS, "-p", &joined(pids)]);
+    // It fails when one of them ended, and still lists the rest.
+    run(command).map_or_else(Vec::new, |capture| parse_processes(&capture.text()))
+}
+
+fn joined(pids: &[u32]) -> String {
+    pids.iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// More than any terminal starts.
+const MAX_DESCENDANTS: usize = 4096;
+
+/// These processes and everything under them, however deep, read from the
+/// system without listing every process on the computer where it can.
+pub fn with_descendants(roots: &[u32]) -> Vec<u32> {
+    let mut found: Vec<u32> = roots.to_vec();
+    let mut seen: HashSet<u32> = found.iter().copied().collect();
+    let children = children_reader();
+    let mut at = 0;
+    while let Some(parent) = found.get(at).copied() {
+        at += 1;
+        for child in children(parent) {
+            if found.len() >= MAX_DESCENDANTS {
+                return found;
+            }
+            if seen.insert(child) {
+                found.push(child);
+            }
+        }
+    }
+    found
+}
+
+/// What gives a process's children: the system itself on macOS, `/proc` on
+/// Linux, and `ps` elsewhere.
+fn children_reader() -> Box<dyn Fn(u32) -> Vec<u32>> {
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(children_of)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let parents = read_parents();
+        Box::new(move |parent| {
+            parents
+                .iter()
+                .filter(|(_, of)| *of == parent)
+                .map(|(pid, _)| *pid)
+                .collect()
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn children_of(parent: u32) -> Vec<u32> {
+    let mut capacity = 64;
+    loop {
+        let mut buffer = vec![0 as libc::pid_t; capacity];
+        let size = libc::c_int::try_from(buffer.len() * std::mem::size_of::<libc::pid_t>())
+            .unwrap_or(libc::c_int::MAX);
+        // SAFETY: the buffer holds as many bytes as `size` says.
+        let count = unsafe {
+            libc::proc_listchildpids(parent as libc::pid_t, buffer.as_mut_ptr().cast(), size)
+        };
+        let Ok(count) = usize::try_from(count) else {
+            return Vec::new();
+        };
+        // A full buffer can have left some out.
+        if count >= capacity && capacity < MAX_DESCENDANTS {
+            capacity *= 4;
+            continue;
+        }
+        buffer.truncate(count.min(capacity));
+        return buffer
+            .into_iter()
+            .filter_map(|pid| u32::try_from(pid).ok().filter(|pid| *pid > 0))
+            .collect();
+    }
+}
+
+/// Every process and the one that started it.
+#[cfg(not(target_os = "macos"))]
+fn read_parents() -> Vec<(u32, u32)> {
+    let from_proc: Vec<(u32, u32)> = std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+            let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+            Some((pid, parse_parent(&stat)?))
+        })
+        .collect();
+    if !from_proc.is_empty() {
+        return from_proc;
+    }
+    read_processes()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|one| (one.pid, one.parent))
+        .collect()
+}
+
+/// The parent in `/proc/<pid>/stat`, after the name, which can hold spaces
+/// and parentheses itself.
+#[cfg(not(target_os = "macos"))]
+fn parse_parent(stat: &str) -> Option<u32> {
+    let (_, after) = stat.rsplit_once(')')?;
+    after.split_whitespace().nth(1)?.parse().ok()
 }
 
 fn parse_processes(text: &str) -> Vec<Process> {
@@ -117,6 +236,18 @@ fn parse_elapsed(text: &str) -> Option<u64> {
 
 /// The TCP ports something listens on. None without `lsof`.
 pub fn read_listeners() -> Vec<Listener> {
+    listeners(None)
+}
+
+/// The TCP ports only these processes listen on.
+pub fn read_listeners_of(pids: &[u32]) -> Vec<Listener> {
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    listeners(Some(&joined(pids)))
+}
+
+fn listeners(pids: Option<&str>) -> Vec<Listener> {
     // Where systems keep it first, since reading the person's `PATH` is slow.
     let Some(lsof) = ["/usr/sbin/lsof", "/usr/bin/lsof"]
         .map(PathBuf::from)
@@ -133,6 +264,10 @@ pub fn read_listeners() -> Vec<Listener> {
         .args(["-c", "ulimit -n 256 2>/dev/null; exec \"$0\" \"$@\""])
         .arg(lsof)
         .args(["-nPw", "-iTCP", "-sTCP:LISTEN", "-Fpn"]);
+    if let Some(pids) = pids {
+        // Both at once, not either.
+        command.args(["-a", "-p", pids]);
+    }
     // It exits with 1 when nothing listens.
     run(command).map_or_else(Vec::new, |capture| parse_listeners(&capture.text()))
 }
@@ -487,6 +622,44 @@ mod tests {
         if std::path::Path::new("/usr/sbin/lsof").is_file() {
             let found = read_listeners();
             assert!(found.iter().any(|one| one.pid == pid && one.port == port));
+            let only = read_listeners_of(&[pid]);
+            assert!(only.iter().all(|one| one.pid == pid));
+            assert!(only.iter().any(|one| one.port == port));
         }
+    }
+
+    #[test]
+    fn what_a_process_started_is_found_however_deep() {
+        // A shell that starts a shell that waits on a sleep.
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "/bin/sh -c 'sleep 30; true' & wait"])
+            .spawn()
+            .unwrap();
+        let root = child.id();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let found = loop {
+            let found = with_descendants(&[root]);
+            if found.len() >= 3 || Instant::now() > deadline {
+                break found;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        let read = read_these(&found);
+        let _ = child.kill();
+        end(&found, Duration::from_millis(200));
+        let _ = child.wait();
+
+        assert_eq!(found[0], root);
+        assert!(found.len() >= 3, "{found:?}");
+        assert!(read.iter().any(|one| one.command.contains("sleep 30")));
+        assert!(read.iter().all(|one| found.contains(&one.pid)));
+        assert!(read_these(&[]).is_empty());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_parent_follows_a_name_with_parentheses() {
+        assert_eq!(parse_parent("12 (my (odd) name) S 7 12 12 0"), Some(7));
+        assert_eq!(parse_parent("garbage"), None);
     }
 }

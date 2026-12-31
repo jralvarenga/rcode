@@ -371,6 +371,7 @@ pub fn run() {
             terminals::resize_terminal,
             terminals::close_terminal,
             terminals::list_terminals,
+            terminals::list_own_terminals,
             terminals::show_terminal_app,
             terminals::plan_takeover,
             terminals::stop_terminal,

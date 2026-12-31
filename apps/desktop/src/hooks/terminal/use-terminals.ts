@@ -1,38 +1,72 @@
 import { useQuery } from "@tanstack/react-query"
 import { useMemo } from "react"
 
-import { terminalsQuery } from "@/lib/terminal/queries"
+import { whileFocused } from "@/lib/on-screen"
+import {
+  newestOwn,
+  ownTerminalsQuery,
+  terminalsQuery,
+} from "@/lib/terminal/queries"
 import { useTerminalStore } from "@/lib/terminal/store"
 import type { ListedTerminal } from "@/models/terminal"
 
 /**
- * How often they are read: on screen, for the sidebar's count, or not at all
- * by what only shows what the others read, like a tab's title.
+ * What each place reads, and how often while a window of rcode's has the
+ * focus. Nothing polls while another app is in front, and everything on
+ * screen is read again when rcode has the focus back.
  */
-const PACE_MS = { live: 2000, slow: 10_000, none: false } as const
+const PACES = {
+  /** The Terminals page: every terminal on the computer. */
+  computer: { reads: "all", every: 2000 },
+  /** The sidebar's count of the ones that run something. */
+  count: { reads: "all", every: 30_000 },
+  /** What lists servers, like a new browser page: read when shown. */
+  servers: { reads: "all", every: 60_000 },
+  /** The drawer and rcode's own terminals: only their processes. */
+  own: { reads: "own", every: 2000 },
+  /** Only shows what the others read, like a tab's title. */
+  none: { reads: "none", every: 0 },
+} as const
+
+export type TerminalsPace = keyof typeof PACES
 
 /**
- * Every terminal on this computer. rcode's own come from its tabs, so one
- * shows as soon as it's opened and goes as soon as it's closed, and the rest
- * of what is known about it follows.
+ * The terminals a place shows. rcode's own come from its tabs, so one shows
+ * as soon as it's opened and goes as soon as it's closed, and the rest of
+ * what is known about it follows, from the newest read.
  */
-export function useTerminals(pace: keyof typeof PACE_MS) {
-  const { data, isPending, isError, refetch } = useQuery({
+export function useTerminals(pace: TerminalsPace) {
+  const { reads, every } = PACES[pace]
+  const all = useQuery({
     ...terminalsQuery,
-    refetchInterval: PACE_MS[pace],
-    staleTime: pace === "none" ? Number.POSITIVE_INFINITY : 0,
+    enabled: terminalsQuery.enabled && reads === "all",
+    refetchInterval: whileFocused(every),
   })
+  const own = useQuery({
+    ...ownTerminalsQuery,
+    enabled: ownTerminalsQuery.enabled && reads === "own",
+    refetchInterval: whileFocused(every),
+  })
+  const read = reads === "own" ? own : all
   const groups = useTerminalStore((state) => state.groups)
   const terminals = useMemo(() => {
-    const listed = new Map(data?.map((one) => [one.id, one]))
-    const own = groups.flatMap(({ scope, panes }) =>
+    const listed = newestOwn(
+      { data: all.data, dataUpdatedAt: all.dataUpdatedAt },
+      { data: own.data, dataUpdatedAt: own.dataUpdatedAt }
+    )
+    const mine = groups.flatMap(({ scope, panes }) =>
       panes.map(
         ({ id, folder }) => listed.get(id) ?? justOpened(id, scope, folder)
       )
     )
-    return [...own, ...(data?.filter(({ kind }) => kind !== "own") ?? [])]
-  }, [data, groups])
-  return { terminals, isPending, isError, refetch }
+    return [...mine, ...(all.data?.filter(({ kind }) => kind !== "own") ?? [])]
+  }, [all.data, all.dataUpdatedAt, own.data, own.dataUpdatedAt, groups])
+  return {
+    terminals,
+    isPending: read.isPending && reads !== "none",
+    isError: read.isError,
+    refetch: read.refetch,
+  }
 }
 
 /** One that wasn't read yet. */

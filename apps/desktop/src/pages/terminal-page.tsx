@@ -37,7 +37,11 @@ const TerminalView = lazy(() =>
  * shows what is known about it. Closing the tab leaves it running.
  */
 export function TerminalPage({ terminalId }: { terminalId: string }) {
-  const { terminals, isPending } = useTerminals("live")
+  // rcode's own only needs its own processes read.
+  const isOwn = useTerminalStore((state) =>
+    Boolean(findGroup(state, terminalId))
+  )
+  const { terminals, isPending } = useTerminals(isOwn ? "own" : "computer")
   const terminal = terminals.find(({ id }) => id === terminalId)
 
   if (terminal?.kind === "own") return <OwnTerminal terminal={terminal} />

@@ -19,7 +19,11 @@ import {
   splitTerminal,
 } from "@/lib/terminal/groups"
 import { drawerHeight } from "@/lib/terminal/height"
-import { fetchTerminals, refreshTerminals } from "@/lib/terminal/queries"
+import {
+  fetchOwnTerminals,
+  fetchTerminals,
+  refreshTerminals,
+} from "@/lib/terminal/queries"
 
 /** The terminals of pages that aren't a chat or a project. */
 export const APP_SCOPE = "app"
@@ -265,7 +269,7 @@ export function closeTerminal(id: string): void {
 /** Closes a terminal, asking first when something runs in it. */
 export async function requestClose(id: string): Promise<void> {
   // The list can be a moment old, and this decides whether work is lost.
-  const listed = await fetchTerminals().catch(() => undefined)
+  const listed = await fetchOwnTerminals().catch(() => undefined)
   const terminal = listed?.find((one) => one.id === id)
   // Without an answer, something may run in it.
   if (!listed || terminal?.command) useTerminalStore.setState({ closing: id })

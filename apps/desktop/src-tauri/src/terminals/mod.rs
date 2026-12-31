@@ -337,10 +337,9 @@ pub async fn close_terminal(state: State<'_, Terminals>, id: String) -> Result<(
     .await
 }
 
-/// What is open, and every process it was worked out from.
-fn scan(open: &[Arc<Terminal>]) -> Result<(Vec<list::Listed>, Vec<list::Process>), String> {
-    let own: Vec<_> = open
-        .iter()
+/// rcode's own terminals, as the list knows them.
+fn own_of(open: &[Arc<Terminal>]) -> Vec<list::Own> {
+    open.iter()
         .map(|one| list::Own {
             id: one.id.clone(),
             scope: one.scope.clone(),
@@ -352,7 +351,12 @@ fn scan(open: &[Arc<Terminal>]) -> Result<(Vec<list::Listed>, Vec<list::Process>
             pid: one.pid,
             opened_at: one.opened_at,
         })
-        .collect();
+        .collect()
+}
+
+/// What is open, and every process it was worked out from.
+fn scan(open: &[Arc<Terminal>]) -> Result<(Vec<list::Listed>, Vec<list::Process>), String> {
+    let own = own_of(open);
     #[cfg(unix)]
     let (found, listeners) = std::thread::scope(|scope| {
         let listeners = scope.spawn(processes::read_listeners);
@@ -362,27 +366,73 @@ fn scan(open: &[Arc<Terminal>]) -> Result<(Vec<list::Listed>, Vec<list::Process>
         )
     });
     #[cfg(unix)]
-    let (found, program, folder, arguments, session) = (
-        found?,
+    let found = found?;
+    #[cfg(not(unix))]
+    let (found, listeners) = (Vec::new(), Vec::new());
+    let listed = listed(&own, &found, &listeners);
+    Ok((listed, found))
+}
+
+/// Only rcode's own terminals, from their processes alone: the shells, what
+/// runs under them, and the ports those listen on. It reads the computer's
+/// process tree without `ps`, then `ps` and `lsof` for those processes only.
+fn scan_own(open: &[Arc<Terminal>]) -> Vec<list::Listed> {
+    let own = own_of(open);
+    #[cfg(unix)]
+    let (found, listeners) = {
+        let shells: Vec<u32> = own
+            .iter()
+            .map(|one| one.pid)
+            .filter(|pid| *pid > 0)
+            .collect();
+        let pids = processes::with_descendants(&shells);
+        let under: Vec<u32> = pids
+            .iter()
+            .copied()
+            .filter(|pid| !shells.contains(pid))
+            .collect();
+        // A shell at its prompt listens on nothing.
+        std::thread::scope(|scope| {
+            let listeners = scope.spawn(|| processes::read_listeners_of(&under));
+            (
+                processes::read_these(&pids),
+                listeners.join().unwrap_or_default(),
+            )
+        })
+    };
+    #[cfg(not(unix))]
+    let (found, listeners) = (Vec::new(), Vec::new());
+    listed(&own, &found, &listeners)
+        .into_iter()
+        .filter(|one| one.kind == list::Kind::Own)
+        .collect()
+}
+
+/// Works out the terminals from what was read.
+fn listed(
+    own: &[list::Own],
+    found: &[list::Process],
+    listeners: &[list::Listener],
+) -> Vec<list::Listed> {
+    #[cfg(unix)]
+    let (program, folder, arguments, session) = (
         processes::program,
         processes::folder,
         processes::arguments,
         |pid: u32| takeover::claude_session(&takeover::claude_home(), pid),
     );
     #[cfg(not(unix))]
-    let (found, listeners, program, folder, arguments, session) = (
-        Vec::new(),
-        Vec::new(),
+    let (program, folder, arguments, session) = (
         |_: u32| None::<String>,
         |_: u32| None::<String>,
         |_: u32| None::<Vec<String>>,
         |_: u32| None::<takeover::Session>,
     );
-    let listed = list::list(
-        &own,
+    list::list(
+        own,
         &list::Scan {
-            processes: &found,
-            listeners: &listeners,
+            processes: found,
+            listeners,
             app: std::process::id(),
             now: session::now(),
             program: &program,
@@ -390,8 +440,7 @@ fn scan(open: &[Arc<Terminal>]) -> Result<(Vec<list::Listed>, Vec<list::Process>
             arguments: &arguments,
             session: &session,
         },
-    );
-    Ok((listed, found))
+    )
 }
 
 /// Every terminal open on this computer, what runs in it and what it serves.
@@ -399,6 +448,13 @@ fn scan(open: &[Arc<Terminal>]) -> Result<(Vec<list::Listed>, Vec<list::Process>
 pub async fn list_terminals(state: State<'_, Terminals>) -> Result<Vec<list::Listed>, String> {
     let open = state.all();
     away(move || scan(&open).map(|(listed, _)| listed)).await
+}
+
+/// Only rcode's own terminals, which is far cheaper to read than all of them.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn list_own_terminals(state: State<'_, Terminals>) -> Result<Vec<list::Listed>, String> {
+    let open = state.all();
+    away(move || Ok(scan_own(&open))).await
 }
 
 /// What to run in rcode to go on with what is in a terminal outside it.

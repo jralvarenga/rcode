@@ -328,6 +328,7 @@ commands! {
     sync result terminals::resize_terminal(state, id, cols, rows);
     async result terminals::close_terminal(state, id);
     async result terminals::list_terminals(state);
+    async result terminals::list_own_terminals(state);
     async result terminals::plan_takeover(state, id);
     async result terminals::stop_terminal(state, id, running);
     async result terminals::kill_terminal(state, id);

@@ -29,7 +29,7 @@ interface Props {
 export default function TerminalPanel({ scope, folder, chatId }: Props) {
   const layout = useTerminalStore()
   const { showInTab } = useTerminalActions()
-  const { terminals } = useTerminals("live")
+  const { terminals } = useTerminals("own")
   const listed = useMemo(
     () => new Map(terminals.map((terminal) => [terminal.id, terminal])),
     [terminals]
