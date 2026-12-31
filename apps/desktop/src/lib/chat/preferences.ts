@@ -10,6 +10,8 @@ export const DEFAULT_SETTLE_DAYS = 7
 
 export type FollowUps = "steer" | "queue"
 
+export type SidebarChats = "projects" | "list"
+
 /** The follow-up behavior ⌘↵ gives, the one not chosen in Settings. */
 export function otherFollowUp(followUps: FollowUps): FollowUps {
   return followUps === "steer" ? "queue" : "steer"
@@ -79,6 +81,9 @@ type Preferences = {
   /** Whether the cat sits on the composer. */
   showCat: boolean
   setShowCat: (showCat: boolean) => void
+  /** How the sidebar lists the chats: under their projects, or in one list. */
+  sidebarChats: SidebarChats
+  setSidebarChats: (sidebarChats: SidebarChats) => void
   /** The issue trackers offered to the person's other computers. */
   trackers: Record<string, unknown>
   /** Whether a page an agent opens shows over its chat. */
@@ -137,6 +142,7 @@ export const usePreferences = create<Preferences>()(
       resolveConflicts: true,
       reviewGuideInstructions: "",
       showCat: true,
+      sidebarChats: "projects",
       trackers: {},
       showBrowser: true,
       browserIn: "panel",
@@ -185,6 +191,7 @@ export const usePreferences = create<Preferences>()(
       setReviewGuideInstructions: (reviewGuideInstructions) =>
         set({ reviewGuideInstructions }),
       setShowCat: (showCat) => set({ showCat }),
+      setSidebarChats: (sidebarChats) => set({ sidebarChats }),
       setShowBrowser: (showBrowser) => set({ showBrowser }),
     }),
     {

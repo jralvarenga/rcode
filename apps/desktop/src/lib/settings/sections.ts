@@ -86,10 +86,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "appearance",
         title: "Appearance",
-        description: "Light or dark, the colors and the mascot.",
+        description: "Light or dark, the sidebar, the colors and the mascot.",
         icon: Palette,
         keywords:
-          "theme dark light system mode color palette custom import export contrast mascot cat",
+          "theme dark light system mode color palette custom import export contrast mascot cat sidebar chats list group project",
       },
       {
         id: "keyboard",

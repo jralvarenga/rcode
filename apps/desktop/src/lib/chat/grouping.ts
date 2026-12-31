@@ -1,11 +1,16 @@
 import { isPartOfAnother } from "@/lib/chat/list"
 import type { ListedChat } from "@/models/chat"
 import { type ChatGroup, GROUP_NAME_LENGTH } from "@/models/chat-group"
+import type { ListedProject } from "@/models/project"
 
-/** One line of the sidebar's list: a chat, or a group with its chats. */
+/**
+ * One line of the sidebar's list: a chat, or a group or project with its
+ * chats. The chats of no project come under one without a `project`.
+ */
 export type ChatEntry =
   | { kind: "chat"; chat: ListedChat }
   | { kind: "group"; group: ChatGroup; chats: ListedChat[] }
+  | { kind: "project"; project?: ListedProject; chats: ListedChat[] }
 
 /**
  * A typed group name as one line, within the length limit, or `undefined` when
@@ -84,7 +89,7 @@ export function reorderGroups(
 export function arrangeChats(
   chats: readonly ListedChat[],
   groups: readonly ChatGroup[]
-): ChatEntry[] {
+): Exclude<ChatEntry, { kind: "project" }>[] {
   const known = new Map(groups.map((group) => [group.id, group]))
   const members = new Map<string, ListedChat[]>()
   const loose: ListedChat[] = []
@@ -108,6 +113,45 @@ export function arrangeChats(
     ...loose.filter(({ isPinned }) => isPinned).map(toEntry),
     ...blocks.filter((block) => !isPinned(block)),
     ...loose.filter(({ isPinned }) => !isPinned).map(toEntry),
+  ]
+}
+
+/**
+ * Lays out the list like `arrangeChats`, with the chats that are neither
+ * pinned nor in a group under their project. The projects go in the order of
+ * their first chats, and the chats of none come last. A project without a chat
+ * in the list is left out.
+ */
+export function arrangeByProject(
+  chats: readonly ListedChat[],
+  groups: readonly ChatGroup[],
+  projects: readonly ListedProject[]
+): ChatEntry[] {
+  const projectOf = new Map(
+    projects.flatMap((project) =>
+      project.recentChats.map(({ id }) => [id, project] as const)
+    )
+  )
+  const above: ChatEntry[] = []
+  const members = new Map<ListedProject | undefined, ListedChat[]>()
+  for (const entry of arrangeChats(chats, groups)) {
+    if (entry.kind !== "chat" || entry.chat.isPinned) {
+      above.push(entry)
+      continue
+    }
+    const project = projectOf.get(entry.chat.id)
+    members.set(project, [...(members.get(project) ?? []), entry.chat])
+  }
+  const alone = members.get(undefined)
+  members.delete(undefined)
+  return [
+    ...above,
+    ...[...members].map(([project, chats]) => ({
+      kind: "project" as const,
+      project,
+      chats,
+    })),
+    ...(alone ? [{ kind: "project" as const, chats: alone }] : []),
   ]
 }
 

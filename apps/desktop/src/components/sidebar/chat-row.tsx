@@ -27,7 +27,7 @@ import { showError } from "@/lib/errors"
 import type { ListedChat } from "@/models/chat"
 
 /** The line comes down from the icon of the project over it. */
-const groupedClass = "ml-4 border-l border-sidebar-foreground/15 pl-1.5"
+export const groupedClass = "ml-4 border-l border-sidebar-foreground/15 pl-1.5"
 
 interface Props {
   chat: ListedChat
