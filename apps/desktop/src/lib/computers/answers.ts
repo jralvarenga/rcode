@@ -420,11 +420,7 @@ async function receive({
       // Its pull request can be merged already, which would settle it.
       unsettledAt: now,
       isUnread: !goesOn,
-      turns: turns.map((turn) => ({
-        ...turn,
-        // The computer it comes from notes what was done there.
-        record: turn.record ?? { skip: true },
-      })),
+      turns,
       queue,
       requests: [],
     },

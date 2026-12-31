@@ -34,7 +34,6 @@ const closing: (() => void)[] = []
 let isFailing = false
 /** Whether what is sent to an agent never gets there. */
 let isUnreachable = false
-let summariesEnabled = false
 let chatWrite: Promise<void> | undefined
 let draftWrite: Promise<void> | undefined
 
@@ -86,10 +85,6 @@ function run(command: string, args: Record<string, unknown>): unknown {
     case "delete_project":
       projects.delete(args.id as string)
       return null
-    case "context_index":
-      return summariesEnabled
-        ? { maps: [{ folders: ["/work/app"], areas: ["Chat"] }] }
-        : null
     case "load_chat":
       return chats.get(args.chatId as string) ?? null
     case "save_chat": {
@@ -288,7 +283,6 @@ beforeEach(() => {
   drafts.clear()
   isFailing = false
   isUnreachable = false
-  summariesEnabled = false
 })
 
 test("a chat comes back whole and its agent goes on with it", async () => {
@@ -381,36 +375,6 @@ test("a side chat comes back with the chat it's about after a restart", async ()
   expect(chats.side).toMatchObject({ title: "Why?", sideOf })
   // Its agent is told that chat, so it's read along.
   expect(chats.a?.turns).toHaveLength(1)
-})
-
-test("summarizes a finished turn in a separate session and saves its record", async () => {
-  const app = await launch()
-  summariesEnabled = true
-  app.sendPrompt("a", "/work/app", prompt("Keep the composer draft", "full"))
-  await wait()
-  await report(end)
-  await until(() => opened.length === 2 && sent.length === 2)
-
-  expect(opened[1]).toMatchObject({
-    folder: null,
-    followChanges: false,
-    settings: { access: "ask", model: "m" },
-  })
-  expect(opened[1]?.chatId).not.toBe("a")
-  expect(sent[1]).toContain('"areas":["Chat"]')
-  const record = {
-    kind: "fix",
-    title: "Keep composer drafts",
-    area: "Chat",
-    summary:
-      "The composer saves drafts before navigation. That preserves unsent work.",
-  }
-  await report(
-    { type: "text", id: "summary", delta: JSON.stringify(record) },
-    end
-  )
-  await until(() => Boolean(chats.get("a")?.turns[0]?.includes('"record"')))
-  expect(JSON.parse(chats.get("a")?.turns[0] ?? "{}").record).toEqual(record)
 })
 
 test("only saves the messages that changed", async () => {

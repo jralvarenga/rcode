@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   # The version in tauri.conf.json when it's newer than the last release, or the
-  # last release's next patch. Raise the one in the file for a minor or a major.
+  # last release's next patch. `bun run version` raises the one in the file.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -37,6 +37,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check that every changeset is in the changelog
+        run: bash .github/scripts/check-changesets.sh prod
       - id: version
         run: bash .github/scripts/next-version.sh >> "$GITHUB_OUTPUT"
 
@@ -71,7 +73,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-      - uses: astral-sh/setup-uv@v7
       - run: rustup update stable && rustup default stable
       - if: runner.os == 'Linux'
         name: Install Linux system dependencies
@@ -115,7 +116,6 @@ jobs:
                 exit 1
               fi
             done
-            export RCODE_GRAPHIFY_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY"
             export RCODE_ENGINE_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY"
           fi
           if [[ "$RUNNER_OS" == Linux ]]; then
@@ -187,7 +187,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.2.23"
-      - uses: astral-sh/setup-uv@v7
       - run: rustup update stable && rustup default stable
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config
@@ -200,7 +199,6 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           sed -i "0,/^version = .*/s//version = \"$VERSION\"/" src-tauri/Cargo.toml
-          bun run build:graphify
           bun run build:engine
           bun run build:web
           (cd src-tauri && cargo build --release --no-default-features)
@@ -208,7 +206,7 @@ jobs:
           program=rcode
           if [[ "$RUNNER_OS" == Windows ]]; then program=rcode.exe; fi
           cp "src-tauri/target/release/$program" rcode-server/
-          cp -R src-tauri/engine src-tauri/graphify src-tauri/web rcode-server/
+          cp -R src-tauri/engine src-tauri/web rcode-server/
           cp ../../THIRD_PARTY_NOTICES rcode-server/
           "./rcode-server/$program" status
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -228,6 +226,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Write the release notes from the changelog
+        run: bash .github/scripts/release-notes.sh > "$RUNNER_TEMP/notes.md"
       - uses: actions/download-artifact@v7
         with:
           pattern: "{desktop,server}-*"
@@ -262,6 +266,7 @@ jobs:
             fi
             gh release upload "$tag" ./* --clobber
           else
-            gh release create "$tag" ./* --target "$GITHUB_SHA" --draft --generate-notes
+            gh release create "$tag" ./* --target "$GITHUB_SHA" --draft \
+              --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
           fi
           gh release edit "$tag" --target "$GITHUB_SHA" --draft=false --latest

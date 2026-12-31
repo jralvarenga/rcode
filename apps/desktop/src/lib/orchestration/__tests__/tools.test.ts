@@ -76,7 +76,6 @@ const stubs = {
       }
       if (command === "load_history")
         return { chats: [], projects: [], drafts: [] }
-      if (command === "context_for_folder") return null
       if (command === "save_secrets") {
         const names = Object.keys(args.secrets as Record<string, string>)
         const where = args.delivery === "secretRef" ? "sr_" : "/s/"

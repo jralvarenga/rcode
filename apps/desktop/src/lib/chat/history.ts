@@ -14,7 +14,6 @@ import {
   useChatStore,
 } from "@/lib/chat/store"
 import { isWatching as hasWatches } from "@/lib/chat/watches/state"
-import { needsSummary, summarizeTurn } from "@/lib/context/summarize"
 import { callDesktop } from "@/lib/desktop"
 import { onLeaving } from "@/lib/host/host"
 import { useProjectStore } from "@/lib/projects/store"
@@ -394,16 +393,6 @@ function watch(): void {
           chat.turns.at(-1)?.status === "running" &&
           last?.turns.at(-1)?.id === chat.turns.at(-1)?.id
         chatSaver.schedule(id, isStreaming ? STREAM_DELAY_MS : 0)
-        const turn = chat.turns.at(-1)
-        const previous = last?.turns.at(-1)
-        if (
-          turn &&
-          previous?.id === turn.id &&
-          previous.status === "running" &&
-          needsSummary(turn)
-        ) {
-          void summarizeTurn({ chatId: id, turnId: turn.id })
-        }
       }
     }
     if (state.saved !== before.saved) {

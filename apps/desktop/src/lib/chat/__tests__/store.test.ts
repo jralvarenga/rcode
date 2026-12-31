@@ -10,7 +10,6 @@ type Call = { command: string; args: Record<string, unknown> }
 const calls: Call[] = []
 /** The file that describes the project, when there is one. */
 let described: unknown
-let contextMap: string | undefined
 let sending: Promise<void> | undefined
 let current = "main"
 /** The worktree git makes, once it's done. */
@@ -50,7 +49,6 @@ const stubs = {
       if (command === "send_turn") return sending
       if (command === "read_attachment") return new ArrayBuffer(1)
       if (command === "save_attachment") return "copy.txt"
-      if (command === "context_for_folder") return contextMap ?? null
       if (command === "project_description") return described
       if (command === "list_worktrees") return isRepository ? [] : null
       if (command === "create_worktree") {
@@ -177,7 +175,6 @@ const end = (outcome: "completed" | "interrupted"): SessionEvent => ({
 beforeEach(() => {
   calls.length = 0
   sending = undefined
-  contextMap = undefined
   making = undefined
   isRepository = true
   isRestored = false
@@ -238,7 +235,6 @@ test("an imported chat's agent is told about rcode once, without its history", a
   expect(first.split(newAgentNote)).toHaveLength(2)
   expect(first.split(watchNote)).toHaveLength(2)
   expect(first).toContain("You're working in a git worktree")
-  expect(first).toContain(".knowledge/INDEX.md")
   expect(first).not.toContain("asked before")
   await ask("and on")
   expect(texts()[1]).toBe("and on")
@@ -570,7 +566,7 @@ test("an agent can work in all of its project's folders", async () => {
   await settle()
   expect(opened().at(-1)).toEqual([["/api"], null])
   expect(sent().at(-1)).toMatch(
-    /^\[This project has more folders.*: \/api\]\n\n\[[^\n]*\.knowledge\/INDEX\.md[^\n]*\]\n\none$/
+    /^\[This project has more folders.*: \/api\]\n\none$/
   )
   await report({ type: "ready", nativeId: "n" }, end("completed"))
 
@@ -632,7 +628,7 @@ test("an agent is pointed to its project's description once", async () => {
   sendPrompt(chat, "/w", prompt("one"))
   await settle()
   expect(sent().at(-1)).toMatch(
-    /^\[This project is described in \/w\/PROJECT\.md\..*\]\n\n\[[^\n]*\.knowledge\/INDEX\.md[^\n]*\]\n\none$/
+    /^\[This project is described in \/w\/PROJECT\.md\..*\]\n\none$/
   )
   await report(end("completed"))
   sendPrompt(chat, "/w", prompt("two"))
@@ -640,25 +636,6 @@ test("an agent is pointed to its project's description once", async () => {
   expect(sent().at(-1)).toBe("two")
   await report(end("completed"))
   described = undefined
-})
-
-test("an agent receives each context map path once per session", async () => {
-  contextMap = "/maps/project/CONTEXT.md"
-  sendPrompt(chat, "/w", prompt("one"))
-  await settle()
-  await report(end("completed"))
-  expect(sent().at(-1)).toContain(contextMap)
-
-  sendPrompt(chat, "/w", prompt("two"))
-  await settle()
-  await report(end("completed"))
-  expect(sent().at(-1)).toBe("two")
-
-  contextMap = "/maps/updated/CONTEXT.md"
-  sendPrompt(chat, "/w", prompt("three"))
-  await settle()
-  await report(end("completed"))
-  expect(sent().at(-1)).toContain(contextMap)
 })
 
 test("a reply is unread, and its chat keeps the branch it worked on", async () => {
@@ -1221,7 +1198,7 @@ test("branching off copies a chat up to a reply and leaves it alone", async () =
     title: "Branch: one",
     folder: "/w",
     branchedFrom: { chatId: chat, title: "one" },
-    turns: [{ status: "completed", record: { skip: true } }],
+    turns: [{ status: "completed" }],
   })
   const turn = branched?.turns[0]
   expect(turn?.id).not.toBe("one")

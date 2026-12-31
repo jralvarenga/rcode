@@ -132,7 +132,6 @@ test("asking leaves the chat, its agent and its queue as they were", async () =>
     folder: "/work/app",
     worktree: "/trees/app/one",
     sideOf: { chatId, turnId: "t1" },
-    turns: [{ record: { skip: true } }],
   })
   // Everything a chat has, except following what its chat's agent changes.
   expect(commands("open_session")[0]?.args).toMatchObject({
@@ -253,7 +252,7 @@ test("kept as a chat, it starts with what it was about and its agent goes on", a
   const kept = sideOf(id)
   expect(kept?.sideOf).toBeUndefined()
   expect(kept?.turns).toMatchObject([
-    { status: "interrupted", record: { skip: true } },
+    { status: "interrupted" },
     { prompt: { text: "why this way?" } },
   ])
   expect(kept?.branchedFrom).toEqual({

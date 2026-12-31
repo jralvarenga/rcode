@@ -13,7 +13,7 @@ pub(crate) mod self_hosted;
 mod stack_rebase;
 
 use crate::accounts;
-use crate::app::{AppHandle, Channel};
+use crate::app::Channel;
 use crate::cli::{environment, process};
 pub(crate) use link::Link;
 use regex::Regex;
@@ -586,12 +586,11 @@ pub enum Verdict {
 /// list it fits and the latest first. `hostname` is the account's instance.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_inbox(
-    app: AppHandle,
     host: Host,
     hostname: String,
 ) -> Result<PullRequestInbox, String> {
     match host {
-        Host::Github => github::read_inbox(Some(app)).await,
+        Host::Github => github::read_inbox().await,
         Host::Gitlab => run_blocking(host, move || gitlab::inbox(&hostname)).await,
         Host::Bitbucket => run_blocking(host, move || bitbucket::inbox(&hostname)).await,
         Host::Origin => run_blocking(host, origin::inbox).await,
@@ -615,12 +614,11 @@ pub async fn pull_request_inbox(
 /// enough to show it while the rest is read, in half the time.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_preview(
-    app: AppHandle,
     url: String,
 ) -> Result<PullRequestSummary, String> {
     let link = parse_link(&url).await?;
     match link {
-        Link::Github(_) => github::read_preview(Some(app), url).await,
+        Link::Github(_) => github::read_preview(url).await,
         link => run_blocking(link.host(), move || dispatch_preview(&link)).await,
     }
 }
@@ -639,10 +637,10 @@ fn dispatch_preview(link: &Link) -> Result<PullRequestSummary, String> {
 /// One pull request, with its conversation, checks, commits and files. The
 /// slow parts are requests of their own, at the same time as the rest.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_detail(app: AppHandle, url: String) -> Result<PullRequestDetail, String> {
+pub async fn pull_request_detail(url: String) -> Result<PullRequestDetail, String> {
     let link = parse_link(&url).await?;
     match link {
-        Link::Github(_) => github::read_detail(Some(app), url).await,
+        Link::Github(_) => github::read_detail(url).await,
         link => run_blocking(link.host(), move || dispatch_detail(&link)).await,
     }
 }

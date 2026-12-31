@@ -105,12 +105,12 @@ test("its agent goes on with the same conversation, in the same checkout", () =>
   expect(chat.turns[0]?.prompt?.model.cliId).toBe("new")
 })
 
-test("it comes back whole after a restart, and out of the knowledge", () => {
+test("it comes back whole after a restart", () => {
   const chat = convert([prompt(1000, "Hi"), event(2000, tool("1", "done"))])
   const saved = JSON.parse(JSON.stringify(chat))
   expect(chatDataSchema.parse(saved).importedFrom).toEqual(chat.importedFrom)
   for (const turn of saved.turns) {
-    expect(turnSchema.parse(turn).record).toEqual({ skip: true })
+    expect(turnSchema.parse(turn)).toEqual(turn)
   }
 })
 

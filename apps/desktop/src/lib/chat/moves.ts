@@ -13,19 +13,6 @@ export function isBeforeMove(
   return last !== undefined && turn.startedAt < last.at
 }
 
-/**
- * The project folder and worktree a message was worked on in, which aren't the
- * chat's own anymore when it moved since.
- */
-export function placeAt(
-  chat: Pick<Conversation, "folder" | "worktree" | "projectMoves">,
-  turn: Pick<ChatTurn, "startedAt">
-): Pick<Conversation, "folder" | "worktree"> {
-  const left = chat.projectMoves?.find(({ at }) => turn.startedAt < at)
-  if (!left) return { folder: chat.folder, worktree: chat.worktree }
-  return { folder: left.from, worktree: left.fromWorktree }
-}
-
 /** What a new agent is told about the chat's last move, if it moved. */
 export function moveNote(
   chat: Pick<Conversation, "projectMoves">

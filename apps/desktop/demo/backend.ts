@@ -12,7 +12,6 @@ import type { AgentId } from "@/models/chat"
 import type { listedTerminalsSchema } from "@/models/terminal"
 
 import { savedChats } from "./data/chats"
-import { graph, maps, noteOf } from "./data/context"
 import {
   changedFiles,
   changesOf,
@@ -512,13 +511,6 @@ const commands: Record<string, Command> = {
   delete_workflow: nothing,
   delete_workflow_run: nothing,
   set_workflow_hooks: nothing,
-
-  // Knowledge.
-  context_index: () => ({ running: false, error: null, maps }),
-  context_graph: () => graph,
-  context_note: ({ nodeId }) => noteOf(nodeId),
-  context_for_folder: nothing,
-  refresh_context: nothing,
 
   // Terminals.
   list_terminals: listTerminals,

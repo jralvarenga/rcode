@@ -89,7 +89,6 @@ test("a tab opened on purpose is kept, and keeps a preview one", () => {
 })
 
 test("pages are read from their path", () => {
-  expect(readPageTab("/docs")).toEqual({ kind: "docs" })
   expect(readPageTab("/projects/p1")).toEqual({
     kind: "project",
     projectId: "p1",

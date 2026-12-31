@@ -7,7 +7,6 @@ import {
   questionSchema,
   toolSchema,
 } from "@/models/agents/session"
-import { changeRecordSchema } from "@/models/change-record"
 import type {
   AgentThread,
   BranchOrigin,
@@ -234,7 +233,6 @@ export const turnSchema = z.object({
   error: z.string().optional(),
   changes: z.array(diffSchema).optional(),
   isUndone: z.boolean().optional(),
-  record: changeRecordSchema.optional().catch(undefined),
 }) satisfies z.ZodType<ChatTurn>
 
 const newWorktree = {
@@ -290,7 +288,6 @@ export const liveSchema = z.object({
       worktree: z.string().optional(),
       otherFolders: z.array(z.string()),
       knowsProject: z.boolean().optional(),
-      contextMap: z.string().optional(),
       suggests: z.boolean(),
       mcpRevision: z.number().catch(0),
       keyRevision: z.number().catch(0),

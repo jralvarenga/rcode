@@ -14,7 +14,8 @@
       "!**/src-tauri/gen",
       "!**/routeTree.gen.ts",
       "!docs",
-      "!**/.knowledge",
+      "!.changeset/*.md",
+      "!.changeset/*.md",
       "!**/lib/mascot/frames.json"
     ]
   },

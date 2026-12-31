@@ -8,7 +8,6 @@ import { create } from "zustand"
 import { listBusy } from "@/lib/background/work"
 import { flushHistory } from "@/lib/chat/history"
 import { useChatStore } from "@/lib/chat/store"
-import { useSummaryProgress } from "@/lib/context/summarize"
 import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
 import { isDesktopApp, isWindows } from "@/lib/platform"
@@ -112,10 +111,7 @@ async function download(update: Update): Promise<void> {
 }
 
 function ensureIdle(): void {
-  if (
-    listBusy(useChatStore.getState().chats).length ||
-    useSummaryProgress.getState().pending > 0
-  ) {
+  if (listBusy(useChatStore.getState().chats).length) {
     throw new Error("Wait for your agents to finish before restarting.")
   }
 }

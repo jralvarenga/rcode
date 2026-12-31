@@ -11,7 +11,6 @@ import {
 } from "@/lib/background/work"
 import { usePreferences } from "@/lib/chat/preferences"
 import { endSession, useChatStore } from "@/lib/chat/store"
-import { useSummaryProgress } from "@/lib/context/summarize"
 import { callDesktop, onDesktopEvent } from "@/lib/desktop"
 import { dropTask, holdReports } from "@/lib/orchestration/runner"
 import { runNotices } from "@/lib/workflows/describe"
@@ -41,7 +40,6 @@ export function startBackground(openChat: (id: string) => void): void {
     const work: Work = {
       ...countWork(chats),
       isFinishing:
-        useSummaryProgress.getState().pending > 0 ||
         useWorkflowStore.getState().working > 0 ||
         useWorkflowStore.getState().runs.some(holdsOpen),
       keepsAwake: usePreferences.getState().keepAwake,
@@ -73,7 +71,6 @@ export function startBackground(openChat: (id: string) => void): void {
   useChatStore.subscribe((state, before) => {
     if (state.chats !== before.chats) plan()
   })
-  useSummaryProgress.subscribe(plan)
   useWorkflowStore.subscribe(plan)
   usePreferences.subscribe(plan)
   onDesktopEvent("stop-everything", z.boolean(), stopEverything).ready.catch(

@@ -42,7 +42,6 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   apply_work: () => null,
   restore_worktree: () => false,
   load_history: () => ({ chats: [], projects: [], drafts: [] }),
-  context_for_folder: () => null,
   save_secrets: ({ secrets }) =>
     Object.fromEntries(
       Object.keys(secrets as object).map((name) => [name, `/s/${name}`])
@@ -273,7 +272,7 @@ test("a task on another computer comes back as a branch and wakes the agent", as
   expect(getChat(taskId)).toMatchObject({
     branch: "feat/a",
     away: { collectedTurnId: getChat(taskId)?.turns[0]?.id, isCommitted: true },
-    turns: [{ status: "completed", record: { skip: true } }],
+    turns: [{ status: "completed" }],
   })
   const told = getChat(parent)?.queue
   expect(told).toMatchObject([{ watch: { kind: "task", id: taskId } }])

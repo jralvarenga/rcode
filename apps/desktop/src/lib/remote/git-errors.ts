@@ -3,7 +3,7 @@ import type { z } from "zod"
 import { errorMessage } from "@/lib/errors"
 import { parsePayload } from "@/lib/remote/payload"
 import { RpcFailure } from "@/lib/remote/rpc"
-import { redactSecrets } from "@/models/change-record"
+import { redactSecrets } from "@/lib/secrets/redact"
 
 /** Git repeats a remote's address in its errors, which can have a token in it. */
 export function cleanGitError(error: unknown): string {
