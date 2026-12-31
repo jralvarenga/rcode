@@ -1,3 +1,4 @@
+import type { Query } from "@tanstack/react-query"
 import { queryOptions } from "@tanstack/react-query"
 import { z } from "zod"
 import {
@@ -5,6 +6,7 @@ import {
   readPullRequestUrl,
 } from "@/lib/chat/pull-request-links"
 import { callDesktop } from "@/lib/desktop"
+import { whileFocused } from "@/lib/on-screen"
 import { settlePictures } from "@/lib/pictures/pending"
 import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
 import { hostName } from "@/lib/pull-requests/hosts"
@@ -84,14 +86,17 @@ export function pullRequestDetailOptions(url: string, account?: string) {
     queryFn: () =>
       callDesktop("pull_request_detail", { url }, pullRequestDetailSchema),
     staleTime: FRESH_FOR_MS,
-    refetchInterval: ({ state: { data, dataUpdateCount } }) => {
-      if (data?.state !== "open" || data.merging.status !== "unknown") {
-        return REFRESH_MS
+    // Only the page shows it.
+    refetchInterval: whileFocused(
+      ({ state: { data, dataUpdateCount } }: Query<PullRequestDetail>) => {
+        if (data?.state !== "open" || data.merging.status !== "unknown") {
+          return REFRESH_MS
+        }
+        return dataUpdateCount < QUICK_MERGE_CHECKS
+          ? MERGE_CHECK_MS
+          : SLOW_MERGE_CHECK_MS
       }
-      return dataUpdateCount < QUICK_MERGE_CHECKS
-        ? MERGE_CHECK_MS
-        : SLOW_MERGE_CHECK_MS
-    },
+    ),
     gcTime: KEEP_MS,
     retry: 1,
   })

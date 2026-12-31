@@ -21,6 +21,7 @@ import { useChatStore } from "@/lib/chat/store"
 import { useWorkspacePanel } from "@/lib/chat/workspace-panel"
 import { folderName } from "@/lib/chat/workspaces"
 import { versionOf } from "@/lib/line-comments/version"
+import { whileFocused } from "@/lib/on-screen"
 import { otherFolders } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { folderChatOf } from "@/lib/side-chats/context"
@@ -144,7 +145,7 @@ function FileContents({
     queryKey: ["text-file", folderChatId, folder, others, path],
     queryFn: () => readTextFile(folderChatId, folder, others, path),
     // Its agent can be changing it right now.
-    refetchInterval: 5000,
+    refetchInterval: whileFocused(5000),
     refetchOnWindowFocus: "always",
     retry: false,
     meta: { errorTitle: `Couldn’t open ${folderName(path)}` },

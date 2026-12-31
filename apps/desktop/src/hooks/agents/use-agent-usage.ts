@@ -6,6 +6,7 @@ import {
 import { isTauri } from "@tauri-apps/api/core"
 
 import { fetchAgentUsage } from "@/lib/agents/connection"
+import { whileFocused } from "@/lib/on-screen"
 import type { UsageLimit } from "@/models/agents/usage"
 import type { AgentId } from "@/models/chat"
 
@@ -24,13 +25,13 @@ export function agentUsageOptions(id: AgentId) {
     queryFn: () => fetchAgentUsage(id),
     enabled: isTauri(),
     staleTime: FRESH_FOR_MS,
-    refetchInterval: REFRESH_EVERY_MS,
+    refetchInterval: whileFocused(REFRESH_EVERY_MS),
   })
 }
 
 /**
  * Reads how much of its plan limits a provider's account has used, and keeps
- * it current while the window is visible. `null` means its CLI can't say.
+ * it current while a window of rcode's has the focus. `null` means its CLI can't say.
  */
 export function useAgentUsage(
   id: AgentId | undefined
@@ -40,6 +41,6 @@ export function useAgentUsage(
     queryFn: () => (id ? fetchAgentUsage(id) : null),
     enabled: id !== undefined && isTauri(),
     staleTime: FRESH_FOR_MS,
-    refetchInterval: REFRESH_EVERY_MS,
+    refetchInterval: whileFocused(REFRESH_EVERY_MS),
   })
 }
