@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { colorSchema } from "@/lib/appearance/colors"
+import { colorSchema, contrast } from "@/lib/appearance/colors"
 import {
   builtInThemes,
   contrastIssues,
@@ -54,11 +54,11 @@ describe("deriveTokens", () => {
     }
   })
 
-  test("keeps the three main colors as they are", () => {
+  test("keeps the three main colors as they are, the accent for links", () => {
     const tokens = deriveTokens(theme.light, "light", false)
     expect(tokens.background).toBe(theme.light.background)
     expect(tokens.foreground).toBe(theme.light.foreground)
-    expect(tokens.primary).toBe(theme.light.accent)
+    expect(tokens.link).toBe(theme.light.accent)
   })
 
   test("lets the vibrancy through the sidebar only in the app", () => {
@@ -68,11 +68,23 @@ describe("deriveTokens", () => {
     expect(tinted).toHaveLength(9)
   })
 
-  test("puts on the accent whichever text reads better", () => {
-    const light = deriveTokens(theme.light, "light", false)
-    const dark = deriveTokens(theme.dark, "dark", false)
-    expect(light["primary-foreground"]).toBe(theme.light.background)
-    expect(dark["primary-foreground"]).toBe(theme.dark.background)
+  test("keeps buttons black or white in every built-in theme", () => {
+    for (const item of builtInThemes) {
+      const light = deriveTokens(item.light, "light", false)
+      const dark = deriveTokens(item.dark, "dark", false)
+      expect(light.primary).toBe("#171717")
+      expect(light["primary-foreground"]).toBe("#fafafa")
+      expect(dark.primary).toBe("#e5e5e5")
+      expect(dark["primary-foreground"]).toBe("#171717")
+    }
+  })
+
+  test("keeps buttons in view when a light theme has a dark background", () => {
+    const tokens = deriveTokens(theme.dark, "light", false)
+    expect(contrast(tokens.primary, theme.dark.background)).toBeGreaterThan(4.5)
+    expect(
+      contrast(tokens["primary-foreground"], tokens.primary)
+    ).toBeGreaterThan(4.5)
   })
 })
 
@@ -83,7 +95,7 @@ describe("contrastIssues", () => {
       "light"
     )
     expect(issues.map((issue) => issue.label)).toContain("Text")
-    expect(issues.map((issue) => issue.label)).toContain("Text on the accent")
+    expect(issues.map((issue) => issue.label)).toContain("Link text")
     for (const issue of issues) expect(issue.ratio).toBeLessThan(issue.needed)
   })
 })

@@ -37,13 +37,14 @@ export const DEFAULT_THEME_ID = "rcode"
 /**
  * rcode's own colors, as its stylesheet has them. Choosing it sets nothing,
  * so it looks exactly as it always has; these only start a theme made from it.
+ * Its accent is the stylesheet's `link`.
  */
 const rcode: ColorTheme = {
   id: DEFAULT_THEME_ID,
   name: "rcode",
   isBuiltIn: true,
-  light: { background: "#ffffff", foreground: "#0a0a0a", accent: "#171717" },
-  dark: { background: "#0a0a0a", foreground: "#fafafa", accent: "#e5e5e5" },
+  light: { background: "#ffffff", foreground: "#0a0a0a", accent: "#0064be" },
+  dark: { background: "#0a0a0a", foreground: "#fafafa", accent: "#3fb3ff" },
 }
 
 /** The themes rcode comes with, its own first. Their ids are saved. */
@@ -105,12 +106,12 @@ export const THEME_TOKENS = [
   "chart-5",
   "sidebar",
   "sidebar-foreground",
-  "sidebar-primary",
-  "sidebar-primary-foreground",
   "sidebar-accent",
   "sidebar-accent-foreground",
   "sidebar-border",
   "sidebar-ring",
+  "link",
+  "terminal-selection",
 ] as const
 
 export type ThemeToken = (typeof THEME_TOKENS)[number]
@@ -128,6 +129,7 @@ const STEPS: Record<
     sidebar: number
     sidebarAccent: number
     vibrancy: number
+    selection: number
   }
 > = {
   light: {
@@ -140,6 +142,7 @@ const STEPS: Record<
     sidebar: 0.04,
     sidebarAccent: 0.07,
     vibrancy: 0.55,
+    selection: 0.22,
   },
   dark: {
     card: 0.07,
@@ -151,18 +154,35 @@ const STEPS: Record<
     sidebar: 0.07,
     sidebarAccent: 0.09,
     vibrancy: 0.6,
+    selection: 0.28,
   },
 }
 
-/** The one of two colors that reads better on a background. */
-function readableOn(background: Color, a: Color, b: Color): Color {
-  return contrast(background, a) >= contrast(background, b) ? a : b
+type PrimaryColors = { primary: Color; "primary-foreground": Color }
+
+/** The stylesheet's `primary` colors, which buttons keep in every theme. */
+const PRIMARY: Record<Mode, PrimaryColors> = {
+  light: { primary: "#171717", "primary-foreground": "#fafafa" },
+  dark: { primary: "#e5e5e5", "primary-foreground": "#171717" },
+}
+
+/**
+ * The `primary` colors that stand out on a background: the mode's own, unless
+ * someone made a light theme with a dark background or the other way around.
+ */
+function primaryOn(background: Color): PrimaryColors {
+  const { light, dark } = PRIMARY
+  return contrast(background, light.primary) >=
+    contrast(background, dark.primary)
+    ? light
+    : dark
 }
 
 /**
  * Every token of a mode from its palette. Surfaces step from the background
  * toward the text, as rcode's own do, and the sidebar is a tint of the
- * background over the macOS vibrancy (`hasVibrancy`) or a solid surface.
+ * background over the macOS vibrancy (`hasVibrancy`) or a solid surface. The
+ * accent colors links and selections, never buttons.
  */
 export function deriveTokens(
   palette: Palette,
@@ -175,7 +195,6 @@ export function deriveTokens(
   const card = toward(step.card)
   const muted = toward(step.muted)
   const ring = toward(step.ring)
-  const onAccent = readableOn(accent, background, foreground)
   const isTextLight = lightness(foreground) > lightness(background)
   const [lightEnd, darkEnd] = isTextLight
     ? [foreground, background]
@@ -188,8 +207,7 @@ export function deriveTokens(
     "card-foreground": foreground,
     popover: card,
     "popover-foreground": foreground,
-    primary: accent,
-    "primary-foreground": onAccent,
+    ...primaryOn(background),
     secondary: muted,
     "secondary-foreground": foreground,
     muted,
@@ -212,12 +230,12 @@ export function deriveTokens(
       ? withAlpha(background, step.vibrancy)
       : toward(step.sidebar),
     "sidebar-foreground": foreground,
-    "sidebar-primary": accent,
-    "sidebar-primary-foreground": onAccent,
     "sidebar-accent": withAlpha(foreground, step.sidebarAccent),
     "sidebar-accent-foreground": foreground,
     "sidebar-border": withAlpha(foreground, 0.1),
     "sidebar-ring": ring,
+    link: accent,
+    "terminal-selection": withAlpha(accent, step.selection),
   }
 }
 
@@ -243,14 +261,14 @@ export function formatRatio(ratio: number): string {
 
 /**
  * Where text is hard to read against what's behind it in a mode: the text,
- * the quieter text the theme makes from it, and text on the accent.
+ * the quieter text the theme makes from it, and links.
  */
 export function contrastIssues(palette: Palette, mode: Mode): ContrastIssue[] {
   const tokens = deriveTokens(palette, mode, false)
   const pairs: [string, Color, Color][] = [
     ["Text", palette.foreground, palette.background],
     ["Quiet text", tokens["muted-foreground"], palette.background],
-    ["Text on the accent", tokens["primary-foreground"], palette.accent],
+    ["Link text", tokens.link, palette.background],
   ]
   return pairs.flatMap(([label, text, behind]) => {
     const ratio = contrast(text, behind)
