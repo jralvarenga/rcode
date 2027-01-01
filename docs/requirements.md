@@ -150,7 +150,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - File tree + editor, diff view (per turn and per task), integrated terminal, built-in browser, and a chat panel.
 - Accept or reject agent changes per file or per hunk.
-- A pull request can be commented on as a whole, open or merged, with files chosen, pasted or dropped where the host takes them: images and videos on GitHub and Origin, images on Bitbucket, any file on GitLab, Forgejo and Gitea, and none on Bitbucket Data Center and Azure DevOps.
+- A pull request can be commented on as a whole, open or merged, with files chosen, pasted or dropped where the host takes them: images and videos on GitHub and Origin, images on Bitbucket Cloud, any file on GitLab, Forgejo and Gitea, and none on Bitbucket Data Center and Azure DevOps.
 - Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
 ### FR-PR-4 Checks, auto-merge and viewed files

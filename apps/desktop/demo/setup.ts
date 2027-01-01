@@ -111,7 +111,7 @@ Element.prototype.scrollIntoView = function (options) {
     const under = bottom + Number.parseFloat(scrollMarginBottom) - view.bottom
     const by = over < 0 ? over : Math.min(Math.max(under, 0), over)
     list.scrollBy({ top: by, behavior: place.behavior })
-    return
+    if (place.inline === undefined) return
   }
   // `container` keeps the page around the frame still.
   scrollIntoView.call(this, {

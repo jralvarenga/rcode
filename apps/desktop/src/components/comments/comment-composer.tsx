@@ -37,6 +37,7 @@ import {
   useCommentDraft,
   writeComment,
 } from "@/lib/comments/drafts"
+import { pastedText } from "@/lib/comments/paste"
 import { hasModifier, isMac } from "@/lib/platform"
 import { queryClient } from "@/lib/query-client"
 import type { ChatAttachment } from "@/models/chat"
@@ -188,10 +189,11 @@ export function CommentComposer({
           onPaste={(event) => {
             const pasted = Array.from(event.clipboardData.files)
             if (!pasted.length || isPending) return
+            const words = pastedText(event.clipboardData, pasted)
+            // The field pastes the text itself, beside the files.
+            if (!words) event.preventDefault()
             // Some apps copy a picture of the text along with it.
-            const hasText = event.clipboardData.types.includes("text/plain")
-            if (attaches === "nothing" && hasText) return
-            event.preventDefault()
+            else if (attaches === "nothing") return
             add(pasted)
           }}
           placeholder={

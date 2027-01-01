@@ -65,11 +65,12 @@ export function useComposerShape(text: string, files = 0): ComposerShape {
     }
 
     measure()
-    const observer = new ResizeObserver(measure)
-    if (group.current) observer.observe(group.current)
-    if (end.current) observer.observe(end.current)
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
+    if (group.current) observer?.observe(group.current)
+    if (end.current) observer?.observe(end.current)
     return () => {
-      observer.disconnect()
+      observer?.disconnect()
       stop(running.current)
       running.current = []
       rest.current = null
@@ -89,6 +90,7 @@ export function useComposerShape(text: string, files = 0): ComposerShape {
     const last = rest.current
     rest.current = to
     if (!from || !last || prefersReducedMotion()) return
+    if (typeof group.current.animate !== "function") return
     const isSameEnd = last.groupHeight === to.groupHeight
     if (isSameEnd && from.groupHeight === to.groupHeight) return
     if (isSameEnd) {
