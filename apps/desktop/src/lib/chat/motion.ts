@@ -20,7 +20,7 @@ export function prefersReducedMotion(): boolean {
  */
 export function slideIn(element: HTMLElement, offset: number): void {
   const from = offset + currentOffset(element)
-  if (Math.abs(from) < 1) return
+  if (Math.abs(from) < 1 || typeof element.animate !== "function") return
   element.animate(
     [{ transform: `translateY(${from}px)` }, { transform: "none" }],
     sendTiming

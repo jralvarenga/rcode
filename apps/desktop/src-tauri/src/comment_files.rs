@@ -60,7 +60,7 @@ pub(crate) struct Staged {
 /// `2-shot.png` and two files can have one name.
 pub(crate) fn stage(files: &[NewFile]) -> Result<Staged, String> {
     let failed = |_| "The files couldn't be prepared.".to_owned();
-    let folder = tempfile::tempdir().map_err(failed)?;
+    let folder = plain_folder(&std::env::temp_dir())?;
     let files = files
         .iter()
         .enumerate()
@@ -79,6 +79,20 @@ pub(crate) fn stage(files: &[NewFile]) -> Result<Staged, String> {
         _folder: folder,
         files,
     })
+}
+
+/// A folder in `base`, or in the system's own one when a CLI would misread
+/// the path of `base`, which `TMPDIR` can set to anything.
+fn plain_folder(base: &Path) -> Result<tempfile::TempDir, String> {
+    let is_plain = |path: &Path| !path.to_string_lossy().contains(MARKS);
+    let base = if is_plain(base) {
+        base
+    } else if cfg!(unix) {
+        Path::new("/tmp")
+    } else {
+        return Err("The path of the temporary folder has a character, like # or @, that files can't be sent with.".into());
+    };
+    tempfile::tempdir_in(base).map_err(|_| "The files couldn't be prepared.".into())
 }
 
 /// A name that is one part of a path on any system, and only a name to a CLI.
@@ -294,6 +308,18 @@ mod tests {
         let gone = one.path.clone();
         drop(staged);
         assert!(!gone.exists());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn stages_files_where_a_cli_reads_the_whole_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let plain = plain_folder(folder.path()).unwrap();
+        assert!(plain.path().starts_with(folder.path()));
+        let odd = folder.path().join("me@work #1");
+        fs::create_dir(&odd).unwrap();
+        let staged = plain_folder(&odd).unwrap();
+        assert!(!staged.path().to_string_lossy().contains(MARKS));
     }
 
     #[test]
