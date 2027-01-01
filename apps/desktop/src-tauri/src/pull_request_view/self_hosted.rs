@@ -1908,12 +1908,13 @@ pub(super) fn comment_with_files(
     let env = environment::get(false);
     let (server, executable) = cli::selected(link.repo.kind, &link.repo.base, &env)?;
     let links = files::upload_all(url, files, |file| {
+        let staged = files::stage(std::slice::from_ref(file))?;
         let mut command = env.command(&executable);
         command
             .current_dir(env.home())
             .env("NO_PROMPT", "1")
             .env("NO_COLOR", "1")
-            .args(upload_args(&server, link, file));
+            .args(upload_args(&server, link, &staged.files[0]));
         let output =
             super::feed_for(super::UPLOAD_TIMEOUT, command, None).ok_or("The host's CLI couldn't start.")?;
         if !output.success() {

@@ -14,5 +14,6 @@ test("keeps the text that came with files", () => {
 test("leaves out the names of the files, and nothing at all", () => {
   expect(pastedText(clipboard("shot.png\rrun.log"), files)).toBe("")
   expect(pastedText(clipboard("shot.png"), files)).toBe("")
+  expect(pastedText(clipboard(" a.png"), [{ name: " a.png" }])).toBe("")
   expect(pastedText(clipboard(""), files)).toBe("")
 })

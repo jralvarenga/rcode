@@ -280,6 +280,9 @@ impl Source for Jira {
         if self.is_service_desk(link)? {
             return Err(NOT_ON_A_SERVICE_DESK.into());
         }
+        // Before any file goes up, since a comment Jira can't take would leave
+        // them on the issue.
+        let document = document(body)?;
         let path = format!("/issue/{}/attachments", link.key);
         let site = format!("https://{}/", self.host);
         let urls = files::upload_all(&link.id(), files, |file| {
@@ -287,7 +290,7 @@ impl Source for Jira {
                 .filter(|url| url.starts_with(&site))
                 .ok_or_else(|| "Jira didn't keep the file.".into())
         })?;
-        let body = with_links(document(body)?, files, &urls).to_string();
+        let body = with_links(document, files, &urls).to_string();
         self.edit(link, &Change::Comment { body })
     }
 

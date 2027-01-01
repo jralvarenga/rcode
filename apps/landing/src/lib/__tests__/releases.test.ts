@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 
-import { fetchLatestRelease, findDiskImage, type Release } from "../releases"
+import { fetchReleases, findDiskImage, type Release } from "../releases"
 
 const realFetch = globalThis.fetch
 const realStorage = Object.getOwnPropertyDescriptor(
@@ -10,6 +10,8 @@ const realStorage = Object.getOwnPropertyDescriptor(
 
 function buildRelease(names: string[]): Release {
   return {
+    draft: false,
+    prerelease: false,
     assets: names.map((name) => ({
       name,
       browser_download_url: `https://example.com/${name}`,
@@ -66,40 +68,52 @@ describe("findDiskImage", () => {
   ])
 
   it("finds the disk image for Apple Silicon", () => {
-    expect(findDiskImage(release)).toBe(
+    expect(findDiskImage([release])).toBe(
       "https://example.com/rcode_0.1.0_aarch64.dmg"
     )
   })
 
   it("finds nothing in a release without a disk image", () => {
     const updatesOnly = buildRelease(["rcode-aarch64.app.tar.gz"])
-    expect(findDiskImage(updatesOnly)).toBeUndefined()
+    expect(findDiskImage([updatesOnly])).toBeUndefined()
+  })
+
+  it("takes the newest one that is published, past releases without it", () => {
+    const beta = {
+      ...buildRelease(["rcode_0.4.0_aarch64.dmg"]),
+      prerelease: true,
+    }
+    const windowsOnly = buildRelease(["rcode-windows-x64-setup.exe"])
+    const mac = buildRelease(["rcode_0.3.0_aarch64.dmg"])
+    expect(findDiskImage([beta, windowsOnly, mac, release])).toBe(
+      "https://example.com/rcode_0.3.0_aarch64.dmg"
+    )
   })
 })
 
-describe("fetchLatestRelease", () => {
+describe("fetchReleases", () => {
   it("asks GitHub once per browser tab", async () => {
-    const release = buildRelease(["rcode_0.1.0_aarch64.dmg"])
-    const requests = answerWith(release)
-    expect(await fetchLatestRelease()).toEqual(release)
-    expect(await fetchLatestRelease()).toEqual(release)
+    const releases = [buildRelease(["rcode_0.1.0_aarch64.dmg"])]
+    const requests = answerWith(releases)
+    expect(await fetchReleases()).toEqual(releases)
+    expect(await fetchReleases()).toEqual(releases)
     expect(requests.count).toBe(1)
   })
 
   it("fails when there is no release, and asks again next time", async () => {
     const requests = answerWith({ message: "Not Found" }, 404)
-    await expect(fetchLatestRelease()).rejects.toThrow("404")
-    await expect(fetchLatestRelease()).rejects.toThrow("404")
+    await expect(fetchReleases()).rejects.toThrow("404")
+    await expect(fetchReleases()).rejects.toThrow("404")
     expect(requests.count).toBe(2)
   })
 
   it("works when storage is blocked", async () => {
-    const release = buildRelease([])
+    const releases = [buildRelease([])]
     const block = () => {
       throw new Error("Blocked")
     }
     setStorage({ getItem: block, setItem: block })
-    answerWith(release)
-    expect(await fetchLatestRelease()).toEqual(release)
+    answerWith(releases)
+    expect(await fetchReleases()).toEqual(releases)
   })
 })

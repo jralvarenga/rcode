@@ -412,6 +412,14 @@ impl Source for Linear {
     }
 
     fn comment_with_files(&self, link: &Link, body: &str, files: &[NewFile]) -> Result<(), String> {
+        // Files of an issue in another workspace would stay in this one.
+        let found = &self.ask(
+            "query($id: String!) { issue(id: $id) { url } }",
+            json!({"id": link.key}),
+        )?["issue"];
+        if !is_in(&found["url"], link) {
+            return Err(OTHER_WORKSPACE.into());
+        }
         let links = files::upload_all(&link.id(), files, |file| {
             let asset = self.send_file(&file.name, &file.mime, &file.read()?)?;
             Ok(file.markdown(&asset))
