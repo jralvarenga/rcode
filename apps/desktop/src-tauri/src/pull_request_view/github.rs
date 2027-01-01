@@ -1,9 +1,10 @@
 //! GitHub, through its own CLI. GraphQL for reads, REST for writes.
 use super::{
-    AutoMerge, COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, CheckLog, Commit, Event, Extra,
-    Host, Label, LineComments, Merging, Method, Person, Position, PullRequestChoices, PullRequestDetail, PullRequestInbox,
-    PullRequestSummary, Reviewer, StackedOn, Supports, Thread, ThreadComment,
-    Verdict, encode, is_commit, is_same_text, optional, reply_text, run_blocking, text,
+    Attaches, AutoMerge, COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, CheckLog, Cli, Commit,
+    Event, Extra, Host, Label, LineComments, Merging, Method, NewFile, Person, Position,
+    PullRequestChoices, PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer,
+    StackedOn, Supports, Thread, ThreadComment, Verdict, attach_args, encode, files,
+    is_commit, is_same_text, optional, reply_text, run_blocking, text,
 };
 use crate::cli::{environment, process};
 use serde_json::{Value, json};
@@ -287,6 +288,33 @@ pub(super) fn edit(link: &Link, change: &Change) -> Result<(), String> {
         return Ok(());
     }
     Err(write_failure(result.status.is_none(), &result.combined()))
+}
+
+/// Comments with pictures and videos, which `gh` uploads.
+pub(super) fn comment_with_files(link: &Link, body: &str, files: &[NewFile]) -> Result<(), String> {
+    let cli = Cli {
+        binary: "gh",
+        host: HOST,
+    };
+    let staged = files::stage(files)?;
+    cli.upload(&comment_args(link, &staged.files), Some(body))
+        .map(|_| ())
+}
+
+fn comment_args(link: &Link, files: &[NewFile]) -> Vec<String> {
+    [
+        "pr",
+        "comment",
+        &link.number.to_string(),
+        "--repo",
+        &format!("{}/{}", link.owner, link.name),
+        "--body-file",
+        "-",
+    ]
+    .map(str::to_owned)
+    .into_iter()
+    .chain(attach_args("--attach", files))
+    .collect()
 }
 
 /// Makes one of the changes only some hosts have.
@@ -771,6 +799,11 @@ fn change_args(link: &Link, change: &Change) -> Result<Vec<String>, String> {
             format!("{repo}/issues/{number}/comments"),
             Some("body=@cubic-dev-ai review this PR".into()),
         ),
+        Change::Comment { body } => (
+            "POST",
+            format!("{repo}/issues/{number}/comments"),
+            Some(format!("body={}", reply_text(body)?)),
+        ),
         Change::LineComment { .. } => return Err(COMMENTS_GO_TOGETHER.into()),
         Change::Review { .. }
         | Change::Merge { .. }
@@ -1074,7 +1107,7 @@ fn pull_request_query(fields: &str) -> String {
 fn detail_fields() -> String {
     format!(
         "number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles \
-         baseRefName headRefName headRefOid reviewDecision mergeable mergeStateStatus viewerCanMergeAsAdmin isMergeQueueEnabled viewerCanEnableAutoMerge viewerCanDisableAutoMerge autoMergeRequest {{ mergeMethod enabledAt enabledBy {{ login avatarUrl }} }} viewerCanUpdate viewerCanClose viewerCanReopen viewerDidAuthor {PERSON} repository {{ nameWithOwner viewerPermission defaultBranchRef {{ name }} mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerDefaultMergeMethod }} \
+         baseRefName headRefName headRefOid reviewDecision mergeable mergeStateStatus viewerCanMergeAsAdmin isMergeQueueEnabled viewerCanEnableAutoMerge viewerCanDisableAutoMerge autoMergeRequest {{ mergeMethod enabledAt enabledBy {{ login avatarUrl }} }} viewerCanUpdate viewerCanClose viewerCanReopen viewerDidAuthor locked {PERSON} repository {{ nameWithOwner viewerPermission defaultBranchRef {{ name }} mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerDefaultMergeMethod }} \
          labels(first: 20) {{ nodes {{ name color }} }} assignees(first: 10) {{ nodes {{ login avatarUrl }} }} \
          commits(last: 100) {{ totalCount nodes {{ commit {{ oid messageHeadline committedDate author {{ name avatarUrl user {{ login avatarUrl }} }} }} }} }} \
          lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ contexts(first: 100) {{ nodes {{ __typename \
@@ -1367,9 +1400,20 @@ fn parse_pull_request(pr: &Value) -> Result<PullRequestDetail, String> {
         .collect();
 
     let trunk = optional(&pr["repository"]["defaultBranchRef"]["name"]);
+    let can_write = matches!(
+        pr["repository"]["viewerPermission"].as_str(),
+        Some("ADMIN" | "MAINTAIN" | "WRITE")
+    );
     Ok(PullRequestDetail {
         host: HOST,
         supports: SUPPORTS,
+        can_comment: pr["locked"] != true || can_write,
+        attaches: if can_write {
+            Attaches::Media
+        } else {
+            // GitHub only takes files from who can write to the repository.
+            Attaches::Nothing
+        },
         number: pr["number"].as_i64().ok_or("GitHub couldn't be read.")?,
         title: text(&pr["title"]),
         url: text(&pr["url"]),
@@ -2160,6 +2204,30 @@ mod tests {
         ]});
         assert_eq!(failed_steps(&job), ["Run tests", "Slow"]);
         assert!(failed_steps(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn comments_with_and_without_files() {
+        let link = Link {
+            owner: "me".into(),
+            name: "app".into(),
+            number: 7,
+        };
+        let comment = |body: &str| change_args(&link, &Change::Comment { body: body.into() });
+        assert_eq!(
+            comment(" @x\n").unwrap(),
+            ["api", "-X", "POST", "repos/me/app/issues/7/comments", "-f", "body=@x"]
+        );
+        assert!(comment(" ").is_err());
+        let file = NewFile {
+            path: "/data/shot #1.png".into(),
+            name: "shot #1.png".into(),
+            mime: "image/png".into(),
+        };
+        assert_eq!(
+            comment_args(&link, &[file]).join(" "),
+            "pr comment 7 --repo me/app --body-file - --attach=/data/shot #1.png"
+        );
     }
 
     #[test]

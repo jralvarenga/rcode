@@ -3,6 +3,7 @@ import type { z } from "zod"
 import type { FileDiff } from "@/models/agents/session"
 import type { githubActivitySchema } from "@/models/github"
 import type {
+  PullRequestChange,
   pullRequestDetailSchema,
   pullRequestInboxSchema,
   pullRequestSummarySchema,
@@ -38,6 +39,8 @@ interface Pull {
   author?: string
   state?: Summary["state"]
   days: number
+  /** When the person last changed it here. */
+  changedAt?: string
   headRef: string
   baseRef?: string
   body: string
@@ -45,7 +48,7 @@ interface Pull {
   checks?: Summary["checks"]
   mergeable?: string
   reviewDecision?: string | null
-  comments?: { from: string; body: string; isBot?: boolean }[]
+  comments?: { from: string; body: string; isBot?: boolean; at?: string }[]
 }
 
 const pulls: Pull[] = [
@@ -141,7 +144,7 @@ function summarize(pull: Pull): Summary {
     author: person(pull.author ?? LOGIN),
     body: pull.body,
     createdAt: iso(ago(pull.days + 0.5)),
-    updatedAt: at,
+    updatedAt: pull.changedAt ?? at,
     mergedAt: state === "merged" ? at : null,
     closedAt: state === "merged" ? at : null,
     additions: sum(diffs, "added"),
@@ -215,7 +218,7 @@ export function detailOf(
   const { isFork: _, checks, body, ...summary } = summarize(pull)
   const isMine = summary.author?.login === LOGIN
   const isOpen = summary.state === "open"
-  const at = String(summary.updatedAt)
+  const at = iso(ago(pull.days))
   return {
     ...summary,
     body: body ?? "",
@@ -262,14 +265,16 @@ export function detailOf(
             },
           ]
         : [],
-    timeline: (pull.comments ?? []).map(({ from, body, isBot }, index) => ({
-      id: `${pull.number}-${index}`,
-      kind: "comment",
-      person: person(from, isBot),
-      state: null,
-      body,
-      at,
-    })),
+    timeline: (pull.comments ?? []).map(
+      ({ from, body, isBot, at: sentAt }, index) => ({
+        id: `${pull.number}-${index}`,
+        kind: "comment",
+        person: person(from, isBot),
+        state: null,
+        body,
+        at: sentAt ?? at,
+      })
+    ),
     threads: [],
     files: pull.diffs.map(({ path, added, removed, change }) => ({
       path,
@@ -281,11 +286,35 @@ export function detailOf(
     assignees: [],
     trunk: "main",
     stackedOn: null,
+    canComment: true,
+    attaches: "media",
     canEdit: isMine,
     canClose: false,
     canReopen: false,
     canManage: false,
     isMine,
+  }
+}
+
+/** Makes the changes the demo has: a comment, and the description. */
+export function editPull(url: unknown, change: PullRequestChange): void {
+  const pull = find(url)
+  const changedAt = iso(Date.now())
+  if (change.kind === "body") {
+    pull.body = change.body
+  } else if (change.kind === "comment") {
+    const { body } = change
+    pull.comments = [
+      ...(pull.comments ?? []),
+      { from: LOGIN, body, at: changedAt },
+    ]
+  } else {
+    throw new Error("The demo can’t change that.")
+  }
+  pull.changedAt = changedAt
+  for (const list of [inbox.review, inbox.mine, inbox.closed]) {
+    const index = list.findIndex((each) => each.url === url)
+    if (index >= 0) list[index] = summarize(pull)
   }
 }
 

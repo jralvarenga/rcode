@@ -5,10 +5,10 @@
 use super::http::{Auth, Http};
 use super::store::{Connection, Form};
 use super::{
-    CANT_READ_OLDER, CHANGED_MEANWHILE, Category, Change, Comment, CommentPage, Day, Event,
-    EventKind, Format, IssueChoices, IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link,
-    Lists, NewIssue, Permissions, Person, Place, Schedule, Source, State, Tracker, all_of, encode,
-    list, optional, text,
+    Attaches, CANT_READ_OLDER, CHANGED_MEANWHILE, Category, Change, Comment, CommentPage, Day,
+    Event, EventKind, Format, IssueChoices, IssueDetail, IssueInbox, IssueSummary, LISTED, Label,
+    Link, Lists, NewFile, NewIssue, Permissions, Person, Place, Schedule, Source, State, Tracker,
+    all_of, encode, files, list, optional, text,
 };
 use crate::pull_request_view::Job;
 use reqwest::Method;
@@ -276,6 +276,21 @@ impl Source for Jira {
         .map(|_| ())
     }
 
+    fn comment_with_files(&self, link: &Link, body: &str, files: &[NewFile]) -> Result<(), String> {
+        if self.is_service_desk(link)? {
+            return Err(NOT_ON_A_SERVICE_DESK.into());
+        }
+        let path = format!("/issue/{}/attachments", link.key);
+        let site = format!("https://{}/", self.host);
+        let urls = files::upload_all(&link.id(), files, |file| {
+            optional(&self.http.upload(&path, "file", file)?[0]["content"])
+                .filter(|url| url.starts_with(&site))
+                .ok_or_else(|| "Jira didn't keep the file.".into())
+        })?;
+        let body = with_links(document(body)?, files, &urls).to_string();
+        self.edit(link, &Change::Comment { body })
+    }
+
     fn places(&self, _repositories: &[String]) -> Result<Vec<Place>, String> {
         let answer = self
             .http
@@ -443,6 +458,23 @@ fn document(body: &str) -> Result<Value, String> {
         .ok_or_else(|| "That text isn't in Jira's format.".into())
 }
 
+/// A comment's document with a link to each file after its text.
+fn with_links(mut document: Value, files: &[NewFile], urls: &[String]) -> Value {
+    if document.is_null() {
+        document = json!({"type": "doc", "version": 1, "content": []});
+    }
+    if let Some(content) = document["content"].as_array_mut() {
+        content.extend(files.iter().zip(urls).map(|(file, url)| {
+            json!({"type": "paragraph", "content": [{
+                "type": "text",
+                "text": file.name,
+                "marks": [{"type": "link", "attrs": {"href": url}}],
+            }]})
+        }));
+    }
+    document
+}
+
 /// Jira writes `+0000` where every date reader wants `+00:00`.
 fn date(value: &Value) -> Option<String> {
     let date = optional(value)?;
@@ -484,6 +516,11 @@ fn state(status: &Value) -> State {
         color: None,
     }
 }
+
+/// Files go on the issue, not on the comment, so nothing says they're as
+/// internal as the comment is.
+const NOT_ON_A_SERVICE_DESK: &str =
+    "rcode doesn't attach files on a service desk, where the customer could see them.";
 
 fn is_service_desk(issue: &Value) -> bool {
     issue["fields"]["project"]["projectTypeKey"] == "service_desk"
@@ -639,6 +676,11 @@ fn detail(issue: &Value, comments: &Value, allowed: &Value, host: &str) -> Optio
         start_at: start_date(issue),
         estimate_minutes: None,
         comments_internally: is_service_desk(issue),
+        attaches: if is_service_desk(issue) {
+            Attaches::Nothing
+        } else {
+            Attaches::Anything
+        },
         summary,
     })
 }
@@ -679,6 +721,26 @@ mod tests {
     }
 
     #[test]
+    fn links_files_after_the_text() {
+        let file = NewFile {
+            path: "/copies/2-log.txt".into(),
+            name: "log.txt".into(),
+            mime: "text/plain".into(),
+        };
+        let urls = ["https://acme.atlassian.net/rest/api/3/attachment/content/1".to_owned()];
+        let alone = with_links(Value::Null, std::slice::from_ref(&file), &urls);
+        assert_eq!(alone["content"][0]["content"][0]["text"], "log.txt");
+        assert_eq!(
+            alone["content"][0]["content"][0]["marks"][0]["attrs"]["href"],
+            urls[0].as_str()
+        );
+        let written = json!({"type": "doc", "version": 1, "content": [{"type": "rule"}]});
+        let both = with_links(written, &[file], &urls);
+        assert_eq!(both["content"][0]["type"], "rule");
+        assert_eq!(both["content"][1]["type"], "paragraph");
+    }
+
+    #[test]
     fn reads_an_issue_and_its_moves() {
         let comments = json!({"total": 5, "comments": [
             {"id": "2", "created": "2026-01-03T10:00:00.000+0000", "body": {"type": "doc"}, "jsdPublic": false}
@@ -696,6 +758,7 @@ mod tests {
         assert!(detail.page.comments[0].is_internal);
         assert_eq!(comment_page(&comments, 4).older_comments, None);
         assert!(detail.comments_internally);
+        assert_eq!(detail.attaches, Attaches::Nothing);
         let kinds: Vec<_> = detail.events.iter().map(|event| event.kind).collect();
         assert_eq!(
             kinds,

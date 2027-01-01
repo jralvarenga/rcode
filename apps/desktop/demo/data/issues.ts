@@ -169,6 +169,7 @@ function detail(issue: Issue): Detail {
     startAt: null,
     estimateMinutes: null,
     commentsInternally: false,
+    attaches: "media",
   }
 }
 

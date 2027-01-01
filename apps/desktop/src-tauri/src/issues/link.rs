@@ -21,6 +21,11 @@ impl Link {
         })
     }
 
+    /// What tells it from every other issue.
+    pub(super) fn id(&self) -> String {
+        format!("{}/{}/{}", self.host, self.place, self.key)
+    }
+
     /// The repository's owner and name, on GitHub.
     pub(super) fn owner_and_name(&self) -> (&str, &str) {
         self.place.split_once('/').unwrap_or_default()

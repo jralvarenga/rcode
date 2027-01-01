@@ -26,6 +26,7 @@ import {
 import {
   activity,
   detailOf,
+  editPull,
   inbox,
   LOGIN,
   lookUp,
@@ -278,6 +279,13 @@ const skills = [
   },
 ]
 
+/** A comment with its files, which stay in the page, so it only names them. */
+function nameFiles(body: string, files: { name: string }[]): string {
+  // A backtick or a line break would end the code it's shown as.
+  const names = files.map(({ name }) => `\`${name.replace(/[`\s]+/g, " ")}\``)
+  return [body, names.join(" ")].filter(Boolean).join("\n\n")
+}
+
 const nothing: Command = () => null
 const none: Command = () => []
 
@@ -490,6 +498,10 @@ const commands: Record<string, Command> = {
   pull_request_detail: ({ url }) => detailOf(url),
   pull_request_preview: ({ url }) => summaryOf(url),
   pull_request_diff: ({ url }) => patchOf(url),
+  pull_request_edit: ({ url, change }) => {
+    editPull(url, change)
+    return null
+  },
   pull_request_choices: () => ({ people: [], labels: [] }),
   pull_requests: ({ wanted }) => lookUp(wanted),
 
@@ -500,6 +512,16 @@ const commands: Record<string, Command> = {
   issue_choices: issueChoices,
   issue_edit: ({ url, change }) => {
     editIssue(url, change)
+    return null
+  },
+  save_attachment: () => "file",
+  delete_attachment: nothing,
+  comment_with_files: ({ url, body, files }) => {
+    editIssue(url, { kind: "comment", body: nameFiles(body, files) })
+    return null
+  },
+  pull_request_comment: ({ url, body, files }) => {
+    editPull(url, { kind: "comment", body: nameFiles(body, files) })
     return null
   },
 

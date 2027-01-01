@@ -85,10 +85,34 @@ const { focus } = HTMLElement.prototype
 HTMLElement.prototype.focus = function (options) {
   if (isUsed) focus.call(this, { ...options, preventScroll: true })
 }
+/** What scrolls up and down around an element, inside the frame. */
+function findScroller(element: Element): Element | null {
+  let parent = element.parentElement
+  while (parent) {
+    const { overflowY } = getComputedStyle(parent)
+    const canScroll = overflowY === "auto" || overflowY === "scroll"
+    if (canScroll && parent.scrollHeight > parent.clientHeight) return parent
+    parent = parent.parentElement
+  }
+  return null
+}
+
 const { scrollIntoView } = Element.prototype
 Element.prototype.scrollIntoView = function (options) {
   if (!isUsed) return
-  const place = typeof options === "object" ? options : {}
+  const place = typeof options === "object" && options ? options : {}
+  const list = findScroller(this)
+  if (place.block === "nearest" && list) {
+    // Its nearest container can be one that only clips, which goes nowhere.
+    const { top, bottom } = this.getBoundingClientRect()
+    const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(this)
+    const view = list.getBoundingClientRect()
+    const over = top - Number.parseFloat(scrollMarginTop) - view.top
+    const under = bottom + Number.parseFloat(scrollMarginBottom) - view.bottom
+    const by = over < 0 ? over : Math.min(Math.max(under, 0), over)
+    list.scrollBy({ top: by, behavior: place.behavior })
+    return
+  }
   // `container` keeps the page around the frame still.
   scrollIntoView.call(this, {
     ...place,

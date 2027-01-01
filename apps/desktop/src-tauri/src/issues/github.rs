@@ -1,9 +1,10 @@
 //! GitHub's issues, through `gh`. GraphQL for reads, REST for changes.
 use super::{
-    Category, Change, Comment, CommentPage, Emoji, Event, EventKind, Format, IssueChoices,
-    IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, LinkedPullRequest, Lists, NewIssue,
-    Permissions, Person, Place, Reaction, Schedule, Source, State, Template, TemplateFormat,
-    Tracker, all_of, check_unchanged, color, encode, list, optional, text,
+    Attaches, Category, Change, Comment, CommentPage, Emoji, Event, EventKind, Format,
+    IssueChoices, IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, LinkedPullRequest,
+    Lists, NewFile, NewIssue, Permissions, Person, Place, Reaction, Schedule, Source, State,
+    Template, TemplateFormat, Tracker, all_of, check_unchanged, color, encode, files, list,
+    optional, text,
 };
 use crate::pull_request_view::{Cli, Host, Job};
 use serde_json::{Value, json};
@@ -180,6 +181,26 @@ impl Source for Github {
         }
         let (method, path, body) = request(&issue, change)?;
         send(method, &path, body.as_ref()).map(|_| ())
+    }
+
+    fn comment_with_files(&self, link: &Link, body: &str, files: &[NewFile]) -> Result<(), String> {
+        let mut args = [
+            "issue",
+            "comment",
+            &number(link)?.to_string(),
+            "--repo",
+            &link.place,
+            "--body-file",
+            "-",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let staged = files::stage(files)?;
+        for file in &staged.files {
+            args.extend(["--attach".into(), file.path.display().to_string()]);
+        }
+        CLI.upload(&args, Some(body)).map_err(about_issue)?;
+        Ok(())
     }
 
     fn places(&self, repositories: &[String]) -> Result<Vec<Place>, String> {
@@ -602,6 +623,11 @@ fn detail(repository: &Value) -> Option<IssueDetail> {
         start_at: None,
         estimate_minutes: None,
         comments_internally: false,
+        attaches: match repository["viewerPermission"].as_str() {
+            // GitHub only takes files from who can write to the repository.
+            Some("ADMIN" | "MAINTAIN" | "WRITE") => Attaches::Media,
+            _ => Attaches::Nothing,
+        },
         summary,
     })
 }

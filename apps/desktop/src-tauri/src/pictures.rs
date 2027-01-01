@@ -18,8 +18,8 @@ use std::{
 };
 
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// Longest a picture takes to be sent, over a slow connection too.
-const SEND_TIMEOUT: Duration = Duration::from_secs(120);
+/// Longest a file takes to be sent, over a slow connection too.
+const SEND_TIMEOUT: Duration = Duration::from_secs(300);
 /// The largest picture shown. GIFs people record are the largest ones.
 pub(crate) const MAX_SHOWN: u64 = 25 * 1024 * 1024;
 /// What GitHub takes, and the least of all the hosts.
@@ -332,9 +332,9 @@ pub(crate) fn read_whole(response: impl Read) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Puts a picture where a tracker said, which already carries the permission.
+/// Puts a file where a tracker said, which already carries the permission.
 pub(crate) fn put(url: &str, headers: HeaderMap, bytes: &[u8]) -> Result<(), String> {
-    let failed = || "The picture couldn't be sent. Try again in a moment.".to_owned();
+    let failed = || "The file couldn't be sent. Try again in a moment.".to_owned();
     let response = client(SEND_TIMEOUT)?
         .put(url)
         .headers(headers)

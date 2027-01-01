@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { shortIssueUrl } from "@/lib/issues/links"
+import { attachesSchema } from "@/models/comment"
 import { type VaultRef, vaultRefSchema } from "@/models/mcp"
 import { pullRequestStateSchema } from "@/models/pull-request"
 
@@ -179,6 +180,8 @@ export const issueDetailSchema = issueSummarySchema.extend({
   estimateMinutes: z.number().nullable(),
   /** Whether what rcode comments stays inside the team. */
   commentsInternally: z.boolean(),
+  /** Which files can go with a comment, for this account. */
+  attaches: attachesSchema.default("nothing"),
 })
 
 export const issueChoicesSchema = z.object({

@@ -150,6 +150,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - File tree + editor, diff view (per turn and per task), integrated terminal, built-in browser, and a chat panel.
 - Accept or reject agent changes per file or per hunk.
+- A pull request can be commented on as a whole, open or merged, with files chosen, pasted or dropped where the host takes them: images and videos on GitHub and Origin, images on Bitbucket, any file on GitLab, Forgejo and Gitea, and none on Bitbucket Data Center and Azure DevOps.
 - Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
 ### FR-PR-4 Checks, auto-merge and viewed files
@@ -181,6 +182,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Browse the issues of GitHub, GitLab, Linear, Jira, ClickUp and Azure DevOps (work items) in one list: assigned to the person, created by them, followed, in their projects, and closed.
 - Open one with its description, discussion, state, people, labels, priority, dates and pull requests.
 - Create issues, and change their title, description, state, people, labels, priority and dates, comment and react, as far as the tracker and the account allow.
+- Attach files to a comment by choosing, pasting or dropping them, where the tracker takes them: images and videos on GitHub, any file on GitLab, Linear, Jira and ClickUp, and none on Azure DevOps and Jira's service desks, where the customer could see them.
 - Start a new issue from a template of its repository, project or team, where the tracker gives them.
 - Read the older comments of a long discussion.
 - Link issues to chats, and start a chat from one. rcode writes the prompt and the person sends it.
@@ -192,7 +194,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - Pictures in descriptions, comments and reviews show in place, at the size their author gave them, on GitHub, GitLab, Linear and ClickUp. Each opens over the window, with the page's other ones beside it. One that can't be read is a link.
 - The app reads them with the account of their host. The page never asks for an address in someone's text itself, and pictures in what agents write in chats stay links.
-- The person can pick, paste or drop pictures in comments, reviews, line comments, descriptions, new issues and new pull requests on GitHub, GitLab and Linear. They stay on this computer until the text is sent, and a text never goes out with one missing.
+- The person can pick, paste or drop pictures in reviews, line comments, descriptions, new issues and new pull requests on GitHub, GitLab and Linear. They stay on this computer until the text is sent, and a text never goes out with one missing.
 
 ## 6. Chat
 

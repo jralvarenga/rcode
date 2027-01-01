@@ -15,6 +15,7 @@ mod link;
 mod store;
 
 use crate::app::AppHandle;
+use crate::comment_files::{self as files, Attached, Attaches, NewFile};
 use crate::pictures::Picture;
 use crate::pull_request_view::{Job, encode, is_same_text, optional, signed_in, text, together};
 use crate::{accounts, secrets::vault::VaultRef, watches::remote};
@@ -313,6 +314,8 @@ pub struct IssueDetail {
     estimate_minutes: Option<i64>,
     /// Whether what rcode comments stays inside the team.
     comments_internally: bool,
+    /// What can go with a comment, for this account.
+    attaches: Attaches,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -436,6 +439,15 @@ trait Source {
     fn older_comments(&self, link: &Link, before: &str) -> Result<CommentPage, String>;
     fn choices(&self, link: &Link) -> Result<IssueChoices, String>;
     fn edit(&self, link: &Link, change: &Change) -> Result<(), String>;
+    /// Comments with files, on the trackers whose `attaches` says they can.
+    fn comment_with_files(
+        &self,
+        _link: &Link,
+        _body: &str,
+        _files: &[NewFile],
+    ) -> Result<(), String> {
+        Err("rcode can't attach files there.".into())
+    }
     fn places(&self, repositories: &[String]) -> Result<Vec<Place>, String>;
     /// What a place offers to start from. Jira has none, and ClickUp doesn't
     /// say what is in its own.
@@ -652,6 +664,28 @@ pub async fn issue_edit(app: AppHandle, url: String, change: Change) -> Result<(
         ask(&app, link.tracker, &link.host, |source| {
             source.edit(&link, &change)
         })
+    })
+    .await
+}
+
+/// Sends a comment with the files the person added to it. The text can be
+/// empty then.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn comment_with_files(
+    app: AppHandle,
+    url: String,
+    body: String,
+    files: Vec<Attached>,
+) -> Result<Option<String>, String> {
+    run_blocking(move || {
+        let link = Link::parse(&url)?;
+        check_body(&body)?;
+        let files = files::find(&app, files)?;
+        let missing = files::outcome(ask(&app, link.tracker, &link.host, |source| {
+            source.comment_with_files(&link, &body, &files)
+        }))?;
+        files::forget(&link.id(), &files);
+        Ok(missing)
     })
     .await
 }

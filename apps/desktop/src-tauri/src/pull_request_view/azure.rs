@@ -10,11 +10,11 @@
 //! of both sides.
 use super::link::AzureLink;
 use super::{
-    COMMENTS_GO_APART, Change, ChangedFile, Check, Commit, Event, Extra, Found, Host, Job, LISTED,
-    LISTED_CLOSED, LineComments, Merging, Method, Person, PullRequestChoices, PullRequestDetail,
-    PullRequestInbox, PullRequestSummary, Reviewer, StackedOn, Supports, Thread, ThreadComment,
-    Verdict, bounded, collect_found, cut_diff, first_list_only, is_commit, is_same_text, optional,
-    pick, read_all, reply_text, same_commit, text, together, wanted_number,
+    Attaches, COMMENTS_GO_APART, Change, ChangedFile, Check, Commit, Event, Extra, Found, Host,
+    Job, LISTED, LISTED_CLOSED, LineComments, Merging, Method, Person, PullRequestChoices,
+    PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer, StackedOn, Supports, Thread,
+    ThreadComment, Verdict, bounded, collect_found, cut_diff, first_list_only, is_commit,
+    is_same_text, optional, pick, read_all, reply_text, same_commit, text, together, wanted_number,
 };
 use crate::cli::azure::{self as az, Invoke, Repo};
 use crate::cli::{environment, process};
@@ -616,6 +616,8 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         trunk: optional(&parts.repository["defaultBranch"]).map(|branch| az::branch(&branch)),
         stacked_on,
         supports: SUPPORTS,
+        can_comment: true,
+        attaches: Attaches::Nothing,
         // Azure doesn't say what the account may do: it refuses, and says why.
         can_edit: open,
         can_close: open,
@@ -1387,6 +1389,7 @@ fn refuse(change: &Change) -> Result<(), String> {
             body,
             ..
         } if body.trim().is_empty() => Err("Write something first.".into()),
+        Change::Comment { body } => reply_text(body).map(|_| ()),
         Change::Merge { bypass: true, .. } => {
             Err("rcode doesn't merge past Azure DevOps' policies.".into())
         }
@@ -1421,6 +1424,13 @@ fn writes(
                     .update()
                     .send("PATCH", Some(json!({ "status": "active" }))),
             );
+        }
+        // It takes comments once it's over too.
+        Change::Comment { body } => {
+            return rest(thread(json!({
+                "comments": [{ "parentCommentId": 0, "content": reply_text(body)?, "commentType": 1 }],
+                "status": 1,
+            })));
         }
         _ if !open => return Err("Only an open pull request can change that.".into()),
         _ => {}
@@ -1526,7 +1536,9 @@ fn writes(
                 })),
             ))
         }
-        Change::Assignee { .. } | Change::AskCubic => unreachable!("refused above"),
+        Change::Assignee { .. } | Change::AskCubic | Change::Comment { .. } => {
+            unreachable!("answered above")
+        },
     }
 }
 
