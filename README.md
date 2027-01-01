@@ -29,9 +29,11 @@ Build the release desktop app with `bun run --cwd apps/desktop build:app`.
 
 ## Desktop releases and updates
 
+The macOS builds are paused in GitHub Actions, and the macOS app is built by hand for now. A release from Actions has no macOS app, and its update feed has no macOS entry, so installed Mac copies don’t get updates from it.
+
 Release builds check GitHub for stable releases at startup and hourly while rcode is open (NFR-5). The sidebar’s App updates control shows download progress and lets you restart once the update is ready. Download the first updater-enabled build from GitHub.
 
-- **macOS** uses the DMG for Apple Silicon or Intel. Install it in Applications. Until rcode has an Apple certificate, macOS blocks the first launch: open System Settings → Privacy & Security and choose **Open Anyway**.
+- **macOS** needs a Mac with Apple Silicon (M1 or newer) and uses the DMG. Intel Macs aren’t supported. Install it in Applications. A release that Apple hasn’t notarized is blocked at its first launch: open System Settings → Privacy & Security and choose **Open Anyway**.
 - **Windows** uses the x64 NSIS setup executable. The installer relaunches rcode after replacing it. Tauri verifies updates with the updater key. Authenticode signing is a separate Windows distribution setup.
 - **Linux** uses the x86-64 AppImage. Make it executable and launch it from a folder you can write to. In-app updates are enabled when rcode launches as an AppImage.
 
@@ -47,7 +49,14 @@ Add `APPLE_CERTIFICATE` (the base64-encoded Developer ID Application .p12), `APP
 
 Merging a pull request into `prod` releases rcode. The release workflow picks the version, builds and signs the desktop and server packages, and publishes them with `latest.json` as the latest GitHub release, which installed copies update to. The version is the one in `apps/desktop/src-tauri/tauri.conf.json` when it's newer than the last release, and otherwise the last release's next patch, so `bun run version` raises it: it turns the changesets of the merged pull requests into `apps/desktop/CHANGELOG.md` and the next version. The release’s notes are what the changelog has since the last one, followed by GitHub’s list of pull requests. A release stops while a changeset is left. To release, run `bun run version` on a branch, merge that into `main`, then open a pull request from `main` into `prod` and merge it with a merge commit. A hotfix branches from `prod` and is merged back into `main` too. To go back, revert the change in `prod`, which releases a newer version without it.
 
-When GitHub Actions can't do it, `bun run release:mac` builds the DMG for your Mac's processor from the latest `prod`, shows the same notes from the changelog, asks, and publishes it. It uses your own `gh` account, so only an admin of the repository can. Such a release has no builds for other systems and isn't marked as the latest, so installed copies don't update to it. Add `--dry-run` to only build.
+When GitHub Actions can't do it, `bun run release:mac` builds the DMG on an Apple Silicon Mac from the latest `prod`, shows the same notes from the changelog, asks, and publishes it. It uses your own `gh` account, so only an admin of the repository can. Such a release has no builds for other systems and isn't marked as the latest, so installed copies don't update to it. Add `--dry-run` to only build.
+
+With a Developer ID certificate in your keychain, `release:mac` signs the app and has Apple notarize it, so macOS opens it without the block. This needs a paid Apple Developer Program membership, since a free Personal Team can't make that certificate. Set it up once on the Mac that releases:
+
+1. In Xcode → Settings → Accounts, choose your team, then **Manage Certificates… → + → Developer ID Application**. Only the Account Holder can create one.
+2. Make an app-specific password at [account.apple.com](https://account.apple.com), and run `xcrun notarytool store-credentials rcode --apple-id <your Apple ID> --team-id <your team ID>`. It asks for the password and keeps it in your keychain.
+
+With a certificate, `--dry-run` signs and notarizes too.
 
 To verify the full flow on each platform, launch an older updater-enabled build, publish a newer one, and check that App updates downloads it and relaunches into the new version.
 

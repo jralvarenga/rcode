@@ -1,8 +1,8 @@
 //! The Pull requests page: the account's pull requests, one pull request's
 //! conversation, checks and files, and its diff, on GitHub, GitLab, Bitbucket
 //! Cloud, Origin and Azure DevOps. Every call goes through the host's own CLI (FR-PR-2),
-//! which keeps its credentials to itself. Only `pull_request_edit` writes, and
-//! only what the person just asked for.
+//! which keeps its credentials to itself. Only `pull_request_edit` and
+//! `pull_request_comment` write, and only what the person just asked for.
 mod azure;
 mod bitbucket;
 mod github;
@@ -13,8 +13,9 @@ pub(crate) mod self_hosted;
 mod stack_rebase;
 
 use crate::accounts;
-use crate::app::Channel;
+use crate::app::{AppHandle, Channel};
 use crate::cli::{environment, process};
+use crate::comment_files::{self as files, Attached, Attaches, NewFile};
 pub(crate) use link::Link;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ use std::{
 };
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Sending files takes as long as the connection needs.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 /// How many pull requests each list of the page holds.
 const LISTED: usize = 30;
 const LISTED_CLOSED: usize = 50;
@@ -359,6 +362,9 @@ pub struct PullRequestDetail {
     pub(super) trunk: Option<String>,
     pub(super) stacked_on: Option<StackedOn>,
     pub(super) supports: Supports,
+    /// Whether this account may comment, and what files it may send with it.
+    pub(super) can_comment: bool,
+    pub(super) attaches: Attaches,
     /// Whether this account may change the title and description.
     pub(super) can_edit: bool,
     /// Whether it may close it, or reopen it once it's closed.
@@ -414,6 +420,10 @@ pub enum Change {
         /// Only where the host takes them `Together`.
         #[serde(default)]
         comments: Vec<LineComment>,
+    },
+    /// Says something about all of it, open or not.
+    Comment {
+        body: String,
     },
     /// One line comment of a review, where the host takes them `Apart`.
     LineComment {
@@ -713,6 +723,42 @@ pub async fn pull_request_edit(url: String, change: Edit) -> Result<(), String> 
     .await
 }
 
+/// Comments with files, on the hosts whose `attaches` says they can. The text
+/// can be empty then, except on Bitbucket.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn pull_request_comment(
+    app: AppHandle,
+    url: String,
+    body: String,
+    files: Vec<Attached>,
+) -> Result<Option<String>, String> {
+    let link = parse_link(&url).await?;
+    run_blocking(link.host(), move || {
+        let files = files::find(&app, files)?;
+        let sent = match &link {
+            Link::Github(link) => github::comment_with_files(link, &body, &files),
+            Link::Gitlab(link) => gitlab::comment_with_files(link, &url, &body, &files),
+            Link::Bitbucket(link) => bitbucket::comment_with_files(link, &body, &files),
+            Link::Origin(link) => origin::comment_with_files(link, &body, &files),
+            Link::SelfHosted(link) => self_hosted::comment_with_files(link, &url, &body, &files),
+            Link::Azure(_) => Err(CANT_ATTACH.into()),
+        };
+        let missing = files::outcome(sent)?;
+        files::forget(&url, &files);
+        Ok(missing)
+    })
+    .await
+}
+
+const CANT_ATTACH: &str = "rcode can't attach files there.";
+
+/// The arguments that attach `files`, one flag for each.
+fn attach_args(flag: &str, files: &[NewFile]) -> impl Iterator<Item = String> {
+    files
+        .iter()
+        .map(move |file| format!("{flag}={}", file.path.display()))
+}
+
 /// The most lines of a log's end that are kept.
 const MAX_LOG_LINES: usize = 2000;
 /// The lines kept when nobody says how many.
@@ -833,7 +879,10 @@ fn clean_log(raw: &str) -> String {
         .lines()
         .map(|line| {
             // A progress bar rewrites its line: only the last state counts.
-            let line = line.rsplit('\r').find(|part| !part.is_empty()).unwrap_or("");
+            let line = line
+                .rsplit('\r')
+                .find(|part| !part.is_empty())
+                .unwrap_or("");
             STAMP.replace(line, "").into_owned()
         })
         .collect::<Vec<_>>()
@@ -1035,6 +1084,59 @@ impl Cli {
             result.status.is_none(),
             &result.combined(),
         ))
+    }
+
+    /// Runs a command that sends files, which can take minutes.
+    pub(crate) fn upload(&self, args: &[String], input: Option<&str>) -> Result<String, String> {
+        let result = self.run_for(UPLOAD_TIMEOUT, args, input)?;
+        if result.success() {
+            return Ok(result.text());
+        }
+        Err(upload_failure(
+            self,
+            result.status.is_none(),
+            &result.combined(),
+        ))
+    }
+}
+
+/// Why files weren't sent, for what the CLIs only say in words of their own.
+fn upload_failure(cli: &Cli, timed_out: bool, output: &str) -> String {
+    let name = cli.host.name();
+    let lower = output.to_lowercase();
+    if lower.contains("unknown flag") || lower.contains("unknown command") {
+        format!("Update {name}'s CLI ({}) to attach files.", cli.binary)
+    } else if lower.contains("#issuecomment-") {
+        // `gh` sends the comment with the files it could upload.
+        format!("{}{name} didn't take every file.", files::PARTLY_SENT)
+    } else if cli.host == Host::Bitbucket && lower.contains("outcome unknown") {
+        "Bitbucket's answer got lost. Look if the comment is there before trying again.".into()
+    } else if cli.host == Host::Bitbucket
+        && ["402", "403", "404"]
+            .iter()
+            .any(|status| lower.contains(&format!("rejected: {status}")))
+        && !lower.contains("comment rejected")
+    {
+        // `bkt` keeps them in the repository's Downloads.
+        "Bitbucket didn't take the images. They go to the repository's Downloads, which needs write access and a paid plan.".into()
+    } else if lower.contains("write access") {
+        format!("{name} only takes files from people who can write to the repository.")
+    } else if lower.contains("authentication type") {
+        format!(
+            "{name} doesn't take files with the way you signed in to {}.",
+            cli.binary
+        )
+    } else if lower.contains("must be at most")
+        || lower.contains("http 413")
+        || lower.contains("rejected: 413")
+        || lower.contains("413 request")
+        || lower.contains("413 payload")
+    {
+        format!("A file is larger than {name} takes.")
+    } else if lower.contains("http 429") || lower.contains("rejected: 429") {
+        format!("{name} asked rcode to slow down. Try again in a minute.")
+    } else {
+        write_failure(cli.host, timed_out, output)
     }
 }
 
@@ -1404,6 +1506,36 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn says_why_files_werent_sent() {
+        let cli = Cli {
+            binary: "gh",
+            host: Host::Github,
+        };
+        let said = |output: &str| upload_failure(&cli, false, output);
+        assert!(said("unknown flag: --attach").contains("Update GitHub's CLI (gh)"));
+        assert!(
+            said("https://github.com/a/b/issues/1#issuecomment-2\nfailed to upload")
+                .contains("The comment was sent")
+        );
+        assert!(
+            said("attaching files requires write access to the repository").contains("can write")
+        );
+        assert!(!said("couldn't attach to pull request 413").contains("larger"));
+        let cli = Cli {
+            binary: "bkt",
+            host: Host::Bitbucket,
+        };
+        let said = |output: &str| upload_failure(&cli, false, output);
+        assert!(said("upload \"a.png\" rejected: 403 Forbidden").contains("paid plan"));
+        assert!(!said("comment rejected: 404 Not Found").contains("paid plan"));
+        assert!(!said("upload \"a.png\" rejected: 401 Unauthorized").contains("paid plan"));
+        assert!(
+            said("upload \"a.png\" rejected: 413 Request Entity Too Large").contains("larger")
+        );
+        assert!(said("upload \"a.png\" rejected: 429 Too Many Requests").contains("slow down"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_cli_that_reads_its_whole_input_answers() {
@@ -1658,15 +1790,23 @@ mod tests {
             Edit::Extra(Extra::Rerun { check: None })
         ));
         assert!(matches!(
-            edit(json!({ "kind": "autoMerge", "on": true, "method": "squash", "commit": "abc1234" })),
-            Edit::Extra(Extra::AutoMerge { on: true, method: Some(Method::Squash), .. })
+            edit(
+                json!({ "kind": "autoMerge", "on": true, "method": "squash", "commit": "abc1234" })
+            ),
+            Edit::Extra(Extra::AutoMerge {
+                on: true,
+                method: Some(Method::Squash),
+                ..
+            })
         ));
         assert!(matches!(
             edit(json!({ "kind": "viewed", "path": "a.rs", "on": false })),
             Edit::Extra(Extra::Viewed { on: false, .. })
         ));
         assert!(matches!(
-            edit(json!({ "kind": "merge", "method": "merge", "commit": "abc1234", "bypass": false })),
+            edit(
+                json!({ "kind": "merge", "method": "merge", "commit": "abc1234", "bypass": false })
+            ),
             Edit::Change(Change::Merge { .. })
         ));
         assert!(serde_json::from_value::<Edit>(json!({ "kind": "nope" })).is_err());

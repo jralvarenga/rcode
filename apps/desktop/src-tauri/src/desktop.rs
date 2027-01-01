@@ -18,6 +18,7 @@ fn manage(handle: &tauri::AppHandle) -> tauri::Result<()> {
     });
     computers::capacity::track(&app);
     agents::keys::set_up(&app);
+    crate::comment_files::clean_up(&app);
     history::reclaim::set_up(&app);
     handle.manage(app);
     Ok(())
@@ -268,6 +269,7 @@ pub fn run() {
             pull_request_view::pull_request_diff,
             pull_request_view::pull_request_choices,
             pull_request_view::pull_request_edit,
+            pull_request_view::pull_request_comment,
             pull_request_view::pull_request_check_logs,
             pull_request_view::pull_request_stack_plan,
             pull_request_view::pull_request_stack_merge,
@@ -282,6 +284,7 @@ pub fn run() {
             issues::issue_choices,
             issues::issue_templates,
             issues::issue_edit,
+            issues::comment_with_files,
             issues::issue_places,
             issues::create_issue,
             pictures::read_picture,

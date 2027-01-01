@@ -1829,6 +1829,13 @@ fn read_detail(
             can_cancel_auto_merge: false,
         },
         supports,
+        can_comment: repo["archived"] != true && (pr["is_locked"] != true || writable),
+        attaches: if !dc && editable {
+            Attaches::Anything
+        } else {
+            // `bkt` sends files to Bitbucket Cloud only.
+            Attaches::Nothing
+        },
         can_edit: editable && open,
         can_close: editable && open,
         can_reopen: editable && summary.state == "closed",
@@ -1877,6 +1884,86 @@ pub(super) fn edit(link: &Pull, change: &Change) -> Result<(), String> {
     }
 }
 
+fn forge_comment(api: &Api, link: &Pull, body: &str) -> Result<(), String> {
+    api.write(
+        "POST",
+        &format!("{}/issues/{}/comments", link.repo.api_path(), link.number),
+        json!({"body": reply_text(body)?}),
+    )
+}
+
+/// Comments with any files the server allows, which `gt` attaches to the pull
+/// request first. A comment's own attachments aren't in its text.
+pub(super) fn comment_with_files(
+    link: &Pull,
+    url: &str,
+    body: &str,
+    files: &[NewFile],
+) -> Result<(), String> {
+    if link.repo.kind == Kind::DataCenter {
+        return Err(CANT_ATTACH.into());
+    }
+    let api = Api::new(link.repo.kind, &link.repo.base)?;
+    // Other tools are called `gt` too, so it's the one this server uses.
+    let env = environment::get(false);
+    let (server, executable) = cli::selected(link.repo.kind, &link.repo.base, &env)?;
+    let links = files::upload_all(url, files, |file| {
+        let staged = files::stage(std::slice::from_ref(file))?;
+        let mut command = env.command(&executable);
+        command
+            .current_dir(env.home())
+            .env("NO_PROMPT", "1")
+            .env("NO_COLOR", "1")
+            .args(upload_args(&server, link, &staged.files[0]));
+        let output =
+            super::feed_for(super::UPLOAD_TIMEOUT, command, None).ok_or("The host's CLI couldn't start.")?;
+        if !output.success() {
+            return Err(upload_failure(&output.combined(), output.status.is_none()));
+        }
+        let answer: Value = serde_json::from_str(&output.text()).unwrap_or_default();
+        optional(&answer["url"])
+            .map(|url| file.markdown(&url))
+            .ok_or_else(|| "The host didn't keep the file.".into())
+    })?;
+    forge_comment(&api, link, &files::append(body, &links))
+}
+
+/// Says why in rcode's words, as `failure` does.
+fn upload_failure(printed: &str, timed_out: bool) -> String {
+    let lower = printed.to_lowercase();
+    let is = |sign: &str| lower.contains(sign);
+    if timed_out {
+        "The host took too long to take the file.".into()
+    } else if is("unknown command") || is("unknown flag") {
+        "Update gt to attach files.".into()
+    } else if is("http 413") || is("too large") {
+        "A file is larger than the host takes.".into()
+    } else if is("http 422") || is("not allowed") || is("http 415") {
+        "The host doesn't take that type of file.".into()
+    } else {
+        "The host didn't take the file. Check your permissions there.".into()
+    }
+}
+
+fn upload_args(server: &Server, link: &Pull, file: &NewFile) -> Vec<String> {
+    let mut args = vec![
+        "pr".to_owned(),
+        "attachment".to_owned(),
+        "upload".to_owned(),
+        link.number.to_string(),
+        file.path.display().to_string(),
+        format!("--name={}", file.name),
+        format!("--host={}", server.base),
+        format!("--repo={}", link.repo.name()),
+        "--json=url".to_owned(),
+        "--no-input".to_owned(),
+    ];
+    if let Some(user) = &server.login {
+        args.push(format!("--user={user}"));
+    }
+    args
+}
+
 fn unsupported() -> String {
     "This host doesn't support that action in rcode.".into()
 }
@@ -1893,6 +1980,7 @@ fn edit_forge(
             api.write("PATCH", &path, json!({"body": body}))
         }
         Change::Body { .. } => Err("The description changed. Refresh before editing it.".into()),
+        Change::Comment { body } => forge_comment(api, link, body),
         Change::Close { on } => api.write(
             "PATCH",
             &path,
@@ -1934,11 +2022,7 @@ fn edit_forge(
                 Verdict::Comment => "COMMENT",
             };
             if *verdict == Verdict::Comment && comments.is_empty() {
-                return api.write(
-                    "POST",
-                    &format!("{}/issues/{}/comments", link.repo.api_path(), link.number),
-                    json!({"body": reply_text(body)?}),
-                );
+                return forge_comment(api, link, body);
             }
             let comments: Vec<_> = comments.iter().map(|comment| {
                 let body = comment.checked()?;
@@ -2164,6 +2248,9 @@ fn edit_dc(
                     "fromHash": pr["toRef"]["latestCommit"], "toHash": commit,
                 },
             }))
+        }
+        Change::Comment { body } => {
+            api.write("POST", &comments_path, json!({"text": reply_text(body)?}))
         }
         Change::Reply { thread, body } => api.write(
             "POST",
@@ -2716,6 +2803,30 @@ mod tests {
         assert_eq!(
             result,
             "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n--- src://literal\n+++ dst://literal\n"
+        );
+    }
+
+    #[test]
+    fn comments_and_attaches_with_the_servers_own_account() {
+        let (api, calls) = fake(Kind::Forge, |_, _| Ok((String::new(), String::new())));
+        let link = Pull {
+            repo: repo(Kind::Forge),
+            number: 4,
+        };
+        forge_comment(&api, &link, " Hi ").unwrap();
+        assert_eq!(
+            calls.lock().unwrap().as_slice(),
+            [r#"POST /api/v1/repos/TEAM/app/issues/4/comments {"body":"Hi"}"#]
+        );
+        let file = NewFile {
+            path: "/data/shot #1.png".into(),
+            name: "shot #1.png".into(),
+            mime: "image/png".into(),
+        };
+        assert_eq!(
+            upload_args(&api.server, &link, &file).join(" "),
+            "pr attachment upload 4 /data/shot #1.png --name=shot #1.png \
+             --host=https://code.example --repo=TEAM/app --json=url --no-input --user=J.Doe"
         );
     }
 

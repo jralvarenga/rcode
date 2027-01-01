@@ -5,6 +5,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { ArrowUpRight } from "lucide-react"
 import { useEffect } from "react"
 
+import { CommentDrop } from "@/components/comments/comment-drop"
 import { IssueMenu } from "@/components/issues/issue-menu"
 import { IssueOverview } from "@/components/issues/issue-overview"
 import { TrackerIcon } from "@/components/issues/tracker-icon"
@@ -13,6 +14,7 @@ import { useIssueAccountOf } from "@/hooks/issues/use-issue-accounts"
 import { useSettings } from "@/hooks/use-settings"
 import { openLink } from "@/lib/external"
 import { issueAccountKey } from "@/lib/issues/accounts"
+import { issueComment } from "@/lib/issues/comment"
 import { readIssueUrl } from "@/lib/issues/links"
 import { findListedIssue, issueDetailOptions } from "@/lib/issues/queries"
 import { markIssueSeen } from "@/lib/issues/seen"
@@ -94,7 +96,9 @@ interface LoadedProps {
 function Loaded({ issue, detail }: LoadedProps) {
   const { name } = trackerWords(issue.tracker)
   return (
-    <>
+    <CommentDrop
+      target={detail?.permissions.comment ? issueComment(detail) : undefined}
+    >
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-4">
         <Button
           className="group/link h-auto min-w-0 shrink justify-start gap-2 px-1 font-normal text-muted-foreground hover:text-foreground"
@@ -125,7 +129,7 @@ function Loaded({ issue, detail }: LoadedProps) {
       <div className="min-h-0 flex-1 scroll-fade overflow-y-auto has-[.rcode-editor-inline]:[--scroll-fade-mask:none]">
         <IssueOverview detail={detail} issue={issue} />
       </div>
-    </>
+    </CommentDrop>
   )
 }
 

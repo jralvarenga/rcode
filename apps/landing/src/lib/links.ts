@@ -3,7 +3,7 @@ const REPOSITORY_NAME = "jralvarenga/rcode"
 export const REPOSITORY = `https://github.com/${REPOSITORY_NAME}`
 /** GitHub sends this to the list of releases while there is none. */
 export const LATEST_RELEASE = `${REPOSITORY}/releases/latest`
-export const LATEST_RELEASE_API = `https://api.github.com/repos/${REPOSITORY_NAME}/releases/latest`
+export const RELEASES_API = `https://api.github.com/repos/${REPOSITORY_NAME}/releases`
 
 /** T3 Code's website and its mobile apps, which work with rcode. */
 export const T3_CODE = {

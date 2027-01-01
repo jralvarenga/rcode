@@ -38,7 +38,7 @@ Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over AC
 
 | Layer          | Choice                                                                             | Notes                                                                                                                              |
 | -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop shell  | **Tauri 2**                                                                        | macOS first, then Windows and Linux                                                                                                |
+| Desktop shell  | **Tauri 2**                                                                        | macOS first (Apple Silicon), then Windows and Linux                                                                                      |
 | Frontend       | **React 19 + TanStack Router + TanStack Query**                                    | TanStack Start in **SPA mode only**: Tauri serves static assets, so there is no SSR or server functions in the desktop app         |
 | Agent host     | **TypeScript sidecar** (Bun-compiled binary)                                       | Runs the agent CLIs, the orchestrator and memory. It can later run headless for remote access, the same way T3 Code does. Sessions run in Rust until then |
 | Native bits    | Rust (Tauri commands)                                                              | PTY, file watching, keychain, sidecar lifecycle, shell environment, window lifecycle and tray (FR-AG-5)                            |
@@ -131,7 +131,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - Create a project from a local folder, an existing git repo, a cloned remote, or an empty template.
 - Each project has: repos (one or more), chats, an orchestrator, a docs vault, project memory and settings.
-- A sidebar lists the chats of every project. By default they are under their projects, which open and close, with the pinned chats above and those of no project last. Settings → Appearance and a right-click on the sidebar can show them in one list instead, each with its project and agent: the pinned first, then those at work, grouped by project, then the rest. The choice syncs with the settings (FR-UI-3). Only snoozed and settled chats have sections of their own, closed by default, and its search finds them by project. Projects have a page of their own.
+- A sidebar lists the chats of every project. By default they are in one list, each with its project and agent: the pinned first, then those at work, grouped by project, then the rest. Settings → Appearance and a right-click on the sidebar can show them under their projects instead, which open and close, with the pinned chats above and those of no project last. The choice syncs with the settings (FR-UI-3). Only snoozed and settled chats have sections of their own, closed by default, and its search finds them by project. Projects have a page of their own.
 - Chats can be put in named groups, with an optional color, from a chat's menu, a dialog that picks several, or by dragging them in the sidebar. Groups go above the chats in none, in an order I choose, and each opens and closes. A group with a pinned chat goes with the pinned, and snoozed and settled chats keep their own sections. Groups can be renamed and deleted, and deleting one keeps its chats. They're kept on this computer, and T3 Code's apps show and change them.
 - A chat can be moved to another project or to no project, once its work is over. It goes on in that project's main checkout, and its agent is told where its earlier messages worked. Files are never moved or deleted: the folder and worktree it left keep its work, uncommitted files included, and its earlier replies can't be undone from the new project. It keeps its pull requests, issues, group and terminals, its side chats and scheduled tasks follow it, and its watches that read the folder end.
 - A project has a description: a plain Markdown file in its first folder (`PROJECT.md`), or one it already has, such as a README or a spec. An agent can read all of the folders and write it, and later bring it up to date. The person reviews a new version before it replaces the old one, and can edit the file in the app. New chats are pointed to it.
@@ -150,6 +150,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - File tree + editor, diff view (per turn and per task), integrated terminal, built-in browser, and a chat panel.
 - Accept or reject agent changes per file or per hunk.
+- A pull request can be commented on as a whole, open or merged, with files chosen, pasted or dropped where the host takes them: images and videos on GitHub and Origin, images on Bitbucket Cloud, any file on GitLab, Forgejo and Gitea, and none on Bitbucket Data Center and Azure DevOps.
 - Lines of any diff or file can be selected and commented on. The comments wait in the chat's composer and go to the agent together, with the lines they're about.
 
 ### FR-PR-4 Checks, auto-merge and viewed files
@@ -181,6 +182,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Browse the issues of GitHub, GitLab, Linear, Jira, ClickUp and Azure DevOps (work items) in one list: assigned to the person, created by them, followed, in their projects, and closed.
 - Open one with its description, discussion, state, people, labels, priority, dates and pull requests.
 - Create issues, and change their title, description, state, people, labels, priority and dates, comment and react, as far as the tracker and the account allow.
+- Attach files to a comment by choosing, pasting or dropping them, where the tracker takes them: images and videos on GitHub, any file on GitLab, Linear, Jira and ClickUp, and none on Azure DevOps and Jira's service desks, where the customer could see them.
 - Start a new issue from a template of its repository, project or team, where the tracker gives them.
 - Read the older comments of a long discussion.
 - Link issues to chats, and start a chat from one. rcode writes the prompt and the person sends it.
@@ -192,7 +194,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 
 - Pictures in descriptions, comments and reviews show in place, at the size their author gave them, on GitHub, GitLab, Linear and ClickUp. Each opens over the window, with the page's other ones beside it. One that can't be read is a link.
 - The app reads them with the account of their host. The page never asks for an address in someone's text itself, and pictures in what agents write in chats stay links.
-- The person can pick, paste or drop pictures in comments, reviews, line comments, descriptions, new issues and new pull requests on GitHub, GitLab and Linear. They stay on this computer until the text is sent, and a text never goes out with one missing.
+- The person can pick, paste or drop pictures in reviews, line comments, descriptions, new issues and new pull requests on GitHub, GitLab and Linear. They stay on this computer until the text is sent, and a text never goes out with one missing.
 
 ## 6. Chat
 
@@ -447,7 +449,7 @@ Removed from rcode: the knowledge graph, the change records in `.knowledge/` and
 | NFR-2 | Restart-safe: sessions, tasks and the orchestrator recover after a crash or restart without losing state |
 | NFR-3 | Performance: streaming stays smooth with 5+ parallel agents, and the app starts in under 2 s             |
 | NFR-4 | Security: no telemetry by default, secrets kept in the OS keychain, every agent action logged            |
-| NFR-5 | Distribution: signed and notarized macOS builds, auto-update through Tauri updater                       |
+| NFR-5 | Distribution: signed and notarized builds for Apple Silicon Macs (M1 or newer, never Intel), auto-update through Tauri updater |
 | NFR-6 | Extensibility: a new agent provider can be added by implementing the adapter interface only              |
 | NFR-7 | Open source (license to be decided; MIT or Apache 2.0 both work with borrowed code)                      |
 

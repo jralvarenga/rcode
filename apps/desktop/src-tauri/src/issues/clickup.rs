@@ -3,10 +3,10 @@
 use super::http::{Auth, Http, refusal};
 use super::store::{Connection, Form};
 use super::{
-    CANT_READ_OLDER, Category, Change, Comment, CommentPage, Day, Format, IssueChoices,
-    IssueDetail, IssueInbox, IssueSummary, Label, Link, Lists, NewIssue, Permissions, Person,
-    Place, Schedule, Source, State, Tracker, all_of, check_unchanged, color, encode, from_millis,
-    list, optional, text,
+    Attaches, CANT_READ_OLDER, Category, Change, Comment, CommentPage, Day, Format, IssueChoices,
+    IssueDetail, IssueInbox, IssueSummary, Label, Link, Lists, NewFile, NewIssue, Permissions,
+    Person, Place, Schedule, Source, State, Tracker, all_of, check_unchanged, color, encode, files,
+    from_millis, list, optional, text,
 };
 use crate::pull_request_view::Job;
 use reqwest::Method;
@@ -259,6 +259,18 @@ impl Source for Clickup {
         }
     }
 
+    fn comment_with_files(&self, link: &Link, body: &str, files: &[NewFile]) -> Result<(), String> {
+        let links = files::upload_all(&link.id(), files, |file| {
+            let answer = self
+                .http
+                .upload(&task(link, "/attachment", ""), "attachment", file)?;
+            let url = optional(&answer["url"]).ok_or("ClickUp didn't keep the file.")?;
+            Ok(file.link(&url))
+        })?;
+        let body = files::append(body, &links);
+        self.edit(link, &Change::Comment { body })
+    }
+
     fn places(&self, _repositories: &[String]) -> Result<Vec<Place>, String> {
         let of = |answers: Vec<Value>, field: &str| -> Vec<(String, String)> {
             answers
@@ -500,6 +512,7 @@ fn detail(task: &Value, comments: &Value, statuses: &Value) -> Option<IssueDetai
         start_at: from_millis(&task["start_date"]),
         estimate_minutes: number(&task["time_estimate"]).map(|millis| millis / MINUTE),
         comments_internally: false,
+        attaches: Attaches::Anything,
         summary,
     })
 }

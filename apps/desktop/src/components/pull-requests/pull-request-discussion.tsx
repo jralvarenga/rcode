@@ -1,10 +1,12 @@
 import { Button } from "@repo/ui/components/button"
 import { cn } from "@repo/ui/lib/utils"
 import { ArrowRight, MessageSquareText } from "lucide-react"
-
 import { Markdown } from "@/components/chat/reply/markdown"
+import { CommentComposer } from "@/components/comments/comment-composer"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { ReviewStateIcon } from "@/components/pull-requests/status-icons"
+import { pullRequestComment } from "@/lib/pull-requests/comment"
+import { commentOnPullRequest } from "@/lib/pull-requests/queries"
 import { formatRelativeTime } from "@/lib/utils"
 import type { PullRequestDetail } from "@/models/pull-request"
 
@@ -23,7 +25,7 @@ const reviewWords: Record<string, string> = {
 /**
  * Everything said about it in order, on one thread line. Comments on lines
  * stay in the diff, where they make sense, and a last row says how many
- * there are.
+ * there are. A new comment goes at the end.
  */
 export function PullRequestDiscussion({ pr, onOpenFiles }: Props) {
   const now = new Date()
@@ -34,9 +36,9 @@ export function PullRequestDiscussion({ pr, onOpenFiles }: Props) {
   const unresolved = pr.threads.filter((thread) => !thread.resolved).length
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-6">
       {!pr.timeline.length && !lineComments ? (
-        <p className="py-2 text-sm text-muted-foreground">No comments yet.</p>
+        <p className="text-sm text-muted-foreground">No comments yet.</p>
       ) : null}
       <ol className="relative flex flex-col gap-6 before:absolute before:top-3 before:bottom-3 before:left-[11px] before:w-px before:bg-border empty:hidden">
         {pr.timeline.map((event, index) => {
@@ -103,6 +105,13 @@ export function PullRequestDiscussion({ pr, onOpenFiles }: Props) {
           </Entry>
         ) : null}
       </ol>
+      {pr.canComment ? (
+        <CommentComposer
+          count={pr.timeline.filter(({ kind }) => kind === "comment").length}
+          send={(text, files) => commentOnPullRequest(pr.url, text, files)}
+          target={pullRequestComment(pr)}
+        />
+      ) : null}
     </div>
   )
 }

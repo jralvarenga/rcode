@@ -30,3 +30,11 @@ test("defaults saved as if chosen stop hiding what rcode.json says", () => {
   expect(migratePreferences(chosen, 4)).toEqual(chosen)
   expect(migratePreferences(saved, 5)).toEqual(saved)
 })
+
+test("the sidebar shows one list unless the person chooses by project", () => {
+  expect(usePreferences.getInitialState().sidebarChats).toBe("list")
+  // The old default was saved like a choice.
+  const saved = { sidebarChats: "projects", followUps: "queue" } as const
+  expect(migratePreferences(saved, 5)).toEqual({ followUps: "queue" })
+  expect(migratePreferences(saved, 6)).toEqual(saved)
+})

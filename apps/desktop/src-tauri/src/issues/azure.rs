@@ -4,9 +4,9 @@
 //! Azure's own HTML, and what is typed always goes in a file, since `az` reads
 //! a value starting with `@` as one.
 use super::{
-    Category, Change, Comment, CommentPage, Format, IssueChoices, IssueDetail, IssueInbox,
-    IssueSummary, LISTED, Label, Link, Lists, NewIssue, Permissions, Person, Place, Schedule,
-    Source, State, Tracker, all_of, check_unchanged, list, optional, text,
+    Attaches, Category, Change, Comment, CommentPage, Format, IssueChoices, IssueDetail,
+    IssueInbox, IssueSummary, LISTED, Label, Link, Lists, NewIssue, Permissions, Person, Place,
+    Schedule, Source, State, Tracker, all_of, check_unchanged, list, optional, text,
 };
 use crate::cli::azure::{self as az, Invoke};
 use crate::pull_request_view::Job;
@@ -381,6 +381,8 @@ fn parse_detail(
         start_at: None,
         estimate_minutes: None,
         comments_internally: false,
+        // `az` only sends JSON, so no file can go through it.
+        attaches: Attaches::Nothing,
         summary,
     })
 }
@@ -404,7 +406,8 @@ fn update(organization: &str, id: i64, args: Vec<String>) -> Result<(), String> 
 /// written there is when it's edited here, and Azure cleans what it shows.
 fn to_html(markdown: &str) -> String {
     use pulldown_cmark::{Event, Options, Parser, html};
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let events = Parser::new_ext(markdown, options).map(|event| match event {
         Event::SoftBreak => Event::HardBreak,
         event => event,
@@ -456,7 +459,10 @@ fn change_args(
             } else {
                 vec![
                     "--fields".into(),
-                    format!("{REPRO_STEPS}={}", typed(folder, "body.html", &to_html(body))?),
+                    format!(
+                        "{REPRO_STEPS}={}",
+                        typed(folder, "body.html", &to_html(body))?
+                    ),
                 ]
             }
         }

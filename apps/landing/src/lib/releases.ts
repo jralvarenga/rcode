@@ -1,14 +1,9 @@
-import { LATEST_RELEASE_API } from "@/lib/links"
+import { RELEASES_API } from "@/lib/links"
 
-const CACHE_KEY = "rcode-latest-release"
+const CACHE_KEY = "rcode-releases"
 
-/** The end of each disk image's name, as Tauri writes it. */
-const DISK_IMAGES = {
-  appleSilicon: "_aarch64.dmg",
-  intel: "_x64.dmg",
-} as const
-
-export type MacChip = keyof typeof DISK_IMAGES
+/** The end of the disk image's name, as Tauri writes it for Apple Silicon. */
+const DISK_IMAGE = "_aarch64.dmg"
 
 interface ReleaseAsset {
   name: string
@@ -17,11 +12,13 @@ interface ReleaseAsset {
 
 /** The parts of GitHub's answer the page uses. */
 export interface Release {
+  draft: boolean
+  prerelease: boolean
   assets: ReleaseAsset[]
 }
 
-/** The release this browser tab already read, if storage is there and holds one. */
-function readCached(): Release | null {
+/** The releases this browser tab already read, if storage is there and has them. */
+function readCached(): Release[] | null {
   try {
     return JSON.parse(sessionStorage.getItem(CACHE_KEY) ?? "null")
   } catch {
@@ -30,38 +27,44 @@ function readCached(): Release | null {
 }
 
 /**
- * The latest published release, never a draft or prerelease. It's asked for
- * once per browser tab, since GitHub limits requests without an account.
+ * The last releases, the newest first. They're asked for once per browser tab,
+ * since GitHub limits requests without an account.
  */
-export async function fetchLatestRelease(): Promise<Release> {
+export async function fetchReleases(): Promise<Release[]> {
   const cached = readCached()
   if (cached) {
     return cached
   }
-  const response = await fetch(LATEST_RELEASE_API)
+  const response = await fetch(RELEASES_API)
   if (!response.ok) {
     throw new Error(`GitHub answered ${response.status}`)
   }
-  const { assets }: Release = await response.json()
-  const release = {
+  const answer: Release[] = await response.json()
+  const releases = answer.map(({ draft, prerelease, assets }) => ({
+    draft,
+    prerelease,
     assets: assets.map(({ name, browser_download_url }) => ({
       name,
       browser_download_url,
     })),
-  }
+  }))
   try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify(release))
+    sessionStorage.setItem(CACHE_KEY, JSON.stringify(releases))
   } catch {
     // Without storage, the next page view asks again.
   }
-  return release
+  return releases
 }
 
-/** The address of a release's disk image for a chip, if it has one. */
+/**
+ * The address of the newest disk image. The macOS app can be released on its
+ * own, and then that release isn't the one GitHub calls the latest.
+ */
 export function findDiskImage(
-  release: Release,
-  chip: MacChip
+  releases: readonly Release[]
 ): string | undefined {
-  return release.assets.find(({ name }) => name.endsWith(DISK_IMAGES[chip]))
-    ?.browser_download_url
+  return releases
+    .filter(({ draft, prerelease }) => !(draft || prerelease))
+    .flatMap(({ assets }) => assets)
+    .find(({ name }) => name.endsWith(DISK_IMAGE))?.browser_download_url
 }

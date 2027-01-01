@@ -1,36 +1,30 @@
 ---
 import { LATEST_RELEASE } from "@/lib/links"
-import type { MacChip } from "@/lib/releases"
 
 interface Props {
-  chip: MacChip
   class?: string
 }
 
-const { chip, class: className } = Astro.props
+const { class: className } = Astro.props
 ---
 
 {/* Opens GitHub's release page until the script finds the disk image. */}
-<a class={className} data-disk-image={chip} href={LATEST_RELEASE}><slot /></a>
+<a class={className} data-disk-image href={LATEST_RELEASE}><slot /></a>
 
 <script>
-  import { fetchLatestRelease, findDiskImage } from "@/lib/releases"
+  import { fetchReleases, findDiskImage } from "@/lib/releases"
 
-  /**
-   * Points every download link at the latest release's disk image. Browsers
-   * don't tell an Intel Mac from an Apple Silicon one, so there's a link each.
-   */
+  /** Points every download link at the newest disk image. */
   async function linkDiskImages(): Promise<void> {
-    const release = await fetchLatestRelease().catch(() => null)
-    if (!release) {
+    const releases = await fetchReleases().catch(() => [])
+    const diskImage = findDiskImage(releases)
+    if (!diskImage) {
       return
     }
     const links =
       document.querySelectorAll<HTMLAnchorElement>("a[data-disk-image]")
     for (const link of links) {
-      const chip =
-        link.dataset.diskImage === "intel" ? "intel" : "appleSilicon"
-      link.href = findDiskImage(release, chip) ?? link.href
+      link.href = diskImage
     }
   }
 

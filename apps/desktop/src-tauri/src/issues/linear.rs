@@ -3,10 +3,11 @@
 use super::http::{Auth, Http, graphql_error};
 use super::store::{Connection, Form};
 use super::{
-    Category, Change, Comment, CommentPage, Emoji, Event, EventKind, Format, IssueChoices,
-    IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, LinkedPullRequest, Lists, NewIssue,
-    Permissions, Person, Place, Reaction, Schedule, Source, State, Template, TemplateFormat,
-    Tracker, all_of, check_unchanged, color, count_reactions, encode, link, list, optional, text,
+    Attaches, Category, Change, Comment, CommentPage, Emoji, Event, EventKind, Format,
+    IssueChoices, IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, LinkedPullRequest,
+    Lists, NewFile, NewIssue, Permissions, Person, Place, Reaction, Schedule, Source, State,
+    Template, TemplateFormat, Tracker, all_of, check_unchanged, color, count_reactions, encode,
+    files, link, list, optional, text,
 };
 use crate::pictures::{self, Picture};
 use crate::pull_request_view::Job;
@@ -112,28 +113,28 @@ impl Linear {
         .read_bytes(path)
     }
 
-    /// Asks Linear for a place to put a picture, and puts it there. Only the
+    /// Asks Linear for a place to put a file, and puts it there. Only the
     /// headers Linear names go along, never the key.
-    fn send_file(&self, picture: &Picture) -> Result<String, String> {
+    fn send_file(&self, name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
         let mut answer = self.ask(
             "mutation($contentType: String!, $filename: String!, $size: Int!) { \
              fileUpload(contentType: $contentType, filename: $filename, size: $size) { \
              uploadFile { uploadUrl assetUrl headers { key value } } } }",
             json!({
-                "contentType": picture.content_type,
-                "filename": picture.name,
-                "size": picture.bytes.len(),
+                "contentType": mime,
+                "filename": name,
+                "size": bytes.len(),
             }),
         )?;
         let file = answer["fileUpload"]["uploadFile"].take();
         let (Some(url), Some(asset)) = (file["uploadUrl"].as_str(), file["assetUrl"].as_str())
         else {
-            return Err("Linear didn't say where the picture goes.".into());
+            return Err("Linear didn't say where the file goes.".into());
         };
         pictures::put(
             url,
-            upload_headers(&file, picture.content_type),
-            &picture.bytes,
+            upload_headers(&file, mime),
+            bytes,
         )?;
         Ok(asset.to_owned())
     }
@@ -212,9 +213,11 @@ impl Linear {
 
 /// What Linear's storage checks a file against: the headers it signed, and
 /// the two its docs ask for.
-fn upload_headers(file: &Value, content_type: &'static str) -> HeaderMap {
+fn upload_headers(file: &Value, content_type: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    if let Ok(content_type) = content_type.parse() {
+        headers.insert(CONTENT_TYPE, content_type);
+    }
     headers.insert(
         CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=31536000"),
@@ -235,7 +238,7 @@ impl Source for Linear {
     }
 
     fn send_picture(&self, picture: &Picture) -> Result<String, String> {
-        self.send_file(picture)
+        self.send_file(&picture.name, picture.content_type, &picture.bytes)
     }
 
     fn inbox(&self, _repositories: &[String]) -> Result<IssueInbox, String> {
@@ -406,6 +409,23 @@ impl Source for Linear {
                 add,
             } => self.react(&current["id"], comment.as_deref(), *emoji, *add),
         }
+    }
+
+    fn comment_with_files(&self, link: &Link, body: &str, files: &[NewFile]) -> Result<(), String> {
+        // Files of an issue in another workspace would stay in this one.
+        let found = &self.ask(
+            "query($id: String!) { issue(id: $id) { url } }",
+            json!({"id": link.key}),
+        )?["issue"];
+        if !is_in(&found["url"], link) {
+            return Err(OTHER_WORKSPACE.into());
+        }
+        let links = files::upload_all(&link.id(), files, |file| {
+            let asset = self.send_file(&file.name, &file.mime, &file.read()?)?;
+            Ok(file.markdown(&asset))
+        })?;
+        let body = files::append(body, &links);
+        self.edit(link, &Change::Comment { body })
     }
 
     fn places(&self, _repositories: &[String]) -> Result<Vec<Place>, String> {
@@ -713,6 +733,7 @@ fn detail(issue: &Value, me: &str) -> Option<IssueDetail> {
         start_at: None,
         estimate_minutes: None,
         comments_internally: false,
+        attaches: Attaches::Anything,
         summary,
     })
 }

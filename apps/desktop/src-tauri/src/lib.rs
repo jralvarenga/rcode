@@ -11,6 +11,7 @@ mod checkout_scans;
 mod checkouts;
 mod checkpoints;
 mod cli;
+mod comment_files;
 mod computers;
 mod descriptions;
 #[cfg(feature = "desktop")]

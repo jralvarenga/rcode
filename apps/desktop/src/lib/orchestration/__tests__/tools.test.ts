@@ -133,6 +133,7 @@ const stubs = {
           startAt: null,
           estimateMinutes: null,
           commentsInternally: false,
+          attaches: "media",
         }
       }
       if (command === "issue_older_comments") {

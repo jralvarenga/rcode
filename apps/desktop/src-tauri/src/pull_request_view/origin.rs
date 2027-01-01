@@ -4,12 +4,12 @@
 //! reads `@file`. Bodies go in as JSON on stdin (`--input -`).
 use super::link::{Link, OriginLink, is_name};
 use super::{
-    COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED,
-    LISTED_CLOSED, Label, LineComment, LineComments, Merging, Method, Person, PullRequestChoices,
-    PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer, StackedOn, Supports, Thread,
-    ThreadComment, Verdict, bounded, collect_found, cut_diff, encode, first_list_only, is_commit,
-    is_same_text, optional, pick, read_all, reply_text, same_commit, signed_in, text,
-    wanted_number,
+    Attaches, COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host,
+    Job, LISTED, LISTED_CLOSED, Label, LineComment, LineComments, Merging, Method, NewFile, Person,
+    PullRequestChoices, PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer,
+    StackedOn, Supports, Thread, ThreadComment, Verdict, attach_args, bounded, collect_found,
+    cut_diff, encode, files, first_list_only, is_commit, is_same_text, optional, pick, read_all,
+    reply_text, same_commit, signed_in, text, wanted_number,
 };
 use crate::accounts::HostId;
 use serde_json::{Value, json};
@@ -554,6 +554,8 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         trunk: optional(&parts.repository["defaultBranch"]),
         stacked_on,
         supports: SUPPORTS,
+        can_comment: true,
+        attaches: Attaches::Media,
         // Origin doesn't say what this account may do, so the controls show
         // and Origin's own refusal is said when it refuses.
         can_edit: open,
@@ -879,6 +881,7 @@ pub(super) fn edit(link: &OriginLink, change: &Change) -> Result<(), String> {
     let pr = match change {
         Change::Label { .. }
         | Change::Reviewer { .. }
+        | Change::Comment { .. }
         | Change::Reply { .. }
         | Change::Resolve { .. } => Value::Null,
         Change::Assignee { .. } => return Err("Origin pull requests have no assignees.".into()),
@@ -903,6 +906,32 @@ pub(super) fn edit(link: &OriginLink, change: &Change) -> Result<(), String> {
         write(&request)?;
     }
     Ok(())
+}
+
+/// Comments with pictures and videos, which `origin` uploads.
+pub(super) fn comment_with_files(
+    link: &OriginLink,
+    body: &str,
+    files: &[NewFile],
+) -> Result<(), String> {
+    let body = Some(body.trim()).filter(|body| !body.is_empty());
+    let staged = files::stage(files)?;
+    let args = comment_args(link, body.is_some(), &staged.files);
+    CLI.upload(&args, body).map(|_| ())
+}
+
+fn comment_args(link: &OriginLink, has_body: bool, files: &[NewFile]) -> Vec<String> {
+    let mut args = vec![
+        "pr".to_owned(),
+        "comment".to_owned(),
+        link.number.to_string(),
+        format!("--repo={}/{}", link.org, link.name),
+    ];
+    if has_body {
+        args.push("--body-file=-".into());
+    }
+    args.extend(attach_args("--attach", files));
+    args
 }
 
 /// A comment on lines, as Origin takes it. A range is on one side only, so one
@@ -984,6 +1013,12 @@ fn writes(
             "POST",
             format!("{path}/comments"),
             json!({ "body": reply_text(body)?, "threadId": thread_id(thread)? }),
+        )]),
+        // Without a thread it opens one about all of it.
+        Change::Comment { body } => Ok(vec![Request::send(
+            "POST",
+            format!("{path}/comments"),
+            json!({ "body": reply_text(body)? }),
         )]),
         Change::Resolve { thread, on } => {
             // Threads are the repository's, beside its pull requests.
@@ -1687,6 +1722,36 @@ mod tests {
             pr.merging.status
         );
         println!("diff: {} bytes", diff(&link).unwrap().len());
+    }
+
+    #[test]
+    fn comments_with_and_without_files() {
+        let none = Value::Null;
+        let change = json!({ "kind": "comment", "body": "Hi" });
+        assert_eq!(
+            calls(change, &none, &none, &none).unwrap(),
+            [(
+                "POST".into(),
+                "/repos/acme/rocket/pulls/17/comments".into(),
+                r#"{"body":"Hi"}"#.into()
+            )]
+        );
+        let link = OriginLink {
+            org: "acme".into(),
+            name: "rocket".into(),
+            number: 17,
+        };
+        let file = NewFile {
+            path: "/data/shot #1.png".into(),
+            name: "shot #1.png".into(),
+            mime: "image/png".into(),
+        };
+        let args = |has_body| comment_args(&link, has_body, std::slice::from_ref(&file)).join(" ");
+        assert_eq!(
+            args(true),
+            "pr comment 17 --repo=acme/rocket --body-file=- --attach=/data/shot #1.png"
+        );
+        assert!(!args(false).contains("--body-file"));
     }
 
     #[test]

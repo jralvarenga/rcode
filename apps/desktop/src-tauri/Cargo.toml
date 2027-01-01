@@ -1,6 +1,6 @@
 [package]
 name = "rcode"
-version = "0.2.0"
+version = "0.3.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
@@ -60,7 +60,7 @@ sysinfo = { version = "=0.37.2", default-features = false, features = ["system"]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = { version = "0.10", features = ["serde"] }
 regex = "1"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "native-tls", "json"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "multipart", "native-tls"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 portable-pty = "0.9"
 psl = "2"

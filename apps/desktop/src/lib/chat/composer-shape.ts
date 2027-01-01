@@ -6,6 +6,8 @@ import type { ComposerMetrics } from "@/lib/chat/composer-entry"
  * line, and the stacked shape, field over a row of buttons, once it wraps.
  */
 
+/** The text's inset in the pill, past the button at its start. */
+export const COMPACT_START_INSET = 44
 /** The gap between the text and the buttons at the end of the pill. */
 export const COMPACT_END_GAP = 16
 /** The text's inset in the stacked shape. */
@@ -88,7 +90,7 @@ export function readFont(textarea: HTMLTextAreaElement): string {
  */
 export function readMetrics(
   group: HTMLElement,
-  attach: HTMLElement,
+  attach: HTMLElement | null,
   textarea: HTMLTextAreaElement
 ): ComposerMetrics {
   const groupStyle = getComputedStyle(group)

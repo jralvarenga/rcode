@@ -40,6 +40,7 @@ import type { SeveralModels } from "@/lib/chat/comparison"
 import type { ComposerMetrics } from "@/lib/chat/composer-entry"
 import {
   COMPACT_END_GAP,
+  COMPACT_START_INSET,
   composerButtonRow,
   composerField,
   composerSurface,
@@ -133,8 +134,6 @@ interface Props {
    */
   enterFrom?: ComposerMetrics
 }
-
-const compactStartInset = 44
 
 /** Reads a composer's shape, for another one to take over from. */
 export function captureComposer(
@@ -257,7 +256,7 @@ function PromptComposerContent({
     if (action === "sideChat") onSideChat?.()
   }
   const endInset = endWidth + COMPACT_END_GAP
-  const availableCompactWidth = groupWidth - compactStartInset - endInset
+  const availableCompactWidth = groupWidth - COMPACT_START_INSET - endInset
   const compact =
     docked && !hasExtras && staysCompact(text, availableCompactWidth, font)
   const prevCompactRef = useRef(compact)
@@ -639,7 +638,7 @@ function PromptComposerContent({
                 compact ? "pt-2.5 pb-2.5" : "pt-2.5 pb-1"
               )}
               style={{
-                paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+                paddingLeft: compact ? COMPACT_START_INSET : STACKED_PADDING_X,
                 paddingRight: compact ? endInset : STACKED_PADDING_X,
               }}
             >
@@ -706,7 +705,7 @@ function PromptComposerContent({
             ref={setTextarea}
             rows={1}
             style={{
-              paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+              paddingLeft: compact ? COMPACT_START_INSET : STACKED_PADDING_X,
               paddingRight: compact ? endInset : STACKED_PADDING_X,
             }}
             value={text}
@@ -716,7 +715,7 @@ function PromptComposerContent({
               className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 pt-2.5 text-sm leading-6 text-muted-foreground"
               data-composer-suggestion
               style={{
-                paddingLeft: compact ? compactStartInset : STACKED_PADDING_X,
+                paddingLeft: compact ? COMPACT_START_INSET : STACKED_PADDING_X,
                 paddingRight: compact ? endInset : STACKED_PADDING_X,
               }}
             >

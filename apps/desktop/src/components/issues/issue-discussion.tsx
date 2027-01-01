@@ -13,13 +13,15 @@ import {
 } from "lucide-react"
 
 import { Markdown } from "@/components/chat/reply/markdown"
-import { CommentComposer } from "@/components/issues/comment-composer"
+import { CommentComposer } from "@/components/comments/comment-composer"
 import { IssueReactions } from "@/components/issues/issue-reactions"
 import { PersonAvatar } from "@/components/pull-requests/person-avatar"
 import { cleanBody } from "@/components/pull-requests/pull-request-discussion"
 import { useOlderComments } from "@/hooks/issues/use-older-comments"
 import { openLink } from "@/lib/external"
-import { toMarkdown } from "@/lib/issues/bodies"
+import { fromMarkdown, toMarkdown } from "@/lib/issues/bodies"
+import { issueComment } from "@/lib/issues/comment"
+import { changeIssue, commentWithFiles } from "@/lib/issues/queries"
 import { issueTimeline } from "@/lib/issues/timeline"
 import { formatRelativeTime } from "@/lib/utils"
 import type { IssueComment, IssueDetail, IssueEvent } from "@/models/issue"
@@ -99,7 +101,19 @@ export function IssueDiscussion({ issue }: Props) {
       ) : (
         <p className="text-sm text-muted-foreground">No comments yet.</p>
       )}
-      {issue.permissions.comment ? <CommentComposer issue={issue} /> : null}
+      {issue.permissions.comment ? (
+        <CommentComposer
+          count={older.comments.length}
+          isInternal={issue.commentsInternally}
+          send={(text, files) => {
+            const body = fromMarkdown(text, issue.format)
+            return files.length
+              ? commentWithFiles(issue.url, body, files)
+              : changeIssue(issue.url, { kind: "comment", body })
+          }}
+          target={issueComment(issue)}
+        />
+      ) : null}
     </div>
   )
 }

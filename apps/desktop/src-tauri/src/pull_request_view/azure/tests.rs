@@ -780,3 +780,26 @@ fn finds_a_branch_pull_request() {
             .is_mine
     );
 }
+
+#[test]
+fn comments_on_one_that_is_over_too() {
+    let mut pr = pull_request();
+    pr["status"] = json!("completed");
+    let comment = |body: &str| {
+        let change = Change::Comment { body: body.into() };
+        writes(&place(), &change, &pr, &[], &Value::Null)
+    };
+    let calls = comment(" Hi ").unwrap();
+    assert_eq!(calls.len(), 1);
+    let call = invoke(&calls[0]);
+    assert_eq!(call.resource, "pullRequestThreads");
+    assert_eq!(call.method, "POST");
+    assert_eq!(
+        call.body,
+        Some(json!({
+            "comments": [{ "parentCommentId": 0, "content": "Hi", "commentType": 1 }],
+            "status": 1,
+        }))
+    );
+    assert!(comment(" ").is_err());
+}

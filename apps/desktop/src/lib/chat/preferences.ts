@@ -87,7 +87,7 @@ type Preferences = {
   /** Whether the cat sits on the composer. */
   showCat: boolean
   setShowCat: (showCat: boolean) => void
-  /** How the sidebar lists the chats: under their projects, or in one list. */
+  /** How the sidebar lists the chats: in one list, or under their projects. */
   sidebarChats: SidebarChats
   setSidebarChats: (sidebarChats: SidebarChats) => void
   /** The issue trackers offered to the person's other computers. */
@@ -128,6 +128,10 @@ export function migratePreferences(
       delete state.worktreeBranchPrefix
     }
   }
+  // Version 5 kept listing by project, the default of then, as if chosen.
+  if (version < 6 && state.sidebarChats === "projects") {
+    delete state.sidebarChats
+  }
   return state
 }
 
@@ -149,7 +153,7 @@ export const usePreferences = create<Preferences>()(
       resolveConflicts: true,
       reviewGuideInstructions: "",
       showCat: true,
-      sidebarChats: "projects",
+      sidebarChats: "list",
       trackers: {},
       showBrowser: true,
       browserIn: "panel",
@@ -205,7 +209,7 @@ export const usePreferences = create<Preferences>()(
     {
       name: "rcode-preferences",
       storage: createJSONStorage(() => sharedStorage),
-      version: 5,
+      version: 6,
       migrate: migratePreferences,
     }
   )

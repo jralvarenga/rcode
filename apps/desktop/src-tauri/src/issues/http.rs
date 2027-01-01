@@ -1,15 +1,21 @@
 //! Calls to the trackers that have no CLI. Each client only talks to one
 //! address and follows no redirect, so a key can't end up anywhere else.
+use super::NewFile;
 use crate::{pictures::read_whole, pull_request_view::SENSITIVE_TEXT};
 use reqwest::{
     Method,
-    blocking::{Client, RequestBuilder},
+    blocking::{
+        Client, RequestBuilder,
+        multipart::{Form, Part},
+    },
     redirect::Policy,
 };
 use serde_json::Value;
 use std::{io::Read, time::Duration};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Sending a file takes as long as the connection needs.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_ANSWER_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) enum Auth {
@@ -55,7 +61,6 @@ impl Http {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, String> {
-        let name = self.name;
         let is_read = method == Method::GET;
         let mut request = self
             .authorized(self.client.request(method, format!("{}{path}", self.base)))
@@ -66,6 +71,27 @@ impl Http {
             // ClickUp wants it even on a change without a body.
             request = request.header("Content-Type", "application/json");
         }
+        self.finish(request, is_read)
+    }
+
+    /// Sends one file as the form a tracker takes it in, under `field`.
+    pub(super) fn upload(&self, path: &str, field: &str, file: &NewFile) -> Result<Value, String> {
+        let part = Part::bytes(file.read()?)
+            .file_name(file.name.clone())
+            .mime_str(&file.mime)
+            .map_err(|_| format!("{} couldn't be read.", file.name))?;
+        let request = self
+            .authorized(self.client.post(format!("{}{path}", self.base)))
+            .header("Accept", "application/json")
+            // Jira refuses files without it, as it can't tell rcode from a page.
+            .header("X-Atlassian-Token", "no-check")
+            .timeout(UPLOAD_TIMEOUT)
+            .multipart(Form::new().part(field.to_owned(), part));
+        self.finish(request, false)
+    }
+
+    fn finish(&self, request: RequestBuilder, is_read: bool) -> Result<Value, String> {
+        let name = self.name;
         // reqwest's own errors hold the whole address, so they're never shown.
         let response = request.send().map_err(|error| match error.is_timeout() {
             true if is_read => format!("{name} took too long to answer."),
@@ -117,6 +143,7 @@ pub(super) fn refusal(name: &str, status: u16, answer: Option<&Value>) -> String
     match status {
         401 => format!("{name} didn't accept the key. Connect it again in Settings → Accounts."),
         404 => format!("{name} doesn't know that, or this account can't see it."),
+        413 => format!("That's larger than {name} takes."),
         429 => format!("{name} asked rcode to slow down. Try again in a minute."),
         _ => match answer.and_then(reason).as_deref().and_then(presentable) {
             Some(reason) => format!("{name} didn't accept that: {reason}."),

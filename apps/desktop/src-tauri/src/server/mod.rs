@@ -116,6 +116,7 @@ async fn serve(paths: Paths, is_remote: bool, _lock: &Lock) -> Result<(), String
         .build(move |event, payload| events.emit(event, &payload));
     crate::computers::capacity::track(&app);
     crate::agents::keys::set_up(&app);
+    crate::comment_files::clean_up(&app);
     crate::history::reclaim::set_up(&app);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await

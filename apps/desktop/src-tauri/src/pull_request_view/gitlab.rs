@@ -5,12 +5,12 @@
 //! a file (`@…`) or a placeholder (`:id`).
 use super::link::{GitlabLink, Link, is_hostname};
 use super::{
-    COMMENTS_GO_APART, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED,
-    LISTED_CLOSED, Label, LineComment, LineComments, LineKind, Merging, Method, Person, Position,
-    PullRequestChoices, PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer,
-    StackedOn, Supports, Thread, ThreadComment, Verdict, bounded, collect_found, count_lines,
-    cut_diff, encode, first_list_only, is_commit, is_same_text, optional, pick, read_all,
-    reply_text, same_commit, signed_in, text, wanted_number,
+    Attaches, COMMENTS_GO_APART, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job,
+    LISTED, LISTED_CLOSED, Label, LineComment, LineComments, LineKind, Merging, Method, NewFile,
+    Person, Position, PullRequestChoices, PullRequestDetail, PullRequestInbox, PullRequestSummary,
+    Reviewer, StackedOn, Supports, Thread, ThreadComment, Verdict, bounded, collect_found,
+    count_lines, cut_diff, encode, files, first_list_only, is_commit, is_same_text, optional, pick,
+    read_all, reply_text, same_commit, signed_in, text, wanted_number,
 };
 use crate::accounts::HostId;
 use serde_json::{Value, json};
@@ -582,6 +582,9 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         base_ref,
         trunk,
         supports: SUPPORTS,
+        // Any member can still comment on a locked one.
+        can_comment: mr["discussion_locked"] != true || access_level(project) > 0,
+        attaches: Attaches::Anything,
         can_edit: can_change,
         can_close: can_change && matches!(state, "open" | "draft"),
         can_reopen: can_change && state == "closed",
@@ -891,6 +894,7 @@ pub(super) fn edit(link: &GitlabLink, change: &Change) -> Result<(), String> {
         Change::Label { .. }
             | Change::Close { .. }
             | Change::AskCubic
+            | Change::Comment { .. }
             | Change::Reply { .. }
             | Change::Resolve { .. }
     ) && !matches!(
@@ -925,6 +929,34 @@ pub(super) fn edit(link: &GitlabLink, change: &Change) -> Result<(), String> {
     Ok(())
 }
 
+/// Comments with any files, which the project keeps.
+pub(super) fn comment_with_files(
+    link: &GitlabLink,
+    url: &str,
+    body: &str,
+    files: &[NewFile],
+) -> Result<(), String> {
+    let instance = Instance::new(&link.hostname)?;
+    let links = files::upload_all(url, files, |file| {
+        let endpoint = format!("{}/uploads", project_path(link));
+        let mut args = Request {
+            method: "POST",
+            endpoint,
+            body: None,
+        }
+        .args(&instance.hostname);
+        // The last form of a value: what follows `@` is the file's path.
+        let staged = files::stage(std::slice::from_ref(file))?;
+        let path = staged.files[0].path.display();
+        args.extend(["--form".into(), format!("file=@{path}")]);
+        let answer: Value = serde_json::from_str(&CLI.upload(&args, None)?).unwrap_or_default();
+        // GitLab's own Markdown for it, which its pages can show.
+        optional(&answer["markdown"]).ok_or_else(|| "GitLab didn't keep the file.".into())
+    })?;
+    let body = files::append(body, &links);
+    edit(link, &Change::Comment { body })
+}
+
 /// The calls a change makes, in order, after checking what it was made from
 /// still holds.
 fn writes(base: &str, change: &Change, current: &Current) -> Result<Vec<Request>, String> {
@@ -956,6 +988,11 @@ fn writes(base: &str, change: &Change, current: &Current) -> Result<Vec<Request>
             update(json!({ "reviewer_ids": people_after(&mr["reviewers"], &current.user, *add)? }))
         }
         Change::AskCubic => Err("cubic only reviews pull requests on GitHub.".into()),
+        Change::Comment { body } => Ok(vec![Request::send(
+            "POST",
+            format!("{base}/notes"),
+            json!({ "body": reply_text(body)? }),
+        )]),
         Change::Review { comments, .. } if !comments.is_empty() => Err(COMMENTS_GO_APART.into()),
         Change::LineComment { comment, commit } => {
             if !is_commit(commit) {
@@ -1855,6 +1892,23 @@ mod tests {
             inbox.mine.len(),
             inbox.closed.len()
         );
+    }
+
+    #[test]
+    fn comments_without_needing_the_head() {
+        let comment = |body: &str| {
+            let change = json!({ "kind": "comment", "body": body });
+            calls(change, &Current::default())
+        };
+        assert_eq!(
+            comment(" Hi ").unwrap(),
+            [(
+                "POST".into(),
+                "projects/g%2Fapp/merge_requests/3/notes".into(),
+                r#"{"body":"Hi"}"#.into()
+            )]
+        );
+        assert!(comment("").is_err());
     }
 
     #[test]
