@@ -13,6 +13,7 @@ import {
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
+  memo,
   type Ref,
   useId,
   useLayoutEffect,
@@ -84,7 +85,6 @@ interface Props {
   mentions?: Mention[]
   folder?: string
   commands?: AgentCommand[]
-  chats?: { id: string; title: string }[]
   /**
    * The draft whose pasted keys this composer holds out of the text. Without
    * it, keys are pasted as they are.
@@ -92,6 +92,8 @@ interface Props {
   secretsDraft?: string
   /** Whether nothing can be typed, while its keys are being kept. */
   isLocked?: boolean
+  /** The chat it writes in, which can't be named in its own messages. */
+  chatId?: string
   onTextChange: (text: string, mentions?: Mention[]) => void
   onArchive?: () => void
   onNewChat?: () => void
@@ -156,8 +158,13 @@ function assignRef(
   else ref.current = node
 }
 
-/** Composes shadcn’s prompt-input pattern around the local chat draft. */
-export function PromptComposer({
+/**
+ * Composes shadcn’s prompt-input pattern around the local chat draft. It only
+ * renders again when its props change, so give it functions that stay the same.
+ */
+export const PromptComposer = memo(PromptComposerContent)
+
+function PromptComposerContent({
   docked,
   isBusy,
   agents,
@@ -171,9 +178,9 @@ export function PromptComposer({
   mentions = [],
   folder,
   commands,
-  chats = [],
   secretsDraft,
   isLocked = false,
+  chatId,
   onTextChange,
   onArchive,
   onNewChat,
@@ -221,7 +228,8 @@ export function PromptComposer({
     agent: model?.agent,
     folder,
     commands,
-    chats,
+    chatId,
+    isTyped: !picker.menu,
     view: picker.view,
     query: picker.query,
     canArchive: Boolean(onArchive),

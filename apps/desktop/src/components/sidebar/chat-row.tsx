@@ -6,7 +6,7 @@ import { HoverCard, HoverCardTrigger } from "@repo/ui/components/hover-card"
 import { SidebarMenuButton } from "@repo/ui/components/sidebar"
 import { cn } from "@repo/ui/lib/utils"
 import { Link, useMatchRoute } from "@tanstack/react-router"
-import { type DragEvent, useId, useState } from "react"
+import { type DragEvent, memo, useId, useState } from "react"
 
 import { DeleteChatDialog } from "@/components/chat/delete-chat-dialog"
 import { ChatCard } from "@/components/sidebar/chat-card"
@@ -23,11 +23,12 @@ import { endDrag, readDrag, startDrag } from "@/lib/chat/group-drag"
 import { canJoinGroup } from "@/lib/chat/grouping"
 import { addToGroup, removeFromGroup } from "@/lib/chat/groups"
 import { renameChat } from "@/lib/chat/organize"
+import { isSameListing, isSameListings } from "@/lib/chat/same-row"
 import { showError } from "@/lib/errors"
 import type { ListedChat } from "@/models/chat"
 
 /** The line comes down from the icon of the project over it. */
-const groupedClass = "ml-4 border-l border-sidebar-foreground/15 pl-1.5"
+export const groupedClass = "ml-4 border-l border-sidebar-foreground/15 pl-1.5"
 
 interface Props {
   chat: ListedChat
@@ -42,9 +43,21 @@ interface Props {
 /**
  * A chat: its title and how it stands, over where it works. Hovering trades
  * the time for its quick actions and shows a card with the details, and a
- * right-click has every action.
+ * right-click has every action. It only renders again when what it shows
+ * changes, since the whole list is grouped again whenever one chat changes.
  */
-export function ChatRow({
+export const ChatRow = memo(ChatRowContent, isSameRow)
+
+function isSameRow(a: Props, b: Props): boolean {
+  return (
+    a.isCompact === b.isCompact &&
+    a.isGrouped === b.isGrouped &&
+    isSameListing(a.chat, b.chat) &&
+    isSameListings(a.below, b.below)
+  )
+}
+
+function ChatRowContent({
   chat,
   below,
   isCompact = false,

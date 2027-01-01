@@ -7,7 +7,7 @@ import { readIssueUrl } from "@/lib/issues/links"
  * The open tabs in the topbar, in order, like VS Code's editor tabs. A tab is
  * a chat id, a subagent's `chatId/agentId`, a pull request's or an
  * issue's link, or a page's
- * path (`/docs`, `/projects/<id>`, `/terminals/<id>`, `/workflows/<id>`,
+ * path (`/projects/<id>`, `/terminals/<id>`, `/workflows/<id>`,
  * `/workflows/runs/<id>`, `/browser/<id>`). What the page shows decides which
  * one is current, so tabs and navigation never disagree.
  *
@@ -86,8 +86,6 @@ export function isIssueTab(id: string): boolean {
   return id.startsWith("https://") && readIssueUrl(id) !== undefined
 }
 
-/** The Knowledge page's tab. It shows the map that was open last. */
-export const DOCS_TAB = "/docs"
 export const DEVICES_TAB = "/devices"
 
 /** A project page's tab. */
@@ -123,7 +121,6 @@ export function planTab(chatId: string, planId: string): string {
 
 /** A page that isn't a chat or a pull request, known by its path. */
 export type PageTab =
-  | { kind: "docs" }
   | { kind: "devices" }
   | { kind: "project"; projectId: string }
   | { kind: "terminal"; terminalId: string }
@@ -135,7 +132,6 @@ export type PageTab =
 /** Reads a page's tab, or nothing for a chat, subagent or pull request. */
 export function readPageTab(id: string): PageTab | undefined {
   if (id === DEVICES_TAB) return { kind: "devices" }
-  if (id === DOCS_TAB) return { kind: "docs" }
   const terminal = /^\/terminals\/([^/]+)$/.exec(id)
   if (terminal?.[1]) {
     return { kind: "terminal", terminalId: decodeURIComponent(terminal[1]) }

@@ -4,10 +4,11 @@
 //! of a message, with a trigram index over it: it finds any part of a word of
 //! three letters or more, whatever its case or accents, without reading every
 //! chat. What tools read and printed isn't in it.
-use super::{HistoryState, with};
-use crate::app::{AppHandle, State};
+use super::reading;
+use crate::app::AppHandle;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params, params_from_iter};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde_json::json;
 use std::collections::HashMap;
 
 /// The newest messages looked at for one search, so a common word stays fast.
@@ -39,6 +40,8 @@ pub struct Segment {
 pub struct MessageMatch {
     chat_id: String,
     turn_id: String,
+    /// Which message of the chat, counted from 0.
+    position: i64,
     /// `user` or `agent`.
     source: String,
     sent_at: i64,
@@ -54,26 +57,29 @@ pub struct ChatPreview {
     reply: Option<String>,
 }
 
-/// Finds the chats where every word was said, the best match first.
+/// Finds the chats where every word was said, the best match first. With
+/// `chat_ids`, only among those.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn search_messages(
     app: AppHandle,
-    state: State<'_, HistoryState>,
     query: String,
+    chat_ids: Option<Vec<String>>,
     limit: usize,
 ) -> Result<Vec<MessageMatch>, String> {
-    with(&app, &state, |db| search(db, &query, limit))
+    reading(app, move |db| {
+        search(db, &query, chat_ids.as_deref(), limit)
+    })
+    .await
 }
 
 /// Reads a message of a chat and its answer, the last one by default.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chat_preview(
     app: AppHandle,
-    state: State<'_, HistoryState>,
     chat_id: String,
     turn_id: Option<String>,
 ) -> Result<ChatPreview, String> {
-    with(&app, &state, |db| preview(db, &chat_id, turn_id.as_deref()))
+    reading(app, move |db| preview(db, &chat_id, turn_id.as_deref())).await
 }
 
 /// Makes the index and fills it with the messages saved before it.
@@ -282,7 +288,12 @@ fn words(query: &str) -> Vec<String> {
     words
 }
 
-fn search(db: &Connection, query: &str, limit: usize) -> rusqlite::Result<Vec<MessageMatch>> {
+pub(super) fn search(
+    db: &Connection,
+    query: &str,
+    chat_ids: Option<&[String]>,
+    limit: usize,
+) -> rusqlite::Result<Vec<MessageMatch>> {
     let words = words(query);
     let (long, short): (Vec<_>, Vec<_>) = words
         .iter()
@@ -306,10 +317,18 @@ fn search(db: &Connection, query: &str, limit: usize) -> rusqlite::Result<Vec<Me
         values.push(format!("%{escaped}%"));
         narrowing += &format!(" AND messages.text LIKE ?{} ESCAPE '\\'", values.len());
     }
+    // Before the limit on what is read, so other chats don't use it up.
+    if let Some(ids) = chat_ids {
+        values.push(json!(ids).to_string());
+        narrowing += &format!(
+            " AND messages.chat_id IN (SELECT value FROM json_each(?{}))",
+            values.len()
+        );
+    }
     // Tasks and side chats show inside their chat, so no list has them.
     let sql = format!(
         "SELECT messages.chat_id, messages.turn_id, messages.source, messages.sent_at,
-            highlight(message_search, 0, ?2, ?3)
+            highlight(message_search, 0, ?2, ?3), messages.position
         FROM message_search
         JOIN messages ON messages.id = message_search.rowid
         JOIN chats ON chats.id = messages.chat_id
@@ -355,6 +374,7 @@ fn read_match(
     Ok(MessageMatch {
         chat_id: row.get(0)?,
         turn_id: row.get(1)?,
+        position: row.get(5)?,
         source: row.get(2)?,
         sent_at,
         snippet,
@@ -495,7 +515,6 @@ fn preview(db: &Connection, chat_id: &str, turn_id: Option<&str>) -> rusqlite::R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn memory() -> Connection {
         let mut db = Connection::open_in_memory().unwrap();
@@ -539,7 +558,7 @@ mod tests {
     }
 
     fn found(db: &Connection, query: &str) -> Vec<String> {
-        let matches = search(db, query, 20).unwrap();
+        let matches = search(db, query, None, 20).unwrap();
         matches.into_iter().map(|found| found.chat_id).collect()
     }
 
@@ -562,14 +581,14 @@ mod tests {
             &turn("t1", 5, "Fix the sidebar", "The gutter was off"),
         );
 
-        let asked = &search(&db, "sidebar", 20).unwrap()[0];
+        let asked = &search(&db, "sidebar", None, 20).unwrap()[0];
         assert_eq!(
             (asked.source.as_str(), asked.turn_id.as_str()),
             ("user", "t1")
         );
         assert_eq!((asked.sent_at, asked.hits), (5, 1));
         assert_eq!(line(asked), "Fix the [sidebar]");
-        assert_eq!(search(&db, "gutter", 20).unwrap()[0].source, "agent");
+        assert_eq!(search(&db, "gutter", None, 20).unwrap()[0].source, "agent");
         assert!(found(&db, "pondering").is_empty());
         assert!(found(&db, "tooling").is_empty());
     }
@@ -580,7 +599,7 @@ mod tests {
         assert_eq!(found(&db, "habitacion"), ["a"]);
         assert_eq!(found(&db, "HABITACIÓN"), ["a"]);
         assert_eq!(
-            line(&search(&db, "habitacion", 1).unwrap()[0]),
+            line(&search(&db, "habitacion", None, 1).unwrap()[0]),
             "Revisar la [Habitación]"
         );
     }
@@ -624,7 +643,7 @@ mod tests {
         assert_eq!(found(&code, "name=\"x"), ["a"]);
         // Whatever the index reads as its own syntax is only text.
         for query in ["\"", "dep\"loy", "text: OR NOT (", "page* AND", "\"\"\""] {
-            search(&db, query, 20).unwrap();
+            search(&db, query, None, 20).unwrap();
         }
     }
 
@@ -686,11 +705,26 @@ mod tests {
             "more ".repeat(60)
         );
         let db = said(&[("a", &long)]);
-        let snippet = line(&search(&db, "side", 1).unwrap()[0]);
+        let snippet = line(&search(&db, "side", None, 1).unwrap()[0]);
         assert!(snippet.starts_with("…word word"), "{snippet}");
         assert!(snippet.contains("Fix the [side] bar more"), "{snippet}");
         assert!(snippet.ends_with('…'), "{snippet}");
         assert!(snippet.chars().count() <= SNIPPET + 4);
+    }
+
+    #[test]
+    fn looks_only_in_the_chats_it_is_given_and_says_where() {
+        let mut db = said(&[("a", "hello"), ("b", "hello")]);
+        save(&mut db, "a", 3, &turn("t4", 9, "", "hello again"));
+        let ids = ["a".to_owned(), "gone".to_owned()];
+        let matches = search(&db, "again", Some(&ids), 20).unwrap();
+        assert_eq!(
+            (matches[0].position, matches[0].source.as_str()),
+            (3, "agent")
+        );
+        let matches = search(&db, "hello", Some(&ids), 20).unwrap();
+        assert_eq!((matches.len(), matches[0].chat_id.as_str()), (1, "a"));
+        assert!(search(&db, "hello", Some(&[]), 20).unwrap().is_empty());
     }
 
     #[test]
@@ -705,7 +739,7 @@ mod tests {
                 &turn("t", position, "hello", "hello back"),
             );
         }
-        let matches = search(&db, "hello", 20).unwrap();
+        let matches = search(&db, "hello", None, 20).unwrap();
         assert_eq!((matches.len(), matches[0].hits), (1, 6));
     }
 
@@ -802,7 +836,7 @@ mod tests {
         step.commit().unwrap();
         for query in ["composer", "agent page", "n250x20", "missing"] {
             let started = Instant::now();
-            let count = search(&db, query, 50).unwrap().len();
+            let count = search(&db, query, None, 50).unwrap().len();
             eprintln!("{query}: {count} chats in {:?}", started.elapsed());
         }
     }

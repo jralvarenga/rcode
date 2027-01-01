@@ -2,7 +2,8 @@
 //! the CLI itself lists them.
 use super::{
     ProviderId,
-    environment::{self, Environment},
+    environment::Environment,
+    keys,
     locate::{Cli, Flavor, locate},
     probe,
     process::{self, Capture},
@@ -363,7 +364,7 @@ struct Source {
 
 impl Source {
     fn open(id: ProviderId, folder: Option<&str>) -> Result<Self, String> {
-        let env = environment::get(false);
+        let env = keys::environment(id, false);
         let cli = locate(id, &env, &AtomicBool::new(false)).ok_or("The CLI isn't installed.")?;
         Ok(Self {
             id,

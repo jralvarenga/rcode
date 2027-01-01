@@ -31,6 +31,11 @@ pub trait Adapter: Send {
     fn needs_restart(&self, _settings: &Settings) -> bool {
         false
     }
+    /// Whether the last failure says nothing about the conversation it resumed,
+    /// such as a CLI that is signed out.
+    fn keeps_conversation(&self) -> bool {
+        false
+    }
     /// Whether the agent is working or about to.
     fn is_busy(&self) -> bool;
     /// Whether subagents still work after the turn that started them ended,

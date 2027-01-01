@@ -1,0 +1,73 @@
+@import "@repo/ui/globals.css";
+
+@font-face {
+  font-family: "Geist Pixel";
+  src: url("../assets/fonts/GeistPixel-Square.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 400;
+}
+
+@theme inline {
+  --font-pixel: "Geist Pixel", var(--font-sans);
+  --color-sky-high: var(--sky-high);
+  --color-sky-mid: var(--sky-mid);
+  --color-sky-low: var(--sky-low);
+  --color-sky-horizon: var(--sky-horizon);
+  --color-sky-light: var(--sky-light);
+  --color-star: var(--star);
+  --color-dusk-glow: var(--dusk-glow);
+  --color-dusk-ember: var(--dusk-ember);
+  --color-dusk-shade: var(--dusk-shade);
+  --color-dusk-night: var(--dusk-night);
+  --color-city-far: var(--city-far);
+  --color-city-wall: var(--city-wall);
+  --color-city-roof: var(--city-roof);
+  --color-city-window: var(--city-window);
+  --color-city-lamp: var(--city-lamp);
+}
+
+/* The rooftops: a warm morning in the light theme, and night in the dark one. */
+:root {
+  --sky-high: oklch(0.81 0.055 236);
+  --sky-mid: oklch(0.88 0.04 228);
+  --sky-low: oklch(0.94 0.03 88);
+  --sky-horizon: oklch(0.89 0.055 62);
+  --sky-light: oklch(0.98 0.025 90);
+  --city-far: oklch(0.8 0.045 52);
+  --city-wall: oklch(0.72 0.05 62);
+  --city-roof: oklch(0.58 0.085 38);
+  --city-window: oklch(0.54 0.04 50);
+  --city-lamp: oklch(0.95 0.06 92);
+  --star: oklch(0.72 0.17 60);
+  /* From the page down to the last section's night, whatever the theme. */
+  --dusk-glow: oklch(0.89 0.055 62);
+  --dusk-ember: oklch(0.7 0.085 25);
+  --dusk-shade: oklch(0.42 0.065 325);
+  --dusk-night: oklch(0.215 0.035 274);
+}
+
+.dark {
+  --sky-high: oklch(0.17 0.025 268);
+  --sky-mid: var(--dusk-night);
+  --sky-low: oklch(0.27 0.045 290);
+  --sky-horizon: oklch(0.35 0.055 330);
+  --sky-light: oklch(0.93 0.03 88);
+  --city-far: oklch(0.25 0.035 288);
+  --city-wall: oklch(0.21 0.02 290);
+  --city-roof: oklch(0.29 0.035 330);
+  --city-window: oklch(0.27 0.025 285);
+  --city-lamp: oklch(0.82 0.13 78);
+  --star: oklch(0.8 0.15 75);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}

@@ -4,6 +4,7 @@ import { isWritten } from "@/lib/chat/drafts"
 import { endTurn, settleSubagents } from "@/lib/chat/events"
 import { loadGroups } from "@/lib/chat/groups"
 import { findMissingBranches } from "@/lib/chat/organize"
+import { streamDelay } from "@/lib/chat/save-delay"
 import {
   closeLeftAgents,
   describeLive,
@@ -14,7 +15,6 @@ import {
   useChatStore,
 } from "@/lib/chat/store"
 import { isWatching as hasWatches } from "@/lib/chat/watches/state"
-import { needsSummary, summarizeTurn } from "@/lib/context/summarize"
 import { callDesktop } from "@/lib/desktop"
 import { onLeaving } from "@/lib/host/host"
 import { useProjectStore } from "@/lib/projects/store"
@@ -38,13 +38,13 @@ import {
 import { delegationSchema } from "@/models/orchestration"
 import { projectSchema } from "@/models/project"
 
-/** How long a reply that is being written may go without being saved. */
-const STREAM_DELAY_MS = 1000
 const DRAFT_DELAY_MS = 300
 const RETRY_DELAY_MS = 5000
 
 /** Each chat as it was last saved, to only write what changed since. */
 const written = new Map<string, Conversation>()
+/** How long the turn being written was when it was last saved. */
+const writtenSizes = new Map<string, number>()
 const writtenDrafts = new Set<string>()
 const opening = new Map<string, Promise<void>>()
 let listing: Promise<void> | undefined
@@ -311,6 +311,7 @@ const chatSaver = createSaver(async (chatId) => {
     } else {
       await callDesktop("delete_chat", { chatId }, z.null())
       written.delete(chatId)
+      writtenSizes.delete(chatId)
     }
     return
   }
@@ -349,11 +350,14 @@ const chatSaver = createSaver(async (chatId) => {
           secrets: secrets.length ? secrets : undefined,
           taskDeletedAt,
         }),
-        turns: chat.turns.flatMap((turn, position) =>
-          turn === before?.turns[position]
-            ? []
-            : [{ position, data: stringify(turn) }]
-        ),
+        turns: chat.turns.flatMap((turn, position) => {
+          if (turn === before?.turns[position]) return []
+          const data = stringify(turn)
+          if (position === chat.turns.length - 1) {
+            writtenSizes.set(chatId, data.length)
+          }
+          return [{ position, data }]
+        }),
         turnCount: chat.turns.length,
       },
     },
@@ -393,17 +397,12 @@ function watch(): void {
         const isStreaming =
           chat.turns.at(-1)?.status === "running" &&
           last?.turns.at(-1)?.id === chat.turns.at(-1)?.id
-        chatSaver.schedule(id, isStreaming ? STREAM_DELAY_MS : 0)
-        const turn = chat.turns.at(-1)
-        const previous = last?.turns.at(-1)
-        if (
-          turn &&
-          previous?.id === turn.id &&
-          previous.status === "running" &&
-          needsSummary(turn)
-        ) {
-          void summarizeTurn({ chatId: id, turnId: turn.id })
-        }
+        // What the person is asked is saved at once, since they can be away.
+        const asks = chat.requests !== last?.requests
+        chatSaver.schedule(
+          id,
+          isStreaming && !asks ? streamDelay(writtenSizes.get(id) ?? 0) : 0
+        )
       }
     }
     if (state.saved !== before.saved) {

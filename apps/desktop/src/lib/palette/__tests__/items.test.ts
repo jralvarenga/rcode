@@ -22,6 +22,7 @@ function match(chatId: string): MessageMatch {
   return {
     chatId,
     turnId: "t",
+    position: 0,
     source: "agent",
     sentAt: new Date(0),
     snippet: [],

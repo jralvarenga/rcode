@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { useHostStatus } from "@/hooks/accounts/use-host-status"
 
 import { callDesktop } from "@/lib/desktop"
+import { whileFocused } from "@/lib/on-screen"
 import { type GithubActivity, githubActivitySchema } from "@/models/github"
 
 const FRESH_FOR_MS = 60_000
@@ -11,7 +12,7 @@ const REFRESH_EVERY_MS = 5 * 60_000
 
 /**
  * The GitHub account's year of contributions and its latest pull requests,
- * kept current while the window is visible. It's read again as soon as
+ * kept current while a window of rcode's has the focus. It's read again as soon as
  * another account becomes the active one, or the account signs out.
  */
 export function useGithubActivity(): UseQueryResult<GithubActivity> {
@@ -32,7 +33,7 @@ export function useGithubActivity(): UseQueryResult<GithubActivity> {
         ? undefined
         : { errorTitle: "Couldn’t read GitHub" },
     staleTime: FRESH_FOR_MS,
-    refetchInterval: REFRESH_EVERY_MS,
+    refetchInterval: whileFocused(REFRESH_EVERY_MS),
     retry: 1,
   })
 }

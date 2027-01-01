@@ -1,14 +1,13 @@
 import { Button } from "@repo/ui/components/button"
-import { cn } from "@repo/ui/lib/utils"
-
-import { CatSprite } from "@/components/mascot/cat-mascot"
-import { Sprite } from "@/components/mascot/sprite"
+import { CatSprite } from "@repo/ui/components/cat-mascot"
 import {
   useCatMoment,
   useFidgets,
   usePets,
-} from "@/hooks/mascot/use-cat-moments"
-import { CAT_FLOOR, type CatAnimation } from "@/lib/mascot/frames"
+} from "@repo/ui/hooks/mascot/use-cat-moments"
+import { CAT_FLOOR, type CatAnimation } from "@repo/ui/lib/mascot/frames"
+import { cn } from "@repo/ui/lib/utils"
+import { Sprite } from "@/components/mascot/sprite"
 
 export type PlugState = "out" | "near" | "in"
 

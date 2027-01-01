@@ -5,7 +5,7 @@
  * The pack draws every half-pixel row as its own rectangle, with its colors
  * written out. This joins neighbors of a color into as few rectangles as it
  * can, on a 64-unit grid, writes each one in four characters (see
- * `src/lib/mascot/frames.ts`), and names each color after its theme token, so
+ * `packages/ui/src/lib/mascot/frames.ts`), and names each color after its theme token, so
  * the same drawing is about a twentieth of the size and follows the theme.
  */
 import { readFileSync, writeFileSync } from "node:fs"
@@ -121,6 +121,9 @@ const animations = Object.fromEntries(
   ])
 )
 
-const out = join(import.meta.dir, "../src/lib/mascot/frames.json")
+const out = join(
+  import.meta.dir,
+  "../../../packages/ui/src/lib/mascot/frames.json"
+)
 writeFileSync(out, `${JSON.stringify({ palette, animations })}\n`)
 console.log(`Wrote ${out}`)

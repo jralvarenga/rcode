@@ -1,8 +1,4 @@
-import {
-  useMatchRoute,
-  useNavigate,
-  useRouterState,
-} from "@tanstack/react-router"
+import { useMatchRoute, useNavigate } from "@tanstack/react-router"
 import { listen } from "@tauri-apps/api/event"
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react"
 
@@ -16,7 +12,6 @@ import {
   browserTab,
   closeTabs,
   DEVICES_TAB,
-  DOCS_TAB,
   followTabs,
   isIssueTab,
   isPullRequestTab,
@@ -53,17 +48,12 @@ import {
 } from "@/lib/terminal/store"
 import { getRun, getWorkflow, useWorkflowStore } from "@/lib/workflows/store"
 
-/** The Knowledge page's map and project, so its tab opens it again. */
-type DocsSearch = { map?: string; project?: string }
-let docsSearch: DocsSearch = {}
-
 /** What the page shows, which is the current tab, if any. */
 export function useCurrentTab(): string | undefined {
   const matchRoute = useMatchRoute()
   const draftId = useChatStore((state) => state.draftId)
   if (matchRoute({ to: "/new" })) return draftId
   if (matchRoute({ to: "/devices" })) return DEVICES_TAB
-  if (matchRoute({ to: "/docs" })) return DOCS_TAB
   const project = matchRoute({ to: "/projects/$projectId" })
   if (project) return projectTab(project.projectId)
   const terminal = matchRoute({ to: "/terminals/$terminalId" })
@@ -167,12 +157,6 @@ export function useTabActions(): TabActions {
         return navigate({
           to: "/devices",
           search: ({ settings, usage }) => ({ settings, usage }),
-        })
-      }
-      if (page?.kind === "docs") {
-        return navigate({
-          to: "/docs",
-          search: ({ settings, usage }) => ({ settings, usage, ...docsSearch }),
         })
       }
       if (page?.kind === "project") {
@@ -374,21 +358,11 @@ export function useChatTabs(): void {
   const actions = useTabActions()
   const { current } = actions
   const previous = useRef<string | undefined>(undefined)
-  const search = useRouterState({
-    select: ({ location }) =>
-      location.pathname === "/docs"
-        ? (location.search as DocsSearch)
-        : undefined,
-  })
 
   useEffect(() => {
     followTabs(previous.current, current)
     previous.current = current
   }, [current])
-
-  useEffect(() => {
-    if (search) docsSearch = { map: search.map, project: search.project }
-  }, [search])
 
   const latest = useRef(actions)
   latest.current = actions

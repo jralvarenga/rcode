@@ -7,10 +7,13 @@
     "lint": "turbo run lint",
     "check-types": "turbo run check-types",
     "check": "biome check .",
-    "format": "biome check --write ."
+    "format": "biome check --write .",
+    "version": "changeset version && bun apps/desktop/scripts/sync-version.ts && bun install --lockfile-only",
+    "release:mac": "bun run --cwd apps/desktop release:mac"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@changesets/cli": "3.2.0",
     "turbo": "^2.11.17",
     "typescript": "7.0.2"
   },

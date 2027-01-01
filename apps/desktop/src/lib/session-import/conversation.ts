@@ -142,14 +142,12 @@ export function toConversation(options: Options): Conversation {
     title: session.title ?? titleOf(first ?? ""),
     updatedAt: new Date(updatedAt),
     askedAt: asked && new Date(asked.startedAt),
-    // What it did is from before rcode, so it stays out of the knowledge.
     turns: chat.turns.map((turn) => ({
       ...turn,
       // The next message would repeat one that was stopped, for an agent that
       // may have missed it. This one has it in its own conversation.
       status: turn === last ? "completed" : turn.status,
       parts: turn.parts.map(finishPart),
-      record: { skip: true },
     })),
   }
 

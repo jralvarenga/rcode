@@ -1,7 +1,7 @@
+import type { CatAnimation } from "@repo/ui/lib/mascot/frames"
 import { isLimited } from "@/lib/chat/limits"
 import { isSubagentCall, runningSubagents } from "@/lib/chat/subagents"
 import { activeWatches } from "@/lib/chat/watches/state"
-import type { CatAnimation } from "@/lib/mascot/frames"
 import type { AgentTool } from "@/models/agents/session"
 import type { ChatTurn, Conversation, ReplyPart } from "@/models/chat"
 

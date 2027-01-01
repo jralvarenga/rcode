@@ -23,9 +23,11 @@
   },
   "include": [
     "src",
+    "demo",
     "scripts",
     "mascot",
     "vite.config.ts",
+    "vite.demo.config.ts",
     "vite.engine.config.ts"
   ],
   "exclude": ["node_modules", "dist", "dist-engine", "src-tauri"]

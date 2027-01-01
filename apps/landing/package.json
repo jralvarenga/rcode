@@ -1,0 +1,36 @@
+{
+  "name": "landing",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "demo": "bun run --cwd ../desktop build:demo",
+    "dev": "bun run demo && astro dev",
+    "build": "bun run check-types && bun run demo && astro build",
+    "preview": "astro preview",
+    "record": "bun scripts/record-features.ts",
+    "lint": "biome lint --error-on-warnings .",
+    "test": "bun test src",
+    "check-types": "astro sync && tsc --noEmit --runExternalCode",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/react": "7.1.11",
+    "@repo/ui": "*",
+    "astro": "7.5.5",
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@astrojs/ts-content-mapper": "0.2.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "1.2.23",
+    "@types/node": "26.4.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.5",
+    "playwright-core": "1.66.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2"
+  }
+}

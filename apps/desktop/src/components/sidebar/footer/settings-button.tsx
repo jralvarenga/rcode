@@ -11,6 +11,7 @@ import { FooterButton } from "@/components/sidebar/footer/footer-button"
 import { useShortcutLabel } from "@/hooks/shortcuts/use-shortcut"
 import { useSettings } from "@/hooks/use-settings"
 import { matchesShortcut } from "@/lib/shortcuts/store"
+import { settingsPart } from "@/lib/window-parts"
 
 /** Opens Settings, also bound to its shortcut, ⌘, by default. */
 export function SettingsButton() {
@@ -38,6 +39,9 @@ export function SettingsButton() {
             aria-expanded={section !== undefined}
             aria-haspopup="dialog"
             onClick={() => open()}
+            onPointerEnter={() =>
+              void settingsPart.preload().catch(() => undefined)
+            }
           />
         }
       >

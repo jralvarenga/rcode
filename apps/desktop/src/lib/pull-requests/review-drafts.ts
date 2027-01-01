@@ -11,6 +11,7 @@ import {
   quoteLines,
   type ShownLine,
 } from "@/lib/line-comments/lines"
+import { dropPictures } from "@/lib/pictures/pending"
 import type { LinePosition } from "@/models/pull-request"
 
 const positionSchema = z.object({
@@ -92,8 +93,10 @@ export function addPending(url: string, comment: PendingComment): void {
 }
 
 export function removePending(url: string, ids: readonly string[]): void {
+  const { comments } = readReview(url)
+  for (const { id, body } of comments) if (ids.includes(id)) dropPictures(body)
   changeReview(url, {
-    comments: readReview(url).comments.filter(({ id }) => !ids.includes(id)),
+    comments: comments.filter(({ id }) => !ids.includes(id)),
   })
 }
 

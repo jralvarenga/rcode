@@ -1,0 +1,31 @@
+---
+import AgentList from "@/components/agent-list.astro"
+import FeatureList from "@/components/feature-list.astro"
+import Features from "@/components/features.astro"
+import Hero from "@/components/hero.astro"
+import Install from "@/components/install.astro"
+import SiteFooter from "@/components/site-footer.astro"
+import SiteHeader from "@/components/site-header.astro"
+import T3Code from "@/components/t3-code.astro"
+import Layout from "@/layouts/layout.astro"
+---
+
+<Layout
+  description="Run Claude Code, Codex, OpenCode, Copilot and seven more side by side in one desktop app, on the plans you already pay for."
+  title="rcode: every coding agent, under one roof"
+>
+  <SiteHeader />
+  <main>
+    <Hero />
+    <AgentList />
+
+    <Features />
+
+    <T3Code />
+
+    <FeatureList />
+
+    <Install />
+  </main>
+  <SiteFooter />
+</Layout>

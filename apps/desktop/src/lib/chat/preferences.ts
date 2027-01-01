@@ -10,6 +10,8 @@ export const DEFAULT_SETTLE_DAYS = 7
 
 export type FollowUps = "steer" | "queue"
 
+export type SidebarChats = "projects" | "list"
+
 /** The follow-up behavior ⌘↵ gives, the one not chosen in Settings. */
 export function otherFollowUp(followUps: FollowUps): FollowUps {
   return followUps === "steer" ? "queue" : "steer"
@@ -64,6 +66,12 @@ type Preferences = {
   /** Whether a chat settles once its pull requests are merged or closed. */
   settleOnMerge: boolean
   setSettleOnMerge: (settles: boolean) => void
+  /**
+   * Whether old steps of replies are deleted once the history is large. Off
+   * unless chosen, since it can't be undone.
+   */
+  deleteOldSteps: boolean
+  setDeleteOldSteps: (deletes: boolean) => void
   /** Whether the computer stays awake while agents work. */
   keepAwake: boolean
   setKeepAwake: (keepAwake: boolean) => void
@@ -79,6 +87,9 @@ type Preferences = {
   /** Whether the cat sits on the composer. */
   showCat: boolean
   setShowCat: (showCat: boolean) => void
+  /** How the sidebar lists the chats: under their projects, or in one list. */
+  sidebarChats: SidebarChats
+  setSidebarChats: (sidebarChats: SidebarChats) => void
   /** The issue trackers offered to the person's other computers. */
   trackers: Record<string, unknown>
   /** Whether a page an agent opens shows over its chat. */
@@ -132,11 +143,13 @@ export const usePreferences = create<Preferences>()(
       worktreesFromRemote: false,
       settleAfterDays: DEFAULT_SETTLE_DAYS,
       settleOnMerge: true,
+      deleteOldSteps: false,
       keepAwake: true,
       agentsUseDevices: true,
       resolveConflicts: true,
       reviewGuideInstructions: "",
       showCat: true,
+      sidebarChats: "projects",
       trackers: {},
       showBrowser: true,
       browserIn: "panel",
@@ -179,12 +192,14 @@ export const usePreferences = create<Preferences>()(
         set({ worktreeBranchPrefix }),
       setSettleAfterDays: (settleAfterDays) => set({ settleAfterDays }),
       setSettleOnMerge: (settleOnMerge) => set({ settleOnMerge }),
+      setDeleteOldSteps: (deleteOldSteps) => set({ deleteOldSteps }),
       setKeepAwake: (keepAwake) => set({ keepAwake }),
       setAgentsUseDevices: (agentsUseDevices) => set({ agentsUseDevices }),
       setResolveConflicts: (resolveConflicts) => set({ resolveConflicts }),
       setReviewGuideInstructions: (reviewGuideInstructions) =>
         set({ reviewGuideInstructions }),
       setShowCat: (showCat) => set({ showCat }),
+      setSidebarChats: (sidebarChats) => set({ sidebarChats }),
       setShowBrowser: (showBrowser) => set({ showBrowser }),
     }),
     {

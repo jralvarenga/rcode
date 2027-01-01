@@ -1,15 +1,23 @@
 import { expect, test } from "bun:test"
 
-import {
+import type { ListedChat } from "@/models/chat"
+import type { ChatGroup } from "@/models/chat-group"
+import type { ListedProject } from "@/models/project"
+
+// What it imports listens to the window.
+Object.assign(globalThis, {
+  window: globalThis,
+  addEventListener: () => undefined,
+})
+const {
+  arrangeByProject,
   arrangeChats,
   canJoinGroup,
   entryChats,
   groupName,
   nextOrder,
   reorderGroups,
-} from "@/lib/chat/grouping"
-import type { ListedChat } from "@/models/chat"
-import type { ChatGroup } from "@/models/chat-group"
+} = await import("@/lib/chat/grouping")
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
 
@@ -94,4 +102,47 @@ test("reordering numbers the groups again and returns only the changed ones", ()
 test("a new group goes after the others", () => {
   expect(nextOrder([])).toBe(0)
   expect(nextOrder([group("a", 4), group("b", 1)])).toBe(5)
+})
+
+test("by project, pinned and grouped chats stay above, and those of none go last", () => {
+  const project = (id: string, chats: ListedChat[]): ListedProject => ({
+    id,
+    name: id,
+    icon: { kind: "symbol", name: "box", color: "blue" },
+    folders: [`/w/${id}`],
+    createdAt: 0,
+    recentChats: chats,
+    settledChats: [],
+    snoozedChats: [],
+    isSaved: true,
+  })
+  const alone = chat("alone")
+  const pinned = chat("pinned", { isPinned: true })
+  const grouped = chat("grouped", { groupId: "work" })
+  const [one, two, three] = [chat("one"), chat("two"), chat("three")]
+  const entries = arrangeByProject(
+    [pinned, alone, two, one, three, grouped],
+    [group("work", 0)],
+    [
+      project("app", [pinned, one, three]),
+      project("empty", []),
+      project("api", [two, grouped]),
+    ]
+  )
+  expect(
+    entries.map((entry) =>
+      entry.kind === "chat"
+        ? entry.chat.id
+        : [
+            entry.kind === "group" ? entry.group.id : entry.project?.id,
+            ids(entry.chats),
+          ]
+    )
+  ).toEqual([
+    "pinned",
+    ["work", ["grouped"]],
+    ["api", ["two"]],
+    ["app", ["one", "three"]],
+    [undefined, ["alone"]],
+  ])
 })

@@ -10,22 +10,44 @@ import { FileLink } from "@/components/chat/reply/file-link"
 import { WebLinkIcon } from "@/components/chat/reply/web-link-icon"
 import { MarkdownBaseUrlContext } from "@/contexts/chat/markdown-base-url-context"
 import { WithoutWorkspace } from "@/contexts/chat/workspace-context"
-import { type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
+import {
+  PictureLinkContext,
+  PicturePageContext,
+} from "@/contexts/pictures/picture-page-context"
+import { hasImage, type MarkdownNode, textOf } from "@/lib/chat/markdown-node"
 import { parseFileLink } from "@/lib/chat/sources"
 import { describeWebLink } from "@/lib/chat/web-links"
 import { openLink } from "@/lib/external"
-import { resolveRelative } from "@/lib/pull-requests/references"
+import { resolveDocumentLink } from "@/lib/pull-requests/references"
 
 interface Props extends ComponentProps<"a">, ExtraProps {}
 
 /** Opens web links in the browser and turns links to files into references. */
 export function MarkdownLink({ node, href: source, children }: Props) {
   const base = useContext(MarkdownBaseUrlContext)
+  const page = useContext(PicturePageContext)
   const href = base && source ? resolveDocumentLink(source, base) : source
   const file = !base && href && parseFileLink(href)
   if (file) return <FileLink line={file.line} path={file.path} />
   if (!href || !/^(?:https?|mailto):/i.test(href)) {
     return <span className="font-medium">{children}</span>
+  }
+  if (page && hasImage(node as MarkdownNode | undefined)) {
+    return (
+      <a
+        className="rounded-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        href={href}
+        onClick={(event: MouseEvent) => {
+          event.preventDefault()
+          openLink(href)
+        }}
+        title={href}
+      >
+        <PictureLinkContext.Provider value={true}>
+          {children}
+        </PictureLinkContext.Provider>
+      </a>
+    )
   }
   const text = (
     textOf(node as MarkdownNode | undefined) ||
@@ -73,20 +95,4 @@ export function MarkdownLink({ node, href: source, children }: Props) {
       </HoverCardContent>
     </HoverCard>
   )
-}
-
-/** Resolves document links without treating a host's text as a local file path. */
-function resolveDocumentLink(href: string, base: string): string | undefined {
-  if (/^(?:https?|mailto):/i.test(href)) return href
-  if (
-    /^[a-z][a-z0-9+.-]*:/i.test(href) ||
-    href.startsWith("//") ||
-    href.includes("\\")
-  )
-    return undefined
-  try {
-    return resolveRelative(href, base)
-  } catch {
-    return undefined
-  }
 }

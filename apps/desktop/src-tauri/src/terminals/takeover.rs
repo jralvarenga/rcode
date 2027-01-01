@@ -52,12 +52,18 @@ pub struct Plan {
 }
 
 /// The CLIs that take a conversation's id, and how.
-const RESUMES: [(&str, &str); 5] = [
+const RESUMES: [(&str, &str); 11] = [
     ("claude", "--resume"),
     ("codex", "resume"),
     ("grok", "--resume"),
     ("cursor-agent", "--resume"),
     ("gemini", "--resume"),
+    ("copilot", "--resume"),
+    ("opencode", "--session"),
+    ("pi", "--session"),
+    ("kiro-cli", "chat --resume-id"),
+    ("fx", "session resume"),
+    ("muse", "resume"),
 ];
 
 pub fn resume_command(agent: &str, id: &str) -> Option<String> {
@@ -77,7 +83,14 @@ fn is_id(text: &str) -> bool {
 
 /// The conversation an agent was started with.
 pub fn session_in(arguments: &[String]) -> Option<String> {
-    const FLAGS: [&str; 4] = ["--resume", "-r", "resume", "--session-id"];
+    const FLAGS: [&str; 6] = [
+        "--resume",
+        "-r",
+        "resume",
+        "--session-id",
+        "--session",
+        "--resume-id",
+    ];
     let mut words = arguments.iter().skip(1).peekable();
     while let Some(word) = words.next() {
         let value = match word.split_once('=') {

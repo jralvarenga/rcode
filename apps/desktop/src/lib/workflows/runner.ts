@@ -407,13 +407,16 @@ export async function drive(id: string): Promise<void> {
   driving.add(id)
   const title = `Couldn’t go on with “${getRun(id)?.title}”`
   await attempt(id, title, async () => {
-    do {
+    try {
+      do {
+        again.delete(id)
+        while (await moveOn(id));
+      } while (again.has(id))
+    } finally {
+      // Right after the last look, or what asks in between is never looked at.
+      driving.delete(id)
       again.delete(id)
-      while (await moveOn(id));
-    } while (again.has(id))
-  }).finally(() => {
-    driving.delete(id)
-    again.delete(id)
+    }
   })
   const run = getRun(id)
   if (run && isEnded(run)) await release(run)

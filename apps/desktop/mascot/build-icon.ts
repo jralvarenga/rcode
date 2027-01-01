@@ -1,6 +1,7 @@
 /**
- * Draws the app icon and the favicon: `bun mascot/build-icon.ts` from
- * `apps/desktop`, and the cat of the sign-in page for other apps. Run it again when the cat or the theme's colors change.
+ * Draws the app icon, the favicons, the landing page's too, and the cat of the
+ * sign-in page for other apps: `bun mascot/build-icon.ts` from `apps/desktop`.
+ * Run it again when the cat or the theme's colors change.
  *
  * It's the cat from the chest up, on the dark theme's background. macOS wants
  * its icons with an empty margin around the tile, so `icon.icns` has one, and
@@ -12,21 +13,16 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { catFrames } from "../src/lib/mascot/frames"
+import { catFrames } from "@repo/ui/lib/mascot/frames"
+import { app, render as renderIn, token } from "./draw"
 
-const app = join(import.meta.dir, "..")
 const icons = join(app, "src-tauri/icons")
-const theme = readFileSync(
-  join(app, "../../packages/ui/src/styles/globals.css"),
-  "utf8"
-)
 
 /** macOS's grid: a tile of 824 in the middle of 1024. */
 const TILE = { at: 100, size: 824, radius: 185 }
@@ -36,36 +32,6 @@ const UNIT = 18
 const OUTLINE = "M0 0h48v38h-4v26h-44z"
 /** Centers her, and leaves her paws under the tile's bottom edge. */
 const CAT = { x: 512 - 32 * UNIT, y: 96 }
-
-/** A token of the theme as a hex color, since the icon tools don't read oklch. */
-function token(name: string, scope: ":root" | ".dark"): string {
-  const block = theme.slice(theme.indexOf(`\n${scope} {`))
-  const value = block.match(
-    new RegExp(`--${name}: oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`)
-  )
-  if (!value) throw new Error(`There is no oklch color --${name} in ${scope}`)
-  const [lightness, chroma, hue] = value.slice(1).map(Number) as [
-    number,
-    number,
-    number,
-  ]
-  const a = chroma * Math.cos((hue * Math.PI) / 180)
-  const b = chroma * Math.sin((hue * Math.PI) / 180)
-  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
-  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
-  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3
-  const channels = [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ].map((linear) => {
-    const value =
-      linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055
-    const byte = Math.round(Math.min(1, Math.max(0, value)) * 255)
-    return byte.toString(16).padStart(2, "0")
-  })
-  return `#${channels.join("")}`
-}
 
 const cat = catFrames("idle")[0]
   ?.paths.map(
@@ -94,26 +60,6 @@ ${cat}
 `
 }
 
-/** Has Tauri draw an SVG, in all of its sizes or only the ones asked for. */
-function render(name: string, svg: string, sizes: number[] = []): string {
-  const source = join(work, `${name}.svg`)
-  const out = join(work, name)
-  writeFileSync(source, svg)
-  execFileSync(
-    "bunx",
-    [
-      "tauri",
-      "icon",
-      source,
-      "-o",
-      out,
-      ...sizes.flatMap((s) => ["-p", `${s}`]),
-    ],
-    { cwd: app, stdio: "ignore" }
-  )
-  return out
-}
-
 /**
  * The pictures in `icon.icns`, by their size in pixels. The ones of 16 and 32
  * are left out: the margin isn't a whole number of pixels there, so macOS
@@ -131,9 +77,13 @@ const MAC_PICTURES: [name: string, pixels: number][] = [
 ]
 
 const work = mkdtempSync(join(tmpdir(), "rcode-icon-"))
+const render = (name: string, svg: string, sizes?: number[]) =>
+  renderIn(work, name, svg, sizes)
+
 try {
   const filled = draw(`${TILE.at} ${TILE.at} ${TILE.size} ${TILE.size}`)
   writeFileSync(join(app, "public/icon.svg"), filled)
+  writeFileSync(join(app, "../landing/public/icon.svg"), filled)
 
   // The page is served by Rust, which has no way to read the theme. Her paws
   // end at 52, so she sits on what is under her.

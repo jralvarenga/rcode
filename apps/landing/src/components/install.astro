@@ -1,0 +1,43 @@
+---
+import { CopyCommands } from "@/components/copy-commands"
+import MacDownload from "@/components/mac-download.astro"
+import Nightfall from "@/components/nightfall.astro"
+import Rooftops from "@/components/rooftops.astro"
+import { REPOSITORY } from "@/lib/links"
+
+const commands = [
+  `git clone ${REPOSITORY}`,
+  "cd rcode && bun install",
+  "bun run --cwd apps/desktop build:app",
+]
+---
+
+<div class="mt-20" id="nightfall"><Nightfall /></div>
+{/* Always night here, whatever the theme. */}
+<section class="dark bg-background text-foreground" id="download">
+  <div class="relative pb-96">
+    <Rooftops isContinued seed={23} sun={136} />
+    <div
+      class="relative mx-auto flex max-w-6xl flex-col gap-6 px-5 pt-16 sm:px-8"
+    >
+      <h2
+        class="max-w-2xl font-pixel text-4xl leading-tight text-balance sm:text-5xl"
+      >
+        Close the window. They keep going.
+      </h2>
+      <p class="max-w-xl text-lg leading-relaxed text-pretty">
+        rcode moves to the menu bar while agents work, and tells you when one is
+        done or needs an answer.
+      </p>
+    </div>
+  </div>
+  <div class="relative mx-auto max-w-6xl px-5 sm:px-8">
+    <div class="relative flex flex-col gap-4 lg:max-w-2xl">
+      <MacDownload />
+      <p class="pt-6 text-muted-foreground">
+        Or build it yourself on a Mac. You need Bun, Rust and uv.
+      </p>
+      <CopyCommands client:visible commands={commands} />
+    </div>
+  </div>
+</section>

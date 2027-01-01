@@ -2,10 +2,9 @@
 use super::{
     AutoMerge, COMMENTS_GO_TOGETHER, Change, ChangedFile, Check, CheckLog, Commit, Event, Extra,
     Host, Label, LineComments, Merging, Method, Person, Position, PullRequestChoices, PullRequestDetail, PullRequestInbox,
-    PullRequestSummary, Reviewer, SENSITIVE_TEXT, StackedOn, Supports, Thread, ThreadComment,
+    PullRequestSummary, Reviewer, StackedOn, Supports, Thread, ThreadComment,
     Verdict, encode, is_commit, is_same_text, optional, reply_text, run_blocking, text,
 };
-use crate::app::AppHandle;
 use crate::cli::{environment, process};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -86,45 +85,6 @@ const SUPPORTS: Supports = Supports {
     viewed_files: true,
 };
 
-fn context_pr(
-    url: &str,
-    updated: &str,
-    title: &str,
-    body: &str,
-    state: &str,
-) -> (String, String, String) {
-    let keep = |text: &str, limit| {
-        if SENSITIVE_TEXT.is_match(text) {
-            String::new()
-        } else {
-            text.chars().take(limit).collect::<String>()
-        }
-    };
-    (
-        url.to_ascii_lowercase(),
-        updated.to_owned(),
-        json!({
-            "title": keep(title, 512),
-            "body": keep(body, 8192),
-            "state": state,
-            "updatedAt": updated,
-        })
-        .to_string(),
-    )
-}
-
-impl PullRequestSummary {
-    fn context_observation(&self) -> (String, String, String) {
-        context_pr(
-            &self.url,
-            &self.updated_at,
-            &self.title,
-            &self.body,
-            self.state,
-        )
-    }
-}
-
 const SUMMARY_FIELDS: &str = "... on PullRequest { number title url state isDraft body createdAt updatedAt mergedAt closedAt additions deletions changedFiles baseRefName headRefName headRefOid isCrossRepository reviewDecision mergeable \
      author { login avatarUrl } repository { nameWithOwner } \
      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }";
@@ -164,24 +124,10 @@ impl Method {
 /// The pull requests this account has something to do with, each in the first
 /// list it fits and the latest first. Each list is a request of its own, all
 /// at once: together in one, GitHub takes twice as long.
-pub(super) async fn read_inbox(app: Option<AppHandle>) -> Result<PullRequestInbox, String> {
+pub(super) async fn read_inbox() -> Result<PullRequestInbox, String> {
     run_blocking(HOST, move || {
         let answers = read_together(&inbox_queries(), &[])?;
-        let inbox = parse_inbox(&merge_inbox(answers))?;
-        if let Some(app) = app {
-            let observations = [
-                &inbox.review,
-                &inbox.mine,
-                &inbox.assigned,
-                &inbox.watching,
-                &inbox.closed,
-            ]
-            .into_iter()
-            .flatten()
-            .map(PullRequestSummary::context_observation);
-            let _ = crate::history::remember_context_prs(&app, observations);
-        }
-        Ok(inbox)
+        parse_inbox(&merge_inbox(answers))
     })
     .await
 }
@@ -220,7 +166,6 @@ fn merge_inbox(answers: Vec<Value>) -> Value {
 /// What the list knows about one pull request, for one opened from elsewhere:
 /// enough to show it while the rest is read, in half the time.
 pub(super) async fn read_preview(
-    app: Option<AppHandle>,
     url: String,
 ) -> Result<PullRequestSummary, String> {
     run_blocking(HOST, move || {
@@ -229,12 +174,8 @@ pub(super) async fn read_preview(
             &pull_request_query(SUMMARY_FIELDS),
             &link.variables(),
         )?)?;
-        let preview = summary(&answer["data"]["repository"]["pullRequest"])
-            .ok_or("GitHub doesn't know that pull request.")?;
-        if let Some(app) = app {
-            let _ = crate::history::remember_context_prs(&app, [preview.context_observation()]);
-        }
-        Ok(preview)
+        summary(&answer["data"]["repository"]["pullRequest"])
+            .ok_or_else(|| "GitHub doesn't know that pull request.".into())
     })
     .await
 }
@@ -242,7 +183,6 @@ pub(super) async fn read_preview(
 /// One pull request, with its conversation, checks, commits and files. The
 /// slow parts are requests of their own, at the same time as the rest.
 pub(super) async fn read_detail(
-    app: Option<AppHandle>,
     url: String,
 ) -> Result<PullRequestDetail, String> {
     run_blocking(HOST, move || {
@@ -272,18 +212,6 @@ pub(super) async fn read_detail(
         }
         let mut detail = parse_pull_request(&pr)?;
         detail.merging.can_bypass = can_bypass;
-        if let Some(app) = app {
-            let _ = crate::history::remember_context_prs(
-                &app,
-                [context_pr(
-                    &detail.url,
-                    &detail.updated_at,
-                    &detail.title,
-                    &detail.body,
-                    detail.state,
-                )],
-            );
-        }
         Ok(detail)
     })
     .await
@@ -2073,9 +2001,9 @@ mod tests {
             .unwrap_or("https://github.com/jralvarenga/rcode/pull/15".into());
         let runtime = crate::app::async_runtime::block_on(async {
             (
-                timed("inbox", read_inbox(None)).await,
-                timed("preview", read_preview(None, url.clone())).await,
-                timed("detail", read_detail(None, url.clone())).await,
+                timed("inbox", read_inbox()).await,
+                timed("preview", read_preview(url.clone())).await,
+                timed("detail", read_detail(url.clone())).await,
                 super::super::pull_request_diff(url.clone()).await,
                 super::super::pull_request_choices(url).await,
             )

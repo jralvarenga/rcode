@@ -13,6 +13,12 @@ const drivers: Record<AgentId, string> = {
   claude: "claudeAgent",
   // T3 Code runs Grok Build under the name it had before.
   grok: "cursor",
+  opencode: "opencode",
+  copilot: "githubCopilot",
+  pi: "pi",
+  kiro: "kiro",
+  fx: "fx",
+  muse: "muse",
   antigravity: "antigravity",
   gemini: "gemini",
 }

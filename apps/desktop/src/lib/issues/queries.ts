@@ -14,6 +14,7 @@ import {
 } from "@/lib/issues/kept-inbox"
 import { isSameIssue, readIssueUrl, shortIssueUrl } from "@/lib/issues/links"
 import { withCommentReaction, withReaction } from "@/lib/issues/reactions"
+import { whileFocused } from "@/lib/on-screen"
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
 import {
@@ -88,7 +89,7 @@ export function issueDetailOptions(url: string, account?: string) {
     queryKey: ["issue-detail", url, account],
     queryFn: () => callDesktop("issue_detail", { url }, issueDetailSchema),
     staleTime: FRESH_FOR_MS,
-    refetchInterval: REFRESH_MS,
+    refetchInterval: whileFocused(REFRESH_MS),
     gcTime: KEEP_MS,
     retry: 1,
   })

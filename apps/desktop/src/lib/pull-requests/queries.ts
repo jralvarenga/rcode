@@ -1,3 +1,4 @@
+import type { Query } from "@tanstack/react-query"
 import { queryOptions } from "@tanstack/react-query"
 import { z } from "zod"
 import {
@@ -5,6 +6,8 @@ import {
   readPullRequestUrl,
 } from "@/lib/chat/pull-request-links"
 import { callDesktop } from "@/lib/desktop"
+import { whileFocused } from "@/lib/on-screen"
+import { settlePictures } from "@/lib/pictures/pending"
 import type { PullRequestAccount } from "@/lib/pull-requests/accounts"
 import { hostName } from "@/lib/pull-requests/hosts"
 import { keepInbox, readKeptInbox } from "@/lib/pull-requests/kept-inbox"
@@ -83,14 +86,17 @@ export function pullRequestDetailOptions(url: string, account?: string) {
     queryFn: () =>
       callDesktop("pull_request_detail", { url }, pullRequestDetailSchema),
     staleTime: FRESH_FOR_MS,
-    refetchInterval: ({ state: { data, dataUpdateCount } }) => {
-      if (data?.state !== "open" || data.merging.status !== "unknown") {
-        return REFRESH_MS
+    // Only the page shows it.
+    refetchInterval: whileFocused(
+      ({ state: { data, dataUpdateCount } }: Query<PullRequestDetail>) => {
+        if (data?.state !== "open" || data.merging.status !== "unknown") {
+          return REFRESH_MS
+        }
+        return dataUpdateCount < QUICK_MERGE_CHECKS
+          ? MERGE_CHECK_MS
+          : SLOW_MERGE_CHECK_MS
       }
-      return dataUpdateCount < QUICK_MERGE_CHECKS
-        ? MERGE_CHECK_MS
-        : SLOW_MERGE_CHECK_MS
-    },
+    ),
     gcTime: KEEP_MS,
     retry: 1,
   })
@@ -187,10 +193,25 @@ export async function sendReview(
 ): Promise<void> {
   const { url, headSha: commit, supports } = pr
   const together = supports.lineComments === "together"
-  const review = { kind: "review", verdict, body: body.trim(), commit } as const
   try {
+    // All of its pictures go first, so nothing is sent without its own.
+    const [said, ...bodies] = await Promise.all(
+      [body.trim(), ...comments.map((comment) => comment.body)].map((text) =>
+        settlePictures({ page: url }, text)
+      )
+    )
+    const ready = comments.map((comment, index) => ({
+      ...comment,
+      body: bodies[index] ?? comment.body,
+    }))
+    const review = {
+      kind: "review",
+      verdict,
+      body: said ?? "",
+      commit,
+    } as const
     if (!together) {
-      for (const pending of comments) {
+      for (const pending of ready) {
         const comment = toSent(pending)
         await sendChange(url, { kind: "lineComment", comment, commit })
         removePending(url, [pending.id])
@@ -198,7 +219,7 @@ export async function sendReview(
     }
     // Without anything else to say, the comments were the review.
     if (together || verdict !== "comment" || review.body) {
-      const sent = together ? comments.map(toSent) : []
+      const sent = together ? ready.map(toSent) : []
       await sendChange(url, { ...review, comments: sent })
     }
   } finally {

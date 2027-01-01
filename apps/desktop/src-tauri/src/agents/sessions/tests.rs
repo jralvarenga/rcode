@@ -4,11 +4,11 @@ use super::{
     event::*,
     *,
 };
-use crate::agents::locate::Flavor;
+use crate::agents::{environment, locate::Flavor};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-fn turn(text: &str) -> Turn {
+pub(super) fn turn(text: &str) -> Turn {
     Turn {
         text: text.into(),
         suggest: true,
@@ -18,13 +18,13 @@ fn turn(text: &str) -> Turn {
     }
 }
 
-fn step(run: impl FnOnce(&mut Output)) -> (Vec<Value>, Vec<Event>) {
+pub(super) fn step(run: impl FnOnce(&mut Output)) -> (Vec<Value>, Vec<Event>) {
     let mut out = Output::default();
     run(&mut out);
     (out.messages, out.events)
 }
 
-fn receive(adapter: &mut dyn Adapter, message: Value) -> (Vec<Value>, Vec<Event>) {
+pub(super) fn receive(adapter: &mut dyn Adapter, message: Value) -> (Vec<Value>, Vec<Event>) {
     step(|out| adapter.receive(&message, out))
 }
 
@@ -1351,7 +1351,7 @@ fn a_page_takes_over_only_the_session_it_knows() {
 
 /// Sends two short messages to a CLI installed here. It uses a little of the
 /// account's plan, so it only runs when asked for by name.
-fn live(provider: ProviderId, model: Option<&str>) {
+pub(super) fn live(provider: ProviderId, model: Option<&str>) {
     let root = std::env::temp_dir().join(format!("rcode-live-{provider:?}-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let env = environment::get(false);

@@ -5,16 +5,13 @@ mod acp;
 mod claude;
 mod codex;
 mod gemini;
+mod pi;
 
 use super::{
-    ProviderId,
+    ProviderId, keys,
     sessions::{event::Event, replay::Transcript},
 };
-use crate::{
-    app::AppHandle,
-    cli::environment::{self, Environment},
-    history,
-};
+use crate::{app::AppHandle, cli::environment::Environment, history};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -42,6 +39,8 @@ pub enum History {
     Gemini,
     /// `session/list` and `session/load`, for any CLI that has both.
     Acp,
+    /// Pi's `sessions` folder.
+    Pi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -193,7 +192,7 @@ pub fn own_sessions(
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn importable_sessions(app: AppHandle, id: ProviderId) -> Result<Sessions, String> {
     crate::app::async_runtime::spawn_blocking(move || {
-        let mut found = list(id, &environment::get(false))?;
+        let mut found = list(id, &keys::environment(id, false))?;
         let owners = history::native_sessions(&app, &app.state())?;
         found.own(&owners, &read_own(&own_file(&app)?));
         Ok(found)
@@ -210,7 +209,7 @@ pub async fn read_importable_session(
     folder: String,
 ) -> Result<Transcript, String> {
     crate::app::async_runtime::spawn_blocking(move || {
-        read(id, &environment::get(false), &session, &folder)
+        read(id, &keys::environment(id, false), &session, &folder)
     })
     .await
     .map_err(|_| "Could not read this conversation. Try again.".to_owned())?
@@ -222,6 +221,7 @@ fn list(id: ProviderId, env: &Environment) -> Result<Sessions, String> {
         History::Codex => Ok(Sessions::found(codex::list(env))),
         History::Gemini => Ok(Sessions::found(gemini::list(env))),
         History::Acp => acp::list(id, env),
+        History::Pi => Ok(Sessions::found(pi::list(env))),
     }
 }
 
@@ -245,6 +245,7 @@ fn read(
         History::Codex => codex::read(env, session),
         History::Gemini => gemini::read(env, session),
         History::Acp => return acp::read(id, env, session, folder),
+        History::Pi => pi::read(env, session),
     };
     transcript.ok_or_else(|| "This conversation's file is gone or can't be read.".into())
 }

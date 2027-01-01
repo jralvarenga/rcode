@@ -1,4 +1,5 @@
 import { Kbd } from "@repo/ui/components/kbd"
+import { memo } from "react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { IssueStateIcon } from "@/components/issues/issue-state-icon"
@@ -12,6 +13,7 @@ import { agentNames } from "@/lib/chat/options"
 import { readPullRequestUrl, shownLinks } from "@/lib/chat/pull-request-links"
 import { formatKey } from "@/lib/issues/trackers"
 import type { PaletteItem } from "@/lib/palette/items"
+import { isSamePaletteItem, isSameWords } from "@/lib/palette/same-item"
 import { workplaceName } from "@/lib/projects/projects"
 import { useProjectStore } from "@/lib/projects/store"
 import { formatRelativeTime } from "@/lib/utils"
@@ -26,8 +28,19 @@ type PropsOf<Kind extends PaletteItem["kind"]> = Props<
   Extract<PaletteItem, { kind: Kind }>
 >
 
-/** One result of the palette, whichever its kind. */
-export function PaletteResult({ item, ...props }: Props) {
+/**
+ * One result of the palette, whichever its kind. It only renders again when
+ * what it shows changes, not when another row is highlighted.
+ */
+export const PaletteResult = memo(
+  PaletteResultContent,
+  (before, after) =>
+    before.onOpen === after.onOpen &&
+    isSameWords(before.words, after.words) &&
+    isSamePaletteItem(before.item, after.item)
+)
+
+function PaletteResultContent({ item, ...props }: Props) {
   switch (item.kind) {
     case "chats":
     case "messages":

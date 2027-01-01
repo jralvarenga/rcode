@@ -21,6 +21,8 @@ import {
   pickLines,
   quoteLines,
 } from "@/lib/line-comments/lines"
+import { pageTakesPictures } from "@/lib/pictures/sites"
+import { clearStrip, dropStrip } from "@/lib/pictures/strips"
 import { addPending, anchorComment } from "@/lib/pull-requests/review-drafts"
 import type { LineComment } from "@/models/line-comment"
 import type { GuideExcerpt as Excerpt, GuideNote } from "@/models/review-guide"
@@ -96,6 +98,11 @@ export function GuideExcerpt({
     return [...at.values()]
   }, [notes, draft, lines])
 
+  const field =
+    review && file && draft && pageTakesPictures(url)
+      ? `line:${url}:${excerpt.path}:${labelLines(lines, draft.picked)}`
+      : undefined
+
   if (!shown) return null
 
   function begin(range: SelectedLineRange | null): void {
@@ -104,6 +111,11 @@ export function GuideExcerpt({
     if (!picked) return
     text.current = ""
     setDraft({ range, picked })
+  }
+
+  function leaveDraft(): void {
+    if (field) dropStrip(field)
+    setDraft(undefined)
   }
 
   /** Quotes the lines, or all of them, in the composer of the chat. */
@@ -117,7 +129,7 @@ export function GuideExcerpt({
       index: inFile ? inFile.start : 0,
       text: said,
     })
-    setDraft(undefined)
+    leaveDraft()
   }
 
   function toReview(body: string): void {
@@ -131,6 +143,8 @@ export function GuideExcerpt({
       body,
       commit: headSha,
     })
+    // Its pictures went on with it.
+    if (field) clearStrip(field)
     setDraft(undefined)
   }
 
@@ -213,7 +227,8 @@ export function GuideExcerpt({
               {metadata.isWriting && draft && (
                 <LineCommentEditor
                   label={`Comment on ${excerpt.path} ${labelLines(lines, draft.picked)}`}
-                  onCancel={() => setDraft(undefined)}
+                  onCancel={leaveDraft}
+                  pictureField={field}
                   onSubmit={canReview ? toReview : toAgent}
                   other={
                     canReview

@@ -42,9 +42,16 @@ export function prepareMath(markdown: string, isStreaming: boolean): string {
       result += token
       continue
     }
+    const formula = display ?? inline ?? dollars ?? dollar
+    // Code and escaped signs stay as they are.
+    if (formula === undefined) {
+      result += token
+      continue
+    }
     const lineStart = markdown.lastIndexOf("\n", index - 1) + 1
     const before = markdown.slice(lineStart, index)
-    const after = /^[^\n]*/.exec(markdown.slice(position))?.[0] ?? ""
+    const lineEnd = markdown.indexOf("\n", position)
+    const after = markdown.slice(position, lineEnd < 0 ? undefined : lineEnd)
     const container = CONTAINER.exec(before)?.[0] ?? ""
     const startsLine = container.length === before.length
 
@@ -73,11 +80,7 @@ export function prepareMath(markdown: string, isStreaming: boolean): string {
       }
       continue
     }
-    const formula = inline ?? dollars ?? dollar
-    result +=
-      formula === undefined
-        ? token
-        : toInline(formula, before.trimStart().startsWith("|"))
+    result += toInline(formula, before.trimStart().startsWith("|"))
   }
   return result + markdown.slice(position)
 }
@@ -94,8 +97,10 @@ function isAtEnd(
   index: number,
   open: string | undefined
 ): boolean {
-  const rest = markdown.slice(index)
   // A formula ends before the next paragraph. Without this, a stray mark would
   // hide the rest of the reply until it's done.
-  return open === undefined ? !rest.includes("\n") : !/\n[ \t]*\n/.test(rest)
+  if (open === undefined) return !markdown.includes("\n", index)
+  const paragraph = /\n[ \t]*\n/g
+  paragraph.lastIndex = index
+  return !paragraph.test(markdown)
 }

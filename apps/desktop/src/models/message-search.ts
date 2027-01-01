@@ -7,6 +7,8 @@ export type TextSegment = z.infer<typeof segmentSchema>
 const messageMatchSchema = z.object({
   chatId: z.string(),
   turnId: z.string(),
+  /** Which message of the chat, counted from 0. */
+  position: z.number(),
   source: z.enum(["user", "agent"]),
   sentAt: z.coerce.date(),
   snippet: z.array(segmentSchema),

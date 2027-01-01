@@ -1,0 +1,23 @@
+---
+import { buttonVariants } from "@repo/ui/components/button"
+import { cn } from "@repo/ui/lib/utils"
+
+import BrandMark from "@/components/brand-mark.astro"
+import DiskImageLink from "@/components/disk-image-link.astro"
+---
+
+<div class="flex flex-wrap items-start gap-3">
+  <div class="flex flex-col items-start gap-3">
+    <DiskImageLink
+      chip="appleSilicon"
+      class={cn(buttonVariants({ size: "lg" }), "h-11 px-5 text-base")}
+    >
+      <BrandMark class="-mt-0.5" name="apple" />
+      Download for macOS
+    </DiskImageLink>
+    <DiskImageLink chip="intel" class="underline underline-offset-4">
+      Get the Intel version
+    </DiskImageLink>
+  </div>
+  <slot />
+</div>

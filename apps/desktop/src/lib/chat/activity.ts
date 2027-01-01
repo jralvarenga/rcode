@@ -244,6 +244,13 @@ export function summarize(parts: readonly ActivityPart[]): string {
   return labels.join(", ")
 }
 
+/** Says how many steps of a reply were deleted to save space. */
+export function describeDeletedSteps(count: number): string {
+  return count === 1
+    ? "Deleted a step to save space"
+    : `Deleted ${count} steps to save space`
+}
+
 /** Adds up the lines a set of edits changed. */
 export function countLines(tools: readonly AgentTool[]): {
   added: number

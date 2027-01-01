@@ -10,8 +10,9 @@ import { branchPrefixSchema, newChatsInSchema } from "@/models/project-settings"
  *
  * Access is left out on purpose: whoever can write to the repository, an agent
  * included, could otherwise give agents full access to every computer. Paths
- * and MCP servers stay out as well. Projects are merged one by one, apart
- * from these (`syncedProjectSchema`).
+ * and MCP servers stay out as well, and so does deleting old steps, which
+ * can't be undone and is chosen for each computer's own disk. Projects are
+ * merged one by one, apart from these (`syncedProjectSchema`).
  */
 export const syncedSettingsSchema = z.object({
   theme: themeSchema,
@@ -23,6 +24,7 @@ export const syncedSettingsSchema = z.object({
    */
   themes: z.record(z.string(), z.unknown()),
   showCat: z.boolean(),
+  sidebarChats: z.enum(["projects", "list"]),
   showBrowser: z.boolean(),
   followUps: z.enum(["steer", "queue"]),
   suggestions: z.boolean(),

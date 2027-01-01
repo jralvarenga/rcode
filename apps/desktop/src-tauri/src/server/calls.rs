@@ -4,10 +4,10 @@
 use crate::{
     accounts, agents,
     app::{AppHandle, Channel, IntoBody, InvokeResponseBody, State, Upload},
-    browser, carry, checkouts, checkpoints, computers, context_maps, descriptions, git_actions,
-    github_activity, history, issues, mcp, mole, project_file, projects, pull_request_view,
-    pull_requests, remote, secrets, settings_sync, shared_storage, skills, storage, terminals,
-    usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
+    browser, carry, checkouts, checkpoints, computers, descriptions, git_actions,
+    github_activity, history, issues, mcp, mole, pictures, project_file, projects,
+    pull_request_view, pull_requests, remote, secrets, settings_sync, shared_storage, skills,
+    storage, terminals, usage, watches, workspace_changes, workspace_files, workspaces, worktrees,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -159,6 +159,9 @@ commands! {
     async result agents::agent_models(id);
     async result agents::agent_servers(id, folder);
     async result agents::agent_usage(id);
+    async result agents::keys::agent_keys(id);
+    async result agents::keys::save_agent_key(id, variable, value);
+    async result agents::keys::remove_agent_key(id, variable);
     async result agents::import::importable_sessions(app, id);
     async result agents::import::read_importable_session(id, session, folder);
     async result usage::token_usage(app, state, window);
@@ -196,50 +199,46 @@ commands! {
     async result mcp::sign_out_mcp_server(app, name);
     async result mcp::found_mcp_servers(folders);
     async result mcp::leave_out_agent_server(app, name, is_off);
-    sync result context_maps::context_index(app, state);
-    async result context_maps::context_graph(app, id);
-    async result context_maps::context_note(app, id, node_id);
-    async result context_maps::context_for_folder(app, folder);
-    sync result context_maps::refresh_context(app);
-    async result history::load_history(app, state);
-    async result history::load_chat(app, state, chat_id);
-    async result history::chat_heads(app, state);
-    async result history::search::search_messages(app, state, query, limit);
-    async result history::search::chat_preview(app, state, chat_id, turn_id);
+    async result history::load_history(app);
+    async result history::load_chat(app, chat_id);
+    async result history::chat_heads(app);
+    async result history::search::search_messages(app, query, chat_ids, limit);
+    async result history::search::chat_preview(app, chat_id, turn_id);
     async result history::chat_storage(app, chat_id);
+    async result history::steps::delete_old_steps(app, cursor, skip);
     async result storage::disk_space(app, folders);
     async result storage::storage_usage(app);
     async result storage::clear_storage(app, target);
     async result mole::mole_status();
     async result mole::install_mole();
-    async result history::save_chat(app, state, chat);
-    async result history::update_chat(app, state, chat);
-    async result history::delete_chat(app, state, sessions, chat_id);
-    async result history::save_draft(app, state, draft);
-    async result history::delete_draft(app, state, chat_id);
-    async result history::save_project(app, state, project);
-    async result history::delete_project(app, state, id);
-    async result history::save_chat_group(app, state, group);
-    async result history::delete_chat_group(app, state, id);
-    async result history::load_schedules(app, state);
-    async result history::save_schedule(app, state, id, data);
-    async result history::delete_schedule(app, state, id);
-    async result history::guides::load_pull_request_guide(app, state, url);
-    async result history::guides::save_pull_request_guide(app, state, url, data);
-    async result history::load_workflows(app, state);
-    async result history::save_workflow(app, state, id, data);
-    async result history::delete_workflow(app, state, id);
-    async result history::save_workflow_run(app, state, id, workflow_id, key, data);
-    async result history::delete_workflow_run(app, state, id);
+    async result history::save_chat(app, chat);
+    async result history::update_chat(app, chat);
+    async result history::delete_chat(app, sessions, chat_id);
+    async result history::save_draft(app, draft);
+    async result history::delete_draft(app, chat_id);
+    async result history::save_project(app, project);
+    async result history::delete_project(app, id);
+    async result history::save_chat_group(app, group);
+    async result history::delete_chat_group(app, id);
+    async result history::load_schedules(app);
+    async result history::save_schedule(app, id, data);
+    async result history::delete_schedule(app, id);
+    async result history::guides::load_pull_request_guide(app, url);
+    async result history::guides::save_pull_request_guide(app, url, data);
+    async result history::load_workflows(app);
+    async result history::save_workflow(app, id, data);
+    async result history::delete_workflow(app, id);
+    async result history::save_workflow_run(app, id, workflow_id, key, data);
+    async result history::delete_workflow_run(app, id);
     async result descriptions::project_description(folders, path);
     async result descriptions::save_project_description(folders, path, text, expected);
     async result projects::project_favicon(folders);
     async result project_file::read_project_file(folder);
     async result project_file::create_project_file(folder, text);
     async result pull_requests::pull_requests(folder, wanted);
-    async result pull_request_view::pull_request_inbox(app, host, hostname);
-    async result pull_request_view::pull_request_preview(app, url);
-    async result pull_request_view::pull_request_detail(app, url);
+    async result pull_request_view::pull_request_inbox(host, hostname);
+    async result pull_request_view::pull_request_preview(url);
+    async result pull_request_view::pull_request_detail(url);
     async result pull_request_view::pull_request_diff(url);
     async result pull_request_view::pull_request_choices(url);
     async result pull_request_view::pull_request_edit(url, change);
@@ -259,6 +258,8 @@ commands! {
     async result issues::issue_edit(app, url, change);
     async result issues::issue_places(app, tracker, host, folders);
     async result issues::create_issue(app, tracker, host, issue);
+    async result pictures::read_picture(app, page, src);
+    async result pictures::send_picture(app, file);
     async result github_activity::github_activity();
     async result projects::check_folder(app, path);
     async result projects::create_project_folder(parent, name);
@@ -327,6 +328,7 @@ commands! {
     sync result terminals::resize_terminal(state, id, cols, rows);
     async result terminals::close_terminal(state, id);
     async result terminals::list_terminals(state);
+    async result terminals::list_own_terminals(state);
     async result terminals::plan_takeover(state, id);
     async result terminals::stop_terminal(state, id, running);
     async result terminals::kill_terminal(state, id);
@@ -472,7 +474,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn has_every_command_that_needs_no_window() {
-        const NEED_THE_WINDOW: [&str; 49] = [
+        const NEED_THE_WINDOW: [&str; 48] = [
             "greet",
             "can_update_app",
             "set_menu_keys",
@@ -491,7 +493,6 @@ mod tests {
             "browser::popout::open_popout",
             "browser::popout::close_popout",
             "browser::popout::leave_popout",
-            "context_maps::reveal_context",
             "editors::workspace_editors",
             "editors::open_workspace",
             "devices::list_devices",

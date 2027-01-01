@@ -1,6 +1,6 @@
-import { z } from "zod"
 import { create } from "zustand"
 import { connectedReviewServers } from "@/lib/accounts/self-hosted"
+import { keyRevision } from "@/lib/agents/key-revision"
 import {
   answerRequest,
   attachSession,
@@ -11,8 +11,10 @@ import {
   type OpenSessions,
   openSession,
   sendTurn,
+  type ToolSet,
   undoChanges,
 } from "@/lib/agents/session"
+import { RESUME_TEXT } from "@/lib/chat/asked"
 import {
   copyAttachment,
   copyFile,
@@ -41,8 +43,8 @@ import { clearSuggestion, noteSuggestion } from "@/lib/chat/suggestions"
 import { keepTab } from "@/lib/chat/tabs"
 import { type Branches, fetchBranches } from "@/lib/chat/workspaces"
 import { awayAgent } from "@/lib/computers/away"
-import { callDesktop } from "@/lib/desktop"
 import { showError } from "@/lib/errors"
+import { noteCheckoutWork } from "@/lib/git/checkout-reads"
 import { mcpRevision } from "@/lib/mcp/revision"
 import { findDescription } from "@/lib/projects/description"
 import {
@@ -144,11 +146,12 @@ type Connection = {
   otherFolders: string[]
   /** Whether it was told about its project. */
   knowsProject?: boolean
-  contextMap?: string
   /** Whether it predicts the next message after each reply. */
   suggests: boolean
   /** The MCP servers it started with. */
   mcpRevision: number
+  /** Counts the changes of its API keys, which it reads when it starts. */
+  keyRevision: number
   opened: Promise<void>
   isOpen?: boolean
   /** The id the agent's CLI gave the conversation. */
@@ -241,6 +244,8 @@ function flush(): void {
     if (events.some(({ type }) => type === "closed"))
       clearSessionCommands(chatId)
     update(chatId, (chat) => applyEvents(chat, events, now))
+    const changed = getChat(chatId)
+    noteCheckoutWork(changed && workFolder(changed), events)
     if (events.some(({ type }) => type === "turnStarted")) {
       clearSuggestion(chatId)
     }
@@ -496,14 +501,15 @@ function connect(
     isSame &&
     current.otherFolders.join("\n") === others.join("\n") &&
     current.suggests === suggests &&
-    current.mcpRevision === mcpRevision()
+    current.mcpRevision === mcpRevision() &&
+    current.keyRevision === keyRevision(agent)
   ) {
     return current
   }
   // One at a time, or the agent that opens last could be the one left behind.
   const before = current ? current.opened.catch(() => undefined) : ready
-  // The same agent goes on when only its project's folders, its MCP servers or
-  // suggestions changed.
+  // The same agent goes on when only its project's folders, its MCP servers,
+  // its API keys or suggestions changed.
   const thread = !current || isSame ? getChat(chatId)?.thread : undefined
   const known = thread?.agent === agent ? thread : undefined
   const connection: Connection = {
@@ -515,6 +521,7 @@ function connect(
     otherFolders: others,
     suggests,
     mcpRevision: mcpRevision(),
+    keyRevision: keyRevision(agent),
     nativeId: known?.id,
     informed: Boolean(known),
     watchInstructions: known?.watchInstructions,
@@ -538,9 +545,7 @@ function connect(
         // Its chat's agent is often at work in the same folder, and following
         // both would make neither's changes sure.
         followsChanges: !getChat(chatId)?.sideOf,
-        // One that was handed a task does it itself, and can only ask the
-        // person for a secret it needs.
-        tools: isHandedTask(getChat(chatId)) ? "secrets" : "all",
+        tools: toolsOf(getChat(chatId)),
         hasServers: true,
         onEvents: receiveFrom(chatId, connection),
       })
@@ -740,6 +745,13 @@ export function sendPrompt(
   else startChat({ chatId, folder, prompt, workspace })
 }
 
+/** Which of rcode's tools the agent of a chat gets. */
+function toolsOf(chat: Conversation | undefined): ToolSet {
+  // Another computer can't say who asked for it there, so it reads no chats.
+  if (chat?.askedFrom) return "secrets"
+  return chat?.delegation ? "task" : "all"
+}
+
 /** Whether a chat's agent works on what another agent handed it. */
 function isHandedTask(chat: Conversation | undefined): boolean {
   return Boolean(chat?.delegation || chat?.askedFrom)
@@ -794,8 +806,6 @@ export function startChat({
   start(chatId, prompt)
   return chatId
 }
-
-const RESUME_TEXT = "Resume work from where you left off."
 
 /** Going on never turns a message that asked for no changes into work. */
 function resumeMode(chat: Conversation): Prompt["mode"] {
@@ -908,14 +918,7 @@ function start(chatId: string, prompt: Prompt): void {
         ? chat.context
         : undefined,
     updatedAt: new Date(now),
-    turns: [
-      ...chat.turns,
-      {
-        ...startTurn(prompt.model, now, prompt),
-        // Side questions stay out of the project's knowledge.
-        ...(chat.sideOf ? { record: { skip: true } } : {}),
-      },
-    ],
+    turns: [...chat.turns, startTurn(prompt.model, now, prompt)],
   }))
   dispatch(chatId, prompt)
 }
@@ -1045,7 +1048,7 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     ? (findProject(useProjectStore.getState().projects, chat.folder) ??
       folderProject(chat.folder))
     : undefined
-  const [names, description, context, branches] = await Promise.all([
+  const [names, description, branches] = await Promise.all([
     Promise.all(
       [
         // An earlier file that was never copied is gone after a restart.
@@ -1063,13 +1066,6 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
     // Without it the message still goes out.
     project && !connection.knowsProject
       ? findDescription(project).catch(() => undefined)
-      : undefined,
-    chat.folder
-      ? callDesktop(
-          "context_for_folder",
-          { folder: chat.folder },
-          z.string().nullable()
-        ).catch(() => undefined)
       : undefined,
     chat.folder
       ? fetchBranches(workFolder(chat) ?? chat.folder).catch(() => null)
@@ -1152,16 +1148,6 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
       `[This project is described in ${description}. Read it for context before you start.]`
     )
   }
-  if (chat.folder && isNew) {
-    notes.push(
-      "[Before exploring project history, read .knowledge/INDEX.md if it exists, then open only the relevant change records.]"
-    )
-  }
-  if (context && context !== connection.contextMap) {
-    notes.push(
-      `[The local context map is at ${JSON.stringify(context)}. Use it to find relevant prior work records across the project.]`
-    )
-  }
   notes.push(...outgoing.notes)
   connection.knowsProject = true
   connection.hasUndone = false
@@ -1177,7 +1163,6 @@ async function deliver(chatId: string, prompt: Prompt): Promise<void> {
   )
   setupNotes.delete(chatId)
   if (connections.get(chatId) === connection) {
-    if (context) connection.contextMap = context
     connection.watchInstructions = true
     rememberAgent(chatId, connection)
   }

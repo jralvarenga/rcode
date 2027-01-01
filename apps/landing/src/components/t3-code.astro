@@ -1,0 +1,232 @@
+---
+import { ArrowUpRight } from "lucide-react"
+
+import PixelPhone from "@/components/pixel-phone.astro"
+import { drawBuilding } from "@/lib/building"
+import { T3_CODE } from "@/lib/links"
+import { ditherCell, drawSkyline, drawStars } from "@/lib/skyline"
+
+/** One pixel of the art on screen, the same as the rooftops'. */
+const PIXEL = 4
+/** The scene's height, in pixels of the art: 44rem. */
+const HEIGHT = 176
+const WIDE = 400
+const levels = [2, 4, 6, 8, 10, 12, 14]
+/** The lit window's light on the wall, from its widest ring in. */
+const GLOW = [1, 2, 4]
+const turns = [
+  { at: 92, step: 3, to: "fill-sky-mid" },
+  { at: 118, step: 3, to: "fill-sky-low" },
+  { at: 144, step: 2, to: "fill-sky-horizon" },
+]
+
+const BUILDING = { width: 124, height: 104 }
+const building = drawBuilding(BUILDING)
+const far = drawSkyline({
+  seed: 41,
+  width: WIDE,
+  base: HEIGHT,
+  heights: [18, 40],
+  widths: [8, 14],
+})
+// None behind the heading, which starts 33rem in on wide screens.
+const stars = drawStars(41, WIDE, 130, 60, [128, 240])
+
+const apps = [
+  { label: "iOS", name: "T3 Code for iOS on the App Store", href: T3_CODE.ios },
+  {
+    label: "Android",
+    name: "T3 Code for Android on Google Play",
+    href: T3_CODE.android,
+  },
+  { label: "t3.codes", name: "T3 Code’s website", href: T3_CODE.site },
+]
+// The building and its lit window, on screen, for the signal and its label.
+const place = {
+  "--building": `${BUILDING.width * PIXEL}px`,
+  "--building-top": `calc(100% - ${BUILDING.height * PIXEL}px)`,
+  "--lit-left": `${building.window.x * PIXEL}px`,
+  "--lit-middle": `${(building.window.y + building.window.height / 2) * PIXEL}px`,
+}
+---
+
+<section
+  aria-labelledby="t3-code-title"
+  class="mx-auto max-w-[84.75rem] px-3 pt-32 sm:px-8"
+  id="t3-code"
+>
+  <div
+    class="relative h-[50rem] overflow-hidden rounded-xl bg-sky-high ring-1 ring-foreground/10 lg:h-[44rem]"
+    style={place}
+  >
+    {/* The sky, the far city and the building with the lit window. */}
+    <svg
+      aria-hidden="true"
+      class="absolute inset-x-0 bottom-0 w-full"
+      height={HEIGHT * PIXEL}
+      shape-rendering="crispEdges"
+    >
+      <defs>
+        {
+          turns.map(({ to }, turn) =>
+            levels.map((level) => (
+              <pattern
+                height="4"
+                id={`sky-t3-${turn}-${level}`}
+                patternTransform={`scale(${PIXEL})`}
+                patternUnits="userSpaceOnUse"
+                width="4"
+              >
+                <path class={to} d={ditherCell(level)} />
+              </pattern>
+            ))
+          )
+        }
+      </defs>
+      {
+        turns.map(({ at, step, to }, turn) => (
+          <>
+            {levels.map((level, index) => (
+              <rect
+                fill={`url(#sky-t3-${turn}-${level})`}
+                height={step * PIXEL}
+                width="100%"
+                y={(at + index * step) * PIXEL}
+              />
+            ))}
+            <rect
+              class={to}
+              height={(HEIGHT - at - levels.length * step) * PIXEL}
+              width="100%"
+              y={(at + levels.length * step) * PIXEL}
+            />
+          </>
+        ))
+      }
+      <g transform={`scale(${PIXEL})`}>
+        <path class="hidden fill-sky-light/60 dark:block" d={stars} />
+        <path class="fill-city-far" d={far.walls + far.roofs} />
+        <path class="fill-city-lamp/40" d={far.lamps} />
+      </g>
+    </svg>
+    <svg
+      aria-hidden="true"
+      class="absolute bottom-0 left-[14rem] lg:right-0 lg:left-auto"
+      height={BUILDING.height * PIXEL}
+      shape-rendering="crispEdges"
+      viewBox={`0 0 ${BUILDING.width} ${BUILDING.height}`}
+      width={BUILDING.width * PIXEL}
+    >
+      <defs>
+        {
+          GLOW.map((level) => (
+            <pattern
+              height="4"
+              id={`glow-t3-${level}`}
+              patternUnits="userSpaceOnUse"
+              width="4"
+            >
+              <path class="fill-city-lamp" d={ditherCell(level)} />
+            </pattern>
+          ))
+        }
+      </defs>
+      <path class="fill-city-wall" d={building.wall} />
+      <path class="fill-city-roof/30" d={building.bricks} />
+      <path class="fill-city-roof/25" d={building.shade} />
+      {
+        building.glow.map((ring, index) => (
+          <path
+            class={index === 0 ? "hidden dark:block" : undefined}
+            d={ring}
+            fill={`url(#glow-t3-${GLOW[index]})`}
+          />
+        ))
+      }
+      <path class="fill-city-roof" d={building.trim} />
+      <path class="fill-city-window" d={building.glass} />
+      <path class="fill-city-lamp" d={building.lit} />
+      <path class="fill-foreground" d={building.laptop} />
+      <path class="fill-card" d={building.screen} />
+      <path class="fill-muted" d={building.sidebar} />
+      <path class="fill-star" d={building.message} />
+    </svg>
+
+    {/*
+      From the lit window to the phone, which ends 13.5rem in on small screens
+      and 26.5rem in on wide ones. The label sits over the building there.
+    */}
+    <div
+      aria-hidden="true"
+      class="signal absolute top-[calc(var(--building-top)+var(--lit-middle))] h-1 max-lg:left-[13.75rem] max-lg:w-[calc(0.25rem+var(--lit-left))] lg:right-[calc(var(--building)-var(--lit-left))] lg:left-[27.5rem]"
+    >
+    </div>
+    <p
+      class="absolute top-[calc(var(--building-top)-2.5rem)] flex items-center gap-2 font-medium max-lg:left-[14rem] lg:top-[calc(var(--building-top)+var(--lit-middle)-2.5rem)] lg:left-[27.5rem]"
+    >
+      <span aria-hidden="true" class="size-2 bg-success"></span>
+      T3 Connect
+    </p>
+
+    <PixelPhone
+      class="absolute top-24 left-14 max-lg:hidden"
+      height={186}
+      width={92}
+    />
+    <PixelPhone
+      class="absolute top-[18rem] -left-6 lg:hidden"
+      height={170}
+      width={60}
+    />
+
+    <div
+      class="absolute inset-x-5 top-10 flex flex-col gap-6 sm:inset-x-8 lg:top-16 lg:left-[33rem]"
+    >
+      <h2
+        class="font-pixel text-5xl leading-[1.05] sm:text-6xl lg:text-7xl"
+        id="t3-code-title"
+      >
+        Based on <br />T3 Code.
+      </h2>
+      <ul class="flex gap-6">
+        {
+          apps.map(({ label, name, href }) => (
+            <li>
+              <a
+                aria-label={name}
+                class="flex items-center gap-1 rounded-md text-lg font-medium underline-offset-4 hover:underline"
+                href={href}
+              >
+                {label}
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* Dots a pixel wide that run from the window to the phone. */
+  .signal {
+    background: linear-gradient(
+        to right,
+        var(--star) 50%,
+        transparent 50%
+      )
+      0 0 / 8px 4px repeat-x;
+    animation: run 0.6s steps(2) infinite;
+  }
+  @keyframes run {
+    to {
+      background-position: -8px 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .signal {
+      animation: none;
+    }
+  }
+</style>

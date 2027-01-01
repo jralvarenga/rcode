@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import {
+  describeDeletedSteps,
   listIntegrations,
   summarize,
   toBlocks,
@@ -104,4 +105,9 @@ test("counts neither rcode’s tools nor plain ones as integrations", () => {
 test("leaves out an integration whose calls all failed", () => {
   const failed = call("linear · list_issues", { status: "failed" })
   expect(listIntegrations([failed])).toEqual([])
+})
+
+test("says how many steps of a reply were deleted", () => {
+  expect(describeDeletedSteps(1)).toBe("Deleted a step to save space")
+  expect(describeDeletedSteps(4)).toBe("Deleted 4 steps to save space")
 })

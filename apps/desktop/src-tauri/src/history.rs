@@ -9,14 +9,34 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::HashMap, fs, path::Path, sync::Mutex, time::Duration};
 
 pub mod guides;
+pub mod reclaim;
 pub mod search;
+pub mod steps;
 
 /// Goes up with every change to the tables, along with a step in `migrate`.
-const VERSION: i64 = 17;
+const VERSION: i64 = 18;
 
 /// Opened by the first command, so a failure reaches the window.
 #[derive(Default)]
-pub struct HistoryState(Mutex<Option<Connection>>);
+pub struct HistoryState {
+    db: Mutex<Option<Connection>>,
+    /// Read only, for searches and previews, so a slow one never holds up a
+    /// save. The journal lets it read while the other writes.
+    reader: Mutex<Option<Connection>>,
+}
+
+impl HistoryState {
+    /// One that is open already, for tests.
+    #[cfg(test)]
+    pub(crate) fn with_open(db: Connection) -> Self {
+        Self {
+            db: Mutex::new(Some(db)),
+            reader: Mutex::default(),
+        }
+    }
+}
+
+const UNANSWERED: &str = "Chat history didn't answer. Try again.";
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,13 +157,8 @@ pub struct ChangedTurn {
 
 /// Lists every project, every chat without its messages, and what was written but not sent.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn load_history(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-) -> Result<History, String> {
-    let history = with(&app, &state, |db| list(db))?;
-    crate::context_maps::schedule(&app);
-    Ok(history)
+pub async fn load_history(app: AppHandle) -> Result<History, String> {
+    blocking(app, move |db| list(db)).await
 }
 
 /// What a list needs to know about a chat's messages without reading them.
@@ -165,20 +180,13 @@ pub struct ChatHead {
 
 /// Reads the first and last message of every chat, for devices that list them.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn chat_heads(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-) -> Result<Vec<ChatHead>, String> {
-    with(&app, &state, |db| read_heads(db))
+pub async fn chat_heads(app: AppHandle) -> Result<Vec<ChatHead>, String> {
+    blocking(app, move |db| read_heads(db)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn load_chat(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    chat_id: String,
-) -> Result<Option<SavedChat>, String> {
-    with(&app, &state, |db| read_chat(db, &chat_id))
+pub async fn load_chat(app: AppHandle, chat_id: String) -> Result<Option<SavedChat>, String> {
+    blocking(app, move |db| read_chat(db, &chat_id)).await
 }
 
 #[derive(Serialize)]
@@ -218,58 +226,14 @@ fn storage_bytes(db: &Connection, chat_id: &str) -> rusqlite::Result<(i64, i64)>
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn save_chat(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    chat: ChatChange,
-) -> Result<(), String> {
-    let changed = with(&app, &state, |db| {
-        let previous: Option<(Option<String>, Option<String>, i64)> = db.query_row(
-            "SELECT folder, pull_requests, (SELECT count(*) FROM turns WHERE chat_id = chats.id)
-             FROM chats WHERE id = ?1",
-            [&chat.summary.id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        ).optional()?;
-        let changed = previous.is_none_or(|(folder, links, count)| {
-            folder != chat.summary.folder
-                || links != chat.summary.pull_requests
-                || count != chat.turn_count
-        }) || chat.turns.iter().any(|turn| {
-            serde_json::from_str::<serde_json::Value>(&turn.data)
-                .is_ok_and(|data| data["status"] != "running")
-        });
-        write_chat(db, &chat)?;
-        Ok(changed)
-    })?;
-    if changed {
-        crate::context_maps::schedule(&app);
-    }
-    Ok(())
+pub async fn save_chat(app: AppHandle, chat: ChatChange) -> Result<(), String> {
+    blocking(app, move |db| write_chat(db, &chat)).await
 }
 
 /// Renames, pins, archives, restores or marks a chat as read without reading its messages.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn update_chat(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    chat: ChatSummary,
-) -> Result<(), String> {
-    let changed = with(&app, &state, |db| {
-        let previous: Option<(Option<String>, Option<String>)> = db
-            .query_row(
-                "SELECT folder, pull_requests FROM chats WHERE id = ?1",
-                [&chat.id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        update_summary(db, &chat)?;
-        Ok(previous
-            .is_some_and(|(folder, links)| folder != chat.folder || links != chat.pull_requests))
-    })?;
-    if changed {
-        crate::context_maps::schedule(&app);
-    }
-    Ok(())
+pub async fn update_chat(app: AppHandle, chat: ChatSummary) -> Result<(), String> {
+    blocking(app, move |db| update_summary(db, &chat)).await
 }
 
 /// Deletes a chat for good, with its files. Without a project, that includes
@@ -277,48 +241,38 @@ pub async fn update_chat(
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_chat(
     app: AppHandle,
-    state: State<'_, HistoryState>,
     sessions: State<'_, SessionState>,
     chat_id: String,
 ) -> Result<(), String> {
     sessions.stop(&chat_id);
-    // While the chat is there, deleting it can be tried again.
-    delete_chat_files(&app, &chat_id)?;
-    with(&app, &state, |db| erase_chat(db, &chat_id))?;
-    crate::context_maps::schedule(&app);
-    Ok(())
+    crate::app::async_runtime::spawn_blocking(move || {
+        // While the chat is there, deleting it can be tried again.
+        delete_chat_files(&app, &chat_id)?;
+        with(&app, &app.state::<HistoryState>(), |db| {
+            erase_chat(db, &chat_id)
+        })
+    })
+    .await
+    .map_err(|_| UNANSWERED.to_owned())?
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn save_draft(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    draft: Draft,
-) -> Result<(), String> {
-    with(&app, &state, |db| write_draft(db, &draft))
+pub async fn save_draft(app: AppHandle, draft: Draft) -> Result<(), String> {
+    blocking(app, move |db| write_draft(db, &draft)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn delete_draft(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    chat_id: String,
-) -> Result<(), String> {
-    with(&app, &state, |db| {
+pub async fn delete_draft(app: AppHandle, chat_id: String) -> Result<(), String> {
+    blocking(app, move |db| {
         db.execute("DELETE FROM drafts WHERE chat_id = ?1", [&chat_id])
             .map(drop)
     })
+    .await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn save_project(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    project: SavedProject,
-) -> Result<(), String> {
-    with(&app, &state, |db| write_project(db, &project))?;
-    crate::context_maps::schedule(&app);
-    Ok(())
+pub async fn save_project(app: AppHandle, project: SavedProject) -> Result<(), String> {
+    blocking(app, move |db| write_project(db, &project)).await
 }
 
 /// Loads the command for a saved script in one of its project's folders.
@@ -394,33 +348,22 @@ fn read_workspace_script(
 
 /// Lists what agents scheduled, the oldest first (FR-OR-7).
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn load_schedules(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-) -> Result<Vec<String>, String> {
-    with(&app, &state, |db| list_schedules(db))
+pub async fn load_schedules(app: AppHandle) -> Result<Vec<String>, String> {
+    blocking(app, move |db| list_schedules(db)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn save_schedule(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    id: String,
-    data: String,
-) -> Result<(), String> {
-    with(&app, &state, |db| write_schedule(db, &id, &data))
+pub async fn save_schedule(app: AppHandle, id: String, data: String) -> Result<(), String> {
+    blocking(app, move |db| write_schedule(db, &id, &data)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn delete_schedule(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    id: String,
-) -> Result<(), String> {
-    with(&app, &state, |db| {
+pub async fn delete_schedule(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |db| {
         db.execute("DELETE FROM schedules WHERE id = ?1", [&id])
             .map(drop)
     })
+    .await
 }
 
 /// Every workflow and every run of one that is kept, the oldest first.
@@ -432,100 +375,69 @@ pub struct SavedWorkflows {
 
 /// Lists the workflows and how far each run got (FR-OR-8).
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn load_workflows(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-) -> Result<SavedWorkflows, String> {
-    with(&app, &state, |db| list_workflows(db))
+pub async fn load_workflows(app: AppHandle) -> Result<SavedWorkflows, String> {
+    blocking(app, move |db| list_workflows(db)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn save_workflow(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    id: String,
-    data: String,
-) -> Result<(), String> {
-    with(&app, &state, |db| write_workflow(db, &id, &data))
+pub async fn save_workflow(app: AppHandle, id: String, data: String) -> Result<(), String> {
+    blocking(app, move |db| write_workflow(db, &id, &data)).await
 }
 
 /// Deletes a workflow along with its runs.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn delete_workflow(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    id: String,
-) -> Result<(), String> {
-    with(&app, &state, |db| {
+pub async fn delete_workflow(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |db| {
         db.execute("DELETE FROM workflows WHERE id = ?1", [&id])
             .map(drop)
     })
+    .await
 }
 
 /// Saves how far a run got. It's on disk once this returns.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn save_workflow_run(
     app: AppHandle,
-    state: State<'_, HistoryState>,
     id: String,
     workflow_id: String,
     key: String,
     data: String,
 ) -> Result<(), String> {
-    with(&app, &state, |db| {
+    blocking(app, move |db| {
         write_workflow_run(db, &id, &workflow_id, &key, &data)
     })
+    .await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn delete_workflow_run(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    id: String,
-) -> Result<(), String> {
-    with(&app, &state, |db| {
+pub async fn delete_workflow_run(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |db| {
         db.execute("DELETE FROM workflow_runs WHERE id = ?1", [&id])
             .map(drop)
     })
+    .await
 }
 
 /// Forgets a project. Its folders and chats stay as they are.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn delete_project(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    id: String,
-) -> Result<(), String> {
-    with(&app, &state, |db| {
+pub async fn delete_project(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |db| {
         db.execute("DELETE FROM projects WHERE id = ?1", [&id])
             .map(drop)
-    })?;
-    crate::context_maps::schedule(&app);
-    Ok(())
+    })
+    .await
 }
 
 /// Adds a sidebar group of chats or changes one.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn save_chat_group(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    group: SavedGroup,
-) -> Result<(), String> {
-    with(&app, &state, |db| write_group(db, &group))
+pub async fn save_chat_group(app: AppHandle, group: SavedGroup) -> Result<(), String> {
+    blocking(app, move |db| write_group(db, &group)).await
 }
 
 /// Deletes a sidebar group. Its chats stay, out of any group.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn delete_chat_group(
-    app: AppHandle,
-    state: State<'_, HistoryState>,
-    id: String,
-) -> Result<(), String> {
-    with(&app, &state, |db| erase_group(db, &id))
-}
-
-pub fn ensure_open(app: &AppHandle) -> Result<(), String> {
-    with(app, &app.state::<HistoryState>(), |_| Ok(()))
+pub async fn delete_chat_group(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |db| erase_group(db, &id)).await
 }
 
 /// Space deleted chats left in the database, which only compacting frees.
@@ -539,39 +451,84 @@ pub fn reclaimable_bytes(app: &AppHandle) -> Result<u64, String> {
 
 /// Rewrites the database without its free pages, then empties the journal.
 pub fn compact(app: &AppHandle) -> Result<(), String> {
-    with(app, &app.state::<HistoryState>(), |db| {
-        db.execute_batch("VACUUM")?;
-        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-    })
-    .map_err(|error| format!("Chat history couldn't be compacted. {error}"))
+    with(app, &app.state::<HistoryState>(), compact_db)
+        .map_err(|error| format!("Chat history couldn't be compacted. {error}"))
 }
 
-/// An observation is monotonic and leaves the last known PR available offline.
-pub fn remember_context_prs(
-    app: &AppHandle,
-    observations: impl IntoIterator<Item = (String, String, String)>,
-) -> Result<(), String> {
-    let changed = with(app, &app.state::<HistoryState>(), |db| {
-        let transaction = db.transaction()?;
-        let mut changed = 0;
-        {
-            let mut save = transaction.prepare(
-                "INSERT INTO context_pull_requests (url, updated_at, data) VALUES (?1, ?2, ?3)
-                ON CONFLICT (url) DO UPDATE SET updated_at = excluded.updated_at, data = excluded.data
-                WHERE excluded.updated_at >= context_pull_requests.updated_at
-                    AND excluded.data <> context_pull_requests.data",
-            )?;
-            for row in observations {
-                changed += save.execute(params![row.0, row.1, row.2])?;
-            }
-        }
-        transaction.commit()?;
-        Ok(changed)
-    })?;
-    if changed > 0 {
-        crate::context_maps::schedule(app);
-    }
-    Ok(())
+/// Only a VACUUM turns incremental auto_vacuum on for a history made before
+/// it, so from this one on its free pages go back to the disk by themselves.
+fn compact_db(db: &mut Connection) -> rusqlite::Result<()> {
+    db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+    db.execute_batch("VACUUM")?;
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+}
+
+/// Runs work on the database on a thread of its own, never on one of the
+/// async runtime's, which a long write would hold up. The page saves each
+/// chat one change at a time, waiting for the last, so none is reordered.
+async fn blocking<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    crate::app::async_runtime::spawn_blocking(move || {
+        with(&app, &app.state::<HistoryState>(), work)
+    })
+    .await
+    .map_err(|_| UNANSWERED.to_owned())?
+}
+
+/// Reads on the read-only connection, on a thread of its own.
+async fn reading<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    crate::app::async_runtime::spawn_blocking(move || {
+        let state = app.state::<HistoryState>();
+        // The other one makes the file and brings its tables up to date.
+        with(&app, &state, |_| Ok(()))?;
+        read_with(&state, || history_path(&app), work)
+    })
+    .await
+    .map_err(|_| UNANSWERED.to_owned())?
+}
+
+fn history_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let folder = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    Ok(folder.join("rcode.db"))
+}
+
+/// Runs work on the read-only connection, opening it the first time.
+fn read_with<T>(
+    state: &HistoryState,
+    path: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    let mut slot = state
+        .reader
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let db = match &mut *slot {
+        Some(db) => db,
+        empty => empty.insert(open_reader(&path()?)?),
+    };
+    work(db).map_err(|error| error.to_string())
+}
+
+/// A connection that can only read, opened once the file is there, so it
+/// keeps the permissions the other one gave it.
+fn open_reader(path: &Path) -> Result<Connection, String> {
+    let db = Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| error.to_string())?;
+    db.busy_timeout(Duration::from_secs(5))
+        .map_err(|error| error.to_string())?;
+    Ok(db)
 }
 
 fn with<T>(
@@ -580,19 +537,12 @@ fn with<T>(
     work: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
 ) -> Result<T, String> {
     let mut slot = state
-        .0
+        .db
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let db = match &mut *slot {
         Some(db) => db,
-        empty => {
-            let folder = app
-                .path()
-                .app_data_dir()
-                .map_err(|error| error.to_string())?;
-            fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-            empty.insert(open(&folder.join("rcode.db"))?)
-        }
+        empty => empty.insert(open(&history_path(app)?)?),
     };
     work(db).map_err(|error| error.to_string())
 }
@@ -672,6 +622,12 @@ fn open(path: &Path) -> Result<Connection, String> {
 fn migrate(db: &mut Connection) -> Result<(), String> {
     let setup = |db: &mut Connection| -> rusqlite::Result<i64> {
         db.busy_timeout(Duration::from_secs(5))?;
+        // Before the journal and the first table, or it can't be set without
+        // a VACUUM. Older histories get it from their next Compact.
+        let pages: i64 = db.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+        if pages == 0 {
+            db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+        }
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "foreign_keys", true)?;
         let step = db.transaction()?;
@@ -793,6 +749,10 @@ fn migrate(db: &mut Connection) -> Result<(), String> {
                 "ALTER TABLE chats ADD COLUMN group_id TEXT;
                 CREATE TABLE chat_groups (id TEXT PRIMARY KEY, data TEXT NOT NULL);",
             )?;
+        }
+        if version < 18 {
+            // It fed the knowledge graphs, which are gone.
+            step.execute_batch("DROP TABLE IF EXISTS context_pull_requests;")?;
         }
         if version < VERSION {
             step.pragma_update(None, "user_version", VERSION)?;
@@ -1362,8 +1322,7 @@ mod tests {
         let mut db = memory();
         write_chat(&mut db, &change(&[], 0)).unwrap();
         db.execute_batch(
-            "DROP TABLE context_pull_requests;
-            ALTER TABLE chats DROP COLUMN pull_requests;
+            "ALTER TABLE chats DROP COLUMN pull_requests;
             ALTER TABLE chats ADD COLUMN pull_request TEXT;
             UPDATE chats SET pull_request = 'https://github.com/me/app/pull/7';
             ALTER TABLE chats DROP COLUMN worktree;
@@ -1503,6 +1462,71 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         drop(db);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_slow_search_never_holds_up_a_save() {
+        let folder = std::env::temp_dir().join(format!("rcode-reader-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("rcode.db");
+        let state = std::sync::Arc::new(HistoryState::with_open(open(&path).unwrap()));
+        let started = std::sync::Arc::new(std::sync::Barrier::new(2));
+
+        let search = std::thread::spawn({
+            let (state, started, path) = (state.clone(), started.clone(), path.clone());
+            move || {
+                read_with(
+                    &state,
+                    || Ok(path),
+                    |db| {
+                        started.wait();
+                        // Counts for a while, the way a search through a long
+                        // history does.
+                        db.query_row(
+                            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n
+                         WHERE i < 3000000) SELECT count(*) FROM n",
+                            [],
+                            |row| row.get::<_, i64>(0),
+                        )
+                    },
+                )
+            }
+        });
+        started.wait();
+        let at = std::time::Instant::now();
+        {
+            let mut db = state.db.lock().unwrap();
+            write_chat(db.as_mut().unwrap(), &change(&[(0, "one")], 1)).unwrap();
+        }
+        let saved_in = at.elapsed();
+        let searched = search.join().unwrap().unwrap();
+        let searched_in = at.elapsed();
+
+        assert_eq!(searched, 3_000_000);
+        assert!(
+            saved_in < searched_in / 2,
+            "{saved_in:?} vs {searched_in:?}"
+        );
+        // What was saved is there for the next search, and it can't write.
+        read_with(
+            &state,
+            || unreachable!(),
+            |db| {
+                assert_eq!(turns(db), ["one"]);
+                assert!(db.execute("DELETE FROM turns", []).is_err());
+                Ok(())
+            },
+        )
+        .unwrap();
+        #[cfg(unix)]
+        for name in ["rcode.db", "rcode.db-wal", "rcode.db-shm"] {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(file) = folder.join(name).metadata() {
+                assert_eq!(file.permissions().mode() & 0o777, 0o600, "{name}");
+            }
+        }
+        drop(state);
         fs::remove_dir_all(folder).unwrap();
     }
 

@@ -3,7 +3,6 @@ export type RouteInfo = {
     | "/"
     | "/new"
     | "/projects"
-    | "/docs"
     | "/pull-requests"
     | "/issues"
     | "/workflows"
@@ -27,11 +26,6 @@ export const routes = {
     path: "/projects",
     title: "Projects",
     description: "Folders and repos your agents work in.",
-  },
-  docs: {
-    path: "/docs",
-    title: "Docs",
-    description: "Each project's Markdown vault, readable in Obsidian.",
   },
   pullRequests: {
     path: "/pull-requests",

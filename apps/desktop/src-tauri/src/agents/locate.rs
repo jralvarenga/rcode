@@ -112,8 +112,7 @@ impl Cli {
             Flavor::LegacyAgent => Some(&["update", "--channel", "grok"]),
             Flavor::LegacyGrok => Some(&["update", "--channel", "unified"]),
             Flavor::Current if source(&self.path) != Source::Native => None,
-            Flavor::Current if id == ProviderId::Gemini => None,
-            Flavor::Current => Some(&["update"]),
+            Flavor::Current => id.definition().update,
         }
     }
 

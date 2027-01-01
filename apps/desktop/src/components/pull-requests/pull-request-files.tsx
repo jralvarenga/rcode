@@ -49,6 +49,8 @@ import {
   quoteLines,
 } from "@/lib/line-comments/lines"
 import { versionOf } from "@/lib/line-comments/version"
+import { pageTakesPictures } from "@/lib/pictures/sites"
+import { clearStrip, dropStrip } from "@/lib/pictures/strips"
 import { buildFileTree, flattenFileTree } from "@/lib/pull-requests/file-tree"
 import { setViewed } from "@/lib/pull-requests/mark-viewed"
 import { pullRequestDiffOptions } from "@/lib/pull-requests/queries"
@@ -374,6 +376,16 @@ export function PullRequestFiles({ pr, detail }: Props) {
     ]
   )
 
+  const field =
+    canReview && draft && pageTakesPictures(pr.url)
+      ? `line:${pr.url}:${draft.path}:${draft.label}`
+      : undefined
+
+  function leaveDraft(): void {
+    if (field) dropStrip(field)
+    close()
+  }
+
   function addToReview(body: string): void {
     const file = draft && parsed.get(draft.path)
     const anchor =
@@ -383,6 +395,8 @@ export function PullRequestFiles({ pr, detail }: Props) {
     if (!anchor) return
     const id = crypto.randomUUID()
     addPending(pr.url, { ...anchor, id, body, commit: pr.headSha })
+    // Its pictures went on with it.
+    if (field) clearStrip(field)
     close()
   }
 
@@ -390,7 +404,7 @@ export function PullRequestFiles({ pr, detail }: Props) {
     if (!draft) return
     const { itemId: _, ...lines } = draft
     addLines({ ...lines, text })
-    close()
+    leaveDraft()
   }
 
   /** Quotes the line a conversation is on, with all that was said there. */
@@ -447,7 +461,8 @@ export function PullRequestFiles({ pr, detail }: Props) {
             {isWriting && draft && (
               <LineCommentEditor
                 label={`Comment on ${draft.path} ${draft.label}`}
-                onCancel={close}
+                onCancel={leaveDraft}
+                pictureField={field}
                 onSubmit={canReview ? addToReview : addToAgent}
                 other={
                   canReview

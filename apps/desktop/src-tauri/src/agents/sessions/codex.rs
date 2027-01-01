@@ -1,6 +1,9 @@
 //! Codex over its own `app-server` protocol.
 use super::{
-    super::tools::{self, ToolAccess},
+    super::{
+        probe::codex_sign_in,
+        tools::{self, ToolAccess},
+    },
     adapter::{Adapter, Output},
     diff::{Change, FileDiff},
     event::{
@@ -17,6 +20,8 @@ pub mod replay;
 
 const INITIALIZE: u64 = 1;
 const OPEN_THREAD: u64 = 2;
+/// Past any id a thread counts up to.
+const SIGN_IN: u64 = 1_000_000_000;
 
 enum Request {
     Approval,
@@ -53,6 +58,8 @@ pub struct Codex {
     interrupting: bool,
     /// The session couldn't open. Only a new process can try again.
     broken: bool,
+    /// Whether that was only its key, not the conversation.
+    refused_key: bool,
     next_id: u64,
     /// Messages that arrived piece by piece, so their end isn't shown twice.
     streamed: HashSet<String>,
@@ -72,6 +79,8 @@ pub struct Codex {
     own_tools: Option<ToolAccess>,
     /// The MCP servers of Settings, as its config has them.
     servers: Map<String, Value>,
+    /// An API key saved in rcode, to use instead of its own sign-in.
+    key: Option<String>,
 }
 
 impl Codex {
@@ -95,6 +104,7 @@ impl Codex {
             turn: None,
             interrupting: false,
             broken: false,
+            refused_key: false,
             next_id: OPEN_THREAD,
             streamed: HashSet::new(),
             requests: HashMap::new(),
@@ -106,6 +116,7 @@ impl Codex {
             sample: None,
             own_tools: None,
             servers: Map::new(),
+            key: None,
         }
     }
 
@@ -113,6 +124,12 @@ impl Codex {
     /// its environment.
     pub fn with_tools(mut self, tools: ToolAccess) -> Self {
         self.own_tools = Some(tools);
+        self
+    }
+
+    /// Signs it in with a key, for this process only.
+    pub fn with_key(mut self, key: String) -> Self {
+        self.key = Some(key);
         self
     }
 
@@ -226,6 +243,33 @@ impl Codex {
         self.turn_request = Some(self.request("turn/start", params, out));
     }
 
+    fn open_thread(&self, out: &mut Output) {
+        let method = if self.resume {
+            "thread/resume"
+        } else {
+            "thread/start"
+        };
+        let mut params = json!({"cwd": self.folders[0]});
+        if self.resume {
+            params["threadId"] = json!(self.thread);
+            params["excludeTurns"] = json!(true);
+        }
+        let mut config = self.servers.clone();
+        if let Some(ToolAccess { url, .. }) = &self.own_tools {
+            let server = json!({
+                "url": url,
+                "bearer_token_env_var": tools::TOKEN_VARIABLE,
+                // rcode ends every other call sooner itself.
+                "tool_timeout_sec": tools::PATIENT_TIMEOUT.as_secs(),
+            });
+            config.insert(format!("mcp_servers.{}", tools::SERVER), server);
+        }
+        if !config.is_empty() {
+            params["config"] = config.into();
+        }
+        out.send(json!({"id": OPEN_THREAD, "method": method, "params": params}));
+    }
+
     fn stop_turn(&mut self, out: &mut Output) {
         // It would start the next turn toward its goal by itself.
         if std::mem::take(&mut self.has_goal) {
@@ -256,31 +300,12 @@ impl Codex {
         match id {
             INITIALIZE if error.is_none() => {
                 out.send(json!({"method": "initialized"}));
-                let method = if self.resume {
-                    "thread/resume"
-                } else {
-                    "thread/start"
-                };
-                let mut params = json!({"cwd": self.folders[0]});
-                if self.resume {
-                    params["threadId"] = json!(self.thread);
-                    params["excludeTurns"] = json!(true);
+                match self.key.take() {
+                    Some(key) => out.send(codex_sign_in(SIGN_IN, &key)),
+                    None => self.open_thread(out),
                 }
-                let mut config = self.servers.clone();
-                if let Some(ToolAccess { url, .. }) = &self.own_tools {
-                    let server = json!({
-                        "url": url,
-                        "bearer_token_env_var": tools::TOKEN_VARIABLE,
-                        // rcode ends every other call sooner itself.
-                        "tool_timeout_sec": tools::PATIENT_TIMEOUT.as_secs(),
-                    });
-                    config.insert(format!("mcp_servers.{}", tools::SERVER), server);
-                }
-                if !config.is_empty() {
-                    params["config"] = config.into();
-                }
-                out.send(json!({"id": OPEN_THREAD, "method": method, "params": params}));
             }
+            SIGN_IN if error.is_none() => self.open_thread(out),
             OPEN_THREAD if error.is_none() => {
                 self.thread = string(&message["result"]["thread"], "id");
                 self.model = string(&message["result"], "model");
@@ -292,8 +317,9 @@ impl Codex {
                     self.start(&turn, out);
                 }
             }
-            INITIALIZE | OPEN_THREAD => {
+            INITIALIZE | SIGN_IN | OPEN_THREAD => {
                 self.broken = true;
+                self.refused_key = id == SIGN_IN;
                 if self.queued.is_some() {
                     self.end(Outcome::Failed, error.map(str::to_owned), out);
                 }
@@ -816,6 +842,10 @@ impl Adapter for Codex {
 
     fn needs_restart(&self, _settings: &Settings) -> bool {
         self.broken
+    }
+
+    fn keeps_conversation(&self) -> bool {
+        self.refused_key
     }
 
     fn is_busy(&self) -> bool {

@@ -14,7 +14,12 @@ import { ReplyText } from "@/components/chat/reply/reply-text"
 import { SubagentBranch } from "@/components/chat/reply/subagent-branch"
 import { TaskBranch } from "@/components/chat/reply/task-branch"
 import { TurnOutcome } from "@/components/chat/reply/turn-outcome"
-import { type ReplyBlock, toBlocks, waitBlock } from "@/lib/chat/activity"
+import {
+  describeDeletedSteps,
+  type ReplyBlock,
+  toBlocks,
+  waitBlock,
+} from "@/lib/chat/activity"
 import { toPlan } from "@/lib/chat/plans"
 import type { ChatTurn } from "@/models/chat"
 
@@ -32,8 +37,6 @@ interface Props {
   isBlocked: boolean
   /** What is being done before the agent can start. */
   preparing?: string
-  /** Whether the chat's agent is working, on this or on a later message. */
-  isBusy: boolean
   /** Whether a plan limit ended it, and the chat still waits for it. */
   isLimited: boolean
   /** Both are left out where the chat can't change. */
@@ -52,7 +55,6 @@ export const ChatReply = memo(function ChatReply({
   isLast,
   isBlocked,
   preparing,
-  isBusy,
   isLimited,
   onRetry,
   onUndo,
@@ -155,6 +157,11 @@ export const ChatReply = memo(function ChatReply({
           </PieceIn>
         )
       )}
+      {turn.deletedSteps ? (
+        <p className="text-xs text-muted-foreground">
+          {describeDeletedSteps(turn.deletedSteps)}
+        </p>
+      ) : null}
       <TaskBranch turnId={turn.id} />
       <TurnOutcome
         isLimited={isLimited}
@@ -164,7 +171,6 @@ export const ChatReply = memo(function ChatReply({
       <ReplySources turn={turn} />
       <ReplyChanges
         folder={folder}
-        isBusy={isBusy}
         onRewind={onRewind}
         onUndo={onUndo}
         turn={turn}

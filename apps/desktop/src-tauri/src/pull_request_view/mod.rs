@@ -13,7 +13,7 @@ pub(crate) mod self_hosted;
 mod stack_rebase;
 
 use crate::accounts;
-use crate::app::{AppHandle, Channel};
+use crate::app::Channel;
 use crate::cli::{environment, process};
 pub(crate) use link::Link;
 use regex::Regex;
@@ -32,7 +32,7 @@ const LISTED_CLOSED: usize = 50;
 /// A diff past this is cut, so a vendored folder can't freeze the page.
 const MAX_DIFF_BYTES: usize = 12 * 1024 * 1024;
 /// What a CLI's answer is read up to. A diff one byte past the limit is cut.
-const MAX_ANSWER_BYTES: usize = MAX_DIFF_BYTES + 1;
+pub(crate) const MAX_ANSWER_BYTES: usize = MAX_DIFF_BYTES + 1;
 
 /// What looks like a secret, kept out of saved context and error messages.
 pub(crate) static SENSITIVE_TEXT: LazyLock<Regex> = LazyLock::new(|| {
@@ -586,12 +586,11 @@ pub enum Verdict {
 /// list it fits and the latest first. `hostname` is the account's instance.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_inbox(
-    app: AppHandle,
     host: Host,
     hostname: String,
 ) -> Result<PullRequestInbox, String> {
     match host {
-        Host::Github => github::read_inbox(Some(app)).await,
+        Host::Github => github::read_inbox().await,
         Host::Gitlab => run_blocking(host, move || gitlab::inbox(&hostname)).await,
         Host::Bitbucket => run_blocking(host, move || bitbucket::inbox(&hostname)).await,
         Host::Origin => run_blocking(host, origin::inbox).await,
@@ -615,12 +614,11 @@ pub async fn pull_request_inbox(
 /// enough to show it while the rest is read, in half the time.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_preview(
-    app: AppHandle,
     url: String,
 ) -> Result<PullRequestSummary, String> {
     let link = parse_link(&url).await?;
     match link {
-        Link::Github(_) => github::read_preview(Some(app), url).await,
+        Link::Github(_) => github::read_preview(url).await,
         link => run_blocking(link.host(), move || dispatch_preview(&link)).await,
     }
 }
@@ -639,10 +637,10 @@ fn dispatch_preview(link: &Link) -> Result<PullRequestSummary, String> {
 /// One pull request, with its conversation, checks, commits and files. The
 /// slow parts are requests of their own, at the same time as the rest.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn pull_request_detail(app: AppHandle, url: String) -> Result<PullRequestDetail, String> {
+pub async fn pull_request_detail(url: String) -> Result<PullRequestDetail, String> {
     let link = parse_link(&url).await?;
     match link {
-        Link::Github(_) => github::read_detail(Some(app), url).await,
+        Link::Github(_) => github::read_detail(url).await,
         link => run_blocking(link.host(), move || dispatch_detail(&link)).await,
     }
 }
@@ -939,9 +937,17 @@ pub(crate) struct Cli {
 /// Runs a command with `input`, which ends there: a CLI reads all of it before
 /// it sends anything.
 fn feed(command: std::process::Command, input: Option<&str>) -> Option<process::Capture> {
+    feed_for(TIMEOUT, command, input)
+}
+
+fn feed_for(
+    timeout: Duration,
+    command: std::process::Command,
+    input: Option<&str>,
+) -> Option<process::Capture> {
     process::run_with_stdout_limit(
         command,
-        TIMEOUT,
+        timeout,
         &AtomicBool::new(false),
         input,
         MAX_ANSWER_BYTES,
@@ -956,6 +962,15 @@ impl Cli {
     /// Runs the CLI from the home folder, so it never takes a repository from
     /// the current folder, and feeds it `input` when there is some.
     fn run(&self, args: &[String], input: Option<&str>) -> Result<process::Capture, String> {
+        self.run_for(TIMEOUT, args, input)
+    }
+
+    fn run_for(
+        &self,
+        timeout: Duration,
+        args: &[String],
+        input: Option<&str>,
+    ) -> Result<process::Capture, String> {
         let env = environment::get(false);
         let name = self.host.name();
         let path = env
@@ -970,14 +985,20 @@ impl Cli {
         if let Some(home) = std::env::var_os("HOME") {
             command.current_dir(home);
         }
-        feed(command, input).ok_or_else(|| format!("{name}'s CLI couldn't start."))
+        feed_for(timeout, command, input).ok_or_else(|| format!("{name}'s CLI couldn't start."))
     }
 
     /// Reads something, and says why it couldn't.
     pub(crate) fn read(&self, args: &[String]) -> Result<String, String> {
+        self.read_bytes(args)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Reads something that isn't text, such as a picture.
+    pub(crate) fn read_bytes(&self, args: &[String]) -> Result<Vec<u8>, String> {
         let result = self.run(args, None)?;
         if result.success() {
-            return Ok(result.text());
+            return Ok(result.stdout);
         }
         Err(failure(
             self.host,
@@ -993,7 +1014,19 @@ impl Cli {
 
     /// Makes one change, and says in the host's words why it wasn't made.
     pub(crate) fn write(&self, args: &[String], input: Option<&str>) -> Result<String, String> {
-        let result = self.run(args, input)?;
+        self.written(self.run(args, input)?)
+    }
+
+    /// Makes a change that sends a file, which takes longer than most.
+    pub(crate) fn write_slowly(
+        &self,
+        args: &[String],
+        timeout: Duration,
+    ) -> Result<String, String> {
+        self.written(self.run_for(timeout, args, None)?)
+    }
+
+    fn written(&self, result: process::Capture) -> Result<String, String> {
         if result.success() {
             return Ok(result.text());
         }

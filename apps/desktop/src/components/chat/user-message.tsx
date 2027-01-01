@@ -3,6 +3,7 @@ import { Message, MessageContent } from "@repo/ui/components/message"
 import { Pencil, UserRound } from "lucide-react"
 import { memo, useRef, useState } from "react"
 import { AttachmentTile } from "@/components/chat/attachment-tile"
+import { ChatReference } from "@/components/chat/chat-reference"
 import { ReferenceIcon } from "@/components/chat/composer-reference"
 import {
   CopyAction,
@@ -20,8 +21,6 @@ import type { Prompt } from "@/models/chat"
 interface Props {
   prompt: Prompt
   sentAt: number
-  /** Whether the agent is working, so the chat can't change under it. */
-  isBusy: boolean
   /**
    * Sends it again with another text, in place of what came after it. Without
    * it the message can only be read.
@@ -36,7 +35,6 @@ interface Props {
 export const UserMessage = memo(function UserMessage({
   prompt,
   sentAt,
-  isBusy,
   onEdit,
 }: Props) {
   const {
@@ -85,7 +83,6 @@ export const UserMessage = memo(function UserMessage({
               mode !== "goal"
             }
             from={bubbleSize}
-            isBusy={isBusy}
             onCancel={() => setIsEditing(false)}
             onSend={(next) => onEdit(prompt.id, next)}
             secretsDraft={`edit:${prompt.id}`}
@@ -106,7 +103,12 @@ export const UserMessage = memo(function UserMessage({
               )}
               {splitReferences(text, mentions).map(
                 ({ text, mention, offset }) =>
-                  mention ? (
+                  mention?.kind === "chat" ? (
+                    <ChatReference
+                      key={`${offset}-${mention.id}`}
+                      mention={mention}
+                    />
+                  ) : mention ? (
                     <span
                       className="inline-flex max-w-full items-center gap-1 align-middle text-link"
                       key={`${offset}-${mention.id}`}

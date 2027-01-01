@@ -86,10 +86,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
       {
         id: "appearance",
         title: "Appearance",
-        description: "Light or dark, the colors and the mascot.",
+        description: "Light or dark, the sidebar, the colors and the mascot.",
         icon: Palette,
         keywords:
-          "theme dark light system mode color palette custom import export contrast mascot cat",
+          "theme dark light system mode color palette custom import export contrast mascot cat sidebar chats list group project",
       },
       {
         id: "keyboard",
@@ -168,10 +168,10 @@ export const settingsGroups: readonly SettingsGroup[] = [
         id: "providers",
         title: "Providers",
         description:
-          "rcode runs the agent CLIs you already pay for. Each one keeps its own sign-in, and rcode never sees it.",
+          "rcode runs the agent CLIs you already pay for. Each one keeps its own sign-in, which rcode never sees, or uses an API key you save here.",
         icon: Plug,
         keywords:
-          "agents connect cli sign in login install chatgpt codex openai claude anthropic cursor grok xai antigravity gemini google",
+          "agents connect cli sign in login install chatgpt codex openai claude anthropic cursor grok xai antigravity gemini google opencode github copilot pi kiro amazon aws fx vercel muse meta api key token",
       },
       {
         id: "models",
@@ -241,7 +241,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
         title: "Memory",
         description: "What rcode remembers between chats.",
         icon: Brain,
-        keywords: "knowledge",
+        keywords: "",
       },
     ],
   },

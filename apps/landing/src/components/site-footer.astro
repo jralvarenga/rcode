@@ -1,0 +1,72 @@
+---
+import { PettedCat } from "@/components/petted-cat"
+import { REPOSITORY } from "@/lib/links"
+
+const groups = [
+  {
+    title: "rcode",
+    links: [
+      { href: "#features", label: "Features" },
+      { href: "#more", label: "Everything else" },
+      { href: "#download", label: "Download" },
+    ],
+  },
+  {
+    title: "GitHub",
+    links: [
+      { href: REPOSITORY, label: "Source" },
+      { href: `${REPOSITORY}/issues`, label: "Issues" },
+      { href: `${REPOSITORY}/pulls`, label: "Pull requests" },
+      {
+        href: `${REPOSITORY}/blob/main/THIRD_PARTY_NOTICES`,
+        label: "Third-party notices",
+      },
+    ],
+  },
+]
+---
+
+{/* Always night here too, since it's under the last section's roofs. */}
+<footer class="dark overflow-hidden bg-background text-foreground">
+  <div class="mx-auto max-w-6xl px-5 pt-16 sm:px-8">
+    <div
+      class="flex flex-col justify-between gap-12 border-t pt-12 sm:flex-row"
+    >
+      <p class="max-w-xs text-lg leading-relaxed text-pretty">
+        Every coding agent, under one roof.
+      </p>
+      <nav aria-label="Footer" class="flex gap-16 sm:gap-24">
+        {
+          groups.map(({ title, links }) => (
+            <div class="flex flex-col gap-3">
+              <h2 class="font-medium">{title}</h2>
+              <ul class="flex flex-col gap-2">
+                {links.map(({ href, label }) => (
+                  <li>
+                    <a
+                      class="text-muted-foreground hover:text-foreground"
+                      href={href}
+                    >
+                      {label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+      </nav>
+    </div>
+    <div
+      class="relative pt-28 pb-10 font-pixel text-[clamp(7rem,30vw,22rem)] leading-[0.9] select-none"
+    >
+      <span aria-hidden="true" class="relative -ml-[0.06em] block w-fit">
+        rcode
+      </span>
+      {/* On top of the o. */}
+      <div class="absolute bottom-[calc(2.5rem+0.635em)] left-[0.98em]">
+        <PettedCat animation="nap" className="left-0 text-base leading-normal" client:visible size={128} />
+      </div>
+    </div>
+  </div>
+</footer>

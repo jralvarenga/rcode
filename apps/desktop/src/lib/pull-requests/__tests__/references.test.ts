@@ -35,3 +35,12 @@ test("resolves GitLab uploads from the project, the rest from the page", () => {
     "https://github.com/me/app/pull/notes.md"
   )
 })
+
+test("resolves the uploads of a GitLab issue from its project", () => {
+  expect(
+    resolveRelative(
+      "/uploads/ab/shot.png",
+      "https://git.example.com/group/app/-/issues/4"
+    )
+  ).toBe("https://git.example.com/group/app/uploads/ab/shot.png")
+})

@@ -7,11 +7,11 @@ mod browser;
 mod carry;
 #[cfg(feature = "desktop")]
 mod chat_windows;
+mod checkout_scans;
 mod checkouts;
 mod checkpoints;
 mod cli;
 mod computers;
-mod context_maps;
 mod descriptions;
 #[cfg(feature = "desktop")]
 mod devices;
@@ -25,6 +25,7 @@ mod mcp;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod menu;
 mod mole;
+mod pictures;
 mod private_file;
 mod project_file;
 mod projects;

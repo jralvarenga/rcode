@@ -30,7 +30,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// reads: no lock is taken and nothing is fetched.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_status(folder: String) -> Result<Option<GitStatus>, String> {
-    blocking(move || status::read_status(&folder)).await
+    blocking(move || crate::checkout_scans::one_at_a_time(&folder, || status::read_status(&folder)))
+        .await
 }
 
 #[derive(Debug, Serialize)]
@@ -123,6 +124,18 @@ pub async fn publish_repository(
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn pull_request_upstream(folder: String) -> Result<Option<String>, String> {
     blocking(move || hosts::upstream(&folder)).await
+}
+
+/// The address of the repository a checkout pushes to, on its host.
+pub(crate) fn repository_page(folder: &str) -> Result<String, String> {
+    let status = status::read_status(folder)?.ok_or("This folder isn't in a Git repository.")?;
+    let remote = status
+        .remote
+        .as_deref()
+        .ok_or("This repository has no remote.")?;
+    let url = read(&status.root, &["remote", "get-url", "--push", remote])?;
+    let hosts::Place { hostname, path, .. } = hosts::locate(url.trim())?;
+    Ok(format!("https://{hostname}/{path}"))
 }
 
 #[derive(Debug, PartialEq, Serialize)]

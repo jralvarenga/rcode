@@ -1,8 +1,7 @@
 import { Button } from "@repo/ui/components/button"
+import { CatMascot } from "@repo/ui/components/cat-mascot"
 import { FolderGit2 } from "lucide-react"
-
 import { HostIcon } from "@/components/host-icon"
-import { CatMascot } from "@/components/mascot/cat-mascot"
 import { usePreferences } from "@/lib/chat/preferences"
 import { describeRepository } from "@/lib/settings/repository"
 import { describeSource } from "@/lib/skills/describe"

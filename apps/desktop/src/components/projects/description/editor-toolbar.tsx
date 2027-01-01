@@ -9,6 +9,7 @@ import {
   currentListType$,
   editorInTable$,
   insertCodeBlock$,
+  insertImage$,
   insertTable$,
   insertThematicBreak$,
   openLinkEditDialog$,
@@ -36,6 +37,7 @@ import {
   Bold,
   ChevronDown,
   Code,
+  ImagePlus,
   Italic,
   Link,
   List,
@@ -49,7 +51,13 @@ import {
   Table,
   Undo2,
 } from "lucide-react"
-import type { ReactNode } from "react"
+import { type ReactNode, useRef } from "react"
+
+import {
+  pendingAddress,
+  pictureTypes,
+  takePictures,
+} from "@/lib/pictures/pending"
 
 const blocks = [
   { id: "paragraph", label: "Text", className: "" },
@@ -83,11 +91,16 @@ const lists = [
 interface ToolbarProps {
   /** Leaves out what a short text doesn't need. */
   isCompact?: boolean
+  canAddPictures?: boolean
   children: ReactNode
 }
 
 /** The editor's tools, made of rcode's own controls. */
-export function EditorToolbar({ isCompact = false, children }: ToolbarProps) {
+export function EditorToolbar({
+  isCompact = false,
+  canAddPictures = false,
+  children,
+}: ToolbarProps) {
   const [editor, block, format, list, isInTable] = useCellValues(
     activeEditor$,
     currentBlockType$,
@@ -102,6 +115,8 @@ export function EditorToolbar({ isCompact = false, children }: ToolbarProps) {
   const insertTable = usePublisher(insertTable$)
   const insertCode = usePublisher(insertCodeBlock$)
   const insertRule = usePublisher(insertThematicBreak$)
+  const insertImage = usePublisher(insertImage$)
+  const picker = useRef<HTMLInputElement>(null)
   const current = blocks.find(({ id }) => id === block) ?? blocks[0]
 
   function changeBlock(id: string): void {
@@ -176,6 +191,33 @@ export function EditorToolbar({ isCompact = false, children }: ToolbarProps) {
           />
         ))}
         <Tool icon={Link} keys="⌘K" label="Link" onUse={() => editLink()} />
+        {canAddPictures && (
+          <>
+            <input
+              accept={pictureTypes.join(",")}
+              hidden
+              multiple
+              onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? [])
+                for (const picture of takePictures(files)) {
+                  insertImage({
+                    src: pendingAddress(picture),
+                    altText: picture.name.replace(/\.[^.]+$/, ""),
+                  })
+                }
+                event.currentTarget.value = ""
+              }}
+              ref={picker}
+              type="file"
+            />
+            <Tool
+              icon={ImagePlus}
+              isDisabled={isInTable}
+              label="Picture"
+              onUse={() => picker.current?.click()}
+            />
+          </>
+        )}
         <Divider />
         {lists.map(({ id, icon, label }) => (
           <Tool

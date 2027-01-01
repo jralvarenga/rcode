@@ -21,6 +21,10 @@ import {
 } from "@mdxeditor/editor"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 
+import {
+  type EditorPictures,
+  picturesPlugin,
+} from "@/components/pictures/editor-pictures"
 import { EditorToolbar } from "@/components/projects/description/editor-toolbar"
 import { escapeTags, markdownStyle, mergeEdit } from "@/lib/projects/markdown"
 
@@ -85,6 +89,8 @@ interface Props {
   placeholder: string
   /** Fewer tools, under the text, and the focus stays where it was. */
   isCompact?: boolean
+  /** Lets the text have pictures. Without it, one opens as its source. */
+  pictures?: EditorPictures
   /** What goes at the end of the toolbar. */
   children: ReactNode
 }
@@ -97,6 +103,7 @@ export function MarkdownPage({
   popups,
   placeholder,
   isCompact = false,
+  pictures,
   children,
 }: Props) {
   const [opened] = useState(value)
@@ -105,6 +112,8 @@ export function MarkdownPage({
   const [markdownOptions] = useState<MDXEditorProps["toMarkdownOptions"]>(
     () => ({ ...markdownStyle(value), listItemIndent: "one", rule: "-" })
   )
+  const { page, canAdd = false } = pictures ?? {}
+  const hasPictures = Boolean(pictures)
   const plugins = useMemo(
     () => [
       headingsPlugin(),
@@ -126,15 +135,18 @@ export function MarkdownPage({
         codeMirrorExtensions: codeExtensions,
       }),
       markdownShortcutPlugin(),
+      ...(hasPictures ? [picturesPlugin({ page, canAdd })] : []),
       toolbarPlugin({
         toolbarClassName: "rcode-editor-toolbar",
         toolbarPosition: isCompact ? "bottom" : "top",
         toolbarContents: () => (
-          <EditorToolbar isCompact={isCompact}>{children}</EditorToolbar>
+          <EditorToolbar canAddPictures={canAdd} isCompact={isCompact}>
+            {children}
+          </EditorToolbar>
         ),
       }),
     ],
-    [children, isCompact]
+    [children, isCompact, hasPictures, page, canAdd]
   )
 
   // The editor's own autofocus only sets its selection, and WebKit doesn't

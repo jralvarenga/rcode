@@ -255,8 +255,6 @@ function joinTurns(chat: Conversation, news: News): ChatTurn[] {
             ({ saved: _, ...file }) => file
           ),
         }),
-      // That computer notes the work in the project's knowledge.
-      record: { skip: true },
     })
   )
   return [...chat.turns.slice(0, Math.max(0, start)), ...turns]

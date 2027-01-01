@@ -1,4 +1,5 @@
 import { Button } from "@repo/ui/components/button"
+import { CatMascot } from "@repo/ui/components/cat-mascot"
 import {
   Empty,
   EmptyContent,
@@ -8,8 +9,6 @@ import {
   EmptyTitle,
 } from "@repo/ui/components/empty"
 import { Link } from "@tanstack/react-router"
-
-import { CatMascot } from "@/components/mascot/cat-mascot"
 import { startNewChat } from "@/lib/chat/drafts"
 
 /** Shows for the address of a chat that isn't open anymore. */

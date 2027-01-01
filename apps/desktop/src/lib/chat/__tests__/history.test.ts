@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test"
-
+import { settle, until } from "@/lib/testing/settle"
 import type { SessionEvent } from "@/models/agents/session"
 import type { ChatModel, Conversation, Prompt } from "@/models/chat"
 
@@ -34,7 +34,6 @@ const closing: (() => void)[] = []
 let isFailing = false
 /** Whether what is sent to an agent never gets there. */
 let isUnreachable = false
-let summariesEnabled = false
 let chatWrite: Promise<void> | undefined
 let draftWrite: Promise<void> | undefined
 
@@ -86,10 +85,6 @@ function run(command: string, args: Record<string, unknown>): unknown {
     case "delete_project":
       projects.delete(args.id as string)
       return null
-    case "context_index":
-      return summariesEnabled
-        ? { maps: [{ folders: ["/work/app"], areas: ["Chat"] }] }
-        : null
     case "load_chat":
       return chats.get(args.chatId as string) ?? null
     case "save_chat": {
@@ -202,7 +197,7 @@ afterAll(async () => {
   // Nothing may go on once the stand-ins are gone.
   isFailing = false
   for (const close of closing) close()
-  await wait()
+  await settle()
   for (const [name, original] of originals) {
     if (original) Object.defineProperty(globalThis, name, original)
     else Reflect.deleteProperty(globalThis, name)
@@ -253,14 +248,6 @@ function prompt(id: string, access: Prompt["access"] = "ask"): Prompt {
   return { id, text: id, attachments: [], model, access }
 }
 
-const wait = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
-
-/** Waits for something to be saved, instead of for how long that takes. */
-async function until(isDone: () => boolean): Promise<void> {
-  for (let tries = 0; !isDone() && tries < 300; tries++) await wait(10)
-  if (!isDone()) throw new Error("It never happened")
-}
-
 const received = new Map<number, number>()
 let batches = 0
 
@@ -271,7 +258,7 @@ async function report(...events: SessionEvent[]): Promise<void> {
   const batch = { seq: batches, events }
   agent.batches.push(batch)
   pass(agent.events, batch)
-  await wait()
+  await settle()
 }
 
 const end: SessionEvent = {
@@ -288,13 +275,12 @@ beforeEach(() => {
   drafts.clear()
   isFailing = false
   isUnreachable = false
-  summariesEnabled = false
 })
 
 test("a chat comes back whole and its agent goes on with it", async () => {
   let app = await launch()
   app.sendPrompt("a", "/work/app", prompt("Fix it", "full"))
-  await wait()
+  await settle()
   await report(
     { type: "ready", nativeId: "native" },
     { type: "text", id: "t", delta: "Done" },
@@ -315,7 +301,7 @@ test("a chat comes back whole and its agent goes on with it", async () => {
   expect(after?.turns[0]?.prompt?.access).toBe("full")
 
   app.sendPrompt("a", "/work/app", prompt("More"))
-  await wait()
+  await settle()
   expect(opened.at(-1)?.resume).toBe("native")
   // It remembers, so it isn't told again.
   expect(sent.at(-1)).toBe("More")
@@ -324,7 +310,7 @@ test("a chat comes back whole and its agent goes on with it", async () => {
 test("a card for a secret still waits after a restart", async () => {
   let app = await launch()
   app.sendPrompt("a", "/work/app", prompt("Push it"))
-  await wait()
+  await settle()
   const card = {
     type: "secret" as const,
     id: "s",
@@ -341,20 +327,20 @@ test("a card for a secret still waits after a restart", async () => {
 
   // Nobody opens the chat, so the launch has to.
   app = await launch()
-  await wait()
+  await settle()
   expect(getChat(app)?.requests).toEqual([card])
 })
 
 test("a chat remembers which one it was branched off from", async () => {
   let app = await launch()
   app.sendPrompt("a", "/work/app", prompt("Fix it"))
-  await wait()
+  await settle()
   await report(end)
   const branchedFrom = { chatId: "b", title: "First", turnId: "Fix it" }
   const chat = getChat(app)
   if (!chat) throw new Error("The chat isn't open")
   app.useChatStore.setState({ chats: { a: { ...chat, branchedFrom } } })
-  await wait()
+  await settle()
 
   app = await launch()
   await app.openChat("a")
@@ -364,14 +350,14 @@ test("a chat remembers which one it was branched off from", async () => {
 test("a side chat comes back with the chat it's about after a restart", async () => {
   let app = await launch()
   app.sendPrompt("a", "/work/app", prompt("Fix it"))
-  await wait()
+  await settle()
   await report(end)
   const chat = getChat(app)
   if (!chat) throw new Error("The chat isn't open")
   const sideOf = { chatId: "a", turnId: "Fix it" }
   const side = { ...chat, id: "side", title: "Why?", sideOf }
   app.useChatStore.setState({ chats: { a: chat, side } })
-  await wait()
+  await settle()
 
   app = await launch()
   // Known from the list, so it's never listed as a chat of its own.
@@ -383,44 +369,14 @@ test("a side chat comes back with the chat it's about after a restart", async ()
   expect(chats.a?.turns).toHaveLength(1)
 })
 
-test("summarizes a finished turn in a separate session and saves its record", async () => {
-  const app = await launch()
-  summariesEnabled = true
-  app.sendPrompt("a", "/work/app", prompt("Keep the composer draft", "full"))
-  await wait()
-  await report(end)
-  await until(() => opened.length === 2 && sent.length === 2)
-
-  expect(opened[1]).toMatchObject({
-    folder: null,
-    followChanges: false,
-    settings: { access: "ask", model: "m" },
-  })
-  expect(opened[1]?.chatId).not.toBe("a")
-  expect(sent[1]).toContain('"areas":["Chat"]')
-  const record = {
-    kind: "fix",
-    title: "Keep composer drafts",
-    area: "Chat",
-    summary:
-      "The composer saves drafts before navigation. That preserves unsent work.",
-  }
-  await report(
-    { type: "text", id: "summary", delta: JSON.stringify(record) },
-    end
-  )
-  await until(() => Boolean(chats.get("a")?.turns[0]?.includes('"record"')))
-  expect(JSON.parse(chats.get("a")?.turns[0] ?? "{}").record).toEqual(record)
-})
-
 test("only saves the messages that changed", async () => {
   const app = await launch()
   app.sendPrompt("a", undefined, prompt("one"))
-  await wait()
+  await settle()
   await report(end)
   saves.length = 0
   app.sendPrompt("a", undefined, prompt("two"))
-  await wait()
+  await settle()
   await report(end)
   expect(
     saves.flatMap(({ turns }) => turns.map(({ position }) => position))
@@ -431,7 +387,7 @@ test("only saves the messages that changed", async () => {
 test("a reply that was cut off comes back as far as it got", async () => {
   let app = await launch()
   app.sendPrompt("a", undefined, prompt("one"))
-  await wait()
+  await settle()
   await report({ type: "text", id: "t", delta: "Half" })
   await until(() => Boolean(chats.get("a")?.turns[0]?.includes("Half")))
 
@@ -446,7 +402,7 @@ test("another page goes on with a reply without losing or repeating any", async 
   let app = await launch()
   app.sendPrompt("a", undefined, prompt("one"))
   app.sendPrompt("a", undefined, prompt("two"), "queue")
-  await wait()
+  await settle()
   await report({ type: "turnStarted" }, { type: "text", id: "t", delta: "On" })
   await until(() => Boolean(chats.get("a")?.turns[0]?.includes("On")))
   // The page goes before it saves this.
@@ -454,7 +410,7 @@ test("another page goes on with a reply without losing or repeating any", async 
 
   app = await openPage()
   expect(closed).toEqual([])
-  await wait()
+  await settle()
   expect(getChat(app)?.turns).toHaveLength(1)
   expect(getChat(app)?.turns[0]).toMatchObject({
     status: "running",
@@ -475,7 +431,7 @@ test("another page goes on with a reply without losing or repeating any", async 
 test("another page still shows what the agent asked", async () => {
   let app = await launch()
   app.sendPrompt("a", undefined, prompt("one"))
-  await wait()
+  await settle()
   const questions = [
     { id: "q", header: "", text: "Which?", options: [], multiple: false },
   ]
@@ -484,6 +440,26 @@ test("another page still shows what the agent asked", async () => {
 
   app = await openPage()
   expect(getChat(app)?.requests).toMatchObject([{ type: "question", id: "r" }])
+})
+
+test("what the agent asks in the middle of a reply is saved at once", async () => {
+  const app = await launch()
+  app.sendPrompt("a", undefined, prompt("one"))
+  await settle()
+  await report({ type: "turnStarted" }, { type: "text", id: "t", delta: "On" })
+  await until(() => Boolean(chats.get("a")?.turns[0]?.includes("On")))
+  saves.length = 0
+  const questions = [
+    { id: "q", header: "", text: "Which?", options: [], multiple: false },
+  ]
+  await report(
+    { type: "text", id: "t", delta: "ce" },
+    { type: "question", id: "r", questions }
+  )
+  // Well before a reply being written is saved again.
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(chats.get("a")?.turns[0]).toContain("Once")
+  expect(getChat(app)?.turns[0]?.status).toBe("running")
 })
 
 test("a message that was on its way arrives once from the next page", async () => {
@@ -500,7 +476,7 @@ test("a message that was on its way arrives once from the next page", async () =
 
   // It did arrive this time, so the page after that sends nothing.
   app = await openPage()
-  await wait()
+  await settle()
   expect(sent).toHaveLength(2)
   expect(getChat(app)?.turns).toMatchObject([{ status: "running" }])
 })
@@ -508,7 +484,7 @@ test("a message that was on its way arrives once from the next page", async () =
 test("an agent whose chat is gone is closed by the next page", async () => {
   const app = await launch()
   app.sendPrompt("a", undefined, prompt("one"))
-  await wait()
+  await settle()
   chats.delete("a")
   await openPage()
   expect(closed).toEqual(["a"])
@@ -532,7 +508,7 @@ test("a draft and its files come back until they are sent", async () => {
     ...prompt("Now"),
     attachments: app.takeDraft("a"),
   })
-  await wait()
+  await settle()
   expect(drafts.size).toBe(0)
   expect(chats.get("a")?.turns[0]).toContain("2-notes.txt")
 })
@@ -633,10 +609,10 @@ test("an emptied New chat is reused in the folder chosen since", async () => {
 test("archiving stops the agent, keeps the chat and survives a restart", async () => {
   let app = await launch()
   app.sendPrompt("a", undefined, prompt("one"))
-  await wait()
+  await settle()
   app.sendPrompt("a", undefined, prompt("queued"))
   app.archiveChats(["a"])
-  await wait()
+  await settle()
   expect(closed).toEqual(["a"])
   // Nothing that waited goes out after it.
   expect(sent).toEqual([`${app.newAgentNote}\n\none`])
@@ -647,7 +623,7 @@ test("archiving stops the agent, keeps the chat and survives a restart", async (
   expect(app.useChatStore.getState().saved.a?.archivedAt).toBeInstanceOf(Date)
   app.unarchiveChat("a")
   app.renameChat("a", " Named ")
-  await wait()
+  await settle()
   app = await launch()
   expect(app.useChatStore.getState().saved.a).toMatchObject({ title: "Named" })
   expect(app.useChatStore.getState().saved.a?.archivedAt).toBeUndefined()
@@ -658,11 +634,11 @@ test("archiving stops the agent, keeps the chat and survives a restart", async (
 test("a deleted chat is gone, even in the middle of a reply", async () => {
   let app = await launch()
   app.sendPrompt("a", undefined, prompt("one"))
-  await wait()
+  await settle()
   app.changeDraft("a", { text: "Unsent" })
   await report({ type: "text", id: "t", delta: "Half" })
   app.deleteChat("a")
-  await wait(1100)
+  await settle(1100)
   expect(chats.has("a") || drafts.has("a")).toBe(false)
   app = await launch()
   await app.openChat("a")
@@ -697,14 +673,14 @@ test("says when saving fails", async () => {
   const app = await launch()
   isFailing = true
   app.sendPrompt("a", undefined, prompt("one"))
-  await wait()
+  await settle()
   expect(app.useChatStore.getState().historyError).toBe("The disk is full.")
 
   // What couldn't be saved gets another try when the window closes.
   expect(chats.has("a")).toBe(false)
   isFailing = false
   closing.at(-1)?.()
-  await wait()
+  await settle()
   expect(chats.has("a")).toBe(true)
   expect(app.useChatStore.getState().historyError).toBeUndefined()
 })
@@ -716,7 +692,7 @@ test("a worktree, a settled chat and a draft's checkout outlive a restart", asyn
     path: "/trees/app/fix",
     branch: "fix",
   })
-  await wait()
+  await settle()
   await report(end)
   app.settleChats(["a"])
   app.changeDraft("b", {
@@ -750,7 +726,7 @@ test("a chat's group and its move to another project outlive a restart", async (
     createdAt: 1,
   })
   app.sendPrompt("a", "/work/app", prompt("Fix it"))
-  await wait()
+  await settle()
   await report(end)
   const groupId = await app.createGroup({
     name: "Launch",

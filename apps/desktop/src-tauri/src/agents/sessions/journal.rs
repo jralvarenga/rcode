@@ -10,8 +10,8 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
-/// Far more than a page leaves unsaved for the second it takes to save. Past
-/// it nobody is saving, and the memory matters more.
+/// Far more than a page leaves unsaved for the ten seconds it can wait to save
+/// a long reply. Past it nobody is saving, and the memory matters more.
 const MOST_KEPT: usize = 64 * 1024 * 1024;
 
 /// What happened since the last batch, numbered in order from one.

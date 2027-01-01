@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test"
 
-import {
+// What it imports listens to the window.
+Object.assign(globalThis, {
+  window: globalThis,
+  addEventListener: () => undefined,
+})
+const {
   findBusy,
   flattenChats,
   groupAtWork,
@@ -10,7 +15,7 @@ import {
   orderChats,
   searchChats,
   splitAway,
-} from "@/lib/chat/list"
+} = await import("@/lib/chat/list")
 
 const at = (minute: number) => new Date(2026, 0, 1, 0, minute)
 
@@ -379,4 +384,47 @@ test("snoozed chats leave their section, the first to come back first", () => {
   expect(active.chats).toEqual([])
   expect(ids(active.snoozed)).toEqual(["d", "c", "b"])
   expect(ids(active.settled)).toEqual(["e"])
+})
+
+const { listDrafts } = await import("@/lib/chat/list")
+
+function written(text: string, minute: number) {
+  return { text, attachments: [], updatedAt: at(minute).getTime() }
+}
+
+test("keeps the open draft's place and row while it's written", () => {
+  const heldAt = new Map<string, number>()
+  const listing = { isSent: () => false, openId: "a", heldAt }
+  const first = listDrafts({ a: written("Idea", 1) }, listing)
+  const typed = listDrafts({ a: written("Idea", 5) }, listing)
+  expect(JSON.stringify(typed)).toBe(JSON.stringify(first))
+  expect(typed[0]?.updatedAt).toEqual(at(1))
+})
+
+test("moves a draft up once the person leaves it", () => {
+  const heldAt = new Map<string, number>()
+  const drafts = { a: written("Idea", 1) }
+  listDrafts(drafts, { isSent: () => false, openId: "a", heldAt })
+  const left = listDrafts(
+    { a: written("Idea", 5) },
+    { isSent: () => false, heldAt }
+  )
+  expect(left[0]?.updatedAt).toEqual(at(5))
+  expect(heldAt.size).toBe(0)
+})
+
+test("a sent chat's draft only says it has one, whatever is written", () => {
+  const listing = { isSent: () => true, heldAt: new Map<string, number>() }
+  const before = listDrafts({ a: written("one", 1) }, listing)
+  const after = listDrafts({ a: written("one two", 2) }, listing)
+  expect(JSON.stringify(after)).toBe(JSON.stringify(before))
+  expect(after.map(({ id }) => id)).toEqual(["a"])
+})
+
+test("leaves out the draft New chat is writing, and empty ones", () => {
+  const rows = listDrafts(
+    { a: written("Idea", 1), b: written("Other", 2), c: written(" ", 3) },
+    { isSent: () => false, hiddenId: "a", heldAt: new Map() }
+  )
+  expect(rows.map(({ id }) => id)).toEqual(["b"])
 })

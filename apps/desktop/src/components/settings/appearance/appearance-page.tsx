@@ -1,27 +1,22 @@
 import { Button } from "@repo/ui/components/button"
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group"
-import { Import, Monitor, Moon, Plus, Sun } from "lucide-react"
+import { Import, Plus } from "lucide-react"
 import { useId, useState } from "react"
 
 import { ImportThemeDialog } from "@/components/settings/appearance/import-theme-dialog"
 import { MascotSetting } from "@/components/settings/appearance/mascot-setting"
+import { SidebarChatsSetting } from "@/components/settings/appearance/sidebar-chats-setting"
 import { ThemeCard } from "@/components/settings/appearance/theme-card"
 import { ThemeEditor } from "@/components/settings/appearance/theme-editor"
 import { SettingRow } from "@/components/settings/worktrees/setting-row"
 import { useTheme } from "@/components/theme-provider"
 import { useColorThemes } from "@/hooks/appearance/use-color-themes"
 import { useCopy } from "@/hooks/use-copy"
+import { MODES } from "@/lib/appearance/modes"
 import { duplicateTheme, saveColorTheme } from "@/lib/appearance/store"
 import { exportTheme } from "@/lib/appearance/themes"
-import type { Theme } from "@/lib/theme"
 
-const MODES: { value: Theme; title: string; icon: typeof Sun }[] = [
-  { value: "light", title: "Light", icon: Sun },
-  { value: "dark", title: "Dark", icon: Moon },
-  { value: "system", title: "System", icon: Monitor },
-]
-
-/** Settings → Appearance: light or dark, the color theme, and the mascot. */
+/** Settings → Appearance: light or dark, the sidebar, the color theme, and the mascot. */
 export function AppearancePage() {
   const id = useId()
   const { theme: mode, setTheme: setMode } = useTheme()
@@ -61,6 +56,7 @@ export function AppearancePage() {
           detail="System follows your computer’s setting."
           title={<span id={`${id}-mode`}>Mode</span>}
         />
+        <SidebarChatsSetting />
       </div>
 
       <section className="flex flex-col gap-4">

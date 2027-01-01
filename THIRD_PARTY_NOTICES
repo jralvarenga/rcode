@@ -7,7 +7,9 @@ apps/desktop/src/lib/usage/limits.ts adapts the T3 Code usage-limit pace, and
 Grok Build's limit in apps/desktop/src-tauri/src/agents/usage.rs follows the
 T3 Code Cursor usage-limit reader. Finding and starting code editors in
 apps/desktop/src-tauri/src/editors.rs, and the "Open in" control, follow the
-T3 Code editor launcher and picker. The integrated terminal in
+T3 Code editor launcher and picker. The marks of VS Code Insiders, Finder and
+File Explorer in apps/desktop/src/assets/editors (vscode-insiders.svg,
+finder.svg and file-explorer.svg) are T3 Code's. The integrated terminal in
 apps/desktop/src/components/terminal and apps/desktop/src/lib/terminal follows
 the T3 Code terminal drawer, its shortcuts and its editing keys. Keeping agents
 and the computer awake while the window is closed, in
@@ -111,10 +113,22 @@ apps/desktop/src-tauri/src/pull_request_view/github/stack.rs,
 apps/desktop/src-tauri/src/pull_request_view/stack_rebase.rs and
 apps/desktop/src/lib/pull-requests/stack-actions.ts, adapts the T3 Code GitHub
 stack actions, its cascade rebase and its stack merge scope.
+Deleting old steps of replies, in apps/desktop/src-tauri/src/history/steps.rs
+and apps/desktop/src/lib/storage/old-steps.ts, follows the T3 Code step
+retention: what goes, the size it starts at and how old a chat must be. Giving
+free pages back to the disk, in apps/desktop/src-tauri/src/history/reclaim.rs,
+adapts its database reclaim pass: its batch sizes, rests, limits and cache.
 
 Window capture in apps/desktop/src-tauri/src/window_capture and
 apps/desktop/src/lib/window-capture follows T3 Code's SnapShots, including
 its modifier-state and key-down counter approach.
+
+Running OpenCode, GitHub Copilot, Pi, Kiro, fx and Muse, in
+apps/desktop/src-tauri/src/agents, follows the T3 Code provider drivers: how
+each is made to ask first, Kiro's models and efforts, and the extension that
+asks for Pi. Their marks in apps/desktop/src/assets/agents and
+apps/landing/public/agents come from T3 Code too. The marks are trademarks of
+their owners and are only used to identify each agent.
 
 MIT License
 
@@ -141,7 +155,7 @@ SOFTWARE.
 
 theSVG
 
-The editor marks in apps/desktop/src/assets/editors come from
+The other editor marks in apps/desktop/src/assets/editors come from
 https://thesvg.org. The marks are trademarks of their owners and are only used
 to identify each editor.
 
@@ -273,3 +287,11 @@ TypeScript workflow compiler
 
 Microsoft TypeScript 5.9.3 is distributed under Apache License 2.0.
 https://github.com/microsoft/TypeScript/blob/v5.9.3/LICENSE.txt
+
+------------------------------------------------------------------------------
+
+Geist Pixel
+
+The landing page's display font, apps/landing/src/assets/fonts/GeistPixel-Square.woff2.
+Copyright (c) 2023 Vercel, in collaboration with basement.studio. Licensed under
+the SIL Open Font License 1.1, in apps/landing/src/assets/fonts/OFL.txt.

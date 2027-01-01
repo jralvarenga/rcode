@@ -7,7 +7,6 @@ import {
   questionSchema,
   toolSchema,
 } from "@/models/agents/session"
-import { changeRecordSchema } from "@/models/change-record"
 import type {
   AgentThread,
   BranchOrigin,
@@ -97,6 +96,12 @@ const agentSchema = z.enum([
   "claude",
   "openai",
   "grok",
+  "opencode",
+  "copilot",
+  "pi",
+  "kiro",
+  "fx",
+  "muse",
   "gemini",
   "antigravity",
 ])
@@ -228,7 +233,7 @@ export const turnSchema = z.object({
   error: z.string().optional(),
   changes: z.array(diffSchema).optional(),
   isUndone: z.boolean().optional(),
-  record: changeRecordSchema.optional().catch(undefined),
+  deletedSteps: z.number().int().positive().optional().catch(undefined),
 }) satisfies z.ZodType<ChatTurn>
 
 const newWorktree = {
@@ -284,9 +289,9 @@ export const liveSchema = z.object({
       worktree: z.string().optional(),
       otherFolders: z.array(z.string()),
       knowsProject: z.boolean().optional(),
-      contextMap: z.string().optional(),
       suggests: z.boolean(),
       mcpRevision: z.number().catch(0),
+      keyRevision: z.number().catch(0),
       nativeId: z.string().optional(),
       informed: z.boolean(),
       watchInstructions: z.boolean().optional(),

@@ -41,7 +41,7 @@ pub struct AppHandle(Arc<Inner>);
 pub struct Paths {
     pub data: PathBuf,
     pub home: PathBuf,
-    /// What comes with rcode, such as the Graphify worker.
+    /// What comes with rcode, such as the engine.
     pub resources: PathBuf,
 }
 
@@ -131,7 +131,7 @@ pub fn of(app: &tauri::AppHandle) -> AppHandle {
 /// Everything the commands share, whoever runs them.
 pub fn builder(paths: Paths) -> Builder {
     use crate::{
-        accounts, agents, browser, computers, context_maps, history, mcp, projects, remote,
+        accounts, agents, browser, computers, history, mcp, projects, remote,
         terminals, usage,
     };
     Builder::new(paths)
@@ -142,7 +142,6 @@ pub fn builder(paths: Paths) -> Builder {
         .manage(mcp::McpState::default())
         .manage(accounts::TaskState::default())
         .manage(history::HistoryState::default())
-        .manage(context_maps::ContextMaps::default())
         .manage(projects::CloneState::default())
         .manage(usage::UsageState::default())
         .manage(terminals::Terminals::default())

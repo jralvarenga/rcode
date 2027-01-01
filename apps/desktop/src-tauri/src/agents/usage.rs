@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT. See THIRD_PARTY_NOTICES.
 //! Reads how much of its plan's limits an account has used, from the CLI.
 use super::{
-    ProviderId, environment,
+    ProviderId, keys,
     locate::{Flavor, locate},
     probe,
 };
@@ -228,6 +228,7 @@ type Parse = fn(&Value) -> Option<Vec<UsageLimit>>;
 /// Returns the account's limits, or `None` for a CLI that doesn't report them.
 /// An account without limits, such as an API key, has an empty list.
 pub(super) fn read(id: ProviderId) -> Result<Option<Vec<UsageLimit>>, String> {
+    let env = keys::environment(id, false);
     let (request, parse): (_, Parse) = match id {
         ProviderId::Openai => (
             (
@@ -237,8 +238,9 @@ pub(super) fn read(id: ProviderId) -> Result<Option<Vec<UsageLimit>>, String> {
             parse_codex,
         ),
         ProviderId::Claude => (("get_usage", json!({})), parse_claude),
+        // The plan isn't what pays for it then.
+        ProviderId::Grok if env.has_keys() => return Ok(Some(Vec::new())),
         ProviderId::Grok => {
-            let env = environment::get(false);
             let cancel = AtomicBool::new(false);
             let cli = locate(id, &env, &cancel).ok_or("The CLI isn't installed.")?;
             // Grok's own 1.x signs in to x.ai, not Cursor, and can't report it outside its TUI.
@@ -248,9 +250,11 @@ pub(super) fn read(id: ProviderId) -> Result<Option<Vec<UsageLimit>>, String> {
             let grok_home = env.data_home("GROK_HOME", ".grok");
             return read_cursor(cli.flavor, &grok_home, &cancel);
         }
-        ProviderId::Antigravity | ProviderId::Gemini => return Ok(None),
+        _ => return Ok(None),
     };
-    let env = environment::get(false);
+    if env.has_keys() {
+        return Ok(Some(Vec::new()));
+    }
     let cancel = AtomicBool::new(false);
     let cli = locate(id, &env, &cancel).ok_or("The CLI isn't installed.")?;
     probe::exchange(id, &env, &cli, Some(request), TIMEOUT, &cancel)

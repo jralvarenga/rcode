@@ -23,7 +23,7 @@ use crate::{
         tools::AgentTools,
     },
     app::{self, AppHandle, Paths, State},
-    context_maps, remote, terminals,
+    remote, terminals,
 };
 use place::{Lock, Record};
 use seat::Seat;
@@ -115,6 +115,8 @@ async fn serve(paths: Paths, is_remote: bool, _lock: &Lock) -> Result<(), String
         .manage(Server::new(Arc::clone(&seat), token.clone()))
         .build(move |event, payload| events.emit(event, &payload));
     crate::computers::capacity::track(&app);
+    crate::agents::keys::set_up(&app);
+    crate::history::reclaim::set_up(&app);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|error| format!("rcode can't listen on this computer: {error}"))?;
@@ -214,7 +216,7 @@ async fn tidy(app: AppHandle) {
 /// Whether ending the server now would cut something off.
 pub fn is_busy(app: &AppHandle) -> bool {
     let work = *lock(&app.state::<Server>().work);
-    work.working + work.waiting > 0 || work.is_finishing || context_maps::is_running(app)
+    work.working + work.waiting > 0 || work.is_finishing
 }
 
 /// Says what is going on, which decides whether the computer stays awake.

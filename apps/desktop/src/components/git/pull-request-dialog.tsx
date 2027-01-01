@@ -35,6 +35,7 @@ import {
 } from "@/lib/git/actions"
 import { fetchBranchCommits, fetchUpstream } from "@/lib/git/commands"
 import { closeGitDialog, type GitTarget } from "@/lib/git/dialogs"
+import { takesPictures } from "@/lib/pictures/sites"
 import { isMac } from "@/lib/platform"
 import { hostWords, pullRequestTerm } from "@/lib/pull-requests/hosts"
 import { branchName } from "@/lib/worktrees/branch-name"
@@ -295,6 +296,7 @@ function PullRequestForm({ target, status, open }: FormProps) {
       <MessageEditor
         bodyPlaceholder="Say what it does and why, in Markdown."
         draft={text}
+        canAddPictures={takesPictures(status.host)}
         isLoading={commits.isLoading}
         isWriting={isBusy}
         titleLabel="Title"

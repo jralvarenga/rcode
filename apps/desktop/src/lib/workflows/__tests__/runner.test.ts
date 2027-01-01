@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test"
-
+import { settle } from "@/lib/testing/settle"
 import type { SessionEvent } from "@/models/agents/session"
 import type { ChatModel } from "@/models/chat"
 import type { Workflow, WorkflowRun, WorkflowStep } from "@/models/workflow"
@@ -296,7 +296,6 @@ const { deliverHook, rotateHook, startHooks } = await import(
   "@/lib/workflows/hooks"
 )
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
 const received = new Map<number, number>()
 const chatOf = (runId: string, step = 0) =>
   getRun(runId)?.states[step]?.chatId ?? ""

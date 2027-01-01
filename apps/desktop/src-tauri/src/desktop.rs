@@ -17,6 +17,8 @@ fn manage(handle: &tauri::AppHandle) -> tauri::Result<()> {
             .map_err(|error| error.to_string())
     });
     computers::capacity::track(&app);
+    agents::keys::set_up(&app);
+    history::reclaim::set_up(&app);
     handle.manage(app);
     Ok(())
 }
@@ -159,6 +161,9 @@ pub fn run() {
             agents::agent_models,
             agents::agent_servers,
             agents::agent_usage,
+            agents::keys::agent_keys,
+            agents::keys::save_agent_key,
+            agents::keys::remove_agent_key,
             agents::import::importable_sessions,
             agents::import::read_importable_session,
             usage::token_usage,
@@ -220,18 +225,13 @@ pub fn run() {
             browser::popout::open_popout,
             browser::popout::close_popout,
             browser::popout::leave_popout,
-            context_maps::context_index,
-            context_maps::context_graph,
-            context_maps::context_note,
-            context_maps::context_for_folder,
-            context_maps::refresh_context,
-            context_maps::reveal_context,
             history::load_history,
             history::load_chat,
             history::chat_heads,
             history::search::search_messages,
             history::search::chat_preview,
             history::chat_storage,
+            history::steps::delete_old_steps,
             storage::disk_space,
             storage::storage_usage,
             storage::clear_storage,
@@ -284,6 +284,8 @@ pub fn run() {
             issues::issue_edit,
             issues::issue_places,
             issues::create_issue,
+            pictures::read_picture,
+            pictures::send_picture,
             github_activity::github_activity,
             projects::check_folder,
             projects::create_project_folder,
@@ -369,6 +371,7 @@ pub fn run() {
             terminals::resize_terminal,
             terminals::close_terminal,
             terminals::list_terminals,
+            terminals::list_own_terminals,
             terminals::show_terminal_app,
             terminals::plan_takeover,
             terminals::stop_terminal,

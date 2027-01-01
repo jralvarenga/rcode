@@ -42,9 +42,18 @@ pub(super) struct Folders {
     pub agents: Vec<ProviderId>,
 }
 
-use ProviderId::{Antigravity, Claude, Gemini, Grok, Openai};
+use ProviderId::{Antigravity, Claude, Copilot, Gemini, Grok, Muse, Openai, Opencode, Pi};
 
-const SHARED_BY: &[ProviderId] = &[Openai, Grok, Antigravity, Gemini];
+const SHARED_BY: &[ProviderId] = &[
+    Openai,
+    Grok,
+    Opencode,
+    Copilot,
+    Pi,
+    Muse,
+    Antigravity,
+    Gemini,
+];
 
 impl Folders {
     pub fn new(env: &Environment) -> Self {
@@ -63,12 +72,23 @@ impl Folders {
                 folder: env.data_home("GROK_HOME", ".grok").join("skills"),
                 agents: &[Grok],
             },
+            Place {
+                folder: env
+                    .data_home("XDG_CONFIG_HOME", ".config")
+                    .join("opencode/skills"),
+                agents: &[Opencode],
+            },
+            at(".copilot/skills", &[Copilot]),
+            at(".pi/agent/skills", &[Pi]),
             at(".gemini/skills", &[Gemini, Antigravity]),
             at(".gemini/config/skills", &[Antigravity]),
             at(".gemini/antigravity-cli/skills", &[Antigravity]),
         ];
-        let agents = [Openai, Claude, Grok, Antigravity, Gemini]
-            .into_iter()
+        // Kiro and fx only read it for sure inside of a project.
+        let agents = [Openai, Claude]
+            .iter()
+            .chain(&SHARED_BY[1..])
+            .copied()
             .filter(|id| id.binaries().iter().any(|name| env.resolve(name).is_some()))
             .collect();
         Self {
