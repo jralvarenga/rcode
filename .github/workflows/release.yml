@@ -51,13 +51,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Paused: the macOS app is built by hand. Turn these on together with
-          # the darwin lines of the update feed in `publish`.
+          # Paused: the macOS app is built by hand. Turn this on together with
+          # the darwin line of the update feed in `publish`.
           # - runner: macos-15
           #   target: aarch64-apple-darwin
-          #   bundles: app,dmg
-          # - runner: macos-15-intel
-          #   target: x86_64-apple-darwin
           #   bundles: app,dmg
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
@@ -251,9 +248,7 @@ jobs:
           base="https://github.com/$GH_REPO/releases/download/$tag"
           # Paused with the macOS builds. Put these back in the command below:
           #   --rawfile arm rcode-aarch64.app.tar.gz.sig \
-          #   --rawfile intel rcode-x86_64.app.tar.gz.sig \
           #   "darwin-aarch64": {url: ($base + "/rcode-aarch64.app.tar.gz"), signature: ($arm | rtrimstr("\n"))},
-          #   "darwin-x86_64": {url: ($base + "/rcode-x86_64.app.tar.gz"), signature: ($intel | rtrimstr("\n"))},
           jq -n --arg version "$VERSION" --arg base "$base" \
             --rawfile windows rcode-windows-x64-setup.exe.sig \
             --rawfile linux rcode-linux-x86_64.AppImage.sig \

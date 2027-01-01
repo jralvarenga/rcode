@@ -1,7 +1,6 @@
 /**
- * Releases rcode for this Mac's processor by hand, for when GitHub Actions
- * can't. A merge into `prod` is still the normal way, and the only one that
- * builds every system.
+ * Releases rcode for Macs with Apple Silicon by hand, which are the only ones it
+ * runs on. A merge into `prod` releases it for the other systems.
  *
  * Only an admin of the repository can publish: `gh` uses the account of whoever
  * runs this, and GitHub refuses the rest. Nothing here gives anyone access.
@@ -24,7 +23,9 @@ function stop(why: string): never {
 }
 
 $.cwd(root)
-if (process.platform !== "darwin") stop("This only builds the macOS app.")
+if (process.platform !== "darwin" || process.arch !== "arm64") {
+  stop("This only builds the macOS app, on a Mac with Apple Silicon.")
+}
 
 if (!isDryRun) {
   const access = await $`gh api repos/${REPOSITORY} --jq .permissions.admin`
@@ -89,10 +90,9 @@ await $`bun run build:app --bundles dmg --config ${config}`.cwd(desktop).env({
   APPLE_SIGNING_IDENTITY: process.env.APPLE_SIGNING_IDENTITY ?? "-",
 })
 
-const processor = process.arch === "arm64" ? "aarch64" : "x64"
 const dmg = resolve(
   desktop,
-  `src-tauri/target/release/bundle/dmg/rcode_${version}_${processor}.dmg`
+  `src-tauri/target/release/bundle/dmg/rcode_${version}_aarch64.dmg`
 )
 await stat(dmg).catch(() => stop(`The build left no ${dmg}`))
 if (isDryRun) {

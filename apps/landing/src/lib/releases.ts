@@ -2,13 +2,8 @@ import { LATEST_RELEASE_API } from "@/lib/links"
 
 const CACHE_KEY = "rcode-latest-release"
 
-/** The end of each disk image's name, as Tauri writes it. */
-const DISK_IMAGES = {
-  appleSilicon: "_aarch64.dmg",
-  intel: "_x64.dmg",
-} as const
-
-export type MacChip = keyof typeof DISK_IMAGES
+/** The end of the disk image's name, as Tauri writes it for Apple Silicon. */
+const DISK_IMAGE = "_aarch64.dmg"
 
 interface ReleaseAsset {
   name: string
@@ -57,11 +52,8 @@ export async function fetchLatestRelease(): Promise<Release> {
   return release
 }
 
-/** The address of a release's disk image for a chip, if it has one. */
-export function findDiskImage(
-  release: Release,
-  chip: MacChip
-): string | undefined {
-  return release.assets.find(({ name }) => name.endsWith(DISK_IMAGES[chip]))
+/** The address of a release's disk image, if it has one. */
+export function findDiskImage(release: Release): string | undefined {
+  return release.assets.find(({ name }) => name.endsWith(DISK_IMAGE))
     ?.browser_download_url
 }
