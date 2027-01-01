@@ -5,6 +5,11 @@
  * Only an admin of the repository can publish: `gh` uses the account of whoever
  * runs this, and GitHub refuses the rest. Nothing here gives anyone access.
  *
+ * With a Developer ID certificate in the keychain, the app is signed with it and
+ * notarized by Apple. The sign-in for that is in the keychain too, saved once
+ * with `notarytool`. Without a certificate the app is only signed ad hoc, and
+ * macOS blocks its first launch until the person allows it.
+ *
  * `--dry-run` builds what is checked out and publishes nothing.
  */
 import { stat } from "node:fs/promises"
@@ -13,6 +18,7 @@ import { $ } from "bun"
 
 const REPOSITORY = "jralvarenga/rcode"
 const GITHUB = `https://github.com/${REPOSITORY}`
+const NOTARY_PROFILE = "rcode"
 const desktop = resolve(import.meta.dirname, "..")
 const root = resolve(desktop, "../..")
 const isDryRun = process.argv.includes("--dry-run")
@@ -20,6 +26,34 @@ const isDryRun = process.argv.includes("--dry-run")
 function stop(why: string): never {
   console.error(why)
   process.exit(1)
+}
+
+/** The certificate to sign with, or `null` when this Mac has none. */
+async function findIdentity(): Promise<string | null> {
+  const chosen = process.env.APPLE_SIGNING_IDENTITY
+  if (chosen) return chosen === "-" ? null : chosen
+  const found = await $`security find-identity -v -p codesigning`.text()
+  return found.match(/"(Developer ID Application: [^"]+)"/)?.[1] ?? null
+}
+
+/** Has Apple check the disk image, and attaches its answer to it. */
+async function notarize(dmg: string): Promise<void> {
+  console.log("Waiting for Apple to notarize it, which can take minutes.")
+  const sent =
+    await $`xcrun notarytool submit ${dmg} --keychain-profile ${NOTARY_PROFILE} --wait --output-format json`
+      .nothrow()
+      .quiet()
+  if (sent.exitCode !== 0) {
+    stop(`Couldn't notarize it: ${sent.stderr}${sent.stdout}`)
+  }
+  const { id, status } = sent.json()
+  // A refusal isn't a failure of the command.
+  if (status !== "Accepted") {
+    await $`xcrun notarytool log ${id} --keychain-profile ${NOTARY_PROFILE}`.nothrow()
+    stop(`Apple didn't notarize it: ${status}`)
+  }
+  await $`xcrun stapler staple ${dmg}`
+  await $`spctl --assess --type open --context context:primary-signature --verbose ${dmg}`
 }
 
 $.cwd(root)
@@ -37,6 +71,24 @@ if (!isDryRun) {
   if (access.text().trim() !== "true") {
     stop(`Only an admin of ${REPOSITORY} can release rcode.`)
   }
+}
+
+const identity = await findIdentity()
+if (identity) {
+  const profile =
+    await $`xcrun notarytool history --keychain-profile ${NOTARY_PROFILE}`
+      .nothrow()
+      .quiet()
+  if (profile.exitCode !== 0) {
+    stop(
+      `Couldn't sign in to Apple's notary service. Save the sign-in with: xcrun notarytool store-credentials ${NOTARY_PROFILE}\n${profile.stderr}`
+    )
+  }
+  console.log(`Signing with ${identity}`)
+} else {
+  console.warn(
+    "No Developer ID certificate, so macOS will block the first launch of this build. See the README."
+  )
 }
 
 await $`git fetch --quiet --tags ${GITHUB} prod`
@@ -87,7 +139,9 @@ const config = JSON.stringify({
 })
 await $`bun run build:app --bundles dmg --config ${config}`.cwd(desktop).env({
   ...process.env,
-  APPLE_SIGNING_IDENTITY: process.env.APPLE_SIGNING_IDENTITY ?? "-",
+  APPLE_SIGNING_IDENTITY: identity ?? "-",
+  // Tauri doesn't sign resources, and Apple refuses an app with one unsigned.
+  RCODE_ENGINE_SIGNING_IDENTITY: identity ?? "-",
 })
 
 const dmg = resolve(
@@ -95,6 +149,7 @@ const dmg = resolve(
   `src-tauri/target/release/bundle/dmg/rcode_${version}_aarch64.dmg`
 )
 await stat(dmg).catch(() => stop(`The build left no ${dmg}`))
+if (identity) await notarize(dmg)
 if (isDryRun) {
   console.log(`Built ${dmg}\nNothing was published.`)
   process.exit(0)
