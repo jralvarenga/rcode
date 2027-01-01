@@ -85,6 +85,7 @@ export function CommentComposer({
   )
   const form = useRef<HTMLFormElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const room = useMakeRoom(form, count)
   const mutationKey = ["send-comment", url]
   const sending = useMutation({
     mutationKey,
@@ -94,6 +95,7 @@ export function CommentComposer({
       clearSentComment(url, sent)
       setSent(true)
     },
+    onError: () => room.cancel(),
     meta: { errorTitle: "Couldn’t send the comment" },
   })
   // One that leaves the page while it sends finds it still sending.
@@ -103,7 +105,6 @@ export function CommentComposer({
   const canSend =
     Boolean(text.trim() || (files.length && !needsText)) && !isPending
 
-  const makeRoom = useMakeRoom(form, count)
   useShowFiles(form, field, files.length)
 
   useEffect(() => {
@@ -119,7 +120,7 @@ export function CommentComposer({
 
   function send(): void {
     if (!canSend || queryClient.isMutating({ mutationKey })) return
-    makeRoom()
+    room.expect()
     sending.mutate({ text: text.trim(), files })
   }
 
@@ -336,13 +337,14 @@ function useShowFiles(
 }
 
 /**
- * Slides the composer down when the comment it sent takes its place. Returns
- * what to call as one is sent, so other comments don't move it.
+ * Slides the composer down when the comment it sent takes its place. `expect`
+ * is called as one is sent and `cancel` when that fails, so other comments
+ * don't move it.
  */
 function useMakeRoom(
   form: RefObject<HTMLFormElement | null>,
   comments: number
-): () => void {
+): { expect: () => void; cancel: () => void } {
   const last = useRef({ comments, top: 0 })
   // The comment can arrive in the render that ends the sending, or before it.
   const isAwaited = useRef(false)
@@ -355,7 +357,12 @@ function useMakeRoom(
     isAwaited.current = false
     if (!prefersReducedMotion()) slideIn(form.current, from - top)
   })
-  return () => {
-    isAwaited.current = true
+  return {
+    expect: () => {
+      isAwaited.current = true
+    },
+    cancel: () => {
+      isAwaited.current = false
+    },
   }
 }

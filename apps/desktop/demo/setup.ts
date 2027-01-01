@@ -100,7 +100,7 @@ function findScroller(element: Element): Element | null {
 const { scrollIntoView } = Element.prototype
 Element.prototype.scrollIntoView = function (options) {
   if (!isUsed) return
-  const place = typeof options === "object" ? options : {}
+  const place = typeof options === "object" && options ? options : {}
   const list = findScroller(this)
   if (place.block === "nearest" && list) {
     // Its nearest container can be one that only clips, which goes nowhere.

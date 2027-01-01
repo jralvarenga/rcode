@@ -39,6 +39,8 @@ interface Pull {
   author?: string
   state?: Summary["state"]
   days: number
+  /** When the person last changed it here. */
+  changedAt?: string
   headRef: string
   baseRef?: string
   body: string
@@ -142,7 +144,7 @@ function summarize(pull: Pull): Summary {
     author: person(pull.author ?? LOGIN),
     body: pull.body,
     createdAt: iso(ago(pull.days + 0.5)),
-    updatedAt: at,
+    updatedAt: pull.changedAt ?? at,
     mergedAt: state === "merged" ? at : null,
     closedAt: state === "merged" ? at : null,
     additions: sum(diffs, "added"),
@@ -216,7 +218,7 @@ export function detailOf(
   const { isFork: _, checks, body, ...summary } = summarize(pull)
   const isMine = summary.author?.login === LOGIN
   const isOpen = summary.state === "open"
-  const at = String(summary.updatedAt)
+  const at = iso(ago(pull.days))
   return {
     ...summary,
     body: body ?? "",
@@ -297,16 +299,22 @@ export function detailOf(
 /** Makes the changes the demo has: a comment, and the description. */
 export function editPull(url: unknown, change: PullRequestChange): void {
   const pull = find(url)
+  const changedAt = iso(Date.now())
   if (change.kind === "body") {
     pull.body = change.body
   } else if (change.kind === "comment") {
     const { body } = change
     pull.comments = [
       ...(pull.comments ?? []),
-      { from: LOGIN, body, at: iso(Date.now()) },
+      { from: LOGIN, body, at: changedAt },
     ]
   } else {
     throw new Error("The demo can’t change that.")
+  }
+  pull.changedAt = changedAt
+  for (const list of [inbox.review, inbox.mine, inbox.closed]) {
+    const index = list.findIndex((each) => each.url === url)
+    if (index >= 0) list[index] = summarize(pull)
   }
 }
 

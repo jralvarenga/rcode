@@ -23,7 +23,7 @@ export function TurningIcon<Name extends string>({
   return icons.map(({ name, icon, away }) => (
     <span
       className={cn(
-        "absolute inset-0 flex items-center justify-center transition-[opacity,scale,translate,filter] duration-200 ease-panel motion-reduce:transition-none",
+        "absolute inset-0 flex items-center justify-center transition-[opacity,scale,rotate,translate,filter] duration-200 ease-panel motion-reduce:transition-none",
         name !== current && ["scale-50 opacity-0 blur-[2px]", away]
       )}
       key={name}

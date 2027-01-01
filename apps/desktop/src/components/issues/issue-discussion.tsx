@@ -103,7 +103,7 @@ export function IssueDiscussion({ issue }: Props) {
       )}
       {issue.permissions.comment ? (
         <CommentComposer
-          count={issue.comments.length}
+          count={older.comments.length}
           isInternal={issue.commentsInternally}
           send={(text, files) => {
             const body = fromMarkdown(text, issue.format)

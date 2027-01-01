@@ -14,7 +14,7 @@ interface Props {
 export function CommentDrop({ target, children }: Props) {
   const { isDragging, ...dropEvents } = useFileDrop((files, hasFolder) => {
     if (target) addCommentFiles(target, files, hasFolder)
-  })
+  }, Boolean(target))
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"

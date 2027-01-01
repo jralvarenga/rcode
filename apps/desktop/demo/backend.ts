@@ -281,7 +281,8 @@ const skills = [
 
 /** A comment with its files, which stay in the page, so it only names them. */
 function nameFiles(body: string, files: { name: string }[]): string {
-  const names = files.map(({ name }) => `\`${name}\``)
+  // A backtick or a line break would end the code it's shown as.
+  const names = files.map(({ name }) => `\`${name.replace(/[`\s]+/g, " ")}\``)
   return [body, names.join(" ")].filter(Boolean).join("\n\n")
 }
 

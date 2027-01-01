@@ -791,6 +791,15 @@ fn comments_on_one_that_is_over_too() {
     };
     let calls = comment(" Hi ").unwrap();
     assert_eq!(calls.len(), 1);
-    assert!(format!("{calls:?}").contains("Hi"));
+    let call = invoke(&calls[0]);
+    assert_eq!(call.resource, "pullRequestThreads");
+    assert_eq!(call.method, "POST");
+    assert_eq!(
+        call.body,
+        Some(json!({
+            "comments": [{ "parentCommentId": 0, "content": "Hi", "commentType": 1 }],
+            "status": 1,
+        }))
+    );
     assert!(comment(" ").is_err());
 }
