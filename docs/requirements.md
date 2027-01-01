@@ -38,7 +38,7 @@ Reference projects: **Berd** (Block, Apache 2.0; Tauri 2 + React, agents over AC
 
 | Layer          | Choice                                                                             | Notes                                                                                                                              |
 | -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop shell  | **Tauri 2**                                                                        | macOS first, then Windows and Linux                                                                                                |
+| Desktop shell  | **Tauri 2**                                                                        | macOS first (Apple Silicon), then Windows and Linux                                                                                      |
 | Frontend       | **React 19 + TanStack Router + TanStack Query**                                    | TanStack Start in **SPA mode only**: Tauri serves static assets, so there is no SSR or server functions in the desktop app         |
 | Agent host     | **TypeScript sidecar** (Bun-compiled binary)                                       | Runs the agent CLIs, the orchestrator and memory. It can later run headless for remote access, the same way T3 Code does. Sessions run in Rust until then |
 | Native bits    | Rust (Tauri commands)                                                              | PTY, file watching, keychain, sidecar lifecycle, shell environment, window lifecycle and tray (FR-AG-5)                            |
@@ -449,7 +449,7 @@ Removed from rcode: the knowledge graph, the change records in `.knowledge/` and
 | NFR-2 | Restart-safe: sessions, tasks and the orchestrator recover after a crash or restart without losing state |
 | NFR-3 | Performance: streaming stays smooth with 5+ parallel agents, and the app starts in under 2 s             |
 | NFR-4 | Security: no telemetry by default, secrets kept in the OS keychain, every agent action logged            |
-| NFR-5 | Distribution: signed and notarized macOS builds, auto-update through Tauri updater                       |
+| NFR-5 | Distribution: signed and notarized builds for Apple Silicon Macs (M1 or newer, never Intel), auto-update through Tauri updater |
 | NFR-6 | Extensibility: a new agent provider can be added by implementing the adapter interface only              |
 | NFR-7 | Open source (license to be decided; MIT or Apache 2.0 both work with borrowed code)                      |
 

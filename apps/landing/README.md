@@ -14,7 +14,7 @@ bunx shadcn@latest add <component> -c apps/landing   # adds to packages/ui
 
 ## Downloads
 
-The download buttons ask GitHub for the latest published release when the page opens, and link to its `_aarch64.dmg` and `_x64.dmg`. While there is no release, or GitHub doesn't answer, they open the releases page. A new release needs no change or deploy here.
+The download buttons ask GitHub for the latest published release when the page opens, and link to its `_aarch64.dmg`, since rcode only runs on Apple Silicon Macs. While there is no release, the latest one has no macOS app, or GitHub doesn't answer, they open the releases page. A new release needs no change or deploy here.
 
 ## Using components
 

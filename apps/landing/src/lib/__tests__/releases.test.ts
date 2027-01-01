@@ -61,22 +61,19 @@ describe("findDiskImage", () => {
     "latest.json",
     "rcode-aarch64.app.tar.gz",
     "rcode-windows-x64-setup.exe",
-    "rcode_0.1.0_aarch64.dmg",
     "rcode_0.1.0_x64.dmg",
+    "rcode_0.1.0_aarch64.dmg",
   ])
 
-  it("finds the disk image for each chip", () => {
-    expect(findDiskImage(release, "appleSilicon")).toBe(
+  it("finds the disk image for Apple Silicon", () => {
+    expect(findDiskImage(release)).toBe(
       "https://example.com/rcode_0.1.0_aarch64.dmg"
-    )
-    expect(findDiskImage(release, "intel")).toBe(
-      "https://example.com/rcode_0.1.0_x64.dmg"
     )
   })
 
   it("finds nothing in a release without a disk image", () => {
     const updatesOnly = buildRelease(["rcode-aarch64.app.tar.gz"])
-    expect(findDiskImage(updatesOnly, "appleSilicon")).toBeUndefined()
+    expect(findDiskImage(updatesOnly)).toBeUndefined()
   })
 })
 
