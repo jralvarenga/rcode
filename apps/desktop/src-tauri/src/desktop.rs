@@ -18,6 +18,7 @@ fn manage(handle: &tauri::AppHandle) -> tauri::Result<()> {
     });
     computers::capacity::track(&app);
     agents::keys::set_up(&app);
+    crate::comment_files::clean_up(&app);
     history::reclaim::set_up(&app);
     handle.manage(app);
     Ok(())

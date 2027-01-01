@@ -182,7 +182,7 @@ Each agent sits behind one interface: `startSession`, `sendTurn`, `interrupt`, `
 - Browse the issues of GitHub, GitLab, Linear, Jira, ClickUp and Azure DevOps (work items) in one list: assigned to the person, created by them, followed, in their projects, and closed.
 - Open one with its description, discussion, state, people, labels, priority, dates and pull requests.
 - Create issues, and change their title, description, state, people, labels, priority and dates, comment and react, as far as the tracker and the account allow.
-- Attach files to a comment by choosing, pasting or dropping them, where the tracker takes them: images and videos on GitHub, any file on GitLab, Linear, Jira and ClickUp, and none on Azure DevOps.
+- Attach files to a comment by choosing, pasting or dropping them, where the tracker takes them: images and videos on GitHub, any file on GitLab, Linear, Jira and ClickUp, and none on Azure DevOps and Jira's service desks, where the customer could see them.
 - Start a new issue from a template of its repository, project or team, where the tracker gives them.
 - Read the older comments of a long discussion.
 - Link issues to chats, and start a chat from one. rcode writes the prompt and the person sends it.

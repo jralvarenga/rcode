@@ -277,6 +277,9 @@ impl Source for Jira {
     }
 
     fn comment_with_files(&self, link: &Link, body: &str, files: &[NewFile]) -> Result<(), String> {
+        if self.is_service_desk(link)? {
+            return Err(NOT_ON_A_SERVICE_DESK.into());
+        }
         let path = format!("/issue/{}/attachments", link.key);
         let site = format!("https://{}/", self.host);
         let urls = files::upload_all(&link.id(), files, |file| {
@@ -514,6 +517,11 @@ fn state(status: &Value) -> State {
     }
 }
 
+/// Files go on the issue, not on the comment, so nothing says they're as
+/// internal as the comment is.
+const NOT_ON_A_SERVICE_DESK: &str =
+    "rcode doesn't attach files on a service desk, where the customer could see them.";
+
 fn is_service_desk(issue: &Value) -> bool {
     issue["fields"]["project"]["projectTypeKey"] == "service_desk"
 }
@@ -668,7 +676,11 @@ fn detail(issue: &Value, comments: &Value, allowed: &Value, host: &str) -> Optio
         start_at: start_date(issue),
         estimate_minutes: None,
         comments_internally: is_service_desk(issue),
-        attaches: Attaches::Anything,
+        attaches: if is_service_desk(issue) {
+            Attaches::Nothing
+        } else {
+            Attaches::Anything
+        },
         summary,
     })
 }
@@ -746,6 +758,7 @@ mod tests {
         assert!(detail.page.comments[0].is_internal);
         assert_eq!(comment_page(&comments, 4).older_comments, None);
         assert!(detail.comments_internally);
+        assert_eq!(detail.attaches, Attaches::Nothing);
         let kinds: Vec<_> = detail.events.iter().map(|event| event.kind).collect();
         assert_eq!(
             kinds,

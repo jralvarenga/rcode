@@ -8,7 +8,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex, PoisonError},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 /// The folder of the attachments the page saves them in.
@@ -126,6 +126,30 @@ impl NewFile {
             .replace('(', "%28")
             .replace(')', "%29");
         format!("[{name}]({url})")
+    }
+}
+
+/// How long a copy can wait. A comment that is being sent takes minutes.
+const KEPT_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Deletes the copies of comments that were never sent. Their drafts go when
+/// rcode closes, so nothing else would. Another rcode can be sending one now,
+/// so only old ones go.
+pub fn clean_up(app: &AppHandle) {
+    let Ok(data) = app.path().app_data_dir() else {
+        return;
+    };
+    std::thread::spawn(move || delete_old(&data.join("attachments").join(FOLDER), KEPT_FOR));
+}
+
+fn delete_old(folder: &Path, kept_for: Duration) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let changed = entry.metadata().and_then(|data| data.modified());
+        let is_old = changed
+            .is_ok_and(|changed| changed.elapsed().is_ok_and(|elapsed| elapsed >= kept_for));
+        if is_old {
+            let _ = fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -278,6 +302,18 @@ mod tests {
         assert_eq!(outcome(Err(partly.clone())), Ok(Some(partly)));
         assert_eq!(outcome(Ok(())), Ok(None));
         assert_eq!(outcome(Err("No".into())), Err("No".into()));
+    }
+
+    #[test]
+    fn only_old_copies_are_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("shot.png");
+        fs::write(&path, "picture").unwrap();
+        delete_old(folder.path(), KEPT_FOR);
+        assert!(path.exists());
+        delete_old(folder.path(), Duration::ZERO);
+        assert!(!path.exists());
+        delete_old(&folder.path().join("none"), Duration::ZERO);
     }
 
     #[test]

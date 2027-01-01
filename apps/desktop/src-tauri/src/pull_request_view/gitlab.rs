@@ -582,7 +582,8 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         base_ref,
         trunk,
         supports: SUPPORTS,
-        can_comment: mr["discussion_locked"] != true || access_level(project) >= DEVELOPER,
+        // Any member can still comment on a locked one.
+        can_comment: mr["discussion_locked"] != true || access_level(project) > 0,
         attaches: Attaches::Anything,
         can_edit: can_change,
         can_close: can_change && matches!(state, "open" | "draft"),

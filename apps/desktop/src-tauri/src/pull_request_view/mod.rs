@@ -1112,7 +1112,9 @@ fn upload_failure(cli: &Cli, timed_out: bool, output: &str) -> String {
     } else if cli.host == Host::Bitbucket && lower.contains("outcome unknown") {
         "Bitbucket's answer got lost. Look if the comment is there before trying again.".into()
     } else if cli.host == Host::Bitbucket
-        && lower.contains("rejected: ")
+        && ["402", "403", "404"]
+            .iter()
+            .any(|status| lower.contains(&format!("rejected: {status}")))
         && !lower.contains("comment rejected")
     {
         // `bkt` keeps them in the repository's Downloads.
@@ -1126,10 +1128,13 @@ fn upload_failure(cli: &Cli, timed_out: bool, output: &str) -> String {
         )
     } else if lower.contains("must be at most")
         || lower.contains("http 413")
+        || lower.contains("rejected: 413")
         || lower.contains("413 request")
         || lower.contains("413 payload")
     {
         format!("A file is larger than {name} takes.")
+    } else if lower.contains("http 429") || lower.contains("rejected: 429") {
+        format!("{name} asked rcode to slow down. Try again in a minute.")
     } else {
         write_failure(cli.host, timed_out, output)
     }
@@ -1524,6 +1529,11 @@ mod tests {
         let said = |output: &str| upload_failure(&cli, false, output);
         assert!(said("upload \"a.png\" rejected: 403 Forbidden").contains("paid plan"));
         assert!(!said("comment rejected: 404 Not Found").contains("paid plan"));
+        assert!(!said("upload \"a.png\" rejected: 401 Unauthorized").contains("paid plan"));
+        assert!(
+            said("upload \"a.png\" rejected: 413 Request Entity Too Large").contains("larger")
+        );
+        assert!(said("upload \"a.png\" rejected: 429 Too Many Requests").contains("slow down"));
     }
 
     #[cfg(unix)]

@@ -9,7 +9,7 @@ import {
 import { Kbd } from "@repo/ui/components/kbd"
 import { Spinner } from "@repo/ui/components/spinner"
 import { cn } from "@repo/ui/lib/utils"
-import { useMutation } from "@tanstack/react-query"
+import { useIsMutating, useMutation } from "@tanstack/react-query"
 import { ArrowUp, Check, MessageSquare, Paperclip, PenLine } from "lucide-react"
 import {
   type RefObject,
@@ -30,12 +30,15 @@ import {
 import { morphTiming, prefersReducedMotion, slideIn } from "@/lib/chat/motion"
 import {
   addCommentFiles,
+  type CommentDraft,
   type CommentTarget,
+  clearSentComment,
   removeCommentFile,
   useCommentDraft,
   writeComment,
 } from "@/lib/comments/drafts"
 import { hasModifier, isMac } from "@/lib/platform"
+import { queryClient } from "@/lib/query-client"
 import type { ChatAttachment } from "@/models/chat"
 import type { Attaches } from "@/models/comment"
 
@@ -82,17 +85,19 @@ export function CommentComposer({
   )
   const form = useRef<HTMLFormElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const mutationKey = ["send-comment", url]
   const sending = useMutation({
-    mutationFn: (comment: { text: string; files: ChatAttachment[] }) =>
+    mutationKey,
+    mutationFn: (comment: CommentDraft) =>
       sendComment(comment.text, comment.files),
     onSuccess: (_, sent) => {
-      writeComment(url, "")
-      for (const { id } of sent.files) removeCommentFile(url, id)
+      clearSentComment(url, sent)
       setSent(true)
     },
     meta: { errorTitle: "Couldn’t send the comment" },
   })
-  const { isPending } = sending
+  // One that leaves the page while it sends finds it still sending.
+  const isPending = useIsMutating({ mutationKey }) > 0
   // The one CLI that only sends images wants some text with them.
   const needsText = attaches === "images"
   const canSend =
@@ -113,7 +118,7 @@ export function CommentComposer({
   }
 
   function send(): void {
-    if (!canSend) return
+    if (!canSend || queryClient.isMutating({ mutationKey })) return
     makeRoom()
     sending.mutate({ text: text.trim(), files })
   }
@@ -182,6 +187,9 @@ export function CommentComposer({
           onPaste={(event) => {
             const pasted = Array.from(event.clipboardData.files)
             if (!pasted.length || isPending) return
+            // Some apps copy a picture of the text along with it.
+            const hasText = event.clipboardData.types.includes("text/plain")
+            if (attaches === "nothing" && hasText) return
             event.preventDefault()
             add(pasted)
           }}

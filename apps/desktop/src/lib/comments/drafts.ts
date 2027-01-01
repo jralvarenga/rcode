@@ -23,7 +23,7 @@ export type CommentTarget = {
   needsWrite?: boolean
 }
 
-type CommentDraft = { text: string; files: ChatAttachment[] }
+export type CommentDraft = { text: string; files: ChatAttachment[] }
 
 /** Where Rust looks for the copies of a comment's files (`comment_files.rs`). */
 const FOLDER = "comments"
@@ -43,7 +43,7 @@ export function useCommentDraft(url: string): CommentDraft {
   return useDrafts((drafts) => drafts[url] ?? empty)
 }
 
-function readDraft(url: string): CommentDraft {
+export function readDraft(url: string): CommentDraft {
   return useDrafts.getState()[url] ?? empty
 }
 
@@ -111,4 +111,10 @@ export function removeCommentFile(url: string, id: string): void {
   const files = draft.files.filter((file) => file !== removed)
   useDrafts.setState({ [url]: { ...draft, files } })
   discardAttachment(removed)
+}
+
+/** Empties a comment that was sent, but not what was written since. */
+export function clearSentComment(url: string, sent: CommentDraft): void {
+  if (readDraft(url).text.trim() === sent.text.trim()) writeComment(url, "")
+  for (const { id } of sent.files) removeCommentFile(url, id)
 }

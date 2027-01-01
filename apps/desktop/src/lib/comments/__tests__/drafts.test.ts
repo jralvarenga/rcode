@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test"
 
-import { refuseFile } from "@/lib/comments/drafts"
+import {
+  addCommentFiles,
+  clearSentComment,
+  readDraft,
+  refuseFile,
+  writeComment,
+} from "@/lib/comments/drafts"
 
 const MB = 1024 * 1024
 const github = { attaches: "media", site: "GitHub", needsWrite: true } as const
@@ -53,4 +59,20 @@ test("Origin takes no SVG, and Bitbucket only images", () => {
   for (const name of ["demo.mp4", "logo.svg", "run.log"]) {
     expect(refuseFile({ name, size: 10 }, bitbucket)).toContain("PNG, JPEG")
   }
+})
+
+test("a comment that was sent goes, but not what was added since", () => {
+  const url = "https://linear.app/acme/issue/ENG-9"
+  const target = { ...linear, url, term: "issue" }
+  addCommentFiles(target, [new File(["a"], "a.log")])
+  writeComment(url, "Hi ")
+  const sent = { ...readDraft(url), text: "Hi" }
+  addCommentFiles(target, [new File(["b"], "b.log")])
+  clearSentComment(url, sent)
+  expect(readDraft(url).text).toBe("")
+  expect(readDraft(url).files.map(({ name }) => name)).toEqual(["b.log"])
+
+  writeComment(url, "Something else")
+  clearSentComment(url, sent)
+  expect(readDraft(url).text).toBe("Something else")
 })
