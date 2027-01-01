@@ -33,7 +33,14 @@ async function findIdentity(): Promise<string | null> {
   const chosen = process.env.APPLE_SIGNING_IDENTITY
   if (chosen) return chosen === "-" ? null : chosen
   const found = await $`security find-identity -v -p codesigning`.text()
-  return found.match(/"(Developer ID Application: [^"]+)"/)?.[1] ?? null
+  const matches = found.matchAll(/"(Developer ID Application: [^"]+)"/g)
+  const identities = [...new Set(Array.from(matches, ([, name]) => name))]
+  if (identities.length > 1) {
+    stop(
+      `Choose a certificate with APPLE_SIGNING_IDENTITY:\n${identities.join("\n")}`
+    )
+  }
+  return identities[0] ?? null
 }
 
 /** Has Apple check the disk image, and attaches its answer to it. */
