@@ -615,7 +615,7 @@ Rust unit tests run with `cargo test`. Pure frontend logic is tested with `bun t
 
 ## Deployment
 
-Every merge into `prod` is a release (NFR-5): [release.yml](.github/workflows/release.yml) builds, signs and publishes the app for macOS, Windows and Linux, and the server, and installed copies update to it.
+Every merge into `prod` is a release (NFR-5): [release.yml](.github/workflows/release.yml) builds, signs and publishes the app for Windows and Linux, and the server, and installed copies update to it. The macOS builds are paused in Actions: a release from Actions has no macOS app, and its update feed has no macOS entry, so installed Mac copies don't get updates from it.
 
 - **Branches:** work is merged into `main`, and `main` into `prod` through a pull request with a merge commit. Never push to `prod`: a ruleset protects it, and it needs what [ci.yml](.github/workflows/ci.yml) checks. A hotfix branches from `prod` and is merged back into `main`.
 - **Changesets:** every pull request into `main` adds one in [.changeset](.changeset/README.md), and CI fails without it. Before a release, `bun run version` turns them into [CHANGELOG.md](apps/desktop/CHANGELOG.md) and the next version, in `package.json` and `tauri.conf.json`, through a pull request into `main` of its own. One into `prod` fails while any are left, and so does a release, by Actions or by hand.

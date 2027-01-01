@@ -29,6 +29,8 @@ Build the release desktop app with `bun run --cwd apps/desktop build:app`.
 
 ## Desktop releases and updates
 
+The macOS builds are paused in GitHub Actions, and the macOS app is built by hand for now. A release from Actions has no macOS app, and its update feed has no macOS entry, so installed Mac copies don’t get updates from it.
+
 Release builds check GitHub for stable releases at startup and hourly while rcode is open (NFR-5). The sidebar’s App updates control shows download progress and lets you restart once the update is ready. Download the first updater-enabled build from GitHub.
 
 - **macOS** uses the DMG for Apple Silicon or Intel. Install it in Applications. Until rcode has an Apple certificate, macOS blocks the first launch: open System Settings → Privacy & Security and choose **Open Anyway**.
