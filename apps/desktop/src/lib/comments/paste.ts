@@ -7,7 +7,7 @@ export function pastedText(
   files: readonly Pick<File, "name">[]
 ): string {
   const text = clipboard.getData("text/plain").trim()
-  const names = new Set(files.map(({ name }) => name))
+  const names = new Set(files.map(({ name }) => name.trim()))
   const isNames = text.split(/\r?\n|\r/).every((line) => names.has(line.trim()))
   return isNames ? "" : text
 }

@@ -12,12 +12,12 @@ const { class: className } = Astro.props
 <a class={className} data-disk-image href={LATEST_RELEASE}><slot /></a>
 
 <script>
-  import { fetchLatestRelease, findDiskImage } from "@/lib/releases"
+  import { fetchReleases, findDiskImage } from "@/lib/releases"
 
-  /** Points every download link at the latest release's disk image. */
+  /** Points every download link at the newest disk image. */
   async function linkDiskImages(): Promise<void> {
-    const release = await fetchLatestRelease().catch(() => null)
-    const diskImage = release && findDiskImage(release)
+    const releases = await fetchReleases().catch(() => [])
+    const diskImage = findDiskImage(releases)
     if (!diskImage) {
       return
     }
