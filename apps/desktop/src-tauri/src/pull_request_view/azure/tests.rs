@@ -780,3 +780,17 @@ fn finds_a_branch_pull_request() {
             .is_mine
     );
 }
+
+#[test]
+fn comments_on_one_that_is_over_too() {
+    let mut pr = pull_request();
+    pr["status"] = json!("completed");
+    let comment = |body: &str| {
+        let change = Change::Comment { body: body.into() };
+        writes(&place(), &change, &pr, &[], &Value::Null)
+    };
+    let calls = comment(" Hi ").unwrap();
+    assert_eq!(calls.len(), 1);
+    assert!(format!("{calls:?}").contains("Hi"));
+    assert!(comment(" ").is_err());
+}

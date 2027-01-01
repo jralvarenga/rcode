@@ -1,6 +1,6 @@
 import { z } from "zod"
-
 import { hostIdSchema } from "@/models/accounts/connection"
+import { attachesSchema } from "@/models/comment"
 
 /** Where it lives. Lists kept before other hosts were read are GitHub's. */
 export const pullRequestHostSchema = hostIdSchema.default("github")
@@ -272,6 +272,9 @@ export const pullRequestDetailSchema = z.object({
       state: pullRequestStateSchema,
     })
     .nullable(),
+  /** Whether this account may comment, and which files with it. */
+  canComment: z.boolean().default(false),
+  attaches: attachesSchema.default("nothing"),
   /** Whether this account may change the description. */
   canEdit: z.boolean(),
   /** Whether it may close it, or reopen it once it's closed. */
@@ -335,6 +338,8 @@ export type PullRequestChange =
       /** Only where the host takes them together with the review. */
       comments: SentLineComment[]
     }
+  /** Says something about all of it, open or not. */
+  | { kind: "comment"; body: string }
   | { kind: "lineComment"; comment: SentLineComment; commit: string }
   | { kind: "reply"; thread: string; body: string }
   | { kind: "resolve"; thread: string; on: boolean }

@@ -12,6 +12,16 @@ export const maxPreviewBytes = 200 * 1024
 const textFile =
   /(?:\.(?:c|cpp|css|csv|go|h|html?|java|js|json|jsonl|jsx|kt|log|md|mdx|php|py|rb|rs|sh|sql|swift|toml|ts|tsx|txt|xml|ya?ml)|(?:^|\/)(?:Dockerfile|Makefile))$/i
 
+/** Choosing a file again gives another object for it. */
+export function isSameFile(known: File | undefined, file: File): boolean {
+  return (
+    known?.name === file.name &&
+    known.size === file.size &&
+    known.lastModified === file.lastModified &&
+    known.webkitRelativePath === file.webkitRelativePath
+  )
+}
+
 /** Classifies previews without trusting a file extension to execute content. */
 export function getAttachmentKind(file: File): ChatAttachment["kind"] {
   if (file.type.startsWith("image/")) return "image"

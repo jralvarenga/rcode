@@ -5,6 +5,7 @@ import {
   isSamePullRequest,
   readPullRequestUrl,
 } from "@/lib/chat/pull-request-links"
+import { sendCommentWithFiles } from "@/lib/comments/send"
 import { callDesktop } from "@/lib/desktop"
 import { whileFocused } from "@/lib/on-screen"
 import { settlePictures } from "@/lib/pictures/pending"
@@ -17,6 +18,7 @@ import {
   removePending,
 } from "@/lib/pull-requests/review-drafts"
 import { queryClient } from "@/lib/query-client"
+import type { ChatAttachment } from "@/models/chat"
 import {
   type CheckLog,
   checkLogSchema,
@@ -224,6 +226,23 @@ export async function sendReview(
     }
   } finally {
     void queryClient.invalidateQueries({
+      queryKey: ["pull-request-detail", url],
+    })
+  }
+}
+
+/** Says something about all of it, with files when there are some. */
+export async function commentOnPullRequest(
+  url: string,
+  body: string,
+  files: readonly ChatAttachment[]
+): Promise<void> {
+  if (!files.length) return changePullRequest(url, { kind: "comment", body })
+  try {
+    await sendCommentWithFiles("pull_request_comment", url, body, files)
+  } finally {
+    // It can be there even when its answer was lost.
+    await queryClient.invalidateQueries({
       queryKey: ["pull-request-detail", url],
     })
   }

@@ -1,11 +1,11 @@
 //! GitLab's issues, through `glab api`, on gitlab.com or a self-managed
 //! instance glab is signed in to.
 use super::{
-    CANT_READ_OLDER, Category, Change, Comment, CommentPage, Emoji, Event, EventKind, Format,
-    IssueChoices, IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link, LinkedPullRequest,
-    Lists, NewIssue, Permissions, Person, Place, Reaction, Schedule, Source, State, Template,
-    TemplateFormat, Tracker, all_of, check_unchanged, color, count_reactions, encode, list,
-    optional, signed_in, text,
+    Attaches, CANT_READ_OLDER, Category, Change, Comment, CommentPage, Emoji, Event, EventKind,
+    Format, IssueChoices, IssueDetail, IssueInbox, IssueSummary, LISTED, Label, Link,
+    LinkedPullRequest, Lists, NewFile, NewIssue, Permissions, Person, Place, Reaction, Schedule,
+    Source, State, Template, TemplateFormat, Tracker, all_of, check_unchanged, color,
+    count_reactions, encode, files, list, optional, signed_in, text,
 };
 use crate::accounts::HostId;
 use crate::pull_request_view::{Cli, Host, Job};
@@ -319,6 +319,24 @@ impl Source for Gitlab {
         self.send("PUT", &issue, &body).map(|_| ())
     }
 
+    fn comment_with_files(&self, link: &Link, body: &str, files: &[NewFile]) -> Result<(), String> {
+        let endpoint = format!("projects/{}/uploads", encode(&link.place));
+        let links = files::upload_all(&link.id(), files, |file| {
+            let mut args = self.args("POST", &endpoint);
+            // The last form of a value: what follows `@` is the file's path.
+            let staged = files::stage(std::slice::from_ref(file))?;
+            let path = staged.files[0].path.display();
+            args.extend(["--form".into(), format!("file=@{path}")]);
+            let answer: Value =
+                serde_json::from_str(&CLI.upload(&args, None).map_err(about_issue)?)
+                    .unwrap_or_default();
+            // GitLab's own Markdown for it, which its pages can show.
+            optional(&answer["markdown"]).ok_or_else(|| "GitLab didn't keep the file.".into())
+        })?;
+        let body = files::append(body, &links);
+        self.edit(link, &Change::Comment { body })
+    }
+
     fn places(&self, repositories: &[String]) -> Result<Vec<Place>, String> {
         let answer = self.get(
             "projects?membership=true&archived=false&with_issues_enabled=true&simple=true&order_by=last_activity_at&per_page=100",
@@ -584,6 +602,7 @@ fn detail(
         start_at: None,
         estimate_minutes: None,
         comments_internally: false,
+        attaches: Attaches::Anything,
         summary,
     })
 }

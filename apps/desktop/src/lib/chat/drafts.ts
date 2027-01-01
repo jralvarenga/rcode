@@ -1,6 +1,7 @@
 import {
   createAttachment,
   discardAttachment,
+  isSameFile,
   maxAttachmentBytes,
   maxAttachments,
 } from "@/lib/chat/attachments"
@@ -82,16 +83,6 @@ export function changeDraft(
 
 function getFiles(chatId: string): ChatAttachment[] {
   return useChatStore.getState().drafts[chatId]?.attachments ?? []
-}
-
-/** Choosing a file again gives another object for it. */
-function isSameFile(known: File | undefined, file: File): boolean {
-  return (
-    known?.name === file.name &&
-    known.size === file.size &&
-    known.lastModified === file.lastModified &&
-    known.webkitRelativePath === file.webkitRelativePath
-  )
 }
 
 /** Attaches valid, distinct files, and says why others were left out. */

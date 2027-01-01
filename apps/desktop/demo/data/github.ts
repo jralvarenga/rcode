@@ -3,6 +3,7 @@ import type { z } from "zod"
 import type { FileDiff } from "@/models/agents/session"
 import type { githubActivitySchema } from "@/models/github"
 import type {
+  PullRequestChange,
   pullRequestDetailSchema,
   pullRequestInboxSchema,
   pullRequestSummarySchema,
@@ -45,7 +46,7 @@ interface Pull {
   checks?: Summary["checks"]
   mergeable?: string
   reviewDecision?: string | null
-  comments?: { from: string; body: string; isBot?: boolean }[]
+  comments?: { from: string; body: string; isBot?: boolean; at?: string }[]
 }
 
 const pulls: Pull[] = [
@@ -262,14 +263,16 @@ export function detailOf(
             },
           ]
         : [],
-    timeline: (pull.comments ?? []).map(({ from, body, isBot }, index) => ({
-      id: `${pull.number}-${index}`,
-      kind: "comment",
-      person: person(from, isBot),
-      state: null,
-      body,
-      at,
-    })),
+    timeline: (pull.comments ?? []).map(
+      ({ from, body, isBot, at: sentAt }, index) => ({
+        id: `${pull.number}-${index}`,
+        kind: "comment",
+        person: person(from, isBot),
+        state: null,
+        body,
+        at: sentAt ?? at,
+      })
+    ),
     threads: [],
     files: pull.diffs.map(({ path, added, removed, change }) => ({
       path,
@@ -281,11 +284,29 @@ export function detailOf(
     assignees: [],
     trunk: "main",
     stackedOn: null,
+    canComment: true,
+    attaches: "media",
     canEdit: isMine,
     canClose: false,
     canReopen: false,
     canManage: false,
     isMine,
+  }
+}
+
+/** Makes the changes the demo has: a comment, and the description. */
+export function editPull(url: unknown, change: PullRequestChange): void {
+  const pull = find(url)
+  if (change.kind === "body") {
+    pull.body = change.body
+  } else if (change.kind === "comment") {
+    const { body } = change
+    pull.comments = [
+      ...(pull.comments ?? []),
+      { from: LOGIN, body, at: iso(Date.now()) },
+    ]
+  } else {
+    throw new Error("The demo can’t change that.")
   }
 }
 

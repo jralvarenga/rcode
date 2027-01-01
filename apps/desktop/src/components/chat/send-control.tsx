@@ -7,6 +7,8 @@ import {
 import { cn } from "@repo/ui/lib/utils"
 import { ArrowUp, AudioLines, Square } from "lucide-react"
 
+import { TurningIcon } from "@/components/turning-icon"
+
 interface Props {
   /** Whether there is a draft to send. */
   canSend: boolean
@@ -23,12 +25,11 @@ const labels: Record<Action, string> = {
   stop: "Stop",
 }
 const icons = [
-  { action: "voice", icon: <AudioLines />, away: "-translate-y-1" },
-  { action: "send", icon: <ArrowUp />, away: "translate-y-1.5" },
+  { name: "voice", icon: <AudioLines />, away: "-translate-y-1" },
+  { name: "send", icon: <ArrowUp />, away: "translate-y-1.5" },
   {
-    action: "stop",
+    name: "stop",
     icon: <Square className="size-3 fill-current" />,
-    away: "",
   },
 ] as const
 
@@ -58,17 +59,7 @@ export function SendControl({ canSend, isBusy, onStop }: Props) {
           />
         }
       >
-        {icons.map(({ action: id, icon, away }) => (
-          <span
-            className={cn(
-              "absolute inset-0 flex items-center justify-center transition-[opacity,scale,translate,filter] duration-200 ease-panel motion-reduce:transition-none",
-              id !== action && `scale-50 opacity-0 blur-[2px] ${away}`
-            )}
-            key={id}
-          >
-            {icon}
-          </span>
-        ))}
+        <TurningIcon current={action} icons={icons} />
       </TooltipTrigger>
       <TooltipContent>
         {action === "stop" ? "Stop" : "Voice mode isn’t available yet"}

@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query"
 import { z } from "zod"
 
+import { sendCommentWithFiles } from "@/lib/comments/send"
 import { callDesktop } from "@/lib/desktop"
 import { issueAccountKey } from "@/lib/issues/accounts"
 import {
@@ -17,6 +18,7 @@ import { withCommentReaction, withReaction } from "@/lib/issues/reactions"
 import { whileFocused } from "@/lib/on-screen"
 import { useProjectStore } from "@/lib/projects/store"
 import { queryClient } from "@/lib/query-client"
+import type { ChatAttachment } from "@/models/chat"
 import {
   type IssueAccount,
   type IssueChange,
@@ -231,6 +233,20 @@ export async function changeIssue(
 ): Promise<void> {
   await callDesktop("issue_edit", { url, change }, z.null())
   await refreshIssue(url)
+}
+
+/** Sends a comment with files, from copies of them that rcode keeps. */
+export async function commentWithFiles(
+  url: string,
+  body: string,
+  attachments: readonly ChatAttachment[]
+): Promise<void> {
+  try {
+    await sendCommentWithFiles("comment_with_files", url, body, attachments)
+  } finally {
+    // It can be there even when its answer was lost.
+    await refreshIssue(url)
+  }
 }
 
 /** Reacts to an issue or a comment. It shows at once, and goes if it fails. */

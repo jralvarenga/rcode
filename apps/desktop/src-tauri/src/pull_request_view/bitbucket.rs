@@ -5,11 +5,12 @@
 //! API, and isn't read.
 use super::link::{BitbucketLink, Link, is_name};
 use super::{
-    COMMENTS_GO_APART, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job, LISTED,
-    LISTED_CLOSED, LineComments, Merging, Method, Person, PullRequestChoices, PullRequestDetail,
-    PullRequestInbox, PullRequestSummary, Reviewer, StackedOn, Supports, Thread, ThreadComment,
-    Verdict, bounded, collect_found, cut_diff, first_list_only, is_commit, is_same_text, optional,
-    pick, read_all, reply_text, same_commit, signed_in, text, wanted_number,
+    Attaches, COMMENTS_GO_APART, Change, ChangedFile, Check, Cli, Commit, Event, Found, Host, Job,
+    LISTED, LISTED_CLOSED, LineComments, Merging, Method, NewFile, Person, PullRequestChoices,
+    PullRequestDetail, PullRequestInbox, PullRequestSummary, Reviewer, StackedOn, Supports, Thread,
+    ThreadComment, Verdict, attach_args, bounded, collect_found, cut_diff, files, first_list_only,
+    is_commit, is_same_text, optional, pick, read_all, reply_text, same_commit, signed_in, text,
+    wanted_number,
 };
 use crate::accounts::HostId;
 use serde_json::{Value, json};
@@ -596,6 +597,12 @@ fn parse_detail(parts: &Parts) -> Result<PullRequestDetail, String> {
         trunk,
         stacked_on,
         supports: SUPPORTS,
+        can_comment: true,
+        attaches: if can_write {
+            Attaches::Images
+        } else {
+            Attaches::Nothing
+        },
         can_edit: open && (is_mine || can_write),
         can_close: open && (is_mine || can_write),
         can_reopen: false,
@@ -949,6 +956,36 @@ pub(super) fn edit(link: &BitbucketLink, change: &Change) -> Result<(), String> 
     Ok(())
 }
 
+/// Comments with pictures, which `bkt` keeps in the repository's Downloads.
+pub(super) fn comment_with_files(
+    link: &BitbucketLink,
+    body: &str,
+    files: &[NewFile],
+) -> Result<(), String> {
+    if body.trim().is_empty() {
+        return Err("Bitbucket needs some text with the images.".into());
+    }
+    let account = Account::new()?;
+    let staged = files::stage(files)?;
+    let args = comment_args(link, &account.context, body, &staged.files);
+    CLI.upload(&args, None).map(|_| ())
+}
+
+fn comment_args(link: &BitbucketLink, context: &str, body: &str, files: &[NewFile]) -> Vec<String> {
+    [
+        "pr".to_owned(),
+        "comment".to_owned(),
+        link.number.to_string(),
+        format!("--context={context}"),
+        format!("--workspace={}", link.workspace),
+        format!("--repo={}", link.name),
+        format!("--text={}", body.trim()),
+    ]
+    .into_iter()
+    .chain(attach_args("--attach", files))
+    .collect()
+}
+
 /// Said by `writes` when it needs the pull request as it is now.
 const NEEDS_STATE: &str = "needs the pull request";
 
@@ -973,6 +1010,13 @@ fn writes(path: &str, change: &Change, pr: &Value, checks: &Value) -> Result<Vec
                     "content": { "raw": reply_text(body)? },
                     "parent": { "id": comment_id(thread)? },
                 })),
+            )]);
+        }
+        Change::Comment { body } => {
+            return Ok(vec![Request::send(
+                "POST",
+                format!("{path}/comments"),
+                Some(json!({ "content": { "raw": reply_text(body)? } })),
             )]);
         }
         Change::Resolve { thread, on } => {
@@ -1111,6 +1155,7 @@ fn writes(path: &str, change: &Change, pr: &Value, checks: &Value) -> Result<Vec
         Change::Label { .. }
         | Change::Assignee { .. }
         | Change::AskCubic
+        | Change::Comment { .. }
         | Change::Reply { .. }
         | Change::Resolve { .. } => {
             unreachable!("answered above")
@@ -1814,6 +1859,44 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" | ")
         );
+    }
+
+    #[test]
+    fn comments_with_and_without_images() {
+        // On one that was merged too, so its state isn't asked.
+        let change = json!({ "kind": "comment", "body": " Hi " });
+        assert_eq!(
+            calls(change, &Value::Null, &Value::Null).unwrap(),
+            [(
+                "POST".into(),
+                "/repositories/ws/app/pullrequests/3/comments".into(),
+                r#"{"content":{"raw":"Hi"}}"#.into()
+            )]
+        );
+        let link = BitbucketLink {
+            workspace: "ws".into(),
+            name: "app".into(),
+            number: 3,
+        };
+        let file = NewFile {
+            path: "/data/shot #1.png".into(),
+            name: "shot #1.png".into(),
+            mime: "image/png".into(),
+        };
+        assert_eq!(
+            comment_args(&link, "cloud", "--text", &[file]),
+            [
+                "pr",
+                "comment",
+                "3",
+                "--context=cloud",
+                "--workspace=ws",
+                "--repo=app",
+                "--text=--text",
+                "--attach=/data/shot #1.png"
+            ]
+        );
+        assert!(comment_with_files(&link, " ", &[]).is_err());
     }
 
     #[test]

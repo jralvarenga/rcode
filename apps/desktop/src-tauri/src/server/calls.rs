@@ -242,6 +242,7 @@ commands! {
     async result pull_request_view::pull_request_diff(url);
     async result pull_request_view::pull_request_choices(url);
     async result pull_request_view::pull_request_edit(url, change);
+    async result pull_request_view::pull_request_comment(app, url, body, files);
     async result pull_request_view::pull_request_check_logs(url, check, lines);
     async result pull_request_view::pull_request_stack_plan(url);
     async result pull_request_view::pull_request_stack_merge(url, method, commit, bypass, base);
@@ -256,6 +257,7 @@ commands! {
     async result issues::issue_choices(app, url);
     async result issues::issue_templates(app, tracker, host, place);
     async result issues::issue_edit(app, url, change);
+    async result issues::comment_with_files(app, url, body, files);
     async result issues::issue_places(app, tracker, host, folders);
     async result issues::create_issue(app, tracker, host, issue);
     async result pictures::read_picture(app, page, src);
